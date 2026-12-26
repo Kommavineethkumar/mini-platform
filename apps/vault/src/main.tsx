@@ -1,12 +1,12 @@
 import "@mini/kit";
-import { AutoChunkSentinel, Banner, Button, Chip, ChipGroup, Disclosure, EmptyPanel, Icon, IconButton, IconSwapButton, Kbd, MenuItem, MenuSep, Popover, ProgressRing, Range, inShell, listStep, useAutoChunk, useListMotion, useUnsaved } from "@mini/kit";
+import { AutoChunkSentinel, Banner, Button, Chip, ChipGroup, Disclosure, EmptyPanel, Icon, IconButton, IconSwapButton, Kbd, MenuItem, MenuSep, Popover, ProgressRing, Range, formatShortcut, inShell, listStep, modPressed, useAutoChunk, useListMotion, useUnsaved } from "@mini/kit";
 import { mini, type VaultItemMeta } from "@mini/sdk";
 import { onBroughtFile } from "@mini/sdk/broughtFile";
 import { render } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { alphabets, countFilterChips, entropy, filterItems, loginName, noMatchTitle, siteUrl, typedSite, generatePassphrase, generatePassword, itemLine, kindIcon, kindLabel, kindTone, passphraseEntropy, passphraseWorth, siteLabel, strength, visibleFilters, type Filter, type Group, type Item } from "./core";
+import { alphabets, countFilterChips, entropy, filterItems, loginName, noMatchTitle, sameLogin, siteUrl, typedSite, generatePassphrase, generatePassword, itemLine, kindIcon, kindLabel, kindTone, passphraseEntropy, passphraseWorth, siteLabel, strength, visibleFilters, withUsername, type Filter, type Group, type Item } from "./core";
 import { WAIT_HINT_MS, refusalMessage, lostVault, refusalOf } from "./approval";
-import { SORTS, changedAgo, changedAt, isOldLogin, sortItems, type Sort } from "./age";
+import { SORTS, changedAgo, changedAt, isOldLogin, byName, sortItems, type Sort } from "./age";
 import { changeFromParams, changedSince, isKept, keptFor, saveTarget, savedId, type ChangeParams } from "./changeCore";
 import { AWAY_MS, Change, type ChangeHost } from "./changeFlow";
 import { besideParams, loginFromParams } from "./beside";
@@ -39,6 +39,8 @@ type LiveCode = { code: string; period: number; secondsRemaining: number; expire
 const BY_KEY = { focusVisible: true } as FocusOptions;
 const blankForm = (): FormState => ({ name: "", site: "", username: "", password: "", totpSecret: "", notes: "", provider: "", key: "", text: "", fields: {} });
 const holdsTyped = ({ fields, ...rest }: FormState): boolean => [...Object.values(rest), ...Object.values(fields)].some(value => value !== "");
+/** What a new item starts with when a search found nothing: the site that was looked for, or else the name. */
+type Start = Partial<Pick<FormState, "site" | "name">>;
 const appItems = (items: VaultItemMeta[]): Item[] => items.map(item => ({
   id: item.id,
   name: item.name ?? item.title ?? item.site ?? "Untitled",
@@ -325,11 +327,17 @@ export function App() {
   const [noteStart, setNoteStart] = useState<NoteFormId>("blank");
   const [form, paintForm] = useState<FormState>(blankForm);
   const currentForm = useRef(form);
+  /** What the form was given to start with: nobody typed it, so it is dropped without a question. */
+  const begun = useRef<Start>({});
+  const typedIn = (f: FormState) => holdsTyped({ ...f, ...(f.site === begun.current.site ? { site: "" } : {}), ...(f.name === begun.current.name ? { name: "" } : {}) });
   const setForm = (next: FormState | ((current: FormState) => FormState)) => {
     currentForm.current = typeof next === "function" ? next(currentForm.current) : next;
     paintForm(currentForm.current);
   };
   const savePending = useRef(false);
+  /** The form closed because its item was saved, or is there already: the keyboard goes on once the list shows it. */
+  const justSaved = useRef(false);
+  const [savedCount, setSavedCount] = useState(0);
   const [formError, setFormError] = useState("");
   const [siteError, setSiteError] = useState(false);
   const [userDetailsOpen, setDetailsOpen] = useState(false);
@@ -422,6 +430,15 @@ export function App() {
   // What Mini keeps for itself is shown apart (minis.ts): the counts, the filters and the empty vault are about the person's things.
   const { own, minis } = useMemo(() => splitMinis(vault.items), [vault.items]);
   const items = useMemo(() => sortItems(filterItems(own, query, filter), sort), [own, query, filter, sort]);
+  const same = useMemo(() => formOpen && newKind === "login" ? sameLogin(form.site, form.username, own) : undefined, [formOpen, newKind, form.site, form.username, own]);
+  const named = useMemo(() => withUsername(items, query), [items, query]);
+  // A search that found nothing can be the start of the item that is missing.
+  const wanted = query.trim();
+  const missed: Start | undefined = !own.length || !wanted || filterItems(own, query, "all").length ? undefined : typedSite(wanted) && (filter === "all" || filter === "login") ? { site: wanted } : { name: wanted };
+  // The order or the filter is about when things were changed: each row says when that was.
+  const dated = sort !== "name" || filter === "old";
+  const statusNow = useRef(stored.status);
+  statusNow.current = stored.status;
   const listRef = useRef<HTMLUListElement>(null);
   const listView = `${filter}|${query}|${sort}`;
   // A long list draws the rows near what is in sight, and more as the page is scrolled to them. `openAt`: the open item is among them.
@@ -559,7 +576,7 @@ export function App() {
     if (!id || vault.status !== "unlocked") return;
     besideWanted.current = null;
     const item = vault.items.find(i => i.id === id && i.kind === "login");
-    if (!item || changeStays() || (formOpen && holdsTyped(currentForm.current))) return;
+    if (!item || changeStays() || (formOpen && typedIn(currentForm.current))) return;
     closeForm(); setPanel(null); setDetail(item); setSigningIn(id);
     setSaid(`Showing details of ${item.name}.`);
   });
@@ -735,8 +752,20 @@ export function App() {
         notePasswords([{ id: created.id, password: payload.password }]);
         if (payload.password === generatedStore.secret) generatedStore.renew?.();
       }
-      setFormOpen(false); setDetail(null); setMessage("");
-      await refresh(created.id);
+      justSaved.current = true;
+      setFormOpen(false); setMessage("");
+      // Shown from the answer: reading the vault again could make Mini ask a second time before the new item is seen.
+      const [item] = appItems([{ ...created, kind: created.kind ?? payload.kind, name: created.name ?? payload.name }]) as [Item];
+      if (statusNow.current === "unlocked") {
+        request.current++;
+        reuse.current?.settle([item]);
+        setVault(current => current.status === "unlocked" ? { ...current, items: byName([...current.items.filter(i => i.id !== item.id), item]) } : current);
+        setDetail(item);
+      } else await refresh(item.id);
+      // Saved while the list showed something else: what was just made is not left out of sight.
+      if (!filterItems([item], query, filter).length) { setQuery(""); setFilter("all"); }
+      // The button was not there before a first item, so the keyboard waits for the list.
+      setSavedCount(n => n + 1);
       setSaid(`${payload.name} saved.`);
     } catch (error) {
       // Typed values leave the form while the save is pending; a refused save gives them back so nothing is retyped.
@@ -792,12 +821,13 @@ export function App() {
   const undoLatest = useRef(undoDelete);
   undoLatest.current = undoDelete;
 
-  function startCreate() { if (changeStays()) return; fromTidy.current = undefined; setForm(blankForm()); setFormError(""); setPasswordTyped(false); setDetailsOpen(false); setNewKind("login"); setNoteStart("blank"); setPanel(null); setDetail(null); setSiteError(false); setFormOpen(true); }
+  /** The form starts as the kind the list is showing, with what was looked for and not found. */
+  function startCreate(start: Start = {}) { if (changeStays()) return; fromTidy.current = undefined; begun.current = start; setForm({ ...blankForm(), ...start }); setFormError(""); setPasswordTyped(false); setDetailsOpen(!!start.name); setNewKind(filter === "note" || filter === "api_key" ? filter : "login"); setNoteStart("blank"); setPanel(null); setDetail(null); setSiteError(false); setFormOpen(true); }
   /** False when a password change in progress asks to be finished first. */
   function openPanel(next: "import" | "export" | "tidy"): boolean { if (changeStays() || formStays(() => { closeForm(); openPanel(next); })) return false; fromTidy.current = undefined; closeForm(); setDetail(null); setPanel(next); return true; }
   function closePanel() { setPanel(null); setBrought(null); }
   /** Something is typed in the new item form, or an import runs: neither is thrown away for a file or a link. */
-  const atWork = () => importing.current || savePending.current || holdsTyped(currentForm.current);
+  const atWork = () => importing.current || savePending.current || typedIn(currentForm.current);
   const arrive = useRef({ file: (_: File): unknown => undefined, startWith: (_: unknown) => {} });
   arrive.current = {
     file: file => {
@@ -831,19 +861,32 @@ export function App() {
   function closeForm() { setFormOpen(false); setForm(blankForm()); setAsked(null); }
   /** True when the new item form holds something typed: it stays, and asks before it goes on to `then`. */
   function formStays(then: () => void): boolean {
-    if (!holdsTyped(currentForm.current)) return false;
+    if (!typedIn(currentForm.current)) return false;
     setAsked({ by: "press", then });
     // The question opens on its safe answer, once the More menu has closed and handed focus back.
     // Its ring shows after a press too: it says which answer Enter gives.
     setTimeout(() => library.current?.querySelector<HTMLElement>(".keep-writing")?.focus(BY_KEY), 0);
     return true;
   }
+  /** From the new item form to the login that is there already. Its site and username are all that was typed: no question then. */
+  function showSame() {
+    if (!same) return;
+    const item = same, go = () => { justSaved.current = true; closeForm(); showDetail(item); setTimeout(() => { if (focusFell()) focusOn('.item[aria-current="true"]', ".detail-close button"); }, 0); };
+    const { site: _site, username: _username, ...rest } = currentForm.current;
+    if (!holdsTyped({ ...blankForm(), ...rest }) || !formStays(go)) go();
+  }
   function keepWriting() { setAsked(null); focusOn(".create-card form input, .create-card form textarea"); }
+  /** In a box of several lines Enter starts a new one, so the platform's own send key saves. */
+  function onFormKey(e: KeyboardEvent) {
+    if (e.key !== "Enter" || !modPressed(e) || e.shiftKey || e.altKey || e.repeat || e.isComposing || (e.target as Element).tagName !== "TEXTAREA") return;
+    e.preventDefault();
+    (e.currentTarget as HTMLFormElement).requestSubmit();
+  }
   function onFormEscape(e: KeyboardEvent) {
     // Escape that ends an input method's composition is not a wish to close the form.
     if (e.key !== "Escape" || e.isComposing || e.keyCode === 229) return;
     if (asked?.by === "press") keepWriting();
-    else if (!asked && holdsTyped(currentForm.current)) setAsked({ by: "escape" });
+    else if (!asked && typedIn(currentForm.current)) setAsked({ by: "escape" });
     else closeForm();
   }
 
@@ -859,20 +902,24 @@ export function App() {
     }
   };
   const tidyStops = [".tidy-back", ".tidy-row .btn", ".tidy-card"];
-  useUnsaved(formOpen && holdsTyped(form));
+  useUnsaved(formOpen && typedIn(form));
   const card = formOpen ? "form" : panel;
   const wasCard = useRef(card);
   useEffect(() => {
     const before = wasCard.current;
     wasCard.current = card;
     if (before === card) return;
+    const saved = justSaved.current;
+    justSaved.current = false;
+    if (saved && !card) return;
     // After the More menu has closed and handed focus back.
     const timer = setTimeout(() => {
-      if (card) focusOn(".create-card form input, .create-card .bring-drop button", ".create-card");
+      if (card) focusOn(...(card === "form" && begun.current.site ? ['.create-card [autocomplete="username"]'] : []), ".create-card form input, .create-card .bring-drop button", ".create-card");
       else if (focusFell()) focusOn(before === "tidy" ? ".detail .btn" : before === "form" ? ".new-item" : '[aria-haspopup="menu"]', '[aria-haspopup="menu"]');
     }, 0);
     return () => clearTimeout(timer);
   }, [card]);
+  useEffect(() => { if (savedCount && focusFell()) focusOn(".new-item", '[aria-haspopup="menu"]'); }, [savedCount]);
   const detailId = detail?.id;
   const wasDetail = useRef(detailId);
   const wasAway = useRef(false);
@@ -1024,7 +1071,7 @@ export function App() {
           <div class="heading-actions">
             {/* Not beside the banner that says the same in full: waiting, locked, not allowed. */}
             {embedded && (vault.status === "unlocked" || message) && status}
-            {hasItems && !formOpen && !panel && !isChanging && <Button kind="primary" icon="plus" class="new-item" onClick={startCreate}>New item</Button>}
+            {hasItems && !formOpen && !panel && !isChanging && <Button kind="primary" icon="plus" class="new-item" onClick={() => startCreate()}>New item</Button>}
             <IconButton icon="more" label="More" haspopup="menu" expanded={!!menuAt} onClick={openMenu} />
           </div>
         </div>
@@ -1081,12 +1128,13 @@ export function App() {
               <button type="button" class={newKind === kind ? "active" : ""} aria-pressed={newKind === kind} onClick={() => { setNewKind(kind); setFormError(""); setSiteError(false); }}>{label}</button>
             ))}
           </div>
-          <form ref={kindFields} onSubmit={e => void saveItem(e)}>
+          <form ref={kindFields} onSubmit={e => void saveItem(e)} onKeyDown={onFormKey}>
             {newKind === "api_key" && <label class="field">Name<input required maxLength={500} value={form.name} onInput={e => setForm(current => ({ ...current, name: e.currentTarget.value }))} placeholder="e.g. Work account" /></label>}
             {newKind === "login" && <>
               <label class="field site-field">Site<input required aria-invalid={siteError} aria-describedby={siteError ? "vault-site-error" : undefined} inputMode="url" autoCapitalize="none" autoCorrect="off" spellcheck={false} value={form.site} onInput={e => { setSiteError(false); setForm(current => ({ ...current, site: e.currentTarget.value })); }} placeholder="e.g. example.com" /></label>
               {siteError && <p id="vault-site-error" class="error" role="alert">Give the site as a web address, such as example.com.</p>}
               <label class="field">Username<input autoComplete="username" autoCapitalize="none" autoCorrect="off" spellcheck={false} value={form.username} onInput={e => setForm(current => ({ ...current, username: e.currentTarget.value }))} /></label>
+              <p class="same-note" role="status">{same && <>This login is in Vault already. Saving makes a second one. <button type="button" class="change-link" onClick={showSame}>Show it</button></>}</p>
               <NewPassword value={form.password} describedBy={easy ? "vault-easy" : undefined} hideSignal={hideSignal} fleeting={inMainArea()} onCopy={copyAndReport}
                 onLeave={() => afterPress(() => setPasswordTyped(!!currentForm.current.password))} onInput={password => setForm(current => ({ ...current, password }))}
                 suggest={<UseGeneratedButton store={generatedStore} onUse={password => setForm(current => ({ ...current, password }))} />} />
@@ -1112,7 +1160,7 @@ export function App() {
               <Button size="sm" kind="ghost" class="keep-writing" onClick={keepWriting}>Keep writing</Button>
             </fieldset>}
             <div class="form-actions">
-              <Button kind="primary" type="submit" disabled={saving}>{saving ? "Saving…" : "Save item"}</Button>
+              <Button kind="primary" type="submit" disabled={saving} title={formatShortcut("Mod+Enter")}>{saving ? "Saving…" : "Save item"}</Button>
             </div>
           </form>
         </section>}
@@ -1128,7 +1176,8 @@ export function App() {
                 <span class="item-text">
                   <strong>{item.name}</strong>{(item.site || item.username) && <span class="sr-only">, {item.kind === "login" && `${kindLabel(item.kind)}, `}</span>}
                   {/* The small picture is not enough to tell a note from a login of the same name. */}
-                  <small>{item.kind !== "login" && <span class="item-kind">{kindLabel(item.kind)}{(item.site || item.username) && " · "}</span>}{itemLine(item)}</small>
+                  <small class={dated ? "dated" : undefined}><span class="item-line">{item.kind !== "login" && <span class="item-kind">{kindLabel(item.kind)}{(item.site || item.username) && " · "}</span>}{itemLine(item)}{named.has(item.id) && ` · ${item.username}`}</span>
+                    {dated && item.updatedAt !== undefined && <span class="item-when"> · changed {changedAgo(item.updatedAt)}</span>}</small>
                 </span>
                 {(reused.has(item.id) || item.hasTotp) && <span class="item-marks">
                   {reused.has(item.id) && <Chip size="sm" tone="warn" icon="warn">Reused password</Chip>}
@@ -1142,7 +1191,7 @@ export function App() {
             title={own.length ? noMatchTitle(query, filter === "all" ? "" : filter === "old" ? "Logins unchanged for a year" : filterLabel[filter]) : "Keep your passwords here"}
             body={own.length ? `${own.length} ${own.length === 1 ? "item is" : "items are"} saved. ${query.trim() ? "Clear the search" : "Show all items"} to see them again.` : "Import the ones your browser keeps, or save one by hand. They are sealed on this computer."}
             action={own.length ? { label: query.trim() ? "Clear search" : "Show all items", icon: query.trim() ? "x" : "list", onClick: () => { setQuery(""); setFilter("all"); searchRef.current?.focus(); } } : { label: "Import passwords from a browser", icon: "upload", onClick: () => openPanel("import") }}
-            secondary={own.length ? undefined : { label: "New item", icon: "plus", onClick: startCreate }} />)}
+            secondary={!own.length ? { label: "New item", icon: "plus", onClick: () => startCreate() } : missed ? { label: missed.site ? `New login for ${missed.site}` : "New item with this name", icon: "plus", onClick: () => startCreate(missed) } : undefined} />)}
 
           {detail && <section ref={detailBox} class="detail" aria-label={`Item details: ${detail.name}`} onKeyDown={e => { if (e.key === "Escape" && !e.isComposing) showDetail(null); }}>
             <span class="detail-close"><IconButton icon="x" label="Close item details" onClick={() => showDetail(null)} /></span>

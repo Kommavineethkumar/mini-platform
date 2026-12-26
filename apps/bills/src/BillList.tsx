@@ -1,14 +1,14 @@
 // “Coming up”: what to decide, what waits to be paid, then the payments by when they come, and what is over folded away.
-import { Button, Disclosure, EmptyPanel, Field, KindTile, ListRow, listStep, useKeepFocus, useListMotion } from "@mini/kit";
+import { Button, Disclosure, EmptyPanel, Field, KindTile, ListRow, listStep, RollingFigures, useKeepFocus, useListMotion } from "@mini/kit";
 import { type ComponentChildren, Fragment, type RefObject } from "preact";
 import { useRef, useState } from "preact/hooks";
 import { Amount, sayAmount, useMoney } from "./amounts";
 import { spokenDates } from "./days";
-import { add, type BillOut, byWhen, capital, type Decision, groups, type Overview, type PriceChange, rowAmount } from "./outlook";
+import { add, type BillOut, billsWord, byWhen, capital, type Decision, groups, type Overview, type PriceChange, rowAmount } from "./outlook";
 import { lookOf } from "./billPicture";
 import { newPriceText } from "./PricePagePart";
 import { holds } from "./teamSubs";
-import { useRowStops } from "@mini/kit/src/rowStops";
+import { BY_KEY, useRowStops } from "@mini/kit/src/rowStops";
 
 /** With this many bills, one is found by typing. */
 const SEARCH_FROM = 12;
@@ -99,6 +99,8 @@ export function BillList({ data, held, openId, ...on }: Acts & { data: Overview;
   const changes = data.priceChanges.filter((c) => found.has(c.id)), decide = data.decisions.filter((d) => found.has(d.id) && !changes.some((c) => c.id === d.id));
   // A bill goes to its next date, or leaves for the ones that are over: those may be folded away, so there it is another row.
   const coming = groups(shown);
+  // What is marked as paid a moment ago keeps its place, and is no longer in the sum.
+  const due = data.bills.filter((b) => b.group === "to-pay" && found.has(b.id));
   useListMotion(list, [...(decide.length + changes.length ? ["decide"] : []), ...changes.map((c) => `price ${c.id}`), ...decide.map((d) => `decide ${d.id}`), ...coming.flatMap((g) => [g.when, ...g.bills.map((b) => b.id)]), ...over.map((b) => `over ${b.id}`)]);
   const row = (b: BillOut, of: readonly number[]) => <Row key={b.id} bill={now.get(b.id) ?? b} held={held.get(b.id)} open={b.id === openId} amounts={of} onOpen={on.onOpen} onPaid={on.onPaid} />;
   // biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none
@@ -115,7 +117,10 @@ export function BillList({ data, held, openId, ...on }: Acts & { data: Overview;
       )}
       {coming.map((g) => (
         <section key={g.when} aria-labelledby={`bi-${g.when}`}>
-          <h2 id={`bi-${g.when}`} data-flip-key={g.when} class="bi-group mini-home-label" data-now={g.when === "to-pay" ? "" : undefined}>{g.title}</h2>
+          <div class="bi-group-head" data-flip-key={g.when}>
+            <h2 id={`bi-${g.when}`} class="bi-group mini-home-label" data-now={g.when === "to-pay" ? "" : undefined}>{g.title}</h2>
+            {g.when === "to-pay" && due.length > 1 && <p class="bi-group-sum muted"><RollingFigures text={`${capital(sayAmount(m, add(due.map(rowAmount), m.cash), due.some((b) => b.estimated)))} together`} /></p>}
+          </div>
           {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
           <ul class="bi-card mini-home-list" role="list">{g.bills.map((b) => row(b, amounts))}</ul>
         </section>
@@ -127,9 +132,15 @@ export function BillList({ data, held, openId, ...on }: Acts & { data: Overview;
     </Rows>
   );
   if (data.bills.length < SEARCH_FROM && !looking) return rows;
+  const used = shown.filter((b) => b.group !== "over");
+  const says = [used.length > 0 && `${billsWord(used.length)}, ${sayAmount(m, add(used.map((b) => b.perYear), m.cash), used.some((b) => b.changesEachTime))} a year`, over.length > 0 && `${over.length} ${gone.length === over.length ? "cancelled" : gone.length ? "cancelled or ended" : "ended"}`].filter(Boolean).join(", and ");
+  /** Down goes from the box to the first bill that was found. */
+  const into = (e: KeyboardEvent) => { if (e.key !== "ArrowDown" || e.isComposing) return; const first = list.current?.querySelector<HTMLElement>("li [data-col] button, li button[data-col]"); if (first) { e.preventDefault(); first.focus(BY_KEY); } };
   return (
     <div class="bi-many">
-      <Field ariaLabel="Search your bills" type="search" icon="search" placeholder="Search" value={query} onInput={setQuery} />
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: the arrow key only leaves the box for the list under it */}
+      <div onKeyDown={into}><Field ariaLabel="Search your bills" type="search" icon="search" placeholder="Search" value={query} onInput={setQuery} /></div>
+      <p class="bi-found muted" role="status">{looking ? says : ""}</p>
       {looking && !shown.length ? <EmptyPanel size="compact" icon="search" announce title="Nothing fits" action={{ label: "Show all bills", onClick: () => setQuery("") }} /> : rows}
     </div>
   );

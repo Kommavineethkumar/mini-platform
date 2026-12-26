@@ -70,6 +70,7 @@ mod updates;
 mod usage;
 mod vault_crud_totp;
 mod vault_self_manage;
+mod vibe;
 mod w10_off_worker;
 mod wave5_portal_chunk_bench;
 mod wave6_relay_web_bench;

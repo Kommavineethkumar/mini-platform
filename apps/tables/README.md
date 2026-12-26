@@ -104,6 +104,7 @@ when a new question is typed; those of the last question do not. Closing the ans
 | "what percentage of the spending is travel" | that part: 24% | every part of the whole, the one asked about standing out |
 | "the 5 biggest orders" | the rows themselves, in their order | which rows have the same value and did not fit; the table shows the same rows |
 | "categories over 1,000 in total" | 4 of 6 | the ones within the limit; the table leaves the others' rows out |
+| "which item sells best" | that item: Sourdough loaf | what it comes to, of the whole, and every item in that order; those that come to the same are all named |
 | "March against April" | $924.69 less | both months side by side; says so when one of them is not over yet |
 | "average spend per month" | the average, and over how many months | each month, with the average as a line across them |
 | "orders per day of the week", "newest first" | the figure for all of it | a list: days of the week do not run on, and time turned round is no chart |

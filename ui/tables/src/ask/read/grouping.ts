@@ -17,7 +17,7 @@ export function readGroups(draft: Draft): void {
   // "Which day of the week", "by weekday": a column that says "Monday" itself is as good as the dates, so with both it is a guess.
   const week = (): boolean => { const named = draft.sheet.columns.findIndex((_, i) => (calendarOf(draft.sheet, i) ?? []).length > 1 && wordsOf(draft.sheet, i).folds.slice(1).every((w) => weekdayNamed(w) >= 0)); if (named < 0) return inSteps("weekday"); if (draft.sheet.columns.some((c) => c.kind === "date")) draft.doubt = true; return set(named); };
   const busy = "(?:(?:is|has|on|the|are) )*(?:the )?(busiest|quietest)", busiest = (w: string): void => {
-    draft.measure = { of: "rows" }; draft.order = w === "busiest" ? "most" : "least";
+    draft.one = true; draft.measure = { of: "rows" }; draft.order = w === "busiest" ? "most" : "least";
     // A busy month has many rows. A busy person may have a few long ones.
     if (draft.by && draft.kind(draft.by.column) !== "date") draft.doubt = true;
     // Four lines of one order are no four orders.
@@ -51,8 +51,8 @@ export function readGroups(draft: Draft): void {
 
   // "Best selling item", "3 best customers", "worst month", "least popular item", "which item sells best". What makes one the best
   // is for the person to say, so this is never sure. "Least" is "fewest" by now.
-  const which = (step?: string, mark?: string): boolean => { const c = group(mark); return mark ? c !== null && set(c) : inSteps(unitOf(step ?? "")); };
-  const best = (word: string): string => { draft.order = /worst|fewest/.test(word) ? "least" : "most"; draft.doubt = true; return ";"; }, one = `(?:${unit}|${C})`, sort = "(?: (?:selling|sold|performing))?";
+  const which = (step?: string, mark?: string): boolean => { const c = group(mark); return mark ? c !== null && set(c, draft.stepNamed(mark)) : inSteps(unitOf(step ?? "")); };
+  const best = (word: string): string => { draft.one = true; draft.order = /worst|fewest/.test(word) ? "least" : "most"; draft.doubt = true; return ";"; }, one = `(?:${unit}|${C})`, sort = "(?: (?:selling|sold|performing))?";
   line.take(`(?:(?:which|what|who|was|is|are|were|the|our|my) )*(?:${N} )?(best|worst)${sort}(?: ${N})? ${one}`, (m) => { if (!which(m[4], m[5])) return null; const n = m[1] ?? m[3]; if (n) draft.few(n); return best(m[2]); });
   // "Biggest supplier", where a supplier has many rows: the one with the most to its name. "Highest price" and "biggest order" are not groups.
   line.take(`(?:(?:which|what|who|was|is|are|were|the|our|my) )*(highest|lowest) ${C}`, (m) => {
@@ -71,10 +71,10 @@ export function readGroups(draft: Draft): void {
   // "The team with the most hours" asks which team.
   const sized = `(?: (?:with|that|which|has|is))+(?= (?:the )?(?:${MOST}|${LEAST}) )`;
   if (!line.has("which C\\d+")) {
-    line.take(`(?:the )?${C}${sized}`, (m) => { const c = group(m[1]); if (c === null || !set(c)) return null; draft.which = true; return ";"; });
+    line.take(`(?:the )?${C}${sized}`, (m) => { const c = group(m[1]); if (c === null || !set(c, draft.stepNamed(m[1]))) return null; draft.which = true; return ";"; });
     line.take(`(?:the )?${unit}${sized}`, (m) => { if (!inSteps(unitOf(m[1]))) return null; draft.which = true; return ";"; });
   }
-  line.take(`(?:which|what) (?:of (?:the )?)?${C}`, (m) => { const c = group(m[1]); if (c === null || !set(c)) return null; draft.which = true; return ";"; });
+  line.take(`(?:which|what) (?:of (?:the )?)?${C}`, (m) => { const c = group(m[1]); if (c === null || !set(c, draft.stepNamed(m[1]))) return null; draft.which = true; return ";"; });
   line.take(`(?:which|what) ${unit}${of}`, (m) => { if (!inSteps(unitOf(m[1]), m[2])) return null; draft.which = true; return ";"; });
 
   const by = "(?:(?:split|grouped|group|broken down|breakdown|broken) )?(?:(?:for|in|of|from|on|with) )?(?:by|per|across)(?: (?:by|per|all|the|different|of))*";
@@ -86,7 +86,7 @@ export function readGroups(draft: Draft): void {
   line.take(`${by} ${C}(?: by| per)? ${unit}`, (m) => { const c = line.ref(m[1], "col"); return c?.cols.some((i) => draft.kind(i) === "date") && inSteps(unitOf(m[2]), m[1]) ? ";" : null; });
   line.take(`${by} ${C}`, (m) => {
     const c = group(m[1]);
-    if (c !== null) return set(c) ? ";" : null;
+    if (c !== null) return set(c, draft.stepNamed(m[1])) ? ";" : null;
     if (draft.size) return null;
     draft.size = m[1];
     return ";";

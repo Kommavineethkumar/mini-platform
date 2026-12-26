@@ -57,7 +57,8 @@ function newsOf(watches: readonly Watch[], events: readonly WatchEvent[], seen: 
   return [...out.values()].filter((n) => says(n) !== was(n)).sort((a, b) => b.last.at - a.last.at);
 }
 /** An answer the person wants every time is news every time, also when it is the same one. */
-const eachTime = (n: News): boolean => n.watch.rule.kind === "answer" && n.watch.rule.speak === "each";
+export const everyTime = (w: Watch): boolean => w.rule.kind === "answer" && w.rule.speak === "each";
+const eachTime = (n: News): boolean => everyTime(n.watch);
 /** A mark that is the same whenever the page says the same, and the one for what it said when the person last looked. */
 export const says = (n: News): string => n.last.answer ? `${eachTime(n) ? `${n.last.at} ` : ""}${answerWords(n.last.answer)}` : n.last.added?.join("\n") || n.last.quote || `-${n.last.gone?.join("\n") ?? ""}`;
 export const was = (n: News): string => n.first.answer ? (n.first.was && !eachTime(n) ? answerWords(n.first.was) : "") : n.first.gone?.join("\n") || "";
@@ -69,11 +70,11 @@ const updateOf = ({ watch: w, last: e, times, seenAt }: News): PageUpdate => ({
   ...(e.quote ? { quote: e.quote } : {}), ...(w.rule.kind === "stock" ? { now: "It can be bought now" } : w.rule.kind === "price" && e.price ? { now: `It costs ${priceWords(e.price)} now` } : e.posts ? { now: foundWords(e.posts, w.ask), posts: e.posts } : {}), ...(e.added ? { added: e.added } : {}), ...(e.gone ? { gone: e.gone } : {}), ...(w.owner.appId ? { appId: w.owner.appId } : {}),
 });
 
-export async function readNewsOf(ctx: StoreCtx, readWatches: (ctx: StoreCtx) => Promise<Watch[]> = readKeptWatches): Promise<{ watches: Watch[]; news: News[] }> {
+export async function readNewsOf(ctx: StoreCtx, readWatches: (ctx: StoreCtx) => Promise<Watch[]> = readKeptWatches): Promise<{ watches: Watch[]; news: News[]; events: WatchEvent[]; seen: Seen }> {
   const [all, events, seen, never] = await Promise.all([readWatches(ctx), readEvents(ctx), get<unknown>(ctx, WATCH_KV.seen), get<unknown>(ctx, NEVER_KV_KEY)]);
   // A site the person has since put on the list Mini never keeps pages of is not spoken of either.
   const hosts = readNeverList(never), watches = all.filter((w) => !onNeverList(w.url, hosts));
-  return { watches, news: newsOf(watches, events, seenOf(seen)) };
+  return { watches, news: newsOf(watches, events, seenOf(seen)), events, seen: seenOf(seen) };
 }
 export const readUpdates = async (ctx: StoreCtx): Promise<PageUpdate[]> => (await readNewsOf(ctx)).news.map(updateOf);
 /** The same, and how many pages are being watched: what a place says when nothing is new. */

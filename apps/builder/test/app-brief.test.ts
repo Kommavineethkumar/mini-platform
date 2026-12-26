@@ -106,10 +106,11 @@ describe("the meta-prompt", () => {
 
   it("asks the planner for one STYLE line of four table values, and nothing else about looks", () => {
     const text = briefSystemPrompt();
-    expect(text).toContain(`STYLE: <${LAYOUTS.join("|")}> <${ACCENTS.join("|")}|#rrggbb> <${DENSITIES.join("|")}> <${DISPLAYS.join("|")}>`);
-    expect(text).toContain("when the person named a layout, size or typeface, pick the closest value");
+    expect(text).toContain(`STYLE: <${LAYOUTS.join("|")}>, then only what the person named: <${ACCENTS.join("|")}|#rrggbb> <${DENSITIES.join("|")}> <${DISPLAYS.join("|")}>`);
+    // Every app has a house style, so a colour, size or typeface is written only when the person named one (vibe/styles.ts).
+    expect(text).toContain("leave them out unless the person named one: then write the closest value");
     // The person's own colour wins over the four accents, as planner rule 2 says ("every ... colour ... stays, exactly").
-    expect(text).toContain("when they named a colour, write it as one #rrggbb in place of the accent word");
+    expect(text).toContain("a colour as one #rrggbb in place of the accent word");
     expect(text).not.toContain("layout, colour, size or typeface, pick the closest value");
     expect(text).not.toContain("RECIPE");
     expect(text).not.toContain("art director");
@@ -165,10 +166,18 @@ describe("runTurn with plan", () => {
     expect(calls[1].messages[1].content).toContain(BRIEF);
     expect(calls[1].messages[1].content).not.toContain("STYLE");
     expect(calls[1].messages[1].content).toContain(pageText(parseStyle("board")));
-    expect(readStyle(result.draft.app?.html ?? "")).toEqual(parseStyle("board teal compact book"));
+    expect(readStyle(result.draft.app?.html ?? "")).toEqual(parseStyle("board blue regular sans @mini")); // the person named no colour, size or typeface
     expect(lines.slice(0, 3)).toEqual([PROGRESS.reading, PROGRESS.planning, PROGRESS.writing]);
     // The person's own words are what the turn keeps, not the brief.
     expect(result.draft.app?.turns[0].ask).toBe("A tally counter");
+  });
+
+  it("makes a new app in the style it is given, and the person's own words come first", async () => {
+    const house = { id: "house", name: "House", look: { accent: "#0e7490", density: "compact" }, rules: ["Say technician"] } as const;
+    const made = async (ask: string, line: string) => { const { model } = fakeModel([`${BRIEF}\nSTYLE: ${line}`, APP]); return readStyle((await runTurn({ ...turn(model).req, ask, house })).draft.app?.html ?? ""); };
+    expect(await made("A tally counter", "board teal")).toEqual(parseStyle("board #0e7490 compact sans @house"));
+    expect(await made("A tally counter in dark green", "board #14532d")).toEqual(parseStyle("board #14532d compact sans @house"));
+    expect(await made("A tally counter, colourful", "board")).toEqual(parseStyle("board #0e7490 compact sans @house"));
   });
 
   it("writes the app from the request alone, in the default style, when the plan fails or says nothing", async () => {
@@ -182,7 +191,7 @@ describe("runTurn with plan", () => {
       expect(calls).toHaveLength(script.length);
       const build = calls.at(-1)?.messages[1].content ?? "";
       expect(build).toBe(`A tally counter\n\n${pageText(DEFAULT_STYLE)}`);
-      expect(readStyle(result.draft.app?.html ?? "")).toEqual(DEFAULT_STYLE);
+      expect(readStyle(result.draft.app?.html ?? "")).toEqual({ ...DEFAULT_STYLE, of: "mini" });
     }
   });
 

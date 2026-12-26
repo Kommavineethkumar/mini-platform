@@ -19,13 +19,13 @@ import { keepMorning, morningOf, readReminded, reminder } from "./reminder";
 import { readCopies, readHere } from "@mini/sdk/teamCopy";
 import { type SharedList, sharedList, type TeamCopy, teamLinks } from "./teamGlance";
 import {
-  compareNames, findByName, giveBack, lend, newThing, PHOTOS_MAX, problem, readThing, THINGS_MAX, withFields, type LendFields, type PastLoan, type Thing, type ThingFields,
+  borrowersOf, compareNames, findByName, giveBack, lend, newThing, PHOTOS_MAX, problem, readThing, THINGS_MAX, withFields, type LendFields, type PastLoan, type Thing, type ThingFields,
 } from "./thing";
 
 /** How to take a change back: one of these actions with its input (CONTRACT, "Undo from the bar"). The view's toast runs it too. */
 export interface Undo { action: string; input: Record<string, unknown>; title: string }
 export interface Changed { thing: ThingRow; undo?: Undo }
-export interface ThingList { today: string; summary: string; currency: string; /** False while the currency is only a guess. */ decided: boolean; counts: Counts; things: ThingRow[]; places: string[]; deleted: number }
+export interface ThingList { today: string; summary: string; currency: string; /** False while the currency is only a guess. */ decided: boolean; counts: Counts; things: ThingRow[]; places: string[]; /** Who something was lent to, whoever had something last first. */ people: string[]; deleted: number }
 export interface Deleted { id: string; kind: "thing" | "photo"; name: string; when: string }
 interface Which { id?: string; name?: string }
 interface PhotoOf { id: string; photo: string }
@@ -282,7 +282,7 @@ export default defineWorker<Actions>({
     const day = today();
     const [all, money, ...bins] = await Promise.all([readAll(ctx), currencyIn(ctx), ...[binKey(""), CUT].map((p) => ctx.cap<{ keys: string[] }>("storage.kv", "list", { prefix: p }))]);
     const things = all.map((t) => rowOf(t, day)).sort(compareNames), counts = countsOf(things);
-    return { today: day, summary: summaryText(counts), currency: money.code, decided: money.decided, counts, things, places: placesOf(things), deleted: bins.reduce((n, b) => n + b.keys.length, 0) };
+    return { today: day, summary: summaryText(counts), currency: money.code, decided: money.decided, counts, things, places: placesOf(things), people: borrowersOf(all), deleted: bins.reduce((n, b) => n + b.keys.length, 0) };
   },
 
   async "belongings.photo.add.v1"(input, ctx) {

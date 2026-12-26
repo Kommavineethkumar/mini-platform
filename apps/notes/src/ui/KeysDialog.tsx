@@ -4,11 +4,14 @@
 import { Dialog, formatShortcut } from "@mini/kit";
 import { KeyList, type KeyListGroup } from "@mini/kit/src/keyList";
 import { useLabSwitch } from "../labSwitch";
+import { DELETE_KEY } from "./useRowMenu";
 
 type Row = readonly [does: string, keys: readonly string[], words?: string, lab?: "find" | "format" | "print"];
 const LABS = { find: "Find and replace in a note", format: "Format the words you choose", print: "Print a note" } as const;
 const GROUPS: readonly (readonly [string, readonly Row[]])[] = [
   ["In a note", [
+    ["Tick a to-do, or make one of the line", ["Mod+Enter"], "checkbox done check checklist task"],
+    ["Link to another note", ["[["], "wiki reference title"],
     ["Move a line, a list item or a heading’s whole part up", ["Alt+Shift+ArrowUp"], "reorder arrange section above"],
     ["Move it down", ["Alt+Shift+ArrowDown"], "reorder arrange section line list item below"],
     ["Set a list item in, or back out", ["Tab", "Shift+Tab"], "indent outdent level nested"],
@@ -24,8 +27,12 @@ const GROUPS: readonly (readonly [string, readonly Row[]])[] = [
   ]],
   ["Your notes", [
     ["New note", ["Mod+N"], "add create"],
-    ["Search notes", ["/"], "find"],
+    ["Search notes", ["/", "Mod+F"], "find look for"],
+    ["Open the first match, from the search", ["Enter"], "result found"],
     ["Go through the list", ["ArrowUp", "ArrowDown"], "next previous note"],
+    ["Go from the list into the open note", ["ArrowRight"], "write text editor focus"],
+    ["Move the note of a row to Trash", [DELETE_KEY], "delete remove"],
+    ["Pin, copy or delete from a row", ["Shift+F10"], "menu right click actions"],
     ["Change between Write and Preview", ["Mod+E"], "read look markdown"],
     ["Save now", ["Mod+S"], "keep"],
   ]],

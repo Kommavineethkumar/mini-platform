@@ -84,13 +84,18 @@ pub fn where_for_action(def: &ActionDef, input: &Value) -> Option<String> {
 
 /// Like [`where_for_action`], with the input key it came from.
 fn where_key_for_action(def: &ActionDef, input: &Value) -> Option<(&'static str, String)> {
+    where_given_for_action(def, input).map(|(k, v, _)| (k, v))
+}
+
+/// The same, and the input as it was given: an address with its scheme and port.
+fn where_given_for_action<'a>(def: &ActionDef, input: &'a Value) -> Option<(&'static str, String, &'a str)> {
     let props = declared_properties(def)?;
     for k in WHERE_KEYS {
         if !props.contains_key(k) {
             continue;
         }
-        if let Some(v) = input.get(k).and_then(|v| v.as_str()).and_then(|u| where_value(k, u)) {
-            return Some((k, v));
+        if let Some((v, given)) = input.get(k).and_then(|v| v.as_str()).and_then(|u| Some((where_value(k, u)?, u))) {
+            return Some((k, v, given));
         }
     }
     None
@@ -2181,15 +2186,13 @@ async fn invoke_inner(state: &S, actor: Actor, req: InvokeRequest, mode: Option<
     // for navigations an agent tab makes on its own (apps/browser/src/orgPolicy.ts).
     if let Some(eff) = &org_eff {
         if !matches!(verdict, Verdict::Deny(_)) {
-            if let Some(site) = site_for_action(def, &req.input) {
+            if let (Some(site), Some((_, _, address))) = (site_for_action(def, &req.input), where_given_for_action(def, &req.input)) {
                 if let Some(list) = crate::policy::agent_domains(eff) {
-                    if !crate::policy::domain_listed(&list, &site, false) {
+                    if let Err(only) = list.allows(address) {
+                        let listed = only.map_or_else(|| format!("{site} is not one of them"), |only| format!("lists {site} only as {only}"));
                         verdict = Verdict::Deny(
-                            MiniError::new(
-                                ErrorCode::DeniedByRule,
-                                format!("Your organisation's policy only lets the agent work on certain sites, and {site} is not one of them."),
-                            )
-                            .with_detail(json!({ "policy": "agent.domains", "site": site })),
+                            MiniError::new(ErrorCode::DeniedByRule, format!("Your organisation's policy only lets the agent work on certain sites, and {listed}."))
+                                .with_detail(json!({ "policy": "agent.domains", "site": site })),
                         );
                     }
                 }

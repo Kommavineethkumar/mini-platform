@@ -52,7 +52,7 @@ export class Asker {
     // Rows counted where a sum was asked for look like an answer: what keeps the column from being added up is said beside them.
     const why = (question ?? mine.question)?.measure.of === "rows" || (!question && !mine.question) ? unadded(v.shown, words) : null, said = why ? say.unaddedWords(v.shown, why) : undefined;
     if (question) { desk.ask(question, { words: field, byModel: true, ...(said ? { note: said } : {}) }, f, v); return; }
-    const note = said ?? unsure(mine.missed, went, !!mine.question, headings(v.shown, v.starters));
+    const note = said ?? unsure(mine.missed, went, !!mine.question, headings(v.shown, v.starters), mine.second === undefined ? undefined : v.shown.columns[mine.second]?.name);
     if (mine.question) desk.ask(mine.question, { words: field, note, sent }, f, v); else desk.putAway({ words: field, note, sent }, f, v);
   }
 

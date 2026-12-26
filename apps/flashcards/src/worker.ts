@@ -52,7 +52,7 @@ export type Actions = {
   "flashcards.sources.check.v1": { input: { deck: string }; output: { sources: SourceState[] } };
   "flashcards.review.days.v1": { input: { deck?: string; days?: number }; output: { days: { date: string; cards: number; minutes: number }[] } };
   "flashcards.cards.update.v1": { input: { deck: string; card: string; front?: string; back?: string; paused?: boolean; expected?: Sides }; output: { card: Card; undo: Undo | null } };
-  "flashcards.cards.move.v1": { input: { deck: string; cards: string[]; to: string }; output: { deck: DeckName; cards: string[]; undo: Undo } };
+  "flashcards.cards.move.v1": { input: { deck: string; cards: string[]; to: string; create?: boolean; emptyDeckToo?: boolean }; output: { deck: DeckName & { created?: boolean }; cards: string[]; undo: Undo } };
   "flashcards.cards.delete.v1": { input: { deck: string; cards: string[]; emptyDeckToo?: boolean }; output: { removed: Card[]; deckRemoved: boolean; undo?: Undo } };
   "flashcards.cards.restore.v1": { input: { deck: string; cards?: Card[]; kept?: string; again?: boolean }; output: { restored: number; removed?: number; undo?: Undo } };
   "flashcards.deck.get.v1": { input: { deck: string }; output: { deck: DeckRow; cards: CardRow[] } };
@@ -240,14 +240,18 @@ export default defineWorker<Actions>({
   },
 
   async "flashcards.cards.move.v1"(input, ctx) {
-    const from = await deckOf(ctx, input.deck), to = await deckOf(ctx, input.to);
+    const from = await deckOf(ctx, input.deck);
+    if (input.create === true && !text(input.to)) throw new Refusal("Give the new deck a name.");
+    const { deck: to, create } = input.create === true ? await deckToFill(ctx, text(input.to)) : { deck: await deckOf(ctx, input.to), create: false };
     if (from.id === to.id) throw new Refusal("The card is already in that deck.");
     const ids = idsOf(input.cards);
-    return editBooks(ctx, [{ id: from.id, chunks: chunksOf(ids) }, { id: to.id }], ([a, b]) => {
+    const done = await editBooks(ctx, [{ id: from.id, chunks: chunksOf(ids) }, { id: to.id, ...(create ? { create: to } : {}) }], ([a, b]) => {
       const source = oneBook(a ? [a] : []), target = oneBook(b ? [b] : []);
       const cards = ids.map((id) => addCard(target, removeCard(source, id)).id);
-      return { deck: named(to), cards, undo: { action: "flashcards.cards.move.v1", input: { deck: to.id, cards, to: from.id }, title: `Move ${counted(cards.length, "card")} back to ${from.name}` } };
+      return { cards, empty: source.deck.total === 0 };
     });
+    if (input.emptyDeckToo === true && done.empty) await deleteDeck(ctx, from.id, true);
+    return { deck: { ...named(to), ...(create ? { created: true } : {}) }, cards: done.cards, undo: { action: "flashcards.cards.move.v1", input: { deck: to.id, cards: done.cards, to: from.id, ...(create ? { emptyDeckToo: true } : {}) }, title: `Move ${counted(done.cards.length, "card")} back to ${from.name}` } };
   },
 
   async "flashcards.cards.delete.v1"(input, ctx) {

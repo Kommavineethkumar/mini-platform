@@ -204,13 +204,16 @@ function NeedsYou({ inst, state, preview }: { inst: Instance; state: WState; pre
   useEffect(() => {
     if (preview || !count) return;
     const key = (e: KeyboardEvent) => {
+      // While editing the keys are the layout's: Enter on a tile or on a widget in the catalog must not open a request as well.
+      if (e.defaultPrevented || store.editing.peek()) return;
       const target = e.target instanceof HTMLElement ? e.target : null;
       if (target?.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target?.tagName ?? "") || e.altKey || e.ctrlKey || e.metaKey) return;
       if (document.querySelector('[role="dialog"], [aria-modal="true"]')) return;
       if (e.key === "Enter" && target?.closest('button, a, summary, [role="button"], [role="tab"], [role="menuitem"]')) return;
       const index = Math.min(selected, count - 1);
       // The keys act on a row that the focus may not be on, so the row they moved to is said as well as drawn.
-      const go = (to: number) => { e.preventDefault(); setSelected(to); setSaid(`${requests[to]?.summary ?? (runs[to - requests.length]?.title || "Agent run")}, ${to + 1} of ${count}`); };
+      // Past the last row and before the first the arrows are the page's again, so it scrolls.
+      const go = (to: number) => { if (to === index && e.key.startsWith("Arrow")) return; e.preventDefault(); setSelected(to); setSaid(`${requests[to]?.summary ?? (runs[to - requests.length]?.title || "Agent run")}, ${to + 1} of ${count}`); };
       if (e.key === "j" || e.key === "ArrowDown") go(Math.min(index + 1, count - 1));
       else if (e.key === "k" || e.key === "ArrowUp") go(Math.max(index - 1, 0));
       else if (e.key === "Enter" || e.key === "o") { e.preventDefault(); if (index < requests.length) openRequests(requests[index]?.id); else { const run = runs[index - requests.length]; if (run) openRun(run); } }

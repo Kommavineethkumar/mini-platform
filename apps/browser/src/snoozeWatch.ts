@@ -16,11 +16,13 @@ const refOf = (tabId: string, since: number) => `${PREFIX}${since}:${tabId}`;
 const tabOfRef = (ref: string) => ref.slice(ref.indexOf(":", PREFIX.length) + 1);
 /** Once a minute this runs: it starts no more looks after this long, and what is left comes a minute later. */
 const BUDGET_MS = 40_000;
+/** A page that changed waits this long at most for the watches of the same page, when they cannot be looked at now. */
+const TOGETHER_MS = 5 * 60_000;
 
 type Waiting = Tab & { snoozeChange: SnoozeChange };
 const waits = (t: Tab): t is Waiting => !t.private && !!t.snoozedUntil && !!t.snoozeChange;
 /** What became of a tab that waited: back with a reason (`back`), or away until its latest day after all (`why`). */
-export interface Outcome { id: string; since: number; back?: SnoozeBack; why?: BackWhy }
+export interface Outcome { id: string; since: number; back?: SnoozeBack; /** When the change was first seen. */ first?: number; why?: BackWhy }
 
 /**
  * One round. The caller writes the outcomes to the tab list, then calls `finish`: only then is what was kept of their pages let go, so
@@ -66,8 +68,9 @@ export async function tendWaits(asked: Ctx, tabs: readonly Tab[], from = Date.no
           if (!wait) { await keep(firstLook(since, look)); break; }
           const said = nextLook(wait, look);
           if (said.news) {
-            await catchUp(ctx, watch).catch((e) => ctx.log?.("snooze until a change: the page's watches look later", String((e as { code?: string })?.code ?? "error")));
-            done({ back: { why: "changed", at: Date.now(), ...said.news } });
+            const all = await catchUp(ctx, watch).catch((e) => { ctx.log?.("snooze until a change: the page's watches look later", String((e as { code?: string })?.code ?? "error")); return true; });
+            if (!all && Date.now() - watch.lastOkAt < TOGETHER_MS) break;
+            done({ back: { why: "changed", at: Date.now(), ...said.news }, first: wait.at });
             break;
           }
           if (said.restless) { stuck("restless"); break; }

@@ -160,7 +160,6 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   fork: "Open a past layout in a new room, and keep the one you have.",
   formblanks: "See which fields of a PDF form are still empty.",
   framehop: "Move a shape into or out of a frame with the keyboard.",
-  framerefused: "Says so when a site cannot be shown here, and offers a new tab.",
   genui: "The Agent can ask with buttons and small forms, and your press is the answer.",
   getready: "Says who is coming, what to talk about and what last time left, shortly before a meeting.",
   gitchanges: "See which files changed since your last commit, and have the Agent review them.",

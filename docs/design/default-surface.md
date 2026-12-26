@@ -55,8 +55,10 @@ by default, so a person who had turned it off stays off.
 * Four tools of the Browser, chosen by the owner on 2026-12-24. Mark up a page (`labsMarkup`) is **Take a picture of this page…** and Save
   what's on this page (`labsCollect`) is **Save what's on this page…**, both behind More…, under Save from this page. A card for
   finished downloads (`labsDownloads`) shows when a download ends. Gathered highlights (`labsGathered`) shows once words are marked in
-  Reader. A fifth, This site does not allow embedding (`labsFrameRefused`), was chosen too and stays in Labs: Mini's app frames have an
-  origin of their own, so the refusal cannot be read there and the note never shows.
+  Reader.
+* This site does not allow embedding (`labsFrameRefused`), chosen the same day, followed on 2026-12-26 as **Say when a site can't be shown**. It
+  had to wait because Mini's app frames have an origin of their own and can't see a refusal; the Browser now asks the site for its headers.
+  It shows only in a web browser (`mini serve`), in place of what was a blank page.
 * What changed on a page (`labsLookAgain`) is **Show what changed since your last visit**, a switch at the end of the Browser's Watched
   pages, chosen by the owner on 2026-12-24. It is the one that stays off until somebody turns it on: it keeps the text of the pages a
   person visits. Whoever had it on in Labs keeps it, with everything it kept.

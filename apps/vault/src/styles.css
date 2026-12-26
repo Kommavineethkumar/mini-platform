@@ -259,6 +259,10 @@ h1, h2, h3, p { margin: 0; }
 }
 .item-text strong { font-size: var(--fs-body); font-weight: var(--fw-medium); color: var(--ink); }
 .item-text small { color: var(--muted); font-size: var(--fs-meta); margin-top: 1px; }
+/* When it was changed stays whole, and what stands before it is cut. */
+.item-text small.dated { display: flex; }
+.item-line { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.item-when { flex: none; white-space: pre; }
 
 /* Detail inspector */
 @media (min-width: 641px) { .shell:not(.changing) .detail { position: sticky; top: var(--sp-3); } }
@@ -600,7 +604,8 @@ h1, h2, h3, p { margin: 0; }
 .new-password > button { flex: none; }
 .easy-note, .check-answer.easy { color: var(--warn-ink); }
 .easy-note, .check-answer { font-size: var(--fs-sm); line-height: var(--lh); text-wrap: pretty; }
-.easy-note:empty, .check-answer:empty { display: none; }
+.easy-note:empty, .check-answer:empty, .same-note:empty { display: none; }
+.same-note { margin: 0 0 var(--sp-25); color: var(--ink2); font-size: var(--fs-sm); line-height: var(--lh); text-wrap: pretty; }
 .check-answer { margin-top: var(--sp-2); }
 .easy-note { margin-bottom: var(--sp-25); }
 

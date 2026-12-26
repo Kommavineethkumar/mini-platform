@@ -320,3 +320,16 @@ it("shows what was planned or closed elsewhere while it is open, and only for it
   expect(root.textContent).toContain("From the Agent");
   expect(reads()).toBe(before + 1); // several at once are one read
 });
+
+it("closes an hour that has begun as planned in one press, with Undo, and not one still to come", async () => {
+  seed("a", TODAY, "09:00", "Mail"); seed("b", TODAY, "14:00", "Review");
+  await open();
+  await press("More for Review");
+  expect(find("Happened as planned")).toBeUndefined();
+  await press("More for Review"); await press("More for Mail"); await press("Happened as planned");
+  expect(host.store.get("capital.hours.a")).toMatchObject({ status: "completed", actualActivity: "Mail", output: "" });
+  expect(toast()).toContain("Closed “Mail” as planned");
+  expect(document.activeElement?.getAttribute("aria-label")).toBe("Change Mail"); // where what it gave can still be written down
+  await press("Undo");
+  expect(hours()).toEqual(["09:00 Mail", "14:00 Review"]);
+});

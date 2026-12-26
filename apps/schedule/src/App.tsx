@@ -15,6 +15,7 @@ import { openLinksAsGroup } from "./openLinks";
 import { withWayBack } from "./openTogether";
 import type { CollabScope } from "@mini/types";
 import { shortcutFor, type Shortcut } from "./keys";
+import { EventMenu, useEventMenu } from "./EventMenu";
 import { WorkHoursDialog } from "./WorkHoursDialog";
 import { COMMON, HOURS_KEY, hoursOf, hoursSaid, hoursShort, reachSaid, sameHours, usualOf, worksOn, type WorkHours } from "./workHours";
 import { isWholeDays, wholeSaid } from "./wholeDays";
@@ -216,9 +217,9 @@ const eventFingerprint = (event: ScheduleEvent): string =>
   JSON.stringify(event, (_key, value) => value && typeof value === "object" && !Array.isArray(value)
     ? Object.fromEntries(Object.keys(value).sort().map(key => [key, value[key]])) : value);
 
-const VIEWS: { value: View; label: string }[] = [{ value: "week", label: "Week" }, { value: "day", label: "Day" }, { value: "month", label: "Month" }, { value: "agenda", label: "Agenda" }];
+const VIEWS: { value: View; label: string; key?: string }[] = [{ value: "week", label: "Week", key: "W" }, { value: "day", label: "Day", key: "D" }, { value: "month", label: "Month", key: "M" }, { value: "agenda", label: "Agenda", key: "A" }];
 /** With the River lab on, one more view shows one day as a river. */
-const RIVER_VIEWS: { value: View; label: string }[] = [...VIEWS, { value: "river", label: "At a glance" }];
+const RIVER_VIEWS: typeof VIEWS = [...VIEWS, { value: "river", label: "At a glance" }];
 /** A block just planned in the River, kept so it can be taken back: the room it is in and the version that was written. */
 type Planned = { id: string; taskId: string | undefined; day: number; private: boolean; seq: number; title: string; when: string };
 const DAY_MS = 1440 * MINUTE;
@@ -1448,6 +1449,13 @@ export function App() {
     else if (s === "today") goToday();
     else if (s === "date") setDating(true);
     else if (s === "undo") undoLast.current?.();
+    else if (s === "new") { if (canCreate) newEvent(); }
+    else if (s === "day") {
+      // The day the keyboard is on, where it is on one.
+      const on = dayFromKey(document.activeElement?.closest<HTMLElement>("[data-day]")?.dataset.day ?? "");
+      if (on === null) chooseView("day"); else openDay(on);
+    }
+    else if (s === "week" || s === "month" || s === "agenda") chooseView(s);
     else stepBy(s === "previous" ? -1 : 1);
   };
   const clearSearch = () => { setQuery(""); searchRegion.current?.querySelector("input")?.focus(); };
@@ -2585,6 +2593,30 @@ export function App() {
     if (next !== view) portfolio.close();
     setView(next);
   };
+  const openDay = (day: number) => { setAnchor(day); chooseView("day"); };
+
+  // The menu of one event (EventMenu.tsx), and Delete on the one that has the keyboard.
+  const storedOf = (o: Occurrence) => stored.find((s) => s.id === o.eventId && s.private === o.private);
+  /** Off this person's own schedule at once, with an Undo. What others see too is deleted from the event itself. */
+  const mayDelete = (o: Occurrence) => !o.readOnly && (o.private || scope.kind === "personal") && !!storedOf(o);
+  const deleteHere = (id: string) => {
+    const o = occurrences.find((x) => x.id === id), s = o && storedOf(o);
+    const seq = o && (o.private ? ps : rs).entries.find((e) => e.id === o.eventId)?.seq;
+    if (!o || !s || seq === undefined || !mayDelete(o)) return;
+    setNotice(null); setInfo(null); setSpoken(""); offerOnly(null);
+    const cards = () => [...(page.current?.querySelectorAll<HTMLElement>("button[data-occ]") ?? [])];
+    const at = cards().findIndex((c) => c.dataset.occ === id);
+    void removeEvent(s, seq, "one", o.day, undefined).then(() => requestAnimationFrame(() => {
+      // The keyboard goes to the event that took its place, so a second Delete, or an arrow, goes on from there.
+      if (document.activeElement && document.activeElement !== document.body) return;
+      const left = cards();
+      left[Math.min(Math.max(at, 0), left.length - 1)]?.focus({ preventScroll: true });
+    }), (e) => setNotice(explain(e)));
+  };
+  const eventMenu = useEventMenu(page, onShortcut.current !== null, deleteHere);
+  const menuOn = eventMenu.at ? occurrences.find((o) => o.id === eventMenu.at?.id) : undefined;
+  // An event that somebody else deletes takes its menu with it.
+  useEffect(() => { if (eventMenu.at && !menuOn) eventMenu.close(); }, [eventMenu, menuOn]);
 
   // The header's More menu: the other apps' dates to show, a retry for Tasks due, the shared portfolio milestones, and
   // calendar files (export, import). It is drawn only when at least one of those applies here.
@@ -3091,7 +3123,7 @@ export function App() {
           setQuery(value);
           if (view === "river" && value.trim()) { focusAgendaSearch.current = true; chooseView("agenda"); }
         }} />{!query && stored.length > 0 && readsEnglish(navigator.language) && <p class="ask-hint">Type “thursday afternoon” to see if you are free.</p>}</div>
-        <Segmented label="View" items={river ? RIVER_VIEWS : VIEWS} value={view} onChange={chooseView} />
+        <Segmented label="View" items={(river ? RIVER_VIEWS : VIEWS).map((v) => ({ value: v.value, label: v.key ? <span title={`${v.label} (${v.key})`}>{v.label}</span> : v.label }))} value={view} onChange={chooseView} />
         <PresenceStack peers={rs.peers} />
         <CollabStatusPill scope={scope} peers={rs.peers} status={rs.status} compact onWho={() => mini.collab.who?.()} />
         <span class="more-wrap" ref={moreWrap}>
@@ -3103,7 +3135,7 @@ export function App() {
             }} />
           {unavailableShown.length > 0 && <span class="more-dot" aria-hidden="true" />}
         </span>
-        <Button kind={(fitShown && fit.open) || restOpen || offersNew ? undefined : "primary"} icon="plus" class="new-ev" disabled={!canCreate} title={!canCreate ? "You can see this schedule, but your role cannot change it" : "New event"} onClick={newEvent}><span class="new-ev-t">New event</span></Button>
+        <Button kind={(fitShown && fit.open) || restOpen || offersNew ? undefined : "primary"} icon="plus" class="new-ev" disabled={!canCreate} title={!canCreate ? "You can see this schedule, but your role cannot change it" : "New event (N)"} onClick={newEvent}><span class="new-ev-t">New event</span></Button>
       </header>
 
       {view !== "river" && gathered?.state.board === "access-denied" && OVERLAY_SOURCES.some((s) => shownSources[s]) &&
@@ -3281,7 +3313,7 @@ export function App() {
                   const status = statusOf(v, now);
                   return (
                     <li key={o.id} data-flip-key={agendaKey(o.id)} class={`row ${v.kind} ${status}${whoOf(o)?.mine?.answer === "no" ? " cant" : ""}`}>
-                      <button type="button" class="row-open" data-event={o.eventId} onClick={() => openOccurrence(o)}>
+                      <button type="button" class="row-open" data-event={o.eventId} data-occ={o.id} onClick={() => openOccurrence(o)}>
                         <span class="row-time">{agendaTime(v, g.day, hour12)}</span>
                         <span class="row-title"><Icon name={iconFor(v)} size={14} /><span class="sr-only">{kindSaid(v)}, </span><span class="t">{v.title}</span><Marks occ={o} who={whoOf(o)} talk={talkOf(o)} leads={leadsOf(o)} now={now} clash={clash.get(o.id)} /></span>
                         {v.end - v.start < DAY_MS && !isWholeDays(v) && <span class="row-len">{shortLength(v.end - v.start)}</span>}
@@ -3320,7 +3352,7 @@ export function App() {
             leads={leadsOf}
             onOpen={openOccurrence}
             onOpenItem={openItem}
-            onOpenDay={(day) => { setAnchor(day); chooseView("day"); }}
+            onOpenDay={openDay}
             onCreate={canCreate ? (day) => openNew(newDraft(now, undefined, defaultVisibility, day)) : undefined}
             beside={(day, tabIndex) => daySays(day, { tabIndex })}
           />
@@ -3375,6 +3407,7 @@ export function App() {
             taskSaid={labs.fitTasks ? (o) => (o.private || scope.kind === "personal" ? blockSaid(o.value, fit.tasks, now) : null) : (o) => (o.private || scope.kind === "personal" ? doneOnCard(spent, o) : null)}
             onOpen={(id) => { const goes = restOpen && rest.ghosts.find((g) => g.id === id); if (goes) { toRow(goes.eventId); return; } if (isGhost(id)) { fit.reveal(ghostKey(id)); return; } const o = occurrences.find((x) => x.id === id); if (o) openOccurrence(o); }}
             onOpenItem={openItem}
+            onOpenDay={days.length > 1 ? openDay : undefined}
             onCreate={(span, clicked) => openNew(newDraft(now, span, defaultVisibility), !clicked)}
             onChange={change}
             onTimingConflict={(occ, reason) => {
@@ -3396,6 +3429,12 @@ export function App() {
         </>
       )}
 
+      {eventMenu.at && menuOn && (
+        <EventMenu at={eventMenu.at} occ={menuOn} now={now} onOpen={() => openOccurrence(menuOn)} onClose={eventMenu.close}
+          onDuplicate={canCreate && storedOf(menuOn) ? () => { const s = storedOf(menuOn); if (s) { setNotice(null); duplicate(s, menuOn.value)(draftOf(withFrom(s), s.private ? "me" : "everyone")); } } : undefined}
+          onMove={menuOn.readOnly || menuOn.repeating ? undefined : (to) => change(menuOn.id, to)}
+          onDelete={mayDelete(menuOn) ? () => deleteHere(menuOn.id) : undefined} />
+      )}
       {awayAt && awayOpen && <AwayCard item={awayOpen} at={awayAt} hour12={hour12} clash={clash.get(awayOpen.key)} onClose={() => setAwayAt(null)} onOpen={() => { setAwayAt(null); others.open(awayOpen); }} />}
       {clockDialog}
       {hoursOpen && labs.workHours && <WorkHoursDialog hours={hours} hour12={hour12} weekStart={weekStart} onSave={keepHours} onClose={() => setHoursOpen(false)} />}

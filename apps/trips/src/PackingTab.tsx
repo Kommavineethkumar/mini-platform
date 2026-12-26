@@ -4,7 +4,7 @@ import { useRef, useState } from "preact/hooks";
 import { BringList, useBringTicks } from "./ForEveryone";
 import type { PackItem } from "./core";
 import { PackForm, StartPacking } from "./PackingForms";
-import { groupsOf, progressText, type PackGroup } from "./packs";
+import { groupsOf, progressText, thingsIn, type PackGroup } from "./packs";
 import { useLineOpens } from "./motion";
 import { AddSection, useTicks } from "./parts";
 import { useRowStops } from "@mini/kit/src/rowStops";
@@ -73,7 +73,7 @@ export function PackingTab({ data, desk, starting, onStart }: { data: TripOut; d
   const part = (g: PackGroup, full: PackGroup | undefined) => {
     const items = full?.items ?? [], done = items.filter(ticks.on).length;
     return (
-      <AddSection key={g.name.toLowerCase()} title={g.name} open={g.name === fresh} fresh={g.name === fresh && !items.length && all.length > 0} add={`Add to ${g.name}`} placeholder="3 socks" onAdd={add(g.name)}
+      <AddSection key={g.name.toLowerCase()} title={g.name} open={g.name === fresh} fresh={g.name === fresh && !items.length && all.length > 0} add={`Add to ${g.name}`} placeholder="3 socks, sun hat" splits={thingsIn} reads={(typed) => { const all = thingsIn(typed); return all.length > 1 ? `${all.length} things: ${all.join(" · ")}` : ""; }} keep={`${trip.id} pack ${g.name.toLowerCase()}`} onAdd={add(g.name)}
         aside={items.length > 0 && <span class="tr-aside num"><RollingTally value={done} /> of <RollingTally value={items.length} /><span class="sr-only"> packed</span></span>}>
         {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
         {g.items.length > 0 && <ul role="list" class="tr-card mini-home-list tr-pack" onKeyDown={moveRows}>{g.items.map(row)}</ul>}

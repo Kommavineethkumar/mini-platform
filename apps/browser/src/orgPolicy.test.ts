@@ -112,11 +112,30 @@ describe("the verdict", () => {
     const q = O.parsePolicy(pol({ blockedDomains: ["münchen.example"] }));
     for (const url of ["https://münchen.example/", "https://xn--mnchen-3ya.example/", "https://www.münchen.example/"]) expect(O.blockFor(url, {}, q)?.why, url).toBe("blocked_domain");
   });
-  it("leaves an entry that is no site as it was, and never reads more into the agent's list", () => {
+  it("leaves an entry that is no site as it was", () => {
     const odd = ["bad.example:8443", "not a site", "*", "*.", "https://"];
     expect(O.parsePolicy(pol({ blockedDomains: odd })).blockedDomains).toEqual(odd);
-    const q = O.parsePolicy(pol({}, { domains: ["https://shop.example/", "shop.example."] }));
-    expect(O.blockFor("https://shop.example/", { agent: true }, q)?.why).toBe("agent_domain");
+  });
+  it("reads the agent's list however an entry is written, and never as more than it says", () => {
+    const may = (domains: unknown[], url: string) => O.blockFor(url, { agent: true }, O.parsePolicy(pol({}, { domains }))) === null;
+    for (const entry of ["https://shop.example/", "shop.example.", "shop.example:443", "HTTPS://Shop.example"]) {
+      expect(may([entry], "https://shop.example/cart"), entry).toBe(true);
+      for (const url of ["https://www.shop.example/", "https://notshop.example/", "https://shop.example.evil.example/", "https://shop.example@evil.example/"]) expect(may([entry], url), `${entry} ${url}`).toBe(false);
+    }
+    expect(may(["https://shop.example/"], "http://shop.example/")).toBe(false);
+    expect(may(["https://shop.example/"], "https://shop.example:8443/")).toBe(false);
+    expect(may(["*.münchen.example"], "https://www.xn--mnchen-3ya.example/")).toBe(true);
+  });
+  it("says that a site is listed over another scheme, and how many entries it can't read", () => {
+    const q = O.parsePolicy(pol({}, { domains: ["https://shop.example/", "docs.example:8443", 3] }));
+    expect(q).toMatchObject({ agentDomains: ["https://shop.example"], agentUnread: ["docs.example:8443", "3"] });
+    expect(O.blockFor("http://shop.example/", { agent: true }, q)).toMatchObject({ why: "agent_domain", only: "https://shop.example", text: "Your organisation limits the sites an agent may work on, and its list has this one only as https://shop.example. Mini can't read 2 entries on that list, so they allow nothing." });
+    expect(O.blockFor("https://docs.example:8443/", { agent: true }, q)).toMatchObject({ unread: ["docs.example:8443", "3"] });
+    expect(O.blockFor("https://docs.example:8443/", {}, q)).toBeNull();
+  });
+  it("lets an agent act nowhere when it can read no entry, and anywhere when there is none", () => {
+    expect(O.blockFor("https://shop.example/", { agent: true }, O.parsePolicy(pol({}, { domains: ["not a site"] })))?.why).toBe("agent_domain");
+    expect(O.blockFor("https://shop.example/", { agent: true }, O.parsePolicy(pol({}, { domains: ["", " "] })))).toBeNull();
   });
   it("refuses http except on this computer, and offers the https address", () => {
     expect(O.blockFor("http://plain.example/a?b=1", {}, p)).toMatchObject({ why: "https_only", upgrade: "https://plain.example/a?b=1" });
