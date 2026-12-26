@@ -35,7 +35,7 @@ import { currentHour, dayOf, daySummary } from "./todayGlanceModel";
 import { firstWeekday, slotOn, weekName, weekOf, weekRange } from "./weekPlan";
 import { WeekNav, WeekView } from "./WeekView";
 import { RepeatForm } from "./usual/RepeatForm";
-import { slotOf, stillToCome, usualHours, weekdaysWords } from "./usual/model";
+import { dayForUsual, slotOf, stillToCome, usualHours, weekdaysWords } from "./usual/model";
 import { UsualDays, type UsualPlace } from "./usual/UsualDays";
 import { useUsual } from "./usual/useUsual";
 import { PlanWeek } from "./planweek/PlanWeek";
@@ -58,7 +58,7 @@ function useReminders(): [boolean, (on: boolean) => void] {
 const REMINDS = "When a planned hour has ended, it is said here.";
 export type TodaySpan = "day" | "week";
 const SPANS: { value: TodaySpan; label: string }[] = [{value:"day", label:"Day"}, {value:"week", label:"Week"}];
-export function TodayView({work: working, page, loaded = true, dryMark = null, span = "day", setSpan = () => {}, ahead = 0, setAhead = () => {}, planWeek, forItem = null, closeHourId, hours, backlog = [], act, actAll, offer = () => {}, onReview, planDay = false, fill = false, want = null, firstDay = false, drafts: given, intention, setIntention, expectedOutput, setExpected, category, setCategory, energy, setEnergy}: {work?: TodayWork; /** The week beside the backlog (planweek/), in the place of Today while it is open. */ planWeek?: { open: boolean; set: (open: boolean) => void; toBacklog: () => void; changes: number; undoAll: () => void }; /** The backlog item that the form was filled in for. */ forItem?: Row | null; /** The box this view is drawn in: its sections make room for one another. */ page?: RefObject<HTMLElement | null>; /** Whether the hours have been read. */ loaded?: boolean; dryMark?: DryMark | null; /** Whether the list shows today or this week. */ span?: TodaySpan; setSpan?: (span: TodaySpan) => void; /** The week on show: this one, or so many weeks before or after it. */ ahead?: number; setAhead?: Dispatch<StateUpdater<number>>; closeHourId: {id:string} | null; hours: Row[]; backlog?: Row[]; act: Act; actAll: ActAll; /** Says what was done on Schedule, with its Undo. */ offer?: Offered; /** Look back on the week that begins on a day. */ onReview?: (from: string) => void; /** Plan the day in one go (Labs) is on. */ planDay?: boolean; /** Fill in hours from your day (Labs) is on. */ fill?: boolean; /** What gets the week to the hours wanted (Labs). */ want?: Suggestion | null; /** Nothing was ever planned: the day starts from a list to tick. */ firstDay?: boolean; /** The close-outs written and not saved, kept while another section is on show. */ drafts?: CloseDrafts; intention: string; setIntention: (value: string) => void; expectedOutput: string; setExpected: (value: string) => void; category: string; setCategory: (value: string) => void; energy: string; setEnergy: (value: string) => void}) {
+export function TodayView({usualAsked = null, onUsual, work: working, page, loaded = true, dryMark = null, span = "day", setSpan = () => {}, ahead = 0, setAhead = () => {}, planWeek, forItem = null, closeHourId, hours, backlog = [], act, actAll, offer = () => {}, onReview, planDay = false, fill = false, want = null, firstDay = false, drafts: given, intention, setIntention, expectedOutput, setExpected, category, setCategory, energy, setEnergy}: {/** A usual day a link opens. */ usualAsked?: {id: string | null} | null; onUsual?: () => void; work?: TodayWork; /** The week beside the backlog (planweek/), in the place of Today while it is open. */ planWeek?: { open: boolean; set: (open: boolean) => void; toBacklog: () => void; changes: number; undoAll: () => void }; /** The backlog item that the form was filled in for. */ forItem?: Row | null; /** The box this view is drawn in: its sections make room for one another. */ page?: RefObject<HTMLElement | null>; /** Whether the hours have been read. */ loaded?: boolean; dryMark?: DryMark | null; /** Whether the list shows today or this week. */ span?: TodaySpan; setSpan?: (span: TodaySpan) => void; /** The week on show: this one, or so many weeks before or after it. */ ahead?: number; setAhead?: Dispatch<StateUpdater<number>>; closeHourId: {id:string} | null; hours: Row[]; backlog?: Row[]; act: Act; actAll: ActAll; /** Says what was done on Schedule, with its Undo. */ offer?: Offered; /** Look back on the week that begins on a day. */ onReview?: (from: string) => void; /** Plan the day in one go (Labs) is on. */ planDay?: boolean; /** Fill in hours from your day (Labs) is on. */ fill?: boolean; /** What gets the week to the hours wanted (Labs). */ want?: Suggestion | null; /** Nothing was ever planned: the day starts from a list to tick. */ firstDay?: boolean; /** The close-outs written and not saved, kept while another section is on show. */ drafts?: CloseDrafts; intention: string; setIntention: (value: string) => void; expectedOutput: string; setExpected: (value: string) => void; category: string; setCategory: (value: string) => void; energy: string; setEnergy: (value: string) => void}) {
  const filledIn = useFilledIn(), { forNext, setForNext, of: projectOf } = useProjects(), projectItems = useProjectItems();
  const now = new Date(useMinute()), day = dayOf(now);
  const ownDrafts = useRef(given ?? noDrafts()), drafts = given ?? ownDrafts.current;
@@ -159,6 +159,13 @@ export function TodayView({work: working, page, loaded = true, dryMark = null, s
   window.addEventListener("keydown", onKey);
   return () => window.removeEventListener("keydown", onKey);
  },[]);
+ // Once the usual days are read: a link opens the one it names, or the list where that one is gone.
+ useEffect(()=>{
+  if (!usualAsked || !usual.ready || !loaded) return;
+  const asked = usual.days.find(d=>d.id === usualAsked.id);
+  openUsual(asked ? {page:"lay", id:asked.id, dates:[dayForUsual(asked.name, day, date=>hours.some(h=>h.date === date))]} : {page:"list"});
+  onUsual?.();
+ },[usualAsked, usual.ready, loaded]);
  const ruleOf = (h: Row) => h.repeatId ? usual.repeats.find(r=>r.id === h.repeatId) : undefined;
  const repeats = (h: Row) => { const rule = ruleOf(h); return rule ? `Repeats: ${weekdaysWords(rule.weekdays, firstWeekday())}` : ""; };
  const repeatEnd = (h: Row) => { setRepeating(""); usual.again(); closeEdit(h); };
