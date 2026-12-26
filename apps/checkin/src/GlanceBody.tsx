@@ -4,6 +4,7 @@ import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import { Button, Icon, afterUnfold, beforeUnfold, useListMotion, useTeamWords, type Unfold } from "@mini/kit";
 import { answersIn, writtenParts } from "./checkinBody";
+import { leftEmpty } from "./spoken";
 import { findsHidden, glance, hiddenCount, shownLines } from "./glance";
 
 /** Draws the blockers with what can be done with each, or `plain` as they show otherwise (BlockerLines.tsx). `glance`: how many lines show at a glance, without their bullets. */
@@ -16,13 +17,16 @@ export function WrittenBody({ body, blockers }: { body: string; blockers?: DrawB
   if (answers.length) {
     const inTheWay = parts.blockers.join("\n").trim(), words = (text: string) => <p dir="auto">{mark(text, seen)}</p>;
     return <div class="body">
-      <h3>Completed</h3>{words(parts.done.join("\n").trim())}<h3>Up next</h3>{words(parts.next.join("\n").trim())}
-      <h3>Blockers</h3>{blockers ? blockers(words(inTheWay)) : words(inTheWay)}
+      {([["Completed", parts.done], ["Up next", parts.next]] as const).map(([title, lines]) => !leftEmpty(lines.join("\n")) && <Fragment key={title}><h3>{title}</h3>{words(lines.join("\n").trim())}</Fragment>)}
+      {!leftEmpty(inTheWay) && <><h3>Blockers</h3>{blockers ? blockers(words(inTheWay)) : words(inTheWay)}</>}
       {answers.map((a, i) => <Fragment key={i}><h3 dir="auto">{a.asked}</h3>{words(a.lines.join("\n"))}</Fragment>)}
     </div>;
   }
+  if (Object.values(parts).every(lines => leftEmpty(lines.join("\n")))) return <p class="muted glance-none">Nothing listed.</p>;
   // The line breaks stay in the text, so copying the card gives the same lines.
   return <div class="body">{body.trim().split(/(^## .*$)/m).map((piece, i, all) => {
+    // A heading and what is under it, when that is nothing.
+    if (leftEmpty((piece.startsWith("## ") ? all[i + 1] : piece) ?? "")) return null;
     if (piece.startsWith("## ")) return <h3 key={i}>{piece.slice(3)}</h3>;
     const plain = piece.trim() && <p key={i}>{mark(piece.trim(), seen)}</p>;
     return plain && blockers && i === all.length - 1 ? blockers(plain) : plain;

@@ -5,6 +5,7 @@ import { Button, useListMotion } from "@mini/kit";
 import { REMINDER_LIST, REMINDER_REMOVE, REMINDER_SET, TIMER_MINUTES, actionProvided, HOW_OFTEN, fieldTime, moments, putBackInput, readReminders, reminderInput, reminderWhen, runningNow, timerInput, timerLength, type HowOften, type PhoneReminder } from "../model";
 import { FeedbackOver } from "./bits";
 import { useCame } from "./motion";
+import { useKept } from "./kept";
 import { ActivityRow } from "./Topbar";
 import type { RemoteCtl } from "./state";
 
@@ -29,9 +30,11 @@ export function RunningNow({ ctl, runCards }: { ctl: RemoteCtl; runCards: boolea
 
 /** Timers and reminders from the phone: start one, or see and take off those already set on the computer. */
 export function SetTimer({ ctl, onClose }: { ctl: RemoteCtl; onClose(): void }) {
-  const [name, setName] = useState("");
-  const [when, setWhen] = useState("");
-  const [often, setOften] = useState<HowOften>("once");
+  // Kept while another tab is on show, or this is closed by a slip; gone once it was used.
+  const [name, setName] = useKept("timer:what", "");
+  const [when, setWhen] = useKept("timer:when", "");
+  const [often, setOften] = useKept<HowOften>("timer:often", "once");
+  const used = () => { setName(""); setWhen(""); setOften("once"); onClose(); };
   const [busy, setBusy] = useState(false);
   const [kept, setKept] = useState<PhoneReminder[]>([]);
   const [off, setOff] = useState<readonly string[]>([]);
@@ -50,7 +53,7 @@ export function SetTimer({ ctl, onClose }: { ctl: RemoteCtl; onClose(): void }) 
   const start = async (minutes: number) => {
     if (!(await ask(REMINDER_SET, timerInput(minutes, name), `timer:${minutes}`))) return;
     ctl.say(`Timer set for ${timerLength(minutes)}. It rings on your computer.`, "ok");
-    onClose();
+    used();
   };
   const remind = async (at: number, key: string, how: HowOften = "once") => {
     const text = name.replace(/\s+/g, " ").trim();
@@ -59,7 +62,7 @@ export function SetTimer({ ctl, onClose }: { ctl: RemoteCtl; onClose(): void }) 
     const { input, said } = reminderInput(text, at, how);
     if (!(await ask(REMINDER_SET, input, key))) return;
     ctl.say(`Reminder set for ${said}. It shows on your computer.`, "ok");
-    onClose();
+    used();
   };
   const takeOff = async (r: PhoneReminder) => { if (await ask(REMINDER_REMOVE, { id: r.id }, `off:${r.id}`)) setOff((x) => [...x, r.id]); };
   const putBack = async (r: PhoneReminder) => { const input = putBackInput(r); if (input && await ask(REMINDER_SET, input, `off:${r.id}`)) setOff((x) => x.filter((id) => id !== r.id)); };

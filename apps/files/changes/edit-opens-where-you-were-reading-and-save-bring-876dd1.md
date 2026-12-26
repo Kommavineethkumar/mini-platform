@@ -1,0 +1,1 @@
+minor: Edit opens where you were reading and Save brings you back there; a question about unsaved edits can save them and go on; Enter goes on with a list, and the headings beside a text you write take you to them

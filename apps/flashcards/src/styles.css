@@ -57,6 +57,8 @@ body { margin: 0; color: var(--ink); }
 .pick[data-on] { background: var(--accent); border-color: transparent; }
 .several > p { flex: 1 1 130px; min-width: 0; font-weight: var(--fw-medium); }
 .several-end { display: inline-flex; gap: var(--sp-1); margin-inline-start: auto; }
+/* The words that were looked for. */
+.rows mark { background: color-mix(in srgb, var(--warn), transparent 72%); color: inherit; border-radius: var(--r-2xs); }
 /* What others did to a shared deck */
 .news { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2) var(--sp-4); }
 .news > p { flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere; }
