@@ -18,7 +18,7 @@ let root: HTMLElement, core: Record<string, unknown>, perApp: Record<string, Rec
 const toast = vi.fn(), onChanged = vi.fn();
 const app = (id: string, name: string, settings: unknown[]) => ({ id, version: "1", enabled: true, manifest: { id, name, version: "1", settings } });
 const APPS = [
-  app(MINI.browser, "Browser", [{ key: "homePage", title: "Home page", type: "string", default: "" }, { key: "searchEngine", title: "Search engine", type: "enum", options: ["google", "bing"], default: "google" }, { key: "customSearchUrl", title: "Custom search address", type: "string", default: "" }]),
+  app(MINI.browser, "Browser", [{ key: "homePage", title: "Home page", type: "string", default: "" }, { key: "searchEngine", title: "Search engine", type: "enum", options: ["google", "bing"], default: "google" }, { key: "looks", title: "Show what changed", type: "boolean", default: true, description: "Keeps pages. Turning it off deletes that text." }, { key: "customSearchUrl", title: "Custom search address", type: "string", default: "" }]),
   app(MINI.agent, "Agent", [{ key: "lookWidth", title: "Look: Conversation width", type: "enum", options: ["regular", "wide"], default: "regular" }, { key: "hooks", title: "Hooks", type: "string", default: "" }, { key: "defaultMode", title: "New chats start with", type: "enum", options: ["ask", "full"], default: "ask" }]),
 ];
 const settle = () => act(async () => { for (let i = 0; i < 20; i++) await Promise.resolve(); await new Promise((r) => setTimeout(r, 0)); });
@@ -104,6 +104,15 @@ it("ticks nothing in a changed file, nor a lab that asks for its own yes, and sa
   await give(file(S("lab/pair", true)).slice(0, -60));
   expect(dialog()).toContain("damaged");
   expect(button(/^Bring back/).disabled).toBe(true);
+});
+
+it("never ticks what would delete something here, and says what goes", async () => {
+  await press("Choose a file");
+  await give(file(S("mini/command:setting.pick-up", "off"), S(`app/${MINI.browser}/looks`, false), S(`app/${MINI.browser}/homePage`, "https://new.example/")));
+  expect(button(/^Bring back/).textContent).toBe("Bring back 1 setting");
+  for (const b of document.querySelectorAll<HTMLButtonElement>('.sfile-more[aria-expanded="false"]')) act(() => b.click());
+  expect(dialog()).toContain("empties the list of what you opened. Undo cannot bring that back.");
+  expect(dialog()).toContain("Turning it off deletes what it kept here.");
 });
 
 it("takes only values a setting can have, for every setting there is", async () => {

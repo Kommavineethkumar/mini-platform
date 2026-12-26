@@ -2,7 +2,7 @@
 // tells, and the words that are sent. `inboxAnswer.ts` does the reading and the sending; the Portal checks every rule again.
 import { canWrite, itemsWords, mentionToken, outsideHosts, splitItems, type Names } from "@mini/sdk/conversations";
 import { askedOf as howAsked, asksHow, giveBackBody, handoverOf, handoverState, helpOffer, isHandoverNote, looksGoodBody, outcomeNote, progressNote, readComment, readyNote, remindNote, requestNote, saidLooksGood, stuckBody, takeBody, trackBody, wantsBack, type HandoverComment, type ProgressKind, type WaitsFor } from "@mini/briefs/handover";
-import { addressParts, isOwnNotice, type Address, type MailItem, type Message, type OrgNotification } from "@mini/types";
+import { addressParts, isOwnNotice, isThanks, type Address, type MailItem, type Message, type OrgNotification } from "@mini/types";
 import { conversationWords, parseDiscussionTitle } from "@mini/types/itemDiscussion";
 import { parseItemLink, withoutItemLinks, type ItemLink } from "@mini/types/itemLink";
 import { QUESTION_SUBJECT, parseQuestion, type Question } from "@mini/types/itemQuestion";
@@ -12,9 +12,9 @@ export const COMMENT_LIMIT = 4000;
 
 const MENTION = /@\{(?:user:)?([^{}\s]+)\}/g;
 /** Each `@{id}` as a name, on one line; an id is never shown. `me` reads as "you", and a task or project sent alone "Shared a task". */
-export function plainWords(body: string, me?: string, nameOf: (id: string) => string | undefined = () => undefined): string {
+export function plainWords(body: string, me?: string, nameOf: (id: string) => string | undefined = () => undefined, /** Keep the lines it was written in. */ lines = false): string {
   const { text, items } = splitItems(body), only = items.length && !text.replace(MENTION, "").trim();
-  return withoutItemLinks(only ? `${text} ${itemsWords(items)}` : text).replace(MENTION, (_, id: string) => (id === me ? "@you" : id.startsWith("bot:") ? "@bot" : `@${nameOf(id) ?? "teammate"}`)).replace(/\s+/g, " ").trim();
+  return withoutItemLinks(only ? `${text} ${itemsWords(items)}` : text).replace(MENTION, (_, id: string) => (id === me ? "@you" : id.startsWith("bot:") ? "@bot" : `@${nameOf(id) ?? "teammate"}`)).replace(lines ? /[^\S\n]+/g : /\s+/g, " ").replace(/(?: ?\n){3,}/g, "\n\n").trim();
 }
 
 /** The words that hand an item over in its discussion (`handoverBody` in itemThreadLogic.ts), and the note after them. */
@@ -91,12 +91,12 @@ export function requestIn(n: OrgNotification): Request | null {
 }
 
 /** What somebody wrote, for the row; undefined for a row whose title says it all (a task's assignment, a review, "has"). */
-export function saidIn(n: OrgNotification, me: string | undefined, nameOf?: (id: string) => string | undefined): string | undefined {
+export function saidIn(n: OrgNotification, me: string | undefined, nameOf?: (id: string) => string | undefined, /** Keep the lines it was written in. */ lines = false): string | undefined {
   if (n.kind !== "message" && n.kind !== "task") return undefined;
   // The row already says they wrote to the reader, so a leading "@you" only takes room. What is left starts like the sentence it now is,
   // and so does the note of a hand-over, which was written after "over to you:".
   const over = handedOver(n, me);
-  const words = plainWords((over ?? outcomeOf(n, me) ?? askedOf(n, me))?.note ?? linkedIn(n)?.words ?? n.body, me, nameOf);
+  const words = plainWords((over ?? outcomeOf(n, me) ?? askedOf(n, me))?.note ?? linkedIn(n)?.words ?? n.body, me, nameOf, lines);
   const rest = words.replace(/^@you\b[,:]?\s*/, ""), first = [...rest][0] ?? "";
   return (rest === words && !(over && /^\p{Ll}+(?=[\s,.!?]|$)/u.test(rest)) ? rest : first.toUpperCase() + rest.slice(first.length)).replace(/: @you$/, "") || words || undefined;
 }
@@ -116,6 +116,7 @@ export const NO_ANSWERS: Answers = { reply: false, take: false, back: false };
 export function answersFor(n: OrgNotification, me: string | undefined): Answers {
   if (!me) return NO_ANSWERS;
   // A reminder of a saved message is answered as that message; one of their own that did not go has nobody to answer.
+  if (isThanks(n)) return NO_ANSWERS;
   if (n.kind === "message" && isOwnNotice(n)) return { ...NO_ANSWERS, reply: n.why === "saved" };
   if (n.kind === "message" || n.kind === "task") {
     const asked = askedOf(n, me)?.asks, came = outcomeOf(n, me)?.came, take = asked === "return" || asked === "change" || asked === "answer" || handedOver(n, me) !== null;
@@ -203,7 +204,7 @@ export function messageTarget(n: Extract<OrgNotification, { kind: "message" }>, 
   };
 }
 
-export interface TaskNow { assignee?: string | null; assigneeLabel?: string | null; assignedBy?: string | null; column?: string | null }
+export interface TaskNow { assignee?: string | null; assigneeLabel?: string | null; assignedBy?: string | null; column?: string | null; notes?: unknown }
 /** What the board calls the column a task is in. Undefined when it cannot be told: the answer goes without it. */
 export const placeOf = (board: unknown, task: TaskNow): string | undefined => {
   const columns = (board as { board?: { columns?: unknown } } | null | undefined)?.board?.columns;

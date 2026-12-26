@@ -316,7 +316,7 @@ describe("a right-click on the board", () => {
     await mount();
     await rightClick(250, 50);
     for (const label of ["More…", "Change shape…"]) await act(async () => { menuRows("Selected shapes").find((b) => rowLabel(b) === label)?.click(); });
-    expect(labels("Selected shapes")).toEqual(["Back", "Rectangle", "Ellipse", "Diamond", "Pill", "Hexagon", "Cylinder", "Sticky note"]);
+    expect(labels("Selected shapes").filter((l) => l !== "More shapes…")).toEqual(["Back", "Rectangle", "Ellipse", "Diamond", "Pill", "Hexagon", "Cylinder", "Sticky note"]);
     expect(menuRows("Selected shapes").filter((b) => b.getAttribute("aria-current") === "true").map(rowLabel)).toEqual(["Rectangle"]);
     expect(document.activeElement).toBe(menuRows("Selected shapes")[0]);
     await choose("Selected shapes", "Diamond");

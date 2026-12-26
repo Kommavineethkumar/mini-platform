@@ -82,6 +82,7 @@ import { type Insights, useInsights } from "./insights/useInsights";
 import { type Highlights, useHighlights } from "./highlights/useHighlights";
 import { TabRecording } from "./replay/Mark";
 import { type Recordings, useRecordings } from "./replay/useRecordings";
+import { type Pictures, usePictures } from "./pictures/usePictures";
 import { pictureOf } from "./atwork/picture";
 import { maskedText } from "./secretCover";
 import { SEAM_UNDO, SEAM_UPDATE, createTermLandings, placeSeams, reportPaste, seamSession, termSeamUndo, termSeamUpdate, type ShellNow, type TermSeamDeps } from "./seams";
@@ -378,6 +379,7 @@ export function App() {
   const insightsRef = useRef<Insights | null>(null);
   const highlightsRef = useRef<Highlights | null>(null);
   const recordingsRef = useRef<Recordings | null>(null);
+  const picturesRef = useRef<Pictures | null>(null);
   const profilesRef = useRef<Profile[]>([DEFAULT_PROFILE]);
   profilesRef.current = profiles;
   const lookingRef = useRef(mini.visible !== false);
@@ -492,6 +494,7 @@ export function App() {
       if (!mayNamePlaces(text)) setMenu({ x, y });
       else void selectedPlaces(text, id ? live.current.get(id)?.cwd ?? "" : "").then((places) => setMenu({ x, y, places }));
     },
+    onPicture: (id, n, at) => { if (at) picturesRef.current?.menu(id, n, at.x, at.y); else picturesRef.current?.open(id, n); },
     onAskAgent: () => askAgent(),
     askAvailable: () => agentRef.current !== false,
     onCopied: (ok) => ok ? mini.ui.toast("Copied") : mini.ui.toastError("Could not copy"),
@@ -2292,6 +2295,9 @@ export function App() {
     save: (file, text) => { if (download(file, text)) mini.ui.toast(`Saved ${file}`); else mini.ui.toastError("Downloads are blocked here, so the recording could not be saved"); },
   });
   recordingsRef.current = recordings;
+  const pictures = usePictures({ list: (id) => live.current.get(id)?.pictures?.list() ?? [], focus: () => activeLive()?.focus() });
+  picturesRef.current = pictures;
+  const hasPictures = !!moreMenu && !!activeLive()?.pictures?.list().length;
   const hasSelection = !!(moreMenu || menu) && !!activeLive()?.term.getSelection().trim();
   const hasLastOutput = !!activeId && cmdRuns[activeId]?.took !== undefined;
   // Only for a command whose text is known: one with a secret in it is not kept.
@@ -2455,6 +2461,7 @@ export function App() {
       {insights.ui}
       {highlights.ui}
       {recordings.ui}
+      {pictures.ui}
       {setupsLab.dialog}
       {work.overview(placeOf, activeId)}
       {timing.dialog}
@@ -2482,6 +2489,7 @@ export function App() {
             <MenuItem icon="history" onClick={() => { setMoreMenu(null); openHistory(); }} shortcut="Ctrl+Alt+R">Command history…</MenuItem>
             <Rare n={18}><MenuItem icon="chart" onClick={() => { setMoreMenu(null); insights.open(); }}>Command insights…</MenuItem></Rare>
             <Rare n={20}>{recordings.rowStart(() => setMoreMenu(null))}</Rare>
+            <Rare n={19}>{hasPictures && <MenuItem icon="image" onClick={() => { setMoreMenu(null); pictures.open(activeId); }}>Pictures in this session…</MenuItem>}</Rare>
             <Rare n={5}><MenuItem icon="zap" onClick={() => { setMoreMenu(null); openSnippets(); }} shortcut={sk("snippets")}>Snippets…</MenuItem></Rare>
             {scriptsLab.row(() => setMoreMenu(null))}
             {steps.row(() => setMoreMenu(null))}

@@ -4,6 +4,10 @@ import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import { categories, parseBackup, weeklyAnalytics, type Row } from "./core";
 import { dayOf } from "./todayGlanceModel";
 import { nextHourWidget, weekWidget } from "./widgets";
+import { projectChoices, projectWidget } from "./projectWidget";
+import { readReview } from "./review/reviewModel";
+import { endTimerOf, focusTimer } from "./work/focusBlock";
+import { homeWeek } from "@mini/types/region";
 import { addPart, count, lastImport, LISTS, none, undoImport, type Store } from "./backupImport";
 import { isPeriod, lookFacts } from "./months/monthsModel";
 import { isDate } from "./review/reviewModel";
@@ -17,7 +21,7 @@ import { asExpected, CHANGED_SINCE, putBack, restorable, shown, undoChanged, und
 
 type Input = Record<string, unknown>;
 type Action = { input: Input; output: unknown };
-type Actions = Record<keyof ReturnType<typeof usualActions> | "capital.hour.plan.v1" | "capital.hour.update.v1" | "capital.hour.close.v1" | "capital.hour.done.v1" | "capital.hour.reopen.v1" | "capital.hour.list.v1" | "capital.hour.delete.v1" | "capital.hour.restore.v1" | "capital.backlog.add.v1" | "capital.backlog.list.v1" | "capital.backlog.complete.v1" | "capital.backlog.update.v1" | "capital.backlog.delete.v1" | "capital.backlog.restore.v1" | "capital.task.queue.v1" | "capital.task.list.v1" | "capital.task.update.v1" | "capital.analytics.weekly.v1" | "capital.widget.next.v1" | "capital.widget.weekly.v1" | "capital.backup.export.v1" | "capital.backup.import.v1" | "capital.backup.last.v1" | "capital.backup.undo.v1" | "capital.promote.teamboard.v1" | "capital.review.week.v1" | "capital.review.list.v1" | "capital.review.save.v1" | "capital.review.restore.v1" | "capital.review.delete.v1" | "capital.months.look.v1" | "capital.project.list.v1" | "capital.project.read.v1" | "capital.project.add.v1" | "capital.project.update.v1" | "capital.project.put.v1" | "capital.project.delete.v1" | "capital.project.restore.v1", Action>;
+type Actions = Record<keyof ReturnType<typeof usualActions> | "capital.hour.plan.v1" | "capital.hour.update.v1" | "capital.hour.close.v1" | "capital.hour.done.v1" | "capital.hour.reopen.v1" | "capital.hour.list.v1" | "capital.hour.delete.v1" | "capital.hour.restore.v1" | "capital.backlog.add.v1" | "capital.backlog.list.v1" | "capital.backlog.complete.v1" | "capital.backlog.update.v1" | "capital.backlog.delete.v1" | "capital.backlog.restore.v1" | "capital.task.queue.v1" | "capital.task.list.v1" | "capital.task.update.v1" | "capital.analytics.weekly.v1" | "capital.widget.next.v1" | "capital.widget.project.v1" | "capital.widget.projects.v1" | "capital.widget.weekly.v1" | "capital.backup.export.v1" | "capital.backup.import.v1" | "capital.backup.last.v1" | "capital.backup.undo.v1" | "capital.promote.teamboard.v1" | "capital.review.week.v1" | "capital.review.list.v1" | "capital.review.save.v1" | "capital.review.restore.v1" | "capital.review.delete.v1" | "capital.months.look.v1" | "capital.project.list.v1" | "capital.project.read.v1" | "capital.project.add.v1" | "capital.project.update.v1" | "capital.project.put.v1" | "capital.project.delete.v1" | "capital.project.restore.v1", Action>;
 type Collection = "hours" | "backlog" | "tasks" | "reviews" | "usualdays" | "repeats" | "projects";
 const key = (collection: Collection, id: string) => `capital.${collection}.${id}`;
 function guard(input: Input, ctx: WorkerCtx) {
@@ -134,7 +138,7 @@ function reviewStore(input: Input, c: WorkerCtx): ReviewStore {
     all: () => all(c, "reviews"), hours: () => all(c, "hours"),
     get: id => get(c, "reviews", id, workspace), set: row => set(c, "reviews", row, workspace),
     drop: async id => { await kv(c, "delete", { key: key("reviews", id) }, workspace); },
-    stamp, workspace: here(input, c), own: !assists(c),
+    stamp, workspace: here(input, c), own: !assists(c), week: homeWeek(), now: new Date(),
   };
 }
 /** Storage as projects use it (projects/projectWorker.ts), held to the workspace the call was made for. */
@@ -147,6 +151,7 @@ function projectStore(input: Input, c: WorkerCtx): ProjectStore {
     newId, stamp, now: new Date(), firstDay: firstWeekday(), workspace: here(input, c), own: !assists(c),
   };
 }
+async function projectRows(c: WorkerCtx) { const [projects, hours, backlog] = await Promise.all([all(c,"projects"), all(c,"hours"), all(c,"backlog")]); return { projects, hours, backlog }; }
 /** The workspace a way back is bound to: the one the change was made in. */
 const here = (input: Input, ctx: WorkerCtx) => input.expectedWorkspace ?? ctx.context.workspace;
 async function insert(ctx: WorkerCtx, c: Collection, input: Input, values: Input, id = newId()) {
@@ -267,13 +272,16 @@ export default defineWorker<Actions>({
     for (const field of ["score", "focus"]) if (!Number.isInteger(i[field]) || Number(i[field]) < 1 || Number(i[field]) > 5) throw Object.assign(new Error(`Invalid ${field}`), { code: "invalid_input" });
     if (!Number.isInteger(i.interruptions) || Number(i.interruptions) < 0) throw Object.assign(new Error("Invalid interruptions"), { code: "invalid_input" });
     const {before, next} = await change(c, "hours", i, {actualActivity: required(i, "actualActivity"), output: typeof i.output === "string" ? i.output : "", score: i.score, focus: i.focus, energy: oneOf(i, "energy", energies), interruptions: i.interruptions, notes: typeof i.notes === "string" ? i.notes : "", followUp: typeof i.followUp === "string" ? i.followUp : "", ...spentPatch(i.spentMinutes), status: "completed"});
+    await endTimerOf(c, next.id);
     return withUndo({hour: next}, changedBack("hour", before, next, here(i, c)));
   },
   /** Tick an hour off without the close-out form: what was planned is what was done, and no ratings are made up. */
   async "capital.hour.done.v1"(i, c) {
     const row = await get(c, "hours", required(i, "id"), i.expectedWorkspace);
     if (row?.status === "completed") return {hour: row, undo: null};
-    const {before, next} = await change(c, "hours", i, {actualActivity: row?.intention ?? "", output: "", tickedOff: true, status: "completed"});
+    // Worked on with the time of Focus: that time ends with the hour, and what it came to is kept.
+    const spentMinutes = row ? await endTimerOf(c, row.id) : null;
+    const {before, next} = await change(c, "hours", i, {actualActivity: row?.intention ?? "", output: "", ...(spentMinutes === null ? {} : {spentMinutes}), tickedOff: true, status: "completed"});
     return withUndo({hour: next}, undoChanged("hour", before, next, here(i, c)));
   },
   /** Takes a tick back. An hour closed out in the form keeps what was written there, so it is not reopened. */
@@ -283,7 +291,7 @@ export default defineWorker<Actions>({
     if (!row) throw Object.assign(new Error("Record not found"), { code: "not_found" });
     if (row.status !== "completed") return {hour: row};
     if (row.tickedOff !== true) throw Object.assign(new Error("That hour was closed out in Capital, so it was left as it is."), { code: "conflict" });
-    const {actualActivity: _activity, output: _output, tickedOff: _ticked, ...planned} = shown(row);
+    const {actualActivity: _activity, output: _output, spentMinutes: _spent, tickedOff: _ticked, ...planned} = shown(row);
     const hour = {...planned, id: row.id, status: "planned", updatedAt: stamp(row.updatedAt)};
     await set(c, "hours", hour, i.expectedWorkspace);
     return withUndo({hour}, changedBack("hour", row, hour, here(i, c)));
@@ -312,8 +320,14 @@ export default defineWorker<Actions>({
   async "capital.task.list.v1"(_i,c) { return {tasks: await all(c,"tasks")}; },
   async "capital.task.update.v1"(i,c) { const status = oneOf(i,"status",["inbox","queued","running","completed","cancelled","needs_input"]); return {task: await update(c,"tasks",i,{status, ...(typeof i.statusMessage === "string" ? {statusMessage:i.statusMessage} : {})})}; },
   async "capital.analytics.weekly.v1"(i,c) { return stats(c,i); },
-  async "capital.widget.next.v1"(_i,c) { const [hours, backlog] = await Promise.all([all(c,"hours"), all(c,"backlog")]); return nextHourWidget(hours, backlog, Date.now()); },
-  async "capital.widget.weekly.v1"(_i,c) { return weekWidget(await all(c,"hours"), Date.now()); },
+  async "capital.widget.next.v1"(_i,c) { const [hours, backlog, timer] = await Promise.all([all(c,"hours"), all(c,"backlog"), focusTimer(c)]); return nextHourWidget(hours, backlog, Date.now(), timer); },
+  async "capital.widget.weekly.v1"(_i,c) {
+    const [hours, kept] = await Promise.all([all(c,"hours"), all(c,"reviews")]), week = homeWeek();
+    return weekWidget(hours, Date.now(), { reviews: kept.flatMap(r => readReview(r) ?? []), declined: kept.filter(r => r.declined === true).map(r => r.id), firstDay: week.first, off: week.off });
+  },
+  async "capital.widget.project.v1"(i,c) { return projectWidget(await projectRows(c), typeof i?.project === "string" ? i.project : "", Date.now(), firstWeekday()); },
+  /** What "Choose what it shows…" offers for that widget. */
+  async "capital.widget.projects.v1"(_i,c) { return projectChoices(await projectRows(c), Date.now(), firstWeekday()); },
   async "capital.backup.export.v1"(_i, c) {
     const [meta, hours, backlog, tasks, reviews, usualdays, repeats, projects] = await Promise.all([
       c.cap<{ value?: Input }>("storage.kv", "get", { key: "capital.backup.metadata" }),
