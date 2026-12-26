@@ -194,7 +194,10 @@ export function rowOf(c: Chore, today: string): ChoreRow {
 /** The middle one of the last dozen gaps, so one long break or one early turn does not change the answer. */
 export function usualGap(log: readonly string[]): string | undefined {
   const days = log.slice(-13);
-  if (days.length < 3) return undefined;
+  return days.length < 3 ? undefined : middleGap(days);
+}
+/** The middle one of the gaps between these days, in order, as a rhythm. There are two days or more. */
+export function middleGap(days: readonly string[]): string {
   const gaps = days.slice(1).map((d, i) => daysBetween(days[i] ?? d, d)).sort((a, b) => a - b);
   const mid = gaps.length >> 1;
   const middle = gaps.length % 2 ? (gaps[mid] ?? 1) : ((gaps[mid - 1] ?? 1) + (gaps[mid] ?? 1)) / 2;

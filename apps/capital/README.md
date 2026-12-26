@@ -4,14 +4,14 @@ Capital is a built-in Mini app for planning a day hour by hour and looking back 
 
 ## What a person can do
 
-- **Today** (`src/TodayView.tsx`): plan an hour, see the day in clock order with what is on Schedule, move or remove an hour, and close it with what happened and a value from 1 to 5. The same page shows a week.
+- **Today** (`src/TodayView.tsx`): plan an hour, see the day in clock order with what is on Schedule, move or remove an hour, and close it with what happened and a value from 1 to 5. The same page shows a week. Copying the day and the close-out reminders are in "More for today".
 - **Plan the week** (`src/planweek/`): the open backlog beside seven days by the hour. An item goes on a day and hour by dragging, with the keyboard or with "Put on…"; hours move or change places; each day says how much of it is free; what clashes is marked. An item longer than an hour shows how many of its hours are still to plan. Opens from the week, from Backlog or with Alt B.
 - **Work on an hour** (`src/work/`): a page for the hour being worked on, with its steps, notes and the time left, which Focus keeps.
 - **Usual days and repeating hours** (`src/usual/`): keep a day under a name and plan it again, or let an hour come back on chosen weekdays.
 - **7-day patterns** (`src/PatternsView.tsx`), **week reviews** (`src/review/`) and **months and year** (`src/months/`): look back by day, week, month or year.
 - **Backlog** (`src/BacklogView.tsx`) and **projects** (`src/projects/`): what waits for a day, with a length, a date and how much it matters, and hours and items kept together under a name.
 - **Agent queue** (`src/AgentQueueView.tsx`): tasks written down to hand to the Agent.
-- **History & backup** (`src/BackupView.tsx`): search every hour, save a backup or a CSV file, and bring a backup back.
+- **History & backup** (`src/BackupView.tsx`): search every hour, with the ones planned after today behind one press, save a backup or a CSV file, and bring a backup back.
 
 Plan the day in one go, fill in hours from the day, hours wanted for each category, and Capital in plain sentences are off until they are turned on in Labs.
 

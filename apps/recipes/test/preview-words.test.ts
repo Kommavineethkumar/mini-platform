@@ -29,7 +29,7 @@ describe("the line", () => {
     expect(line([step("notes.create.v1"), step("a.b.v1", "waits"), step("a.c.v1", "skipped")])).toBe("Would write 1 note. 1 step can only be seen in a real run. 1 step would be skipped. Nothing has changed yet.");
     expect(line([step("notes.create.v1"), step("a.b.v1", "missing"), step("a.c.v1", "after")])).toBe("Would write 1 note. It would stop at step 2. Nothing has changed yet.");
     expect(line([step("a.b.v1", "failed", { carried: true }), step("notes.create.v1")])).toBe("Would write 1 note. Nothing has changed yet.");
-    expect(line([step("notes.list.v1", "stopped")], false, true)).toBe("You stopped the preview. Nothing has changed yet.");
+    expect(line([step("notes.list.v1", "stopped")], false, true)).toBe("You stopped the test run. Nothing has changed yet.");
     expect(line([], true)).toBe("Would ask Mini’s agent to do it. Nothing has changed yet.");
   });
 });

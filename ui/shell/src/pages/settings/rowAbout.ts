@@ -107,6 +107,8 @@ export const ROW_ABOUT: Readonly<Record<string, string>> = {
   "running-list": "Everything that runs in the background now.",
   "sealed": "Which of your data is encrypted on disk.",
   "seasons": "When the seasonal looks come and go.",
+  "settings-bring": "See what a file would change here, and choose what comes back.",
+  "settings-save": "One file with how you set up Mini, with no passwords or keys.",
   "shortcuts-list": "See every shortcut, and record keys of your own.",
   "shortcuts-reset-all": "Every shortcut goes back to the keys it came with.",
   "show-open-to-team": "Whether teammates see which app you are in.",

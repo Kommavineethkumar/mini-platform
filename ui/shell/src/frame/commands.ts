@@ -9,6 +9,7 @@ import { windowBarKey } from "./palette/barPanes";
 import { RESUME_FOCUS_COMMANDS, RESUME_FOCUS_PALETTE_COMMANDS } from "./resumeFocusCommands";
 import { TOOLS_COMMANDS, TOOLS_PALETTE_COMMANDS } from "./toolsCommands";
 import { LASSO_COMMANDS, LASSO_PALETTE_COMMANDS } from "./lassoCommands";
+import { ARRANGE_COMMANDS, ARRANGE_PALETTE_COMMANDS } from "./homeArrangeCommands";
 import { KEPT_COMMANDS, KEPT_PALETTE_COMMANDS } from "./homeKeptCommands";
 import { ACROSS_MOVE, acrossPaletteCommands, runAcrossCommand } from "./acrossCommands";
 import { PROJECT_OPEN, PROJECTS_COMMANDS, PROJECTS_PALETTE_COMMANDS, projectPaletteCommands, runProjectCommand } from "./projectsCommands";
@@ -346,6 +347,7 @@ export const COMMANDS: Record<string, () => void> = {
   ...PROJECTS_COMMANDS,
   // Keep things on Home (labs.keptOnHome; frame/homeKeptCommands.ts).
   ...KEPT_COMMANDS,
+  ...ARRANGE_COMMANDS,
   // "Change it by pointing" (labs.point; frame/layoutEdit/pointCommands.ts).
   ...POINT_COMMANDS,
   // Cairn: the stones list and "Leave a stone here" (labs.cairn; frame/cairnCommands.ts).
@@ -514,6 +516,7 @@ export const PALETTE_COMMANDS: { name: string; title: string; sub: string; keywo
   ...ROOMS_PALETTE_COMMANDS,
   ...PROJECTS_PALETTE_COMMANDS,
   ...KEPT_PALETTE_COMMANDS,
+  ...ARRANGE_PALETTE_COMMANDS,
   ...POINT_PALETTE_COMMANDS,
   ...CAIRN_PALETTE_COMMANDS,
   ...RECEIPT_PALETTE_COMMANDS,

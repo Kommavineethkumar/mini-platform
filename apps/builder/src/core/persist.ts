@@ -1,6 +1,7 @@
 // Named projects in storage.kv, with migration from blueprint drafts and an in-memory fallback.
 import { DEFAULT_BLUEPRINT, draftOf } from "./blueprints";
 import { type AppMark, markOf, sameMark } from "./appIcon";
+import { packDraft } from "./app/pack";
 import { revive } from "./edit";
 import { askTitle } from "./neverMade";
 import { uniqueId } from "./visual";
@@ -270,8 +271,9 @@ export class Store {
     }
 
     let payloadOk = true;
-    if (legacyKey) payloadOk = (await this.writeKey(legacyKey, d)) && payloadOk;
-    payloadOk = (await this.writeKey(projectKey, d)) && payloadOk;
+    const kept = packDraft(d);
+    if (legacyKey) payloadOk = (await this.writeKey(legacyKey, kept)) && payloadOk;
+    payloadOk = (await this.writeKey(projectKey, kept)) && payloadOk;
 
     if (!payloadOk) {
       this.stageDirty(CURRENT, projectKey);
@@ -481,7 +483,7 @@ export function withRow(raw: unknown, d: Draft & { projectId: string }, now: num
 export async function addDraft(kv: KvLike, d: Draft & { projectId: string }, now = Date.now()): Promise<void> {
   const key = `project:${d.projectId}`;
   projectsToChange(await kv.get(PROJECTS)); // no room for its row: nothing is written
-  await kv.set(key, d);
+  await kv.set(key, packDraft(d));
   const { list, rest } = projectsToChange(await kv.get(PROJECTS));
   await kv.set(PROJECTS, [...rest, ...list.filter((entry) => entry.id !== d.projectId), { id: d.projectId, name: d.name, blueprint: d.blueprint, updatedAt: now }]);
   await kv.set(CURRENT, key);

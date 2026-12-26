@@ -1,0 +1,1 @@
+minor: Record what a terminal session shows and play it back later: from More, with a list of its commands, long waits skipped and values that look like secrets covered. Recordings save as .cast files, and ones made elsewhere open here.
