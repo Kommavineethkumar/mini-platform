@@ -396,6 +396,7 @@ export function previewOf(text: string, max = 110): string {
   return flatten(text, max);
 }
 
+const DRAWN_FROM = /^\s*(?:>\s?)*(?:`{3,}|~{3,})\s*mermaid\b/i;
 /** `previewOf` (what stands behind a figure is drawn under the note, so it is no part of it), stopping after the first line at which `enough` is content with the plain text so far. */
 function flatten(text: string, max: number, enough?: (soFar: string) => boolean): string {
   const first = text.search(/\S/);
@@ -403,11 +404,14 @@ function flatten(text: string, max: number, enough?: (soFar: string) => boolean)
   const start = text[first] === "!" ? Math.max(first, titleSpan(text)?.start ?? 0) : first;
   const end = start < 0 ? -1 : text.indexOf("\n", start);
   if (end < 0) return max < 0 ? "…" : picturesSay(text, max);
-  let preview = "", item = false, heading = false;
+  let preview = "", item = false, heading = false, drawing = false;
   for (let at = end + 1; at < text.length;) {
     const next = text.indexOf("\n", at);
     const stop = next < 0 ? text.length : next;
-    const raw = text.slice(at, stop), line = isPictureLine(raw) || CODE_FENCE.test(raw) || NOTE_LINE.test(raw.trimEnd()) ? "" : plainLine(raw), isItem = LIST_LINE.test(raw);
+    const raw = text.slice(at, stop);
+    // What a diagram is drawn from says nothing to a reader of a line or two (rich/).
+    if (drawing || DRAWN_FROM.test(raw)) { drawing = !drawing || !/^\s*(?:>\s?)*(?:`{3,}|~{3,})\s*$/.test(raw); at = stop + 1; continue; }
+    const line = isPictureLine(raw) || CODE_FENCE.test(raw) || NOTE_LINE.test(raw.trimEnd()) ? "" : plainLine(raw), isItem = LIST_LINE.test(raw);
     if (line) {
       // A heading runs into what is under it otherwise: "Before we go: Book the hotel".
       preview = joinPlain(heading && /[\p{L}\p{N})]$/u.test(preview) ? `${preview}:` : preview, line, item && isItem);

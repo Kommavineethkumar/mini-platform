@@ -152,6 +152,11 @@ describe("on the way out", () => {
   });
 });
 
+it("the list says nothing of what a diagram is drawn from", () => {
+  expect(previewOf("# T\n\n```mermaid\nflowchart TD\nA-->B\n```\n\nWords after")).toBe("Words after");
+  expect(previewOf("# T\n\n> [!tip] Pack light\n> One bag")).toBe("Pack light One bag");
+});
+
 describe("writing them", () => {
   const pick = (id: AddId, text: string) => { const at = text.indexOf("/"); const e = editFor(id, text, at, at + 1, ""); return [done(text, e), chosen(text, e)]; };
   it("from the / menu, clear of the lines around", () => {
