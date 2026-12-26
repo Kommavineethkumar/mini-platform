@@ -43,6 +43,7 @@ await mini.ready({ standalone: { hostUrl: "http://127.0.0.1:7410", token: "<an a
 | `context` | `Context` | The active context. |
 | `theme` | `Theme` | `light` or `dark`. |
 | `material?` | `"liquid"` | `"liquid"` while the shell shows Liquid Glass; absent under Classic and from older shells. |
+| `appKeys?` | `AppKeyMove[]` | The keys of this app the person moved in Settings; absent with none, and from older shells. |
 | `settings` | `Record<string, unknown>` | Saved settings merged over defaults. |
 | `desktop?` | `boolean` | True inside a native Mini desktop window; false when the shell runs in an external browser. |
 | `collab?` | `CollabScope` | Collab scope and the person's role in it. Absent from shells that predate `mini.collab`. |
