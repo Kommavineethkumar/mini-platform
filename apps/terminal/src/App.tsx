@@ -79,6 +79,7 @@ import { isThemeId } from "./themes/registry";
 import { NAMED, yours as yourSample } from "./themes/sample";
 import { useThemes } from "./themes/useThemes";
 import { type Insights, useInsights } from "./insights/useInsights";
+import { type Pictures, usePictures } from "./pictures/usePictures";
 import { pictureOf } from "./atwork/picture";
 import { maskedText } from "./secretCover";
 import { SEAM_UNDO, SEAM_UPDATE, createTermLandings, placeSeams, reportPaste, seamSession, termSeamUndo, termSeamUpdate, type ShellNow, type TermSeamDeps } from "./seams";
@@ -373,6 +374,7 @@ export function App() {
   const schemes = useRef<Record<string, string>>({});
   const themesRef = useRef<{ refresh: () => void; open: () => void } | null>(null);
   const insightsRef = useRef<Insights | null>(null);
+  const picturesRef = useRef<Pictures | null>(null);
   const profilesRef = useRef<Profile[]>([DEFAULT_PROFILE]);
   profilesRef.current = profiles;
   const lookingRef = useRef(mini.visible !== false);
@@ -486,6 +488,7 @@ export function App() {
       if (!mayNamePlaces(text)) setMenu({ x, y });
       else void selectedPlaces(text, id ? live.current.get(id)?.cwd ?? "" : "").then((places) => setMenu({ x, y, places }));
     },
+    onPicture: (id, n, at) => { if (at) picturesRef.current?.menu(id, n, at.x, at.y); else picturesRef.current?.open(id, n); },
     onAskAgent: () => askAgent(),
     askAvailable: () => agentRef.current !== false,
     onCopied: (ok) => ok ? mini.ui.toast("Copied") : mini.ui.toastError("Could not copy"),
@@ -2266,6 +2269,9 @@ export function App() {
     },
   });
   insightsRef.current = insights;
+  const pictures = usePictures({ list: (id) => live.current.get(id)?.pictures?.list() ?? [], focus: () => activeLive()?.focus() });
+  picturesRef.current = pictures;
+  const hasPictures = !!moreMenu && !!activeLive()?.pictures?.list().length;
   const hasSelection = !!(moreMenu || menu) && !!activeLive()?.term.getSelection().trim();
   const hasLastOutput = !!activeId && cmdRuns[activeId]?.took !== undefined;
   // Only for a command whose text is known: one with a secret in it is not kept.
@@ -2427,6 +2433,7 @@ export function App() {
 
       {themes.ui}
       {insights.ui}
+      {pictures.ui}
       {setupsLab.dialog}
       {work.overview(placeOf, activeId)}
       {timing.dialog}
@@ -2453,6 +2460,7 @@ export function App() {
             <Rare n={9}><MenuItem icon={chatPanes.has(activeId) ? "term" : "chat"} onClick={() => { setMoreMenu(null); setChat(activeId, !chatPanes.has(activeId)); }} shortcut={sk("chatView")}>{chatPanes.has(activeId) ? "Show as terminal" : "Show as chat"}</MenuItem></Rare>
             <MenuItem icon="history" onClick={() => { setMoreMenu(null); openHistory(); }} shortcut="Ctrl+Alt+R">Command history…</MenuItem>
             <Rare n={18}><MenuItem icon="chart" onClick={() => { setMoreMenu(null); insights.open(); }}>Command insights…</MenuItem></Rare>
+            <Rare n={19}>{hasPictures && <MenuItem icon="image" onClick={() => { setMoreMenu(null); pictures.open(activeId); }}>Pictures in this session…</MenuItem>}</Rare>
             <Rare n={5}><MenuItem icon="zap" onClick={() => { setMoreMenu(null); openSnippets(); }} shortcut={sk("snippets")}>Snippets…</MenuItem></Rare>
             {scriptsLab.row(() => setMoreMenu(null))}
             {steps.row(() => setMoreMenu(null))}

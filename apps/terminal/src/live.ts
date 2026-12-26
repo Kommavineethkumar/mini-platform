@@ -37,6 +37,8 @@ import { CommandMarks, findFileLinks, jumpTarget, parseOsc133, parseOsc7, type F
 import { findColors } from "./theme";
 import { shownTheme, themeIsDark, xtermTheme } from "./themes/registry";
 import type { CloseReason, PtyLink } from "./ptylink";
+import { CutStart } from "./pictures/format";
+import { TermPictures } from "./pictures/session";
 
 export const invalidFindRegex = (regex: boolean, query: string) => {
   if (!regex || !query) return false;
@@ -90,6 +92,8 @@ export interface LiveHooks {
   onBell?(id: string): void;
   /** A `path:line` link was activated (Cmd/Ctrl-click); `cwd` is the folder the shell was in. */
   onFileLink?(link: FileLink, cwd: string, id: string): void;
+  /** A picture in this session was pressed, or its menu was asked for at a place on screen. */
+  onPicture?(id: string, picture: number, menu?: { x: number; y: number }): void;
   /** Labs, Drop files to paste paths: something was dropped on this pane. Only names and URLs were read, never a file's contents. */
   onDropped?(drop: Dropped, id: string): void;
   /** Labs, Commands in this session and Errors you can open: a session's command log changed. */
@@ -412,6 +416,9 @@ export class LiveSession {
   /** Labs, Cover secrets on screen: the blocks (coverSecrets.ts), and whether the person switched them off in this session. */
   private covers: SecretCovers | null = null;
   private uncovered = false;
+  /** Pictures in the terminal (pictures/session.ts), and the filter for a replay that starts in the middle of one. */
+  pictures: TermPictures | null = null;
+  private readonly cut = new CutStart();
 
   constructor(host: HTMLElement, private o: LiveOptions) {
     this.settings = o.settings;
@@ -446,6 +453,7 @@ export class LiveSession {
     this.shellIntegration();
     this.syncCommandLabs();
     this.syncCovers();
+    this.syncPictures();
     this.syncAfterFail();
     this.syncAfterPull();
     this.renderer = attachRenderer(this.term, o.settings.renderer, realDeps, { suspended: true }); // the GL context is taken in show()
@@ -564,6 +572,13 @@ export class LiveSession {
     else { this.covers?.dispose(); this.covers = null; }
     this.sticky?.schedule();
     this.afterFail?.schedule();
+  }
+  private syncPictures(): void {
+    if (!this.settings.pictures) { this.pictures?.dispose(); this.pictures = null; return; }
+    this.pictures ??= new TermPictures(this.el, this.term, {
+      open: (n) => this.o.hooks.onPicture?.(this.id, n),
+      menu: (n, x, y) => this.o.hooks.onPicture?.(this.id, n, { x, y }),
+    });
   }
   /** Are secrets covered in this session now? */
   get covering(): boolean { return this.covers !== null; }
@@ -1118,7 +1133,7 @@ export class LiveSession {
       // that replaces the screen only if this session has already shown output.
       const wipe = info.end === null ? replay : info.fresh && this.at !== null;
       replay = false;
-      if (wipe) { this.term.reset(); this.search?.clearDecorations(); this.log?.wipe(); this.last?.wipe(); }
+      if (wipe) { this.pictures?.wipe(); this.term.reset(); this.search?.clearDecorations(); this.log?.wipe(); this.last?.wipe(); }
       fresh = false;
       this.o.hooks.onActivity?.(this.id);
       // Data is arriving: the grace period (for an empty replay) is over, and only the parsed write ends the notice.
@@ -1129,12 +1144,15 @@ export class LiveSession {
       const done = () => { conn.processed(bytes.length); this.settle(conn); };
       if (repeated >= bytes.length) { done(); return; }
       this.at = info.end;
+      // The host keeps the end of what was printed: a replay from there can start inside a picture, whose letters are left out.
+      if (info.end === null ? wipe || conn.received === bytes.length : info.fresh && info.end > bytes.length) this.cut.begin();
+      const from = Math.max(repeated, this.cut.skip(bytes));
       const log = this.log;
       // What a link sends first, and what follows a lost connection, was printed earlier: its marks do not say when.
       const late = info.fresh || conn.received === bytes.length || this.settling?.link === conn;
       log?.chunk(late);
       this.last?.chunk(late);
-      this.term.write(repeated ? bytes.subarray(repeated) : bytes, () => { log?.parsed(); this.last?.parsed(); done(); });
+      this.term.write(from ? bytes.subarray(from) : bytes, () => { log?.parsed(); this.last?.parsed(); done(); });
     }));
     this.connOffs.push(conn.onExit((code) => {
       this.finish(code, fresh ? "This session ended while disconnected." : null);
@@ -1251,6 +1269,7 @@ export class LiveSession {
     if (!s.labsTermDrop) this.hideDropCue();
     this.syncCommandLabs();
     this.syncCovers();
+    this.syncPictures();
     this.syncAfterFail();
     this.syncAfterPull();
     this.refreshCopilot();
@@ -1331,6 +1350,7 @@ export class LiveSession {
     this.afterFail?.dispose(); this.afterFail = null;
     this.afterPull?.dispose(); this.afterPull = null;
     this.covers?.dispose(); this.covers = null;
+    this.pictures?.dispose(); this.pictures = null;
     this.offs.forEach((f) => { try { f(); } catch { /* ignore */ } });
     this.offs = [];
     this.cancelSettling();
