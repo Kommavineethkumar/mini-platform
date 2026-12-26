@@ -46,6 +46,8 @@ pub struct Due {
     pub webhook_deliveries: bool,
     /// A deleted task is past the 30 days it can be brought back in.
     pub deleted_tasks: bool,
+    /// The time of a planned announcement has come.
+    pub announcements: bool,
     #[cfg(feature = "agent-progress-checkpoints")]
     pub agent_progress: bool,
 }
@@ -54,7 +56,7 @@ impl Due {
     /// Every job, for when the check itself could not be made.
     const ALL: Due = Due {
         offboarding: true, snapshots: true, leases: true, held_reports: true, escalations: true, tokens: true,
-        webhook_deliveries: true, deleted_tasks: true,
+        webhook_deliveries: true, deleted_tasks: true, announcements: true,
         #[cfg(feature = "agent-progress-checkpoints")]
         agent_progress: true,
     };
@@ -62,7 +64,7 @@ impl Due {
     pub fn any(self) -> bool {
         #[cfg(feature = "agent-progress-checkpoints")]
         if self.agent_progress { return true; }
-        self.offboarding || self.snapshots || self.leases || self.held_reports || self.escalations || self.tokens || self.webhook_deliveries || self.deleted_tasks
+        self.offboarding || self.snapshots || self.leases || self.held_reports || self.escalations || self.tokens || self.webhook_deliveries || self.deleted_tasks || self.announcements
     }
 }
 
@@ -78,6 +80,7 @@ pub struct Swept {
     pub tokens: Option<u64>,
     pub webhook_deliveries: Option<u64>,
     pub deleted_tasks: Option<u64>,
+    pub announcements: Option<usize>,
     #[cfg(feature = "agent-progress-checkpoints")]
     pub agent_progress: Option<u64>,
 }
@@ -93,6 +96,7 @@ pub fn due(tx: &mut Tx<'_>, now: i64) -> MiniResult<Due> {
         tokens: tx.any_token_expired(now)?,
         webhook_deliveries: tx.webhook_delivery_expired(now - service::webhook_inbox::MAX_AGE_MS)?,
         deleted_tasks: tx.any_deleted_task_before(now - tasks::deleted::KEEP_MS)?,
+        announcements: !tx.announcements_due(now)?.is_empty(),
         #[cfg(feature = "agent-progress-checkpoints")]
         agent_progress: tx.any_agent_progress_expired(now - service::agent_progress::RETENTION_MS)?,
     })
@@ -161,6 +165,9 @@ pub async fn run_once(store: &Store, now: i64) -> Swept {
     }
     if due.deleted_tasks {
         out.deleted_tasks = done("deleted task", store.write(move |tx| tasks::deleted::expire(tx, now)).await);
+    }
+    if due.announcements {
+        out.announcements = done("planned announcement", store.write(move |tx| service::announcements::publish_due(tx, now)).await);
     }
     #[cfg(feature = "agent-progress-checkpoints")]
     if due.agent_progress {

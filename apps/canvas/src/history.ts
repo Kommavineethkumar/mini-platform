@@ -13,6 +13,7 @@
 // Pure: the room and the clock are useBoardHistory.tsx.
 import { between } from "./fractional";
 import { withoutMadeIn } from "./madeIn";
+import { marked } from "./parts";
 import { buildTree, isConnector, isOpaque, validShape, withContents, type Doc, type DocOp, type End, type Shape, type ShapeId } from "./model";
 import { Layout } from "./spatial";
 import { apply, placementOf } from "./transform";
@@ -579,8 +580,10 @@ export function copyOps(live: Doc, past: Doc, picked: readonly ShapeId[], newId:
   const front = (): string => { pos = between(pos, null); return pos; };
   const ops: DocOp[] = [], tops: ShapeId[] = [];
   for (const id of order) {
-    const s = past.get(id), to = fresh.get(id);
-    if (!s || !to) continue;
+    const stored = past.get(id), to = fresh.get(id);
+    if (!stored || !to) continue;
+    // A copy of a part's original is a linked copy, and a shape copied out of a part is plain (parts.ts).
+    const s = marked({ doc: past, tree }, id, stored, held);
     const parent = tree.parents.get(id) ?? "root";
     // The copy of the frame this shape sits in, when that frame comes along too.
     const into = parent !== "root" && held.has(parent) ? fresh.get(parent) : undefined;
