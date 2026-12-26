@@ -1,0 +1,11 @@
+/* Back and Forward in the top bar and on the switcher (TrailButtons.tsx). */
+.tb-trails { display: inline-flex; align-items: center; flex: none; }
+.tb-trail[aria-disabled="true"] { opacity: var(--op-disabled); color: var(--faint); }
+.tb-trail[aria-disabled="true"]:hover { background: transparent; }
+/* The row's own label lets it fill the row, so the app's name stands at the end. */
+.tb-been { display: flex; width: 100%; align-items: center; gap: var(--sp-2); min-width: 0; }
+.tb-been > .t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tb-been > .s { flex: none; margin-left: auto; padding-left: var(--sp-3); color: var(--muted); font-size: var(--fs-sm); }
+.tb-been-none { margin: 0; padding: var(--sp-2) var(--sp-3); color: var(--muted); font-size: var(--fs-sm); }
+.stop-icons { display: inline-flex; align-items: center; flex: none; }
+.stop-icons > * + * { margin-left: calc(-1 * var(--sp-1)); }

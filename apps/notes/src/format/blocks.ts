@@ -9,7 +9,7 @@ export const BLOCKS: readonly { id: Block; label: string; key?: string }[] = [
   { id: "plain", label: "Plain text" },
   { id: "h1", label: "Heading 1" }, { id: "h2", label: "Heading 2" }, { id: "h3", label: "Heading 3" },
   { id: "bullets", label: "Bulleted list", key: "Mod+Shift+8" }, { id: "numbers", label: "Numbered list", key: "Mod+Shift+7" }, { id: "todo", label: "To-do list", key: "Mod+Shift+9" },
-  { id: "quote", label: "Quote" }, { id: "box", label: "Box" }, { id: "fold", label: "Part that folds" }, { id: "formula", label: "Formula" },
+  { id: "quote", label: "Quote" }, { id: "box", label: "Box" }, { id: "fold", label: "Part that folds" }, { id: "columns", label: "Columns" }, { id: "formula", label: "Formula" },
 ];
 
 /** What a line is, its quote aside; null for a heading smaller than the menu has. */

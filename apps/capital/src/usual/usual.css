@@ -9,7 +9,8 @@
 
 .ud-head { display: flex; align-items: center; gap: var(--sp-2); margin: var(--sp-1) 0 var(--sp-3); }
 .ud-head > h2 { flex: 1; min-width: 0; margin: 0; font-size: var(--fs-head); font-weight: var(--fw-semibold); line-height: var(--lh-tight); letter-spacing: var(--track-head); overflow-wrap: anywhere; }
-.ud-head > h2:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: var(--r-xs); }
+/* The keyboard is only parked here when a page opens; nothing can be pressed. */
+.ud-head > h2:focus-visible { outline: none; }
 
 /* The strip */
 .ud-track { position: relative; height: var(--sp-6); border-radius: var(--r-sm); background: var(--fill2); overflow: hidden; }
@@ -96,6 +97,7 @@ button.ud-date { display: grid; justify-items: center; gap: var(--sp-05); min-wi
 .ud-repeats .row-main p { margin: var(--sp-05) 0 0; font-size: var(--fs-sm); color: var(--muted); font-variant-numeric: tabular-nums; }
 .ud-time { flex: 0 0 calc(72px * var(--text-scale, 1)); color: var(--ink2); font-weight: var(--fw-medium); font-variant-numeric: tabular-nums; } /* style-ok: "12:00 PM" on one line */
 .ud-repeats li.is-over :is(strong, .ud-time) { color: var(--muted); font-weight: var(--fw-regular); }
+form.ud-rep button { margin: 0; }
 form.ud-rep { display: grid; flex: 1; min-width: 0; grid-template-columns: minmax(0, 1fr); gap: var(--sp-4); align-items: stretch; }
 .ud-rep-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-2); margin: 0; }
 .ud-rep-what { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 150px); gap: var(--sp-3); align-items: end; }
@@ -106,6 +108,7 @@ button.ud-dayb { min-width: 0; padding-inline: 0; border-radius: var(--r-md); fo
 .ud-quick { display: flex; flex-wrap: wrap; gap: var(--sp-15); }
 .ud-days > .ud-quick { margin-top: var(--sp-2); }
 .ud-until { display: flex; flex-wrap: wrap; align-items: end; gap: var(--sp-2) var(--sp-3); }
+.ud-until > :first-child { flex: 0 1 calc(170px * var(--text-scale, 1)); } /* style-ok: a whole date and its button */
 .ud-blocked { display: grid; gap: var(--sp-2); padding: var(--sp-3); border-radius: var(--r-md); background: var(--wash); }
 .ud-blocked > legend { float: inline-start; font-weight: var(--fw-regular); color: var(--ink2); }
 .ud-blocked > p { margin: 0; font-size: var(--fs-sm); }

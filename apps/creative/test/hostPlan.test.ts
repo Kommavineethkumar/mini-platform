@@ -1,7 +1,7 @@
 // Session plan (Labs): the plan's rules as pure functions. What a plan may hold in a session's room, the usual steps for
 // each kind, moving through it, and the words everyone reads and hears.
 import { describe, expect, it } from "vitest";
-import { itemProblem, validEntry } from "../src/model";
+import { itemProblem, LANES, validEntry } from "../src/model";
 import {
   goTo, laneHint, laneName, movedText, newPlan, pathLabel, PLAN_ID, planLab, planOf, planSummary, stepTimeText, usualSteps,
   whereOf, withSteps, type Plan,
@@ -28,7 +28,7 @@ describe("session plan", () => {
     for (const kind of ["meeting", "build", "review"] as const) {
       const steps = usualSteps(kind);
       expect(steps).toHaveLength(3);
-      expect(steps.every((s) => s.lane !== null && laneName(kind, s.lane) !== null)).toBe(true);
+      expect(steps.every((s) => s.lane !== null && laneName(LANES[kind], s.lane) !== null)).toBe(true);
     }
     expect(planSummary(plan.steps)).toBe("3 steps · 15 min");
   });
@@ -104,9 +104,9 @@ describe("session plan", () => {
   });
 
   it("names the lane a step calls with the board's own words", () => {
-    expect(laneName("brainstorm", "shortlist")).toBe("Shortlist");
-    expect(laneHint("brainstorm", "shortlist")).toBe("The ideas worth keeping.");
-    expect(laneName("brainstorm", null)).toBeNull();
-    expect(laneName("meeting", "shortlist")).toBeNull();
+    expect(laneName(LANES.brainstorm, "shortlist")).toBe("Shortlist");
+    expect(laneHint(LANES.brainstorm, "shortlist")).toBe("The ideas worth keeping.");
+    expect(laneName(LANES.brainstorm, null)).toBeNull();
+    expect(laneName(LANES.meeting, "shortlist")).toBeNull();
   });
 });

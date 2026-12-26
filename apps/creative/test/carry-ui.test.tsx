@@ -159,7 +159,8 @@ describe("arriving", () => {
     await press("Cancel");
     expect(sheet()).toBeNull();
     expect(fx.writes).toEqual([]);
-    expect(fx.rooms.size).toBe(0);
+    // The list's own groups and archive (shelf.ts) are read; no session is.
+    expect([...fx.rooms.keys()].filter((name) => name !== "sessions.shelf")).toEqual([]);
   });
 
   it("starts a session with the ticked cards, and Undo takes it all away again", async () => {

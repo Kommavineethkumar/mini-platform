@@ -8,6 +8,10 @@ export interface Paper {
   /** What the print window offers as the name of a PDF. */
   name: string;
   html: string;
+  /** Pages drawn by the view itself (slides, present/) in place of `html`: put into `at`, and taken out again by what it answers. */
+  draw?: (at: HTMLElement) => () => void;
+  /** The page they go on, in place of PAGE_CSS. */
+  page?: string;
 }
 
 const BLOCK = /^\s*(?:#{1,6}\s|[-*+]\s|\d+[.)]\s|>|\||```|~~~|!\[|(?:[-*_]\s*){3,}$)/;
