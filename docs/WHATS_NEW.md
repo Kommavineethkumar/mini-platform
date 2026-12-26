@@ -116,6 +116,9 @@ In Labs, off until you turn them on:
 - **Switch apps with pictures:** Press the layers button at the top, or Alt+Q (Control, Command and S on a Mac), to see every open app as it looks now and go to one.
 - **Two apps side by side, kept as a pair:** Choose two apps there, drag the line between them, and keep the pair to open it again in one press.
 - **Back and Forward anywhere:** Two arrows at the top take you back through the apps, notes and boards you had open, and forward again.
+- **Choose how the bars sit:** Press Alt+B (Control, Command and B on a Mac) to have the sidebar full, as icons or hidden and the top bar full, slim or hidden, from small pictures of your window. Keep the ones you like under a name.
+- **Calm view:** Alt+Shift+B leaves only your app, or two side by side, with no bars. Press it again, or go to the top edge, to have them back.
+- **Each window size as you left it:** Mini remembers how the bars sat in narrow, usual and wide windows.
 - **Rows open where you are:** With panes side by side, a row you press opens in the pane you are working in, or takes you to the pane that already shows it.
 - **Do more with several tabs at once:** Pick tabs with Ctrl or Cmd and click, then group, pin, snooze or close them all from one menu.
 - **Pinned tabs you can manage:** Right-click a pinned tab to unpin it, or drag it to move it along, into the list or onto a pane.
@@ -755,6 +758,7 @@ New app. Add it from the Library.
 ### Countdowns
 
 - **A page for each day:** See the time left, how far along it is, your own steps on the way and a cover you choose.
+- **One countdown on the Dashboard:** Choose the one to keep in view, and tick the steps on the way right there.
 - **Start again:** For what counts up, like days since a haircut, start again from today or a day before. Each time is kept beside your longest and the average.
 
 ### Watch and read

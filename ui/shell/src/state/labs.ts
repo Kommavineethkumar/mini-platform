@@ -273,6 +273,7 @@ export type LabId =
   | "filestory"
   | "filetables"
   | "filetree"
+  | "fileviews"
   | "filldetails"
   | "fillhours"
   | "fillsign"
@@ -3280,6 +3281,13 @@ export const LABS: readonly Lab[] = [
     sentence: "Files opens on one page with your last files, your bookmarks, what changed lately and how much each kind of file takes. Go back and forward between folders, and type part of a path to go to a folder. You choose which parts show.",
     where: "Files: the house button in the bar",
     switch: { kind: "app", app: FILES_APP, key: "labsStart" },
+  },
+  {
+    id: "fileviews",
+    name: "Icons, columns and groups in Files",
+    sentence: "Look at a folder as a list, as icons with the pictures themselves, or in columns where each folder opens in the next one. Group it by kind, by when files changed or by size, and fold a group away. Each folder keeps its own view.",
+    where: "Files: the three buttons at the top, and the one beside them",
+    switch: { kind: "app", app: FILES_APP, key: "labsViews" },
   },
   {
     id: "newhere",
