@@ -93,6 +93,7 @@ export const LAB_WORDS: Readonly<Record<string, readonly string[]>> = {
   coverpdf: ["cover details", "cover names in a pdf", "black out", "redact"],
   coversecrets: ["Cover secrets on screen", "Hide passwords in the terminal", "Hide tokens", "Screen sharing in the terminal"],
   creativecommands: ["Session commands", "Creative command bar", "Creative keyboard shortcuts", "Press K in Creative"],
+  creativefind: ["Find in a session", "Search a session", "Find a card in Creative"],
   creativeprofile: ["Your Creative profile", "Creative profile", "What I made in Creative", "Making streak"],
   creativesound: ["Sound for live moments", "Sounds in Creative", "Join sound", "Session sounds"],
   crew: ["Crew", "Sub-agents at once"],

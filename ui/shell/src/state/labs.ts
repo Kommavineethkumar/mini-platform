@@ -209,6 +209,7 @@ export type LabId =
   | "coverpdf"
   | "coversecrets"
   | "creativecommands"
+  | "creativefind"
   | "creativeprofile"
   | "creativesound"
   | "crew"
@@ -2254,6 +2255,15 @@ export const LABS: readonly Lab[] = [
     sentence: "Press K in a Creative session to find any action, card or person by typing, or to write a card straight into a lane. 1 to 5 react and H raises your hand while the session runs, and each command shows its own key so the next time is one key away.",
     where: "Creative, in a session (press K, or More › Commands)",
     switch: { kind: "app", app: CREATIVE_APP, key: "labsCommands" },
+  },
+  // Creative: Find on the board (find.ts, SessionFind.tsx in the Creative app). A session's cards found by their words, writer,
+  // label or lane, lit where they are, walked in reading order, and live as new cards land.
+  {
+    id: "creativefind",
+    name: "Find in a session",
+    sentence: "Mod+F in a Creative session finds cards by their words, who wrote them, their label or their lane. The matches come forward with the words lit, each lane counts its own, Enter walks through them, and a card someone writes that matches lands lit while you look.",
+    where: "Creative, in a session (Mod+F, or More › Find on the board)",
+    switch: { kind: "app", app: CREATIVE_APP, key: "labsFind" },
   },
   {
     id: "pourbuilder",
