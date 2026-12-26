@@ -153,3 +153,7 @@
   .ag-list .row.wants { border-inline-start: 2px solid Highlight; }
   .ag-list .row[aria-current="page"] { outline: 2px solid Highlight; outline-offset: -2px; }
 }
+/* The way from the chats found to the messages in them. */
+.ag-every-match { display: flex; align-items: center; gap: var(--sp-2); min-height: var(--hit-sm); padding: var(--sp-1) var(--row-pad); border: 0; border-radius: var(--c-row-r, var(--r-md)); background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-sm); text-align: start; cursor: pointer; }
+.ag-every-match:hover { background: var(--c-row-hov-c, var(--hover)); color: var(--ink); }
+.ag-every-match:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }

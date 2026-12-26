@@ -1,0 +1,90 @@
+// @vitest-environment happy-dom
+// Three of the ready-made pages used as a person uses them: what their plans say under DONE WHEN is what happens.
+import type { Window } from "happy-dom";
+import { describe, expect, it } from "vitest";
+import { composePage } from "../src/core/ready/made";
+import habits from "../src/core/ready/pages/habits";
+import invoice from "../src/core/ready/pages/invoice";
+import split from "../src/core/ready/pages/split";
+import { runApp } from "./smokeRun";
+
+type Words = (selector: string) => string | undefined;
+/** Runs a page, hands it over, and says what broke. */
+async function use(page: Parameters<typeof composePage>[0], seed: Record<string, string>, as: (by: ReturnType<typeof hands>, words: Words) => void) {
+  await runApp(composePage(page).html, seed, (words, win) => as(hands(win), words));
+}
+const hands = (win: Window) => {
+  const one = (at: string) => { const el = win.document.querySelector(at); if (!el) throw new Error(`Not there: ${at}`); return el as unknown as HTMLInputElement; };
+  const tell = (el: HTMLElement, type: string) => (el as unknown as { dispatchEvent(e: unknown): void }).dispatchEvent(new win.Event(type, { bubbles: true, cancelable: true }));
+  return {
+    press: (at: string) => one(at).click(),
+    type(at: string, value: string) { const el = one(at); el.value = value; tell(el, "input"); tell(el, "change"); },
+    send: (at: string) => tell(one(at), "submit"),
+    all: (at: string) => [...win.document.querySelectorAll(at)].map((el) => el.textContent ?? ""),
+  };
+};
+const digits = (words = "") => words.replace(/[^\d.]/g, "");
+
+describe("the ready-made pages in use", () => {
+  it("works out an invoice, says when it is late and stamps it when it is paid", { timeout: 60_000 }, async () => {
+    await use(invoice, {}, (by, words) => {
+      by.press("#own");
+      by.type("#to", "Harbor Coffee");
+      by.type('[aria-label="How many, line 1"]', "3");
+      by.type('[aria-label="Price each, line 1"]', "20");
+      by.type("#off", "10");
+      by.type("#tax", "20");
+      expect(digits(words(".sums dd.all"))).toBe("64.80");
+      by.type("#due", new Date(Date.now() - 36 * 3_600_000).toLocaleDateString("sv"));
+      expect(words("#headline")).toMatch(/late/);
+      by.press('[data-view="all"]');
+      expect(by.all("#list .button")).toContain("Remind");
+      by.press("#paid");
+      expect(words(".stamp")).toBe("Paid");
+      expect(by.all(".figure strong").map(digits)).toEqual(["0.00", "0.00", "64.80"]);
+    });
+  });
+  it("numbers the next invoice, and brings the lines along when one is used again", { timeout: 60_000 }, async () => {
+    await use(invoice, {}, (by) => {
+      by.press("#own");
+      by.type("#no", "A-099");
+      by.type('[aria-label="What, line 1"]', "Garden work");
+      by.press("#copy");
+      expect(by.all(".facts dd")[0]).toBe("A-100");
+      expect(by.all(".goods td")[0]).toBe("Garden work");
+    });
+  });
+  it("shares a cost to the last cent, and gets everyone even", { timeout: 60_000 }, async () => {
+    await use(split, {}, (by, words) => {
+      by.press("#own");
+      by.type("#person", "Ana, Ben, Caro");
+      by.send("#add-person");
+      by.type("#what", "Dinner");
+      by.type("#amount", "100");
+      by.send("#form");
+      const sums = by.all("#scale .sum");
+      expect(sums[0]).toMatch(/^gets .*66\.6[67]$/);
+      expect(sums.slice(1).map((s) => Number(digits(s))).reduce((a, b) => a + b, 0)).toBeCloseTo(Number(digits(sums[0])), 5);
+      expect(by.all(".give")).toHaveLength(2);
+      by.press(".give .button");
+      by.press(".give .button");
+      expect(by.all(".give")).toHaveLength(0);
+      expect(words("#gives h2")).toBe("All is even");
+      expect(digits(words("#all"))).toBe("100");
+    });
+  });
+  it("counts days in a row, and takes the examples away with the first habit", { timeout: 60_000 }, async () => {
+    await use(habits, {}, (by, words) => {
+      by.type("#name", "Walk outside");
+      by.send("#add");
+      expect(words("#done")).toBe("0/1");
+      by.press(".do");
+      expect(words("#day-name")).toBe("Today, all done");
+      by.press("#week button:nth-child(6)");
+      by.press(".do");
+      expect(words(".run")).toBe("2days in a row");
+      by.press('[data-view="year"]');
+      expect(by.all("rect.yes")).toHaveLength(2);
+    });
+  });
+});
