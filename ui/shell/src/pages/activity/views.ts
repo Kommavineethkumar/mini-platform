@@ -95,7 +95,7 @@ export function storeSaved(list: readonly SavedView[]): boolean {
     if (!Array.isArray(was)) return false;
     const read = new Set(readSaved(raw).map((v) => v.id));
     localStorage.setItem(SAVED_KEY, JSON.stringify([...list, ...was.filter((v) => !read.has((v as { id?: string } | null)?.id ?? ""))]));
-    window.dispatchEvent(new Event(SAVED_EVENT));
+    if (typeof window !== "undefined") window.dispatchEvent(new Event(SAVED_EVENT));
     return true;
   } catch { return false; }
 }
