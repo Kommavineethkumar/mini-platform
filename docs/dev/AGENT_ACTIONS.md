@@ -54,7 +54,7 @@ the view out of sight when the app is closed. Three rules keep it honest, as in 
 
 | App | Covered | Missing for the agent (most needed first) | State |
 | --- | --- | --- | --- |
-| Notes | Write, find, tick, tags in the text, versions, Trash; write on a day of the journal and read the days back | Rename or remove a tag everywhere; "Bring back" on a day; own templates | open |
+| Notes | Write, find, tick, tags in the text, versions, Trash; write on a day of the journal and read the days back; an icon and a cover; show a note as it is, as slides, in the writing mode or read aloud | Rename or remove a tag everywhere; "Bring back" on a day; own templates. Recording a voice starts only with the person's press | open |
 | Board | Create, change, comment, plan, import, read comments, any project here, milestone, risk, who has room; list request forms and send one | "Waits on"; make or change a request form | open |
 | Schedule | List (with the person's own labels), create for one day with its reminders, list event templates and create from one, type a line, open times, put a label on an event | Change and remove (being added with the trip work); repeat; ids of private events; answer an invite; the reminders of an event that is there | open |
 | People | Look one person up when asked | Everything else is refused on purpose ([the rule](../design/people.md)) | stays |
@@ -83,7 +83,7 @@ the view out of sight when the app is closed. Three rules keep it honest, as in 
 | Mini's settings | Theme, accent, density, motion, contrast, transparency, start page, reopening, Do Not Disturb with an end | Text size, which each device keeps: the agent opens its row in the launcher. Security, privacy, spending and what an agent may do stay with the person | stays |
 | Portal | Admin steps stay with people | A project's status and dates; search the organisation's documents | open |
 | Canvas | Draws on its own live board; asks the person to lay out a site, their open tabs, a project or pages it found (Labs, `canvas.pages.lay.v1`: it hears only that they were asked) | List boards, read one as text, add a note to one. Refused on purpose today | needs a decision |
-| Creative | None | Start a session, add an idea. Refused on purpose today | needs a decision |
+| Creative | Once the person allows it in Creative's settings (`Let Mini's Agent work with my sessions`, off by default), and only in a personal workspace: find and read sessions, list decisions and what is open, start a session, add cards, move or label a card | Change a card's words; everything in a shared session. The worker cannot reach a team's room, and what a shared one may tell the Agent is still to be decided | open |
 | Builder | Find a ready-made app or a starter of one's own and make an app from it, start one from a description, ask for a change | Rename; publishing stays with the person | open |
 | Moldable | Pages, search, scripts | Rename and delete a page; writing a page loses its pin | open |
 | Browser | Tabs, pages, fill, watch, website data (look at a page, save, read again) | Change bookmarks, save for later, collections (the Browser work owns these) | open |
@@ -112,6 +112,8 @@ the view out of sight when the app is closed. Three rules keep it honest, as in 
 | "Dark mode, please", "quiet for an hour" | `platform.settings.set.v1` | `platform.launcher.open.v1`, only for a setting that is not in it |
 | "Quote Acorn 500 for a logo", "send an estimate" | `invoices.quote.create.v1`, a price the client still has to agree to | `invoices.create.v1`, which bills them |
 | "Acorn said yes, bill them" | `invoices.quote.invoice.v1`, which makes the invoice once and links the two | `invoices.create.v1`, typed again |
+| "How much does Acorn owe me", "a statement for Acorn" | `invoices.client.get.v1`, with a period for the statement | `invoices.list.v1`, for a list across clients |
+| "Acorn moved" | `invoices.client.save.v1`, for what comes next | `invoices.update.v1`, which changes one invoice |
 | "Mark the bins done", for a chore the team shares | `chores.team.change.v1` | `chores.done.v1`, for the person's own |
 | "Half of that shop was a gift", for one payment in Spending | `spending.split.v1` | `spending.categories.set.v1`, which moves whole entries |
 | "Add the pizza to Flat", a group shared with others | `sharedcosts.team.cost.add.v1` | `sharedcosts.cost.add.v1`, for the person's own group |
@@ -120,5 +122,6 @@ the view out of sight when the app is closed. Three rules keep it honest, as in 
 | "Every Monday at nine, write" for the hour plan | `capital.hour.repeat.v1` | `capital.hour.plan.v1` once for each week |
 | "Spread my backlog over the week", "swap those two hours" | `capital.week.arrange.v1`, all of it or nothing, with one undo | `capital.hour.plan.v1` once for each, which leaves the items unaware of it |
 | "Plan my usual day tomorrow" | `capital.usualday.plan.v1` | an hour at a time |
+| "Read me my shopping note", "show that note as slides" | `notes.show.v1`, which puts it in front of the person | `notes.get.v1`, for the agent's own reading; `voice` for words that are no note |
 | Add an event | `schedule.event.create.v1` | `schedule.event.type.v1`, for a line typed by the person |
 | Ask a team with its request form | `teamboard.request.send.v1`, whose task the person follows | `teamboard.task.create.v1`, which skips the team's questions |

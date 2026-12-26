@@ -33,6 +33,7 @@ import { dayString } from "./days";
 import { BlockersStay, useMarkedEntry } from "./BlockersStay";
 import { HealthWeeks, useWeekFilter } from "./HealthWeeks";
 import { RoundUpPage } from "./RoundUpPage";
+import { placeAsked, type Way } from "./places";
 import { goalAsked, type Other } from "./otherGoals";
 import { SharePage } from "./SharePage";
 import { SumUp } from "./SummaryPage";
@@ -78,7 +79,9 @@ import { inOrder, saysSomething, type Question } from "./questions";
 import { useQuestions } from "./useQuestions";
 import { releaseKey, releaseOf, useShownRelease } from "./sharedRelease";
 import { checkinOf } from "./DecideButton";
-import { WorkWith } from "./ShownWork";
+import { WorkToGo, WorkWith } from "./ShownWorkParts";
+import { linesOf } from "./workShown";
+import { useWorkDraft } from "./useWorkDraft";
 import { useShownWork } from "./useShownWork";
 import { RoundLine, RoundPage, RoundStart } from "./RoundPage";
 import { useDaysAway } from "./useDaysAway";
@@ -674,7 +677,7 @@ export function App() {
   const talk = useTalk({ on: sharedFeed, ctx, client, feed });
   const [onScreen, setOnScreen] = useState(true);
   const good = useHighlights({ on: sharedFeed, ctx, client, feed }), thanked = good.news.length > 0;
-  const work = useShownWork({ on: sharedFeed, ctx, client, feed });
+  const work = useShownWork({ on: sharedFeed, ctx, client, feed }), toShow = useWorkDraft({ ctx, client, work });
   /** The way to add to it stands under one's newest check-in, and in the calendar under each of one's own. */
   const newestOwn = useMemo(() => feed?.find(u => work.mayAdd(u) && !!parseCheckin(u.body))?.id, [feed, work.ready, work.shared, work.entries]);
   const drawDone = (u: Update): DrawDone => (plain, mark, glance) => <DoneLines u={u} good={good} glance={glance} mark={mark} plain={plain} onNotice={setNotice} />;
@@ -696,6 +699,18 @@ export function App() {
   useEffect(() => {
     try { return mini.onViewParams(p => { const got = goalAsked(p, Date.now()); if (!got || got.at === lastHanded.current) return; lastHanded.current = got.at; setHanded({ ctx: activeContext.current, goal: got.goal }); setGoalAt(null); setMode("goals"); }); } catch { return undefined; }
   }, []);
+  /** A row of the launcher or of a widget names where to go (places.ts). A window that is put back was there once: that is no press. */
+  const [sent, setSent] = useState<{ ctx: Context; way: Way } | null>(null);
+  useEffect(() => { try { return mini.onViewParams((p, handoff) => { const way = placeAsked(p); if (way && !handoff?.resume) setSent({ ctx: activeContext.current, way }); }); } catch { return undefined; } }, []);
+  useEffect(() => {
+    if (!sent) return;
+    setSent(null);
+    const { place, goal } = sent.way;
+    if (place === "goals") { openGoal(goal ?? null); return; }
+    if (place === "page" && !sharedFeed) { goTo("checkins"); setNotice("A page to share is made in a project. Switch to one, then try again."); return; }
+    goTo(place === "write" ? "checkins" : place);
+    if (place === "write") requestAnimationFrame(firstBox);
+  }, [sent]);
   const openGoal = (id: string | null, say?: true) => { setError(null); setNotice(""); setGoalAt({ ctx, id, ...(say ? { say } : {}) }); setMode("goals"); };
   const writingNow = () => !!document.activeElement?.closest(".composer");
   const needs = useNeeds(way, writingNow), sorted = useSorted(way, writingNow);
@@ -798,7 +813,10 @@ export function App() {
     const last = justPosted;
     if (!last || last.ctx !== ctx || !blank(currentForm.current) || composingDraft.current.size > 0) return;
     return run(async () => {
+      const shown = work.of(last.update);
       await deleteOwn(client, ctx, last.update);
+      toShow.takeBack(shown);
+      for (const s of shown) await work.remove(s.id);
       if (last.goals?.length) await goals.unsayWith(last.update.id).catch(() => { /* without its check-in it no longer counts */ });
       if (activeContext.current !== ctx) return;
       feedWrites.current++;
@@ -948,7 +966,7 @@ export function App() {
     {mode === "check" ? <CheckPanel ctx={ctx} /> : mode === "calendar" ? <CalendarPage key={milestoneScope} ctx={ctx} client={client} feed={feed} shared={sharedFeed} me={me ?? days.me} canWrite={sharedFeed && days.canWrite} offline={sharedFeed && days.offline}
       plan={days.plan} dayEntries={days.entries} wayEntries={way.entries} readTo={readTo} asked={!!most} onEarlier={() => setFurther(ctx)} error={feedError} retrying={retryingFeed === ctx} onRetry={() => void retryFeed()} place={calendar}
       sought={sought?.ctx === ctx ? sought : null} onSought={there => { setSought(null); if (!there) setNotice("That check-in is not here any more. This is the day it was from."); }} onNotice={setNotice}
-      talk={(u, past) => <><WorkWith u={u} work={work} offer={!!parseCheckin(u.body)} onNotice={setNotice} /><EntryGoals u={u} goals={goals} onOpen={openGoal} />{sharedFeed && <EntryFoot u={u} talk={past ? { ...talk, canWrite: false } : talk} good={past ? { ...good, canWrite: false } : good} ctx={ctx} client={client} visible={onScreen} onNotice={setNotice} stands={around.stands(u)} />}</>} onList={setWanted} onWrite={lookOnly ? null : () => { setMode("checkins"); requestAnimationFrame(firstBox); }} />
+      talk={(u, past) => <><WorkWith u={u} work={work} draft={toShow} offer={!!parseCheckin(u.body)} onNotice={setNotice} /><EntryGoals u={u} goals={goals} onOpen={openGoal} />{sharedFeed && <EntryFoot u={u} talk={past ? { ...talk, canWrite: false } : talk} good={past ? { ...good, canWrite: false } : good} ctx={ctx} client={client} visible={onScreen} onNotice={setNotice} stands={around.stands(u)} />}</>} onList={setWanted} onWrite={lookOnly ? null : () => { setMode("checkins"); requestAnimationFrame(firstBox); }} />
       : mode === "goals" ? <GoalsPage key={`${milestoneScope}:goals`} goals={goals} ctx={ctx} client={client} feed={feed} opened={goalAt?.ctx === ctx ? goalAt.id : null} latest={mineLast} start={goalAt?.say ? "say" : undefined} handed={sharedFeed && handed?.ctx === ctx ? handed.goal : null} onHanded={() => setHanded(null)} onOpened={id => setGoalAt({ ctx, id })} onOpenCheckin={setWanted} />
       : mode === "page" ? <SharePage key={milestoneScope} ctx={ctx} client={client} feed={feed} goals={goals} good={good} way={way} me={me} place={way.place} readTo={readTo} asked={!!most} onEarlier={() => setFurther(ctx)} kept={calendar} />
       : mode === "highlights" ? <HighlightsPage key={milestoneScope} good={good} work={work} onNotice={setNotice} ctx={ctx} client={client} onOpen={setWanted} onBack={() => setMode("checkins")} /> : mode === "checkins" ? <section ref={stack} class="stack">
@@ -1040,6 +1058,7 @@ export function App() {
       {sharedFeed && (asks.canWrite || form.answers?.some(saysSomething)) && <QuestionFields key={milestoneScope} list={asks.canWrite ? asks.list : null} answers={form.answers ?? []}
         onType={change => { if (activeContext.current !== ctx) return; draftRevision.current++; setForm(f => ({ ...f, answers: change(f.answers ?? []) })); }}
         composing={(id, yes) => { if (yes && activeContext.current === ctx) composingDraft.current.add(`answer:${id}`); else composingDraft.current.delete(`answer:${id}`); }} />}
+      <WorkToGo key={`${milestoneScope}:shown`} lines={linesOf({ body: markdown(written(form)) })} work={work} draft={toShow} onNotice={setNotice} />
       <GoalSays key={`${milestoneScope}:goals`} goals={goals} says={form.goals ?? []} from={{ done: tiedIn(form.done), blockers: tiedIn(form.blockers) }} onAdd={() => openGoal(null)}
         onChange={next => { if (activeContext.current !== ctx) return; draftRevision.current++; setForm(f => ({ ...f, goals: next })); }} />
       {heldCheckin && <div class="stack">
@@ -1128,6 +1147,7 @@ export function App() {
               showConfirmedCheckin(u, identity?.author);
               void askAbout(u, identity?.author, asking);
               void sayOfGoals(u, identity?.author, whole);
+              void toShow.send(signedBy(u, identity?.author));
               // The next check-in starts fresh: its health is suggested again until the person picks one.
               if (revision === draftRevision.current) { healthTouched.current = false; setForm(empty); }
               else setForm(f => ({ ...f, goals: f.goals?.filter(g => !whole.goals?.includes(g)), asking: f.asking?.filter(a => !asking?.some(b => b.words === a.words && b.to.length === a.to.length)) }));
@@ -1193,7 +1213,7 @@ export function App() {
       {found && search.trim() && !found.length && <Empty icon="search" title="No check-ins match" sub={`Nothing ${health1 ? `${healthLabel(health1).toLowerCase()} ` : ""}${weeks.picked ? "in this week " : ""}mentions “${search.trim()}”.`} action={<Button onClick={clearSearch}>Clear search</Button>} />}
       {deleted.place(rows, rows?.map((u, i) => <article class={catching.here(u.id) ? "entry entry-marked" : "entry"} key={u.id} data-flip-key={u.id} data-row={u.id} {...marked.props(u.id)}><div class="entry-head">{personal(ctx) ? <strong>{whenLine(u, true)}</strong> : <span class="entry-by"><Avatar name={u.author?.name ?? "?"} size={22} /><span class="entry-by-words"><strong>{u.author?.name ?? u.title ?? "Check-in"}</strong><span>{whenLine(u)}{catching.isNew(u.id) && <NewMark />}</span></span></span>}{u.health === "on_track" ? <span class="sr-only">On track</span> : <Pill kind={u.health === "at_risk" ? "warn" : "danger"} dot>{healthLabel(u.health)}</Pill>}<span class="entry-copy">{personal(ctx) && editing?.update.id !== u.id && boxesOf(u.body) && <span data-edit={u.id}><IconButton icon="edit" label="Edit this check-in" onClick={() => { setNotice(""); setEditing({ ctx, update: u }); }} /></span>}<EntryMore u={u} onNotice={setNotice} />{personal(ctx) && editing?.update.id !== u.id && <span data-delete={u.id}><IconButton icon="trash" label="Delete this check-in" onClick={() => deleted.remove(u)} /></span>}</span></div>{personal(ctx) && catching.isNew(u.id) && <NewMark />}{editing?.ctx === ctx && editing.update.id === u.id
         ? <EditCheckin ctx={ctx} update={editing.update} was={boxesOf(editing.update.body) ?? wordsOf(empty)} onSave={(words, next) => saveEdit(editing.update, words, next)} onClose={() => { edited.current = u.id; setEditing(null); }} />
-        : labs.atAGlance ? <GlanceBody body={u.body} query={search} marked={marked.is(u.id) || catching.here(u.id)} blockers={drawBlockers(u)} done={drawDone(u)} /> : <WrittenBody body={u.body} blockers={drawBlockers(u)} done={drawDone(u)} />}<EntryGoals u={u} goals={goals} onOpen={openGoal} /><WorkWith u={u} work={work} offer={u.id === newestOwn} onNotice={setNotice} /><EntryWent id={u.id} near={i < WENT_NEAR || marked.is(u.id)} />{sharedFeed && <EntryFoot u={u} talk={talk} good={good} ctx={ctx} client={client} visible={onScreen} onNotice={setNotice} stands={around.stands(u)} />}</article>))}
+        : labs.atAGlance ? <GlanceBody body={u.body} query={search} marked={marked.is(u.id) || catching.here(u.id)} blockers={drawBlockers(u)} done={drawDone(u)} /> : <WrittenBody body={u.body} blockers={drawBlockers(u)} done={drawDone(u)} />}<EntryGoals u={u} goals={goals} onOpen={openGoal} /><WorkWith u={u} work={work} draft={toShow} offer={u.id === newestOwn} onNotice={setNotice} /><EntryWent id={u.id} near={i < WENT_NEAR || marked.is(u.id)} />{sharedFeed && <EntryFoot u={u} talk={talk} good={good} ctx={ctx} client={client} visible={onScreen} onNotice={setNotice} stands={around.stands(u)} />}</article>))}
       <AutoChunkSentinel enabled={chunk.hasMore} onReach={chunk.loadMore} />
       {sharedFeed && feed && readTo > 0 && !chunk.hasMore && <Earlier readTo={readTo} asked={!!most} failed={!!feedError} searching={!!(search.trim() || health1)}
         onAsk={() => { if (most) void retryFeed(); else setFurther(ctx); }} />}

@@ -834,6 +834,22 @@
       "handler": "worker"
     },
     {
+      "id": "checkin.widget.goals.v1",
+      "title": "Show goals in a widget",
+      "description": "For Mini itself: what the Goals widget shows, each goal on the way with where it is. To read goals, use checkin.goals.list.v1.",
+      "input": {
+        "type": "object",
+        "properties": {},
+        "required": []
+      },
+      "output": {
+        "type": "object",
+        "properties": {}
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
       "id": "checkin.handovers.list.v1",
       "title": "Show who has what while somebody is away",
       "description": "What teammates who are away handed over in this project, the day each is back, who has or was asked to take each thing, and what is with nobody. Goes by what this computer last saw, so `known` is false until Check-ins has been open here.",
@@ -1170,7 +1186,7 @@
     {
       "id": "latest",
       "title": "Check-ins",
-      "description": "What teammates wait for from you, such as a blocker or something they hand over, the newest check-ins and how far the next release is. A press opens the very line. Your own check-in takes one line",
+      "description": "What teammates wait for from you, such as a blocker or something they hand over, new thanks, the newest check-ins and how far the next release is. A press opens the very line. Your own check-in takes one line",
       "action": "checkin.widget.latest.v1",
       "sizes": [
         "s",
@@ -1223,8 +1239,147 @@
           "done": "Checked in"
         }
       }
+    },
+    {
+      "id": "goals",
+      "title": "Goals",
+      "description": "Each goal on the way, where it is and how sure people are that it is reached in time. A press opens the goal, to say how it moved",
+      "action": "checkin.widget.goals.v1",
+      "sizes": [
+        "s",
+        "m",
+        "l"
+      ],
+      "defaultSize": "m",
+      "refreshSec": 300,
+      "placements": [
+        "sidebar",
+        "dashboard"
+      ],
+      "privacy": "private",
+      "preview": {
+        "kind": "list",
+        "title": "Goals",
+        "value": 3,
+        "subtitle": "on the way",
+        "glance": {
+          "text": "3 on the way",
+          "icon": "flag"
+        },
+        "items": [
+          {
+            "id": "one",
+            "title": "More people finish the sign-up",
+            "subtitle": "55% of 60% · likely in time",
+            "icon": "flag",
+            "tint": "ok"
+          },
+          {
+            "id": "two",
+            "title": "Open in ten more shops",
+            "subtitle": "9 of 14 shops · unlikely in time · 1 in its way",
+            "icon": "flag",
+            "tint": "danger"
+          },
+          {
+            "id": "three",
+            "title": "Help pages in Tamil and Hindi",
+            "subtitle": "Not done yet · not sure yet",
+            "icon": "flag",
+            "tint": "warn"
+          }
+        ]
+      }
     }
   ],
+  "launcher": {
+    "commands": [
+      {
+        "id": "write",
+        "title": "Write a check-in",
+        "subtitle": "What you finished, what is next and what is in your way",
+        "icon": "edit",
+        "keywords": [
+          "standup",
+          "status update",
+          "daily update"
+        ],
+        "mode": "open",
+        "view": "main",
+        "input": {
+          "place": "write"
+        }
+      },
+      {
+        "id": "goals",
+        "title": "Open goals",
+        "subtitle": "How far each goal is, and how sure people are of it",
+        "icon": "flag",
+        "keywords": [
+          "okr",
+          "targets",
+          "objectives",
+          "progress"
+        ],
+        "mode": "open",
+        "view": "main",
+        "input": {
+          "place": "goals"
+        }
+      },
+      {
+        "id": "calendar",
+        "title": "Open the check-in calendar",
+        "subtitle": "Who checked in on which day, and how it went",
+        "icon": "cal",
+        "keywords": [
+          "history",
+          "who checked in",
+          "past check-ins"
+        ],
+        "mode": "open",
+        "view": "main",
+        "input": {
+          "place": "calendar"
+        }
+      },
+      {
+        "id": "highlights",
+        "title": "Open highlights and thanks",
+        "subtitle": "What the team is proud of, by week or month",
+        "icon": "star",
+        "keywords": [
+          "kudos",
+          "praise",
+          "wins",
+          "thank you"
+        ],
+        "mode": "open",
+        "view": "main",
+        "input": {
+          "place": "highlights"
+        }
+      },
+      {
+        "id": "page",
+        "title": "Make a page to share",
+        "subtitle": "A project’s week, month or quarter on one page",
+        "icon": "file",
+        "keywords": [
+          "report",
+          "summary",
+          "newsletter",
+          "print",
+          "project update"
+        ],
+        "mode": "open",
+        "view": "main",
+        "input": {
+          "place": "page"
+        }
+      }
+    ]
+  },
   "settings": [
     {
       "key": "labsLeftOff",

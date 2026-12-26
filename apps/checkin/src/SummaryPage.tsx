@@ -12,7 +12,7 @@ import type { Highlights } from "./useHighlights";
 import type { Way } from "./useOpenBlockers";
 import { usePeople } from "./usePeople";
 import { summaryHealth, summaryNotes, summaryOf, summaryText, summaryTitle, weeksBack } from "./weekSummary";
-import { namedAs } from "./shownWork";
+import { namedAs } from "./workShown";
 import type { ShownWork } from "./useShownWork";
 import { weekStart } from "./weeks";
 
