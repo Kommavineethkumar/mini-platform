@@ -29,7 +29,7 @@ describe("one card", () => {
   it("says how the work stands, in the words the panel has", () => {
     const r = workRow(conv(), run({ steps: [{ id: "s", kind: "tool", title: "Read the profile", status: "running" }] as never }), worked(), setup);
     expect(r).toMatchObject({ chat: "c1", run: "r1", stands: "working", doing: "Read the profile", setup: { id: PERF.id, name: "Performance" } });
-    expect(r.targets).toEqual([{ text: "Start under 200 ms", word: "Closer", tone: "ok", way: 0.5, line: "before 400 ms, now 300 ms" }]);
+    expect(r.targets).toEqual([{ text: "Start under 200 ms", word: "Closer", tone: "ok", way: 0.5, line: "before 400 ms, now 300 ms", reads: "300 ms", from: "400 ms" }]);
     expect(r.ways).toEqual([{ id: "n1", about: "Icons", text: "Keep them in memory", others: ["Load them late"] }]);
     expect(r.found).toEqual(["Icons are read twice"]);
     expect(r.fill).toEqual([{ id: "targets", label: "Targets", text: "Start under 200 ms" }]);

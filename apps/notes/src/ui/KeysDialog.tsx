@@ -4,6 +4,7 @@
 import { Dialog, formatShortcut } from "@mini/kit";
 import { KeyList, type KeyListGroup } from "@mini/kit/src/keyList";
 import { useLabSwitch } from "../labSwitch";
+import { BACK_KEY } from "./useLinkTrail";
 import { DELETE_KEY } from "./useRowMenu";
 
 type Row = readonly [does: string, keys: readonly string[], words?: string, lab?: "find" | "format" | "print"];
@@ -12,6 +13,7 @@ const GROUPS: readonly (readonly [string, readonly Row[]])[] = [
   ["In a note", [
     ["Tick a to-do, or make one of the line", ["Mod+Enter"], "checkbox done check checklist task"],
     ["Link to another note", ["[["], "wiki reference title"],
+    ["Go back to the note a link was in", [BACK_KEY()], "return previous history left"],
     ["Move a line, a list item or a heading’s whole part up", ["Alt+Shift+ArrowUp"], "reorder arrange section above"],
     ["Move it down", ["Alt+Shift+ArrowDown"], "reorder arrange section line list item below"],
     ["Set a list item in, or back out", ["Tab", "Shift+Tab"], "indent outdent level nested"],

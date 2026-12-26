@@ -353,6 +353,13 @@
       "default": false
     },
     {
+      "key": "labsLook",
+      "type": "boolean",
+      "title": "Labs: Quick look and details",
+      "description": "Press Space on a file to see it large over the list: pictures, documents, tables, sound and video. The arrow keys go to the next one, and Space or Escape closes it. “Details” is a panel with the size, date and more of a file, what a folder holds in all, and the totals of picked files. Nothing in your files changes. Off by default; also in Settings › Advanced › Labs.",
+      "default": false
+    },
+    {
       "key": "labsFlags",
       "type": "boolean",
       "title": "Labs: Files to come back to",

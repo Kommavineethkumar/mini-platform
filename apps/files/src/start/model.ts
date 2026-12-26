@@ -110,7 +110,7 @@ export const topOf = (entries: readonly TopEntry[]): string => contentHash(entri
 export interface Counted { at: number; /** How long it took, and what stood in the top folder. */ took: number; top: string; files: number; size: number; kinds: KindSum[]; newest: Fact[]; folders: string[]; /** It gave up before the end, or could not read everything. */ partly: boolean }
 export function countedOf(files: readonly Fact[], folders: readonly string[], partly: boolean, at: number, took = 0, top = ""): Counted {
   let chars = 0;
-  const some = folders.slice(0, MAX_FOLDERS).filter((path) => (chars += path.length + 3) <= MAX_FOLDER_CHARS);
+  const some = folders.slice(0, MAX_FOLDERS).filter((path) => { chars += path.length + 3; return chars <= MAX_FOLDER_CHARS; });
   return { at, took, top, files: files.length, size: files.reduce((n, f) => n + f.size, 0), kinds: sumKinds(files), newest: sortFacts(files.filter((f) => f.mtime > 0), "date").slice(0, NEWEST), folders: some, partly };
 }
 const isNumber = (x: unknown): x is number => typeof x === "number" && Number.isFinite(x) && x >= 0;

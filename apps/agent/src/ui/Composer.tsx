@@ -1454,7 +1454,7 @@ function DraftWait() {
 
 /** The box that is just being replaced had the keyboard. */
 let keyboardHere = false;
-export function Composer({ c, s, compact, placeholder, to, onTasks, hero, help }: { help?: ChecklistHelp; c: Controller; s: UiState; compact?: boolean; placeholder?: string; to?: string; onTasks?: () => void; hero?: ComposerHero }) {
+export function Composer({ c, s, compact, placeholder, to, onTasks, hero, help, onCanvas }: { /** The Canvas side is open: it shows the panel and the steps itself. */ onCanvas?: boolean; help?: ChecklistHelp; c: Controller; s: UiState; compact?: boolean; placeholder?: string; to?: string; onTasks?: () => void; hero?: ComposerHero }) {
   const [text, setText] = useState("");
   /** What the box holds as of the last render, for a callback that runs later (a chat that could not be brought). */
   const textNow = useRef(text);
@@ -2206,9 +2206,9 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero, help }
   const notes = (
     <>
       {/* Labs: Live board (off by default): which board the task is drawn on, where it stands, and its controls. */}
-      <BoardStrip c={c} s={s} />
-      {worksBy && <LazyWorkPanel key={worksBy.id} c={c} s={s} setup={worksBy} request={wordsChecked} onSay={insert} />}
-      {checklist && <TodoList items={todo} folded={checklist.folded || foldsWork(mode.preset)} {...(help ? { help } : {})} />}
+      <BoardStrip c={c} s={s} sides={!worksBy} />
+      {worksBy && !onCanvas && <LazyWorkPanel key={worksBy.id} c={c} s={s} setup={worksBy} request={wordsChecked} onSay={insert} />}
+      {checklist && !onCanvas && <TodoList items={todo} folded={checklist.folded || foldsWork(mode.preset)} {...(help ? { help } : {})} />}
       {s.ensemble && !shades && (
         <div class="ensemble-badge" role="status">
           <Icon name="users" size={12} />

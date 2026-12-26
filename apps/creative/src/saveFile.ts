@@ -1,22 +1,23 @@
-// Save as file: the recap handed to the person as a Markdown file, through this frame's own downloads (the app frame
+// Save as file: the recap handed to the person as a Markdown file, or a report as a web page or a table, through this frame's own downloads (the app frame
 // allows them), on their press. Nothing is written anywhere else and nothing is sent.
 
 /** Characters a file name may not hold on some system. */
 const REFUSED = '<>:"/\\|?*';
 
-/** A file name from a session's title: the characters no file system takes are dropped, and it ends in ".md". */
-export function recapFileName(title: string): string {
+/** A file name from a session's title: the characters no file system takes are dropped. `otherwise`: when nothing of it is left. */
+export function sessionFileName(title: string, ending: string, otherwise: string): string {
   const kept = [...title].map((ch) => (ch.charCodeAt(0) < 32 || ch.charCodeAt(0) === 127 || REFUSED.includes(ch) ? " " : ch)).join("");
   const base = kept.replace(/\s+/g, " ").trim().replace(/^\.+/, "").slice(0, 80).trim();
-  return `${base || "Session recap"}.md`;
+  return `${base || otherwise}${ending}`;
 }
+export const recapFileName = (title: string): string => sessionFileName(title, ".md", "Session recap");
 
 /** Starts the download of `text` as `name`. False when this frame refuses it. */
-export function saveText(name: string, text: string): boolean {
+export function saveText(name: string, text: string, type = "text/markdown;charset=utf-8"): boolean {
   let url = "";
   let a: HTMLAnchorElement | null = null;
   try {
-    url = URL.createObjectURL(new Blob([text], { type: "text/markdown;charset=utf-8" }));
+    url = URL.createObjectURL(new Blob([text], { type }));
     a = document.createElement("a");
     a.href = url;
     a.download = name;

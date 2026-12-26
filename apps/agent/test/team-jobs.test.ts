@@ -54,6 +54,27 @@ it("shares, reads, updates and stops, and leaves no words in a room or on a read
   expect(await mine.device.read("loose")).toEqual({});
 });
 
+it("makes one copy of a chat that its owner shares from two windows", async () => {
+  const one = await deskOf(amy), two = await deskOf(amy);
+  await shareChat(one, parcel(says("Is Tuesday right?", "Yes.")));
+  await calm();
+  await expect(shareChat(two, parcel(says("Is Tuesday right?")))).rejects.toThrow("You shared this chat already, in another window.");
+  await calm();
+  expect(chatRows(two.list.entries())).toMatchObject([{ turns: 2 }]);
+  expect(copies()).toHaveLength(1);
+  // While the second is on its way, the first arrives.
+  const slow = await deskOf(ben), other = await deskOf(ben), open = slow.open, late = parcel(says("Hi"), { mine: { chat: "c9", sent: ["t0"], kept: [] } });
+  slow.open = async (name, check) => { slow.open = open; await shareChat(other, late); await calm(); return await open(name, check); };
+  await expect(shareChat(slow, late)).rejects.toThrow("in another window");
+  await calm();
+  expect(chatRows(two.list.entries()).filter((c) => c.by.id === "usr_ben")).toHaveLength(1);
+  expect(copies()).toHaveLength(2);
+  // Another chat is another matter, and so is this one once it is no longer shared.
+  await stopSharing(one, chatRows(one.list.entries()).find((c) => c.by.id === "usr_amy") as SharedChat);
+  await calm();
+  await shareChat(two, parcel(says("Is Tuesday right?")));
+});
+
 it("lets a teammate change nothing of it, and shows no words that pose as someone else's", async () => {
   const mine = await deskOf(amy), his = await deskOf(ben);
   const chat = await shareChat(mine, parcel(says("Hi")));

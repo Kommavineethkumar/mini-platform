@@ -24,7 +24,7 @@ function Marked({ found, from, to }: { found: Found; from: number; to: number })
 
 export function GoTo({ count, lately, onGo, onClose }: { count: Count; lately: readonly string[]; onGo: (folder: string) => void; onClose: () => void }) {
   const [typed, setTyped] = useState(""), [at, setAt] = useState(0), [, again] = useState(0), [wrong, setWrong] = useState(""), [trying, setTrying] = useState(false);
-  const id = useId(), list = useRef<HTMLUListElement>(null);
+  const id = useId(), list = useRef<HTMLDivElement>(null);
   useEffect(() => { const off = count.on(() => again((n) => n + 1)); void count.look(); return off; }, [count]);
   const { counted, counting, seen } = count.state, folders = counted?.folders;
   const found = useMemo(() => findFolders(folders ?? [], typed, lately, typed.trim() ? 9 : 7), [folders, typed, lately]);
@@ -49,13 +49,13 @@ export function GoTo({ count, lately, onGo, onClose }: { count: Count; lately: r
         role="combobox" aria-expanded={found.length > 0} aria-controls={`${id}-list`} aria-autocomplete="list" aria-activedescendant={chosen ? `${id}-${found.indexOf(chosen)}` : undefined} />{(counting && !folders) || trying ? <Spinner size={13} label="" /> : null}</label>
     <div class="start-goto">
       {!typed.trim() && found.length > 0 && <p class="start-goto-head">Visited lately and bookmarked</p>}
-      <ul ref={list} id={`${id}-list`} role="listbox" aria-label="Folders">{found.map((f, i) => {
+      <div ref={list} class="start-goto-list" id={`${id}-list`} role="listbox" aria-label="Folders">{found.map((f, i) => {
         const cut = f.path.lastIndexOf("/") + 1;
-        return <li key={f.path} id={`${id}-${i}`} role="option" aria-selected={f === chosen} onPointerMove={() => { if (at !== i) setAt(i); }} onClick={() => onGo(f.path)}>
+        return <div key={f.path} tabIndex={-1} id={`${id}-${i}`} role="option" aria-selected={f === chosen} onPointerMove={() => { if (at !== i) setAt(i); }} onClick={() => onGo(f.path)}>
           <Icon name="folder" size={15} /><bdi class="start-goto-name"><Marked found={f} from={cut} to={f.path.length} /></bdi>
           <bdi class="start-goto-where">{cut ? <Marked found={f} from={0} to={cut - 1} /> : placeWords(f.path)}</bdi>
-        </li>;
-      })}</ul>
+        </div>;
+      })}</div>
       {!found.length && <p class="start-goto-none" role="status">{wrong || (typed.trim() ? folders ? <>No folder fits “{typed.trim()}”. Press Enter to try it as a whole path.</> : "Looking through your folders…" : "Type a few letters of any part of the path, such as “stu con” for Studio/Contracts.")}</p>}
     </div>
     <p class="start-goto-foot"><span>{counting && !folders ? `Looking, ${plural(seen, "file")} so far` : folders ? plural(folders.length, "folder") : ""}</span><span class="start-goto-keys" aria-hidden="true"><Kbd>↑</Kbd><Kbd>↓</Kbd> choose <Kbd>Tab</Kbd> complete <Kbd>↵</Kbd> go</span></p>

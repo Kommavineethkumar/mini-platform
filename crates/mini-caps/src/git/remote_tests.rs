@@ -141,7 +141,8 @@ async fn push_branch_publishes_updates_and_never_forces() {
     let v = t.call("pushBranch", json!({})).await.unwrap();
     assert_eq!(v, json!({"branch": "fix-#1", "remote": "origin", "upstream": "origin/fix-#1", "created": true, "upToDate": false}));
     assert_eq!(t.call("pushBranch", json!({})).await.unwrap()["upToDate"], true);
-    let origin = |r: &str| git_ok(&t.root.join("origin.git"), &[s("rev-parse"), s(r)]).unwrap().stdout;
+    // A bare repository is only opened when it is named outright.
+    let origin = |r: &str| git_ok(&t.root.join("origin.git"), &[s("--git-dir=."), s("rev-parse"), s(r)]).unwrap().stdout;
     let main = origin("main");
     assert_ne!(origin("fix-#1"), main);
 

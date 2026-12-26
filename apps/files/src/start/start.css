@@ -70,14 +70,14 @@
   background: var(--field); box-shadow: 0 0 0 .5px var(--hair2), 0 2px 8px -3px rgba(0, 0, 0, .18); color: var(--ink2); font-size: calc(8.5px * var(--text-scale)); /* style-ok: a picture of a page, not words to read */ line-height: 1.55;
 }
 .start-paper > span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.start-paper > .h { margin-bottom: 1px; color: var(--ink); font-size: 1.24em; font-weight: var(--fw-semibold); }
-.start-paper > .li { padding-inline-start: 1.1em; }
-.start-paper > .li::before { display: inline-block; width: 1.1em; margin-inline-start: -1.1em; color: var(--home-tone); content: "•"; }
+.start-paper > .h { margin-bottom: 1px; color: var(--ink); font-size: 124%; font-weight: var(--fw-semibold); }
+.start-paper > .li { padding-inline-start: var(--sp-25); }
+.start-paper > .li::before { display: inline-block; width: var(--sp-25); margin-inline-start: calc(var(--sp-25) * -1); color: var(--home-tone); content: "•"; }
 .is-code .start-paper { font-family: var(--mono); font-size: calc(7.5px * var(--text-scale)); /* style-ok: as above */ white-space: pre; }
 .is-code .start-paper > span { white-space: pre; }
 .is-table .start-paper { padding: 0; }
 .start-paper > .start-cells { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
-.start-cells > span { overflow: hidden; padding: 2.5px 6px; border-inline-end: .5px solid var(--hair); border-bottom: .5px solid var(--hair); text-overflow: ellipsis; white-space: nowrap; }
+.start-cells > span { overflow: hidden; padding: var(--sp-05) var(--sp-15); border-inline-end: .5px solid var(--hair); border-bottom: .5px solid var(--hair); text-overflow: ellipsis; white-space: nowrap; }
 .start-cells > .h { background: color-mix(in oklab, var(--home-tone) 12%, transparent); color: var(--ink); font-weight: var(--fw-semibold); }
 .start-peek > i { position: absolute; inset-inline-end: var(--sp-2); bottom: var(--sp-2); display: grid; place-items: center; width: 22px; height: 22px; border-radius: var(--r-sm); background: color-mix(in oklab, var(--home-tone) 15%, var(--raised)); box-shadow: 0 0 0 .5px var(--hair2); color: color-mix(in oklab, var(--home-tone) 86%, var(--ink)); }
 
@@ -110,7 +110,7 @@
 
 /* What is in here: one bar, and every kind of it by name. */
 .start-space { padding: var(--sp-4) var(--sp-4) var(--sp-2); }
-.start-bar { display: flex; gap: 2px; height: 26px; margin-bottom: var(--sp-3); }
+.start-bar { display: flex; gap: var(--sp-05); height: 26px; margin-bottom: var(--sp-3); }
 .start-bar > button { min-width: 4px; padding: 0; border: 0; border-radius: var(--r-xs); background: var(--home-tone); cursor: pointer; transition: opacity var(--dur-base) var(--ease); }
 .start-bar > button:first-child { border-start-start-radius: var(--r-md); border-end-start-radius: var(--r-md); }
 .start-bar > button:last-child { border-start-end-radius: var(--r-md); border-end-end-radius: var(--r-md); }
@@ -147,11 +147,11 @@
 .start-goto-field { height: 38px; font-size: var(--fs-title); }
 .start-goto-field input { font-size: var(--fs-title); }
 .start-goto { min-height: 268px; padding-top: var(--sp-2); }
-.start-goto ul { margin: 0 calc(-1 * var(--sp-1)); padding: 0; list-style: none; }
-.start-goto li { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; min-height: 34px; padding: 0 var(--sp-25); border-radius: var(--c-row-r, var(--r-md)); cursor: pointer; }
-.start-goto li[aria-selected="true"] { background: var(--sel); }
-@media (forced-colors: active) { .start-goto li[aria-selected="true"] { outline: 2px solid Highlight; outline-offset: -2px; } }
-.start-goto li > svg { flex: none; color: var(--peer-1); }
+.start-goto-list { margin: 0 calc(-1 * var(--sp-1)); }
+.start-goto [role="option"] { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; min-height: 34px; padding: 0 var(--sp-25); border-radius: var(--c-row-r, var(--r-md)); cursor: pointer; }
+.start-goto [role="option"][aria-selected="true"] { background: var(--sel); }
+@media (forced-colors: active) { .start-goto [role="option"][aria-selected="true"] { outline: 2px solid Highlight; outline-offset: -2px; } }
+.start-goto [role="option"] > svg { flex: none; color: var(--peer-1); }
 .start-goto bdi { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .start-goto-name { flex: 0 1 auto; max-width: 70%; font-weight: var(--fw-medium); }
 .start-goto-where { flex: 1 1 0; min-width: 0; color: var(--muted); font-size: var(--fs-sm); }

@@ -34,7 +34,7 @@ function fakeRoom(list: Row[]) {
     capabilities: { canArrange: true, canRead: true },
     entries: () => [...list], arrangement: () => ({}), presence: () => [], setPresence: vi.fn(), arrange: async () => {},
     subscribe(event: string, cb: () => void) {
-      if (event !== "change") return () => {};
+      if (event !== "change" && event !== "access") return () => {};
       watch.add(cb);
       return () => { watch.delete(cb); };
     },
@@ -101,6 +101,23 @@ async function type(field: HTMLTextAreaElement, text: string) {
 }
 
 describe("comment pins", () => {
+  it("a reply being written stays to be copied when its writer may only view from then on, or the comment is resolved", async () => {
+    const room = await open({ labsPins: true }, [{ id: "p:a", value: { t: "pin", on: { card: "c1" }, text: "Too small?", by: ana, at: 5 } }]);
+    const reply = () => dialog()?.querySelector<HTMLTextAreaElement>('[aria-label="Reply"]'), send = () => [...(dialog()?.querySelectorAll("button") ?? [])].find((b) => b.textContent === "Reply");
+    await act(async () => { pins()[0]?.click(); }); await settle();
+    await type(reply() as HTMLTextAreaElement, "Not for a first try");
+    const may = (yes: boolean) => act(async () => { room.readOnly = !yes; room.change(); });
+    await may(false);
+    expect(reply()?.value).toBe("Not for a first try"); expect(send()?.disabled).toBe(true);
+    expect(dialog()?.textContent).toContain("You can only view this session now, so this can't be sent. Copy your words if you still need them.");
+    await may(true);
+    expect(send()?.disabled).toBe(false);
+    const pin = room.entries()[0]?.value as object;
+    await act(async () => { await room.update("p:a", { ...pin, done: { by: ana, at: 9 } }); }); await settle();
+    expect(reply()?.value).toBe("Not for a first try");
+    expect(dialog()?.textContent).toContain("This was resolved before you sent your reply.");
+  });
+
   it("shows nothing while the switch is off", async () => {
     await open({}, [{ id: "p:a", value: { t: "pin", on: { card: "c1" }, text: "Hidden", by: ana, at: 5 } }]);
     expect(root.querySelector(".pins-layer")).toBeNull();

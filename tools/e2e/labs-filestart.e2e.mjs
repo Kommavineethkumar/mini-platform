@@ -171,6 +171,10 @@ try {
 
   await check("edits that are not saved are asked about first, and wait on the page when they are kept", async () => {
     await home(frame).click();
+    // Else the next window goes back to the file, with its edits, and not to the page.
+    await frame.getByRole("button", { name: "Choose what shows" }).click();
+    await frame.locator(".mini-radio", { hasText: "Show the start page" }).click();
+    await page.keyboard.press("Escape");
     await frame.locator(".start-pin", { hasText: "Lease 2027.md" }).click();
     await frame.getByRole("heading", { name: "Lease 2027.md" }).waitFor();
     await frame.getByRole("button", { name: "Edit", exact: true }).click();
@@ -180,7 +184,6 @@ try {
     await frame.getByRole("dialog").waitFor();
     assert.equal(await frame.locator(".start").count(), 0);
     const other = await open({ params: undefined });
-    await home(other.frame).click();
     await other.frame.locator("[data-part=waiting] .start-line", { hasText: "Has edits that are not saved" }).waitFor();
     await other.page.close();
   });

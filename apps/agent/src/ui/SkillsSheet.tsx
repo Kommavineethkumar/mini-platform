@@ -13,7 +13,7 @@ import type { Controller, UiState } from "./controller";
 import { SKILL_ADD_WORDS } from "./controllerSkillAdd";
 import { dragHasFiles, fileNotHanded } from "./images";
 import { firstControl, keepFocus } from "./keyFocus";
-import { OffSkills, RemoveQuestion, SkillMore, SkillReader, WaitingSkills } from "./SkillKeep";
+import { OffSkills, RemoveQuestion, SkillMore, SkillReader, WaitingSkills, skillWords } from "./SkillKeep";
 import { SKILL_ACCEPT, takeSkillDrop } from "./skillDrop";
 import type { PackedSkill } from "../core/skillPackage";
 import type { SkillAddState, SkillEditState } from "./uiState";
@@ -171,12 +171,6 @@ function SkillAdd({ c, add }: { c: Controller; add: SkillAddState }) {
   );
 }
 
-/** A skill's name as words: "draft-reply" is "Draft reply". What a person types stays in the line under it. */
-export const skillWords = (name: string): string => {
-  const words = name.replace(/[-_]+/g, " ").trim();
-  return words ? words.charAt(0).toUpperCase() + words.slice(1) : name;
-};
-
 export function SkillsSheet({ c, s }: { c: Controller; s: UiState }) {
   const sheet = s.skillsSheet;
   const [all, setAll] = useState(false);
@@ -261,7 +255,7 @@ export function SkillsSheet({ c, s }: { c: Controller; s: UiState }) {
     </>
   ) : undefined;
   return (
-    <Sheet title="Skills" sub="Pick one to try. It starts a new chat." width={520} onClose={close} label="Agent skills" footer={footer}>
+    <Sheet title="Skills" sub={skills.length || !waiting.length ? "Pick one to try. It starts a new chat." : "Read one and turn it on, then it is ready to try."} width={520} onClose={close} label="Agent skills" footer={footer}>
       <div ref={area} hidden />
       {over && <div class="muted" role="status" style={{ fontSize: "var(--fs-sm)" }}>Drop a skill file, its folder or a package, to read it before you add it.</div>}
       {sheet.page && (
