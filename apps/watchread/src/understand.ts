@@ -5,7 +5,7 @@ import { titleInLink } from "./link";
 import { isDay, readDay } from "./days";
 import { fold, type Kind, type Length } from "./title";
 
-export interface Understood { name: string; kind?: Kind; by?: string; from?: string; where?: string; year?: number; length?: Length; out?: string; lists?: string[]; season?: number; episode?: number; notes?: string }
+export interface Understood { name: string; kind?: Kind; by?: string; from?: string; where?: string; year?: number; length?: Length; out?: string; until?: string; lists?: string[]; season?: number; episode?: number; notes?: string }
 type Facts = Partial<Omit<Understood, "name">>;
 /** What the person already uses, so that "from ravi" is the Ravi of the other titles. `thisYear`: a later year is part of a title. */
 export interface Known { thisYear: number; /** For a day without its year: the next one there is. */ today?: string; /** The person's own lists. */ lists?: readonly string[]; from?: readonly string[]; where?: readonly string[] }
@@ -86,6 +86,8 @@ function readPiece(piece: string, sure: boolean, known: Known): Facts | null {
   }
   m = /^(?:(?:comes?|coming|came) out|out|released?|releases) (?:on )?(.+)$/i.exec(s);
   if (m?.[1]) { const out = outDay(m[1], known); return out ? { out } : null; }
+  m = /^(?:until|till|due(?: back)?|leaves|leaving|gone after|expires|back by) (?:on )?(.+)$/i.exec(s);
+  if (m?.[1]) { const until = outDay(m[1], known); return until ? { until } : null; }
   m = /^by (.+)$/i.exec(s);
   if (m?.[1] && count(m[1]) <= 5 && (sure || /^\p{Lu}\S*(?: \p{Lu}\S*)+$/u.test(m[1]))) return { by: m[1] };
   return null;
@@ -103,7 +105,7 @@ function outDay(s: string, known: Known): string | undefined {
 const person = (s: string, known: Known): string => usual(s, known.from) ?? capital(s);
 
 const CUT = /\s*(?:[,;|·\t]|\s[–—-]\s)\s*/u;
-const AT_END = /\s((?:(?:recommended|suggested|told) by|(?:tip|recommendation|rec|idea) (?:from|by)|(?:comes?|coming|came) out|out|released?|releases|from|via|on|in|at|by|season|series|s\d{1,2} ?e\d) ?.*)$/i;
+const AT_END = /\s((?:(?:recommended|suggested|told) by|(?:tip|recommendation|rec|idea) (?:from|by)|(?:comes?|coming|came) out|out|released?|releases|until|till|due(?: back)?|leaves|leaving|expires|back by|from|via|on|in|at|by|season|series|s\d{1,2} ?e\d) ?.*)$/i;
 
 /** Takes one known piece off the end of `s`, or null when the end is part of the title. `kind`: the kind was taken just before, so a year can stand here. */
 function takeEnd(s: string, kind: boolean, known: Known): [string, Facts] | null {
