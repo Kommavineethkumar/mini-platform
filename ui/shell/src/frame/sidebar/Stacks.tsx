@@ -1,6 +1,6 @@
 // Stacks layout (direction 07): the active pile's entries on top, the other piles with tiny thumbnails and counts,
 // and "N loose tabs" with a Tidy button that proposes stacks for them on a review card (TidyReview.tsx, flow TAB-07).
-import { Icon } from "@mini/kit";
+import { Icon, RollingTally } from "@mini/kit";
 import { useState } from "preact/hooks";
 import { buildStacks, foldPile, keyOf, pileSubtitle, type Pile, type SbEntry } from "../../state/sidebarModel";
 import { GroupMenuHost } from "./GroupMenu";
@@ -75,7 +75,7 @@ export function StacksList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
           <div class="sb-stackh">
             <Icon name="layers" size={14} />
             <span class="nm" data-cut-tip="">{top ? top.title : "Tabs"}</span>
-            <span class="sb-meta num">{topEntries.length}</span>
+            <RollingTally class="sb-meta num" value={topEntries.length} />
           </div>
           {fold.fresh.map((e) => row(e))}
           {fold.earlier.length > 0 && <EarlierFold label={fold.label} count={fold.earlier.length} noun={fold.noun} open={folded.value.has(foldId)} onToggle={() => toggleFold(foldId)}>{fold.earlier.map((e) => row(e, true))}</EarlierFold>}
@@ -84,7 +84,7 @@ export function StacksList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
       )}
       {piles.length > 0 && (
         <>
-          <div class="sb-secrow"><div class="sb-sechead static"><span class="grow">Groups</span><span class="sb-meta num">{piles.length}</span></div></div>
+          <div class="sb-secrow"><div class="sb-sechead static"><span class="grow">Groups</span><RollingTally class="sb-meta num" value={piles.length} /></div></div>
           {piles.map((p) => (
             <GroupMenuHost key={p.id} rows={p.entries}>{(menu) => (
               <button type="button" class="sb-pilerow" onClick={() => swapIn(p)} aria-label={`${p.title}, ${pileSubtitle(p)}. Show group`}
