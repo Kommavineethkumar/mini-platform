@@ -69,7 +69,7 @@ the view out of sight when the app is closed. Three rules keep it honest, as in 
 | Habits | A person's own habits, how they go over time, one day that has been, days off, the evening reminder | Habits kept together | open |
 | Check-ins | Draft, post, read earlier ones, change or delete one's own in a personal workspace; read highlights and thanks, mark one's own line; read goals, say where one's own goal is | Answer the team's questions. Thanks, marks and what is said of a goal in a team's project stay with the person, and so do adding, finishing and deleting a goal | open |
 | Focus | Start, pause, extend, end, totals | Weekly goal | open |
-| Capital | Plan, rename or move, tick off, backlog, agent tasks; keep a usual day and plan it on other days; repeat an hour, change the later ones or stop it; look back on a week and write its review; sum up a month or a year; make, change, finish and read projects, and put hours in them; write the steps and notes of an hour (Focus has its timer) | Change a queued agent task's words | open |
+| Capital | Plan, rename or move, tick off, backlog, agent tasks; keep a usual day and plan it on other days; repeat an hour, change the later ones or stop it; look back on a week and write its review; sum up a month or a year; make, change, finish and read projects, and put hours in them; put backlog items on the days of a week and move or swap hours; write the steps and notes of an hour (Focus has its timer) | Change a queued agent task's words | open |
 | Flashcards | Decks and cards | Bring back cards it deleted itself. Reviewing stays the learner's | open |
 | Recipes | Make, change, run, pause, delete a routine | What a routine waits for, and what it may do without asking, stay with the person ([the rule](../../apps/recipes/src/routineUpdate.ts)) | stays |
 | Dashboard | See which widgets there are; add, take off, put back, resize and move them, on any of the person's dashboards; apply a layout | A widget's own settings, like the links in Quick links; make a dashboard | open |
@@ -109,10 +109,13 @@ the view out of sight when the app is closed. Three rules keep it honest, as in 
 | Keep a file before a risky change | `files.checkpoint.create.v1`, or `files.folder.checkpoint.create.v1` for a folder | a copy beside it |
 | Run a command | `terminal.run.v1` in the person's shell, `terminal.task.run.v1` for one that takes long, `platform.command.run.v1` for one result | `terminal.input.v1`, only to answer a prompt |
 | "Dark mode, please", "quiet for an hour" | `platform.settings.set.v1` | `platform.launcher.open.v1`, only for a setting that is not in it |
+| "Quote Acorn 500 for a logo", "send an estimate" | `invoices.quote.create.v1`, a price the client still has to agree to | `invoices.create.v1`, which bills them |
+| "Acorn said yes, bill them" | `invoices.quote.invoice.v1`, which makes the invoice once and links the two | `invoices.create.v1`, typed again |
 | "Mark the bins done", for a chore the team shares | `chores.team.change.v1` | `chores.done.v1`, for the person's own |
 | "Add the pizza to Flat", a group shared with others | `sharedcosts.team.cost.add.v1` | `sharedcosts.cost.add.v1`, for the person's own group |
 | Add a to-do with no note named | `notes.todo.add.v1` | `notes.append.v1`, for text in a named note |
 | "Every Monday at nine, write" for the hour plan | `capital.hour.repeat.v1` | `capital.hour.plan.v1` once for each week |
+| "Spread my backlog over the week", "swap those two hours" | `capital.week.arrange.v1`, all of it or nothing, with one undo | `capital.hour.plan.v1` once for each, which leaves the items unaware of it |
 | "Plan my usual day tomorrow" | `capital.usualday.plan.v1` | an hour at a time |
 | Add an event | `schedule.event.create.v1` | `schedule.event.type.v1`, for a line typed by the person |
 | Ask a team with its request form | `teamboard.request.send.v1`, whose task the person follows | `teamboard.task.create.v1`, which skips the team's questions |

@@ -73,7 +73,7 @@ export function Home({ host }: { host: HomeHost }) {
           return <li key={c.id} class="coll-card" data-flip-key={c.id} data-colour={c.colour}>
             <button type="button" class="coll-card-open" onClick={() => host.open(c)}><Cover colour={c.colour} icon={c.icon} shown={face.shown} />
               <span class="coll-card-name"><bdi>{c.name}</bdi></span>
-              <span class="coll-card-sub"><span>{plural(face.count, "item")}</span>{c.rules && <span class="coll-self" title={rulesWords(c.rules, clock, host.names)}><Icon name="wand" size={11} />Fills itself</span>}</span>
+              <span class="coll-card-sub"><span>{face.count ? plural(face.count, "item") : "Empty"}</span>{c.rules && <span class="coll-self" title={rulesWords(c.rules, clock, host.names)}><Icon name="wand" size={11} />Fills itself</span>}</span>
               {c.words && <span class="coll-card-words"><bdi>{c.words}</bdi></span>}</button>
             <span class="coll-card-more"><IconButton icon="more" size={15} label={`More for ${c.name}`} haspopup="menu" onClick={menu.onMenu} /></span>
           </li>;

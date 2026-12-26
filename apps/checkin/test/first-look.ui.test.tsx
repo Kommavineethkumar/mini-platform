@@ -27,6 +27,6 @@ it("offers the weekly check, which only a team project can have, once there is o
   expect(tabs()).toEqual(["Check-ins", "Calendar", "Goals", "Highlights", "Milestones", ""]);
   await click("More views");
   await act(async () => { [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(b => b.textContent === "Weekly check")?.click(); });
-  expect(tabs()).toEqual(["Check-ins", "Calendar", "Goals", "Highlights", "Milestones", "Weekly check"]);
+  expect(tabs()).toEqual(["Check-ins", "Calendar", "Goals", "Highlights", "Milestones", "Weekly check", ""]);
   expect(root.querySelector('.viewbar [aria-selected="true"]')?.textContent).toBe("Weekly check");
 });

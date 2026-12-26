@@ -1,6 +1,7 @@
 // What is at home now: things that run out, beside the few that are always there (`basics`). Only names are kept, and not how much:
 // nobody weighs the rice after each dinner. What runs low, and what should be used soon, is said by the person. From it follows
 // what need not be bought, and which dishes can be cooked now. Pure.
+import type { History } from "./cooked";
 import { addDays, between, dayInWords, isDay } from "./days";
 import type { DishRow } from "./dish";
 import { foodKey, type GroupId, GROUPS, guessGroup, isBasic, shopName } from "./food";
@@ -76,13 +77,14 @@ function lacks(item: string, there: (name: string) => boolean): string[] {
   return parts.length > 1 && parts.every((p) => guessGroup(p) !== "other") ? parts.filter((p) => !there(p)) : [item];
 }
 
-/** The dishes with the fewest things missing first; among those, the ones that use what should be used soon, then the quickest. A dish
+/** The dishes with the fewest things missing first; among those, the ones that use what should be used soon, then what was loved, then the quickest. A dish
  *  without ingredients says nothing, and one that names a food to leave out is not offered. */
-export function cookNow(rows: Iterable<DishRow>, basics: readonly string[], things: readonly Thing[], today: string, avoid: readonly string[] = []): CookNow[] {
+export function cookNow(rows: Iterable<DishRow>, basics: readonly string[], things: readonly Thing[], today: string, avoid: readonly string[] = [], made: ReadonlyMap<string, History> = new Map()): CookNow[] {
+  const loved = (id: string): number => ({ loved: 1, good: 0, no: -1 })[made.get(id)?.verdict ?? "good"];
   const there = (name: string): boolean => isBasic(name, basics) || isHome(name, things), soon = things.filter((t) => isSoon(t.use, today));
   return [...rows].filter((r) => r.items.length > 0 && !(avoid.length && namedIn(avoid, { name: r.name, ingredients: r.items, tags: r.tags }).length)).map((r) => ({
     id: r.id, name: r.name, serves: r.serves, minutes: r.minutes, missing: [...new Set(r.items.flatMap((i) => lacks(i, there)))], soon: soon.filter((t) => r.items.some((i) => covers(t.name, i))).map((t) => t.name),
-  })).sort((a, b) => a.missing.length - b.missing.length || b.soon.length - a.soon.length || (a.minutes ?? 1e6) - (b.minutes ?? 1e6) || a.name.localeCompare(b.name));
+  })).sort((a, b) => a.missing.length - b.missing.length || b.soon.length - a.soon.length || loved(b.id) - loved(a.id) || (a.minutes ?? 1e6) - (b.minutes ?? 1e6) || a.name.localeCompare(b.name));
 }
 
 /** What the person's dishes ask for most and is not at home: offered to be ticked, so that nobody types a whole kitchen. */

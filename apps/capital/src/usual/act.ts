@@ -4,17 +4,19 @@ import type { WorkerCtx } from "@mini/sdk/worker";
 import { categories, type Row, USUAL_CATEGORY } from "../core";
 import { type DayEvent, readEvents } from "../day/read";
 import { toMinutes } from "../dayTime";
-import { addDays } from "../planTimes";
+import { addDays, freeTime } from "../planTimes";
 import { dayOf } from "../todayGlanceModel";
 import { asExpected, putBack, shown } from "../undo";
 import { copyName, DAYS_MOST, type Fit, fitOf, fits, HOURS_MOST, hoursFrom, inPlaces, inProject, isDate, LAY_MOST, NAME_MAX, oneLine, OUTPUT_MAX, PLAN_MOST, planChange, readDay, readRepeat, type Repeat, REPEAT_DAYS, repeatDates, type RepeatPatch, sameName, startOn, stillToCome, type UsualDay, usualHours, weekdaysOf, WORDS_MAX } from "./model";
 
 type Input = Record<string, unknown>;
 export type UsualList = "hours" | "usualdays" | "repeats";
+/** The most hours one arranging of a week places or moves. */
+const ARRANGE_MOST = 60;
 /** What worker.ts lends: its lists in storage, held to the workspace the change was made in. */
 export interface Desk {
   all(c: WorkerCtx, list: UsualList): Promise<Row[]>;
-  get(c: WorkerCtx, list: UsualList, id: string, workspace?: unknown): Promise<Row | null>;
+  get(c: WorkerCtx, list: UsualList | "backlog", id: string, workspace?: unknown): Promise<Row | null>;
   set(c: WorkerCtx, list: UsualList, row: Row, workspace?: unknown): Promise<void>;
   drop(c: WorkerCtx, list: UsualList, id: string, workspace?: unknown): Promise<void>;
   /** One value beside the lists. */
@@ -292,6 +294,52 @@ export function usualActions(desk: Desk) {
       const stays = mine.some((h) => !drop.includes(h) && String(h.date) >= today);
       const undo = await apply(c, i, `Bring back “${rep.intention}” with its days`, { drop: [...drop.map((h): [UsualList, Row] => ["hours", h]), ...(stays ? [] : [["repeats", row] as [UsualList, Row]])], change: stays ? [["repeats", row, next(row, { until: addDays(from, -1) })]] : [] });
       return { removed: drop.length, undo };
+    },
+
+    /**
+     * Arranges a week: puts items of the backlog on days and moves planned hours, all of it or none, with one way back. An hour can go
+     * where another leaves in the same call, so two can change places. With `anyway` one may lie over something else.
+     */
+    async "capital.week.arrange.v1"(i: Input, c: WorkerCtx) {
+      desk.guard(i, c);
+      const now = new Date(), today = dayOf(now), listOf = (v: unknown, field: string): Input[] => { if (v === undefined) return []; if (!Array.isArray(v) || v.some((x) => typeof x !== "object" || x === null)) throw bad(`${field} must be a list.`); return v as Input[]; };
+      const puts = listOf(i.put, "put"), moves = listOf(i.move, "move");
+      if (!puts.length && !moves.length) throw bad("Say what goes where: put for items of the backlog, move for planned hours.");
+      if (puts.length + moves.length > ARRANGE_MOST) throw bad(`Up to ${ARRANGE_MOST} hours can be arranged at once.`);
+      if (new Set(moves.map((m) => m.hour)).size !== moves.length) throw bad("Each hour can be moved once.");
+      const hours = await desk.all(c, "hours"), gone = new Set(moves.map((m) => m.hour)), days = [...puts, ...moves].map((m) => dateOf(m.date, "date"));
+      if (days.some((d) => d < today)) throw bad("An hour goes on today or a later day.");
+      const anyway = i.anyway === true, events = anyway ? [] : await eventsFor(c, [...new Set(days)]), placed = hours.filter((h) => !gone.has(h.id));
+      /** The place asked for, or the first free hour of the day. Refused when something is there, unless `anyway`. */
+      const place = (m: Input, intention: string, own?: Row): { date: string; startTime: string } => {
+        const date = String(m.date), at = m.startTime === undefined ? freeTime(placed, date, now, { events: events ?? [] }) : timeOf(m.startTime);
+        if (!at) throw conflict(`No free hour is left on ${date}. Nothing was changed.`);
+        const start = startOn(date, at);
+        if (start === null) throw bad("The clocks go forward over this time. Nothing was changed.");
+        if (m.startTime !== undefined && start < now.getTime() - 3_600_000) throw bad(`${at} on ${date} has passed. Nothing was changed.`);
+        const fit = fitOf({ startTime: at, intention }, date, { hours: placed, events: events ?? [], now });
+        if (!anyway && (fit.kind === "clash" || fit.kind === "there")) throw conflict(`${why(fit)}: ${at} on ${date}. Nothing was changed. Choose another time, leave startTime out for the first free hour, or say anyway to keep both.`);
+        placed.push({ ...(own ?? {}), id: own?.id ?? `new ${placed.length}`, date, startTime: at, intention, status: "planned" });
+        return { date, startTime: at };
+      };
+      const change: [UsualList, Row, Row][] = [], make: Row[] = [];
+      for (const m of moves) {
+        const was = hours.find((h) => h.id === m.hour);
+        if (!was) throw missing("That hour is not on the plan. capital.hour.list.v1 has the ids.");
+        if (was.status !== "planned") throw conflict("That hour is done, so it stays where it is. Nothing was changed.");
+        if (!asExpected(m.expectedUpdatedAt, was)) throw conflict("That hour changed since, so nothing was moved.");
+        change.push(["hours", was, next(was, place(m, String(was.intention ?? ""), was))]);
+      }
+      for (const m of puts) {
+        const item = typeof m.item === "string" ? await desk.get(c, "backlog", m.item, i.expectedWorkspace) : null;
+        if (!item) throw missing("That item is not on the backlog. capital.backlog.list.v1 has the ids.");
+        if (item.status !== "open") throw conflict(`“${oneLine(item.title, WORDS_MAX)}” is completed, so nothing was planned.`);
+        const what = { intention: oneLine(item.title, WORDS_MAX), category: String(item.category ?? USUAL_CATEGORY), workMode: "human", expectedOutput: String(item.expectedOutput ?? "") }, at = place(m, what.intention);
+        make.push(planned({ ...what, startTime: at.startTime }, at.date, { backlogId: item.id, ...inProject(item) }));
+      }
+      const title = make.length && change.length ? "Put the week back as it was" : make.length ? `Take ${make.length === 1 ? `“${String(make[0]?.intention)}”` : `${make.length} hours`} off the plan` : `Put ${change.length === 1 ? `“${String(change[0]?.[1].intention)}”` : `${change.length} hours`} back`;
+      const undo = await apply(c, i, title, { make: make.map((r) => ["hours", r]), change });
+      return { planned: make.length, moved: change.length, hours: [...make, ...change.map(([, , r]) => shown(r))], ...(anyway ? {} : { scheduleRead: events !== null }), undo };
     },
 
     /** Takes back one of the changes above, but for what changed since. */
