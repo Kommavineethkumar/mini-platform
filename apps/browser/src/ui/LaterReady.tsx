@@ -99,7 +99,7 @@ export function LaterReadyList({ onOpen, onMark, onSaid, onProblem, menu, menuOf
                   <span class="lr-meta"><Facts of={[long && <strong>{long}</strong>, placeOf(x.url, name), whyWords(pick.why, x, now)]} /></span>
                 </button>
                 <span class="lr-acts">
-                  <Button size="sm" kind="ghost" label={`Show another page instead of ${name}`} title="Another one instead" disabled={!!busy} onClick={() => void pass(x, at, true)}>Swap</Button>
+                  <Button size="sm" kind="ghost" label={`Swap ${name} for another page`} title="Another one instead" disabled={!!busy} onClick={() => void pass(x, at, true)}>Swap</Button>
                   <IconButton icon="more" size={13} label={`More for ${name}`} haspopup="menu" expanded={menuOf === x.id} disabled={!!busy} onClick={(e) => own(anchorBelow(e.currentTarget as HTMLElement, ROW_MENU_WIDTH), e.currentTarget)} />
                 </span>
               </li>

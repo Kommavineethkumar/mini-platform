@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { folded } from "../src/accents";
 import { plainLine, previewOf, searchNotes, snippetFor, titleSpan, type Note } from "../src/core";
 
 /** The excerpt as it is defined: the whole note made plain first, then cut around the first found word. */
@@ -33,7 +34,8 @@ describe("searching long notes", () => {
     for (let i = 0; i < 1500; i++) {
       const t = text();
       const ws = [["the"], ["budget"], ["needle", "a"], ["σ"], ["ς"], ["i̇zmir"], ["顧客", "stall"], ["nowhere"], [","], ["a,"], ["🚀"]][rnd(11)] ?? [];
-      expect([ws, t, snippetFor(t, ws)]).toEqual([ws, t, wholeSnippet(t, ws)]);
+      // It is given what was typed as a search looks for it, without accents.
+      expect([ws, t, snippetFor(t, ws.map(folded))]).toEqual([ws, t, wholeSnippet(t, ws)]);
     }
     const numbered = Array.from({ length: 300 }, (_, i) => `${i}. a`).join("\n");
     for (const w of ["299", "250", "zz"]) expect(snippetFor(numbered, [w])).toBe(wholeSnippet(numbered, [w]));
