@@ -5741,7 +5741,6 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       canRun && { key: "voting", rank: 1, row: <MenuItem icon="sliders" sub={rulesSummary(rules)} onClick={showMenuView("voting")}><span ref={menuOpeners.voting}>Voting</span></MenuItem> },
       // Running the session: what its host turned on in Labs.
       canRun && roundLabOn && !roundLive && { key: "round", rank: 2, row: <MenuItem icon="edit" onClick={showMenuView("round")}><span ref={menuOpeners.round}>Writing round</span></MenuItem> },
-      canRun && !rewinding && board.cards > 0 && !sizing.round.table && { key: "size", rank: 3, row: <MenuItem icon="layers" onClick={menuDo(() => setSizeSetup(true))}>{SIZE_WORK}</MenuItem> },
       canRun && bo.lab && !(bo.live && bo.b) && { key: "groups", rank: 2, row: <MenuItem icon="users" onClick={menuDo(() => setBoSetup(true))}>Breakout groups</MenuItem> },
       presentOn && canShow && board.cards > 0 && !show?.on && { key: "present", rank: 2, row: <MenuItem icon="play" onClick={menuDo(() => setPathOpen(true))}>{PRESENT_LABEL}</MenuItem> },
       decideOn && !rs.readOnly && board.cards >= 2 && { key: "decide", rank: 2, row: <MenuItem icon="columns" onClick={menuDo(() => setDecideAsk((n) => n + 1))}>Weigh up a choice</MenuItem> },
@@ -5762,7 +5761,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       (board.cards > 0 || timeline.rows.length > 0) && !rewinding && { key: "timeline", rank: timelineNow.current.length > 0 ? 1 : 2, row: <MenuItem icon="cal" shortcut={KEYS.timeline.toUpperCase()} check={timelineView.open} onClick={menuDo(() => { if (timelineView.open) closeMap(null); else timelineView.show(); })}>{TIMELINE}</MenuItem> },
       linksOn && board.cards > 1 && { key: "map", rank: 2, row: <MenuItem icon="map" check={mapOpen} onClick={menuDo(() => setMapOpen(!mapOpen))}>{SHOW_MAP}</MenuItem> },
       sortOn && board.cards > 1 && { key: "find-groups", rank: 2, row: <MenuItem icon="layers" check={findingGroups} onClick={menuDo(() => setFindingGroups(!findingGroups))}>Find groups</MenuItem> },
-      sortOn && !!stacks && stacks.piles.size > 1 && { key: "stacks", rank: 2, row: allStacksOpen
+      sortOn && !!stacks && stacks.piles.size > 1 && { key: "stacks", rank: 3, row: allStacksOpen
         ? <MenuItem icon="up" onClick={menuDo(() => { setOpenStacks(NONE); setSaid(foldedText(stacks.piles.size)); })}>Close all stacks</MenuItem>
         : <MenuItem icon="down" onClick={menuDo(() => { setOpenStacks(new Set(stacks.piles.keys())); setSaid(unfoldedText(stacks.piles.size)); })}>Open all stacks</MenuItem> },
       stickerOn && !rs.readOnly && { key: "stickers", rank: 3, row: <MenuItem icon="star" check={sheetOpen} onClick={menuDo(() => setSheetOpen(!sheetOpen))}>Sticker sheet</MenuItem> },
@@ -5776,6 +5775,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       commandsOn && { key: "commands", rank: 3, row: <MenuItem icon="search" shortcut="K" onClick={menuDo(() => { setTimeout(() => setCommandsAsked((n) => n + 1), 0); })}>{COMMANDS_TITLE}</MenuItem> },
       !!looks.value.ask && { key: "ask-look", rank: 3, row: <MenuItem icon="user" onClick={menuDo(() => { looks.value.ask?.(null); })}>{ASK_TO_LOOK}</MenuItem> },
       { key: "keys", rank: 3, row: <MenuItem icon="keyboard" shortcut="?" onClick={menuDo(() => { setTimeout(openKeys, 0); })}>{SHORTCUTS_TITLE}</MenuItem> },
+      canRun && !rewinding && board.cards > 0 && !sizing.round.table && { key: "size", rank: 3, row: <MenuItem icon="layers" onClick={menuDo(() => setSizeSetup(true))}>{SIZE_WORK}</MenuItem> },
       // Tips while you learn (Labs, SessionTips.tsx): only once they were turned off.
       tipsOn && tipMemory.off && { key: "tips", rank: 3, row: <MenuItem icon="info" onClick={menuDo(showTipsAgain)}>{TIPS_AGAIN_LABEL}</MenuItem> },
       // The order of the cards as one checked pair, at the foot.

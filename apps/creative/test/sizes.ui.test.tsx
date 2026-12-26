@@ -64,7 +64,8 @@ it("starts from the session's menu with the cards that have no size yet", async 
   await press(button("Size 2 cards", box));
   expect(now(room)).toMatchObject({ scale: "points", cards: ["a", "b"], on: "a", shown: false, by: BEN });
   expect(stage().textContent).toContain("Card 1 of 2");
-  expect(root.querySelector('[data-card="a"]')?.textContent).toContain("Being sized");
+  expect(root.querySelector('[data-card="a"] .size-now')?.textContent).toBe("Being sized");
+  expect(root.querySelector(".size-now")?.parentElement?.classList.contains("card")).toBe(true);
 });
 
 it("keeps each choice to itself until all are shown, names who differs, and keeps the agreed size", async () => {
