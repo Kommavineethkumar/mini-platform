@@ -210,7 +210,7 @@ export function paletteCommands(c: Controller, s: UiState, o: { onTasks?: () => 
   }
   // Setups (core/setups.ts): the choices for one kind of work, picked in one press. A bot keeps its own settings.
   if (!conv?.bot && c.setups) {
-    if (!s.session.running) for (const x of s.setups ?? []) out.push({ id: `setup.${x.id}`, label: `Use setup: ${x.name}`, group: "Setups", icon: "gear", sub: x.id === s.setup?.id ? "Current" : undefined, words: "profile preset harness", run: () => c.setups.choose(x.id) });
+    if (!s.session.running) for (const x of c.setups.all?.() ?? s.setups ?? []) out.push({ id: `setup.${x.id}`, label: `Use setup: ${x.name}`, group: "Setups", icon: "gear", sub: x.id === s.setup?.id ? "Current" : undefined, words: "profile preset harness", run: () => c.setups.choose(x.id) });
     out.push({ id: "setups.open", label: "Setups…", group: "Setups", icon: "gear", sub: "Saved choices for one kind of work", words: "profile preset harness model limits apps save", run: () => c.setups.open() });
   }
   if (c.hooks) out.push({ id: "hooks.open", label: "Your rules…", group: "Workspace", icon: "shield", sub: "What the agent keeps to in every chat", words: `automatic checks ask before deleting sending hooks house rules never always guard safety log automation ${READY_HOOKS.map((h) => h.words).join(" ")}`, run: () => c.hooks.open() });

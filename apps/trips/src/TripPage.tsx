@@ -65,7 +65,7 @@ export function TripPage({ data, tab: asked, at, desk, sharing, onTab, onBack, o
     <header class="tr-head tr-trip-head">
       <IconButton icon="left" label="All trips" onClick={onBack} />
       <div class="tr-grow">
-        <h1 ref={title} tabIndex={-1}>{trip.name}</h1>
+        <h1 ref={title} class="mini-home-figure" tabIndex={-1}>{trip.name}</h1>
         <p class="muted">{dots(trip.when, trip.dates, trip.places)}</p>
         {trip.from && isAhead(trip) && <AsideTime host={mini} date={{ id: trip.id, title: trip.name, day: trip.from, open: { view: "main", params: { trip: trip.id } } }} />}
         {shared && sharing && <SharedLines shared={shared} sharing={sharing} desk={desk} />}

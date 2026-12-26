@@ -406,7 +406,7 @@ export function App() {
           </> : <>
             <header class="bi-head">
               <div class="bi-sum">
-                <p class="bi-to-come">{running ? <RollingFigures text={toComeText(list, inWords)} /> : "No bills are running now"}</p>
+                <p class="bi-to-come mini-home-figure">{running ? <RollingFigures text={toComeText(list, inWords)} /> : "No bills are running now"}</p>
                 {running && <p class="muted"><RollingFigures text={averageText(list, inWords)} /></p>}
               </div>
               <span class="bi-head-acts">
@@ -426,7 +426,7 @@ export function App() {
       {wide && shown && (
         // Escape puts the bill away, as it does the sheet a narrow pane shows it in.
         <aside ref={aside} tabIndex={-1} class="bi-beside" aria-label={shownName} onKeyDown={(e) => { if (e.key === "Escape" && !e.defaultPrevented) close(); }}>
-          <div ref={beside} class="bi-beside-card"><header class="bi-beside-head"><h2>{shownName}</h2><IconButton icon="x" label="Close" onClick={close} /></header>
+          <div ref={beside} class="bi-beside-card mini-home-card"><header class="bi-beside-head"><h2>{shownName}</h2><IconButton icon="x" label="Close" onClick={close} /></header>
           {shown}</div>
         </aside>
       )}

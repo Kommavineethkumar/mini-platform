@@ -5,6 +5,7 @@
 // The person's choices (hide, reorder, reset) are the core setting `topbar.actions.<appId>`, so they survive a restart and a
 // reinstall (the setting is not part of the app). The strip is not drawn while Mini is locked.
 import { computed, signal } from "@preact/signals";
+import { FEEDBACK_MS } from "@mini/kit";
 import type { TopbarAction } from "@mini/types";
 import { moveAction, normalizeStored, setActionShown, shortcutMatches, topbarSettingKey, topbarStripModel, type StoredTopbar, type StripModel } from "@mini/types/topbar";
 import { api } from "../api/client";
@@ -102,6 +103,18 @@ export const hasChoices = (appId: string) => normalizeStored(storedOf(appId)).or
 /** Presses in flight, so a double click runs an action once. */
 export const running = signal<ReadonlySet<string>>(new Set());
 
+/** The press that has just ended well, when it ran long enough for its button to have shown a spinner: the button then shows a tick
+ *  for a moment. A quicker one needs no word of its own: what it did is on the page already. */
+export const finished = signal<string | null>(null);
+/** How long the tick stays, as on a copy button (kit IconSwapButton). */
+const FINISHED_MS = 1600;
+let finishedTimer: ReturnType<typeof setTimeout> | undefined;
+function sayFinished(mark: string): void {
+  clearTimeout(finishedTimer);
+  finished.value = mark;
+  finishedTimer = setTimeout(() => { finished.value = null; }, FINISHED_MS);
+}
+
 /** Press one action of an app's strip. */
 /** A top-bar action as the shell's record of what was run names it: the app's own action, as the command bar would. */
 function seenOf(appId: string, actionId: string): ActionSeen {
@@ -124,6 +137,7 @@ export async function pressTopbarAction(appId: string, a: TopbarAction): Promise
   }
   const go = async () => {
     running.value = new Set(running.value).add(mark);
+    const began = performance.now();
     try {
       const r = await api.invoke({ action: a.action, input: plan.input });
       recordAction(appId, a.action); // AK10: a count, nothing else
@@ -131,6 +145,7 @@ export async function pressTopbarAction(appId: string, a: TopbarAction): Promise
       // recorded (labs.recdo) keeps it, a confirmed press as a step that asks again (state/recdoStore.ts).
       if (labDeskTab.peek() || labRecdo.peek()) void noteTopbarAction(seenOf(appId, a.action), plan.input, r.status, !!plan.confirm);
       if (r.status === "pending") toast(`${app.manifest.name} needs your approval to ${a.title.toLowerCase()}. Open Requests to decide.`, { icon: "warn" });
+      else if (r.status === "ok" && performance.now() - began >= FEEDBACK_MS.spin) sayFinished(mark);
       else if (r.status === "denied") toast(r.error.message || `${app.manifest.name} could not do that.`, { icon: "warn" });
     } catch (e) {
       if (labDeskTab.peek() || labRecdo.peek()) void noteTopbarAction(seenOf(appId, a.action), plan.input, "error", !!plan.confirm);

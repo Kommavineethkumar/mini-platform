@@ -168,7 +168,7 @@ export function App() {
               </EmptyPanel>
             ) : <>
               <header class="head">
-                <div class="sum"><p class="waits">{waitingText(sums, w)}</p>{sums.length > 0 && <p>{late && <><span data-late="">{late}</span>, </>}{rest}</p>}</div>
+                <div class="sum"><p class="waits mini-home-figure">{waitingText(sums, w)}</p>{sums.length > 0 && <p>{late && <><span data-late="">{late}</span>, </>}{rest}</p>}</div>
                 <Button kind="primary" icon="plus" onClick={() => toForm()}>New invoice</Button>
                 {more}
               </header>

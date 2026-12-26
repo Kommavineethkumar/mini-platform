@@ -59,10 +59,10 @@ export function TitleList({ groups, view, beside, children, ...on }: RowActions 
         if (!shown.length && g.rows.length) return null;
         return (
           <section key={g.key} aria-labelledby={`wr-${g.key}`}>
-            <div class="wr-group"><h2 id={`wr-${g.key}`}>{g.title}</h2>{g.note && <span class="wr-count num">{g.note}</span>}{last && beside}</div>
+            <div class="wr-group"><h2 id={`wr-${g.key}`} class="mini-home-label">{g.title}</h2>{g.note && <span class="wr-count num">{g.note}</span>}{last && beside}</div>
             {last && children}
             {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
-            {shown.length > 0 && <ul role="list" class="wr-card">{shown.map((r) => <TitleRow key={r.id} row={r} {...on} />)}</ul>}
+            {shown.length > 0 && <ul role="list" class="wr-card mini-home-list">{shown.map((r) => <TitleRow key={r.id} row={r} {...on} />)}</ul>}
           </section>
         );
       })}

@@ -12,6 +12,7 @@ import { OtherModel, WaitWords } from "../run/ModelDown";
 import { onToNew, useScrollStop } from "../keyFocus";
 import { runFailure } from "../runFailure";
 import { AfterChanges } from "../afterChanges";
+import { lazyModule } from "../lazy";
 import { AppsUsed } from "../AppsUsed";
 import { PageAfter } from "../pageafter/PageAfter";
 import { UseAnswer } from "../answerBack";
@@ -39,6 +40,8 @@ import { TogetherCard } from "../TogetherCard";
 import { PutBack } from "../PutBack";
 import { UnreadReply } from "../UnreadReply";
 import { AgentsUsed, ResultCards, runEnded } from "./Results";
+
+const LazyWorkDone = lazyModule(() => import("../work/WorkDone").then((m) => m.WorkDone));
 
 /** One exchange: what the person asked and the runs that answered it. */
 export interface Turn {
@@ -614,6 +617,7 @@ export function PanelThread({ c, s, run }: { c: Controller; s: UiState; run: Run
         <TurnRuns c={c} s={s} turn={current} conv={conv} needs={inTurn && run ? { runId: run.id, node: handoff } : undefined} />
       </div>
       {current.runIds.map((id) => <PageAfter key={id} run={id} />)}
+      {s.workPanel?.w.outcome && !s.session.running && current.runIds.includes(s.workPanel.w.outcome.run) && <LazyWorkDone key={s.workPanel.w.outcome.run} c={c} s={s} runId={s.workPanel.w.outcome.run} />}
       <AfterChanges c={c} s={s} runIds={current.runIds} />
       {run && runEnded(run) && current.runIds.includes(run.id) && <div class="run-foot"><AppsUsed c={c} run={run} /></div>}
       <UseAnswer c={c} s={s} runIds={current.runIds} />

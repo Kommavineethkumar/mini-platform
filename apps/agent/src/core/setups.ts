@@ -6,6 +6,8 @@
 // settings' for that chat, and its apps are an allowlist on top of whatever else holds. It never adds a permission. A bot keeps
 // its own settings, so a setup is never applied to a bot's chat. Pure; the UI is controllerSetups.ts and Setups.tsx.
 import { BOT_LIMITS, isBotScope } from "./bot-limits";
+import { readSetupWork } from "./harness/spec";
+import type { SetupWork } from "./harness/types";
 import { stricterMode } from "./guard";
 import type { Conversation, InteractionMode, Mode, RunOptions } from "./types";
 
@@ -26,6 +28,8 @@ export interface Setup {
   costBudgetUsd?: number;
   /** Apps and actions it may change things with (`notes.*`). Reading stays open. Absent: any. */
   apps?: string[];
+  /** How to work on this kind of task, with what to fill in and watch (core/harness/). Absent: a setup only of choices. */
+  work?: SetupWork;
 }
 
 export const SETUPS_KEY = "ui:setups";
@@ -49,6 +53,7 @@ export function readSetup(v: unknown): Setup | undefined {
   const apps = Array.isArray(r.apps) ? [...new Set(r.apps.filter(isBotScope))].slice(0, BOT_LIMITS.scopes) : undefined;
   // An allowlist that lost every entry must not read as "any app": the setup is dropped instead.
   if (Array.isArray(r.apps) && r.apps.length && !apps?.length) return undefined;
+  const work = readSetupWork(r.work);
   return {
     id: r.id, name,
     ...(typeof r.model === "string" && r.model && r.model.length <= BOT_LIMITS.model ? { model: r.model } : {}),
@@ -56,7 +61,7 @@ export function readSetup(v: unknown): Setup | undefined {
     ...(typeof r.research === "boolean" ? { research: r.research } : {}),
     ...(typeof r.maxSteps === "number" && Number.isInteger(r.maxSteps) && r.maxSteps >= 1 && r.maxSteps <= SETUP_LIMITS.steps ? { maxSteps: r.maxSteps } : {}),
     ...(typeof r.costBudgetUsd === "number" && r.costBudgetUsd > 0 && r.costBudgetUsd <= SETUP_LIMITS.cost ? { costBudgetUsd: r.costBudgetUsd } : {}),
-    ...(apps?.length ? { apps } : {}),
+    ...(apps?.length ? { apps } : {}), ...(work ? { work } : {}),
   };
 }
 
@@ -82,6 +87,15 @@ export function readLimit(kind: "steps" | "cost", text: string): { ok: true; val
 export function setupOf(conv: Pick<Conversation, "bot" | "setup"> | undefined, opts: Pick<RunOptions, "setup" | "parent">): Setup | undefined {
   if (conv?.bot || opts.parent) return undefined;
   return conv ? conv.setup : opts.setup;
+}
+
+/**
+ * The setup whose way of working holds in a run (core/harness/). As `setupOf`, and also in the chat of a task that a bot was given:
+ * there the owner's setup says how to work and nothing else, so the bot keeps its own mode, limits and apps.
+ */
+export function workingSetupOf(conv: Pick<Conversation, "bot" | "workOf" | "setup"> | undefined, opts: Pick<RunOptions, "setup" | "parent">): Setup | undefined {
+  const s = conv?.bot && conv.workOf && !opts.parent ? conv.setup : setupOf(conv, opts);
+  return s?.work ? s : undefined;
 }
 
 /**
