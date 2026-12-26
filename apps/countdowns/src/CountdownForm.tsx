@@ -17,9 +17,9 @@ type Round = "" | Every | "year";
 const ROUNDS: readonly [Round, string][] = [["", "Once"], ["week", "Every week"], ["month", "Every month"], ["year", "Every year"]];
 const capital = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
 
-export function CountdownForm({ row, line: startLine = "", onTyped, onSave, onPasted, onDelete, onSchedule, onClose }: { row?: Row; line?: string; /** Whether it holds something that is not saved. */ onTyped?: (on: boolean) => void; onSave: (f: Fields) => Promise<void>; /** A list was pasted into the line, a countdown to a line. */ onPasted?: (lines: Line[]) => void; onDelete?: () => Promise<void>; /** Hands the day to Schedule, as it is in the form. */ onSchedule?: (f: Fields) => Promise<void>; onClose: () => void }) {
+export function CountdownForm({ row, line: startLine = "", day = "", onTyped, onSave, onPasted, onDelete, onSchedule, onClose }: { row?: Row; line?: string; /** The day it is for, when the line does not say another. */ day?: string; /** Whether it holds something that is not saved. */ onTyped?: (on: boolean) => void; onSave: (f: Fields) => Promise<void>; /** A list was pasted into the line, a countdown to a line. */ onPasted?: (lines: Line[]) => void; onDelete?: () => Promise<void>; /** Hands the day to Schedule, as it is in the form. */ onSchedule?: (f: Fields) => Promise<void>; onClose: () => void }) {
   const [line, setLine] = useState(startLine), [name, setName] = useState(row?.name ?? "");
-  const [date, setDate] = useState(row?.date ?? ""), [time, setTime] = useState(row?.time ?? "");
+  const [date, setDate] = useState(row?.date ?? day), [time, setTime] = useState(row?.time ?? "");
   // What the person set by hand counts more than what the line says.
   const [set, setSet] = useState<{ round?: Round; weekdays?: boolean; up?: boolean }>(row ? { round: row.yearly ? "year" : row.every ?? "", weekdays: !!row.weekdays, up: !!row.up } : {});
   const [note, setNote] = useState(row?.note ?? ""), [tone, setTone] = useState<Tone | "">(row?.tone ?? ""), [start, setStart] = useState(row?.start ?? "");
@@ -73,7 +73,7 @@ export function CountdownForm({ row, line: startLine = "", onTyped, onSave, onPa
           <div class="cd-two"><DateField label="Day" value={date} onInput={setDate} /><TimeField label="Time (optional)" value={time} onInput={setTime} /></div>
         </> : <>
           <Field label="What, and which day" value={line} onInput={(v) => { setLine(v); setSwapped(false); setError(""); }} placeholder={`Exam ${sayDate(14, "March")}`} autoFocus invalid={!!error} describedBy={errorId} />
-          {read && !read.date && <DateField label="Day" value={date} onInput={setDate} hint="Pick it here, or write it in the line." />}
+          {(read ? !read.date : !!day) && <DateField label="Day" value={date} onInput={setDate} hint="Pick it here, or write it in the line." />}
         </>}
         <div class="cd-reads" role="status">
           {shown && <>{!row && <span class="cd-name">{fields.name}</span>}<span><RollingFigures text={shown} /></span></>}

@@ -133,15 +133,16 @@ export const deskScene = computed<DeskScene | null>(() => {
  * One thing, one row: whether the next thing's card or the day's list already is this sidebar row, or this closed view. A stone is
  * the row it was drafted from (it takes the row's title, state/cairnStore.ts `paneInfo`) and the view it was left in.
  */
-export const listedAbove = computed(() => {
-  const act = shownNextThing.value?.act;
-  const row = deskScene.value?.objects.find((o) => o.kind === "stone");
+/** `next` and `today`: whether Home shows that part at all ("Arrange Home"). */
+export function listedAbove(next: boolean, today: boolean) {
+  const act = next ? shownNextThing.value?.act : undefined;
+  const row = today ? deskScene.value?.objects.find((o) => o.kind === "stone") : undefined;
   const stones = cairnState.value.stones.filter((s) => (act?.kind === "stone" && act.stoneId === s.id) || (row?.kind === "stone" && row.stoneId === s.id));
   return {
     entry: (e: { appId: string; id: string; title: string }) => (act?.kind === "tab" && act.appId === e.appId && act.entryId === e.id) || stones.some((s) => s.appId === e.appId && s.title === e.title.trim()),
     view: (v: { appId: string; viewId: string }) => stones.some((s) => s.appId === v.appId && s.viewId === v.viewId),
   };
-});
+}
 
 /** Open `appId` in the empty pane in `column` (a new view of it when one is already on screen). */
 function openHere(appId: string, column: number, viewId?: string): boolean {

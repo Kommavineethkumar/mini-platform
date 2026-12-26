@@ -85,8 +85,10 @@ export interface HereSetting {
   set: (v: Kept) => Promise<boolean>;
   /** Turning it on lets something more happen than before, so nobody ticks it for the person. */
   ask?: (v: Kept) => boolean;
+  /** What setting it to `v` would delete here, in a sentence. Undo cannot bring that back, so nobody ticks it for the person either. */
+  loses?: (v: Kept) => string | undefined;
 }
-export interface Change { id: string; part: string; title: string; now: string; next: string; was: Kept; to: Kept; /** Starts without its tick. */ ask: boolean }
+export interface Change { id: string; part: string; title: string; now: string; next: string; was: Kept; to: Kept; /** Starts without its tick. */ ask: boolean; /** What it deletes here. */ loses?: string }
 export interface PartChanges { name: string; changes: Change[] }
 export interface Compared { parts: PartChanges[]; total: number; /** The same here as in the file. */ same: number; /** Cannot come back here, and why. */ out: { title: string; part: string; why: string }[] }
 
@@ -106,8 +108,8 @@ export function compareSettings(file: Pick<SettingsFile, "settings">, here: Read
     else if (sameValue(s.value, h.value)) same++;
     else if (looksSecret(h.value)) out.push({ title: h.title, part: h.part, why: "What is here looks like it holds a password or a key, so it stays." });
     else {
-      const list = parts.get(h.part) ?? [];
-      list.push({ id: h.id, part: h.part, title: h.title, now: h.text(h.value), next: h.text(s.value), was: h.value, to: s.value, ask: h.ask?.(s.value) === true });
+      const list = parts.get(h.part) ?? [], loses = h.loses?.(s.value);
+      list.push({ id: h.id, part: h.part, title: h.title, now: h.text(h.value), next: h.text(s.value), was: h.value, to: s.value, ask: !!loses || h.ask?.(s.value) === true, ...(loses ? { loses } : {}) });
       parts.set(h.part, list);
       total++;
     }

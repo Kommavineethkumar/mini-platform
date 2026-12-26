@@ -154,6 +154,8 @@ static OWN: &[Own] = &[
         Last('~'),
         &[Named("who", '~')],
     ),
+    // What somebody shows with a line of their own check-in.
+    own(app_ids::CHECKIN, "shown", "w:", Last('~')),
     // What somebody said of a goal is their word. It goes for good with the goal, whoever tidies up.
     or(
         app_ids::CHECKIN,
@@ -598,6 +600,7 @@ mod tests {
             (app_ids::CHECKIN, "highlights", "x:u1~usr_ben"),
             (app_ids::CHECKIN, "highlights", "t:u1:k1~usr_ben"),
             (app_ids::CHECKIN, "highlights", "h:u1:k1~usr_ben"),
+            (app_ids::CHECKIN, "shown", "w:u1:k1~usr_ben"),
             (app_ids::SCHEDULE, "schedule-away", "0f1e~usr_ben"),
             (app_ids::SCHEDULE, "schedule-which-time", "a~k1~2~usr_ben"),
             (app_ids::FOCUS, "in-focus", "usr_ben"),
