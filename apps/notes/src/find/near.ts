@@ -1,6 +1,8 @@
 // A search that finds nothing because a word is spelled another way: the words in the person's notes that are closest to it, so
 // the note is one press away. Worked out here, from the notes the list already holds; nothing is sent or kept.
 
+import { unquoted } from "../accents";
+
 /** How much of a note is read, and of all of them: a very large library stays quick. */
 const NOTE_CHARS = 20_000, ALL_CHARS = 2_000_000;
 const WORD = /[\p{L}\p{N}]+/gu;
@@ -31,7 +33,7 @@ export function lettersApart(a: string, b: string, most: number): number {
 
 /** `query` with the words nobody wrote put as they are written in `texts`, the closest first. Each one finds a note. */
 export function nearQueries(query: string, texts: readonly string[]): string[] {
-  const asked = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const asked = unquoted(query).toLowerCase().split(/\s+/).filter(Boolean), phrase = asked.length > 1 && /["“”]/.test(query);
   if (!asked.some((w) => slack(w.length) > 0)) return [];
   const bodies: string[] = [];
   const written = new Map<string, number>();
@@ -60,8 +62,8 @@ export function nearQueries(query: string, texts: readonly string[]): string[] {
   if (choices.some((c) => c.length === 0)) return [];
   const out: string[] = [];
   for (const t of tries) {
-    // "lentils" is already found by "lentil".
-    if (out.length === NEAR_MOST || t === asked.join(" ") || out.some((o) => t.includes(o))) continue;
+    // "lentils" is already found by "lentil". Words looked for as they stand together may stand apart: that is offered.
+    if (out.length === NEAR_MOST || (!phrase && t === asked.join(" ")) || out.some((o) => t.includes(o))) continue;
     if (bodies.some((b) => t.split(" ").every((w) => b.includes(w)))) out.push(t);
   }
   return out;
