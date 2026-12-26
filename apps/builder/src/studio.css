@@ -423,7 +423,7 @@ p.flk-body { margin: var(--sp-1) 0 0; overflow-wrap: anywhere; }
 
 /* A finger gets a comfortable target: what Builder draws itself grows with the kit's controls beside it. */
 :root[data-pointer="coarse"] :is(
-  button.bd-work-name, button.bd-work-version, .bd-notes-line, .bd-turn-plan > summary, .bd-earlier-head, .bd-earlier-row, .bd-app-ways-btn, .bd-size-name, .bd-compare-tag,
+  button.bd-work-name, button.bd-work-version, .bd-notes-line, .bd-turn-plan > summary, .bd-earlier-head, .bd-earlier-row, .bd-app-ways-btn, .bd-compare-tag,
   button.bd-say-part, .bd-start-card-name, .fo-chip, .fo-tab, .fo-head, .sa-part, .km-set, .block-grid button, .studio-layer, .layer-tree button,
   :is(.calls, .more, .bd-last, .sa-try, .km-more) > summary
 ) { min-height: var(--hit-sm); }
