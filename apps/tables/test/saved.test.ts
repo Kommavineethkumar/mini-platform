@@ -105,6 +105,39 @@ describe("one saved view", () => {
   });
 });
 
+describe("the plain table", () => {
+  it("leaves no group or hidden column of a saved table behind, and keeps the person's own layout when a board was on", async () => {
+    await desk.open("a.csv");
+    desk.layOut({ groups: [1], shown: [0, 1], freeze: 1 });
+    desk.saved.save("Grouped");
+    desk.saved.plain();
+    expect(view().look.sets.table).toEqual({});
+    await desk.saved.open(id("Grouped"));
+    expect([view().look.sets.table?.groups, on()]).toEqual([[{ col: "Status" }], ["Grouped", false]]);
+    desk.setLook("board");
+    desk.saved.save("Mine");
+    desk.saved.plain();
+    expect(view().look.sets.table).toEqual({ hide: [{ col: "Cost" }], freeze: 1 });
+  });
+});
+
+describe("a file that is read anew", () => {
+  it("sets aside what was typed while it was read, and stays on the view and the sheet", async () => {
+    const disk = hostDisk("ws-a"), stat = disk.stat.bind(disk);
+    let looks = 0;
+    // The third look at the file is the one of the reading: the person types on during it.
+    disk.stat = async (path) => { const st = await stat(path); if (++looks === 3) desk.type(0, 0, "plum"); return st; };
+    desk = new Desk({ disk, keep: new Keep(host.mini.kv, "ws-a"), settleMs: 0, toast: () => {}, toastError: () => {} });
+    await desk.open("a.csv");
+    desk.setLook("board");
+    host.put("a.csv", CSV.replace("lime", "lemon"));
+    await desk.look();
+    expect([looks, view().shown.text(3, 0), view().look.kind, desk.front?.notice]).toEqual([3, "lemon", "board", { kind: "aside", cells: 1 }]);
+    await desk.putBack();
+    expect(view().shown.text(0, 0)).toBe("plum");
+  });
+});
+
 describe("columns that changed", () => {
   it("follows a column that gets another name, and Undo of that, also for a view that is not on", async () => {
     await desk.open("a.csv");

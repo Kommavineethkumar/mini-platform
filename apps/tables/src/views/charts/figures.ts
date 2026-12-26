@@ -151,13 +151,15 @@ export function* figures(base: Sheet, rows: readonly number[] | null, c: Chart, 
   const { series } = partsOf(sheet, c.split, answer(sheet, { measure: m, by: { column: c.split }, only: q.only, order: "most", top: MOST_SERIES }), base, false);
   // Nothing in a step is nought for a sum or a count, and no figure at all for an average.
   const nothing = (): Cell => (m.of === "sum" || m.of === "rows" || m.of === "different" ? { value: 0, shown: column ? showNumber(column, 0) : "0", rows: [] } : { value: null, shown: "–", rows: [] });
+  // A value that reads "No Shop" is not the rows where Shop is empty, though both are called that.
+  const nameOf = (label: string, only: Filter | null): string => (only?.is === "empty" ? `\n${label}` : label), emptyAt = (g: Group): Filter | null => (g.rows.length && !sheet.text(g.rows[0], by.column).trim() ? EMPTY_CELL(by.column) : null);
   const rest = f.steps.find((s) => s.rest), columnsOf: Cell[][] = [];
   for (const s of series) {
     yield;
-    const only = s.only ? [...q.only, s.only] : q.only, a = answer(sheet, { measure: m, by, only, order: "own" }), at = new Map(a.groups.map((g) => [g.label, g]));
+    const only = s.only ? [...q.only, s.only] : q.only, a = answer(sheet, { measure: m, by, only, order: "own" }), at = new Map(a.groups.map((g) => [nameOf(g.label, emptyAt(g)), g]));
     if (rest) yield;
     const others = rest?.only ? answer(sheet, { measure: m, only: [...only, rest.only] }).all : null;
-    columnsOf.push(f.steps.map((step) => { const g = step.rest ? others : at.get(step.label); return g?.rows.length ? cell(g) : nothing(); }));
+    columnsOf.push(f.steps.map((step) => { const g = step.rest ? others : at.get(nameOf(step.label, step.only)); return g?.rows.length ? cell(g) : nothing(); }));
   }
   f.series = series;
   f.steps = f.steps.map((step, i) => ({ ...step, cells: columnsOf.map((col) => col[i]) }));
