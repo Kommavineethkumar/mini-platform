@@ -46,6 +46,19 @@ each one with what changes an app by hand anyway (`fieldsEdit.ts`, `screensEdit.
 reads what a page can change and offers only that. A choice that cannot be made says why beside it, and Use this app waits. The page is put
 in the style of the place first (`builder-styles.md`), so a colour picked here wins over the style's own.
 
+## Starters of your own
+
+`Keep as a starter…`, in the menu of an app on Start and under More on the working screen, keeps a copy of the app to begin new ones from
+(`core/starters.ts`, `ui/useStarters.tsx`). The window shows its first screen and asks for a name and what it is for. An app that has a starter
+already is offered `Update the one you have` first.
+
+- **What is kept:** the page as it is now, its plan, its name and its icon. Not its history, and nothing that people put in it.
+- **Where it shows:** first in the list of all of them, under `Yours`, with the words it was given. It is tried, made one's own and used as the
+  others are (`Start from this`), and keeps its own look where a place has a style. Its name and words can be changed there; one that is removed
+  can be put back until something else is done.
+- **Storage:** Builder's own. `builder:starters` is the list and `builder:starter:<id>` each page. Every change is made on the list as it is then,
+  and a list that cannot be read is not written over. 60 at most.
+
 ## One engine, small descriptions
 
 `core/ready/`:
