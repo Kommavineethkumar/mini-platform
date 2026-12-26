@@ -10,6 +10,7 @@ import { Engine, EngineRow, SwitchDialog } from "../settings/engine";
 import { EngineChoice } from "../onboarding/EngineStep";
 import { BrowserEngine } from "../onboarding";
 import { onboardingCards } from "../settings/engineLogic";
+import { focusSettingSoon } from "../settings/SettingsUi";
 import { must } from "../../testSupport";
 
 const MB = 1024 * 1024;
@@ -42,11 +43,11 @@ function mockApi(list: EngineInfo[], extra: Partial<Record<string, unknown>> = {
   vi.spyOn(api, "capAs").mockResolvedValue({ value: null } as never);
 }
 
-describe("Settings › Browser engine", () => {
+describe("Settings › Advanced › Browser engine", () => {
   const page = (toast = vi.fn()) => ({ toast, navigate: vi.fn(), openApp: vi.fn(), params: {} });
 
   it("shows the engine in use, each engine's size, version and features, and the ask option", async () => {
-    mockApi([system(), chromium()]);
+    mockApi([system(), chromium(), { ...chromium(), id: "dev.mini.engine.webkit", family: "webkit", label: "WebKit", downloaded: true }]);
     await act(() => { render(h(Engine, page()), root); });
     await settle();
     expect(must(root.querySelector('[data-testid="engine-current"]')).textContent).toContain("Built-in · WebKit (Safari's engine)");
@@ -54,10 +55,10 @@ describe("Settings › Browser engine", () => {
     expect(row.getAttribute("data-status")).toBe("not-downloaded");
     expect(row.textContent).toContain("Version 157.0.8103.38");
     expect(row.textContent).toContain("Extensions: Chrome extensions");
-    expect(row.textContent).toContain("DevTools: Supported");
+    expect(row.textContent).toContain("DevTools: yes");
     expect(row.textContent).toContain("Chromium · developer preview");
     expect(row.textContent).toContain("Intended for developers. A testing build (Chrome for Testing); updates come through Mini.");
-    expect(row.textContent).toContain("DRM video: No result reported");
+    expect(row.textContent).toContain("DRM video: not known");
     expect(row.textContent).toContain("Download 203 MB");
     expect(must(root.querySelector('[data-engine="system"]')).getAttribute("data-status")).toBe("current");
     expect(must(root.querySelector('[role="switch"]')).getAttribute("aria-checked")).toBe("true");
@@ -120,6 +121,21 @@ describe("Settings › Browser engine", () => {
     await click([...dialog.querySelectorAll("button")].find(el => el.textContent === "Cancel"));
     expect(drop).not.toHaveBeenCalled();
     expect(row.getAttribute("data-status")).toBe("ready");
+  });
+
+  it("says at once that a download stopped, and why", async () => {
+    mockApi([system(), chromium()]);
+    vi.spyOn(api, "downloadEngine").mockResolvedValue({});
+    await act(() => { render(h(Engine, page()), root); });
+    await settle();
+    await click(button(/^Download/));
+    await settle();
+    const row = () => must(root.querySelector('[data-engine="dev.mini.engine.chromium"]'));
+    expect(row().querySelector('[role="alert"]')).toBeNull();
+    await act(() => { for (const s of sockets) s.onmessage?.({ data: JSON.stringify({ type: "engine.progress", id: "dev.mini.engine.chromium", phase: "error", error: "The disk is full." }) }); });
+    await settle();
+    expect(row().getAttribute("data-status")).toBe("error");
+    expect(row().querySelector('[role="alert"]')?.textContent).toBe("Download stopped: The disk is full.");
   });
 
   it("cancels a download", async () => {
@@ -317,8 +333,21 @@ describe("Settings › Browser engine", () => {
     expect(row.textContent).not.toContain("Switch to");
   });
 
+  it("leaves the ask option out while Built-in is the only engine here, unless a search asks for it or it was turned off", async () => {
+    const ask = () => root.querySelector('[data-setting="engine-ask"]');
+    mockApi([system(), chromium()]);
+    await act(() => { render(h(Engine, page()), root); });
+    await settle();
+    expect(ask()).toBeNull();
+    let stop = () => {};
+    await act(() => { stop = focusSettingSoon("engine-ask", root, { every: 5 }); });
+    await settle();
+    stop();
+    expect(ask()).not.toBeNull();
+  });
+
   it("saves the ask option into the Browser's settings", async () => {
-    mockApi([system()], { browser: { searchEngine: "google" } });
+    mockApi([system(), { ...chromium(), id: "dev.mini.engine.webkit", family: "webkit", label: "WebKit", downloaded: true }], { browser: { searchEngine: "google" } });
     // The option is the Browser's own setting: it can only be changed while the Browser is installed.
     const before = apps.value;
     apps.value = [...before, { id: "dev.mini.browser", name: "Browser", enabled: true } as unknown as (typeof before)[number]];
@@ -504,11 +533,11 @@ describe("first-run step: How should Mini browse?", () => {
 });
 
 it.each([
-  { case: "a new unprobed pack", features: { drm: [], drmProbed: false }, copy: "Not checked" },
-  { case: "a probe found no keys", features: { drm: [], drmProbed: true }, copy: "No key systems reported" },
+  { case: "a new unprobed pack", features: { drm: [], drmProbed: false }, copy: "not checked yet" },
+  { case: "a probe found no keys", features: { drm: [], drmProbed: true }, copy: "no" },
   { case: "a probe reported one key", features: { drm: ["com.widevine.alpha"], drmProbed: true }, copy: "com.widevine.alpha" },
-  { case: "the older host did not report DRM", features: {}, copy: "No result reported" },
-  { case: "the pack says it is not checked", features: { drm: ["com.widevine.alpha"], drmProbed: false }, copy: "Not checked" },
+  { case: "the older host did not report DRM", features: {}, copy: "not known" },
+  { case: "the pack says it is not checked", features: { drm: ["com.widevine.alpha"], drmProbed: false }, copy: "not checked yet" },
 ])("labels DRM reports without promising protected playback when $case", async ({ features, copy }) => {
   vi.stubGlobal("navigator", { ...navigator, userAgent: "Mozilla/5.0 (X11; Linux x86_64)" });
   const rows = normalizeEngines({ current: "system", engines: [
@@ -525,7 +554,7 @@ it.each([
   const pack = must(root.querySelector('[data-engine="dev.mini.engine.chromium"]'));
   expect(builtIn.textContent).toContain("Built-in · WebKit (GTK)");
   expect(pack.textContent).toContain(`DRM video: ${copy}`);
-  expect(builtIn.textContent).toContain("DRM video: No key systems reported");
+  expect(builtIn.textContent).toContain("DRM video: no");
   expect(text()).not.toContain("Protected video plays in Built-in");
   expect(pack.getAttribute("data-status")).toBe("ready");
   expect(onPress).not.toHaveBeenCalled();

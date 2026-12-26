@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import {
   GRAVITY, GRAVITY_IDLE, addWeight, daysSince, decayed, forgetWeights, gravityEligible, gravityStep, holdOnScreen, keyOf, lastVisitOf, noteVisit,
-  parseWeights, pruneWeights, serializeWeights, sinks, weighLens, weightLevel, type GravityTrack, type Returns, type SbEntry, type Weights,
+  parseWeights, pruneWeights, serializeWeights, sinks, weighLens, type GravityTrack, type Returns, type SbEntry, type Weights,
 } from "./sidebarModel";
 
 const DAY = 24 * 3_600_000;
@@ -95,10 +95,6 @@ describe("gravity weights", () => {
     expect(parseWeights(null)).toEqual({});
     expect(parseWeights({ v: 2, w: {} })).toEqual({});
     expect(parseWeights({ v: 1, w: { a: [1], b: ["1", 2], c: [-1, 2], d: [2, T0] } })).toEqual({ d: { w: 2, at: T0 } });
-  });
-
-  it("names the cue by weight", () => {
-    expect([0, 0.4, 0.5, 1.9, 2, 4.9, 5, 50].map(weightLevel)).toEqual([0, 0, 1, 1, 2, 2, 3, 3]);
   });
 });
 

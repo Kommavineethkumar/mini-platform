@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "preact/hooks";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Empty, Field, MenuItem, MenuSep, Segmented } from "@mini/kit";
 import { fileStats } from "../core/code";
 import { rank, type Candidate } from "../core/spotter";
@@ -24,7 +24,8 @@ interface Found { path: string; line: number; name: string }
 
 export function Coder(p: SurfaceProps) {
   const ws = p.services.workspace;
-  const { file, open } = useOpenFile(ws);
+  const { file, open, close } = useOpenFile(ws);
+  const { openPages } = p.services;
   const [tab, setTab] = useState<Tab>("files");
   const [line, setLine] = useState<number>();
   const [query, setQuery] = useState("");
@@ -37,7 +38,17 @@ export function Coder(p: SurfaceProps) {
   useEffect(() => { if (opened && file?.status === "error") void open(file.path); }, [opened]);
 
   const show = (path: string, at?: number) => { setTab("files"); setLine(at); void open(path); };
-  useNav("code", (r) => { if (ws.available) show(r.path, r.line); });
+  const asked = useRef(false);
+  useNav("code", (r) => { if (ws.available) { asked.current = true; show(r.path, r.line); } });
+  // Its row in Mini's sidebar follows the file shown here. Back from another tab of the app, this view's own file is there again.
+  useEffect(() => {
+    if (ws.available && !asked.current && openPages?.lastFile) show(openPages.lastFile);
+    return openPages?.attach("file", { close: () => { openPages.lastFile = undefined; close(); } });
+  }, []);
+  useEffect(() => {
+    if (file && openPages) openPages.lastFile = file.path;
+    openPages?.showFile(file?.path ?? null);
+  }, [file?.path]);
 
   const found = useMemo(() => {
     if (!q.trim()) return undefined;
@@ -47,7 +58,8 @@ export function Coder(p: SurfaceProps) {
 
   const ok = file?.status === "ok" ? file : undefined;
 
-  if (!ws.available) return <div class="sf sf-center"><Empty icon="folder" title="No workspace folder available." /></div>;
+  if (!ws.available) return <div class="sf sf-center"><Empty icon="folder" title="No workspace folder yet" sub="Code shows the files in your workspace's folder, and there isn't one yet."
+    action={p.services.folder?.chooseFolder && <Button kind="primary" onClick={p.services.folder.chooseFolder}>Set up a folder</Button>} /></div>;
 
   const inspectFile = () => {
     if (!ok) return;
@@ -80,7 +92,7 @@ export function Coder(p: SurfaceProps) {
       {found && (
         <section class="sf-found" aria-label="Symbols found">
           {found.kind === "list" && found.rows.length ? <ViewHost spec={found} onInspect={(v) => { const f = v as Found; setQuery(""); show(f.path, f.line); }} />
-            : <p class="sf-muted">No matches. Symbols come from the files you have opened or scanned under Imports.</p>}
+            : <p class="sf-muted">No symbol matches. Symbols come from the files you have opened or scanned under Imports.</p>}
         </section>
       )}
       <div role="tabpanel" aria-label="Files" hidden={tab !== "files"} class="sf-panel">

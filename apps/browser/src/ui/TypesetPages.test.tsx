@@ -180,7 +180,8 @@ describe("pages", () => {
     expect(reader().classList.contains("paged")).toBe(false);
     expect(root.querySelector(".ts-pager")).toBeNull();
     expect(root.querySelector(".ts-pages")).toBeNull();
-    expect(reader().getAttribute("tabindex")).toBeNull();
+    // Tab reaches the article here too, so the keys can scroll it.
+    expect(reader().getAttribute("tabindex")).toBe("0");
   });
 
   it("lays the article out as pages a whole number of lines tall and says which page of how many", async () => {

@@ -4,7 +4,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
-import { layout } from "../state/store";
+import { layout, openView } from "../state/store";
 import { TOOLS_KEY_STEP, TOOLS_MAX_W, TOOLS_MIN_W, registerToolsEnv, setToolsOpen, setToolsSide, setToolsWidth, toolsOpen, toolsWidth } from "../state/toolsPanel";
 import { ToolsPanel } from "./ToolsPanel";
 
@@ -57,6 +57,15 @@ describe("the side panel on the right", () => {
     await act(() => { tab.click(); });
     expect(toolsOpen.value).toBe(true);
     expect(root.querySelector(".tools-panel")).toBeTruthy();
+  });
+
+  it("opens for a view asked for in it, also when that view is already there behind the tab", async () => {
+    withPanel(); setToolsOpen(false); await draw();
+    await act(() => { openView({ appId: "core", viewId: "settings" }); });
+    expect(toolsOpen.value).toBe(false); // the same page, in the main area
+    await act(() => { openView({ appId: "core", viewId: "settings", slot: "sidebar-panel" }); });
+    expect(toolsOpen.value).toBe(true);
+    expect(root.querySelector(".tools-panel")?.getAttribute("data-pane")).toBe("p1");
   });
 
   it("is a tab, not a column, while one view fills the window", async () => {

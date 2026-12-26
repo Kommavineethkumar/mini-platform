@@ -10,3 +10,7 @@ dist/
 # Local scratch work: temporary snapshots, screenshots and one-off dumps
 /scratchpad/
 /scratchpad_noop
+/ui/shell/lab/widgets/real.json
+
+# Built from the apps (tools/pack-apps.mjs writes packages/.local/catalog.json). A copy in git clashed in every merge.
+/packages/catalog.json

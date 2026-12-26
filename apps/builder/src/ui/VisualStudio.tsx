@@ -1,5 +1,5 @@
 import { Inspector } from "./Inspector";
-import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { useEdgeCue } from "./edgeCue";
 import { Field, Icon, Segmented, Select, Toolbar, ToolbarButton } from "@mini/kit";
 import { CopyButton } from "./CopyButton";
@@ -41,12 +41,19 @@ export function VisualStudio({
   const [zoom, setZoom] = useState(100);
   const [projects, setProjects] = useState<ProjectInfo[]>([]);
   const [error, setError] = useState("");
+  // What just happened on the canvas, for a person who hears the page instead of seeing it.
+  const [said, setSaid] = useState("");
   const [prompt, setPrompt] = useState("");
   const [pan, setPan] = useState(false);
   // BLD-06: the generated code beside the canvas, and which of its files is shown.
   const [showCode, setShowCode] = useState(false);
   const [codeFile, setCodeFile] = useState(0);
   const drag = useRef<string | null>(null);
+  /** A block is picked up. It carries its id: the web view on Linux ends a drag that carries nothing, so its drop never comes. */
+  const hold = (e: DragEvent, id: string) => {
+    drag.current = id;
+    e.dataTransfer?.setData("text/mini-block-id", id);
+  };
   const viewport = useRef<HTMLDivElement>(null);
   const center = useRef<HTMLDivElement>(null);
   const panCleanup = useRef<() => void>(() => {});
@@ -73,18 +80,47 @@ export function VisualStudio({
         b.id === selected ? { ...b, ...patch } : b,
       ),
     });
-  const add = (kind: (typeof BLOCKS)[number]) => {
+  /** Adds a block at the end, or at `to`: what stands there moves down. */
+  const add = (kind: (typeof BLOCKS)[number], to = visual.blocks.length) => {
     const next = block(kind);
-    change({ blocks: [...visual.blocks, next] });
+    change({ blocks: [...visual.blocks.slice(0, to), next, ...visual.blocks.slice(to)] });
     select(next.id);
+    setSaid(`${kind} added, ${to + 1} of ${visual.blocks.length + 1}`);
   };
+  /** What is let go on the block at `to` takes its place: a block of the page moves there, a new one is added there. */
+  const dropOn = (e: DragEvent, to: number) => {
+    e.stopPropagation();
+    e.preventDefault();
+    const id = drag.current, kind = e.dataTransfer?.getData("text/mini-block");
+    const found = BLOCKS.find((b) => b === kind);
+    drag.current = null;
+    if (id) move(id, to);
+    else if (found) add(found, to);
+  };
+  // Moving a block takes it out of the page and puts it back, and the keyboard is lost on the way: it goes back to where it was.
+  // A removed block hands it to the block that took its place.
+  const moved = useRef<Element | null>(null);
+  const removed = useRef(-1);
+  const order = visual.blocks.map((b) => b.id).join("\n");
+  useLayoutEffect(() => {
+    const at = moved.current;
+    moved.current = null;
+    if (at instanceof HTMLElement && at !== document.body && at.isConnected) at.focus({ preventScroll: true });
+    const gone = removed.current;
+    removed.current = -1;
+    if (gone < 0) return;
+    const left = center.current?.querySelectorAll<HTMLElement>(".canvas-block") ?? [];
+    (left[Math.min(gone, left.length - 1)] ?? document.querySelector<HTMLElement>(".block-grid button"))?.focus();
+  }, [order]);
   const move = (id: string, to: number) => {
     const next = [...visual.blocks];
     const from = next.findIndex((b) => b.id === id);
     if (from < 0) return;
     const [item] = next.splice(from, 1);
-    next.splice(Math.max(0, to), 0, item!);
+    next.splice(Math.max(0, to), 0, item);
+    moved.current = document.activeElement;
     change({ blocks: next });
+    setSaid(`${item!.kind} is now ${next.indexOf(item!) + 1} of ${next.length}`);
   };
   const start = (intent: VisualProject["intent"]) => {
     const next =
@@ -130,10 +166,10 @@ export function VisualStudio({
           width={220}
           value={draft.projectId ?? `legacy:${draft.blueprint}`}
           options={[
-            { value: draft.projectId ?? `legacy:${draft.blueprint}`, label: draft.name },
+            { value: draft.projectId ?? `legacy:${draft.blueprint}`, label: draft.name.trim() || "Untitled app" },
             ...projects
               .filter((p) => p.id !== (draft.projectId ?? `legacy:${draft.blueprint}`))
-              .map((p) => ({ value: p.id, label: p.name })),
+              .map((p) => ({ value: p.id, label: p.name.trim() || "Untitled app" })),
           ]}
           onChange={(id) => void openProject(id)}
         />
@@ -142,6 +178,7 @@ export function VisualStudio({
         </button>
         <Field
           ariaLabel="Project name"
+          placeholder="Project name"
           width={260}
           value={draft.name}
           onInput={(name) => {
@@ -200,7 +237,7 @@ export function VisualStudio({
       >
         <div>
           <Field
-            label="Describe it in plain English"
+            label="Describe it in your own words"
             width="100%"
             value={prompt}
             onInput={setPrompt}
@@ -212,6 +249,8 @@ export function VisualStudio({
         </div>
       </form>
       {error && <p role="alert">{error}</p>}
+      <p class="sr" role="status" aria-live="polite">{said}</p>
+      <p class="sr" id="studio-block-keys">Press Enter to choose this block. Press Alt with the up or down arrow to move it.</p>
       <div class="studio-panes">
         <aside class="studio-left" aria-label="Layers and blocks">
           <h3>Templates</h3>
@@ -225,8 +264,9 @@ export function VisualStudio({
                     block(i === 0 ? "Metric" : i === 1 ? "List" : "Card"),
                     block("Button"),
                   ];
-                  blocks[0]!.text = title;
+                  blocks[0].text = title;
                   change({ blocks });
+                  setSaid(`${title} is on the canvas, ${blocks.length} blocks`);
                 }}
               >
                 <Icon name="grid" size={14} />
@@ -256,18 +296,12 @@ export function VisualStudio({
                 <button type="button"
                   draggable
                   aria-pressed={selected === b.id}
-                  onDragStart={() => {
-                    drag.current = b.id;
-                  }}
+                  onDragStart={(e) => hold(e, b.id)}
                   onDragOver={(e) => e.preventDefault()}
-                  onDrop={(e) => {
-                    e.preventDefault();
-                    if (drag.current) move(drag.current, i);
-                    drag.current = null;
-                  }}
+                  onDrop={(e) => dropOn(e, i)}
                   onClick={() => select(b.id)}
                 >
-                  {i + 1}. {b.kind} · {b.text.slice(0, 24)}
+                  {i + 1}. {b.kind}{b.text.trim() && b.text.trim() !== b.kind ? ` · ${b.text.slice(0, 24)}` : ""}
                 </button>
               </li>
             ))}
@@ -297,23 +331,27 @@ export function VisualStudio({
             <ToolbarButton kind="plain" onClick={() => setShowCode(!showCode)} pressed={showCode}>
               Code
             </ToolbarButton>
-            <ToolbarButton
-              kind="plain"
-              label="Zoom out"
-              onClick={() => setZoom(Math.max(25, zoom - 10))}
-            >
-              −
-            </ToolbarButton>
-            <ToolbarButton kind="plain" onClick={() => setZoom(100)}>
-              {zoom}%
-            </ToolbarButton>
-            <ToolbarButton
-              kind="plain"
-              label="Zoom in"
-              onClick={() => setZoom(Math.min(200, zoom + 10))}
-            >
-              +
-            </ToolbarButton>
+            <span class="canvas-zoom">
+              <ToolbarButton
+                kind="plain"
+                label="Zoom out"
+                title="Zoom out"
+                onClick={() => setZoom(Math.max(25, zoom - 10))}
+              >
+                <Icon name="minus" size={12} />
+              </ToolbarButton>
+              <ToolbarButton kind="plain" onClick={() => setZoom(100)}>
+                {zoom}%
+              </ToolbarButton>
+              <ToolbarButton
+                kind="plain"
+                label="Zoom in"
+                title="Zoom in"
+                onClick={() => setZoom(Math.min(200, zoom + 10))}
+              >
+                <Icon name="plus" size={12} />
+              </ToolbarButton>
+            </span>
             <ToolbarButton
               kind="primary"
               onClick={() => {
@@ -321,7 +359,7 @@ export function VisualStudio({
                 onPreview();
               }}
             >
-              Live interactive preview
+              Live preview
             </ToolbarButton>
           </Toolbar>
           {/* biome-ignore lint/a11y/useSemanticElements: a test pins the region role on this div; the label names it */}
@@ -387,6 +425,7 @@ export function VisualStudio({
                       {i + 1} / {title}
                     </span>
                     <textarea
+                      class="inp"
                       aria-label={title}
                       placeholder={hint}
                       value={visual[key]}
@@ -428,6 +467,7 @@ export function VisualStudio({
                     tabIndex={0}
                     role="group"
                     aria-label={`${b.kind}: ${b.text}`}
+                    aria-describedby="studio-block-keys"
                     class={`canvas-block kind-${b.kind.toLowerCase().replace(/ /g, "-")}${selected === b.id ? " selected" : ""}`}
                     style={{
                       padding: b.padding,
@@ -435,16 +475,9 @@ export function VisualStudio({
                       borderColor: selected === b.id ? b.color : undefined,
                     }}
                     draggable={!pan}
-                    onDragStart={() => {
-                      drag.current = b.id;
-                    }}
+                    onDragStart={(e) => hold(e, b.id)}
                     onDragOver={(e) => e.preventDefault()}
-                    onDrop={(e) => {
-                      e.stopPropagation();
-                      e.preventDefault();
-                      if (drag.current) move(drag.current, i);
-                      drag.current = null;
-                    }}
+                    onDrop={(e) => dropOn(e, i)}
                     onClick={() => select(b.id)}
                     onKeyDown={(e) => {
                       if (e.key === "Enter") select(b.id);
@@ -479,21 +512,23 @@ export function VisualStudio({
                       <div class="selection-tools">
                         <button type="button"
                           aria-label="Move block up"
+                          title="Move block up"
                           onClick={(e) => {
                             e.stopPropagation();
                             move(b.id, i - 1);
                           }}
                         >
-                          ↑
+                          <Icon name="up" size={14} />
                         </button>
                         <button type="button"
                           aria-label="Move block down"
+                          title="Move block down"
                           onClick={(e) => {
                             e.stopPropagation();
                             move(b.id, i + 1);
                           }}
                         >
-                          ↓
+                          <Icon name="down" size={14} />
                         </button>
                       </div>
                     )}
@@ -523,7 +558,9 @@ export function VisualStudio({
           update={update}
           change={change}
           onRemove={() => {
+            removed.current = visual.blocks.findIndex((b) => b.id === selected);
             change({ blocks: visual.blocks.filter((b) => b.id !== selected) });
+            if (current) setSaid(`${current.kind} removed`);
             select(null);
           }}
         />

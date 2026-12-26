@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs";
 import { Frame } from "./Frame";
 import { peekSidebar } from "./focusMode";
 import { sidebarCommand } from "./sidebar/commands";
-import { apps, focusedId, layout, sidebarCollapsed, sidebarHidden, sidebarHoverReveal, sidebarSheet, sidebarWidth, winW } from "../state/store";
+import { apps, focusedId, hideSidebarOnCollapse, layout, sidebarCollapsed, sidebarHidden, sidebarHoverReveal, sidebarSheet, sidebarWidth, winW } from "../state/store";
 import { layoutMode } from "../state/layoutModeModel";
 import { presenting, shieldFromGlance } from "../state/audience";
 import { protection } from "../state/lock";
@@ -115,6 +115,34 @@ describe("picking a row", () => {
     await act(async () => { await sidebarCommand(entry, "activate"); });
     expect(sheet()).toBeNull();
     expect(focusedId.value).toBe("browser-view");
+  });
+});
+
+describe("in a window too narrow for the sidebar beside the page", () => {
+  beforeEach(() => { act(() => { sidebarHidden.value = false; hideSidebarOnCollapse.value = true; winW.value = 1000; }); });
+
+  it("reveals from the edge as well, although nobody hid it", () => {
+    expect(root.querySelector(".sidebar:not(.sheet)")).toBeNull();
+    hoverEdge();
+    expect(sheet()).not.toBeNull();
+    act(() => { edgeEl().dispatchEvent(new MouseEvent("mouseleave", { relatedTarget: document.body })); });
+    expect(sheet()).toBeNull();
+  });
+
+  it("has no edge while the sidebar is a rail of icons, which reveals it itself", () => {
+    act(() => { hideSidebarOnCollapse.value = false; });
+    expect(root.querySelector(".sidebar.rail")).not.toBeNull();
+    expect(edge()).toBeNull();
+    hideSidebarOnCollapse.value = true;
+  });
+
+  it("puts a sheet opened on purpose away once a row of the app in front is picked, so the page is not covered", async () => {
+    apps.value = [{ id: "browser", enabled: true, scope: { kind: "local" }, manifest: { name: "Browser", capabilities: [], views: [{ id: "main" }] } } as never];
+    layout.value = { mode: 1, items: [{ id: "browser-view", appId: "browser", viewId: "main", slot: "pane" }] };
+    act(() => { sidebarSheet.value = true; });
+    expect(sidebarPeeking.value).toBe(false);
+    await act(async () => { await sidebarCommand({ appId: "browser", id: "a", kind: "tab", title: "A tab" } as SbEntry, "activate"); });
+    expect(sheet()).toBeNull();
   });
 });
 

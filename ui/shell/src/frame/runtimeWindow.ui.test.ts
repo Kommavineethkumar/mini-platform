@@ -59,7 +59,7 @@ async function show(items: ViewItem[]) {
   posted.length = 0;
   return root.querySelector<HTMLElement>(".pop.shell.rt")!;
 }
-const menuItem = (text: string) => [...document.querySelectorAll<HTMLElement>('[role="menu"][aria-label="Window options"] [role="menuitem"]')].find((e) => e.textContent!.includes(text));
+const menuItem = (text: string) => [...document.querySelectorAll<HTMLElement>('[role="menu"][aria-label="Window options"] [role="menuitem"]')].find((e) => e.textContent.includes(text));
 const isOff = (e: HTMLElement) => (e as HTMLButtonElement).disabled === true || e.getAttribute("aria-disabled") === "true";
 const ctrlW = () => act(() => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "w", ctrlKey: true, metaKey: true, bubbles: true, cancelable: true })); });
 

@@ -1,5 +1,5 @@
 // "What it can touch", agents on an app's own page. Settings, Privacy and data already maps what agents may reach without
-// asking (round twenty-seven), but there every yes that runs an app's actions lands on one tile, "Other apps' actions", and
+// asking (round twenty-seven), but there every yes that runs an app's actions lands on one tile, "Other apps", and
 // an app's Library page says only what each action asks by default ("Asks", "Asks in Ask mode"). A standing yes in the Trust
 // ledger ("Let the agent do anything in Notes", "Let the agent delete (notes.delete)") means the Agent, a guest or anyone
 // runs those actions without asking, so the page's "Asks" would not be the whole truth. This file reads which of this app's
@@ -104,11 +104,11 @@ export function weightText(y: AppAgentYes): string {
 
 /** The page's one line above the list: who may use this app without asking, or that nobody may. */
 export function appAgentSummary(yeses: readonly AppAgentYes[], appName: string, actionCount: number): string {
-  if (!yeses.length) return `No yes you gave lets an agent use ${appName} without asking. Each action asks as listed above.`;
+  if (!yeses.length) return `You haven’t let any agent use ${appName} without asking. The rule for each action is under Technical details.`;
   const names = [...new Set(yeses.map((y) => y.hold.name))];
   const who = names.length === 1 ? names[0] : andList(names);
   const covered = new Set(yeses.flatMap((y) => y.actions.map((a) => bare(a.id))));
-  const from = `from ${yeses.length === 1 ? "a yes" : `${yeses.length} yeses`} you gave`;
+  const from = `from ${yeses.length === 1 ? "a permission" : `${yeses.length} permissions`} you gave`;
   if (!actionCount) return `${who} may use ${appName} without asking you first, ${from}.`;
   const what = covered.size < actionCount ? `${covered.size} of ${possessive(appName)} ${actionCount} actions` : `all of ${possessive(appName)} actions`;
   return `${who} may run ${what} without asking you first, ${from}.`;
@@ -130,6 +130,6 @@ export function appRestoredText(y: AppAgentYes, appName: string): string {
 
 /** The Revoke button's full name for screen readers, which says when it reaches past this app. */
 export function revokeLabel(y: AppAgentYes, appName: string): string {
-  if (y.everyApp) return `Revoke ${y.hold.name}'s yes for every app's actions, not only ${possessive(appName)}`;
-  return `Revoke ${y.hold.name}'s yes for ${y.whole ? appName : andList(y.actions.map(titleOf))}`;
+  if (y.everyApp) return `Revoke ${y.hold.name}'s permission for every app's actions, not only ${possessive(appName)}`;
+  return `Revoke ${y.hold.name}'s permission for ${y.whole ? appName : andList(y.actions.map(titleOf))}`;
 }

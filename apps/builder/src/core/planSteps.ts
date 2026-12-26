@@ -16,7 +16,7 @@
 // Pure: no DOM, no Preact. The reader is incremental (`stepReader().push(chunk)` scans only the new text), because the engine
 // calls it on every streamed chunk.
 
-import { ICONS } from "@mini/kit/src/icons";
+import { isGlyph } from "./appIcon";
 import { ICON_ALIASES } from "./app/format";
 
 /** The Builder setting that turns the lab on. */
@@ -38,7 +38,7 @@ export const BUILD_STEPS: readonly { id: Exclude<BuildStep, "fixing">; label: st
 export interface PlannedSteps {
   name?: string;
   for?: string;
-  /** A kit `ICONS` key. */
+  /** A symbol's name (core/appIcon.ts). */
   icon?: string;
   /** Two to five plain step names, in the order they are written. */
   steps: readonly string[];
@@ -105,7 +105,7 @@ export function cleanPlan(raw: unknown): PlannedSteps | null {
   if (purpose) plan.for = purpose;
   const asked = typeof o.icon === "string" ? o.icon.trim().toLowerCase() : "";
   const icon = Object.hasOwn(ICON_ALIASES, asked) ? ICON_ALIASES[asked] : asked;
-  if (icon && Object.hasOwn(ICONS, icon)) plan.icon = icon;
+  if (icon && isGlyph(icon)) plan.icon = icon;
   return plan;
 }
 

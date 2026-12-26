@@ -13,31 +13,27 @@
 // the map: it never asks for access, never grants it and never changes a grant. The one thing it offers is a way to Builder's
 // page in the Library, where the person can allow it again with their own press. The draft is never touched by any of it.
 
+import {
+  cameBack,
+  libraryTargetFor,
+  nextTakenFor,
+  refusedAccess as isRefusedAccess,
+  type AccessWord,
+} from "@mini/sdk/access-taken";
+
+export { cameBack, type AccessWord };
+
 /** Builder's reach into the workspace folder (manifest: "Write the app folder you export into your workspace folder"). */
 export const FOLDER_CAP = "host.fs";
 
 /** The capabilities Builder says something about. Any other id in a change is not Builder's to explain and is left out. */
 const KNOWN: readonly string[] = [FOLDER_CAP];
 
-export interface AccessWord { lost: readonly string[]; back: readonly string[] }
-
 /** What Builder can no longer reach after `change`, given what it could not reach before. */
-export function nextTaken(prev: readonly string[], change: AccessWord): string[] {
-  const now = new Set(prev.filter((c) => KNOWN.includes(c)));
-  for (const c of change.lost) if (KNOWN.includes(c)) now.add(c);
-  for (const c of change.back) now.delete(c);
-  return KNOWN.filter((c) => now.has(c));
-}
-
-/** True when `change` gives back `cap` that `prev` had lost: Builder then checks the folder again. */
-export const cameBack = (prev: readonly string[], change: AccessWord, cap: string): boolean =>
-  prev.includes(cap) && change.back.includes(cap) && !change.lost.includes(cap);
+export const nextTaken = (prev: readonly string[], change: AccessWord): string[] => nextTakenFor(KNOWN, prev, change);
 
 /** True when the host refused a call because the grant is gone (or was never there). */
-export const refusedAccess = (e: unknown): boolean => {
-  const code = (e as { code?: unknown } | null)?.code;
-  return code === "capability_not_granted" || code === "capability_not_declared";
-};
+export const refusedAccess = (e: unknown): boolean => isRefusedAccess(e, true);
 
 /** A write that stopped part-way: how many of the app's files reached `folder` before it stopped. */
 export interface Stopped { n: number; total: number; folder: string }
@@ -69,7 +65,4 @@ export function stoppedLine({ n, total, folder }: Stopped): string {
 }
 
 /** Where "Open in Library" goes: Builder's own page in the Library, at what it can reach. It only opens the page. */
-export function libraryTarget(now = Date.now()) {
-  // `n` makes each press a new opening, so pressing again after closing the page opens it again.
-  return { app: "core", view: "library", params: { appId: "dev.mini.builder", section: "granted", n: now } };
-}
+export const libraryTarget = (now = Date.now()) => libraryTargetFor("dev.mini.builder", now);

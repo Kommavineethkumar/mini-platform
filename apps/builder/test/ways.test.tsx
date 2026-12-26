@@ -86,7 +86,7 @@ describe("Your apps", () => {
   afterEach(() => { render(null, root); root.remove(); });
   const apps = [info("c", "Tally (calmer)", 30, "t"), info("n", "Notes", 20), info("b", "Tally (bolder)", 15, "t"), info("t", "Tally", 10)];
   const show = (ways: boolean, onOpenApp = (_id: string) => {}) =>
-    act(() => { render(h(StartScreen, { apps, model: null, onSend: () => {}, onContinue: () => {}, onOpenApp, onRenameApp: () => {}, ...(ways ? { ways: true } : {}) }), root); });
+    act(() => { render(h(StartScreen, { apps, model: null, onSend: () => {}, onContinue: () => {}, onOpenApp, onNameApp: () => {}, ...(ways ? { ways: true } : {}) }), root); });
   const cards = () => [...root.querySelectorAll(".bd-apps-grid > .bd-app .bd-app-name")].map((n) => n.textContent);
 
   it("shows every copy as its own card while the switch is off", async () => {

@@ -3,7 +3,7 @@
 // Mermaid, and nothing reaches the board until Insert or Apply. The model is a fake `mini.model.complete`: each test
 // says what it streams, in the chunks the host sends (docs/HOST_API.md, `model/complete`), so these cover the Canvas's
 // side of the ask and not the platform's.
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { capabilitiesFor, collabScopeKey, personalCollabScope, type CollabScope } from "@mini/types";
@@ -28,7 +28,11 @@ import { createCollabRoom, type CollabHost, type CollabRoomOptions, type MiniCol
 import { App } from "../src/App";
 import type { CanvasRoom } from "../src/collab";
 import { isConnector, validShape, type BoxShape as Shape, type Shape as AnyShape } from "../src/model";
+import { loadEvery } from "../src/late";
 import { moreOffers, moreRow } from "./fixtures/boardMenus";
+
+// What is fetched when it is first used is here already; its coming has a test of its own (late.ui.test.tsx).
+beforeAll(loadEvery, 60_000);
 
 const copy = <V,>(v: V): V => JSON.parse(JSON.stringify(v));
 function fakeKv() {
@@ -187,6 +191,14 @@ describe("the Labs switch", () => {
 });
 
 describe("describing a diagram", () => {
+  it("offers the kind of diagram as a choice of one", async () => {
+    await mount();
+    await click(need(await wand(), "the toolbar's diagram button"));
+    const kinds = need(panel()?.querySelector('[role="radiogroup"][aria-label="Diagram kind"]'), "the kinds");
+    expect([...kinds.querySelectorAll('[role="radio"][aria-checked="true"]')].map((b) => b.textContent)).toEqual(["Auto"]);
+    expect(panel()?.querySelector('[role="tab"]')).toBeNull();
+  });
+
   it("asks the model once, with a bounded answer and no agent run, previews the answer, and writes nothing until Insert", async () => {
     call.mockReturnValueOnce(answer(fenced(FLOW)));
     await mount();
@@ -212,6 +224,15 @@ describe("describing a diagram", () => {
     expect(await shapes()).toHaveLength(0);
   });
 
+  it("says with the count that some lines of the answer were not read", async () => {
+    call.mockReturnValueOnce(answer(`${FLOW}\n  end`));
+    await mount();
+    await describe_("How we ship a release");
+    expect(need(panel(), "the panel").querySelector('ul[aria-label="Warnings"]')?.textContent).toContain("Line 4");
+    expect(need(panel(), "the panel").querySelector<HTMLElement>('ul[aria-label="Warnings"]')?.tabIndex).toBe(0);
+    expect(status()).toMatch(/^Flowchart: adds .* 1 line was not read\.$/);
+  });
+
   it("opens from the command menu, and Back returns to the description without inserting", async () => {
     call.mockReturnValueOnce(answer("mindmap\n  Launch\n    Plan\n    Build"));
     await mount();
@@ -223,6 +244,20 @@ describe("describing a diagram", () => {
     expect(field("Describe the diagram").value).toBe("Launch topics");
     expect(field("Describe the diagram").disabled).toBe(false);
     expect(await shapes()).toHaveLength(0);
+  });
+
+  it("keeps the keyboard in the dialog from step to step", async () => {
+    const wait = held("flowchart TD\n  a[Start] --> b");
+    call.mockImplementationOnce(wait.stream);
+    await mount();
+    await describe_("Something slow");
+    act(() => { need(panel(), "the panel").focus(); });
+    await act(async () => { wait.settle("{Ready?}"); });
+    await tick(40);
+    expect(document.activeElement?.textContent).toBe("Insert");
+    await click(button("Back", need(panel(), "the panel")));
+    act(() => { (document.activeElement as HTMLElement | null)?.blur(); });
+    expect(field("Describe the diagram").disabled).toBe(false);
   });
 
   it("shows how much has been written while the answer streams, and Cancel aborts the request", async () => {
@@ -917,5 +952,66 @@ describe("the model capability", () => {
     call.mockReturnValueOnce(answer(FLOW));
     await click(button("Try again", need(panel(), "the dialog")));
     expect(button("Insert", need(panel(), "the dialog")).disabled).toBe(false);
+  });
+});
+
+// The same fake model, asked by the box at the foot of the board (useBoardAsk.tsx, Labs: Talk to the board).
+describe("talking to the board", () => {
+  const box = () => el.querySelector<HTMLInputElement>(".dock-more input");
+  const bubble = () => el.querySelector(".board-dock [role=status]")?.textContent ?? "";
+  const tell = async (text: string) => { await typeInto(need(box(), "the box"), text); await act(async () => { box()?.form?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); }); await tick(60); };
+  const board = async () => { const r = await room("canvas"); await r.update("a:1", rect({ kind: "sticky", text: "Search is slow" })); await r.update("a:2", rect({ kind: "sticky", x: 200, text: "Refund mail" })); r.close(); };
+
+  it("is not there, and asks nothing, unless it is switched on", async () => {
+    await mount();
+    expect(box()).toBeNull(); expect(el.querySelector(".dock-back")).toBeNull();
+  });
+  it("says the answer, writes the change, and puts it back with Undo", async () => {
+    mocks.settings = { labsBoardTalk: true };
+    await board(); await mount();
+    call.mockReturnValueOnce(answer('{"say": "Two themes.", "groups": [{"name": "Speed", "notes": ["n1"]}, {"name": "Words", "notes": ["n2"]}], "add": ["Ask Priya"]}'));
+    const before = await boxes();
+    await tell("group these");
+    expect(prompts()[0]).toContain('n1: "Search is slow"');
+    expect(bubble()).toBe("Two themes.");
+    expect((await boxes()).map((s) => s.text).sort()).toEqual(["Ask Priya", "Refund mail", "Search is slow", "Speed", "Words"]);
+    await click(button("Undo", need(el.querySelector(".board-dock"), "the dock")));
+    expect(await boxes()).toEqual(before);
+    // Once the person has done something else, its Undo is gone: it would take back theirs.
+    call.mockReturnValueOnce(answer('{"say": "Added.", "add": ["Call Ben"]}'));
+    await tell("add one");
+    const offered = () => [...el.querySelectorAll(".dock-offer")].map((b) => b.textContent);
+    expect(offered()).toEqual(["Undo"]);
+    await key("z", { ctrlKey: true }, need(el.querySelector("canvas"), "the board"));
+    expect(await boxes()).toEqual(before);
+    expect(offered()).toEqual([]);
+    expect(action).not.toHaveBeenCalled();
+  });
+  it("draws a plan it was asked for, and says so plainly when the model fails", async () => {
+    mocks.settings = { labsBoardTalk: true };
+    await board(); await mount();
+    call.mockReturnValueOnce(answer(JSON.stringify({ say: "Three steps.", diagram: FLOW })));
+    await tell("make a plan");
+    expect(bubble()).toBe("Three steps.");
+    expect(await lines()).toHaveLength(2);
+    call.mockReturnValueOnce(failing("The model is busy."));
+    await tell("again");
+    expect(bubble()).toContain("I couldn't ask the model: ");
+  });
+  it("drops an answer to something the person has already asked anew, and can be put away", async () => {
+    mocks.settings = { labsBoardTalk: true };
+    await board(); await mount();
+    const first = held();
+    call.mockImplementationOnce(first.stream);
+    await tell("one");
+    expect(bubble()).toContain("Reading 2 notes");
+    call.mockReturnValueOnce(answer("Second."));
+    await tell("two");
+    expect(first.signal()?.aborted).toBe(true);
+    expect(bubble()).toBe("Second.");
+    await click(need(el.querySelector<HTMLElement>('[aria-label="Hide this"]'), "hide"));
+    expect(box()).toBeNull();
+    await click(need(el.querySelector<HTMLElement>('[aria-label="Talk to the board"].dock-back'), "the face"));
+    expect(box()).not.toBeNull();
   });
 });

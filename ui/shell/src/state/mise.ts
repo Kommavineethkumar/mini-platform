@@ -139,7 +139,7 @@ export function habitOf(visits: readonly number[], now: number): Habit | null {
   const wd = new Date(now).getDay();
   const same = new Set(past.filter((v) => new Date(v).getDay() === wd).map(dayKey));
   const mins = past.map(minuteOfDay).sort((a, b) => a - b);
-  const mid = mins[Math.floor(mins.length / 2)]!;
+  const mid = mins[Math.floor(mins.length / 2)];
   return { weekdayDays: same.size, anyDays: any.size, usual: Math.round(mid / 5) * 5 };
 }
 
@@ -180,14 +180,15 @@ export function miseApps(l: SavedLayout, appName: (appId: string) => string): st
 function eventProposals(i: MiseInput): MiseProposal[] {
   const out: MiseProposal[] = [];
   for (const e of i.events) {
-    if (!e.title.trim() || e.start > i.now + LEAD_MS || e.start < i.now - LATE_MS) continue;
+    // A private event is not named on the start page, and its title would be searched for on screen: never offered.
+    if (e.private || !e.title.trim() || e.start > i.now + LEAD_MS || e.start < i.now - LATE_MS) continue;
     const room = i.rooms.find((r) => titleFitsRoom(e.title, r.name));
     const layout = room?.layout ?? eventLayout(e, i.available);
     if (!layout) continue;
     const mins = Math.max(0, Math.round((e.start - i.now) / 60_000));
     out.push({
       key: `event:${e.id}:${e.start}`, rule: `event:${norm(e.title)}`,
-      name: e.title, title: `Set the desk for ${e.title}`, because: eventBecause(e, i.now, i.time),
+      name: e.title, title: `Get panes ready for ${e.title}`, because: eventBecause(e, i.now, i.time),
       layout, ...(room ? { roomId: room.id } : {}),
       source: { kind: "event", eventId: e.id, start: e.start },
       score: 1000 - mins, until: e.start + EVENT_SNOOZE_AFTER_MS,
@@ -198,7 +199,7 @@ function eventProposals(i: MiseInput): MiseProposal[] {
 
 function habitProposals(i: MiseInput): MiseProposal[] {
   const out: MiseProposal[] = [];
-  const wd = WEEKDAYS[new Date(i.now).getDay()]!;
+  const wd = WEEKDAYS[new Date(i.now).getDay()];
   for (const r of i.rooms) {
     const h = habitOf(r.visits, i.now);
     if (!h) continue;
@@ -207,7 +208,7 @@ function habitProposals(i: MiseInput): MiseProposal[] {
     const at = i.time(atMinute(i.now, h.usual));
     out.push({
       key: `habit:${r.id}:${dayKey(i.now)}`, rule: `room:${r.id}`,
-      name: r.name, title: `Set the desk for ${r.name}`,
+      name: r.name, title: `Get panes ready for ${r.name}`,
       because: weekday ? `Because you usually open ${r.name} on ${wd}s around ${at}.` : `Because you open ${r.name} most days around ${at}.`,
       layout: r.layout, roomId: r.id, source: { kind: "habit", roomId: r.id, weekday },
       score: 500 + h.weekdayDays * 20 + h.anyDays * 5,
@@ -244,6 +245,12 @@ export function snoozeMise(s: MiseState, p: Pick<MiseProposal, "key" | "until">,
   const base = pruneMise(s, now);
   return { ...base, snoozed: { ...base.snoozed, [p.key]: p.until } };
 }
+/** Take a "Not now" back, unless a newer one has replaced it. */
+export function unsnoozeMise(s: MiseState, p: Pick<MiseProposal, "key" | "until">): MiseState {
+  if (s.snoozed[p.key] !== p.until) return s;
+  const { [p.key]: _gone, ...snoozed } = s.snoozed;
+  return { ...s, snoozed };
+}
 /** "Never for this": not for this event title, or this room, again. */
 export const neverMise = (s: MiseState, rule: string): MiseState => ({ ...s, never: [...s.never.filter((r) => r !== rule), rule].slice(-MAX_NEVER) });
 /** Take a "Never for this" back. */
@@ -260,6 +267,20 @@ export function parseMise(raw: unknown): MiseState {
   const never = Array.isArray(o.never) ? o.never.filter((r): r is string => typeof r === "string" && r.length > 0 && r.length <= 300).slice(-MAX_NEVER) : [];
   return { snoozed, never };
 }
+
+/**
+ * Is this a personal workspace, by Schedule's own rule (apps/schedule/src/widgets.ts `isPersonalContext`)? Unknown (nothing
+ * loaded yet) is no.
+ */
+export const isPersonalWorkspace = (c: { account?: string; workspace: string } | null | undefined): boolean => !!c && (!c.account || !c.workspace || c.workspace.startsWith("local:"));
+
+/**
+ * The events as the start page may name them. Schedule marks every event of a personal workspace `private`, because only this
+ * person ever sees it, so there the mark sets nothing apart and is let go: the start page shows no event at all while Mini is
+ * locked, presenting or someone may be looking. Beside a team's schedule the mark is an "Only me" event, and stays.
+ */
+export const nameableEvents = (events: readonly MiseEvent[], personal: boolean): readonly MiseEvent[] =>
+  (personal ? events.map((e) => { if (!e.private) return e; const { private: _p, ...rest } = e; return rest; }) : events);
 
 /** Schedule's "Up next" widget data as events. Rows without a title or a time are skipped. */
 export function eventsFromWidget(data: unknown): MiseEvent[] {

@@ -251,3 +251,22 @@ it("leaves no copy behind when motion is off", async () => {
   expect(slideOut(root.querySelector("main.session"))).toBeNull();
   expect(document.body.querySelector(".slide-out")).toBeNull();
 });
+
+const LONG = "What we want the spring offsite in Lisbon to change for the whole team";
+it("says a long title whole on hover, with how to rename it", async () => {
+  await open({ rename: vi.fn<Rename>(async () => undefined), title: LONG });
+  expect(titleButton()?.title).toBe(`${LONG}\nRename (F2)`);
+  await act(async () => { render(null, root); });
+  await open({ rename: vi.fn<Rename>(async () => undefined) });
+  expect(titleButton()?.title).toBe("Rename (F2)");
+});
+
+it("opens a long title out on a press for someone who can only look, and never into a field", async () => {
+  await open({ readOnly: true, title: LONG });
+  const t = titleButton();
+  expect([t?.title, t?.getAttribute("aria-expanded"), t?.classList.contains("whole")]).toEqual([LONG, "false", false]);
+  await act(() => { t?.click(); });
+  expect([titleButton()?.getAttribute("aria-expanded"), titleButton()?.classList.contains("whole"), titleInput()]).toEqual(["true", true, null]);
+  await act(() => { t?.click(); });
+  expect(titleButton()?.classList.contains("whole")).toBe(false);
+});

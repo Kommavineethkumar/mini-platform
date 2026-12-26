@@ -15,18 +15,22 @@ import { clipOps } from "./clip";
 import type { EditConfirmation } from "./edits";
 import { boardCommands, frameCommands, registerAll, type BoardActions, type PanelEntry } from "./boardCommands";
 import { CommandMenu } from "./CommandMenu";
-import { commands, pushRecent, readRecents, type Command, type CommandContext } from "./commands";
+import { aboutSelection, commands, pushRecent, readRecents, type Command, type CommandContext } from "./commands";
 import { boundsOfAll, fitViewport, type BoundsSource } from "./fit";
-import { LINK_ELSEWHERE, LINK_GONE, LINK_HELD, LINK_NO_BOARD, encodeLink, linkIsHere, linkOfParams, linkTooMany, planLink, resolveLink, type LinkPlace, type LinkTarget } from "./links";
+import { LINK_ELSEWHERE, LINK_GONE, LINK_HELD, LINK_NO_BOARD, LINK_NO_TEAM_BOARD, encodeLink, linkIsHere, linkOfParams, linkTooMany, planLink, resolveLink, wholeBoardOf, type LinkPlace, type LinkTarget } from "./links";
 import { frameOf } from "./review";
 import { easeInOutCubic, SLIDE_EASE_MS } from "./motion";
+import { selectable } from "./layerFlags";
 import { drawnOrder, textOf, type Doc, type DocOp, type ShapeId, type Tree } from "./model";
-import { PresentMode } from "./PresentMode";
+import { lateView } from "./late";
+import type { PresentModeProps } from "./PresentMode";
 import { slideOrder, slidesSkipped, toggleSkip, type PresentState } from "./slides";
+import { isTeamBoard } from "./teamBoards";
 import type { Tool, Viewport } from "./tools";
 import type { EaseHow } from "./useViewport";
 import "./navigation.css";
 
+const PresentMode = lateView("Presenting", () => import("./PresentMode").then((m) => m.PresentMode), (p: PresentModeProps) => p.onExit());
 const SLIDE_GLIDE: EaseHow = { ms: SLIDE_EASE_MS, curve: easeInOutCubic, keepOnPress: true };
 
 /**
@@ -67,7 +71,7 @@ export interface NavigationHost {
   commitConfirmed(ops: DocOp[]): Promise<EditConfirmation>;
   skipStillPending(id: ShapeId): boolean;
   zoom: { min: number; max: number };
-  /** The copy board this view shows, or null for the shared board. */
+  /** The copy or team board this view shows, or null for the shared board. */
   board: string | null;
   /** Where this Canvas is open (the workspace, and the project of a project's board): written into a link, and checked on one that arrives. */
   place: () => LinkPlace | null;
@@ -82,7 +86,10 @@ export interface NavigationHost {
   inlineLinkHold?: "editing" | "saving" | "recovery" | null;
   frameName: (id: ShapeId) => string;
   toast: (text: string) => void;
+  /** Read out only, for what the board shows by itself. */
   say: (text: string) => void;
+  /** Something went as asked and nothing on the board shows it: said in sight, in passing. */
+  done: (text: string) => void;
   kv?: Kv | undefined;
   tools: readonly { value: Tool; label: string; key: string }[];
   setTool: (tool: Tool) => void;
@@ -92,6 +99,7 @@ export interface NavigationHost {
   removeSelection: () => void;
   duplicateSelection: () => void;
   reorderSelection: (side: "front" | "back") => void;
+  walk?: ((dir: 1 | -1) => void) | undefined;
   zoomBy: (factor: number) => void;
   fit: () => void;
   /** The overview in the stage's corner (Overview.tsx): whether it is wanted, and the switch. */
@@ -103,6 +111,8 @@ export interface NavigationHost {
   present?: ((state: PresentState | null) => void) | undefined;
   /** A frame's speaker notes (Labs, speakerNotes.ts), shown to the person presenting. Absent while the switch is off. */
   speakerNotes?: ((id: ShapeId) => string) | undefined;
+  /** The paired phone (`mini.phone`), which steers the show while this person presents. */
+  phone?: PresentModeProps["phone"];
 }
 
 export interface Navigation {
@@ -195,7 +205,7 @@ export function useNavigation(host: NavigationHost): Navigation {
   const presenters = (host.peers ?? []).flatMap((p) => { const state = livePresent(p); return state ? [{ session: p.session, name: p.name, state }] : []; });
   const leader = followed ? presenters.find((p) => p.session === followed.session) ?? null : null;
   const presenting = show !== null || followed !== null;
-  const before = useRef<{ viewport: Viewport; selection: ShapeId[] } | null>(null);
+  const before = useRef<{ viewport: Viewport; selection: ShapeId[]; top: number; up: number | null } | null>(null);
   const slide = useRef<PresentState>({ slide: null, index: 0 });
   const pendingSkips = useRef(new Map<ShapeId, { previous: boolean; settled: boolean }>());
   const [, redrawSkips] = useState(0);
@@ -209,6 +219,7 @@ export function useNavigation(host: NavigationHost): Navigation {
   const order = slideOrder(doc, tree);
   const name = (id: ShapeId): string => textOf(doc.get(id))?.trim() || host.frameName(id);
 
+  const stageTop = () => live.current.stage()?.getBoundingClientRect().top ?? 0;
   /** Pan and zoom so these shapes fill the stage. False when none of them has a box. */
   const frameOn = (ids: readonly ShapeId[], pad: number, cap = Infinity, glide?: EaseHow, clear?: { top: number; bottom: number }): boolean => {
     const h = live.current, st = h.stage();
@@ -258,13 +269,13 @@ export function useNavigation(host: NavigationHost): Navigation {
     void copyText(link, current).then((ok) => {
       if (!current()) return;
       // The frame in place of the selection is news the person must see before they send the link, so it is shown, not only announced.
-      if (ok && plan.kind !== "frame") live.current.say(copied); else live.current.toast(ok ? copied : "Couldn't copy the link.");
+      if (ok && plan.kind !== "frame") live.current.done(copied); else live.current.toast(ok ? copied : "Couldn't copy the link.");
     });
   };
   /** Into the presented view, this person's show or one they follow: what to come back to is kept once. */
   const enter = () => {
     const h = live.current;
-    if (before.current === null) before.current = { viewport: { ...h.viewport() }, selection: [...h.selection] };
+    if (before.current === null) before.current = { viewport: { ...h.viewport() }, selection: [...h.selection], top: stageTop(), up: null };
     // Selection outlines are editing chrome too. Presence only: nothing is written to the board.
     if (h.selection.length) h.setSelection([]);
     setMenuOpen(false);
@@ -303,7 +314,8 @@ export function useNavigation(host: NavigationHost): Navigation {
     }
     const was = resetPresentation();
     if (!was) return;
-    h.setViewport(was.viewport, true);
+    // Back to where the person stood, as they were brought here: gliding, so it is plain where on the board the slide was.
+    if (h.easeTo) h.easeTo(was.viewport, { ms: SLIDE_EASE_MS, curve: easeInOutCubic, ...(was.up ? { stageBy: was.up } : {}) }); else h.setViewport(was.viewport, true);
     const still = was.selection.filter((id) => h.layout().doc.has(id));
     if (still.length) h.setSelection(still);
   };
@@ -335,8 +347,8 @@ export function useNavigation(host: NavigationHost): Navigation {
     return {
       tools: h.tools, setTool: h.setTool, travel: h.travel, canUndo: h.canUndo, canRedo: h.canRedo,
       removeSelection: h.removeSelection, duplicateSelection: h.duplicateSelection, reorderSelection: h.reorderSelection,
-      selectAll: () => { const l = h.layout(); h.setSelection(drawnOrder(l.doc, l.tree)); },
-      zoomBy: h.zoomBy, fit: h.fit, panels: h.panels, ...(h.overview ? { overview: h.overview } : {}),
+      selectAll: () => h.setSelection(selectable(h.layout())),
+      walk: (dir) => h.walk?.(dir), zoomBy: h.zoomBy, fit: h.fit, panels: h.panels, ...(h.overview ? { overview: h.overview } : {}),
       present, hasSlides: slideOrder(h.layout().doc, h.layout().tree).length > 0, copyLink, goTo,
       clipFrames: (ids, on) => { const ops = clipOps(h.layout().doc, ids, on); if (ops.length) h.commit(ops); },
     };
@@ -368,6 +380,7 @@ export function useNavigation(host: NavigationHost): Navigation {
   ctxRef.current = ctx;
   // `registered` and the context's parts are what change which commands apply.
   const available = useMemo(() => (menuOpen ? commands.available(ctx) : []), [menuOpen, registered, host.selection, host.readOnly, doc, presenting, host.canUndo, host.canRedo, host.panels, host.overview?.on]);
+  const about = useMemo(() => (menuOpen ? aboutSelection(commands, ctx) : undefined), [available]);
 
   const run = (command: Command) => {
     if (!menu || activeMenu.current !== menu) return;
@@ -401,8 +414,13 @@ export function useNavigation(host: NavigationHost): Navigation {
   // A link that arrives while the Canvas is open: the shell hands new view params to the view that is already there.
   // App.tsx has the one `view.params` listener (a host may keep one handler per event) and passes them here.
   const openParams = useCallback((params: unknown) => {
-    const target = linkAt(params, live.current.place());
-    if (!target) return;
+    let target = linkAt(params, live.current.place());
+    if (!target) {
+      // A whole board (links.ts `wholeBoardOf`): gone to the same way, with no shapes to find once there.
+      const board = wholeBoardOf((params as { params?: unknown } | null | undefined)?.params);
+      if (board === undefined) return;
+      target = { ids: [], board, place: live.current.place() };
+    }
     latestLink.current = target;
     setChecked(null);
     setPending(null);
@@ -424,12 +442,13 @@ export function useNavigation(host: NavigationHost): Navigation {
     setMenuOpen(false);
     h.settle();
     if (presenting) leave();
-    if (arrived.board === h.board) { setPending(arrived); return; }
+    if (arrived.board === h.board) { if (arrived.ids.length) setPending(arrived); return; }
+    const noBoard = isTeamBoard(arrived.board) ? LINK_NO_TEAM_BOARD : LINK_NO_BOARD;
     void h.boardOnDevice(arrived.board).then((ok) => {
       if (!currentLink(arrived)) return;
-      if (!ok) { live.current.toast(LINK_NO_BOARD); return; }
+      if (!ok) { live.current.toast(noBoard); return; }
       setChecked(arrived);
-    }, () => { if (currentLink(arrived)) live.current.toast(LINK_NO_BOARD); });
+    }, () => { if (currentLink(arrived)) live.current.toast(noBoard); });
   }, [arrived, dialogs]);
   // A slow copy check can finish after another editor opens. Keep the checked link, not a second device lookup.
   useEffect(() => {
@@ -443,7 +462,7 @@ export function useNavigation(host: NavigationHost): Navigation {
     }
     setChecked(null);
     if (checked.board !== h.board) h.openBoard(checked.board);
-    setPending(checked);
+    if (checked.ids.length) setPending(checked);
   }, [checked, dialogs, host.inlineLinkHold]);
   const needsLiveLink = (found: ReturnType<typeof resolveLink>) => found.kind === "gone" || found.missing > 0;
   const pendingFound = pending && host.ready && pending.board === host.board && currentLink(pending) ? resolveLink(pending, doc) : null;
@@ -488,7 +507,15 @@ export function useNavigation(host: NavigationHost): Navigation {
   // The view glides from slide to slide (instant with reduced motion); a key pressed on the way sets off from where the
   // picture is. A press on the stage is Next, so it does not cut the glide short. A layout effect: the glide starts in
   // the same task as the key (PresentMode reports the slide the same way), not after the next paint.
-  useLayoutEffect(() => { if (presenting && shown && before.current) frameOn([shown], 24, Infinity, SLIDE_GLIDE, presentClear(live.current.stage())); }, [presenting, shown, boxKey, stageSize, slideTick]);
+  // The toolbar is gone as the show begins, and the stage starts that much higher: the first glide sets off from where the
+  // board was seen, and the one back (`leave`) allows for the toolbar's return.
+  useLayoutEffect(() => {
+    const was = before.current;
+    if (!presenting || !shown || !was) return;
+    const first = was.up === null;
+    was.up ??= was.top - stageTop();
+    frameOn([shown], 24, Infinity, first && was.up ? { ...SLIDE_GLIDE, stageBy: -was.up } : SLIDE_GLIDE, presentClear(live.current.stage()));
+  }, [presenting, shown, boxKey, stageSize, slideTick]);
 
   // Following ends when the presenter stops or leaves: their presence no longer carries a presentation.
   const leaveRef = useRef(leave);
@@ -497,7 +524,8 @@ export function useNavigation(host: NavigationHost): Navigation {
     if (!followed || leader || host.boardOffline) return;
     const stillHere = live.current.peers?.some(peer => peer.session === followed.session);
     leaveRef.current();
-    live.current.say(stillHere ? `${followed.name} stopped presenting.` : `Lost contact with ${followed.name}’s presentation.`);
+    // The slides vanish at once, so why is said where it is seen.
+    if (stillHere) live.current.done(`${followed.name} stopped presenting.`); else live.current.toast(`Lost contact with ${followed.name}’s presentation.`);
   }, [followed, leader, host.boardOffline]);
   // A notice someone closed comes back the next time that person presents.
   const presentingNow = presenters.map((p) => p.session).join("\u0001");
@@ -546,7 +574,7 @@ export function useNavigation(host: NavigationHost): Navigation {
         }}>Cancel opening link</Button>
       </div>}
       {show && (
-        <PresentMode order={order} skipped={presenterSkipped} name={name} deckFrameName={host.frameName} from={show.from} onExit={leave} notes={host.speakerNotes}
+        <PresentMode order={order} skipped={presenterSkipped} name={name} deckFrameName={host.frameName} from={show.from} onExit={leave} notes={host.speakerNotes} phone={host.phone}
           skipPending={presenterPending} onSkip={host.readOnly ? undefined : setSlideSkipped}
           onSlide={(s) => { if (before.current) { slide.current = s; setSlideTick((n) => n + 1); live.current.present?.(s); } }} />
       )}
@@ -569,7 +597,7 @@ export function useNavigation(host: NavigationHost): Navigation {
           ))}
         </ul>
       )}
-      {menuOpen && <CommandMenu commands={available} recents={recents} onRun={run} onClose={() => { if (activeMenu.current === menu) setMenuOpen(false); }} />}
+      {menuOpen && <CommandMenu commands={available} recents={recents} about={about} onRun={run} onClose={() => { if (activeMenu.current === menu) setMenuOpen(false); }} />}
     </>
   );
   return { presenting, openParams, retirePresentation, openMenu: () => setMenuOpen(true), menuOpen, canPresent: hasSlides, startPresent, overlay, copyLink, goTo, recents, runCommand };

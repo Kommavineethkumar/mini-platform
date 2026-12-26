@@ -7,7 +7,7 @@ const cat: SayCatalog = {
   apps: [],
   panes: [],
   commands: [
-    { name: "tape.forgetToday", title: "Forget today's tape", keywords: ["forget", "tape", "today", "delete"], risky: true },
+    { name: "tape.forgetToday", title: "Forget today's desk history", keywords: ["forget", "tape", "today", "delete"], risky: true },
     { name: "tape.open", title: "Tape", keywords: ["tape", "desk history"] },
   ],
   actions: [],
@@ -30,7 +30,7 @@ describe("a command that throws something away", () => {
     if (!plan) return;
     expect(confirmLabel(plan)).toBe("Review in the bar");
     expect(gateLine(plan)).toContain("Voice alone never runs this");
-    expect(stepOf(plan, cat)).toEqual({ kind: "review", action: "tape.forgetToday", title: "Forget today's tape" });
+    expect(stepOf(plan, cat)).toEqual({ kind: "review", action: "tape.forgetToday", title: "Forget today's desk history" });
   });
 
   it("an ordinary command still runs on confirm", () => {

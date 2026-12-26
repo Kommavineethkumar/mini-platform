@@ -123,6 +123,14 @@ describe("parseRecipeNote", () => {
 });
 
 describe("recipeNoteText", () => {
+  it("keeps an input that holds a note or a folder as one, both ways", () => {
+    const inputs = [{ name: "from", label: "Note", type: "note" as const, required: true }, { name: "into", label: "Keep it in", type: "folder" as const, default: "docs/plans" }];
+    const text = recipeNoteText({ title: "File a note", inputs, prompt: "Go" });
+    expect(text).toContain("- from: Note (note; required)\n- into: Keep it in (folder; default: docs/plans)");
+    const { recipe, problems } = parseRecipeNote(text);
+    expect(problems).toEqual([]);
+    expect(recipe.inputs).toEqual(inputs);
+  });
   it("is read back as it was written", () => {
     const r = {
       title: "Watch a web page", description: "Compare a page's text.", mode: "full" as const,
@@ -139,6 +147,23 @@ describe("recipeNoteText", () => {
     expect(recipe.steps.map(({ line: _l, ...s }) => s)).toEqual(r.steps);
     expect(recipe.prompt).toBe(r.prompt);
     expect(recipe.actions).toEqual(r.actions);
+  });
+});
+
+describe("a step for each thing in a list, and only if there is something", () => {
+  const parse = (line: string) => parseRecipeNote(`# R\n## Steps\n1. \`notes.backup.v1\`\n2. ${line}`);
+  it("is read from brackets at the end of the line, in any order, and written back the same", () => {
+    const step = { action: "files.write.v1", label: "Write", input: { path: "a (b)/{{item.name}}" }, ask: true, each: "{{steps.0.output.files}}", when: { value: "{{steps.0.output.count}}", is: "above" as const, than: 2 } };
+    const text = recipeNoteText({ title: "R", steps: [{ action: "notes.backup.v1" }, step, { action: "notes.create.v1", when: { value: "{{topic}}", is: "none" } }] });
+    expect(text).toContain('(for each {{steps.0.output.files}}) (only if above 2 {{steps.0.output.count}}) (asks first)');
+    const { recipe, problems } = parseRecipeNote(text);
+    expect(problems).toEqual([]);
+    expect(recipe.steps.map(({ line: _l, ...s }) => s)).toEqual([{ action: "notes.backup.v1" }, step, { action: "notes.create.v1", when: { value: "{{topic}}", is: "none" } }]);
+    expect(parse("`files.write.v1` (Asks first) (only if some {{steps.0.output.files}}) (FOR EACH {{steps.0.output.files}})").recipe.steps[1]).toMatchObject({ ask: true, each: "{{steps.0.output.files}}", when: { is: "some" } });
+    expect(parse("`files.write.v1` (for each {{steps.0.output.files}})\n```json\n{\"path\": \"x\"}\n```").recipe.steps[1]).toMatchObject({ each: "{{steps.0.output.files}}", input: { path: "x" } });
+  });
+  it("says so when a bracket is not one of these", () => {
+    expect(parse('`files.write.v1` {"path": "x"} (for each file)').problems).toHaveLength(1);
   });
 });
 

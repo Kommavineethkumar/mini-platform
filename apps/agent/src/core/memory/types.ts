@@ -28,6 +28,10 @@ export interface Source {
    * opened, another app's answer. Provenance only, like `web`; with the lab on, such a note waits for the person.
    */
   tools?: string[];
+  /** The person typed these words themself in that chat (`inOwnWords`), whatever else the run had read. */
+  said?: boolean;
+  /** Pasted by the person from another assistant (an import author, kind `migration`); shown as provenance. */
+  via?: "paste";
 }
 
 export interface Origin {
@@ -94,8 +98,10 @@ export interface MemoryItem {
    * and is never put in front of the agent (whether the lab is on or off).
    */
   struck?: number;
-  /** Notebook (labs): when the person kept a line that was waiting for them, so it is used from now on. */
+  /** When the person kept a note that was waiting for them (a suggestion, or a held line in Notebook), so it is used from now on. */
   cleared?: number;
+  /** When the person last said this note is right ("Still true", "Keep this one", "Both are right"). */
+  checkedAt?: number;
 }
 
 /** The person, organisation or decision an item is about. */
@@ -141,10 +147,20 @@ export interface Who {
   flagged?: boolean;
   /** Sites the run read. */
   web?: string[];
-  /** Notebook (labs): other tools whose results the run read (see `Source.tools`). */
+  /** The run used a private tab or ran Incognito: nothing is saved from it, whoever asks (not a person typing). */
+  private?: boolean;
+  /** Other tools whose results the run read (see `Source.tools`). */
   tools?: string[];
+  /** What the person typed in this chat, newest last (`inOwnWords`). Left out: nothing vouches for the note. */
+  said?: string[];
+  /** What earlier turns of the chat had read: their words are still in front of the model when this one saves. */
+  earlier?: { web?: string[]; tools?: string[]; flagged?: boolean; private?: boolean };
+  /** Every note this one was drawn from is confirmed (a tidy pass). */
+  confirmed?: boolean;
   /** Save it as a proposal whatever the settings say, with this as the reason shown (a Dream pass that only proposes). */
   hold?: string;
+  /** The text was pasted from another assistant (see `MemoryEngine.importNotes`). */
+  via?: "paste";
 }
 
 export interface SaveRequest {
@@ -173,7 +189,7 @@ export interface SaveResult {
   conflicts?: MemoryItem[];
   /** The id of the change, for an Undo chip. */
   undo?: string;
-  code?: "credential" | "sensitive" | "injection" | "limit" | "invalid" | "unavailable" | "declined";
+  code?: "credential" | "sensitive" | "injection" | "limit" | "invalid" | "unavailable" | "declined" | "off";
   reason?: string;
 }
 
@@ -228,11 +244,25 @@ export interface Shard {
   log: LogEntry[];
   /** When fading and expiry last ran on this shard. */
   sweptAt?: number;
-  /** Texts the person declined, so they are not proposed again for a while: `[normalized text, until]`. */
+  /** What the person declined, so it is not proposed again for a while: `[mark, until]` (`forgottenMark`; the text itself in older shards). */
   declined?: [string, number][];
+  /** What the person forgot, so the agent does not save it again: `[mark, until]`. Never the words. */
+  forgotten?: [string, number][];
   /** When a Dream pass last tidied this shard. */
   dreamedAt?: number;
   page?: Page;
   /** Tasks before `day` and daily digests before `week` have been rolled into digests, so each is rolled once. */
   rolled?: { day: number; week: number };
+}
+
+/** What one pasted import did, in counts only: the text of a note that was left out is never carried here. */
+export interface ImportSummary {
+  added: number;
+  already: number;
+  leftOut: { credential: number; sensitive: number; injection: number; declined: number; tooLong: number; other: number };
+  /** Notes past the per-paste cap that were not read. */
+  moreNotRead: number;
+  /** Notes that were read but not tried because the import stopped (memory off, or the scope is full). */
+  notDone: number;
+  stopped?: "off" | "limit" | "too_long" | "empty";
 }

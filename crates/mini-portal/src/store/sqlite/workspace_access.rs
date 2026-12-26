@@ -1,7 +1,7 @@
 //! SQLite side of [`WorkspaceAccessTx`] (table `workspace_access_requests`; migration `workspace_access_requests`).
 
 use super::SqliteTx;
-use crate::store::workspace_access::{WorkspaceAccessRequest, WorkspaceAccessTx};
+use crate::store::workspace_access::{WorkspaceAccessRequest};
 use mini_contract::MiniResult;
 use rusqlite::params;
 
@@ -44,8 +44,8 @@ fn row(r: &rusqlite::Row<'_>) -> rusqlite::Result<WorkspaceAccessRequest> {
     })
 }
 
-impl WorkspaceAccessTx for SqliteTx<'_> {
-    fn access_request_insert(&mut self, r: &WorkspaceAccessRequest) -> MiniResult<()> {
+impl SqliteTx<'_> {
+    pub fn access_request_insert(&mut self, r: &WorkspaceAccessRequest) -> MiniResult<()> {
         self.exec(
             "INSERT INTO workspace_access_requests(id, org_id, workspace_id, user_id, status, created_at, decided_by, decided_at) \
              VALUES (?1,?2,?3,?4,?5,?6,?7,?8)",
@@ -53,17 +53,17 @@ impl WorkspaceAccessTx for SqliteTx<'_> {
         )?;
         Ok(())
     }
-    fn access_request_by_id(&mut self, id: &str) -> MiniResult<Option<WorkspaceAccessRequest>> {
+    pub fn access_request_by_id(&mut self, id: &str) -> MiniResult<Option<WorkspaceAccessRequest>> {
         self.one(&format!("SELECT {COLS} FROM workspace_access_requests WHERE id = ?1"), [id], row)
     }
-    fn access_withdrawal_receipt(&mut self, id: &str) -> MiniResult<Option<WorkspaceAccessRequest>> {
+    pub fn access_withdrawal_receipt(&mut self, id: &str) -> MiniResult<Option<WorkspaceAccessRequest>> {
         self.one(
             "SELECT id, org_id, workspace_id, user_id, 'withdrawn', created_at, NULL, withdrawn_at FROM workspace_access_withdrawal_receipts WHERE id = ?1",
             [id],
             row,
         )
     }
-    fn recent_access_withdrawals(&mut self, org_id: &str, user_id: &str) -> MiniResult<Vec<WorkspaceAccessRequest>> {
+    pub fn recent_access_withdrawals(&mut self, org_id: &str, user_id: &str) -> MiniResult<Vec<WorkspaceAccessRequest>> {
         self.many(
             "SELECT id, org_id, workspace_id, user_id, 'withdrawn', created_at, NULL, withdrawn_at
              FROM workspace_access_withdrawal_receipts WHERE org_id = ?1 AND user_id = ?2
@@ -72,41 +72,41 @@ impl WorkspaceAccessTx for SqliteTx<'_> {
             row,
         )
     }
-    fn access_request_pending(&mut self, workspace_id: &str, user_id: &str) -> MiniResult<Option<WorkspaceAccessRequest>> {
+    pub fn access_request_pending(&mut self, workspace_id: &str, user_id: &str) -> MiniResult<Option<WorkspaceAccessRequest>> {
         self.one(
             &format!("SELECT {COLS} FROM workspace_access_requests WHERE workspace_id = ?1 AND user_id = ?2 AND status = 'pending'"),
             params![workspace_id, user_id],
             row,
         )
     }
-    fn access_requests_pending_for_workspace(&mut self, workspace_id: &str) -> MiniResult<Vec<WorkspaceAccessRequest>> {
+    pub fn access_requests_pending_for_workspace(&mut self, workspace_id: &str) -> MiniResult<Vec<WorkspaceAccessRequest>> {
         self.many(
             &format!("SELECT {COLS} FROM workspace_access_requests WHERE workspace_id = ?1 AND status = 'pending' ORDER BY created_at, id"),
             [workspace_id],
             row,
         )
     }
-    fn access_requests_pending_for_org(&mut self, org_id: &str) -> MiniResult<Vec<WorkspaceAccessRequest>> {
+    pub fn access_requests_pending_for_org(&mut self, org_id: &str) -> MiniResult<Vec<WorkspaceAccessRequest>> {
         self.many(
             &format!("SELECT {COLS} FROM workspace_access_requests WHERE org_id = ?1 AND status = 'pending' ORDER BY created_at, id"),
             [org_id],
             row,
         )
     }
-    fn access_requests_for_user(&mut self, org_id: &str, user_id: &str) -> MiniResult<Vec<WorkspaceAccessRequest>> {
+    pub fn access_requests_for_user(&mut self, org_id: &str, user_id: &str) -> MiniResult<Vec<WorkspaceAccessRequest>> {
         self.many(
             &format!("SELECT {COLS} FROM workspace_access_requests WHERE org_id = ?1 AND user_id = ?2 ORDER BY created_at DESC, id DESC LIMIT 200"),
             params![org_id, user_id],
             row,
         )
     }
-    fn access_request_decide(&mut self, id: &str, status: &str, by: &str, at: i64) -> MiniResult<bool> {
+    pub fn access_request_decide(&mut self, id: &str, status: &str, by: &str, at: i64) -> MiniResult<bool> {
         Ok(self.exec(
             "UPDATE workspace_access_requests SET status = ?2, decided_by = ?3, decided_at = ?4 WHERE id = ?1 AND status = 'pending'",
             params![id, status, by, at],
         )? > 0)
     }
-    fn access_request_withdraw(&mut self, id: &str, user_id: &str, at: i64) -> MiniResult<bool> {
+    pub fn access_request_withdraw(&mut self, id: &str, user_id: &str, at: i64) -> MiniResult<bool> {
         if self.exec(
             "INSERT INTO workspace_access_withdrawal_receipts(id,org_id,workspace_id,user_id,created_at,withdrawn_at)
              SELECT id,org_id,workspace_id,user_id,created_at,?3 FROM workspace_access_requests

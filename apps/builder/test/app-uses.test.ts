@@ -92,11 +92,14 @@ async function turn(draft: Draft, ask: string, replies: readonly string[], extra
 }
 
 describe("the generation prompt knows the capabilities an html app can use", () => {
-  it("carries the shared guide's words for the enabled ids, and for no other capability", () => {
+  /** What an app declares before it can call it. The internet and the model are read from the code instead (`mini.fetch`, `mini.ask`). */
+  const DECLARED = ["host.fs", "activity.read"] as const;
+
+  it("carries the shared guide's words for the ids an app declares, and for no other capability", () => {
     const prompt = systemPrompt();
-    for (const id of APP_USES) expect(prompt).toContain(`- ${id}: ${CAPABILITY_GUIDE[id].does}`);
+    for (const id of DECLARED) expect(prompt).toContain(`- ${id}: ${CAPABILITY_GUIDE[id].does}`);
     for (const guide of Object.values(CAPABILITY_GUIDE)) {
-      if (APP_USES.some((id) => id === guide.id)) continue;
+      if (DECLARED.some((id) => id === guide.id)) continue;
       expect(prompt).not.toContain(`- ${guide.id}: `);
       expect(prompt).not.toContain(guide.does);
     }
@@ -104,10 +107,11 @@ describe("the generation prompt knows the capabilities an html app can use", () 
 
   it("says how a page declares and calls each one, and the rules for asking for little", () => {
     const prompt = systemPrompt();
-    for (const call of ["mini.net.fetch(url", "mini.fs.list(path)", "mini.fs.read(path)", "mini.model.ask(", "mini.activity.list({limit})"]) expect(prompt).toContain(call);
+    for (const call of ["mini.fetch(", "mini.ask(", "mini.fs.list(path)", "mini.fs.read(path)", "mini.activity.list({limit})"]) expect(prompt).toContain(call);
+    // One spelling each: with two, models wrote both and the person was asked twice.
+    for (const second of ["mini.net.fetch", "mini.model.ask"]) for (const text of [prompt, briefSystemPrompt()]) expect(text).not.toContain(second);
     for (const rule of APP_CAPABILITY_RULES) expect(prompt).toContain(`- ${rule}`);
     expect(prompt).toContain('"uses":[{"id":"<capability>","reason":"<one short plain sentence>"}]');
-    expect(prompt).toContain('Never "*"');
     for (const id of NEVER_USES) expect(prompt).toContain(id);
     expect(EDIT_INSTRUCTION).toContain("@@USES");
   });
@@ -115,11 +119,15 @@ describe("the generation prompt knows the capabilities an html app can use", () 
   it("the guide can be narrowed, and skips ids an html app cannot use", () => {
     const lines = appCapabilityBrief(["model", "vault", "host.pty"]);
     expect(lines.filter((line) => /^- [a-z.]+: /.test(line))).toEqual([expect.stringContaining("- model: ")]);
+    expect(lines.join("\n")).not.toContain("host names");
+    expect(appCapabilityBrief(["net.fetch"]).join("\n")).toContain('Never "*"');
   });
 
   it("the planner offers the same four and nothing wider", () => {
     const brief = briefSystemPrompt();
     for (const id of APP_USES) expect(brief).toContain(`"${id}"`);
+    // Each call the planner may name is one the code is read for.
+    for (const call of ["mini.fetch(", "mini.ask("]) expect(brief).toContain(call);
     expect(brief).toContain("Most apps need none");
     expect(brief).not.toContain("vault");
   });
@@ -243,7 +251,7 @@ describe("checkUses", () => {
   it("a plain fetch is still refused, with the way out named", () => {
     const found = checkApp(page('fetch("https://api.open-meteo.com/v1/forecast");'), { icon: "chart" }).filter((p) => p.code === "html.network");
     expect(found).toHaveLength(1);
-    expect(found[0]?.message).toContain("mini.net.fetch");
+    expect(found[0]?.message).toContain("mini.fetch(");
     expect(checkApp(page(WEATHER_SCRIPT), { icon: "chart" }).filter((p) => p.severity === "error")).toEqual([]);
   });
 

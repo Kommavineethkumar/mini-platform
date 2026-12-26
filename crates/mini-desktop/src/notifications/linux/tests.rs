@@ -23,6 +23,7 @@ struct Call {
     urgency: u8,
     actions: Vec<String>,
     desktop_entry: String,
+    has_category: bool,
 }
 
 struct Mock {
@@ -34,7 +35,7 @@ struct Mock {
 #[zbus::interface(name = "org.freedesktop.Notifications")]
 impl Mock {
     fn get_capabilities(&self) -> Vec<String> {
-        vec!["body".into(), "actions".into()]
+        vec!["body".into(), "actions".into(), "body-markup".into()]
     }
     fn get_server_information(&self) -> (String, String, String, String) {
         ("mock".into(), "mini-tests".into(), "1".into(), "1.2".into())
@@ -43,7 +44,7 @@ impl Mock {
     fn notify(&mut self, _app: String, replaces_id: u32, _icon: String, summary: String, body: String, actions: Vec<String>, hints: HashMap<String, zbus::zvariant::OwnedValue>, _timeout: i32) -> u32 {
         let urgency = hints.get("urgency").and_then(|v| u8::try_from(v.clone()).ok()).unwrap_or(0);
         let desktop_entry = hints.get("desktop-entry").and_then(|v| String::try_from(v.clone()).ok()).unwrap_or_default();
-        self.calls.lock().unwrap().push(Call { summary, body, replaces: replaces_id, urgency, actions, desktop_entry });
+        self.calls.lock().unwrap().push(Call { summary, body, replaces: replaces_id, urgency, actions, desktop_entry, has_category: hints.contains_key("category") });
         if replaces_id != 0 {
             return replaces_id;
         }
@@ -122,6 +123,7 @@ fn shows_replaces_in_place_and_routes_a_click_over_a_real_bus() {
     assert_eq!((got[0].summary.as_str(), got[0].body.as_str(), got[0].replaces, got[0].urgency), ("Notes", "2 approvals waiting", 0, 1));
     assert_eq!(got[0].actions, vec!["default".to_string(), "Open Mini".to_string()]);
     assert_eq!(got[0].desktop_entry, "mini");
+    assert!(!got[0].has_category, "it is not a chat message");
     assert_eq!((got[1].replaces, got[1].urgency), (41, 2), "the second call updates the first banner in place and is urgent");
 
     // The person clicks the banner: the server emits ActionInvoked for the id it handed out.
@@ -134,6 +136,38 @@ fn shows_replaces_in_place_and_routes_a_click_over_a_real_bus() {
 }
 
 #[test]
+fn a_body_with_markup_characters_is_shown_as_written() {
+    let Some((_bus, addr)) = private_bus() else {
+        eprintln!("skipped: dbus-daemon is not installed");
+        return;
+    };
+    let calls = Arc::new(Mutex::new(Vec::new()));
+    let _server = zbus::blocking::connection::Builder::address(addr.as_str()).unwrap().name(DEST).unwrap().serve_at(PATH, Mock { calls: calls.clone(), next: 0, inhibited: false }).unwrap().build().unwrap();
+    let backend = LinuxBackend::connect(conn(&addr), Arc::new(|_| {})).expect("connects to the mock");
+    backend.show(&Notification { title: "R&D".into(), body: "a < b && <b>c</b>".into(), ..note("n1", false, false) }).unwrap();
+    let got = calls.lock().unwrap().clone();
+    assert_eq!((got[0].summary.as_str(), got[0].body.as_str()), ("R&D", "a &lt; b &amp;&amp; &lt;b&gt;c&lt;/b&gt;"), "the title is never markup");
+}
+
+#[test]
+fn the_picture_goes_along_only_where_the_icon_theme_lacks_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let apps = dir.path().join("icons/hicolor/scalable/apps");
+    let has = || {
+        let home = dir.path().as_os_str().to_owned();
+        icon_installed(&move |k| (k == "XDG_DATA_HOME").then(|| home.clone()))
+    };
+    if has() {
+        eprintln!("skipped: this computer has Mini installed for everyone");
+        return;
+    }
+    std::fs::create_dir_all(&apps).unwrap();
+    std::fs::write(apps.join("mini.svg"), "<svg/>").unwrap();
+    assert!(has());
+    assert_eq!(image_data().value_signature().to_string(), "(iiibiiay)");
+}
+
+#[test]
 fn a_bus_without_a_notification_service_is_unavailable_not_a_crash() {
     let Some((_bus, addr)) = private_bus() else {
         eprintln!("skipped: dbus-daemon is not installed");
@@ -141,4 +175,20 @@ fn a_bus_without_a_notification_service_is_unavailable_not_a_crash() {
     };
     let err = LinuxBackend::connect(conn(&addr), Arc::new(|_| {})).err().expect("nothing answers");
     assert!(err.contains("No notification service"), "{err}");
+}
+
+#[test]
+fn a_service_that_starts_after_mini_is_waited_for() {
+    let Some((_bus, addr)) = private_bus() else {
+        eprintln!("skipped: dbus-daemon is not installed");
+        return;
+    };
+    let ours = conn(&addr);
+    let (tx, rx) = std::sync::mpsc::channel();
+    let waiting = ours.clone();
+    std::thread::spawn(move || tx.send(LinuxBackend::wait_for_service(&waiting)));
+    assert!(rx.recv_timeout(Duration::from_millis(300)).is_err(), "nothing is there yet");
+    let _server = zbus::blocking::connection::Builder::address(addr.as_str()).unwrap().name(DEST).unwrap().serve_at(PATH, Mock { calls: Default::default(), next: 0, inhibited: false }).unwrap().build().unwrap();
+    assert_eq!(rx.recv_timeout(Duration::from_secs(5)), Ok(true));
+    assert!(LinuxBackend::connect(ours, Arc::new(|_| {})).is_ok());
 }

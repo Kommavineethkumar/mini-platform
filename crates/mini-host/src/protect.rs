@@ -46,6 +46,9 @@ pub struct DataProtection {
     pending: Mutex<Option<Zeroizing<String>>>,
     created_ms: Mutex<u64>,
     migration: Mutex<()>,
+    /// Short-lived cache for `os.availability()` so `GET /api/v1/data-protection/status` does not open a new
+    /// Linux SecretService D-Bus session on every Settings render.
+    os_avail_cache: Mutex<Option<(std::time::Instant, bool)>>,
 }
 
 fn lock_name(r: LockReason) -> &'static str {
@@ -90,6 +93,7 @@ impl DataProtection {
             pending: Mutex::new(None),
             created_ms: Mutex::new(0),
             migration: Mutex::new(()),
+            os_avail_cache: Mutex::new(None),
         };
         dp.open(store);
         dp
@@ -117,7 +121,7 @@ impl DataProtection {
             match mini_seal::keyring::plan_creation(&*self.os) {
                 CreationPlan::UseOsKeystore => match self.create(None) {
                     Ok(u) => Phase::Unlocked { u, by: SlotKind::Os },
-                    Err(_) => Phase::NeedsSetup { why: "the keychain refused".into() },
+                    Err(_) => Phase::NeedsSetup { why: format!("the {} refused", mini_seal::error::STORE) },
                 },
                 CreationPlan::NeedPassphrase(why) => match passphrase_file().and_then(|p| self.create(Some(&p)).ok()) {
                     Some(u) => Phase::Unlocked { u, by: SlotKind::Passphrase },
@@ -152,6 +156,23 @@ impl DataProtection {
             Phase::NeedsSetup { .. } => store.protection().set_locked("needs_setup"),
         }
         *self.phase.lock().unwrap() = phase;
+        *self.os_avail_cache.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    }
+
+    fn os_available_cached(&self) -> bool {
+        const TTL: std::time::Duration = std::time::Duration::from_secs(30);
+        if let Ok(g) = self.os_avail_cache.lock() {
+            if let Some((at, avail)) = *g {
+                if at.elapsed() < TTL {
+                    return avail;
+                }
+            }
+        }
+        let avail = matches!(self.os.availability(), mini_seal::osstore::Availability::Available);
+        if let Ok(mut g) = self.os_avail_cache.lock() {
+            *g = Some((std::time::Instant::now(), avail));
+        }
+        avail
     }
 
     pub fn is_unlocked(&self) -> bool {
@@ -429,7 +450,7 @@ impl DataProtection {
         v["state"] = json!(state);
         v["touchId"] = crate::biometric::status_json(store, state == "locked" && v["reason"] == "user_locked" && v["hasOsSlot"] == true);
         v["autoLock"] = auto_lock(store, v["hasOsSlot"].as_bool());
-        v["keystore"] = json!({ "backend": backend, "level": self.os.level().label(), "available": matches!(self.os.availability(), mini_seal::osstore::Availability::Available) });
+        v["keystore"] = json!({ "backend": backend, "level": self.os.level().label(), "available": self.os_available_cached() });
         v["migration"] = json!({ "needed": unsealed > 0, "unsealed": unsealed, "columns": counts, "running": self.migration_guard().is_none(), "state": mig.map(|m| m.summary()) });
         v["recoveryPending"] = json!(self.pending.lock().unwrap().is_some());
         v

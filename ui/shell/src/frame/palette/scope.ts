@@ -3,7 +3,8 @@
 // count in the heading), and the head says which workspace the search is scoped to, with a way to widen to everything.
 //
 // Widening means the whole palette (commands, apps, pages, settings, the ask and the web) beside the same workspace
-// results. Other workspaces' things are never searched: a result is only ever opened in the workspace it came from (P8).
+// results. Other workspaces' things are never searched because a person typed; a result is only ever opened in the workspace it came
+// from (P8). With labs.pagesacross the last row looks for pages there, on its own press and by its own path (elsewhere.tsx).
 import type { CrossHit } from "../../state/crossSearch";
 import { groupByKind, type PaletteItem } from "../../state/rank";
 import type { PaletteGroup } from "./bar";
@@ -44,15 +45,15 @@ export const isScopeGroup = (g: PaletteGroup): g is ScopeGroup => !!g.key?.start
 /** What a screen reader hears for a heading: "Browser, 3 results". */
 export const scopeGroupLabel = (g: Pick<ScopeGroup, "title" | "count">): string => `${g.title}, ${g.count} ${g.count === 1 ? "result" : "results"}`;
 
-/** The label in the head: "Scoped to Design". A workspace without a name reads as "this workspace". */
-export const scopedLabel = (workspaceName: string | undefined): string => `Scoped to ${workspaceName?.trim() || "this workspace"}`;
+/** The label in the head: "Only looking in Design". A workspace without a name reads as "this workspace". */
+export const scopedLabel = (workspaceName: string | undefined): string => `Only looking in ${workspaceName?.trim() || "this workspace"}`;
 
 /** The line shown while the scoped search has nothing to show. */
 export function scopedEmpty(query: string, minChars: number, workspaceName: string | undefined): string {
   const where = workspaceName?.trim() || "this workspace";
   const q = query.trim();
   if (q.length < minChars) return `Type to search the open tabs, Editor files, Agent chats and more in ${where}.`;
-  return `Nothing in ${where} matches "${q}".`;
+  return `Nothing in ${where} matches “${q}”.`;
 }
 
 /** The key of Half-remembered's group in the scoped search (labs.recall; state/recallWorkspace.ts). */

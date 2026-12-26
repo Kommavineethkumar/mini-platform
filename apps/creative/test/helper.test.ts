@@ -43,12 +43,12 @@ describe("cards that say the same", () => {
     const groups = groupsOf(board(entries));
     expect(groups).toHaveLength(2);
     expect(groups[0]).toEqual({ name: "Onboarding and emails", lane: "ideas", cards: ["c", "a", "b"] });
-    expect(groups[1]!.lane).toBe("shortlist");
-    expect(groups[1]!.name).toMatch(/^Demo/);
+    expect(groups[1].lane).toBe("shortlist");
+    expect(groups[1].name).toMatch(/^Demo/);
   });
   it("leaves a card that is already under a stack to its stack", () => {
     const groups = groupsOf(board(entries), new Map([["b", "a"]]));
-    expect(groups[0]!.cards).toEqual(["c", "a"]);
+    expect(groups[0].cards).toEqual(["c", "a"]);
   });
   it("names a theme from the words most cards share", () => {
     expect(themeName([wordsOf("Cheaper lunch"), wordsOf("Better lunch options")], "x")).toBe("Lunch");
@@ -78,7 +78,7 @@ describe("sum up", () => {
 });
 
 describe("the other side", () => {
-  const c = board([card("a", "Move the standup to 10", 1)]).lanes[0]!.cards[0]!;
+  const c = board([card("a", "Move the standup to 10", 1)]).lanes[0].cards[0];
   it("asks questions, the same ones on every screen, new ones when asked again", () => {
     const one = otherSide(c, 0);
     expect(one.text).toContain("to test it, not to stop it");
@@ -124,7 +124,7 @@ describe("notes", () => {
   it("are newest first, and the oldest are cleared past the limit", () => {
     const list = Array.from({ length: 42 }, (_, i) => note(`hn:${i}`, i));
     const notes = notesOf(list);
-    expect(notes[0]!.id).toBe("hn:41");
+    expect(notes[0].id).toBe("hn:41");
     expect(oldNotes(notes)).toEqual(["hn:2", "hn:1", "hn:0"]);
   });
   it("say who asked", () => {

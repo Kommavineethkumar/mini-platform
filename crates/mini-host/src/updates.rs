@@ -8,7 +8,8 @@
 //!   only after it has been on offer for 12 hours, and never for packs with engines (big artifacts stay click-only).
 //! * **An update that adds a permission installs nothing until the review is accepted** (Chrome's rule).
 //! * A new version stays on probation for 24 hours with the old version kept on disk: if it fails to start (the host's own
-//!   check, or the shell reporting through `POST /apps/{id}/started`), the old version is restored with its grants.
+//!   check, or the shell reporting through `POST /apps/{id}/started`), the old version is restored with its grants. The person
+//!   can ask for the same thing in that time (`POST /apps/{id}/rollback`), and it is recorded as their choice.
 
 use crate::apps;
 use crate::state::{HostState, PendingReview, S};
@@ -170,6 +171,73 @@ fn constraint_within(prev: Option<&Value>, next: &Value) -> bool {
     }
 }
 
+/// Constraints that only add reach: without one the capability reaches less, or nothing. Every other key an installed version had is a limit,
+/// a word this Mini does not know included, so a version without it reaches further.
+const REACHES_LESS_WITHOUT: &[&str] = &["actions", "apps", "as", "askLocal", "commands", "create", "fields", "hosts", "manage", "mode", "privacy", "team"];
+/// Flags that hold a capability back while they are `true`; left out is as wide as `false`.
+const HOLDS_BACK: &[&str] = &["confined", "publicOnly"];
+
+/// `roots` as the capability reads them (mini-caps `Roots::from_constraints`): left out is the workspace folder for `host.fs` and
+/// `host.git`, and every folder (`None`) for `host.process`.
+fn roots_of(id: &str, constraints: &Map<String, Value>) -> Option<Vec<Value>> {
+    match constraints.get("roots").filter(|v| !v.is_null()) {
+        Some(Value::Array(a)) => Some(a.clone()),
+        Some(one) => Some(vec![one.clone()]),
+        None if id == "host.process" => None,
+        None => Some(vec![json!("${workspace}")]),
+    }
+}
+
+/// Does capability `id` with the limits `next` reach nothing that it did not with `prev`?
+fn limits_within(id: &str, prev: &Map<String, Value>, next: &Map<String, Value>) -> bool {
+    // `actions.invoke`'s `actions` narrows: absent is every action, so it is compared on its own terms.
+    let scope = mini_contract::invoke_scope::KEY;
+    let scoped = id == "actions.invoke";
+    if scoped && !mini_contract::invoke_scope::within(prev.get(scope), next.get(scope)) {
+        return false;
+    }
+    if matches!(id, "host.fs" | "host.git" | "host.process") {
+        let within = match (roots_of(id, prev), roots_of(id, next)) {
+            (None, _) => true,
+            (Some(_), None) => false,
+            (Some(p), Some(n)) => n.iter().all(|r| p.contains(r)),
+        };
+        if !within {
+            return false;
+        }
+    }
+    let on = |c: &Map<String, Value>, flag: &str| c.get(flag) == Some(&Value::Bool(true));
+    if HOLDS_BACK.iter().any(|flag| on(prev, flag) && !on(next, flag)) {
+        return false;
+    }
+    let compared = |k: &str| k != "roots" && !HOLDS_BACK.contains(&k) && !(scoped && k == scope);
+    let dropped = prev.iter().any(|(k, v)| compared(k) && !v.is_null() && !REACHES_LESS_WITHOUT.contains(&k.as_str()) && next.get(k).is_none_or(Value::is_null));
+    !dropped && next.iter().filter(|(k, _)| compared(k)).all(|(k, v)| (k == "mode" && v == "r") || constraint_within(prev.get(k), v))
+}
+
+/// The line of an update whose actions would be asked about less (`added[].id`). Not a capability: no app declares it, and no grant holds it.
+pub const ASKS_LESS_ID: &str = "agent.asks";
+const ASKS_LESS_LABEL: &str = "Fewer questions from your agent";
+
+/// The actions, by the names the person knows them under, that an agent could run with fewer questions in `next` than in `prev`: one that says
+/// it does less harm than before (a `destructive` one now `none` runs even in read-only mode), one no longer asked every time, and one that no
+/// longer says it reads sealed content. The word is the app's own, so a version that takes it back is shown before it is believed. A new action
+/// is not compared: it is as new to the person as any other part of the update.
+pub(crate) fn asks_less(prev: &mini_contract::Manifest, next: &mini_contract::Manifest) -> Vec<String> {
+    let sealed = |a: &mini_contract::ActionDef| a.reads.as_deref() == Some("sealed");
+    prev.actions
+        .iter()
+        .filter_map(|was| next.actions.iter().find(|a| a.id == was.id).map(|now| (was, now)))
+        .filter(|(was, now)| now.side_effect < was.side_effect || (was.asks.is_some() && now.asks.is_none()) || (sealed(was) && !sealed(now)))
+        .map(|(was, _)| was.title.clone())
+        .collect()
+}
+
+/// The [`ASKS_LESS_ID`] line for these actions.
+fn asks_less_line(actions: &[String]) -> Value {
+    json!({ "id": ASKS_LESS_ID, "label": ASKS_LESS_LABEL, "reason": actions.join(", "), "change": "new" })
+}
+
 fn caps_of(manifest: &Value) -> Vec<(String, Map<String, Value>, Option<String>)> {
     let mut out: Vec<_> = manifest["capabilities"]
         .as_array()
@@ -193,7 +261,8 @@ fn caps_of(manifest: &Value) -> Vec<(String, Map<String, Value>, Option<String>)
 }
 
 /// [`permissions_added`] for an installed app. Mini's own apps never ask for the "alerts in the top bar" line (AK18) and are
-/// trusted with background work (AK11). For any other app, alerts or background work that CHANGED since the installed version are
+/// trusted with background work (AK11) and with what their actions say of themselves. For any other app, actions an agent would be asked
+/// about less ([`asks_less`]) are one line, and alerts or background work that CHANGED since the installed version are
 /// asked about again (new ones already are: the alerts line is a capability line, see `caps_of`); unchanged ones keep the answer.
 pub(crate) fn added_for(prev: &InstalledApp, next: &Value) -> Vec<Value> {
     let mut added = permissions_added(&serde_json::to_value(&prev.manifest).unwrap_or(Value::Null), next);
@@ -208,6 +277,10 @@ pub(crate) fn added_for(prev: &InstalledApp, next: &Value) -> Vec<Value> {
             let reason = Some(mini_contract::topbar_activities::consent_reason(&m)).filter(|s| !s.is_empty());
             added.push(json!({ "id": alerts, "label": mini_contract::topbar_activities::CONSENT_LABEL, "reason": reason, "change": "wider" }));
         }
+        let less = asks_less(&prev.manifest, &m);
+        if !less.is_empty() {
+            added.push(asks_less_line(&less));
+        }
         if crate::apps::background_new_or_changed(Some(&prev.manifest), &m) {
             let change = if prev.manifest.background.is_some() { "wider" } else { "new" };
             added.push(json!({ "id": "background", "label": "Works in the background (stays off until you turn it on)", "reason": Value::Null, "change": change }));
@@ -217,7 +290,7 @@ pub(crate) fn added_for(prev: &InstalledApp, next: &Value) -> Vec<Value> {
 }
 
 /// The permissions `next` asks for that `prev` did not: a capability that is new, or one whose limits grew (more hosts, more
-/// folders, a wider mode). Capabilities Mini grants automatically never count. `[{id, label, reason, change: new|wider}]`.
+/// folders, a wider mode, a limit left out). Capabilities Mini grants automatically never count. `[{id, label, reason, change: new|wider}]`.
 pub fn permissions_added(prev: &Value, next: &Value) -> Vec<Value> {
     let old = caps_of(prev);
     caps_of(next)
@@ -227,13 +300,7 @@ pub fn permissions_added(prev: &Value, next: &Value) -> Vec<Value> {
             let change = match old.iter().find(|(o, _, _)| *o == id) {
                 None => "new",
                 Some((_, prev_c, _)) => {
-                    // `actions.invoke`'s `actions` narrows: absent is every action, so it is compared on its own terms.
-                    let scoped = id == "actions.invoke";
-                    let scope_within = !scoped
-                        || mini_contract::invoke_scope::within(prev_c.get(mini_contract::invoke_scope::KEY), constraints.get(mini_contract::invoke_scope::KEY));
-                    if scope_within
-                        && constraints.iter().filter(|(k, _)| !scoped || k.as_str() != mini_contract::invoke_scope::KEY).all(|(k, v)| constraint_within(prev_c.get(k), v))
-                    {
+                    if limits_within(&id, prev_c, &constraints) {
                         return None;
                     }
                     "wider"
@@ -358,6 +425,11 @@ fn local_prepared() -> &'static [Value] {
     })
 }
 
+/// The name of an app in Mini's own catalogue, whether it is installed or not.
+pub(crate) fn bundled_name(id: &str) -> Option<&'static str> {
+    local_prepared().iter().find(|e| e["packageId"].as_str() == Some(id)).and_then(|e| e["name"].as_str())
+}
+
 /// The connected portals' entries (fail-soft per portal), with the screenshot URLs filled in. Never cached: they depend on
 /// the network, the account and the context.
 async fn portal_entries(state: &S, ctx: &Context, q: Option<&str>) -> Vec<Value> {
@@ -464,7 +536,9 @@ fn decorate_flat(state: &HostState, eff: &policy::Effective, visible: &[Installe
         v["widgets"] = json!(mini_contract::widgets::catalog_widgets(&v["manifest"]));
     }
     let failed = known.error(state, &pid).filter(|e| e["version"] == v["version"]);
-    v["updateError"] = failed.map(|e| json!({ "message": e["message"], "at": e["at"] })).unwrap_or(Value::Null);
+    // The person went back from this very version: still on offer, never by itself (`auto_tick`).
+    v["updateDeclined"] = json!(failed.as_ref().is_some_and(|e| !is_failure(e)));
+    v["updateError"] = failed.filter(is_failure).map(|e| json!({ "message": e["message"], "at": e["at"] })).unwrap_or(Value::Null);
     v
 }
 
@@ -505,6 +579,7 @@ fn offers_seen(entries: &[Value], seen: &Value) -> Vec<Value> {
                 "policy": e["updatePolicy"],
                 "pinned": e["pinned"],
                 "error": e["updateError"],
+                "declined": e["updateDeclined"],
                 "firstSeenAt": seen[pid]["at"],
             })
         })
@@ -545,9 +620,14 @@ fn offers_recorded(state: &HostState, entries: &[Value], now: i64) -> (Vec<Value
 pub async fn list(state: &S, ctx: &Context) -> MiniResult<Value> {
     let now = now_ms();
     let entries = prepared(state, ctx, None, Want::Installed, CatalogFetch::Live).await?;
-    sweep(state, now);
-    let (list, _) = offers_recorded(state, &entries, now);
-    Ok(json!({ "updates": list, "probation": probation_list(state), "checkedAt": now }))
+    let st = state.clone();
+    tokio::task::spawn_blocking(move || {
+        let probation = sweep_and_probation(&st, now);
+        let (list, _) = offers_recorded(&st, &entries, now);
+        json!({ "updates": list, "probation": probation, "checkedAt": now })
+    })
+    .await
+    .map_err(|e| MiniError::new(ErrorCode::Internal, e.to_string()))
 }
 
 /// Which catalogue entries a caller needs. Applied before an entry is cloned or decorated.
@@ -689,12 +769,12 @@ async fn apply_rollout_rollbacks(state: &S, ctx: &Context, entries: &mut [Value]
                 serde_json::from_value::<InstalledApp>(rec["previous"].clone()).map(|previous| previous.version == from && previous.id == id && previous.scope == app.scope && previous.source == source && previous.dir.is_dir()).unwrap_or(false)
             });
             let result = match rec {
-                Some(rec) => rollback_record(state, id, &app.scope, "the Portal rolled back the rollout", rec, Some(app)).map(|_| ()),
+                Some(rec) => rollback_record(state, id, &app.scope, Because::Portal, rec, Some(app)).map(|_| ()),
                 None => match recover_rollout_version(state, account, app, from).await {
                     Ok(rec) => {
                         let fresh = rec["fresh"].as_bool().unwrap_or(false);
                         let dir = serde_json::from_value::<InstalledApp>(rec["previous"].clone()).ok().map(|app| app.dir);
-                        let result = rollback_record(state, id, &app.scope, "the Portal rolled back the rollout", rec, Some(app)).map(|_| ());
+                        let result = rollback_record(state, id, &app.scope, Because::Portal, rec, Some(app)).map(|_| ());
                         if result.is_err() && fresh {
                             if let Some(dir) = dir { apps::remove_unused_dir(state, &dir); }
                         }
@@ -741,7 +821,7 @@ async fn recover_rollout_version(state: &S, account: &str, current: &InstalledAp
     let dir = apps::unpack(state, &pkg)?;
     let mut previous = installed.clone();
     previous.version = version.to_string();
-    previous.manifest = pkg.manifest;
+    previous.manifest = pkg.manifest.into();
     previous.sha256 = pkg.sha256;
     previous.dir = dir;
     if let Err(why) = start_check(&previous) {
@@ -834,6 +914,7 @@ fn begin_update_in_context(
         return Err(MiniError::new(ErrorCode::Conflict, "This update adds permissions, so it waits for a click.").with_detail(json!({ "reason": "needs_review" })));
     }
     let review = PendingReview {
+        asks_less: if apps::is_first_party(&prev) { vec![] } else { asks_less(&prev.manifest, &pkg.manifest) },
         replaces: None,
         id: new_id("rev"),
         bytes: pkg.bytes,
@@ -866,6 +947,9 @@ async fn fetch_update(state: &S, ctx: &Context, app: &InstalledApp, want: Option
             rows.retain(|row| row["source"].as_str() == Some(origin.as_str()));
             Ok::<_, MiniError>(rows)
         }).await.map_err(|e| MiniError::new(ErrorCode::Internal, e.to_string()))??
+    } else if app.source == "local" && apps::is_first_party(app) {
+        // First-party local apps cannot be updated from a portal (apps::catalog_entry_allowed drops reserved ids).
+        prepared(state, ctx, None, only, CatalogFetch::LocalOnly).await?
     } else {
         prepared(state, ctx, None, only, CatalogFetch::Live).await?
     };
@@ -975,7 +1059,7 @@ pub async fn update_now(
 // ---------------------------------------------------------------- the 12-hour auto-safe pass
 
 /// Apply every `auto-safe` update that is ready: on offer for 12 hours, adds no permission, not pinned away, not a pack with
-/// an engine, not a version that already failed. Returns the ids updated. `now` is a parameter so tests can move the clock.
+/// an engine, not a version that already failed or that the person rolled back. Returns the ids updated. `now` is a parameter so tests can move the clock.
 pub async fn auto_tick(state: &S, now: i64) -> Vec<String> {
     let Ok(ctx) = state.current_context() else { return Vec::new() };
     let Ok(entries) = prepared(state, &ctx, None, Want::Installed, CatalogFetch::Live).await else { return Vec::new() };
@@ -990,7 +1074,7 @@ pub async fn auto_tick(state: &S, now: i64) -> Vec<String> {
         let ready = seen[&pid]["at"].as_i64().map(|at| now - at >= AUTO_SAFE_DELAY_MS).unwrap_or(false);
         let policy_ok = o["policy"]["value"] == json!("auto-safe");
         let no_new = o["permissionsAdded"].as_array().map(|a| a.is_empty()).unwrap_or(false);
-        let failed = o["error"].is_object();
+        let failed = o["error"].is_object() || o["declined"] == json!(true);
         let Ok(Some(app)) = apps::visible_app(state, &ctx, &pid) else { continue };
         let big = app.manifest.engine.is_some() || o["kind"] == json!("pack");
         if off || !(ready && policy_ok && no_new && !failed && !big) || app.source == "dev" {
@@ -1037,7 +1121,8 @@ fn history_push(state: &HostState, app_id: &str, entry: Value) {
     let _ = state.store.kv_set(HISTORY_NS, app_id, &Value::Array(list));
 }
 
-/// Newest first: `[{at, from, to, via: click|auto|review, result: updated|rolled-back, added: [id], error?}]`.
+/// Newest first: `[{at, from, to, via: click|auto|review, result: updated|failed|rolled-back, added: [id], error?, by?}]`. `by` is
+/// on a rolled-back line: who went back (`person`, `portal`, or `mini` when the new version failed to start).
 pub fn history(state: &HostState, app_id: &str) -> Vec<Value> {
     state.store.kv_get(HISTORY_NS, app_id).ok().flatten().and_then(|v| v.as_array().cloned()).unwrap_or_default()
 }
@@ -1058,6 +1143,30 @@ fn last_error(state: &HostState, app_id: &str) -> Option<Value> {
     kv_read(state, ERROR_NS, app_id).ok().flatten()
 }
 
+/// The person rolled this version back: kept beside the failed ones so `auto-safe` does not put it in again, but it is no
+/// failure, so nothing shows it as one ([`is_failure`]).
+fn note_declined(state: &HostState, app_id: &str, version: &str, message: &str) {
+    let _ = state.store.kv_set(ERROR_NS, app_id, &json!({ "version": version, "message": message, "at": now_ms(), "by": "person" }));
+}
+
+/// Whether a record in `ERROR_NS` is an update that did not work, rather than one the person rolled back.
+fn is_failure(e: &Value) -> bool {
+    e["by"] != json!("person")
+}
+
+/// Why the previous version is put back: it decides the words in the history and the activity log, and nothing else.
+#[derive(Clone, Copy)]
+enum Because<'a> {
+    /// The new version did not start.
+    Failed(&'a str),
+    /// The Portal rolled back the rollout.
+    Portal,
+    /// The person asked for it (`POST /apps/{id}/rollback`).
+    Person,
+}
+
+const PORTAL_REASON: &str = "the Portal rolled back the rollout";
+
 pub(crate) fn probation_key(app_id: &str, scope: &Scope) -> String {
     format!("{app_id}|{}", apps::scope_label(scope))
 }
@@ -1074,6 +1183,7 @@ pub(crate) fn on_updated(
     grants: &[Grant],
     info: &UpdateInfo,
     migration: Option<&apps::migrate::Migration>,
+    data_copy: Option<&std::path::Path>,
 ) -> MiniResult<()> {
     if prev.dir != now_app.dir && prev.source != "dev" {
         let key = probation_key(&now_app.id, &now_app.scope);
@@ -1083,6 +1193,9 @@ pub(crate) fn on_updated(
             "to": now_app.version, "sha256": now_app.sha256, "installedAt": now_app.installed_at, "via": info.via, "candidateGrants": candidate });
         if let Some(m) = migration {
             rec["migration"] = m.to_record();
+        }
+        if let Some(copy) = data_copy {
+            rec["dataCopy"] = json!(copy);
         }
         state.store.app_install(now_app, grants, Some((PROBATION_NS, &key, &rec)))?;
         if now_app.source.starts_with("portal:") && now_app.scope.kind == mini_contract::ScopeKind::Workspace {
@@ -1137,11 +1250,8 @@ fn retain_rollout_record(state: &HostState, key: &str, rec: &Value) -> MiniResul
 fn probation_records(state: &HostState) -> Vec<(String, Value)> {
     state
         .store
-        .kv_list(PROBATION_NS, "")
+        .kv_get_prefix(PROBATION_NS, "")
         .unwrap_or_default()
-        .into_iter()
-        .filter_map(|k| state.store.kv_get(PROBATION_NS, &k).ok().flatten().map(|v| (k, v)))
-        .collect()
 }
 
 pub(crate) fn forget_rollback(state: &HostState, app_id: &str, scope: &Scope) -> MiniResult<()> {
@@ -1166,20 +1276,21 @@ pub(crate) fn forget_rollback(state: &HostState, app_id: &str, scope: &Scope) ->
 
 pub(crate) fn retains_dir(state: &HostState, dir: &std::path::Path) -> bool {
     [PROBATION_NS, ROLLOUT_ROLLBACK_NS].iter().any(|ns| {
-        let Ok(keys) = state.store.kv_list(ns, "") else { return true };
-        keys.iter().any(|key| match state.store.kv_get(ns, key) {
-            Ok(Some(value)) => {
-                let records = match value { Value::Array(records) => records, rec => vec![rec] };
-                records.iter().any(|rec| serde_json::from_value::<InstalledApp>(rec["previous"].clone()).map(|app| app.dir == dir).unwrap_or(true))
-            },
-            Ok(None) => false,
-            Err(_) => true,
+        let Ok(rows) = state.store.kv_get_prefix(ns, "") else { return true };
+        rows.into_iter().any(|(_, value)| {
+            let records = match value { Value::Array(records) => records, rec => vec![rec] };
+            records.iter().any(|rec| serde_json::from_value::<InstalledApp>(rec["previous"].clone()).map(|app| app.dir == dir).unwrap_or(true))
         })
     })
 }
 
+fn probation_entry(r: &Value) -> Value {
+    json!({ "appId": r["appId"], "version": r["to"], "scope": r["scope"], "at": r["at"] })
+}
+
+#[allow(dead_code)]
 fn probation_list(state: &HostState) -> Vec<Value> {
-    probation_records(state).into_iter().map(|(_, r)| json!({ "appId": r["appId"], "version": r["to"], "scope": r["scope"], "at": r["at"] })).collect()
+    probation_records(state).into_iter().map(|(_, r)| probation_entry(&r)).collect()
 }
 
 /// End probation; portal workspace updates retain their snapshot for rollout rollback.
@@ -1197,22 +1308,35 @@ fn finalise(state: &HostState, key: &str, rec: &Value) -> MiniResult<()> {
     Ok(())
 }
 
-/// End probations older than a day.
-pub fn sweep(state: &HostState, now: i64) {
-    if let Ok(keys) = state.store.kv_list(ROLLOUT_ROLLBACK_NS, "") {
-        for key in keys {
-            if let Ok(records) = rollout_records(state, &key) {
+/// End probations older than a day, returning the remaining active probation entries in one pass.
+fn sweep_and_probation(state: &HostState, now: i64) -> Vec<Value> {
+    if let Ok(rows) = state.store.kv_get_prefix(ROLLOUT_ROLLBACK_NS, "") {
+        for (key, value) in rows {
+            if let Value::Array(records) = value {
                 if records.len() > 2 {
-                    let _ = retain_rollout_record(state, &key, records.last().unwrap());
+                    if let Some(last) = records.last() {
+                        let _ = retain_rollout_record(state, &key, last);
+                    }
                 }
             }
         }
     }
+    let mut active = Vec::new();
     for (k, r) in probation_records(state) {
         if now - r["at"].as_i64().unwrap_or(0) >= PROBATION_MS {
-            let _ = finalise(state, &k, &r);
+            if finalise(state, &k, &r).is_err() {
+                active.push(probation_entry(&r));
+            }
+        } else {
+            active.push(probation_entry(&r));
         }
     }
+    active
+}
+
+/// End probations older than a day.
+pub fn sweep(state: &HostState, now: i64) {
+    let _ = sweep_and_probation(state, now);
 }
 
 /// The host's own check that a freshly installed version can start: the files it names exist and are not empty.
@@ -1236,10 +1360,10 @@ pub fn rollback(state: &HostState, app_id: &str, scope: &Scope, reason: &str) ->
     let key = probation_key(app_id, scope);
     let rec = state.store.kv_get(PROBATION_NS, &key)?.ok_or_else(|| MiniError::new(ErrorCode::Conflict, "There is no earlier version to go back to.").with_detail(json!({ "reason": "no_probation" })))?;
     let failed = state.store.app_get(app_id, scope)?.ok_or_else(|| MiniError::new(ErrorCode::Conflict, "There is no earlier version to go back to.").with_detail(json!({ "reason": "no_probation" })))?;
-    rollback_locked(state, &failed, &key, &rec, reason)
+    rollback_locked(state, &failed, &key, &rec, Because::Failed(reason))
 }
 
-fn rollback_record(state: &HostState, app_id: &str, scope: &Scope, reason: &str, rec: Value, expected: Option<&InstalledApp>) -> MiniResult<InstalledApp> {
+fn rollback_record(state: &HostState, app_id: &str, scope: &Scope, because: Because, rec: Value, expected: Option<&InstalledApp>) -> MiniResult<InstalledApp> {
     let lock = apps::app_lock(app_id);
     let _guard = lock.lock().unwrap_or_else(|e| e.into_inner());
     let failed = state.store.app_get(app_id, scope)?.ok_or_else(|| MiniError::new(ErrorCode::Conflict, "The app was removed before rollback."))?;
@@ -1248,11 +1372,11 @@ fn rollback_record(state: &HostState, app_id: &str, scope: &Scope, reason: &str,
             return Err(MiniError::new(ErrorCode::Conflict, "The app changed before rollback."));
         }
     }
-    rollback_locked(state, &failed, &probation_key(app_id, scope), &rec, reason)
+    rollback_locked(state, &failed, &probation_key(app_id, scope), &rec, because)
 }
 
 /// [`rollback`] of exactly `failed`, against the probation record `rec` read from `key`. The caller holds `apps::app_lock(&failed.id)`.
-fn rollback_locked(state: &HostState, failed: &InstalledApp, key: &str, rec: &Value, reason: &str) -> MiniResult<InstalledApp> {
+fn rollback_locked(state: &HostState, failed: &InstalledApp, key: &str, rec: &Value, because: Because) -> MiniResult<InstalledApp> {
     let (app_id, scope) = (failed.id.as_str(), &failed.scope);
     let mut prev: InstalledApp = serde_json::from_value(rec["previous"].clone()).map_err(|e| MiniError::internal(format!("The earlier version could not be read: {e}")))?;
     prev.enabled = failed.enabled;
@@ -1262,6 +1386,7 @@ fn rollback_locked(state: &HostState, failed: &InstalledApp, key: &str, rec: &Va
         return Err(MiniError::new(ErrorCode::Conflict, "The earlier package is missing or damaged.").with_detail(json!({ "reason": "previous_gone" })));
     }
     let to = failed.version.clone();
+    let prev_version = prev.version.clone();
     // The failed version's code is about to be replaced: end the work it started first. If a terminal will not
     // close, the failed version stays installed and the probation stays, so the rollback can be asked for again;
     // its worker calls have been stopped and its terminals asked to close all the same.
@@ -1354,6 +1479,23 @@ fn rollback_locked(state: &HostState, failed: &InstalledApp, key: &str, rec: &Va
             Some((now_rows, moved_from, moved_to))
         }
     };
+    // What an app's own server saved: the earlier version gets the copy from before the update only when the update changed the
+    // shape of the data. What the newer version saved since is kept as a copy (service_data.rs).
+    let own_data = crate::service_data::has_own_data(&failed.manifest) || crate::service_data::has_own_data(&prev.manifest);
+    let _servers = own_data.then(|| state.services.hold(app_id));
+    let mut own_data_undo = None;
+    if let Some(copy) = rec["dataCopy"].as_str().filter(|_| failed.manifest.data_version > prev.manifest.data_version) {
+        match crate::service_data::put_back(&state.services, app_id, std::path::Path::new(copy), &to) {
+            Ok(newer) => own_data_undo = Some(newer),
+            Err(e) => {
+                // The newer version stays installed, so what it keeps in Mini goes back too.
+                if let Some((rows, _, moved_to)) = &data_undo {
+                    apps::migrate::restore(state, app_id, rows, *moved_to).map_err(|why| MiniError::internal(format!("{}; {why}", e.message)))?;
+                }
+                return Err(e);
+            }
+        }
+    }
     // Files, record, grants and the probation go back in one transaction, and only while `failed` is still the installed copy
     // and the probation record is the one read here.
     let probation = state.store.kv_get(PROBATION_NS, key)?;
@@ -1366,6 +1508,11 @@ fn rollback_locked(state: &HostState, failed: &InstalledApp, key: &str, rec: &Va
     let prev = match restored {
         Ok(prev) => prev,
         Err(e) => {
+            if let Some(Some(newer)) = &own_data_undo {
+                if let Err(why) = crate::service_data::put_back(&state.services, app_id, newer, &prev_version) {
+                    tracing::warn!(app = app_id, error = %why.message, "the newer data could not be put back");
+                }
+            }
             // The failed version is still the installed one: give it back the data it moved. If that also fails the journal
             // stays and the next start puts it back; the error says so.
             if let Some((rows, _, moved_to)) = &data_undo {
@@ -1383,14 +1530,29 @@ fn rollback_locked(state: &HostState, failed: &InstalledApp, key: &str, rec: &Va
     if failed.dir != prev.dir {
         apps::remove_unused_dir(state, &failed.dir);
     }
-    let msg = if reason == "the Portal rolled back the rollout" {
-        format!("The Portal rolled back {} {to}, so {} is back.", prev.manifest.name, prev.version)
-    } else {
-        format!("{} {to} could not start ({reason}), so {} is back.", prev.manifest.name, prev.version)
+    let name = &prev.manifest.name;
+    // The person's own choice is no failure: no error is kept or announced, and the log names them.
+    let (by, error, msg) = match because {
+        Because::Failed(reason) => ("mini", Some(reason), format!("{name} {to} could not start ({reason}), so {} is back.", prev.version)),
+        Because::Portal => ("portal", Some(PORTAL_REASON), format!("The Portal rolled back {name} {to}, so {} is back.", prev.version)),
+        Because::Person => ("person", None, format!("You rolled back {name} {to}, so {} is back.", prev.version)),
     };
-    history_push(state, app_id, json!({ "at": now_ms(), "from": to, "to": prev.version, "via": rec["via"], "result": "rolled-back", "added": [], "error": reason }));
-    note_error(state, app_id, &to, &msg);
-    state.log(&Actor::System, Some(app_id), "app.update.rolledback", None, msg.clone(), "error", json!({ "from": to, "to": prev.version, "reason": reason }), None, None);
+    let mut line = json!({ "at": now_ms(), "from": to, "to": prev.version, "via": rec["via"], "result": "rolled-back", "added": [], "by": by });
+    let mut data = json!({ "from": to, "to": prev.version, "by": by });
+    let (actor, result) = match error {
+        Some(reason) => {
+            line["error"] = json!(reason);
+            data["reason"] = json!(reason);
+            note_error(state, app_id, &to, &msg);
+            (Actor::System, "error")
+        }
+        None => {
+            note_declined(state, app_id, &to, &msg);
+            (Actor::User, "ok")
+        }
+    };
+    history_push(state, app_id, line);
+    state.log(&actor, Some(app_id), "app.update.rolledback", None, msg, result, data, None, None);
     state.emit(Event::new("apps.changed", json!({ "appId": app_id, "change": "installed" })));
     Ok(prev)
 }
@@ -1412,8 +1574,36 @@ pub fn report_started(state: &HostState, app_id: &str, scope: &Scope, sha256: &s
         // An iframe handshake does not exercise the app's UI or worker, so keep the rollback window.
         return Ok(json!({ "probation": true, "kept": rec["to"] }));
     }
-    let prev = rollback_locked(state, &failed, &key, &rec, error.unwrap_or("it did not start"))?;
+    let prev = rollback_locked(state, &failed, &key, &rec, Because::Failed(error.unwrap_or("it did not start")))?;
     Ok(json!({ "probation": false, "rolledBack": true, "version": prev.version }))
+}
+
+/// The person asked for the version before (`POST /apps/{id}/rollback`): the same rollback a failed start does, of exactly the
+/// installation they were looking at and only while it is on probation, recorded as their choice.
+/// Blocks while it waits for the new version's terminals to exit: call it off the async runtime.
+pub fn rollback_by_person(state: &HostState, app_id: &str, scope: &Scope, sha256: &str, installed_at: i64) -> MiniResult<Value> {
+    let lock = apps::app_lock(app_id);
+    let _one_at_a_time = lock.lock().unwrap_or_else(|e| e.into_inner());
+    let app = state.store.app_get(app_id, scope)?.ok_or_else(|| {
+        // The reason tells this from a host that has no such route (both are 404).
+        MiniError::not_found("That app is not installed.").with_detail(json!({ "reason": "not_installed" }))
+    })?;
+    if app.sha256 != sha256 || app.installed_at != installed_at {
+        return Err(MiniError::new(ErrorCode::Conflict, format!("{} changed since this page was read, so nothing was rolled back. Look at it again first.", app.manifest.name))
+            .with_detail(json!({ "reason": "changed", "version": app.version })));
+    }
+    let key = probation_key(app_id, scope);
+    let rec = state.store.kv_get(PROBATION_NS, &key)?.filter(|r| {
+        r["sha256"].as_str() == Some(sha256) && r["installedAt"].as_i64() == Some(installed_at)
+            // The sweep that ends probations runs now and then; a day is a day also before it has.
+            && now_ms() - r["at"].as_i64().unwrap_or(0) < PROBATION_MS
+    });
+    let Some(rec) = rec else {
+        return Err(MiniError::new(ErrorCode::Conflict, format!("Mini no longer keeps a version of {} to go back to: it does so for 24 hours after an update.", app.manifest.name))
+            .with_detail(json!({ "reason": "no_probation", "version": app.version })));
+    };
+    let prev = rollback_locked(state, &app, &key, &rec, Because::Person)?;
+    Ok(json!({ "rolledBack": true, "from": app.version, "version": prev.version }))
 }
 
 // ---------------------------------------------------------------- per-app extras for GET /apps/{id}
@@ -1439,7 +1629,7 @@ pub fn app_extras(state: &HostState, ctx: &Context, app: &InstalledApp) -> Value
         "updatePolicy": effective_policy(state, &eff, &app.id).to_json(),
         "updateHistory": history(state, &app.id),
         "updatePinned": pin_of(&eff, &app.id),
-        "updateError": last_error(state, &app.id).filter(|e| e["version"] != json!(app.version)).map(|e| json!({ "message": e["message"], "at": e["at"], "version": e["version"] })),
+        "updateError": last_error(state, &app.id).filter(|e| is_failure(e) && e["version"] != json!(app.version)).map(|e| json!({ "message": e["message"], "at": e["at"], "version": e["version"] })),
     })
 }
 
@@ -1490,7 +1680,7 @@ mod tests {
         }
         let mut old = state.store.app_get(&ids[0], &user).unwrap().unwrap();
         old.version = "0.0.1".into();
-        old.manifest.version = "0.0.1".into();
+        std::sync::Arc::make_mut(&mut old.manifest).version = "0.0.1".into();
         state.store.app_upsert(&old).unwrap();
         ids
     }
@@ -1546,7 +1736,7 @@ mod tests {
         seed(&state, &ctx);
         let user = Scope { kind: mini_contract::ScopeKind::User, id: None };
         let mut old = state.store.app_get(&ids[0], &user).unwrap().unwrap();
-        old.manifest.capabilities.retain(|c| AUTO_GRANTED.contains(&c.id.as_str()));
+        std::sync::Arc::make_mut(&mut old.manifest).capabilities.retain(|c| AUTO_GRANTED.contains(&c.id.as_str()));
         state.store.app_upsert(&old).unwrap();
         out.push(json!(prepared_entries(&state, &ctx, None).await.unwrap()));
         out.push(mask(list(&state, &ctx).await.unwrap()));
@@ -1841,13 +2031,51 @@ mod tests {
         assert_eq!(offered(list(&state, &ctx).await.unwrap()), vec![json!(id)]);
         let mut app = state.store.app_get(&id, &user).unwrap().unwrap();
         app.version = current.as_str().unwrap().into();
-        app.manifest.version = app.version.clone();
+        std::sync::Arc::make_mut(&mut app.manifest).version = app.version.clone();
         state.store.app_upsert(&app).unwrap();
         assert_eq!(state_of(prepared_entries(&state, &ctx, None).await.unwrap(), &id), (json!(true), current, json!(false)));
         assert!(offered(list(&state, &ctx).await.unwrap()).is_empty());
         apps::uninstall(&state, &id, &user, true).unwrap();
         assert_eq!(state_of(prepared_entries(&state, &ctx, None).await.unwrap(), &id), (json!(false), Value::Null, json!(false)));
         assert!(offered(list(&state, &ctx).await.unwrap()).is_empty());
+    }
+
+    /// H1 (engine-pack-updates): an engine pack that is behind the bundled one is listed as an offer of kind `pack`, and the
+    /// twelve-hour pass never installs it, even with the person's policy on `auto-safe`: a pack is a big download and the
+    /// person presses the button.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_newer_engine_pack_is_listed_as_a_pack_offer_and_the_auto_pass_leaves_it_for_the_click() {
+        const PACK: &str = "dev.mini.engine.chromium";
+        let (_dir, state) = host();
+        let ctx = state.current_context().unwrap();
+        let user = Scope { kind: mini_contract::ScopeKind::User, id: None };
+        let bytes = apps::local_package_bytes(PACK).expect("the bundled catalogue has the Chromium engine pack");
+        match apps::begin_install(&state, bytes, user.clone(), "local", false, true).unwrap() {
+            apps::InstallOutcome::Installed(_) => {}
+            apps::InstallOutcome::Review(r) => {
+                let caps: Vec<String> = r["capabilities"].as_array().into_iter().flatten().filter_map(|c| c["id"].as_str().map(String::from)).collect();
+                apps::confirm_install(&state, r["id"].as_str().unwrap_or_default(), &caps).unwrap();
+            }
+        }
+        let mut old = state.store.app_get(PACK, &user).unwrap().unwrap();
+        old.version = "0.0.1".into();
+        std::sync::Arc::make_mut(&mut old.manifest).version = "0.0.1".into();
+        state.store.app_upsert(&old).unwrap();
+        set_person_policy(&state, PACK, Policy::AutoSafe).unwrap();
+
+        let offers = list(&state, &ctx).await.unwrap();
+        let offer = offers["updates"].as_array().unwrap().iter().find(|u| u["appId"] == PACK).unwrap_or_else(|| panic!("no offer for the engine pack: {offers}")).clone();
+        assert_eq!(offer["kind"], json!("pack"), "{offer}");
+        assert_eq!(offer["installedVersion"], json!("0.0.1"), "{offer}");
+
+        // Twelve hours later, and a day after that, the pass still leaves it alone.
+        let _ = auto_tick(&state, now_ms()).await;
+        let later = now_ms() + 13 * 3_600_000;
+        assert!(auto_tick(&state, later).await.is_empty(), "an engine pack is never updated by the automatic pass");
+        assert!(auto_tick(&state, later + 24 * 3_600_000).await.is_empty());
+        assert_eq!(state.store.app_get(PACK, &user).unwrap().unwrap().version, "0.0.1", "nothing was installed");
+        let still = list(&state, &ctx).await.unwrap();
+        assert!(still["updates"].as_array().unwrap().iter().any(|u| u["appId"] == PACK), "the offer waits for the click: {still}");
     }
 
     /// Golden: one pass of `offers_recorded` gives what `offers`, `record_seen`, `offers` again gave, and writes the same map.
@@ -1893,7 +2121,7 @@ mod tests {
         std::fs::write(old_dir.join(".sha256"), "").unwrap();
         std::fs::create_dir_all(&new_dir).unwrap();
         let mut prev = InstalledApp { id: "example".into(), version: "1".into(), manifest: Default::default(), scope: scope.clone(), enabled: true, required: false, source: "portal:account".into(), sha256: String::new(), installed_at: 0, dir: old_dir.clone() };
-        prev.manifest.capabilities.push(mini_contract::CapabilityRequest { id: "host.process".into(), reason: String::new(), constraints: Map::new() });
+        std::sync::Arc::make_mut(&mut prev.manifest).capabilities.push(mini_contract::CapabilityRequest { id: "host.process".into(), reason: String::new(), constraints: Map::new() });
         let mut current = prev.clone();
         current.version = "2".into();
         current.dir = new_dir;
@@ -1902,8 +2130,15 @@ mod tests {
         state.store.app_upsert(&current).unwrap();
         let grant = Grant { id: "grant".into(), app_id: "example".into(), capability: "net.fetch".into(), constraints: json!({}), scope: scope.clone(), decision: mini_contract::RuleDecision::Allow, granted_by: "user".into(), created_at: 0, expires_at: None };
         state.store.grant_insert(&grant).unwrap();
-        on_updated(state, &prev, &current, std::slice::from_ref(&grant), std::slice::from_ref(&grant), &UpdateInfo { from: "1".into(), added: vec![], via: "click".into() }, None).unwrap();
+        on_updated(state, &prev, &current, std::slice::from_ref(&grant), std::slice::from_ref(&grant), &UpdateInfo { from: "1".into(), added: vec![], via: "click".into() }, None, None).unwrap();
         state.store.grants_delete_for_app("example", Some(&scope)).unwrap();
+        // A day is a day for the person's rollback too, also before the sweep has ended the probation.
+        let key = probation_key("example", &scope);
+        let mut late = state.store.kv_get(PROBATION_NS, &key).unwrap().unwrap();
+        late["at"] = json!(now_ms() - PROBATION_MS);
+        state.store.kv_set(PROBATION_NS, &key, &late).unwrap();
+        let refused = rollback_by_person(state, "example", &scope, &current.sha256, current.installed_at).unwrap_err();
+        assert_eq!((refused.code, refused.detail.unwrap()["reason"].clone()), (ErrorCode::Conflict, json!("no_probation")));
         let mut stale = current.clone();
         stale.version = "different".into();
         assert!(!state.store.app_rollback_if_unchanged(&stale, &prev, &[], &[], None).unwrap());
@@ -1913,7 +2148,7 @@ mod tests {
         assert!(old_dir.is_dir());
         assert_eq!(report_started(state, "example", &scope, &current.sha256, current.installed_at, false, None).unwrap()["probation"], false);
         let rec = rollout_records(state, &probation_key("example", &scope)).unwrap().remove(0);
-        let restored = rollback_record(state, "example", &scope, "the Portal rolled back the rollout", rec, Some(&current)).unwrap();
+        let restored = rollback_record(state, "example", &scope, Because::Portal, rec, Some(&current)).unwrap();
         assert_eq!(restored.version, "1");
         assert!(!restored.enabled);
         assert!(restored.required);
@@ -1943,6 +2178,70 @@ mod tests {
         assert_eq!(permissions_added(&v1, &rw)[0]["id"], "host.fs");
         let ro = json!({ "capabilities": [{"id": "host.fs", "roots": ["${workspace}"], "mode": "r"}] });
         assert!(permissions_added(&v1, &ro).is_empty());
+
+        let server = |confined: Value| json!({"capabilities": [{"id": "host.service", "commands": ["python3"], "confined": confined}]});
+        let free = json!({"capabilities": [{"id": "host.service", "commands": ["python3"]}]});
+        assert_eq!(permissions_added(&server(json!(true)), &free)[0]["change"], "wider", "a server let out of its limits asks again");
+        assert_eq!(permissions_added(&server(json!(true)), &server(json!(false)))[0]["change"], "wider");
+        assert!(permissions_added(&server(json!(true)), &server(json!(true))).is_empty());
+    }
+
+    #[test]
+    fn a_limit_left_out_is_wider_and_a_limit_added_is_not() {
+        let caps = |c: Value| json!({ "capabilities": [c] });
+        let wider = |a: &Value, b: &Value| permissions_added(&caps(a.clone()), &caps(b.clone())).len() == 1;
+        // (held back, let go): taking the update from left to right asks, the other way round does not.
+        for (held, free) in [
+            (json!({"id": "net.fetch", "hosts": ["a.test"], "publicOnly": true}), json!({"id": "net.fetch", "hosts": ["a.test"]})),
+            (json!({"id": "net.fetch", "hosts": ["a.test"], "publicOnly": true}), json!({"id": "net.fetch", "hosts": ["a.test"], "publicOnly": false})),
+            (json!({"id": "host.service", "commands": ["python3"], "confined": true}), json!({"id": "host.service", "commands": ["python3"]})),
+            // Without `roots` a program starts in any folder.
+            (json!({"id": "host.process", "commands": ["git"], "roots": ["${workspace}"]}), json!({"id": "host.process", "commands": ["git"]})),
+            (json!({"id": "host.process", "commands": ["git"], "roots": ["${workspace}"]}), json!({"id": "host.process", "commands": ["git"], "roots": null})),
+            (json!({"id": "net.fetch", "hosts": ["a.test"]}), json!({"id": "net.fetch", "hosts": ["a.test"], "askLocal": true})),
+            (json!({"id": "host.fs", "roots": ["${workspace}"]}), json!({"id": "host.fs", "roots": ["${workspace}"], "mode": "rw"})),
+        ] {
+            assert!(wider(&held, &free), "{held} -> {free}");
+            assert!(!wider(&free, &held), "{free} -> {held}");
+        }
+        // Files and git without `roots` mean the workspace folder: more than one folder in it, no more than all of it.
+        for id in ["host.fs", "host.git"] {
+            assert!(wider(&json!({"id": id, "roots": ["/srv/notes"]}), &json!({"id": id})), "{id}");
+            assert!(!wider(&json!({"id": id, "roots": ["${workspace}"]}), &json!({"id": id})), "{id}");
+            assert!(!wider(&json!({"id": id}), &json!({"id": id, "roots": ["${workspace}"], "mode": "r"})), "{id}");
+        }
+        // A list that is what the app reaches: without it, it reaches nothing.
+        assert!(!wider(&json!({"id": "net.fetch", "hosts": ["a.test"]}), &json!({"id": "net.fetch"})));
+        assert!(!wider(&json!({"id": "system.read", "fields": ["cpu"]}), &json!({"id": "system.read"})));
+        // A limit this Mini has no word for counts as one.
+        assert!(wider(&json!({"id": "net.fetch", "hosts": ["a.test"], "perDay": 10}), &json!({"id": "net.fetch", "hosts": ["a.test"]})));
+    }
+
+    #[test]
+    fn actions_an_agent_would_be_asked_about_less_are_named() {
+        let of = |actions: Value| -> mini_contract::Manifest {
+            serde_json::from_value(json!({
+                "schema": "mini.app/v1", "id": "dev.test.board", "name": "Board", "version": "1.0.0", "publisher": {"id": "acme", "name": "Acme"},
+                "entry": {"ui": "ui/index.html"}, "views": [{"id": "main", "title": "Main", "slots": ["pane"]}], "actions": actions,
+            }))
+            .unwrap()
+        };
+        let one = |extra: Value| {
+            let mut a = json!({ "id": "board.a.v1", "title": "Send it", "sideEffect": "external", "handler": "worker" });
+            for (k, v) in extra.as_object().unwrap() {
+                a[k] = v.clone();
+            }
+            of(json!([a]))
+        };
+        let less = |a: Value, b: Value| asks_less(&one(a), &one(b));
+        assert_eq!(less(json!({}), json!({"sideEffect": "none", "title": "Look at it"})), ["Send it"], "named as the person knows it");
+        assert_eq!(less(json!({"sideEffect": "destructive"}), json!({})), ["Send it"]);
+        assert_eq!(less(json!({"asks": "every-time"}), json!({})), ["Send it"]);
+        assert_eq!(less(json!({"reads": "sealed"}), json!({})), ["Send it"]);
+        assert!(less(json!({}), json!({})).is_empty());
+        assert!(less(json!({"sideEffect": "none"}), json!({"sideEffect": "destructive", "asks": "every-time", "reads": "sealed"})).is_empty(), "asked about more");
+        assert!(asks_less(&of(json!([])), &one(json!({"sideEffect": "none"}))).is_empty(), "a new action is new, not softened");
+        assert!(asks_less(&one(json!({})), &of(json!([]))).is_empty(), "a removed one cannot run");
     }
 
     #[test]
@@ -1956,7 +2255,12 @@ mod tests {
         // New: asked like any new capability, and the review names the actions.
         let a = permissions_added(&none, &kept);
         assert_eq!(a[0]["change"], "new");
-        assert_eq!(a[0]["label"], "Can use only these actions of other apps: *.kept.list.v1, *.kept.about.v1");
+        assert_eq!(a[0]["label"], "Can use only these actions of other apps: any app that has it (kept list, kept about)");
+        // Mini's own apps are named by what the person knows them as, installed or not.
+        let spending = caps(json!({"id": "actions.invoke", "actions": ["spending.add.v1", "acme.invoice_line.send.v2"]}));
+        let label = permissions_added(&none, &spending)[0]["label"].as_str().unwrap().to_string();
+        assert!(label.starts_with("Can use only these actions of other apps: Spending (add ") && label.ends_with(") and Acme (invoice line send)"), "{label}");
+        assert!(!label.contains(".v"), "{label}");
         assert!(permissions_added(&open, &kept).is_empty(), "narrowing an open grant needs no review");
         assert!(permissions_added(&kept, &list).is_empty(), "fewer actions are not more");
         assert_eq!(permissions_added(&kept, &more)[0]["change"], "wider");

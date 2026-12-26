@@ -2,7 +2,9 @@
 // Pure data and lookups, so the page, its search and the command palette all read the same names and cannot drift apart.
 // Every section keeps its id: old links, aliases and search results still land where the setting lives.
 
-export type Section = "appearance" | "general" | "shortcuts" | "menubar" | "notifications" | "voice" | "lasso" | "workspaces" | "engine" | "agent" | "models" | "agents" | "mcp-servers" | "vault" | "privacy" | "accounts" | "developer" | "diagnostics" | "running" | "about" | "relay" | "channels" | "handoff" | "labs";
+import { onLinux } from "../../state/desktopWords";
+
+export type Section = "appearance" | "general" | "tabs" | "shortcuts" | "menubar" | "notifications" | "voice" | "lasso" | "workspaces" | "engine" | "agent" | "models" | "agents" | "mcp-servers" | "vault" | "privacy" | "accounts" | "developer" | "diagnostics" | "running" | "about" | "relay" | "channels" | "handoff" | "labs";
 
 export interface NavTab {
   section: Section;
@@ -25,13 +27,14 @@ export interface NavItem {
 
 export const SETTINGS_NAV: readonly NavItem[] = [
   { id: "general", label: "General", icon: "gear", tabs: [
-    { section: "general", label: "General", keywords: ["start page", "layout", "login", "background", "tips", "quicklinks", "import"] },
+    { section: "general", label: "General", keywords: ["start page", "layout", "login", "background", "tips", "quicklinks", "import", "launcher", "commands", "aliases", "hidden"] },
+    { section: "tabs", label: "Tabs", keywords: ["tab layout", "sleep", "tidy", "tab groups", "memory"] },
     // Its own side-list item until round 2; a tab here keeps the list within ten, and its id and address are unchanged.
     { section: "shortcuts", label: "Shortcuts", keywords: ["keyboard", "keys", "hotkeys", "hyper key"] },
   ] },
   { id: "appearance", label: "Appearance", icon: "eye", tabs: [
     { section: "appearance", label: "Look", keywords: ["theme", "dark", "light", "sidebar", "accent", "text size", "font", "contrast", "motion", "density", "accessibility"] },
-    { section: "menubar", label: "Menu bar", keywords: ["tray", "popover", "widgets", "quick actions"] },
+    { section: "menubar", label: onLinux("System tray", "Menu bar"), keywords: ["tray", "popover", "widgets", "quick actions"] },
   ] },
   { id: "notifications", label: "Notifications", icon: "bell", tabs: [
     { section: "notifications", label: "Notifications", keywords: ["alerts", "banners", "do not disturb"] },
@@ -40,14 +43,14 @@ export const SETTINGS_NAV: readonly NavItem[] = [
     { section: "voice", label: "Voice", keywords: ["microphone", "speech", "talk", "speak replies"] },
   ] },
   { id: "agent", label: "Agent", icon: "agent", tabs: [
-    { section: "agent", label: "Access", keywords: ["rules", "approvals", "permissions", "ask mode", "trust", "ledger", "trust ledger", "strike a yes", "restore a yes", "renew a yes"] },
-    { section: "models", label: "Models", keywords: ["providers", "api key", "ollama", "anthropic", "openai", "harness"] },
+    { section: "agent", label: "Access", keywords: ["rules", "approvals", "permissions", "allowed", "ask mode", "trust", "ledger", "trust ledger", "strike a yes", "restore a yes", "renew a yes"] },
+    { section: "models", label: "Models", keywords: ["ai service", "providers", "api key", "ollama", "anthropic", "openai", "harness"] },
     { section: "lasso", label: "Selection shortcuts", keywords: ["lasso", "selection", "summarize", "translate", "explain"] },
     { section: "agents", label: "Connected agents", keywords: ["outside agents", "external", "cli", "mcp clients"], advanced: true },
     { section: "mcp-servers", label: "Tools for the agent", keywords: ["mcp servers", "mcp", "tools", "servers"], advanced: true },
   ] },
   { id: "privacy", label: "Privacy and security", icon: "lock", tabs: [
-    { section: "privacy", label: "Privacy and data", keywords: ["encryption", "lock", "passphrase", "backup", "history", "clipboard", "retention"] },
+    { section: "privacy", label: "Privacy and data", keywords: ["encryption", "lock", "passphrase", "backup", "back up", "automatic backup", "restore", "import", "export", "history", "clipboard", "retention"] },
     { section: "vault", label: "Vault", keywords: ["passwords", "secrets", "keys", "logins"] },
   ] },
   { id: "accounts", label: "Accounts", icon: "org", tabs: [
@@ -97,7 +100,7 @@ export function visibleTabs(item: NavItem, flags: NavFlags, current?: string): N
 
 /** The section an item opens on when picked from the side list: its first tab. */
 export function firstSection(item: NavItem, flags: NavFlags): Section {
-  return (visibleTabs(item, flags)[0] ?? item.tabs[0]!).section;
+  return (visibleTabs(item, flags)[0] ?? item.tabs[0]).section;
 }
 
 /** A section's own name: its tab's name ("Models"); an item with one section has the item's name ("General"). */

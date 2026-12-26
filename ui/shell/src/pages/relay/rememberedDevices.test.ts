@@ -95,7 +95,7 @@ describe("Pairing: remember this device", () => {
     const pair = vi.spyOn(api, "pairRelay").mockResolvedValue(grant());
     await mount();
     expect(button("Remember this device").getAttribute("aria-checked")).toBe("false");
-    expect(root.textContent).toContain("Each device needs a fresh pairing code after Relay restarts");
+    expect(root.textContent).toContain("The device needs a new link each time remote access is turned on");
     await act(() => button("Create pairing link").click()); await settle();
     expect(pair).toHaveBeenCalledWith("full");
   });

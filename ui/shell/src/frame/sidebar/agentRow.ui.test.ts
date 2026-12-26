@@ -1,13 +1,14 @@
 // @vitest-environment happy-dom
-// Agent presence in the sidebar (TAB-22): a chat whose run is going carries the step as a live line under its title and the run
-// is not drawn twice; a run that waits on the person wears the "Needs you" ring; a run drawn alone leads with its chat.
+// Agent presence in the sidebar (TAB-22): a chat whose run is going keeps its one line and carries one small mark, the run is not
+// drawn twice, and the step is in the tooltip and the spoken name; a run that waits, or stopped, has a mark of its own shape.
 import { afterEach, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { EntryMenu, EntryRow, type MenuAt } from "./rows";
 import { sidebarCommand } from "./commands";
 import { DEFAULT_ROW_SHOW } from "../../state/rowFacts";
-import { rowShow } from "../../state/sidebar";
+import { rowShow, sidebarEntries } from "../../state/sidebar";
+import { apps } from "../../state/store";
 import type { Node, SbEntry } from "../../state/sidebarModel";
 
 vi.mock("./commands", () => ({ sidebarCommand: vi.fn(async () => ({ done: true })) }));
@@ -25,21 +26,44 @@ const draw = (node: Node, onMenu: (m: MenuAt) => void = () => {}) => act(() => r
 const rows = () => [...root.querySelectorAll<HTMLElement>(".sb-item")];
 const first = (): HTMLElement => { const r = root.querySelector<HTMLElement>(".sb-item"); if (!r) throw new Error("no row"); return r; };
 
-afterEach(() => { act(() => render(null, root)); rowShow.value = DEFAULT_ROW_SHOW; vi.clearAllMocks(); });
+afterEach(() => { act(() => render(null, root)); rowShow.value = DEFAULT_ROW_SHOW; sidebarEntries.value = []; apps.value = []; vi.clearAllMocks(); });
 
-it("puts the step the run is on under the chat's title, once", () => {
+const mark = (el: HTMLElement = first()) => [...el.querySelectorAll<HTMLElement>(".sb-run")].map((m) => m.dataset.run);
+
+it("marks a chat whose run is going, on its one line, and draws no second row", () => {
+  draw({ entry: { ...chat, state: {} }, children: [] });
+  const calm = first().querySelector(".sb-r")?.children.length;
   draw({ entry: chat, children: [{ entry: run(), children: [] }] });
   expect(rows()).toHaveLength(1);
   const row = first();
-  expect(row.classList.contains("sb-live-row")).toBe(true);
-  expect(row.querySelector(".sb-two .t")?.textContent).toBe("Ring buffers");
-  expect(row.querySelector(".sb-live")?.textContent).toBe("Comparing 212 rows…");
-  expect(row.classList.contains("needs")).toBe(false);
+  expect(row.querySelector(".t")?.textContent).toBe("Ring buffers");
+  expect(row.textContent).not.toContain("Comparing");
+  // The same boxes as a row at rest: the name keeps its place, and the icon has no second mark on it.
+  expect(row.querySelector(".sb-r")?.children.length).toBe(calm);
+  expect(row.querySelector(".sb-fb")).toBeNull();
+  expect(mark()).toEqual(["working"]);
+  expect(row.querySelector(".sb-run .mini-spin")).not.toBeNull();
   expect(row.querySelector(".sb-r")?.getAttribute("aria-label")).toContain("Comparing 212 rows…");
-  // The run's spinner stays on the row that carries it; a waiting run has none.
-  expect(row.querySelector(".sb-right .mini-spin")).not.toBeNull();
+  expect(row.querySelector(".sb-r")?.getAttribute("title")).toBe("Ring buffers\nComparing 212 rows…");
+});
+
+it("finds the run of a chat in a list that does not nest", () => {
+  apps.value = [{ id: AGENT, enabled: true, scope: { kind: "local" }, manifest: { id: AGENT, name: "Agent", capabilities: [] } }] as never;
+  sidebarEntries.value = [chat, run()];
+  draw({ entry: chat, children: [] });
+  expect(mark()).toEqual(["working"]);
+  act(() => { sidebarEntries.value = [chat, waits()]; });
+  expect(mark()).toEqual(["needs"]);
+  act(() => { sidebarEntries.value = [chat]; });
+  expect(mark()).toEqual([]);
+});
+
+it("draws no turning ring when the person turned Activity off, and still says that a run waits", () => {
+  rowShow.value = { ...DEFAULT_ROW_SHOW, activity: false };
+  draw({ entry: chat, children: [{ entry: run(), children: [] }] });
+  expect(mark()).toEqual([]);
   draw({ entry: chat, children: [{ entry: waits(), children: [] }] });
-  expect(root.querySelector(".sb-right .mini-spin")).toBeNull();
+  expect(mark()).toEqual(["needs"]);
 });
 
 it("keeps the chat's other children as rows of their own", () => {
@@ -49,12 +73,19 @@ it("keeps the chat's other children as rows of their own", () => {
   expect(root.querySelector(".sb-disc")).not.toBeNull();
 });
 
-it("rings a row whose run waits on the person, and says so", () => {
-  draw({ entry: chat, children: [{ entry: waits(), children: [] }] });
-  const row = first();
-  expect(row.classList.contains("needs")).toBe(true);
-  expect(row.querySelector(".sb-live")?.textContent).toBe("Needs your approval");
-  expect(row.querySelector(".sb-r")?.getAttribute("aria-label")).toMatch(/needs you$/);
+it("tells a run that waits on the person and one that stopped apart by shape and in words, with no dot beside them", () => {
+  const unread = { ...chat, state: { agent: true, unread: true } };
+  draw({ entry: unread, children: [{ entry: waits(), children: [] }] });
+  expect(mark()).toEqual(["needs"]);
+  const hand = first().querySelector(".sb-run svg")?.innerHTML;
+  expect(first().querySelector(".mini-spin, .sb-dot")).toBeNull();
+  expect(first().querySelector(".sb-r")?.getAttribute("aria-label")).toMatch(/Needs your approval, needs you$/);
+  draw({ entry: { ...unread, state: { unread: true } }, children: [{ entry: run({ title: "Interrupted", state: { unread: true } }), children: [] }] });
+  expect(rows()).toHaveLength(1);
+  expect(mark()).toEqual(["stopped"]);
+  expect(first().querySelector(".sb-run svg")?.innerHTML).not.toBe(hand);
+  expect(first().querySelector(".mini-spin, .sb-dot")).toBeNull();
+  expect(first().querySelector(".sb-r")?.getAttribute("aria-label")).toMatch(/Interrupted, stopped$/);
 });
 
 it("offers the run's own actions on the row that carries it", async () => {
@@ -72,25 +103,21 @@ it("offers the run's own actions on the row that carries it", async () => {
   expect(sidebarCommand).toHaveBeenCalledWith(expect.objectContaining({ id: "run:r1" }), "action", { action: "stop" });
 });
 
-it("leads a run drawn alone with its chat and puts the step under it", () => {
+it("names a run drawn alone by its chat", () => {
   draw({ entry: run(), children: [] });
-  const row = first();
-  expect(row.querySelector(".sb-two .t")?.textContent).toBe("Ring buffers");
-  expect(row.querySelector(".sb-live")?.textContent).toBe("Comparing 212 rows…");
-  // The subtitle is the first line now, so it is not drawn again as the detail.
+  expect(first().querySelector(".t")?.textContent).toBe("Ring buffers");
+  expect(mark()).toEqual(["working"]);
+  // The subtitle is the name now, so it is not drawn again as the detail.
   rowShow.value = { ...DEFAULT_ROW_SHOW, detail: true };
   draw({ entry: run(), children: [] });
   expect(root.querySelector(".sb-sub")).toBeNull();
   draw({ entry: waits(), children: [] });
-  expect(first().classList.contains("needs")).toBe(true);
+  expect(mark()).toEqual(["needs"]);
 });
 
-it("leaves ordinary rows, interrupted runs and redacted runs as they were", () => {
+it("leaves ordinary rows and redacted runs as they were", () => {
   draw({ entry: { ...chat, state: {} }, children: [] });
-  expect(root.querySelector(".sb-live")).toBeNull();
-  draw({ entry: run({ title: "Interrupted", state: { unread: true } }), children: [] });
-  expect(root.querySelector(".sb-live")).toBeNull();
-  expect(first().querySelector(".t")?.textContent).toBe("Interrupted");
+  expect(mark()).toEqual([]);
   draw({ entry: run({ title: "Private run", subtitle: undefined, redacted: true }), children: [] });
-  expect(root.querySelector(".sb-live")).toBeNull();
+  expect(first().querySelector(".t")?.textContent).toBe("Private run");
 });

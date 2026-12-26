@@ -7,12 +7,14 @@
 // Kept calm (docs/dev/SIMPLE_FIRST.md): All apps leaves out what Pinned and Recent already show (search still finds every app),
 // the field says how many apps there are, and the footer holds Library, Manage apps and More…, which shows the keyboard tips.
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Button, Icon, Kbd, formatShortcut, useExit, useFocusScope, useOverlayHold } from "@mini/kit";
+import { Button, Icon, Kbd, formatShortcut, useExit, useFocusScope, useOverlayHold, enterWord } from "@mini/kit";
 import { numberedTiles, tileDigit, type LauncherApp } from "../state/launcherModel";
 import { arrangeApp, arrangeFor, arrangeOptionsFor, launcher, launcherApps, launcherDrag, launcherGroups, movePin, openApp, reorderPin, wireLauncher, type LauncherGroupId } from "../state/launcher";
 import { DRAG_THRESHOLD, pinIndexAt, zoneAt, type ArrangeOption } from "../state/launcherArrange";
 import { openCore, winH, winW } from "../state/store";
-import { wireUpdates } from "../state/updates";
+import { offerFor, updateOffers, updateReview, wireUpdates } from "../state/updates";
+import { focusIsLost } from "../pages/common/keepPlace";
+import { UpdateAllButton } from "../pages/library/UpdateAllButton";
 import { Tile, type TileProps } from "./launcher/Tile";
 import { DropTargets } from "./launcher/DropTargets";
 import { focusFrontView, focusOrigin, returnFocus } from "./focusReturn";
@@ -41,7 +43,7 @@ function searchSaid(q: string, results: LauncherApp[] | null): string {
   if (!results) return "";
   const [top] = results;
   if (!top) return `Nothing matches "${q.trim()}".`;
-  return `${results.length} ${results.length === 1 ? "app matches" : "apps match"}. Return opens ${top.app.manifest.name}.`;
+  return `${results.length} ${results.length === 1 ? "app matches" : "apps match"}. ${enterWord()} opens ${top.app.manifest.name}.`;
 }
 
 /** The launcher's nearest tile in a direction, by geometry (the grid wraps with the window, so rows and columns are not fixed). */
@@ -65,7 +67,15 @@ const PINNED_TILES = '.lc-grid[data-group="pinned"] .lc-row';
 const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 
 export function Launcher() {
-  const [q, setQ] = useState("");
+  const [q, setText] = useState("");
+  // The panel keeps the height it had while the person searches: at the first letter it shrank to one row, and grew back with the last.
+  const held = useRef(0);
+  const typed = useRef("");
+  const setQ = (t: string) => {
+    if (!typed.current.trim() && t.trim()) held.current = root.current?.querySelector<HTMLElement>(".lc-body")?.offsetHeight ?? 0;
+    typed.current = t;
+    setText(t);
+  };
   const [arrGroup, setArrGroup] = useState<LauncherGroupId>("pinned");
   const root = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
@@ -88,8 +98,8 @@ export function Launcher() {
   };
   const arrGroupRef = useRef(arrGroup);
   arrGroupRef.current = arrGroup;
-  // Escape ends a drag, then closes the arrange bar, then the launcher. (Reads signals and refs only: the scope keeps the first closure.)
-  useFocusScope(root, { onEscape: () => { if (cancelDrag.current) cancelDrag.current(); else if (closeBar()) tileOf(refocus.current!.id, refocus.current!.group)?.focus(); else close(); }, trap: true, autofocus: false, restore: false });
+  // Escape ends a drag, then closes the arrange bar, then clears what is typed, as in the command bar, then closes the launcher. (Reads signals and refs only: the scope keeps the first closure.)
+  useFocusScope(root, { onEscape: () => { if (cancelDrag.current) cancelDrag.current(); else if (closeBar()) tileOf(refocus.current!.id, refocus.current!.group)?.focus(); else if (typed.current) { setQ(""); input.current?.focus(); } else close(); }, trap: true, autofocus: false, restore: false });
   useOverlayHold("launcher"); // native pages are swapped for pictures while it is open
   // Focus goes to the search field before paint, so what had it is read here first (the scope above would find the field itself).
   // It goes back there when the launcher closes, unless an app was opened: then the keyboard follows into that app.
@@ -101,6 +111,9 @@ export function Launcher() {
     return () => { if (!wentOn.current) returnFocus(opener.current); };
   }, []);
   useEffect(() => { wireLauncher(); wireUpdates(); }, []);
+  // An update that asks for more opens its review as a dialog of the window, which sits under this panel: make way for it.
+  const asking = !!updateReview.value;
+  useEffect(() => { if (asking) { wentOn.current = true; close(); } }, [asking]);
   useEffect(() => () => { cancelDrag.current?.(); arrangeFor.value = null; launcherDrag.value = null; }, []);
   // A reordered tile's node is moved in the document, which drops its focus: give it back.
   useLayoutEffect(() => {
@@ -119,7 +132,7 @@ export function Launcher() {
   const installed = launcherApps.value.length;
   // With every app in the one place ("Personal" on each row), the place badge tells nothing, so rows leave it out.
   const every = grouped.results ? launcherGroups("").all : grouped.all;
-  const oneScope = every.length > 0 && every.every((r) => r.badges.length === 1 && r.badges[0]!.label === every[0]!.badges[0]?.label);
+  const oneScope = every.length > 0 && every.every((r) => r.badges.length === 1 && r.badges[0].label === every[0].badges[0]?.label);
   const open = (r: LauncherApp) => { if (dragged.current) return; arrangeFor.value = null; wentOn.current = true; close(); openApp(r.app); focusFrontView(); };
   // Return in the field opens the first tile. While searching, that result is marked on screen (a ↵ hint) and said in
   // the live line; the field keeps real focus, so it does not point assistive tech at a tile that is not an option.
@@ -195,14 +208,14 @@ export function Launcher() {
   };
 
   const dragOptions: ArrangeOption[] = drag ? arrangeOptionsFor(launcherApps.value.find((a) => a.id === drag.appId) ?? ({ manifest: { name: "", views: [] } } as never)) : [];
-  const pinGap = drag && drag.over && typeof drag.over !== "string" ? drag.over.pinIndex : null;
+  const pinGap = drag?.over && typeof drag.over !== "string" ? drag.over.pinIndex : null;
   const tile: Parameters<typeof Group>[0]["tile"] = (r, group, index, count) => {
     const isArranging = arranging === r.app.id && arrGroup === group;
     const lifted = drag?.appId === r.app.id && drag.from === group;
     return {
       arranging: isArranging,
       options: isArranging ? arrangeOptionsFor(r.app) : undefined,
-      lift: lifted ? { dx: drag!.x - dragFrom.current.x, dy: drag!.y - dragFrom.current.y } : undefined,
+      lift: lifted ? { dx: drag.x - dragFrom.current.x, dy: drag.y - dragFrom.current.y } : undefined,
       gap: group === "pinned" && pinGap !== null && !lifted ? (pinGap === index ? "before" : pinGap === count && index === count - 1 ? "after" : undefined) : undefined,
       digit: digitOf(group, r.app.id),
       isDefault: group === "results" && r.app.id === defaultId,
@@ -272,7 +285,7 @@ export function Launcher() {
             role="combobox" aria-expanded={shown > 0} aria-controls="lc-body" aria-autocomplete="list" />
           {q.trim() && <span class="lc-count num" aria-hidden="true">{`${g.results?.length ?? 0} of ${installed}`}</span>}
         </div>
-        <div class="lc-body" id="lc-body" role="region" aria-label={g.results ? "Matching apps" : "Apps"}>
+        <section class="lc-body" id="lc-body" style={g.results && held.current ? { boxSizing: "border-box", flexBasis: `${held.current}px` } : undefined} aria-label={g.results ? "Matching apps" : "Apps"}>
           {g.results ? (
             g.results.length ? <Group id="results" title="Results" rows={g.results} tile={tile} />
               : <div class="lc-empty">Nothing matches "{q.trim()}".<Button size="sm" onClick={() => { close(); openCore("library"); }}>Find it in the Library</Button></div>
@@ -285,16 +298,17 @@ export function Launcher() {
               <Group id="all" title="All apps" rows={g.all} tile={tile} />
             </>
           )}
-        </div>
+        </section>
         <div class="lc-foot">
           <Button size="sm" kind="ghost" onClick={() => { close(); openCore("library"); }}>Library</Button>
           <Button size="sm" kind="ghost" onClick={() => { close(); openCore("library", "installed"); }}>Manage apps</Button>
           {tips ? (
             <>
-              <span><Kbd>↑↓←→</Kbd> move</span><span><Kbd>↵</Kbd> open</span>{numbered.length > 0 && <span><Kbd>{`${formatShortcut("Mod+1")}–${numbered.length}`}</Kbd> open by number</span>}<span><Kbd>{formatShortcut("Alt+Enter")}</Kbd> open as…</span><span>Drag a tile to arrange it</span>
-              <span><Kbd>esc</Kbd> close</span>
+              <span><Kbd>↑↓←→</Kbd> move</span><span><Kbd>{formatShortcut("Enter")}</Kbd> open</span>{numbered.length > 0 && <span><Kbd>{`${formatShortcut("Mod+1")}–${numbered.length}`}</Kbd> open by number</span>}<span><Kbd>{formatShortcut("Alt+Enter")}</Kbd> open as…</span><span>Drag a tile to arrange it</span>{g.pinned.length > 1 && <span><Kbd>{formatShortcut("Alt+Shift+ArrowLeft")}</Kbd><Kbd>{formatShortcut("Alt+Shift+ArrowRight")}</Kbd> move a pin</span>}
+              <span><Kbd>esc</Kbd> {q ? "clear" : "close"}</span>
             </>
           ) : <Button size="sm" kind="ghost" onClick={showTips}>{MORE_LABEL}</Button>}
+          <UpdateAllButton class="lc-all" offers={launcherApps.value.flatMap((a) => offerFor(a.id, updateOffers.value[a.id]) ?? [])} onGone={() => { if (focusIsLost()) input.current?.focus(); }} />
         </div>
       </div>
       {drag && <DropTargets options={dragOptions} over={typeof drag.over === "string" ? drag.over : null} />}

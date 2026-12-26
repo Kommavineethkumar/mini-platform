@@ -92,7 +92,7 @@ const spawns = (id: string, listed: Omit<Listed, "id" | "status">) => async () =
 
 it("says where the new session will open and starts it there, with the old name", async () => {
   await startWithEndedPane({ cwd: "/work/api", name: "server" });
-  expect(ended()?.textContent).toContain("A new session opens in /work/api.");
+  expect(ended()?.textContent).toContain("A new session opens in /work/api");
   expect(ended()?.textContent).not.toContain("Nothing was restarted");
   expect(fixture.spawn).not.toHaveBeenCalled(); // nothing restarts by itself
 

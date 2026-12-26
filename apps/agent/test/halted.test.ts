@@ -30,6 +30,12 @@ describe("AGT-09 · Halted safely: what finished and what was left", () => {
     expect(h.unsure).toEqual([]);
   });
 
+  it("says it stopped part way through its answer when some of it is there, and before doing anything when none is", () => {
+    expect(haltedSummary(run()).lead).toBe("It stopped before doing anything.");
+    expect(haltedSummary(run({ segments: [{ type: "text", text: "Spring makes each bean" }] })).lead).toBe("It stopped part way through its answer.");
+    expect(haltedSummary(run({ segments: [{ type: "text", text: " " }] })).lead).toBe("It stopped before doing anything.");
+  });
+
   it("counts an approved plan before the checklist, and never a plan-mode run's plan (that plan is its answer)", () => {
     const plan = { id: "p", title: "Tidy", summary: "", status: "executing" as const, createdAt: 1, steps: [{ id: "a", text: "Sort PDFs", status: "done" as const }, { id: "b", text: "Sort images", status: "in_progress" as const }, { id: "c", text: "Delete empties", status: "pending" as const }] };
     expect(haltedSummary(run({ steps: moves(2), plan, todo: todo(1, 1) })).counts).toBe("1 of 3 plan steps is done; 2 are left.");
@@ -45,7 +51,7 @@ describe("AGT-09 · Halted safely: what finished and what was left", () => {
       { id: "k4", subRunId: "x4", task: "Sort video", status: "running", startedAt: 1 },
     ] });
     const h = haltedSummary(run({ steps: [step("List Downloads", { risk: "read" }), fan] }));
-    expect(h.counts).toBe("1 of 4 sub-tasks is done, 1 failed; 2 are left.");
+    expect(h.counts).toBe("1 of 4 parts is done, 1 failed; 2 are left.");
     expect(h.left).toEqual(["Sort music", "Sort video"]);
     expect(h.title).toBe("Stopped");
   });
@@ -74,8 +80,8 @@ describe("AGT-09 · Halted safely: what finished and what was left", () => {
     expect(unsettled.unsure).toEqual(["“Send the report” was started and did not confirm it took effect; it may still."]);
     // An unsettled step is not claimed as gone through.
     expect(unsettled.made).toBeUndefined();
-    const waited = haltedSummary(run({ steps: [step("Send mail", { risk: "send_publish", status: "stopped", request: "req_1", error: "Stopped while waiting for approval: unless the host withdraws the request, someone may still approve it and the action run." })] }));
-    expect(waited.unsure[0]).toBe("“Send mail”: Stopped while waiting for approval: unless the host withdraws the request, someone may still approve it and the action run.");
+    const waited = haltedSummary(run({ steps: [step("Send mail", { risk: "send_publish", status: "stopped", request: "req_1", error: "Stopped while waiting for approval: unless the request is withdrawn, someone may still approve it and the action run." })] }));
+    expect(waited.unsure[0]).toBe("“Send mail”: Stopped while waiting for approval: unless the request is withdrawn, someone may still approve it and the action run.");
     // A dry run's simulated write changed nothing.
     expect(haltedSummary(run({ steps: [step("Move a.pdf", { status: "stopped", simulated: true })] })).title).toBe("Stopped");
   });
@@ -92,7 +98,11 @@ describe("AGT-09 · Halted safely: what finished and what was left", () => {
   it("says why, for the person's stop and for each limit", () => {
     expect(haltedWhy(run({ reason: "max_steps", maxSteps: 3 }))).toBe("Reached the step limit (3 steps).");
     expect(haltedWhy(run({ reason: "budget", budget: 20000 }))).toBe("Stopped at the token budget (20,000 tokens).");
-    expect(haltedWhy(run({ reason: "cost_budget" }))).toBe("Stopped at the cost budget.");
+    expect(haltedWhy(run({ reason: "cost_budget" }))).toBe("Stopped at the spending limit.");
+    expect(haltedWhy(run({ reason: "cost_budget", costBudgetUsd: 2 }))).toBe("Stopped at the $2.00 spending limit.");
+    const lead = (usd: number) => haltedSummary(run({ reason: "cost_budget", costBudgetUsd: 0.3, cost: { usd, unpriced: false } })).lead;
+    expect(lead(0.25)).toBe("The next step could go over the $0.30 spending limit.");
+    expect(lead(0.31)).toBe("Reached the $0.30 spending limit.");
     expect(haltedWhy(run({ reason: "max_minutes" }))).toBe("Stopped at the goal's time limit.");
     expect(haltedWhy(run({ reason: "no_progress" }))).toBe("Stopped because it was not making progress.");
     expect(haltedWhy(run({ reason: "stopped" }))).toBe("Stopped before it finished.");

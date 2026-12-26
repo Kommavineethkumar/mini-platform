@@ -11,7 +11,7 @@ describe("a page that did not open (STA-02)", () => {
     const f = pageFailure({ failed: chromium("ERR_NAME_NOT_RESOLVED"), url: URL_ });
     expect(f.kind).toBe("dns");
     expect(f.title).toBe("docs.example can’t be found");
-    expect(f.happened).toContain("could not look up the address of docs.example");
+    expect(f.happened).toContain("could not find a site at the address docs.example");
     expect(f.safe).toBe("Nothing was sent to docs.example, and your other tabs keep working.");
     expect(f.todo).toContain("Check the spelling");
     expect(f.action).toEqual({ fix: "retry", label: "Try again" });
@@ -144,5 +144,14 @@ describe("a page that crashed (STA-03)", () => {
     const closed = pageFailure({ failed: "target_closed", url: URL_, engineName: "Chromium" });
     expect(closed.kind).toBe("closed");
     expect(closed.safe).toBeUndefined();
+  });
+
+  it("a tab only the desktop app can open says so, and offers no Try again that could not help", () => {
+    const f = pageFailure({ failed: "Private tabs open pages only in the Mini desktop app. Here a page could not be kept private.", url: URL_ });
+    expect(f.kind).toBe("app");
+    expect(f.title).toBe("This tab needs the Mini desktop app");
+    expect(f.happened).toContain("Private tabs");
+    expect(f.action).toBeUndefined();
+    expect(f.details).toBeUndefined();
   });
 });

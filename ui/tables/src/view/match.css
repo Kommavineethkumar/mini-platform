@@ -1,0 +1,55 @@
+/* Two tables side by side: the sentence that says how rows are matched, a few rows to look at, and what is different (Pressed, FewCells,
+   Differences). Kit tokens only. */
+.tb-file { color: var(--ink); font-weight: var(--fw-medium); overflow-wrap: anywhere; }
+.tb-say .tb-swap { margin-left: var(--sp-05); }
+.tb-notes { margin: 0; max-width: 78ch; color: var(--muted); font-size: var(--fs-sm); line-height: 1.55; text-wrap: pretty; overflow-wrap: anywhere; }
+
+.tb-cells { min-width: 0; min-height: 132px; flex: 0 1 auto; display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-1); }
+.tb-cells-in { width: 100%; box-sizing: border-box; min-height: 0; flex: 0 1 auto; overflow: auto; border: var(--bw) solid var(--hair2); border-radius: var(--r-lg); }
+.tb-cells-in:focus-visible { outline-offset: -2px; }
+.tb-cells table { min-width: 100%; border-collapse: separate; border-spacing: 0; font-size: var(--fs-body); font-variant-numeric: tabular-nums; }
+.tb-cells :is(th, td) { max-width: 220px; height: max(28px, var(--row)); box-sizing: border-box; padding: 0 var(--sp-25); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: start; }
+.tb-cells th { position: sticky; top: 0; background: var(--cover); color: var(--ink2); font-weight: var(--fw-semibold); box-shadow: inset 0 -1px 0 0 var(--hair2); }
+.tb-cells tr:not(:last-child) > td { box-shadow: inset 0 -1px 0 0 var(--hair-0); }
+.tb-cells .n { text-align: end; }
+/* What is not in the table yet stands on the accent's own faint ground, and says so in its heading's name. */
+.tb-cells .fresh { background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.tb-cells th.fresh { background: linear-gradient(color-mix(in srgb, var(--accent) 12%, transparent), color-mix(in srgb, var(--accent) 12%, transparent)), var(--cover); color: var(--ink); }
+
+/* The rows take the room that is left and scroll in it; what is over them stays. */
+.tb-diff { min-width: 0; min-height: 0; flex: 0 1 auto; display: flex; flex-direction: column; gap: var(--sp-3); }
+.tb-alike { display: flex; align-items: center; gap: var(--sp-2); margin: 0; font-size: var(--fs-lead); font-weight: var(--fw-semibold); }
+.tb-alike svg { flex: none; color: var(--accent-text); }
+.tb-diff > :is(p, .tb-tiles) { flex: none; }
+.tb-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(124px, 1fr)); gap: var(--sp-2); }
+.tb-tile { min-width: 0; display: flex; flex-wrap: wrap; align-content: start; align-items: baseline; column-gap: var(--sp-15); padding: var(--sp-2) var(--sp-3) var(--sp-25); border: var(--bw) solid var(--hair2); border-radius: var(--r-lg); background: transparent; color: var(--ink); font: inherit; text-align: start; }
+.tb-tile:hover:not(:disabled) { background: var(--hover); }
+.tb-tile[aria-pressed="true"] { background: var(--sel); border-color: var(--hair3); }
+.tb-tile:disabled { color: var(--muted); }
+.tb-tile-n { font-size: var(--fs-head); font-weight: var(--fw-semibold); letter-spacing: var(--track-head); }
+.tb-tile-l { white-space: nowrap; font-weight: var(--fw-medium); }
+.tb-tile-s { flex: 0 0 100%; min-height: calc(1em * var(--lh)); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; color: var(--muted); font-size: var(--fs-sm); }
+
+.tb-changes { --tb-cols: minmax(72px, .7fr) minmax(0, 1fr) 11px minmax(0, 1fr); min-width: 0; min-height: 160px; flex: 0 1 auto; display: flex; flex-direction: column; align-items: stretch; }
+.tb-changes > .tb-quiet { align-self: flex-start; margin-top: var(--sp-1); }
+.tb-changes ul { list-style: none; margin: 0; padding: 0; min-height: 0; flex: 0 1 auto; overflow: auto; border: var(--bw) solid var(--hair2); border-radius: 0 0 var(--r-lg) var(--r-lg); }
+.tb-changes ul:focus-visible { outline-offset: -2px; }
+.tb-changes li { padding: var(--sp-2) var(--sp-3); }
+.tb-changes li + li { border-top: var(--bw) solid var(--hair-0); }
+:is(.tb-change, .tb-change-head) { display: grid; grid-template-columns: var(--tb-cols); column-gap: var(--sp-25); align-items: baseline; margin: 0; }
+.tb-change-head { padding: var(--sp-15) calc(var(--sp-3) + 1px); border: var(--bw) solid var(--hair2); border-bottom: 0; border-radius: var(--r-lg) var(--r-lg) 0 0; background: var(--cover); color: var(--muted); font-size: var(--fs-sm); }
+.tb-change-head span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tb-change-t { display: flex; flex-wrap: wrap; gap: 0 var(--sp-2); margin: 0 0 var(--sp-05); overflow-wrap: anywhere; }
+.tb-change-t b { font-weight: var(--fw-semibold); }
+.tb-change { line-height: 1.6; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.tb-change-c, .tb-change-t span { color: var(--muted); }
+.tb-change svg { color: var(--faint); align-self: center; }
+.tb-was { color: var(--ink2); }
+.tb-now { font-weight: var(--fw-medium); }
+/* Little height as well as little width: everything scrolls together. */
+@media (max-width: 560px) {
+  .tb-tiles { grid-template-columns: 1fr 1fr; }
+  .tb-tile-s { -webkit-line-clamp: 1; line-clamp: 1; }
+  .tb-diff, .tb-changes, .tb-changes ul, .tb-cells, .tb-cells-in { flex: none; }
+}
+@media (forced-colors: active) { .tb-tile[aria-pressed="true"] { outline: 2px solid Highlight; } }

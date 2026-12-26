@@ -1,27 +1,34 @@
 // The Changes pane: what changed in the chat's repository (its worktree, else the workspace folder), from git, in one
 // place with the diff of each file: unstaged, staged or against the branch's base; stage, unstage, discard and commit.
-import { Button, Checkbox, Icon, IconButton, Pill } from "@mini/kit";
+import { tidyPath } from "@mini/kit/src/nativePath";
+import { Button, Checkbox, EmptyPanel, Icon, IconButton, Pill } from "@mini/kit";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { GitDiff, GitStatus } from "@mini/types";
 import type { WorktreeInfo } from "../core/types";
 import { shortPath } from "../core/worktree";
 import { seedNote } from "../core/worktree-config";
-import { prPrefill, type LineComment, changeFiles, changeTotals, gitError, scopeCounts, suggestCommitMessage, type ChangeFile, type ChangeScope, LIVE_RELOAD_MS, settledToolCalls } from "./changes";
-import { openInEditor } from "./common";
+import { prPrefill, type LineComment, changeFiles, changeTotals, gitError, isNotRepo, scopeCounts, suggestCommitMessage, type ChangeFile, type ChangeScope, LIVE_RELOAD_MS, settledToolCalls } from "./changes";
+import { firstChangedLine, leavesNothing } from "./firstChange";
+import { openFileHere } from "./openPlace";
 import { chatKinFrom } from "./sidebar";
 import type { Controller, UiState } from "./controller";
 import { DiffView } from "./DiffView";
+import { keptWords } from "./keptWords";
+import { useKeepFocus } from "./keyFocus";
 import { shownMasked } from "./numbersShown";
+import { PathName } from "./PathName";
 import { ReviewNotes } from "./ReviewNotesList";
-import { addNote, applyStale, clearSent, clearUnsent, editNote, markSent, matchesNoteVersion, notePins, patchKey, pinLabel, pinsThatFit, removeNote, reviewNoteQueues, snapshotOf, stillPending, unsentNotes, type ReviewNote } from "./reviewNotes";
+import { addNote, applyStale, clearSent, clearUnsent, editNote, markSent, matchesNoteVersion, notePins, patchKey, pinLabel, pinsThatFit, removeNote, restoreNotes, reviewNoteQueues, snapshotOf, stillPending, unsentNotes, type ReviewNote } from "./reviewNotes";
 
+/** How long the Editor button waits for the file's patch before it opens the file without a line. */
+const PATCH_WAIT_MS = 1_500;
 const LETTER_KIND: Record<string, "ok" | "danger" | "agent" | "neutral" | "warn"> = { A: "ok", "?": "ok", D: "danger", U: "warn", R: "agent", M: "neutral", C: "agent", T: "neutral" };
 const LETTER_WORD: Record<string, string> = { A: "added", "?": "new, not tracked", D: "deleted", U: "conflict", R: "renamed", M: "modified", C: "copied", T: "type changed" };
 
 function FileRow({ f, scope, open, busy, onToggle, onStage, onDiscard, onOpen, loadPatch, repo, onComment, onStageHunk }: {
   loadPatch(): Promise<GitDiff> | undefined; repo: string; onComment(comment: LineComment): void; onStageHunk(header: string, hash: string): void;
   f: ChangeFile; scope: ChangeScope; open: boolean; busy: boolean;
-  onToggle(): void; onStage(stage: boolean): void; onDiscard(): void; onOpen(): void;
+  onToggle(): void; onStage(stage: boolean): void; onDiscard(): void; onOpen(line?: number): void;
 }) {
   const [patch, setPatch] = useState<GitDiff | null>(null);
   const [error, setError] = useState("");
@@ -45,6 +52,18 @@ function FileRow({ f, scope, open, busy, onToggle, onStage, onDiscard, onOpen, l
     void read();
     return () => { alive = false; };
   }, [open, attempt]);
+  // The file opens at its first change. A row still closed has no patch yet: it is read first, and the file opens at its top
+  // when that fails or takes too long.
+  const openAtChange = async () => {
+    let got = patch;
+    if (!got && !f.binary) {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const late = new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), PATCH_WAIT_MS); });
+      got = await Promise.race([loadPatch(), late]).catch(() => null) ?? null;
+      clearTimeout(timer);
+    }
+    onOpen(got?.patch ? firstChangedLine({ path: f.path, unified: got.patch }) : undefined);
+  };
   // Round two hundred and thirty: the row names the file with a card or routing number masked, in its label, its title and
   // its buttons' names, as its diff does; staging, discarding and opening still use the real path.
   const path = shownMasked(f.path);
@@ -53,14 +72,14 @@ function FileRow({ f, scope, open, busy, onToggle, onStage, onDiscard, onOpen, l
     <li class={`ag-change${open ? " open" : ""}`}>
       <div class="ag-change-row">
         <button ref={fileToggle} type="button" class="ag-change-name" aria-expanded={open} onClick={onToggle} title={oldPath ? `${oldPath} → ${path}` : path}>
-          <Icon name={open ? "down" : "right"} size={10} />
+          <Icon name={open ? "down" : "right"} size={12} />
           <span class={`ag-change-letter k-${LETTER_KIND[f.letter] ?? "neutral"}`} role="img" aria-label={LETTER_WORD[f.letter] ?? f.state}>{f.letter}</span>
-          <span class="p">{path}</span>
+          <PathName class="p" path={path} />
         </button>
         {!f.binary && (f.additions > 0 || f.deletions > 0) && <span class="ag-change-stat"><span class="add">+{f.additions}</span> <span class="del">−{f.deletions}</span></span>}
         {f.binary && <span class="muted ag-change-stat">binary</span>}
         <span class="ag-change-acts">
-          <IconButton icon="doc" size={12} label={`Open ${path} in Editor`} onClick={onOpen} />
+          <IconButton icon="code" size={12} label={`Open ${path} in Editor`} onClick={() => void openAtChange()} />
           {scope === "unstaged" && <IconButton icon="trash" size={12} label={`Discard changes to ${path}`} disabled={busy} onClick={onDiscard} />}
           {scope === "unstaged" && <IconButton icon="plus" size={12} label={`Stage ${path}`} disabled={busy} onClick={() => onStage(true)} />}
           {scope === "staged" && <IconButton icon="minus" size={12} label={`Unstage ${path}`} disabled={busy} onClick={() => onStage(false)} />}
@@ -68,6 +87,7 @@ function FileRow({ f, scope, open, busy, onToggle, onStage, onDiscard, onOpen, l
       </div>
       {open && (patch?.patch
         ? <DiffView diff={{ path: f.path, unified: patch.patch, additions: patch.additions, deletions: patch.deletions, complete: !patch.truncated }} defaultExpanded collapsedLines={400} maskNumbers
+            openFromHead={false} onOpenInEditor={leavesNothing(patch.patch) ? undefined : (_, line) => onOpen(line)}
             review={patch.patchHash ? {repo, patchHash: patch.patchHash} : undefined} onComment={onComment}
             hunkAction={scope === "staged" ? "Unstage hunk" : "Stage hunk"}
             onStageHunk={scope !== "base" && !busy && !patch.truncated && patch.patchHash && f.state !== "conflicted" ? (header) => onStageHunk(header, patch.patchHash!) : undefined} />
@@ -87,6 +107,9 @@ export function ChangesPane({ c, s }: { c: Controller; s: UiState }) {
   return <CheckoutChanges key={identity} c={c} s={s} />;
 }
 
+/** Commit messages begun and not committed when the pane closed, by chat. */
+const unsentMessages = keptWords<string>();
+
 function CheckoutChanges({ c, s }: { c: Controller; s: UiState }) {
   const conv = s.conv;
   const wt = conv?.worktree;
@@ -100,6 +123,11 @@ function CheckoutChanges({ c, s }: { c: Controller; s: UiState }) {
     return () => { off(); if (queueKey.startsWith("draft:")) reviewNoteQueues.drop(queueKey); };
   }, []);
   const editNotes = (fn: (all: ReviewNote[]) => ReviewNote[]) => reviewNoteQueues.update(queueKey, fn);
+  // The unsent comments deleted together, until they are put back or this pane closes.
+  const [deleted, setDeleted] = useState<ReviewNote[]>([]);
+  const undo = useRef<HTMLSpanElement>(null);
+  // The pressed button went with its comments: the keyboard goes to Undo, not to the page.
+  useLayoutEffect(() => { if (deleted.length) undo.current?.querySelector("button")?.focus(); }, [deleted]);
   const [visible, setVisible] = useState(50);
   const [committed, setCommitted] = useState(false);
   const [prUrl, setPrUrl] = useState("");
@@ -108,13 +136,17 @@ function CheckoutChanges({ c, s }: { c: Controller; s: UiState }) {
   const currentScope = useRef<ChangeScope>("unstaged");
   const [data, setData] = useState<{ status: GitStatus; diff: GitDiff } | null>(null);
   const [error, setError] = useState("");
+  const [noRepo, setNoRepo] = useState(false);
   const [busy, setBusy] = useState(false);
   const [open, setOpen] = useState<Set<string>>(new Set());
-  const [message, setMessage] = useState("");
-  const latestMessage = useRef("");
+  // A chat not saved yet has no id to keep the words under: they go with the pane, as its notes do.
+  const chatId = conv?.id;
+  const keepMessage = (value: string) => { if (chatId) unsentMessages.set(c, chatId, value.trim() ? value : undefined); };
+  const [message, setMessage] = useState(() => (chatId && unsentMessages.get(c, chatId)) || "");
+  const latestMessage = useRef(message);
   const composing = useRef(false);
   const committing = useRef(false);
-  const updateMessage = (value: string) => { latestMessage.current = value; setMessage(value); };
+  const updateMessage = (value: string) => { latestMessage.current = value; setMessage(value); keepMessage(value); };
   const [commitAll, paintCommitAll] = useState(false);
   const latestCommitAll = useRef(false);
   const setCommitAll = (value: boolean) => { latestCommitAll.current = value; paintCommitAll(value); };
@@ -163,7 +195,7 @@ function CheckoutChanges({ c, s }: { c: Controller; s: UiState }) {
     try {
       const result = await c.gitChanges(scope, target);
       if (request !== generation.current) return;
-      setData(result); setError("");
+      setData(result); setError(""); setNoRepo(false);
       // One patch per file and scope with notes, however many notes it has.
       const noted = new Map(reviewNoteQueues.get(queueKey).map((n) => [patchKey(n), n]));
       const hashes = new Map(await Promise.all([...noted].map(async ([key, n]): Promise<[string, string | null]> => {
@@ -172,7 +204,7 @@ function CheckoutChanges({ c, s }: { c: Controller; s: UiState }) {
       })));
       if (request !== generation.current) return;
       editNotes((all) => applyStale(all, hashes));
-    } catch (e) { if (request !== generation.current) return; setError(gitError(e)); setData(null); }
+    } catch (e) { if (request !== generation.current) return; setError(gitError(e)); setNoRepo(isNotRepo(e)); setData(null); }
     setBusy(false);
   };
   // Again when the scope or the chat changes, and when a run in it ends (it may have changed files).
@@ -188,7 +220,7 @@ function CheckoutChanges({ c, s }: { c: Controller; s: UiState }) {
     const timer = setTimeout(() => { if (stale.current && mounted.current) void load(); }, LIVE_RELOAD_MS);
     return () => clearTimeout(timer);
   }, [settled, running]);
-  useEffect(() => { setScope("unstaged"); setOpen(new Set()); updateMessage(""); setNote(""); }, [conv?.id]);
+  useEffect(() => { setScope("unstaged"); setOpen(new Set()); setNote(""); }, [conv?.id]);
 
   const files = useMemo(() => (data ? changeFiles(scope, data.status, data.diff) : []), [data, scope]);
   const totals = changeTotals(files);
@@ -235,7 +267,7 @@ function CheckoutChanges({ c, s }: { c: Controller; s: UiState }) {
       for (let i = 0; i < fit; i++) {
         // Pins go to the open chat: stop if the person moved to another one part-way.
         if (c.state.conv?.id !== conv?.id) return;
-        const pin = pins[i]!;
+        const pin = pins[i];
         const delivered = snapshotOf(pin.notes);
         // Editing and deleting stay on during a send. A chunk whose notes changed since it was built would pin text
         // the queue no longer holds (and pin it again on the next send), so it waits for that next send instead.
@@ -245,7 +277,7 @@ function CheckoutChanges({ c, s }: { c: Controller; s: UiState }) {
       }
       if (fit < pins.length) {
         const left = pins.slice(fit).reduce((n, p) => n + p.notes.length, 0);
-        throw new Error(`${left} comments did not fit in this chat's pinned context. Unpin older items in the Inspector, then send again.`);
+        throw new Error(`${left === 1 ? "1 comment" : `${left} comments`} did not fit in this chat's pinned context. Unpin older items in the Inspector, then send again.`);
       }
     } finally { reviewNoteQueues.endSend(queueKey); }
   };
@@ -272,6 +304,8 @@ function CheckoutChanges({ c, s }: { c: Controller; s: UiState }) {
     try {
       await act(async () => {
         const r = await c.gitCommit(draft || suggestCommitMessage(files, ""), { all }, { repo: st.repo });
+        // Closed while git worked: the words are committed, so they do not come back with the pane.
+        if (chatId && unsentMessages.get(c, chatId) === draft) keepMessage("");
         if (!mounted.current) return;
         setCommitted(true);
         if (latestMessage.current === draft) updateMessage("");
@@ -283,18 +317,46 @@ function CheckoutChanges({ c, s }: { c: Controller; s: UiState }) {
   const canCommitWith = (all: boolean) => (scope === "staged" && files.length > 0) || (all && (counts.unstaged > 0 || counts.staged > 0));
   const canCommit = canCommitWith(commitAll);
 
-  return (
+  // The two questions show under the list, away from the button that asked: the keyboard goes to Cancel, and back when it is answered.
+  const pane = useRef<HTMLDivElement>(null);
+  const askedFrom = useRef<{ button: Element; at: number } | null>(null);
+  useLayoutEffect(() => {
+    if (!discard && !removing) return;
+    const button = document.activeElement ?? document.body;
+    askedFrom.current = { button, at: [...pane.current?.querySelectorAll(".ag-change") ?? []].findIndex((r) => r.contains(button)) };
+    pane.current?.querySelector<HTMLElement>(".ag-changes-confirm button")?.focus();
+  }, [discard, removing?.token]);
+  // Every read of git draws the rows anew, and a staged file leaves the list: the keyboard stays on its file, or the next one.
+  useKeepFocus(pane, ({ gone, at }) => {
+    const all = (sel: string) => [...pane.current?.querySelectorAll<HTMLElement>(sel) ?? []];
+    const asked = gone.closest(".ag-changes-confirm") ? askedFrom.current : null;
+    if (asked?.button instanceof HTMLButtonElement && asked.button.isConnected && !asked.button.disabled) return asked.button;
+    const names = all(".ag-change-name");
+    const file = (asked?.button ?? gone).closest(".ag-change")?.querySelector<HTMLElement>(".ag-change-name")?.title;
+    return names.find((n) => n.title === file) ?? names[Math.min(asked?.at ?? at, names.length - 1)]
+      ?? all(".ag-worktree-box button").find((b) => b.textContent?.startsWith("Remove worktree")) ?? all('.ag-changes-scope [aria-pressed="true"]')[0];
+  }, { rows: ".ag-change", only: ".ag-change, .ag-changes-sum, .ag-changes-confirm" });
+  const onEscape = (cancel: () => void) => (e: KeyboardEvent) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); cancel(); } };
+
+  // A folder with no repository has no branch and nothing to stage: say so once, with the one thing left to do.
+  if (noRepo && !wt && !notes.length && !deleted.length) return (
     <div class="ag-changes" aria-label="Changes in the repository">
+      <EmptyPanel size="compact" icon="branch" title="This folder keeps no history" body="It is not a git repository, so there is nothing to compare. The files a run wrote still show below."
+        secondary={{ label: "Check again", icon: "refresh", disabled: busy, onClick: refresh }} />
+    </div>
+  );
+  return (
+    <div ref={pane} class="ag-changes" aria-label="Changes in the repository">
       <div class="ag-changes-head">
-        <Icon name="branch" size={13} />
-        <span class="ag-changes-where" title={wt?.path ?? st?.repo}>
+        <Icon name="branch" size={14} />
+        <span class="ag-changes-where" title={tidyPath(wt?.path ?? st?.repo ?? "") || undefined}>
           <b>{st?.branch ?? wt?.branch ?? "—"}</b>
           <span class="muted">{wt ? ` · worktree ${shortPath(wt.path)}` : st?.repo ? ` · ${shortPath(st.repo)}` : ""}</span>
         </span>
         {st && (st.ahead > 0 || st.behind > 0) && <span class="muted" title={`Compared with ${st.upstream}`}>{st.ahead ? `↑${st.ahead}` : ""}{st.behind ? ` ↓${st.behind}` : ""}</span>}
         <span style={{ flex: 1 }} />
-        <IconButton icon="term" size={13} label="Open a terminal here" onClick={() => c.openTerminalHere()} />
-        <IconButton icon="refresh" size={13} label="Refresh changes" disabled={busy} onClick={refresh} />
+        <IconButton icon="term" size={14} label="Open a terminal here" onClick={() => c.openTerminalHere()} />
+        <IconButton icon="refresh" size={14} label="Refresh changes" disabled={busy} onClick={refresh} />
       </div>
       <div class="ag-filter-bar ag-changes-scope" role="group" aria-label="What to compare">
         <button type="button" aria-pressed={scope === "unstaged"} onClick={() => setScope("unstaged")}>Unstaged{counts.unstaged ? ` ${counts.unstaged}` : ""}</button>
@@ -338,12 +400,12 @@ function CheckoutChanges({ c, s }: { c: Controller; s: UiState }) {
                     setDiscard({ file: f, repo: st.repo, generation: renderedGeneration });
                   }
                 }}
-                onOpen={() => openInEditor(c, `${(wt?.path ?? st?.repo ?? "").replace(/\/+$/, "")}/${f.path}`, undefined, undefined, chatKinFrom(s.conv, s.runs))} />
+                onOpen={(line) => openFileHere(c, tidyPath(`${(wt?.path ?? st?.repo ?? "").replace(/\/+$/, "")}/${f.path}`), line, undefined, chatKinFrom(s.conv, s.runs))} />
             ))}
           </ul>
           {visible < files.length && <Button onClick={() => setVisible((n) => n + 50)}>Show 50 more files</Button>}
           {discard && (
-            <div class="ag-changes-confirm" role="alertdialog" aria-label={`Discard changes to ${shownMasked(discard.file.path)}`}>
+            <div class="ag-changes-confirm" role="alertdialog" onKeyDown={onEscape(() => setDiscard(null))} aria-label={`Discard changes to ${shownMasked(discard.file.path)}`}>
               <span>{discard.file.state === "untracked" ? `Delete the new file ${shownMasked(discard.file.path)}?` : `Throw away the changes to ${shownMasked(discard.file.path)}?`} This cannot be undone.</span>
               <span style={{ flex: 1 }} />
               <Button size="sm" onClick={() => { if (activeDiscard.current === discard) setDiscard(null); }}>Cancel</Button>
@@ -384,8 +446,14 @@ function CheckoutChanges({ c, s }: { c: Controller; s: UiState }) {
         }}
         onRemove={(id) => { editNotes((all) => removeNote(all, id)); }}
         onClearSent={() => { editNotes(clearSent); }}
-        onClearUnsent={() => { editNotes(clearUnsent); }}
+        onClearUnsent={() => { const gone = unsentNotes(reviewNoteQueues.get(queueKey)); editNotes(clearUnsent); setDeleted(gone); }}
         onSend={(path) => void act(() => sendNotes(path))} />
+      {deleted.length > 0 && (
+        <div class="ag-notes-acts">
+          <span class="muted" role="status">Deleted {deleted.length} unsent comment{deleted.length === 1 ? "" : "s"}.</span>
+          <span ref={undo}><Button size="sm" label="Undo deleting the comments" onClick={() => { editNotes((all) => restoreNotes(all, deleted)); setDeleted([]); }}>Undo</Button></span>
+        </div>
+      )}
       {wt && committed && <Button disabled={busy || running} onClick={() => void act(async () => {
         const run = conv?.lastRunId ? s.runs[conv.lastRunId] : undefined;
         const summary = run?.segments.filter((segment) => segment.type === "text").map((segment) => "text" in segment ? segment.text : "").join("\n") ?? "";
@@ -396,7 +464,7 @@ function CheckoutChanges({ c, s }: { c: Controller; s: UiState }) {
       {note && <div class="muted" role="status">{note}</div>}
       {wt && (
         <div class="ag-worktree-box">
-          <div><Pill kind="neutral" icon="branch">Worktree</Pill> <span class="muted" style={{ overflowWrap: "anywhere" }}>{wt.path}</span></div>
+          <div><Pill kind="neutral" icon="branch">Worktree</Pill> <span class="muted" style={{ overflowWrap: "anywhere" }}>{tidyPath(wt.path)}</span></div>
           {seedNote(wt.seeded) && <div class="muted" role="status" style={{ overflowWrap: "anywhere" }}>{seedNote(wt.seeded)}</div>}
           {wt.setup && conv && <WorktreeSetup key={wt.setup.taskId} c={c} convId={conv.id} setup={wt.setup} />}
           {wt.base && conv && (
@@ -420,7 +488,7 @@ function CheckoutChanges({ c, s }: { c: Controller; s: UiState }) {
               }
             }}>Remove worktree…</Button>
           ) : (
-            <div class="ag-changes-confirm" role="alertdialog" aria-label="Remove the worktree">
+            <div class="ag-changes-confirm" role="alertdialog" onKeyDown={onEscape(() => setRemoving(null))} aria-label="Remove the worktree">
               <span>Remove the folder {shortPath(wt.path)}? The chat stays. Uncommitted changes there are lost.</span>
               <Checkbox checked={removing.deleteBranch} onChange={(on) => {
                 const review = activeRemoval.current;

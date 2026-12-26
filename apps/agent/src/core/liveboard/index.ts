@@ -7,4 +7,5 @@ export { boardChangesBlock, holdReason, isRiskyClass, openEdits, ownerEdits, res
 export { boardInboxKey, clearInbox, deliverEdits, parseEdit, readInbox, requestBoard, type BoardInbox, type BoardRequest } from "./inbox";
 export { boardSpecs } from "./tools";
 export { applyToCanvas, Coalescer } from "./writer";
-export { boardStatus, liveBoardOptions, type BoardStatus } from "./view";
+export { BoardBlocks, drawsInWords, planItems, readBlock } from "./words";
+export { boardStatus, liveBoardOptions, onSide, type BoardStatus } from "./view";

@@ -307,7 +307,7 @@ describe("Ask the board, in Canvas (Labs, Trail)", () => {
 
   it("pins the question from Builder on the arrival, says so with Undo, and its replies come home as answers", async () => {
     await putOnBoard();
-    expect(l.served.get("work.feedback.canvas")?.features).toEqual(["answered", "update", "ask", "screen", "made", "boards"]);
+    expect(l.served.get("work.feedback.canvas")?.features).toEqual(["answered", "update", "ask", "screen", "made", "boards", "talk-key", "talk-board", "board"]);
     const out = (await ask()) as { ok: boolean; id: string };
     expect(out).toEqual({ ok: true, id: expect.stringMatching(/^n[0-9a-f]{16}$/) });
     const [t] = await threadsNow();
@@ -341,7 +341,7 @@ describe("Ask the board, in Canvas (Labs, Trail)", () => {
     await tick(120);
     const home = (await call("notes", { project: "p1" })) as { notes: { text: string; answers?: string }[] };
     expect(home.notes).toEqual([{ id: expect.any(String), text: "Yes, sign-up first", at: expect.any(Number), answers: out.id }]);
-    expect(JSON.stringify(home)).not.toMatch(/usr_|t:|r:|Builder/);
+    expect(JSON.stringify(home)).not.toMatch(/usr_|\b[tr]:|Builder/);
     const undo = must([...n.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Undo"), "Undo");
     await act(async () => { undo.click(); });
     await tick(60);

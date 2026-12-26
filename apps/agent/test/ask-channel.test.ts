@@ -370,6 +370,55 @@ describe("agent.ask.v1 runId (following a run)", () => {
     expect(await worker["agent.run.get.v1"]({ task: runId }, h.ctx as never)).toMatchObject({ runId, status: "done", text: "Saved." });
   });
 
+  it("shows its owner the answer while it is written, when asked live, and nobody else", async () => {
+    const runId = "run_0123456789abcdef";
+    const seen: unknown[] = [];
+    const read = (input: object, actor?: Actor) => worker["agent.run.get.v1"]({ task: runId, ...input }, { ...h.ctx, ...(actor ? { actor } : {}) } as never);
+    const h = fakeCtx([]);
+    const words = async function* () {
+      yield { type: "text", text: "Two " };
+      await new Promise((r) => setTimeout(r, 20));
+      seen.push(await read({ live: true }), await read({}), await read({ live: true }, { kind: "app", appId: "dev.mini.recipes" }));
+      yield { type: "text", text: "things." };
+      yield done("end_turn");
+    };
+    const asked: string[] = [];
+    const ctx = Object.assign(h.ctx, { capStream: (cap: string, op: string) => (asked.push(`${cap}/${op}`), words()) });
+    const out = await worker["agent.ask.v1"]({ prompt: "Tell me", runId, live: true } as never, ctx as never);
+    expect(out).toMatchObject({ status: "done", text: "Two things." });
+    expect(asked).toEqual(["model/complete"]);
+    expect(seen[0]).toMatchObject({ status: "running", soFar: "Two" });
+    expect(seen[1]).not.toHaveProperty("soFar");
+    expect(seen[2]).not.toHaveProperty("soFar");
+    expect(await read({ live: true })).not.toHaveProperty("soFar");
+  });
+
+  it("takes words sent while it writes, and answers them", async () => {
+    const runId = "run_0123456789abcdef";
+    const h = fakeCtx([]);
+    let n = 0;
+    const words = async function* () {
+      if (n++) { yield { type: "text", text: "Short." }; yield done("end_turn"); return; }
+      yield { type: "text", text: "A long " };
+      await worker["agent.run.steer.v1"]({ task: runId, text: "Shorter" } as never, h.ctx as never);
+      yield { type: "text", text: "story." };
+      yield done("end_turn");
+    };
+    const out = await worker["agent.ask.v1"]({ prompt: "Tell me", runId, live: true } as never, Object.assign(h.ctx, { capStream: () => words() }) as never);
+    expect(n).toBe(2);
+    expect(out).toMatchObject({ status: "done", text: "Short." });
+    expect(await worker["agent.run.get.v1"]({ task: runId }, h.ctx as never)).toMatchObject({ text: "A long story.\n\nShort." });
+  });
+
+  it("takes the reply whole for an app that asks live, and where the host has no streams for workers", async () => {
+    const app = fakeCtx([answer("fine")], { actor: { kind: "app", appId: "dev.mini.recipes" } });
+    const capStream = vi.fn();
+    expect(await worker["agent.ask.v1"]({ prompt: "x", live: true } as never, Object.assign(app.ctx, { capStream }) as never)).toMatchObject({ text: "fine" });
+    expect(capStream).not.toHaveBeenCalled();
+    const old = fakeCtx([answer("whole")]);
+    expect(await worker["agent.ask.v1"]({ prompt: "x", live: true } as never, old.ctx as never)).toMatchObject({ text: "whole" });
+  });
+
   it("refuses an id that already names a run, and leaves that run alone", async () => {
     const runId = "run_0123456789abcdef";
     const { ctx, calls } = fakeCtx([answer("first"), answer("never")]);
@@ -469,5 +518,20 @@ describe("agent.ask.v1 files (files out)", () => {
     const out = await ask({ prompt: "Note: milk" }, ctx);
     expect(out).not.toHaveProperty("files");
     expect(Object.keys(out).sort()).toEqual(["conversationId", "runId", "status", "steps", "text"]);
+  });
+});
+
+describe("a run the Browser shows itself", () => {
+  const islands = async (actor: Actor, triggerSource?: string) => {
+    const { ctx, calls } = fakeCtx([answer("Open 9 to 5.")], { actor });
+    await ask({ prompt: "Find the hours.", ...(triggerSource ? { triggerSource } : {}) }, ctx);
+    return calls.filter((c) => c.cap === "notify" && c.op === "island").length;
+  };
+  it("is not said a second time on the island, for a job from the Browser's address bar alone", async () => {
+    expect(await islands({ kind: "app", appId: "dev.mini.browser" }, "addressbar:j1")).toBe(0);
+    expect(await islands({ kind: "app", appId: "dev.mini.browser" })).toBeGreaterThan(0);
+    // No other app can start a run nobody is shown.
+    expect(await islands({ kind: "app", appId: "com.example.other" }, "addressbar:j1")).toBeGreaterThan(0);
+    expect(await islands({ kind: "user" }, "addressbar:j1")).toBeGreaterThan(0);
   });
 });

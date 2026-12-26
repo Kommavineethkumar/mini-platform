@@ -2,7 +2,7 @@
 // Bayer matrix so it reads as a small pixel mosaic. The workspace's id picks the palette and the gradient's angle, so a
 // workspace keeps its badge. Drawn on a canvas; where there is no 2D context it falls back to the CSS gradient.
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Icon } from "@mini/kit";
+import { Icon, ariaKeyShortcuts } from "@mini/kit";
 
 export const MOSAIC_SIZE = 14;
 /** Three palettes, dark to light: ember (coral), emerald, dusk. */
@@ -27,7 +27,7 @@ export function mosaicHash(seed: string): number {
 /** The palette and gradient angle a seed gets. */
 export function mosaicSpec(seed: string): { palette: readonly [string, string, string]; angle: number } {
   const h = mosaicHash(seed || "workspace");
-  return { palette: MOSAIC_PALETTES[h % MOSAIC_PALETTES.length]!, angle: ((h >>> 8) % 360) };
+  return { palette: MOSAIC_PALETTES[h % MOSAIC_PALETTES.length], angle: ((h >>> 8) % 360) };
 }
 
 /**
@@ -44,7 +44,7 @@ export function mosaicIndices(seed: string, size = MOSAIC_SIZE): Uint8Array {
       const t = Math.min(1, Math.max(0, ((x - half) * dx + (y - half) * dy) / (2 * reach) + 0.5)) * 2;
       const band = Math.min(1, Math.floor(t));
       const frac = t - band;
-      out[y * size + x] = band + (frac > (BAYER8[y % 8]![x % 8]! + 0.5) / 64 ? 1 : 0);
+      out[y * size + x] = band + (frac > (BAYER8[y % 8][x % 8] + 0.5) / 64 ? 1 : 0);
     }
   }
   return out;
@@ -62,7 +62,7 @@ export function WorkspaceMosaic({ seed, label }: { seed: string; /** Set when th
     if (!ctx || typeof ctx.createImageData !== "function") { setFallback(true); return; }
     const img = ctx.createImageData(MOSAIC_SIZE, MOSAIC_SIZE);
     const rgb = palette.map((hex) => [1, 3, 5].map((k) => parseInt(hex.slice(k, k + 2), 16)));
-    mosaicIndices(seed).forEach((stop, i) => { const [r, g, b] = rgb[stop]!; img.data.set([r!, g!, b!, 255], i * 4); });
+    mosaicIndices(seed).forEach((stop, i) => { const [r, g, b] = rgb[stop]; img.data.set([r, g, b, 255], i * 4); });
     ctx.putImageData(img, 0, 0);
   }, [seed, fallback]);
   const a11y = label ? { role: "img" as const, "aria-label": label } : { "aria-hidden": "true" as const };
@@ -70,13 +70,17 @@ export function WorkspaceMosaic({ seed, label }: { seed: string; /** Set when th
   return <canvas ref={ref} class="ws-mosaic" width={MOSAIC_SIZE} height={MOSAIC_SIZE} {...a11y} />;
 }
 
-/** A workspace in the switcher: the kit's menu row (`.mi`) with the workspace's mosaic in the icon column. */
-export function WorkspaceMenuItem({ seed, children, check, indent, onClick }: { seed: string; children: string; check?: boolean; indent?: number; onClick: () => void }) {
+/**
+ * A workspace in the switcher: the kit's menu row (`.mi`) with the workspace's mosaic in the icon column. `shortcut` is the key
+ * that jumps to it, written at the end like the kit's MenuItem does (and told to assistive technology as `aria-keyshortcuts`).
+ */
+export function WorkspaceMenuItem({ seed, children, check, indent, shortcut, onClick }: { seed: string; children: string; check?: boolean; indent?: number; shortcut?: string; onClick: () => void }) {
   return (
-    <button type="button" role="menuitem" class="mi ws-mi" onClick={onClick} aria-current={check ? "true" : undefined} style={{ paddingLeft: indent ? 8 + indent : undefined }}>
+    <button type="button" role="menuitem" class="mi ws-mi" onClick={onClick} aria-current={check ? "true" : undefined} aria-keyshortcuts={shortcut ? ariaKeyShortcuts(shortcut) : undefined} style={{ paddingLeft: indent ? 8 + indent : undefined }}>
       <span class="mi-ic"><WorkspaceMosaic seed={seed} /></span>
       <span class="t">{children}</span>
       {check && <span class="mi-ic"><Icon name="check" size={13} /></span>}
+      {shortcut && <span class="mi-k" aria-hidden="true">{shortcut}</span>}
     </button>
   );
 }

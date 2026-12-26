@@ -1,5 +1,9 @@
-import { Empty, Icon, Skeleton, Spinner, StatePanel } from "@mini/kit";
+import { Button, Empty, Icon, Skeleton, Spinner } from "@mini/kit";
+import { useRef } from "preact/hooks";
+import { QUIET_LINE } from "../core/app/noAnswer";
+import { planForPeople } from "../core/app/planread";
 import { BUILD_STEPS, type BuildStep, changeWords, type StepsRead } from "../core/planSteps";
+import { useFirstLook, useTicked } from "./motion";
 import { PressPill, PressStage } from "./Press";
 
 // The working screen's stage before there is an app to show, and the line over it while a change runs. The steps are only
@@ -23,12 +27,13 @@ const rank = (s: BuildStep | undefined): number => (s === undefined ? 0 : s === 
 /** The steps of the turn in flight: done ones ticked, the current one with a spinner, the rest waiting. Words say each state. */
 export function BuildSteps({ step, detail }: { step?: BuildStep; detail?: string }) {
   const at = rank(step);
+  const ticked = useTicked(at);
   return (
     <ol class="bd-steps" aria-label="Progress">
       {BUILD_STEPS.map((s, i) => {
         const state = i < at ? "done" : i === at ? "now" : "todo";
         return (
-          <li key={s.id} class="bd-step" data-state={state} aria-current={state === "now" ? "step" : undefined}>
+          <li key={s.id} class="bd-step" data-state={state} data-ticked={ticked(i) ? "" : undefined} aria-current={state === "now" ? "step" : undefined}>
             <span class="bd-step-mark" aria-hidden="true">
               {state === "done" ? <Icon name="check" size={14} /> : state === "now" ? <Spinner size={12} /> : <span class="bd-step-dot" />}
             </span>
@@ -36,7 +41,7 @@ export function BuildSteps({ step, detail }: { step?: BuildStep; detail?: string
               {s.label}
               <span class="sr">{state === "done" ? ", done" : state === "now" ? ", in progress" : ", not started"}</span>
             </span>
-            {state === "now" && detail && (step === "fixing" || step === "writing") && <span class="bd-step-detail muted small">{detail}</span>}
+            {state === "now" && detail && step === "fixing" && <span class="bd-step-detail muted small">{detail}</span>}
           </li>
         );
       })}
@@ -44,13 +49,25 @@ export function BuildSteps({ step, detail }: { step?: BuildStep; detail?: string
   );
 }
 
+/** How many of the plan's own lines the stage shows while the app is made: enough to see it was understood. */
+const PLAN_LINES = 5;
+
+/** What the plan says a person will be able to do, for the stage while the app is made. Empty until the plan is known. */
+export function planLines(plan: string | undefined): string[] {
+  return (planForPeople(plan).find((p) => p.label === "What you can do")?.lines ?? []).slice(0, PLAN_LINES);
+}
+
 /**
- * The stage while the first version is being made: the honest checklist over a calm outline of an app. With `press` (Labs,
- * Steps made for each build) the checklist is the press: the model's own steps printing out one by one (Press.tsx).
+ * The stage while the first version is being made: the honest checklist and, once Builder has worked it out, what the app will
+ * do, so a wrong turn is seen before the wait is over. `quiet`: the AI model has not answered yet, said here where the chat is not in sight. With `press` (Labs, Steps made for each build) the checklist is the
+ * press: the model's own steps printing out one by one (Press.tsx).
  */
-export function BuildStage({ step, detail, press }: { step?: BuildStep; detail?: string; press?: StepsRead }) {
+export function BuildStage({ step, detail, plan, press, quiet }: { step?: BuildStep; detail?: string; plan?: string; press?: StepsRead; quiet?: boolean }) {
+  const lines = planLines(plan);
+  const stage = useRef<HTMLElement>(null);
+  useFirstLook(stage);
   return (
-    <section class="bd-build" aria-label="Your app" aria-busy="true">
+    <section ref={stage} class="bd-build" aria-label="Your app" aria-busy="true">
       {press
         ? <PressStage read={press} step={step} detail={detail} />
         : (
@@ -59,33 +76,69 @@ export function BuildStage({ step, detail, press }: { step?: BuildStep; detail?:
             <BuildSteps step={step} detail={detail} />
           </div>
         )}
-      <div class="bd-build-ghost" aria-hidden="true">
-        <Skeleton width="40%" height={18} />
-        <Skeleton width="70%" height={10} />
-        <div class="bd-build-rows">
-          <Skeleton height={36} />
-          <Skeleton height={36} />
-          <Skeleton height={36} />
+      {quiet && <p class="bd-build-quiet muted" role="status">{QUIET_LINE}</p>}
+      {lines.length > 0 ? (
+        <div class="bd-build-plan">
+          <p class="bd-build-plan-h">What it will do</p>
+          <ul>{lines.map((l) => <li key={l}>{l}</li>)}</ul>
+        </div>
+      ) : (
+        <div class="bd-build-ghost" aria-hidden="true">
+          <Skeleton width="40%" height={18} />
+          <Skeleton width="70%" height={10} />
+          <div class="bd-build-rows">
+            <Skeleton height={36} />
+            <Skeleton height={36} />
+            <Skeleton height={36} />
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}
+
+/** The stage with nothing to show yet and nothing running. `asked`: Builder is waiting for an answer first. `stopped`: the person stopped the first version. `docked`: the box to ask is under the app, not in a chat beside it. */
+export function EmptyStage({ asked, stopped, docked }: { asked?: boolean; stopped?: boolean; docked?: boolean }) {
+  const where = docked ? "below" : "in the chat";
+  if (stopped && !asked) {
+    return (
+      <section class="bd-build" aria-label="Your app">
+        <Empty icon="window" title="You stopped before there was an app" sub="Your words are back in the box. Send them again, or change them first." />
+      </section>
+    );
+  }
+  return (
+    <section class="bd-build" aria-label="Your app">
+      <Empty icon="window" title="Your app will show here" sub={asked ? `Builder has one question first. Answer it ${where}, or let Builder choose.` : `Describe it ${where}. The first version appears in this space, ready to try.`} />
+    </section>
+  );
+}
+
+/**
+ * What went wrong with a request, in words a person can act on. The engine's own reasons for a reply it could not read name
+ * documents and edits; the person can only ask again or say it another way. Anything else (a limit, a model that did not
+ * answer) already comes as a sentence and is passed on.
+ */
+export function plainFailure(message: string): string {
+  if (/html document|SEARCH\/REPLACE|did not match the app|matched more than one place|does not exist yet/i.test(message)) {
+    return "The AI's answer could not be used. Trying again often works. Saying it another way helps too.";
+  }
+  return message;
+}
+
+/** The first version could not be made. `retry` sends the same ask again; `edit` puts its words back in the box. */
+export function FailedStage({ message, retry, edit }: { message: string; retry: () => void; edit?: () => void }) {
+  return (
+    <section class="bd-build" aria-label="Your app">
+      <div class="bd-build-card bd-failed" role="alert">
+        <span class="bd-turn-mark warn" aria-hidden="true"><Icon name="warn" size={20} /></span>
+        <p class="bd-build-h">Builder couldn't make your app</p>
+        <p class="muted">{plainFailure(message)}</p>
+        <div class="bd-turn-foot">
+          <Button kind="primary" onClick={retry}>Try again</Button>
+          {edit && <Button onClick={edit}>Change what I asked</Button>}
         </div>
       </div>
-    </section>
-  );
-}
-
-/** The stage with nothing to show yet and nothing running. */
-export function EmptyStage() {
-  return (
-    <section class="bd-build" aria-label="Your app">
-      <Empty icon="window" title="Your app will show here" sub="Describe it in the chat. The first version appears in this space, ready to try." />
-    </section>
-  );
-}
-
-/** The first version could not be made. `retry` sends the same ask again. */
-export function FailedStage({ message, retry }: { message: string; retry: () => void }) {
-  return (
-    <section class="bd-build" aria-label="Your app">
-      <StatePanel kind="error" title="Builder couldn't make your app" message={message} action={{ label: "Try again", onClick: retry }} />
     </section>
   );
 }
@@ -94,13 +147,13 @@ export function FailedStage({ message, retry }: { message: string; retry: () => 
  * The line over a live app while a change to it runs: the app stays usable, the line says what is happening. With `press`
  * (Labs, Steps made for each build) it is the compact press: the change's own steps, one at a time (Press.tsx).
  */
-export function StageBusy({ step, watching, press }: { step?: BuildStep; watching?: boolean; press?: StepsRead }) {
+export function StageBusy({ step, watching, press, quiet }: { step?: BuildStep; watching?: boolean; press?: StepsRead; quiet?: boolean }) {
   if (press) return <PressPill read={press} step={step} {...(watching ? { watching } : {})} />;
   const words = changeWords(step);
   return (
     <p class="bd-stage-busy" role="status">
       <Spinner size={12} />
-      <span>{words}. {watching ? "Builder marks each part it is changing below. Leave it keeps one as it is." : "The app below is the last version until the change is ready."}</span>
+      <span>{words}. {quiet ? QUIET_LINE : watching ? "Builder marks each part it is changing below. Leave it keeps one as it is." : "The app below is the last version until the change is ready."}</span>
     </p>
   );
 }

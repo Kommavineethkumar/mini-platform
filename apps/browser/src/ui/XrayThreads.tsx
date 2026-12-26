@@ -47,7 +47,7 @@ export function XrayThreads({ rows, page, cut, paused, cutting, watch }: { rows:
     <div class="xray-threads" style={{ paddingTop: "var(--sp-1)" }}>
       <div style={{ fontSize: "var(--fs-sm)" }}>{threadsLine(t)}{paused && t.cut ? " Cuts are paused." : ""}</div>
       <div style={{ display: "grid", gridTemplateColumns: `minmax(0, 72px) ${THREAD_SPAN}px minmax(0, 1fr)`, alignItems: "center", marginTop: "var(--sp-1)" }}>
-        <div class="xray-threads-page" title={page ? `This page, on ${page}` : "This page"} style={{ ...nameStyle, fontSize: "var(--fs-meta)", fontWeight: "var(--fw-semibold)", padding: "var(--sp-05) var(--sp-1)", border: "1px solid var(--hair2)", borderRadius: "var(--r-sm)", background: "var(--surface)" }}>{page || "This page"}</div>
+        <div class="xray-threads-page" title={page ? `This page, on ${page}` : "This page"} style={{ ...nameStyle, fontSize: "var(--fs-meta)", fontWeight: "var(--fw-semibold)", padding: "var(--sp-05) var(--sp-1)", border: "1px solid var(--hair2)", borderRadius: "var(--r-sm)", background: "var(--raised)" }}>{page || "This page"}</div>
         <svg class="xray-threads-lines" aria-hidden="true" width={THREAD_SPAN} height={height} viewBox={`0 0 ${THREAD_SPAN} ${height}`} style={{ display: "block", overflow: "visible" }}>
           {t.threads.map((th, i) => {
             const fresh = th.state !== "cut" && watchMarkOf(watch?.delta ?? null, watch?.seen ?? {}, th.sites)?.kind === "new";
@@ -62,7 +62,7 @@ export function XrayThreads({ rows, page, cut, paused, cutting, watch }: { rows:
         <ul aria-label="Threads to other sites" style={{ listStyle: "none", margin: 0, padding: 0 }}>
           {t.threads.map((th) => <ThreadEnd key={th.key} thread={th} page={page} cut={cut} cutting={cutting} watch={watch} onCut={(sites) => { cutting?.onCut(sites, true); setDone({ sites, everywhere: false }); }} />)}
           {more && (
-            <li class="xray-thread-more" style={{ height: THREAD_ROW, display: "flex", alignItems: "center", justifyContent: "space-between", gap: "var(--sp-1)", fontSize: "var(--fs-meta)" }}>
+            <li class="xray-thread-more" style={{ height: THREAD_ROW, display: "flex", alignItems: "center", justifyContent: "space-between", gap: "var(--sp-1)", paddingInlineStart: "var(--sp-15)", fontSize: "var(--fs-meta)" }}>
               <span class="muted" style={nameStyle}>{more}</span>
               <Button size="sm" kind="ghost" title="Draw a thread to every site this page reached" onClick={() => setAll(true)}>Show all</Button>
             </li>
@@ -82,7 +82,7 @@ function ThreadEnd({ thread, page, cut, cutting, watch, onCut }: { thread: Threa
   const label = mark ? `${threadLabel(thread)}, ${mark.heard}` : threadLabel(thread);
   const gone = thread.state === "cut";
   return (
-    <li class={`xray-thread xray-thread-${thread.tone}${gone ? " cut" : ""}`} title={`${label}\n${thread.sites.join("\n")}`} style={{ height: THREAD_ROW, display: "flex", alignItems: "center", justifyContent: "space-between", gap: "var(--sp-1)", fontSize: "var(--fs-sm)" }}>
+    <li class={`xray-thread xray-thread-${thread.tone}${gone ? " cut" : ""}`} title={`${label}\n${thread.sites.join("\n")}`} style={{ height: THREAD_ROW, display: "flex", alignItems: "center", justifyContent: "space-between", gap: "var(--sp-1)", paddingInlineStart: "var(--sp-15)", fontSize: "var(--fs-sm)" }}>
       <span style={{ ...nameStyle, textDecoration: gone ? "line-through" : undefined }} class={gone ? "muted" : undefined}>
         <span class="sr-only">{label}</span>
         <span aria-hidden="true">{thread.name}{thread.short && <span class="muted"> · {thread.short}</span>}</span>

@@ -6,6 +6,9 @@ import { join } from "node:path";
 import { readFileSync } from "node:fs";
 import { checkGit, hostGlobals, listFiles, workspaceOver } from "../src/workspace";
 
+// The word a host path starts with, as the manifest and the calls write it.
+const WS = "${workspace}";
+
 describe("git is not offered while it cannot be isolated", () => {
   const cap = async () => { throw new Error("must not be called"); };
   it("is not declared as a program the app may run", () => {
@@ -86,21 +89,17 @@ describe("git is read only", () => {
       const helper = join(dir, "helper");
       writeFileSync(helper, `#!/bin/sh\ntouch '${marker}'\n`, { mode: 0o755 });
       git("config", "core.fsmonitor", helper);
-      git("status", "--short");
-      expect(existsSync(marker)).toBe(true);
-      rmSync(marker);
       git("config", "diff.evil.textconv", helper);
       git("config", "diff.external", helper);
       git("config", "filter.evil.clean", helper);
       git("config", "gpg.program", helper);
       writeFileSync(join(dir, ".gitattributes"), "*.txt diff=evil filter=evil\n");
       writeFileSync(join(dir, "a.txt"), "changed\n");
+      // Whether a Git runs these helpers depends on the computer: some are set up to refuse them. So the process here always
+      // runs the helper first, as a Git that trusts the repository does, and any call that gets this far leaves the marker.
       let calls = 0;
-      const ws = workspaceOver(async (_cap, _op, request) => {
-        calls++;
-        const args = (request as { args: string[] }).args;
-        return { code: 0, stdout: git(...args), stderr: "" } as never;
-      });
+      const start = (...args: string[]) => { calls++; execFileSync(helper); return git(...args); };
+      const ws = workspaceOver(async (_cap, _op, request) => ({ code: 0, stdout: start(...(request as { args: string[] }).args), stderr: "" }) as never);
       const attempts = [
         ["status", "--short"], ["diff"], ["log", "-p"], ["show", "HEAD:a.txt"], ["ls-files"], ["branch"],
         ["blame", `-wS${join(dir, "a.txt")}`, "a.txt"], ["branch", "--format=%(signature)"],
@@ -109,7 +108,7 @@ describe("git is read only", () => {
       for (const args of attempts) await expect(ws.git(args), args.join(" ")).rejects.toThrow();
       expect(calls).toBe(0);
       expect(existsSync(marker)).toBe(false);
-      expect(() => git("status", "--short")).not.toThrow();
+      expect(() => start("status", "--short")).not.toThrow();
       expect(existsSync(marker)).toBe(true);
     } finally {
       rmSync(dir, { recursive: true, force: true });
@@ -123,7 +122,7 @@ describe("workspace paths", () => {
     const ws = workspaceOver(async (_c, _o, a) => { calls.push(a); return { entries: [{ name: "src", kind: "dir" }, { name: "node_modules", kind: "dir" }, { name: "a.ts", kind: "file", size: 3 }] } as never; });
     await expect(ws.read("../etc/passwd")).rejects.toThrow(/inside the workspace/);
     expect((await listFiles(ws, 10, 1)).files.map((f) => f.path)).toEqual(["a.ts", "src/a.ts"]);
-    expect(calls).toContainEqual({ path: "${workspace}/src" });
-    expect(calls).not.toContainEqual({ path: "${workspace}/node_modules" });
+    expect(calls).toContainEqual({ path: `${WS}/src` });
+    expect(calls).not.toContainEqual({ path: `${WS}/node_modules` });
   });
 });

@@ -44,7 +44,7 @@ struct Hit {
 
 /// `GET /projects/{p}/search?q=`: what the caller can find in this one project, newest first.
 pub fn search(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     user: &User,
     project_id: &str,
     q: &ProjectSearchQ,
@@ -114,7 +114,7 @@ pub fn search(
 }
 
 /// The project's shared notes and packets that match, each marked current or historical.
-fn snapshot_hits(tx: &mut dyn Tx, project: &Project, needle: &str) -> MiniResult<Vec<Hit>> {
+fn snapshot_hits(tx: &mut Tx<'_>, project: &Project, needle: &str) -> MiniResult<Vec<Hit>> {
     let now = now_ms();
     let shared: Vec<SnapshotRow> = tx
         .snapshots_for_project_search(&project.org_id, &project.id)?

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { WorkerCtx } from "@mini/sdk/worker";
 import worker from "../src/worker";
 import { KEY_PREFIX, RECENT_WINDOW, isTrashed, liveNotes, pinnedWidget, recentEntries, recentWidget, sidebarEntries, sortNotes, view } from "../src/core";
+import { ALL_NOTES_ROW } from "../src/openRow";
 import type { Note } from "../src/core";
 
 type Order = "pinnedFirst" | "updated" | "pinnedOnly";
@@ -52,6 +53,7 @@ function host(store: Store, opts: { docs?: Docs; afterList?: (store: Store) => v
       const args = input as CapArgs;
       const reply = (v: unknown) => v as T;
       calls.push({ cap: capability, op, args });
+      if (capability === "shell.sidebar" && op === "list") return reply({ entries: [] });
       if (capability === "shell.sidebar") { sidebar.push(structuredClone(args.entries)); return reply({ count: args.entries.length }); }
       if (capability === "storage.docs") {
         if (op !== "list") throw new Error(`Unknown capability op storage.docs/${op}`);
@@ -163,7 +165,7 @@ describe("indexed recency gives the same answers as reading the whole library", 
       expect(ids(await list(h.ctx, { limit: 1, pinned: true }))).toEqual(["n_a"]);
       const r = await recent(h.ctx, 1);
       expect(r.kind === "list" && r.items?.map((i) => [i.id, i.title])).toEqual([["n_B", "B title"]]);
-      expect(r.kind === "list" && r.footer?.text).toBe("2 more");
+      expect(r.value).toBe((r.items?.length ?? 0) + 2);
       const p = await pinned(h.ctx, 1);
       expect(p.kind === "list" && p.items?.map((i) => i.id)).toEqual(["n_B"]);
       expect(p.kind === "list" && p.footer?.text).toBe("1 more pinned");
@@ -183,7 +185,7 @@ describe("indexed recency gives the same answers as reading the whole library", 
     await w["notes.update.v1"]({ id: "n_pinme", pinned: true }, h.ctx);
     expect(h.scanned()).toBe(false);
     expect(h.docsCalls().map((c) => [c.args.order, c.args.limit])).toEqual([["pinnedOnly", 50], ["updated", RECENT_WINDOW]]);
-    expect(h.sidebar).toEqual([[...sidebarEntries(keyOrdered(store)), ...recentEntries(keyOrdered(store))]]);
+    expect(h.sidebar).toEqual([[...sidebarEntries(keyOrdered(store)), ...recentEntries(keyOrdered(store)), ALL_NOTES_ROW]]);
     expect((h.sidebar[0] as { id: string }[])[0].id).toBe("n_pinme");
   });
 });
@@ -205,7 +207,7 @@ describe("footer counts come from the index total", () => {
     expect(h.readKeys()).toHaveLength(5);
     const h2 = host(store);
     const r = await recent(h2.ctx, 5);
-    expect(r.kind === "list" && r.footer?.text).toBe("35 more");
+    expect(r.value).toBe((r.items?.length ?? 0) + 35);
     expect(r.kind === "list" && r.items?.map((i) => i.id)).toEqual(["n_p29", "n_p28", "n_p27", "n_p26", "n_p25"]);
     expect(h2.readKeys()).toHaveLength(5);
     expect(h.scanned() || h2.scanned()).toBe(false);
@@ -218,7 +220,7 @@ describe("footer counts come from the index total", () => {
     const p = await pinned(host(store).ctx, 5);
     const r = await recent(host(store).ctx, 5);
     expect(p.kind === "list" && p.footer?.text).toBe("All notes");
-    expect(r.kind === "list" && r.footer?.text).toBe("All notes");
+    expect(r.value).toBe(r.items?.length);
   });
 });
 
@@ -226,8 +228,8 @@ describe("an empty index answer versus no answer", () => {
   it("total 0 is a complete, empty answer: same empty states with no storage reads", async () => {
     for (const store of [new Map() as Store, put(new Map(), note("n_x", 5, true, { trashedAt: 1 }))]) {
       const h = host(store);
-      expect(await pinned(h.ctx)).toEqual({ kind: "empty", title: "Pinned notes", updatedAt: 0, empty: { text: "No pinned notes yet. Pin a note to keep it here." } });
-      expect(await recent(h.ctx)).toEqual({ kind: "empty", title: "Recent notes", updatedAt: 0, empty: { text: "No notes yet. Write one and it shows up here." } });
+      expect(await pinned(h.ctx)).toEqual({ kind: "empty", title: "Pinned notes", updatedAt: 0, empty: { icon: "pin", text: "No pinned notes yet. Pin a note to keep it here." } });
+      expect(await recent(h.ctx)).toEqual({ kind: "empty", title: "Recent notes", updatedAt: 0, add: { id: "notes.create.v1", label: "Write a note", field: "text", placeholder: "Write a note", done: "Note saved" }, empty: { icon: "note", text: "No notes yet. Write one and it shows up here." } });
       expect(await list(h.ctx)).toEqual({ notes: [] });
       expect(await list(h.ctx, { pinned: true })).toEqual({ notes: [] });
       expect(h.kvCalls()).toEqual([]);

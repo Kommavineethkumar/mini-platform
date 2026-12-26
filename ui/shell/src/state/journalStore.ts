@@ -19,6 +19,7 @@ import { pageTitle } from "./pages";
 import { currentRoom, currentRoomId, enterRoom, leaveRoom, roomEntries, roomsState } from "./roomsStore";
 import { bundleEnv, bundleLayout, savedLayoutFor } from "./savedLayouts";
 import { appName } from "./sidebar";
+import { SharedState, mergeList } from "./twoWindows";
 import { activeWorkspaceId, appById, focusedId, isAuxiliaryWindow, itemTitle, layout, maxPanes, openCore, openView, replaceLayout, toast, undoLayoutStep } from "./store";
 
 export const JOURNAL_KEY = "mini.journal.v1";
@@ -39,9 +40,12 @@ export const deviceWord = () => (MINI?.platform === "macos" ? "this Mac" : "this
 
 /** A read let something go (drafts from before midnight, kept lines out of time): the stored copy still holds it. */
 let droppedOnRead = false;
+const shared = new SharedState<JournalState>(parseJournal, (was, mine, theirs) => ({
+  v: 1, entries: mergeList(was.entries, mine.entries, theirs.entries, (e) => e.id).sort((a, b) => b.at - a.at), quiet: mergeList(was.quiet, mine.quiet, theirs.quiet, (q) => q.key),
+}));
 function read(ws: string): JournalState {
   try {
-    const stored = parseJournal(local?.getItem(journalKey(ws)) ?? null);
+    const stored = shared.read(local?.getItem(journalKey(ws)) ?? null);
     const kept = dissolve(stored, Date.now());
     if (kept !== stored) droppedOnRead = true;
     return kept;
@@ -69,8 +73,15 @@ export function flushJournal() {
   if (!writeTimer) return;
   clearTimeout(writeTimer);
   writeTimer = undefined;
-  try { local?.setItem(journalKey(writeWs), serializeJournal(journal.peek())); } catch { /* private mode or full: the journal keeps working in memory */ }
+  try {
+    takeInOther(writeWs);
+    const raw = serializeJournal(journal.peek());
+    local?.setItem(journalKey(writeWs), raw);
+    shared.wrote(raw, journal.peek());
+  } catch { /* private mode or full: the journal keeps working in memory */ }
 }
+/** Another window saved: what waits here is laid together with it. */
+function takeInOther(ws: string) { journal.value = shared.laid(local?.getItem(journalKey(ws)) ?? null, journal.peek()); }
 function commit(next: JournalState) {
   if (next === journal.peek()) return;
   journal.value = next;
@@ -92,7 +103,7 @@ function savePrefs(next: JournalPrefs) {
 
 if (typeof window !== "undefined") {
   window.addEventListener("storage", (e) => {
-    if (e.key === journalKey(loadedWs)) journal.value = read(loadedWs);
+    if (e.key === journalKey(loadedWs)) { if (writeTimer) takeInOther(loadedWs); else journal.value = read(loadedWs); }
     else if (e.key === PREFS_KEY) journalPrefs.value = readPrefs();
   });
   window.addEventListener("pagehide", flushJournal);
@@ -150,7 +161,6 @@ effect(() => {
 
 const clock = (t: number) => new Date(t).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 const entryOf = (id: string): JournalEntry | undefined => journal.peek().entries.find((e) => e.id === id);
-const what = (e: JournalEntry) => e.roomName || e.sentence;
 
 /**
  * Reopen: put that moment back. A room comes back through Rooms (its arrangement, panes and tabs as the room keeps them);
@@ -319,7 +329,7 @@ export function keepJournalEntry(id: string): boolean {
   journalLit.value = id;
   const days = journalPrefs.peek().keepFor;
   toast(`Kept on ${deviceWord()} for ${daysWord(days)}. Nothing in the Journal leaves ${deviceWord()}.`, {
-    action: "Undo", ttl: UNDO_MS, icon: "check", onAction: () => { commit(unkeepEntry(journal.peek(), id)); announce("Back to a draft. It dissolves at midnight"); },
+    action: "Undo", ttl: UNDO_MS, icon: "check", onAction: () => { commit(unkeepEntry(journal.peek(), id)); announce("Back to a draft. It is deleted at midnight"); },
   });
   return true;
 }
@@ -350,7 +360,7 @@ export function setKeepMyEntries(on: boolean) {
   const prefs = { ...journalPrefs.peek(), keepAll: on };
   savePrefs(prefs);
   commit(setKeepAll(journal.peek(), on, prefs, Date.now()));
-  announce(on ? `Keep my entries is on. Every draft is kept for ${daysWord(prefs.keepFor)}. Private windows still record nothing` : "Keep my entries is off. Drafts dissolve at midnight unless you press Keep");
+  announce(on ? `Keep my entries is on. Every draft is kept for ${daysWord(prefs.keepFor)}. Private windows still record nothing` : "Keep my entries is off. Drafts are deleted at midnight unless you press Keep");
 }
 
 /** How long kept entries last: 1, 7 or 30 days. */
@@ -367,7 +377,7 @@ export function forgetJournal(): boolean {
   if (!before.entries.length && !before.quiet.length) return false;
   commit(clearJournal());
   flushJournal();
-  toast("Forgot the journal.", { action: "Undo", ttl: UNDO_MS, icon: "trash", onAction: () => { commit(before); } });
+  toast("Deleted the journal.", { action: "Undo", ttl: UNDO_MS, icon: "trash", onAction: () => { commit(before); } });
   return true;
 }
 

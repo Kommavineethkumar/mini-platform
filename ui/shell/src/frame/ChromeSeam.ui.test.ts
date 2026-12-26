@@ -325,8 +325,8 @@ describe("Chrome on demand: by itself", () => {
     };
     try {
       const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "chromeOnDemand.css"), "utf8");
-      expect(css).toContain('.shell[data-chrome="seam"] > .topband > :not(.win-caption) { opacity: 0;');
-      expect(css).toContain('.shell[data-chrome="seam"] > .topband :not(.win-caption, .win-caption *) { pointer-events: none;');
+      expect(css).toContain('.shell[data-chrome="seam"] > .topband > * { opacity: 0;');
+      expect(css).toContain('.shell[data-chrome="seam"] > .topband * { pointer-events: none;');
       draw(h(RecordingShell, {}));
       act(() => { expect(startRecording()).toBe(true); });
       expect(pill()?.textContent).toContain("Recording a recipe · nothing yet");
@@ -401,7 +401,7 @@ describe("Chrome on demand: setting a pane's pace", () => {
     act(() => { render(h(ChromeMenuItems, { item: NOTES, onClose: close }), menu); });
     const row = [...menu.querySelectorAll("button")];
     expect(row).toHaveLength(1);
-    expect(row[0]?.textContent).toContain("Band steps aside");
+    expect(row[0]?.textContent).toContain("Hide the top bar");
     expect(row[0]?.textContent).toContain("Never");
     act(() => { row[0]?.click(); });
     const choices = [...menu.querySelectorAll("button")];
@@ -410,7 +410,7 @@ describe("Chrome on demand: setting a pane's pace", () => {
     act(() => { choices[1]?.click(); });
     expect(close).toHaveBeenCalled();
     expect(chromePrefs.value.panes.notes?.after).toBe(8);
-    expect(toasts.value.at(-1)?.text).toMatch(/the band steps aside after 8 s of typing or reading\. The window's buttons stay\./);
+    expect(toasts.value.at(-1)?.text).toMatch(/the top bar hides after 8 s of typing or reading\. The window's buttons stay\./);
     act(() => { render(null, menu); });
     menu.remove();
   });
@@ -443,9 +443,9 @@ describe("Chrome on demand: the paint (chromeOnDemand.css)", () => {
     for (const r of seamRules) expect(r).not.toMatch(/display:\s*none|visibility:\s*hidden|content-visibility/);
   });
   it("keeps the window's caption buttons painted and pressable, at full size, in the corner tab", () => {
-    expect(css).toMatch(/> \.topband > :not\(\.win-caption\) \{ opacity: 0;/);
-    expect(css).toMatch(/> \.topband :not\(\.win-caption, \.win-caption \*\) \{ pointer-events: none; \}/);
-    expect(css).toMatch(/\.win-caption \.win-cap \{ min-height: var\(--cod-tab-h\)/);
+    // They are drawn outside the band (WindowCaption.tsx), so what the seam hides never reaches them.
+    const win = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "windowCaption.css"), "utf8");
+    expect(win).toMatch(/:root:has\(\.shell\[data-chrome="seam"\]\) \.win-caption \{ height: 32px; background: var\(--side\);/);
   });
   it("does not slide or fade with reduced motion", () => {
     expect(css).toMatch(/:root\[data-motion="reduced"\] \.cod-grip \{ animation: none; \}/);

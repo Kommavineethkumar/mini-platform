@@ -47,7 +47,7 @@ A person using your UI is never asked about their own actions on their own app. 
 
 A **capability** is a host service your code may use only after you declare it in the manifest and the person grants it: `storage.kv`, `host.fs`, `net.fetch`, `model` and so on. Each declaration carries a `reason` in plain words, which the person reads on the install review, and optional **constraints** (folders, hosts, commands).
 
-Three things protect people, in order: you must **declare** a capability (`capability_not_declared` otherwise), the person must have **granted** it (`capability_not_granted`), and any **rule** they or their organisation set can still say no or ask (`denied_by_rule`, or a request). Some capabilities are granted automatically (`storage.kv`, `notify`, `shell.sidebar`); the rest appear on the install review. See the [Capabilities guide](capabilities.md).
+Three things protect people, in order: you must **declare** a capability (`capability_not_declared` otherwise), the person must have **granted** it (`capability_not_granted`), and any **rule** they or their organisation set can still say no or ask (`denied_by_rule`, or a request). Some capabilities are granted automatically (`storage.kv`, `notify`, `shell.sidebar`); the rest appear on the install review, and what the person declines there or revokes later they can allow on the app's page in the Library. See the [Capabilities guide](capabilities.md).
 
 ## Actors and approvals
 
@@ -65,7 +65,7 @@ When an action needs a decision, the host raises a **request** instead of runnin
 
 ## Contexts and scopes
 
-A **context** is where the person is working: `{account?, org?, workspace, project?}`. Local workspaces never leave the device; a connected **portal** adds organisations, their workspaces and projects. Your `storage.kv` data is namespaced per app, and the context decides which workspace's data you see, so a person in two workspaces has two separate notebooks.
+A **context** is where the person is working: `{account?, org?, workspace, project?}`. A **personal** workspace never leaves the device; a connected **portal** adds organisations, their **team** workspaces and projects. Ask which kind you are in with `isTeamWorkspace(mini.context)` from `@mini/types/workspace`, not by looking at the id. Your `storage.kv` data is namespaced per app, and the context decides which workspace's data you see, so a person in two workspaces has two separate notebooks.
 
 A **scope** is who an install or a listing is for: `user` (just me), `project`, `workspace`, `org`, and for catalogs `public`. The same package can be installed for one person or required for a whole organisation. Install scope decides who can run the app; publish scope decides who must approve it. See [Packaging and publishing](publishing.md).
 

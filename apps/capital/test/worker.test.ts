@@ -62,18 +62,18 @@ describe("Capital worker", () => {
   });
   it("preserves unknown backup fields and skips existing IDs", async () => {
     const {ctx} = fake();
-    const backup = {version: 1, exportedAt: "original", extra: {nested: true}, hours: [{id:"a", unknown:{x:1}}], backlog: [], tasks: []};
+    const backup = {version: 1, exportedAt: "original", extra: {nested: true}, hours: [{id:"a", unknown:{x:1}}], backlog: [], tasks: [], reviews: []};
     await worker["capital.backup.import.v1"]({backup, expectedWorkspace:"local:one"},ctx);
     expect(await worker["capital.backup.export.v1"]({},ctx)).toEqual({...backup, exportedAt: expect.any(String)});
-    expect(await worker["capital.backup.import.v1"]({backup, expectedWorkspace:"local:one"},ctx)).toEqual({imported:{hours:0,backlog:0,tasks:0},skipped:{hours:1,backlog:0,tasks:0}});
+    expect(await worker["capital.backup.import.v1"]({backup, expectedWorkspace:"local:one"},ctx)).toEqual({imported:{hours:0,backlog:0,tasks:0,reviews:0},skipped:{hours:1,backlog:0,tasks:0,reviews:0}});
   });
   it("merges partial backups repeatedly and preserves unknown fields through updates", async () => {
     const {ctx} = fake();
     const first = {version:1, hours:[], backlog:[{id:"b", title:"Old", custom:{nested:true}}], tasks:[{id:"t", title:"Task", future:42}]};
     const second = {version:1, hours:[{id:"h", extra:"yes"}], backlog:[{id:"b", title:"Ignored"}, {id:"c", title:"New"}], tasks:[]};
     await worker["capital.backup.import.v1"]({backup:first},ctx);
-    expect(await worker["capital.backup.import.v1"]({backup:second},ctx)).toEqual({imported:{hours:1,backlog:1,tasks:0},skipped:{hours:0,backlog:1,tasks:0}});
-    expect(await worker["capital.backup.import.v1"]({backup:second},ctx)).toEqual({imported:{hours:0,backlog:0,tasks:0},skipped:{hours:1,backlog:2,tasks:0}});
+    expect(await worker["capital.backup.import.v1"]({backup:second},ctx)).toEqual({imported:{hours:1,backlog:1,tasks:0,reviews:0},skipped:{hours:0,backlog:1,tasks:0,reviews:0}});
+    expect(await worker["capital.backup.import.v1"]({backup:second},ctx)).toEqual({imported:{hours:0,backlog:0,tasks:0,reviews:0},skipped:{hours:1,backlog:2,tasks:0,reviews:0}});
     await worker["capital.backlog.update.v1"]({id:"b",title:"Updated"},ctx);
     await worker["capital.task.update.v1"]({id:"t",status:"running"},ctx);
     const result = await worker["capital.backup.export.v1"]({},ctx) as typeof first & {exportedAt:string};
@@ -81,7 +81,7 @@ describe("Capital worker", () => {
     expect(result.tasks[0]).toMatchObject({status:"running",future:42});
     expect(Number.isFinite(Date.parse(result.exportedAt))).toBe(true);
     await worker["capital.task.update.v1"]({id:"t",status:"completed"},ctx);
-    await expect(worker["capital.task.update.v1"]({id:"t",status:"invalid"},ctx)).rejects.toThrow(/Invalid status/);
+    await expect(worker["capital.task.update.v1"]({id:"t",status:"invalid"},ctx)).rejects.toThrow(/status must be one of/);
   });
   it("sends only explicitly approved promotion fields", async () => {
     const {ctx,calls} = fake();
@@ -97,5 +97,26 @@ describe("Capital worker", () => {
     expect((await worker["capital.backlog.list.v1"]({},ctx) as {backlog: {minutes:number}[]}).backlog[0].minutes).toBe(30);
     await worker["capital.backlog.delete.v1"]({id:result.item.id,expectedWorkspace:"local:one"},ctx);
     expect(await worker["capital.backlog.list.v1"]({},ctx)).toEqual({backlog:[]});
+  });
+  it("reads every record, also past what one read of the host returns", async () => {
+    const store = new Map<string, unknown>(), {ctx} = fake();
+    // The host's own limits: 500 rows unless a limit is given, at most 2,000, in key order; 500 keys to a getMany.
+    const answer = (op: string, args: {prefix?: string; limit?: number; keys?: string[]}): unknown => {
+      const keys = [...store.keys()].filter(k => k.startsWith(args.prefix ?? "")).sort(), asked = args.keys ?? [];
+      if (op === "getPrefix") return {entries: keys.slice(0, Math.min(args.limit ?? 500, 2000)).map(key => ({key, value: store.get(key)}))};
+      if (op === "list") return {keys};
+      if (op === "getMany") { if (asked.length > 500) throw new Error("too many keys"); return {values: Object.fromEntries(asked.map(k => [k, store.get(k)]))}; }
+      if (op === "get") return {value: null};
+      throw new Error(`unexpected ${op}`);
+    };
+    ctx.cap = async <T,>(_capability: string, op: string, args: unknown) => answer(op, args as {prefix?: string}) as T;
+    const fill = (n: number) => { store.clear(); for (let i = 0; i < n; i++) { const id = `h${String(i).padStart(5, "0")}`; store.set(`capital.hours.${id}`, {id, date: "2026-07-14", startTime: "09:00", status: "completed"}); } };
+    for (const n of [501, 1460, 2000, 3200]) {
+      fill(n);
+      const {hours} = await worker["capital.hour.list.v1"]({limit: 5000}, ctx) as {hours: {id: string}[]};
+      expect(new Set(hours.map(h => h.id)).size).toBe(n);
+      expect((await worker["capital.analytics.weekly.v1"]({date: "2026-07-14"}, ctx) as {count: number}).count).toBe(n);
+      expect((await worker["capital.backup.export.v1"]({}, ctx) as {hours: unknown[]}).hours.length).toBe(n);
+    }
   });
 });

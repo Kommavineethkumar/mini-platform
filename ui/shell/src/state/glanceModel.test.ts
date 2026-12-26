@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { ApprovalRequest } from "@mini/types";
 import {
-  GLANCE_ACTIONS_MAX, GLANCE_ACTIVITIES_MAX, GLANCE_CELL_MAX, GLANCE_NO_AGENT_ID, GLANCE_REQUESTS_MAX, GLANCE_TEXT_MAX, GLANCE_WIDGETS_MAX,
-  buildGlance, glanceAllows, parseGlance, parseGlanceAct, type GlanceInput,
+  GLANCE_ACTIONS_MAX, GLANCE_ACTIVITIES_MAX, GLANCE_APPS_MAX, GLANCE_CELL_MAX, GLANCE_NO_AGENT_ID, GLANCE_REQUESTS_MAX, GLANCE_TEXT_MAX, GLANCE_WIDGETS_MAX,
+  atWork, buildGlance, glanceAllows, glanceButton, menubarActivities, parseGlance, parseGlanceAct, type GlanceInput,
 } from "./glanceModel";
 import type { ApprovalCard } from "./trustModel";
 
@@ -43,6 +43,41 @@ describe("the glance model", () => {
     expect(m.requests.map((r) => r.id)).toEqual(["b", "a"]);
     expect(m.requests[0]).toMatchObject({ appId: "dev.mini.notes", appName: "Notes", summary: "Edit the note Q3 plan", risk: "low", inPlace: true });
     expect(m.counts).toEqual({ requests: 2, urgent: 0, activities: 0 });
+  });
+
+  it("names the app that asks, not the app it asks, and says what it wants once", () => {
+    const asks = { actor: { kind: "app", appId: "dev.mini.checkin" } as never, appId: "dev.mini.teamboard", action: "teamboard.task.create.v1", summary: "dev.mini.checkin wants to create a team board task (Board)" };
+    const title = "Create a team board task", input_ = { title: "Book the room" };
+    const m = buildGlance(input({ requests: [
+      req("a", { ...asks, createdAt: 2, detail: { input: input_, card: card({ title, what: { text: title, source: "mini" }, who: { kind: "app", name: "Board" } }) } }),
+      legacy("b", { ...asks, createdAt: 1 }),
+    ] }));
+    expect(m.requests[0]).toMatchObject({ appId: "dev.mini.checkin", appName: "Check-ins", summary: "wants to add a task to your Board: “Book the room”" });
+    expect(m.requests[1]).toMatchObject({ appName: "Check-ins", summary: "wants to add a task to your Board" });
+  });
+
+  it("says that something is at work to every audience, and never what", () => {
+    for (const audience of ["open", "locked", "presenting", "dnd"] as const) {
+      expect(buildGlance(input({ audience, busy: true })).busy).toBe(true);
+      expect("busy" in buildGlance(input({ audience, busy: false }))).toBe(false);
+    }
+  });
+
+  it("counts what is going as work, and not what is over, stands still or waits for the person", () => {
+    const none = { activities: [], work: [] };
+    const run = { key: "k", appId: "dev.mini.agent", appName: "Agent", title: "T", line: "L" };
+    const chat = (state: "working" | "waiting") => ({ at: 1, busy: true, turns: [{ id: "a", who: "mini" as const, text: "", state }] });
+    expect(atWork(none)).toBe(false);
+    expect(atWork({ ...none, activities: [act("dev.mini.notes/a")] })).toBe(true);
+    expect(atWork({ ...none, activities: [act("dev.mini.notes/a", { endedAt: 5 }), act("dev.mini.notes/b", { stale: true }), act("dev.mini.notes/c", { kind: "timer" })] })).toBe(false);
+    // The Agent's old-style entry is the only sign of a run another app or program started; an organisation's notice is no work.
+    expect(atWork({ ...none, activities: [act("dev.mini.agent/@island", { legacy: { state: "working" } })] })).toBe(true);
+    expect(atWork({ ...none, activities: [act("core/@island", { kind: "generic", legacy: { state: "admin" } })] })).toBe(false);
+    expect(atWork({ ...none, work: [run] })).toBe(true);
+    expect(atWork({ ...none, work: [{ ...run, waiting: true }] })).toBe(false);
+    expect(atWork({ ...none, chat: chat("working") })).toBe(true);
+    expect(atWork({ ...none, chat: chat("waiting") })).toBe(false);
+    expect(atWork({ ...none, chat: { at: 1, turns: [] } })).toBe(false);
   });
 
   it("caps every list", () => {
@@ -143,6 +178,14 @@ describe("the glance model", () => {
     expect(buildGlance(input({ requests: [req("a")], refused: { a: ["deny"] } })).requests[0].inPlace).toBe(false);
     expect(buildGlance(input({ requests: [req("a")], refused: { a: ["deny", "once"] } })).requests[0].inPlace).toBe(true);
     expect(buildGlance(input({ requests: [req("a")], refused: { b: ["deny"] } })).requests[0].inPlace).toBe(true);
+  });
+
+  it("lists the pinned apps, a few of them, and none while locked", () => {
+    const apps = Array.from({ length: 12 }, (_, i) => ({ appId: `a.${i}`, name: `App ${i}` }));
+    expect(buildGlance(input({ apps })).apps).toHaveLength(GLANCE_APPS_MAX);
+    expect(buildGlance(input({ apps, audience: "locked" })).apps).toBeUndefined();
+    expect(buildGlance(input({})).apps).toBeUndefined();
+    expect(parseGlanceAct({ kind: "open", target: "apps" })).toEqual({ kind: "open", target: "apps" });
   });
 
   it("carries counts only while locked", () => {
@@ -289,5 +332,238 @@ describe("a model arriving in a presenter", () => {
     const m = buildGlance(input({ requests: [req("a")] }));
     expect(parseGlance(JSON.parse(JSON.stringify(m)))).toEqual(m);
     for (const bad of [null, {}, { ...m, v: 2 }, { ...m, requests: "no" }, { ...m, counts: null }, { ...m, audience: "everyone" }]) expect(parseGlance(bad)).toBeNull();
+  });
+});
+
+describe("the menu bar's ask, see, start parts", () => {
+  const work = [{ key: "k1", appId: "dev.mini.agent", appName: "Agent", title: "Tidy the handbook", line: "Chapter 3", canStop: true as const }];
+  const recent = [{ key: "k2", appId: "dev.mini.agent", appName: "Agent", title: "Open day", at: 5 }];
+  const chat = { at: 1, canOpen: true as const, turns: [{ id: "a", who: "you" as const, text: "Hi" }] };
+  const made = { to: "notes" as const, title: "Milk", line: "Saved to Notes", canOpen: true as const };
+  const full = (audience: GlanceInput["audience"]) => buildGlance(input({ audience, work, recent, ask: ["agent", "notes"], voice: true, chat, made, switches: { dnd: true, presenting: false, dndEnds: "until 6:00 PM" } }));
+
+  it("carries them for the person, and nothing when there is nothing", () => {
+    expect(full("open")).toMatchObject({ work, recent, ask: ["agent", "notes"], voice: true, chat, made, switches: { dnd: true, presenting: false, dndEnds: "until 6:00 PM" } });
+    const empty = buildGlance(input());
+    for (const k of ["work", "recent", "ask", "voice", "chat", "made", "switches"]) expect(k in empty).toBe(false);
+  });
+
+  it("carries when a session that is on ends, for the person alone", () => {
+    const on = [{ key: "s", appId: "dev.mini.creative", appName: "Creative", title: "Retro", time: { start: 1, end: 9 } }];
+    const m = buildGlance(input({ recent: on }));
+    expect(parseGlance(JSON.parse(JSON.stringify(m)))?.recent).toEqual(on);
+    expect(glanceAllows(m, { kind: "open", target: { recent: "s" } })).toBe(true);
+    for (const audience of ["presenting", "locked"] as const) expect(buildGlance(input({ audience, recent: on })).recent).toBeUndefined();
+  });
+
+  it("while presenting names no chat, note or job, and keeps the switches so Presenting can be turned off", () => {
+    const m = full("presenting");
+    expect(JSON.stringify(m)).not.toMatch(/handbook|Chapter|Open day|Hi"|Milk/);
+    expect(m.work).toEqual([{ ...work[0], title: "Agent", line: "Working" }]);
+    expect(m.ask).toBeUndefined();
+    expect(glanceAllows(m, { kind: "switch", name: "presenting", on: false })).toBe(true);
+    expect(glanceAllows(m, { kind: "ask", to: "agent", text: "x" })).toBe(false);
+  });
+
+  it("while presenting an activity says only whose it is; one the shared redaction made keeps its words", () => {
+    const m = buildGlance(input({ audience: "presenting", activities: [act("dev.mini.agent/@island", { appName: "Agent", title: "Make a note: buy oat milk", subtitle: "x", progress: 0.5, actions: [{ id: "stop", label: "Stop oat" }] }), act("dev.mini.ci/p", { proactive: {}, title: "Something needs you" })] }));
+    expect(m.activities.map((a) => [a.title, a.subtitle, a.progress, a.actions])).toEqual([["Agent", undefined, 0.5, []], ["Something needs you", undefined, undefined, []]]);
+  });
+
+  it("carries when a countdown ends, not once it is over or out of date, and not while presenting", () => {
+    const list = [act("a.a/x", { endsAt: 900 }), act("a.a/y", { endsAt: 900, endedAt: 5 }), act("a.a/z", { endsAt: 900, stale: true })];
+    expect(buildGlance(input({ activities: list })).activities.map((a) => a.endsAt)).toEqual([900, undefined, undefined]);
+    expect(buildGlance(input({ audience: "presenting", activities: list })).activities.map((a) => a.endsAt)).toEqual([undefined, undefined, undefined]);
+  });
+
+  it("the menu bar counts neither a finished activity nor the Agent's old-style entry, which its runs already say", () => {
+    const m = buildGlance(input({ activities: [act("dev.mini.agent/@island"), act("dev.mini.notes/a"), act("dev.mini.notes/b", { endedAt: 5 })] }));
+    expect(menubarActivities(m).going).toBe(1);
+    expect(menubarActivities(m).shown.map((a) => a.key)).toEqual(["dev.mini.notes/a", "dev.mini.notes/b"]);
+  });
+
+  it("while locked carries counts only and allows none of it", () => {
+    const m = full("locked");
+    for (const k of ["work", "recent", "ask", "voice", "chat", "made", "switches"]) expect(k in m).toBe(false);
+    for (const a of [{ kind: "ask", to: "agent", text: "x" }, { kind: "switch", name: "dnd", on: false }, { kind: "stop", key: "k1" }, { kind: "chat", op: "clear" }, { kind: "open", target: "chat" }] as const) expect(glanceAllows(m, a), a.kind).toBe(false);
+  });
+
+  it("allows only what is on screen", () => {
+    const m = full("open");
+    expect(glanceAllows(m, { kind: "ask", to: "agent", text: "x" })).toBe(true);
+    expect(glanceAllows(m, { kind: "ask", to: "builder", text: "x" })).toBe(false);
+    expect(glanceAllows({ ...m, chat: { ...chat, busy: true } }, { kind: "ask", to: "agent", text: "x" })).toBe(false);
+    expect(glanceAllows({ ...m, chat: { ...chat, busy: true } }, { kind: "chat", op: "stop" })).toBe(true);
+    expect(glanceAllows(m, { kind: "chat", op: "stop" })).toBe(false);
+    expect(glanceAllows(m, { kind: "stop", key: "k1" })).toBe(true);
+    expect(glanceAllows(m, { kind: "stop", key: "k2" })).toBe(false);
+    expect(glanceAllows(m, { kind: "open", target: { recent: "k2" } })).toBe(true);
+    expect(glanceAllows(m, { kind: "open", target: { work: "k2" } })).toBe(false);
+    expect(glanceAllows(m, { kind: "open", target: "made" })).toBe(true);
+    expect(glanceAllows(m, { kind: "resume", key: "k2" })).toBe(false);
+    const here = { ...m, recent: [{ ...recent[0], here: true as const }] };
+    expect(glanceAllows(here, { kind: "resume", key: "k2" })).toBe(true);
+    expect(glanceAllows({ ...here, chat: { ...chat, busy: true } }, { kind: "resume", key: "k2" })).toBe(false);
+    expect(glanceAllows(buildGlance(input()), { kind: "switch", name: "dnd", on: true })).toBe(false);
+  });
+
+  it("keeps what the window was left with, never the words while presenting, and nothing while locked", () => {
+    const keep = { text: "Buy oat milk", to: "notes" as const, view: "panel" as const };
+    expect(buildGlance(input({ keep })).keep).toEqual(keep);
+    expect(buildGlance(input({ audience: "presenting", keep })).keep).toEqual({ view: "panel" });
+    expect("keep" in buildGlance(input({ audience: "locked", keep }))).toBe(false);
+    expect(parseGlanceAct({ kind: "keep", keep: { text: " a ", to: "shell", view: "x" } })).toEqual({ kind: "keep", keep: { text: "a" } });
+    expect(parseGlanceAct({ kind: "keep", keep: { files: true, view: "panel" } })).toEqual({ kind: "keep", keep: { files: true, view: "panel" } });
+    expect(parseGlanceAct({ kind: "keep", keep: { files: ["a"] } })).toEqual({ kind: "keep", keep: {} });
+    expect(buildGlance(input({ keep: { files: true } })).keep).toEqual({ files: true });
+    expect("keep" in buildGlance(input({ audience: "presenting", keep: { files: true } }))).toBe(false);
+    expect(parseGlanceAct({ kind: "keep" })).toBeNull();
+  });
+
+  it("times Do Not Disturb only, and only a few days ahead", () => {
+    const m = full("open"), dnd = (until: number) => glanceAllows(m, { kind: "switch", name: "dnd", on: true, until });
+    expect(dnd(Date.now() + 3_600_000)).toBe(true);
+    expect(dnd(Date.now() - 1)).toBe(false);
+    expect(dnd(Date.now() + 9 * 86_400_000)).toBe(false);
+    expect(parseGlanceAct({ kind: "switch", name: "presenting", on: true, until: 5 })).toBeNull();
+    expect(parseGlanceAct({ kind: "switch", name: "dnd", on: false, until: 5 })).toBeNull();
+  });
+
+  it("lets a message go to a bot on the list or the one on screen, and names no bot while presenting", () => {
+    const bot = { id: "b1", title: "Invoices", look: { seed: "b1" } };
+    const m = buildGlance(input({ ask: ["agent", "notes"], bots: [bot] }));
+    expect(m.bots).toEqual([bot]);
+    expect(glanceAllows(m, { kind: "ask", to: "agent", text: "x", bot: "b1" })).toBe(true);
+    expect(glanceAllows(m, { kind: "ask", to: "agent", text: "x", bot: "b2" })).toBe(false);
+    expect(glanceAllows(m, { kind: "ask", to: "notes", text: "x", bot: "b1" })).toBe(false);
+    expect(glanceAllows({ ...m, bots: undefined, chat: { ...chat, with: bot } }, { kind: "ask", to: "agent", text: "x", bot: "b1" })).toBe(true);
+    expect("bots" in buildGlance(input({ audience: "presenting", ask: ["agent"], bots: [bot] }))).toBe(false);
+    expect("bots" in buildGlance(input({ ask: ["notes"], bots: [bot] }))).toBe(false);
+    expect(parseGlanceAct({ kind: "ask", to: "agent", text: "x", bot: "b1" })).toEqual({ kind: "ask", to: "agent", text: "x", bot: "b1" });
+    expect(parseGlanceAct({ kind: "ask", to: "notes", text: "x", bot: "b1" })).toBeNull();
+    expect(parseGlanceAct({ kind: "ask", to: "agent", text: "x", bot: 5 })).toBeNull();
+  });
+
+  it("reads its presses strictly", () => {
+    expect(parseGlanceAct({ kind: "ask", to: "agent", text: "  hi " })).toEqual({ kind: "ask", to: "agent", text: "hi" });
+    for (const bad of [{ kind: "ask", to: "shell", text: "x" }, { kind: "ask", to: "agent", text: " " }, { kind: "ask", to: "agent", text: "x".repeat(9000) }, { kind: "switch", name: "lock", on: true },
+      { kind: "switch", name: "dnd", on: "yes" }, { kind: "chat", op: "send" }, { kind: "made", op: "open" }, { kind: "stop" }]) expect(parseGlanceAct(bad), JSON.stringify(bad)).toBeNull();
+    expect(parseGlanceAct({ kind: "switch", name: "dnd", on: true, extra: 1 })).toEqual({ kind: "switch", name: "dnd", on: true });
+  });
+});
+
+describe("a widget row's button", () => {
+  const row = { appId: "dev.mini.focus", widget: "active", title: "Focus", text: "12 min left", button: { id: "focus.pause.v1", label: "Pause" } };
+  const press = { kind: "widget", appId: "dev.mini.focus", widget: "active", id: "focus.pause.v1", label: "Pause" } as const;
+
+  it("carries the label and the action's id, and nothing else of the button", () => {
+    const m = buildGlance(input({ widgets: [{ ...row, button: { ...row.button, input: { note: "private words" }, done: "Paused" } as never }] }));
+    expect(m.widgets).toEqual([row]);
+    expect(JSON.stringify(m)).not.toContain("private words");
+  });
+
+  it("makes the label safe and cuts it as the widget's other words are", () => {
+    expect(glanceButton({ id: "a.v1", label: "  Lock\u0007 now " })).toEqual({ id: "a.v1", label: "Lock now" });
+    expect(glanceButton({ id: "a.v1", label: "x".repeat(60) })?.label).toBe(`${"x".repeat(23)}…`);
+    for (const bad of [undefined, null, "Pause", { label: "Pause" }, { id: "", label: "Pause" }, { id: "a.v1" }, { id: "a.v1", label: "  " }, { id: "a.v1", label: 5 }]) expect(glanceButton(bad), JSON.stringify(bad)).toBeUndefined();
+  });
+
+  it("is offered to the person alone: not while presenting or locked, and not on a widget that stopped", () => {
+    expect(buildGlance(input({ audience: "dnd", widgets: [row] })).widgets[0]?.button).toEqual(row.button);
+    expect(buildGlance(input({ audience: "presenting", widgets: [row] })).widgets).toEqual([{ appId: row.appId, widget: row.widget, title: row.title, text: row.text }]);
+    expect(buildGlance(input({ audience: "locked", widgets: [row] })).widgets).toEqual([]);
+    expect(buildGlance(input({ widgets: [{ ...row, library: true }] })).widgets[0]).not.toHaveProperty("button");
+  });
+
+  it("takes only the press its row shows", () => {
+    const m = buildGlance(input({ widgets: [row] }));
+    expect(glanceAllows(m, press)).toBe(true);
+    // The widget has changed since: what was Pause is Resume now, or the same words run something else.
+    expect(glanceAllows(m, { ...press, label: "Resume" })).toBe(false);
+    expect(glanceAllows(m, { ...press, id: "focus.cancel.v1" })).toBe(false);
+    expect(glanceAllows(m, { ...press, appId: "dev.mini.notes" })).toBe(false);
+    expect(glanceAllows(m, { ...press, widget: "other" })).toBe(false);
+    for (const audience of ["presenting", "locked"] as const) expect(glanceAllows({ ...m, audience }, press)).toBe(false);
+    expect(glanceAllows(buildGlance(input({ widgets: [{ ...row, button: undefined }] })), press)).toBe(false);
+  });
+
+  it("reads a press strictly, and drops an input a presenter adds to it", () => {
+    expect(parseGlanceAct({ ...press, input: { all: true } })).toEqual(press);
+    for (const k of ["appId", "widget", "id", "label"]) expect(parseGlanceAct({ ...press, [k]: k === "id" ? 1 : "" }), k).toBeNull();
+  });
+});
+
+describe("sound from the menu bar window", () => {
+  const mic = (said: unknown) => parseGlanceAct({ kind: "mic", id: "m1", said });
+  it("is a level, a recording or a problem, each checked", () => {
+    expect(mic({ op: "open", mime: "audio/webm;codecs=opus" })).toEqual({ kind: "mic", id: "m1", said: { op: "open", mime: "audio/webm;codecs=opus" } });
+    expect(mic({ op: "level", v: 7 })).toMatchObject({ said: { v: 1 } });
+    expect(mic({ op: "clip", mime: "audio/mp4", audio: "AAAA" })).toMatchObject({ said: { audio: "AAAA" } });
+    expect(mic({ op: "error", name: "x".repeat(99) })).toMatchObject({ said: { op: "error", message: "" } });
+    for (const bad of [null, { op: "open", mime: "text/html" }, { op: "level", v: "loud" }, { op: "clip", mime: "audio/webm", audio: "<script>" }, { op: "clip", mime: "audio/webm", audio: "A".repeat(1_900_001) }, { op: "more" }]) expect(mic(bad)).toBeNull();
+  });
+});
+
+describe("a widget's row that opens in place", () => {
+  const w = { appId: "dev.mini.teamboard", widget: "my-open" };
+  const row = { ...w, title: "My open tasks", text: "3 open" };
+  const unfolded = { ...w, appName: "Board", rows: [{ key: "t1", title: "Send the invoice", button: { id: "t.done.v1", label: "Done", icon: "check" } }], actions: [{ id: "t.plan.v1", label: "Plan" }], add: { id: "t.add.v1", label: "Add a task" } };
+  const over = { widgets: [row], unfolds: ["dev.mini.teamboard/my-open", "dev.mini.gone/w"], unfolded };
+  const open = buildGlance(input(over));
+  const tick = { kind: "widget", ...w, id: "t.done.v1", label: "Done", row: "t1" } as const;
+
+  it("carries what is under the open one, and only for a row that is there and opens", () => {
+    expect(open.unfolds).toEqual(["dev.mini.teamboard/my-open"]);
+    expect(open.unfolded).toEqual(unfolded);
+    expect(buildGlance(input({ ...over, audience: "dnd" })).unfolded).toEqual(unfolded);
+    expect(buildGlance(input({ ...over, unfolds: [] }))).not.toHaveProperty("unfolded");
+    expect(buildGlance(input({ ...over, widgets: [] }))).not.toHaveProperty("unfolded");
+    expect(buildGlance(input({ ...over, widgets: [{ ...row, library: true }] }))).not.toHaveProperty("unfolded");
+  });
+
+  it("carries nothing of it while locked or presenting, and lets nothing in it be pressed", () => {
+    for (const audience of ["locked", "presenting"] as const) {
+      const m = buildGlance(input({ ...over, audience }));
+      expect(m).not.toHaveProperty("unfolds");
+      expect(JSON.stringify(m)).not.toMatch(/invoice|Plan|Add a task/);
+      for (const act of [tick, { kind: "unfold", ...w, on: true }, { kind: "widgetAdd", ...w, id: "t.add.v1", text: "x" }] as const) expect(glanceAllows(m, act), act.kind).toBe(false);
+    }
+  });
+
+  it("allows the presses it shows and no other", () => {
+    expect(glanceAllows(open, tick)).toBe(true);
+    expect(glanceAllows(open, { ...tick, row: "t2" })).toBe(false);
+    expect(glanceAllows(open, { ...tick, label: "Delete" })).toBe(false);
+    expect(glanceAllows(open, { kind: "widget", ...w, id: "t.done.v1", label: "Done" })).toBe(false);
+    expect(glanceAllows(open, { kind: "widget", ...w, id: "t.plan.v1", label: "Plan" })).toBe(true);
+    expect(glanceAllows(open, { kind: "widgetAdd", ...w, id: "t.add.v1", text: "Call Ana" })).toBe(true);
+    // The words go to the box's own action, not to another one of the widget.
+    expect(glanceAllows(open, { kind: "widgetAdd", ...w, id: "t.plan.v1", text: "Call Ana" })).toBe(false);
+    // So with a time and a length, and only what says one is read.
+    const when = { at: "2026-12-24T18:00:00.000Z" }, timed = buildGlance(input({ ...over, unfolded: { ...unfolded, add: { ...unfolded.add, when: true as const } } }));
+    const add = { kind: "widgetAdd", ...w, id: "t.add.v1", text: "Call Ana" } as const;
+    expect([glanceAllows(open, { ...add, when }), glanceAllows(timed, { ...add, when }), glanceAllows(timed, { ...add, minutes: 5 })]).toEqual([false, true, false]);
+    expect([parseGlanceAct({ ...add, when: { ...when, junk: 1 } }), parseGlanceAct({ ...add, minutes: 9 }), parseGlanceAct({ ...add, when: "6 PM" }), parseGlanceAct({ ...add, minutes: 0 })]).toEqual([{ ...add, when }, { ...add, minutes: 9 }, null, null]);
+    // A day only for a box that has a place for one.
+    expect(glanceAllows(open, { kind: "widgetAdd", ...w, id: "t.add.v1", text: "Call Ana", day: "2026-12-25" })).toBe(false);
+    const dated = buildGlance(input({ ...over, unfolded: { ...unfolded, add: { ...unfolded.add, day: true as const } } }));
+    expect(glanceAllows(dated, { kind: "widgetAdd", ...w, id: "t.add.v1", text: "Call Ana", day: "2026-12-25" })).toBe(true);
+    expect(glanceAllows(open, { kind: "widgetAdd", ...w, widget: "other", id: "t.add.v1", text: "Call Ana" })).toBe(false);
+    expect(glanceAllows(open, { kind: "unfold", appId: "dev.mini.gone", widget: "w", on: true })).toBe(false);
+    const folded = buildGlance(input({ ...over, unfolded: null }));
+    expect(glanceAllows(folded, tick)).toBe(false);
+    expect(glanceAllows(folded, { kind: "unfold", ...w, on: true })).toBe(true);
+  });
+
+  it("reads its presses strictly", () => {
+    expect(parseGlanceAct({ ...tick, input: { x: 1 } })).toEqual(tick);
+    expect(parseGlanceAct({ ...tick, row: 3 })).toBeNull();
+    expect(parseGlanceAct({ kind: "unfold", ...w, on: "yes" })).toBeNull();
+    expect(parseGlanceAct({ kind: "widgetAdd", ...w, id: "t.add.v1", text: " Call\nAna ", field: "other" })).toEqual({ kind: "widgetAdd", ...w, id: "t.add.v1", text: "Call Ana" });
+    expect(parseGlanceAct({ kind: "widgetAdd", ...w, id: "t.add.v1", text: "x".repeat(501) })).toBeNull();
+    expect(parseGlanceAct({ kind: "widgetAdd", ...w, id: "t.add.v1", text: "Pay rent", day: "2026-12-25" })).toEqual({ kind: "widgetAdd", ...w, id: "t.add.v1", text: "Pay rent", day: "2026-12-25" });
+    expect(parseGlanceAct({ kind: "widgetAdd", ...w, id: "t.add.v1", text: "Pay rent", day: "tomorrow" })).toBeNull();
+    expect(parseGlance(JSON.parse(JSON.stringify(open)))).not.toBeNull();
+    expect(parseGlance({ ...open, unfolded: { rows: 3 } })).toBeNull();
   });
 });

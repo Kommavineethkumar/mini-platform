@@ -1,9 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { backlinks, findPage, fromMarkdown, newPage, newSnippet, pageLinks, parseBlocks, searchPages, toMarkdown, type Page } from "../src/core/notebook";
+import { backlinks, findPage, fromMarkdown, newPage, newSnippet, pageLinks, parseBlocks, searchPages, toMarkdown, untitled, type Page } from "../src/core/notebook";
 
 const page = (title: string, ...texts: string[]): Page => ({ ...newPage(title, 1), snippets: texts.map((t) => newSnippet("text", t)) });
 
 describe("pages and links", () => {
+  it("names a new page so that no two read alike", () => {
+    expect(untitled([])).toBe("Untitled");
+    expect(untitled([page("Orders"), page("untitled ")])).toBe("Untitled 2");
+    expect(untitled([page("Untitled"), page("Untitled 3"), page("Untitled 2")])).toBe("Untitled 4");
+    expect(untitled([page("Untitled 2")])).toBe("Untitled");
+  });
   it("creates a page with one empty text snippet", () => {
     const p = newPage("Hello", 42);
     expect(p).toMatchObject({ title: "Hello", updated: 42 });

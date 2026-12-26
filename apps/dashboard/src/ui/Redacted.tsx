@@ -3,7 +3,7 @@
 // before it is drawn; this file only draws what that function returns: the data at `full` / `redacted`, the glance at `glance`,
 // a quiet card at `hidden`. Actions are inert unless the function says `interactive`.
 import { signal } from "@preact/signals";
-import { GlanceBody, HiddenBody, RedactedBody, type WgSize } from "@mini/kit";
+import { GlanceBody, HiddenBody, RedactedBody, useCountdown, type WgSize } from "@mini/kit";
 import type { AudienceContext, RedactedWidget } from "@mini/types";
 import { mini } from "@mini/sdk";
 import { normalizeWidgetData } from "../core/data";
@@ -27,6 +27,9 @@ export function redact(data: unknown, privacy: string | undefined): RedactedWidg
   return mini.redactWidget(data, privacy, "dashboard");
 }
 
+/** Whether everything of this privacy may show now: not while presenting or locked. Read `audience.value` to be drawn again. */
+export const showsAll = (privacy: string | undefined): boolean => redact({ kind: "list", items: [] }, privacy).level === "full";
+
 const hiddenText = (why?: string) => (why === "presenting" ? "Hidden while presenting" : why === "locked" ? "Hidden while locked" : "Hidden");
 
 type Item = { title?: string; subtitle?: string; redacted?: boolean; icon?: string };
@@ -34,7 +37,7 @@ type Item = { title?: string; subtitle?: string; redacted?: boolean; icon?: stri
 /** A widget at the level the audience allows. `data` is the normalized `WidgetData`; `privacy` is the widget's `privacy`. */
 export function AudienceView({ data, privacy, act, size }: { data: WidgetData; privacy: string | undefined; act: Actions; size?: WgSize }) {
   void audience.value; // subscribe: `mini.redactWidget` reads the current audience
-  const r = redact(data, privacy);
+  const r = redact(useCountdown(data), privacy);
   if (r.level === "hidden") return <HiddenBody text={hiddenText(r.limitedBy)} />;
   if (r.level === "glance") {
     const g = r.glance;

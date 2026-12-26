@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { countLine, readSort, saveSort, sortCatalog } from "./catalogSort";
+import { countLine, readSort, readView, saveSort, saveView, sortCatalog } from "./catalogSort";
 
 const e = (name: string) => ({ name, packageId: `dev.${name.toLowerCase()}` });
 const list = [e("timer"), e("Atlas"), e("notes 10"), e("notes 2")];
@@ -21,6 +21,15 @@ describe("ordering the catalogue", () => {
     expect(readSort(store)).toBe("used");
     m.set("mini.library.sort", "nonsense");
     expect(readSort(store)).toBe("suggested");
+  });
+  it("remembers cards or a list, and falls back to cards", () => {
+    const m = new Map<string, string>();
+    const store = { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v) };
+    expect(readView(store)).toBe("cards");
+    saveView("list", store);
+    expect(readView(store)).toBe("list");
+    m.set("mini.library.view", "nonsense");
+    expect(readView(store)).toBe("cards");
   });
   it("counts what shows, and out of how many while narrowed", () => {
     expect(countLine(4, 4, false)).toBe("4 apps");

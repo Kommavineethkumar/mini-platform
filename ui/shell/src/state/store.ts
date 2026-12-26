@@ -2,6 +2,7 @@ import { blockedHostNotice } from "./hostCompatibility";
 // The shell store: Preact signals + actions. Pure logic lives in layout.ts / island.ts / rank.ts / schema.ts.
 import { batch, computed, effect, signal, type ReadonlySignal } from "@preact/signals";
 import { connection } from "./connection";
+import { opens, watchHostQuiet } from "./hostQuiet";
 import { noteFrameAsk } from "./frameTiming";
 import { labKind, labPhoneShell, labPremended, labTabletRooms, labTide, labTideLine } from "./labSignals";
 import { TABLET_COLS, tabletModeFor } from "./tabletRooms";
@@ -10,16 +11,24 @@ import { denialTarget, denialWords, readDenial } from "../pages/common/denial";
 import { fixAction, kindFailure, kindLine, setKindFixRunner, type KindFixRunner } from "../pages/common/kindFailures";
 import { quietHeldRequests } from "./quietSignals";
 import { focusHeldRequests, unionHeld } from "./focusDimSignals";
-import type { ApprovalRequest, Context, ContextsTree, Layout, MiniEvent, Slot } from "@mini/types";
+import { goalsHere, type ApprovalRequest, type Context, type ContextsTree, type Layout, type MiniEvent, type Slot } from "@mini/types";
+import { bundledApps, loadBundledApps } from "./bundledApps";
 import { UNDO_WINDOW_MS, getMotion, onMotion, setMotion, type MotionPref } from "@mini/kit";
-import { api, bootstrap, explain, HostError, hostUrl, invalidateCoreSettingsCache, req, shellToken, type BootstrapPayload, type HostStatus, type SessionInfo, type ShellApp } from "../api/client";
+import { readAbout } from "@mini/types/reminderAbout";
+import { HOUR_MS, NOTICE_MS, REMINDER_SET, againInput, remindedOf } from "./reminderTimersModel";
+import { namesFromApps } from "./actionNames";
+import { noteWentOff } from "./reminderWent";
+import { api, bootstrap, explain, HostError, hostUrl, invalidateAppSettingsCache, invalidateCoreSettingsCache, isSelfAppSettingsEcho, isSelfCoreSettingsEcho, renewSession, req, shellToken, type BootstrapPayload, type HostStatus, type SessionInfo, type ShellApp } from "../api/client";
 import { broadcast, broadcastEventsStatus, callFrame, forwardHostBinary, forwardHostEvent, frameById, post, shellTopics, tapFrameMessages, type FrameCtx } from "../frame/bridge";
 import { createEventClient, eventsUrl } from "./events";
+import { renewFrameTokens } from "./frameTokens";
 import { mini } from "./mini";
+import { REGION_KEY, settleRegion } from "./region";
 import { recordOpen } from "./usage";
+import { noteAppIcons } from "./iconFresh";
 import { applyIsland, pickIsland, pruneIsland, requestEntry, sortEntries, sweepIsland, type IslandEntry, type IslandMap } from "./island";
 import {
-  CORE, absorb, closeView as lClose, columns, dockOf, emptyLayout, findItem, fromLayout, maxPanesFor, moveView, newId, openView as lOpen, prune, release, setMode as lSetMode, sidePanelOf, toLayout,
+  CORE, absorb, closeSlot, closeView as lClose, columnSlots, columns, dockOf, emptyLayout, findItem, fromLayout, maxPanesFor, moveView, newId, openView as lOpen, prune, release, setMode as lSetMode, sidePanelOf, toLayout,
   applyPreset, insertView, setDockSpan, swapColumns, type Preset,
   type MoveTarget, type Mode, type ShellLayout, type ViewItem,
 } from "./layout";
@@ -28,6 +37,9 @@ import { takeLayoutUndo } from "./layoutUndoFirst";
 import { pageIcon, pageTitle } from "./pages";
 import { canProbeWebPop, closeThisWindow, desktopRuntimeId, desktopWindowId, discoverPopWindows, findPopInstance, forgetDesktopPop, isDesktop, isPrimary, openNativeWindow, paramsFit, parseWindowMode, popFrameId, popUrl, probeWebPop, registerWebPop, requestWindows, runtimeUrl, setWebPopRefusalHandler, shouldAnswerUi, showMainWindow, windowsMeta, windowsSupported, type WindowMode } from "./popWindows";
 import { postDesktop } from "./occlusion";
+import { unsavedQuestion, unsavedStays, unsavedViews, type EndKind } from "./unsaved";
+import { postWindowOp } from "./windowOps";
+import { protection, showsLock } from "./lock";
 import { tabDrag, setTabDrag } from "./tabDrag";
 export { tabDrag, setTabDrag } from "./tabDrag";
 import { outsideTabDrop, tabDropRequest } from "./tabDrop";
@@ -41,7 +53,9 @@ import { PopHandoff, reloadedNavigation, sessionHandoffStore, urlPopParams, type
 import { appMotion, createMotionSync } from "./motion";
 import { crossfade } from "./crossfade";
 import { syncAppearance } from "./appearance";
-import { applyThemePack, packById, packNarrowRule, setInstalledPacks, themePackPref } from "./themePack";
+import { restingParams, withoutHandoff } from "./agentHandoff";
+import { applyThemePack, packNarrowRule, setInstalledPacks, themePackPref } from "./themePack";
+import { drawnPack } from "./packStrength";
 import { agentPanelStep, agentPanelView, agentShown, sidebarViewOf } from "./agentPanel";
 import { narrowHides } from "./packLayout";
 import { startAppLookBridge } from "./appLooks";
@@ -51,14 +65,20 @@ import { sidebarTintFromSettings, type SidebarTint } from "./sidebarTint";
 import { layoutMode } from "./layoutModeModel";
 import { isTeamFrameReader } from "./teamFrameRoute";
 import { resolveContext, sameContext } from "./contextSwitch";
+import { innerIdOf, isOtherItem, otherPaneOf, paneIdOf } from "./otherWorkspaceModel";
 import { frameIdentities, frameIdentity, setFrameReuseCheck } from "./frameLru";
 import { hydrateSidebarPrefs, seedSidebar } from "./sidebar";
 import { firstRunAgent, firstRunChoices, firstRunForced, isTrueFirstRun, resumeSummary, type ResumeInfo } from "./resumeModel";
 import { noteRestore } from "./restoreFocus";
+import { takeBesideAsk } from "./besideOpen";
+import { noteGlowPane, takeGlowAsk } from "./glowOpen";
+import { setToolsOpen, toolsOpen } from "./toolsPanel";
 import { glassSnapshot, materialField, syncGlassPrefs } from "./glass";
 import { parseOpenContext } from "./bridgeMsg";
 import { PREVIEW } from "./packPreview";
 import { startSwitchTimer } from "./switchTiming";
+import { setAppLookup } from "./askWords";
+import { readAnew } from "./sameRead";
 
 // ------------------------------------------------------------------ small persistence helpers
 const ls = {
@@ -150,7 +170,9 @@ export const isPaletteWindow = windowMode.kind === "palette";
 export const isMenubarWindow = windowMode.kind === "menubar";
 /** The notch island window (`?island=1`, macOS). */
 export const isIslandWindow = windowMode.kind === "island";
-export const isAuxiliaryWindow = isPaletteWindow || isMenubarWindow || isIslandWindow;
+/** A live card in a window of its own (`?livecard=1`, Labs). */
+export const isLiveCardWindow = windowMode.kind === "livecard";
+export const isAuxiliaryWindow = isPaletteWindow || isMenubarWindow || isIslandWindow || isLiveCardWindow;
 /** The view a runtime window was opened with. Kept for callers that still ask "is this a pop-out". */
 export const popMode = windowMode.kind === "runtime" ? (windowMode.seed ?? null) : null;
 /** This window's runtime: the views here share it (workspace, handoff). A torn-off view starts a new one. */
@@ -159,6 +181,17 @@ export const runtime = signal<RuntimeSession>(createRuntime(selfWindowId(), "", 
 // ------------------------------------------------------------------ UI signals
 export const paletteOpen = signal(false);
 export const paletteSeed = signal("");
+/** The row the palette opens at, by its id (`launch:<app>/<command>`, `own:<id>` …), when `launcher.open` named one. Gone once it closes. */
+export const paletteRow = signal<string | null>(null);
+/** The row the palette presses, as Return would, once it lists it (`pressLauncherRow`). Taken once; gone when the palette closes. */
+export const palettePress = signal<string | null>(null);
+/** A list an app or an agent sent for the person to pick from (`launcher.show`), until the palette has taken it (frame/picker/shown.ts). */
+export const paletteList = signal<MiniEvent | null>(null);
+paletteOpen.subscribe((open) => { if (!open) { paletteRow.value = null; palettePress.value = null; paletteList.value = null; } });
+/** Open the launcher and press one of its rows: what a key bound to `row:<id>` does (state/shortcuts.ts). It asks what that row asks. */
+export function pressLauncherRow(row: string): void {
+  batch(() => { openWorkspaceSearch(""); paletteRow.value = row; palettePress.value = row; });
+}
 /**
  * Open workspace search: the palette's "All" scope, which searches the open Browser tabs, the files open in the Editor and
  * the agent's chats of the workspace in front (state/crossSearch.ts). `query` fills the field (a palette that is already
@@ -219,8 +252,14 @@ export const firstRunChoice = signal(false);
 export const firstRunFocusAgent = signal(false);
 /** What that choice offers: whichever of Browser, Editor and Agent can be opened here. */
 export const firstRunOffer = computed(() => firstRunChoices(launchable.value.map((a) => ({ id: a.id, name: a.manifest.name }))));
+/** What there is to do here ("Plan my week"): the goals whose apps are installed or come with Mini. The choice offers these before app names. */
+export const firstRunGoals = computed(() => {
+  const goals = firstRunChoice.value ? goalsHere(launchable.value.map((a) => a.id), bundledApps.value.keys()) : [];
+  // Asking the Agent is one choice among goals. With no other goal to start, the apps themselves say more.
+  return goals.some((g) => g.id !== "ask") ? goals : [];
+});
 /** The choice is on screen: asked for, nothing open yet, and something to offer. It stands in for the empty pane, which steps aside. */
-export const firstRunShown = computed(() => firstRunChoice.value && layout.value.items.length === 0 && firstRunOffer.value.length > 0);
+export const firstRunShown = computed(() => firstRunChoice.value && layout.value.items.length === 0 && (firstRunGoals.value.length > 0 || firstRunOffer.value.length > 0));
 /** The sidebar's width when the person has not dragged it (the design's 252 px; releases before 0.2 stored 238). */
 export const SIDEBAR_WIDTH_DEFAULT = 274;
 const storedSidebarWidth = ls.get<number>("mini.sidebarWidth", SIDEBAR_WIDTH_DEFAULT);
@@ -240,6 +279,16 @@ export const sidebarMode = computed<SidebarMode>(() => {
   if (winW.value < 1100) return hideSidebarOnCollapse.value ? "hidden" : "rail";
   return sidebarCollapsed.value ? "rail" : "full";
 });
+/** The window has room for the sidebar beside the page: the ordinary shell, and wide enough that it would not fold on its own. */
+export const sidebarCanDock = computed(() => layoutMode.value === "shell" && !phoneMode.value && winW.value >= 1100);
+/** Keep the sidebar beside the page again, from wherever it is: hidden, folded, or floating over the page. */
+export function dockSidebar() {
+  batch(() => {
+    sidebarHidden.value = false;
+    sidebarCollapsed.value = false;
+    sidebarSheet.value = false;
+  });
+}
 /** Is the sidebar's list on screen: full width, or opened as a sheet in a narrow window (not the icon rail). Apps hear it as `sidebar {visible}` (CONTRACT § 5). */
 export const sidebarShown = computed(() => sidebarMode.value === "full" || sidebarSheet.value);
 /** The main pointer is a finger (`(pointer: coarse)`). Followed as a convertible switches by state/tabletRoomsStore.ts. */
@@ -269,6 +318,15 @@ export const resolvedTheme = computed<"light" | "dark">(() => (themePref.value =
  */
 export const desktopAppearance = computed<ThemePref>(() =>
   themePref.value === "system" && (window as Window & { __MINI__?: { platform?: string } }).__MINI__?.platform === "linux" ? "system" : resolvedTheme.value);
+
+// A window kept ready beside the main one (the menu bar panel, the floating command bar) hears a new choice too: it read the theme
+// once, as it loaded, and stayed light over a dark Mini.
+if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+  window.addEventListener("storage", (e: StorageEvent) => {
+    if (e.key !== "mini.theme" || !e.newValue) return;
+    try { const t: unknown = JSON.parse(e.newValue); if (t === "light" || t === "dark" || t === "system") themePref.value = t; } catch { /* not ours */ }
+  });
+}
 
 export function setTheme(pref: ThemePref) {
   crossfade(() => { themePref.value = pref; }); // light to dark is a fade of the whole window, not a flash (state/crossfade.ts)
@@ -358,6 +416,8 @@ function themeFromSettings(s: Record<string, unknown> | null | undefined): Theme
 
 // ------------------------------------------------------------------ derived
 export const appById = computed(() => new Map(apps.value.map((a) => [a.id, a])));
+setAppLookup((id) => appById.value.get(id));
+namesFromApps(() => appById.value.values());
 const APP_ORDER = ["browser", "agent", "terminal", "editor", "voice", "notes", "portal"];
 export const launchable = computed(() =>
   apps.value
@@ -436,6 +496,7 @@ export function withPane(slots: readonly Slot[]): Slot[] {
 }
 
 export function itemTitle(item: ViewItem): { app: string; title: string; icon: string } {
+  if (isOtherItem(item)) return hooks.otherTitle(item);
   if (item.appId === CORE) { const t = pageTitle(item.viewId); return { app: t, title: "", icon: pageIcon(item.viewId) }; }
   const app = appById.value.get(item.appId);
   const view = app?.manifest.views.find((v) => v.id === item.viewId);
@@ -778,7 +839,8 @@ function scheduleSave() {
   clearTimeout(saveTimer);
   saveTimer = setTimeout(flushSave, 600);
 }
-export function flushSave() {
+/** Write the layout that waits now. `going`: the page goes away, so the request has to outlive it. */
+export function flushSave(going?: unknown) {
   if (!saveTimer) return;
   clearTimeout(saveTimer);
   saveTimer = undefined;
@@ -790,7 +852,7 @@ export function flushSave() {
     ls.set(relayLayoutKey(rsid, saveWs), toLayout(layout.value));
     return;
   }
-  api.saveLayout(saveWs, toLayout(layout.value)).catch((e) => console.warn("[mini] could not save layout", e));
+  (going === undefined ? api.saveLayout(saveWs, toLayout(layout.value)) : api.saveLayout(saveWs, toLayout(layout.value), true)).catch((e) => console.warn("[mini] could not save layout", e));
 }
 
 const recentsKey = () => `mini.recents.${activeWorkspaceId.value}`;
@@ -810,7 +872,7 @@ function commit(next: ShellLayout, closed: ViewItem[] = [], focus?: string | nul
     if (closed.length) {
       pushRecents(closed);
       const t = { ...titles.value };
-      for (const c of closed) delete t[c.id];
+      for (const c of closed) { delete t[c.id]; if (isOtherItem(c)) delete t[innerIdOf(c.id)]; }
       titles.value = t;
     }
     if (focus) focusedId.value = focus;
@@ -820,6 +882,8 @@ function commit(next: ShellLayout, closed: ViewItem[] = [], focus?: string | nul
 }
 
 export function focusView(id: string) {
+  // The frame of an app from another workspace asks for the pane that hosts it (D103).
+  if (!findItem(layout.value, id)) id = paneIdOf(id);
   const it = focusedId.value !== id ? findItem(layout.value, id) : null;
   if (!it) return;
   if (it.appId !== CORE) noteFrameAsk(it.id);
@@ -834,9 +898,15 @@ export interface OpenRequest {
   column?: number;
   /** Open in this workspace (CONTRACT § 5 `openView`): the shell switches to it first when it is not the active one. */
   context?: Context;
+  /** With a `context` that is not this window's: show it in a pane beside and leave the window where it is (`hooks.openBeside`). */
+  beside?: boolean;
   /** Target a mounted instance, or insert a new column at this index. */
   instance?: string;
   index?: number;
+  /** An app asked that the pane, if this open adds one, arrives with the light (state/glowOpen.ts). */
+  arrive?: "glow";
+  /** Bring back this hidden view of the app rather than the one used last (state/frames.ts `isParked`). Ignored when it is gone. */
+  back?: string;
 }
 
 let switchSeq = 0;
@@ -904,8 +974,14 @@ export function openView(req: OpenRequest): string | null {
       return req.params === undefined ? openItemOf(layout.peek(), q.appId, q.viewId)?.id ?? null : retargetOpenView(q.appId, q.viewId, req.params);
     }
   }
+  // Asked for by a frame, through the host (state/glowOpen.ts): this is the open it asked for.
+  if (req.appId !== CORE && takeGlowAsk(req.appId, req.viewId)) req = { ...req, arrive: "glow" };
+  // An app shown from another workspace (D103) opens things in that workspace's own pane; the window stays where it is.
+  if (req.context && req.instance && otherPaneOf(layout.peek(), req.instance)) return hooks.openFromOther(req.instance, req);
   if (req.context) {
     if (!sameContext(resolveContext(contexts.value, req.context), activeContext.peek())) {
+      // An app asked to show it beside what is open: the window stays (state/otherWorkspace.ts). Mini's own pages have no such pane.
+      if (req.beside && req.appId !== CORE) { void hooks.openBeside({ ...req, context: req.context }); return null; }
       // Another workspace is the main window's to open (it switches there); a runtime window asks the host.
       if (isRuntimeWindow) forwardOpen(req); else void openInContext({ ...req, context: req.context });
       return null;
@@ -914,6 +990,8 @@ export function openView(req: OpenRequest): string | null {
   }
   let viewId = req.viewId;
   let slot = req.slot;
+  /** A view opened with what an app sent it: with no room for one more pane it takes the place of a neighbour, never of the one sent from. */
+  let sheet = false;
   if (req.appId !== CORE) {
     const app = appById.value.get(req.appId);
     if (!app || !app.enabled) { toast("That app is not available in this workspace.", { icon: "warn" }); return null; }
@@ -925,13 +1003,16 @@ export function openView(req: OpenRequest): string | null {
     if (slot !== "window" && (!slot || !effectiveSlots.includes(slot))) {
       const def = view.default && effectiveSlots.includes(view.default) ? view.default : (SLOT_PREF.find((s) => effectiveSlots.includes(s)) ?? "pane");
       // A view whose default is the full page must not collapse a split the person chose: with no slot asked for,
-      // it fills a column when the window is split, when it opens beside, or when a runtime window already holds panes.
-      const inSplit = layout.value.mode > 1 || req.placement === "beside" || (isRuntimeWindow && columns(layout.value).length > 0);
+      // it fills a column when the window is split, when it opens beside (`arrive` does), or when a runtime window already holds panes.
+      const inSplit = layout.value.mode > 1 || req.placement === "beside" || !!req.arrive || (isRuntimeWindow && columns(layout.value).length > 0);
       slot = !req.slot && def === "full-page" && inSplit ? "pane" : def;
     }
     // A view an app opens with what it was sent (`unlisted`: a save sheet, never a destination of its own) opens beside
     // what is in front instead of replacing it, so closing it gives the space back to the app the person was in.
-    if (view.unlisted === true && slot === "pane" && !req.placement && !req.newInstance) req = { ...req, placement: "beside" };
+    if (view.unlisted === true && slot === "pane" && !req.placement && !req.newInstance) { sheet = true; req = { ...req, placement: "beside" }; }
+    // A pane that arrives with the light (state/glowOpen.ts) was opened by an app, not by the person: it comes beside what they
+    // are looking at, never in its place (the Agent's own chat, when that is the one pane open).
+    if (req.arrive && slot === "pane" && !req.placement && !req.newInstance && req.column === undefined && req.index === undefined) req = { ...req, placement: "beside" };
     // The Agent's panel is a companion (flow SHL-07): an app that opens it in a pane (the Browser's Ask, its Agent button)
     // gets it on the right of what is open, never in place of the page the person asked about.
     if (slot === "pane" && !req.placement && !req.newInstance && req.column === undefined && req.index === undefined &&
@@ -952,11 +1033,11 @@ export function openView(req: OpenRequest): string | null {
       ? { ...(p as Record<string, unknown>), routedFallback: true }
       : p;
   if (req.instance) {
-    const pop = findPopInstance(req.instance, req.appId, viewId!);
+    const pop = findPopInstance(req.instance, req.appId, viewId);
     if (pop) {
       if (pop.kind === "desktop") {
         popOut(
-          { appId: req.appId, viewId: viewId!, params: req.params, instance: pop.windowId },
+          { appId: req.appId, viewId: viewId, params: req.params, instance: pop.windowId },
           {
             keep: true,
             onMissing: () => {
@@ -980,9 +1061,9 @@ export function openView(req: OpenRequest): string | null {
         }
       }
     }
-    if (canProbeWebPop(req.instance, req.appId, viewId!)) {
+    if (canProbeWebPop(req.instance, req.appId, viewId)) {
       const { frameId } = probeWebPop(
-        { instance: req.instance, appId: req.appId, viewId: viewId!, params: req.params },
+        { instance: req.instance, appId: req.appId, viewId: viewId, params: req.params },
         {
           onMissing: () => {
             openView({ ...req, instance: undefined, params: withFallbackFlag(req.params) });
@@ -1001,7 +1082,7 @@ export function openView(req: OpenRequest): string | null {
       req = { ...req, params: withFallbackFlag(req.params) };
     }
   }
-  if (slot === "window") { popOut({ appId: req.appId, viewId: viewId!, params: req.params, newInstance: req.newInstance, instance: req.instance }, { keep: true }); return null; }
+  if (slot === "window") { popOut({ appId: req.appId, viewId: viewId, params: req.params, newInstance: req.newInstance, instance: req.instance }, { keep: true }); return null; }
   if (isRuntimeWindow && slot === "sidebar-panel") slot = "pane";
   // The empty-column picker and Open beside both create a new Browser instance. Without a target
   // it would select the tab already owned by the original pane.
@@ -1009,17 +1090,22 @@ export function openView(req: OpenRequest): string | null {
     req = { ...req, params: { fresh: true } };
   }
   // A parked (hidden, still running) frame of the same view takes the open instead of a new iframe (state/frames.ts).
-  const reuse = req.appId !== CORE && !req.newInstance ? hooks.reuseFrame(req.appId, viewId!) : undefined;
+  const reuse = req.appId !== CORE && !req.newInstance ? hooks.reuseFrame(req.appId, viewId, req.back) : undefined;
+  // One view of several asked for by name comes back as itself, also while another view of the app is on screen.
+  const named = !!reuse && reuse === req.back;
   const r = lOpen(
     layout.value,
-    { appId: req.appId, viewId: viewId!, slot, params: req.params, newInstance: req.newInstance, id: reuse ?? (isRuntimeWindow ? runtimeItemId() : undefined) },
-    { focusedId: focusedId.value, placement: req.placement ?? (req.newInstance ? "beside" : undefined), column: req.column, index: req.index },
+    { appId: req.appId, viewId: viewId, slot, params: req.params, newInstance: req.newInstance || named, id: reuse ?? (isRuntimeWindow ? runtimeItemId() : undefined) },
+    { focusedId: focusedId.value, placement: req.placement ?? (req.newInstance ? "beside" : undefined), column: req.column, index: req.index, ...(req.arrive || sheet ? { full: { panes: maxPanes.value, stays: focusedId.value } } : {}) },
   );
   if (!r.id) return null;
   // Opening a view that is already open re-focuses it; its running iframe read `init.view.params` once, so hand it the new ones.
   const reopened = req.appId !== CORE && req.params !== undefined && !req.newInstance && (r.id === reuse || layout.value.items.some((i) => i.id === r.id));
   if (req.appId !== CORE) noteFrameAsk(r.id);
+  if (req.arrive && slot === "pane" && !layout.value.items.some((i) => i.id === r.id)) noteGlowPane(r.id);
   commit(r.layout, r.closed, r.id);
+  // Asked for in the side panel, where it already is, behind a closed column (frame/Frame.tsx opens it for a view that is new there).
+  if (slot === "sidebar-panel" && !toolsOpen.peek()) setToolsOpen(true);
   if (req.appId !== CORE) recordOpen(req.appId); // AK10: a count on this device, nothing else
   sidebarSheet.value = false;
   if (reopened) deliverParams(r.id, req.params);
@@ -1041,7 +1127,21 @@ export function finishTabDrag(end?: { x: number; y: number; unhandled: boolean }
  */
 export function deliverParams(itemId: string, params: unknown) {
   const ctx = frameById(itemId);
-  if (ctx?.ready) post(ctx, viewParamsCommand(params));
+  if (!ctx?.ready) return;
+  post(ctx, viewParamsCommand(params));
+  handoffTaken(itemId, params);
+}
+
+/** The frame of `itemId` has `params`: a question handed to the Agent in them, or something sent to the phone, leaves the pane (state/agentHandoff.ts). */
+export function handoffTaken(itemId: string, params: unknown) {
+  const l = layout.peek();
+  const it = findItem(l, itemId);
+  // Something newer was handed over since: that one stays until the frame has it.
+  if (!it || it.params !== params) return;
+  const rest = withoutHandoff(it.appId, params);
+  if (rest === params) return;
+  layout.value = { ...l, items: l.items.map((x) => (x === it ? { ...x, params: rest } : x)) };
+  scheduleSave();
 }
 
 export const popParamsOverride = signal<{ seq: number; params: unknown } | null>(null);
@@ -1165,17 +1265,41 @@ export function closeView(id: string) {
   const r = lClose(layout.value, id);
   // The last view of a runtime window takes the window with it.
   if (isRuntimeWindow && r.closed.length && !r.layout.items.length) { closeRuntimeWindow(); return; }
-  hooks.framesClosed(r.closed);
+  noteClosed(layout.peek(), r.closed);
+  viewsClosed(r.closed);
   commit(r.layout, r.closed);
 }
+/** The names of the apps whose page here holds changes that are not saved, of the views `of` picks. */
+function unsavedNames(of: (viewId: string, appId: string) => boolean = () => true): string[] {
+  return [...unsavedViews.peek()].filter(([id, appId]) => of(id, appId)).map(([, appId]) => appById.peek().get(appId)?.manifest.name ?? "this app");
+}
+/**
+ * Before something that ends the pages of this window (state/unsaved.ts): with changes in them that are not saved, the person is asked,
+ * and `go` runs on their press. False when there is nothing to ask: the caller goes on. `also` is what else the same press would end.
+ */
+export function askUnsaved(kind: EndKind, go: () => void, o: { of?: (viewId: string, appId: string) => boolean; also?: { body: string; list?: readonly string[] } | null } = {}): boolean {
+  const names = unsavedNames(o.of);
+  if (!names.length) return false;
+  const q = unsavedQuestion(kind, names);
+  confirmDlg.value = {
+    ...q, ...(o.also ? { body: `${q.body} ${o.also.body}`, list: o.also.list } : {}), run: go,
+    // The window's own close button and Quit asked for this: they ask again the next time.
+    cancel: () => { if (unsavedViews.peek().size) postWindowOp("unsaved", true); },
+  };
+  return true;
+}
+/** Close and stop the app. Stopping ends its access too, so what is not saved could not be saved after it: that is asked first. */
 export function closeApp(appId: string) {
+  if (!askUnsaved("stop", () => stopApp(appId), { of: (_, id) => id === appId })) stopApp(appId);
+}
+function stopApp(appId: string) {
   let l = layout.value;
   const closed: ViewItem[] = [];
   for (const i of layout.value.items.filter((x) => x.appId === appId)) { const r = lClose(l, i.id); l = r.layout; closed.push(...r.closed); }
   batch(() => {
     islands.value = applyIsland(islands.value, { appId, state: "rest" });
     hiddenFrames.value = hiddenFrames.value.filter((h) => h.appId !== appId);
-    hooks.framesClosed(closed, appId);
+    viewsClosed(closed, appId);
     commit(l, closed);
   });
   // The views are gone; now the host ends what the app is still doing (worker calls, terminals) and revokes its tokens.
@@ -1190,10 +1314,43 @@ export function closeApp(appId: string) {
 export async function refreshSessions() {
   try { sessions.value = await api.sessions(); } catch { /* older host or offline: no sessions */ }
 }
+/** A pane the person closed: what it showed, the workspace and column it was in, and whether another pane showed the same. */
+interface ClosedPane { ws: string; item: ViewItem; index: number; twin: boolean }
+/** The panes closed in this window, the newest last, for `reopenPane`. Not kept: the next start brings its own layout back. */
+export const closedPanes = signal<readonly ClosedPane[]>([]);
+const CLOSED_MAX = 10;
+const showsSame = (l: ShellLayout, i: ViewItem) => l.items.some((x) => x.id !== i.id && x.appId === i.appId && x.viewId === i.viewId);
+function noteClosed(before: ShellLayout, closed: readonly ViewItem[]) {
+  const ws = activeWorkspaceId.peek(), slots = columnSlots(before);
+  const fresh = closed.filter((i) => !isOtherItem(i) && !(i.appId === CORE && i.viewId === "onboarding"))
+    .map((item) => ({ ws, item, index: Math.max(0, slots.findIndex((s) => s?.id === item.id)), twin: showsSame(before, item) }));
+  if (fresh.length) closedPanes.value = [...closedPanes.peek(), ...fresh].slice(-CLOSED_MAX);
+}
+/** The closed pane `reopenPane` would bring back now: of this workspace, its app still here, and not back already some other way. */
+export const closedPane = computed<ClosedPane | null>(() => {
+  const l = layout.value, ws = activeWorkspaceId.value;
+  return closedPanes.value.filter((c) => c.ws === ws && available(c.item) && (c.twin || !showsSame(l, c.item))).at(-1) ?? null;
+});
+/** Bring back the pane closed last, in the column it had when there is room for it. Its name, or null when there is none. */
+export function reopenPane(): string | null {
+  const c = closedPane.peek();
+  if (!c) return null;
+  closedPanes.value = closedPanes.peek().filter((x) => x !== c);
+  const { item, index } = c, l = layout.peek();
+  const params = restingParams(item.appId, item.params), what = { appId: item.appId, viewId: item.viewId, ...(params === undefined ? {} : { params }) };
+  const newInstance = showsSame(l, item);
+  if (item.slot !== "pane") return openView({ ...what, slot: item.slot, newInstance }) && itemTitle(item).app;
+  const slots = columnSlots(l), n = columns(l).length;
+  const at = slots.includes(null) ? { column: slots[index] === null ? index : slots.indexOf(null) } : n && n < maxPanes.peek() ? { index: Math.min(index, n) } : {};
+  return openView({ ...what, slot: "pane", newInstance, ...at }) && itemTitle(item).app;
+}
 export function setMode(mode: Mode) {
-  const r = lSetMode(layout.value, mode);
+  const r = lSetMode(layout.value, mode, focusedId.peek());
+  noteClosed(layout.peek(), r.closed);
   commit(r.layout, r.closed);
 }
+/** The empty column `index` goes, and the panes beside it take its room. */
+export function closeEmptyPane(index: number) { commit(closeSlot(layout.value, index)); }
 /** A swap must not put the displaced view in a slot it does not declare. */
 const canHold = (i: ViewItem, s: ViewItem["slot"]) => slotsOf(i).includes(s);
 export function moveItem(id: string, to: MoveTarget) { recordLayout(); commit(moveView(layout.value, id, to, canHold)); }
@@ -1278,6 +1435,19 @@ export function restoreDefaultArrangement(): { changed: boolean; kept: number } 
   commit(next, [], columns(next)[0]?.id);
   return { changed: true, kept: hiddenAfterRestore(next) };
 }
+/**
+ * Show the home page (docs/design/home.md): the panes and the dock go out of sight, as when another app opens over them, so every
+ * app stays open and its row brings it back as it was left. Undoable. False when the page is already all there is.
+ */
+export function goHome(): boolean {
+  const l = layout.value;
+  const stays = (i: ViewItem) => i.slot === "sidebar-panel";
+  const away = l.items.filter((i) => !stays(i));
+  if (isRuntimeWindow || !away.length) return false;
+  recordLayout();
+  commit({ ...l, mode: 1, items: l.items.filter(stays) }, away, null);
+  return true;
+}
 /** True when "Restore default layout" would change nothing: the arrangement is already the default. */
 export const layoutIsDefault = (): boolean => sameLayout(restoreDefaultLayout(layout.value, focusedId.value), layout.value);
 /**
@@ -1288,7 +1458,7 @@ export function replaceLayout(next: ShellLayout, closed: readonly ViewItem[] = [
   const clean = prune(next, i => !isTeamFrameReader(i.appId, i.viewId));
   const dropped = closed.filter(i => !isTeamFrameReader(i.appId, i.viewId));
   recordLayout();
-  if (dropped.length) hooks.framesClosed(dropped);
+  if (dropped.length) viewsClosed(dropped);
   commit(clean, dropped, clean !== next && focus && !findItem(clean, focus) ? undefined : focus);
 }
 /** A new view id for this window (a runtime window's ids name the window). */
@@ -1301,7 +1471,7 @@ export function presetLayout(p: Preset) {
   const r = applyPreset(layout.value, p, focusedId.value);
   if (r.layout === layout.value) return;
   recordLayout();
-  if (r.closed.length) hooks.framesClosed(r.closed);
+  if (r.closed.length) viewsClosed(r.closed);
   commit(r.layout, r.closed, r.id);
 }
 export function dockSpan(span: "first" | "all") { commit(setDockSpan(layout.value, span)); }
@@ -1366,7 +1536,9 @@ function runtimeItemId(): string { return popFrameId("", "", desktopWindowId(), 
 
 /** Close this runtime window and forget its stored layout. */
 export function closeRuntimeWindow() {
-  if (!isRuntimeWindow) return;
+  if (isRuntimeWindow && !askUnsaved("window", endRuntimeWindow)) endRuntimeWindow();
+}
+function endRuntimeWindow() {
   windowClosing = true;
   clearTimeout(saveTimer); saveTimer = undefined;
   dropRuntimeLayout(runtime.peek().id);
@@ -1395,7 +1567,7 @@ function letGo(items: readonly ViewItem[]) {
   const still = items.filter((i) => findItem(layout.value, i.id));
   if (!still.length) return;
   for (const f of paneMoves.left) f(still);
-  hooks.framesClosed(still);
+  viewsClosed(still);
   batch(() => {
     const t = { ...titles.value };
     for (const i of still) delete t[i.id];
@@ -1429,16 +1601,16 @@ export function absorbViews(m: AbsorbMsg): number[] {
   batch(() => {
     // The title a view had over there shows until its frame says its own.
     const t = { ...titles.value };
-    r.accepted.forEach((a, n) => { const h = ok[a]!.v.handoff, id = r.ids[n]!; if (h?.title && !t[id]) t[id] = { title: h.title, ...(h.subtitle ? { subtitle: h.subtitle } : {}) }; });
+    r.accepted.forEach((a, n) => { const h = ok[a].v.handoff, id = r.ids[n]; if (h?.title && !t[id]) t[id] = { title: h.title, ...(h.subtitle ? { subtitle: h.subtitle } : {}) }; });
     titles.value = t;
-    runtime.value = absorbHandoff(runtime.value, r.accepted.map((a) => ok[a]!.v));
+    runtime.value = absorbHandoff(runtime.value, r.accepted.map((a) => ok[a].v));
     commit(r.layout, [], r.ids[r.ids.length - 1]);
     const first = findItem(r.layout, r.ids[0] ?? "");
     lastAbsorbed.value = { ids: r.ids, from: first?.slot === "dock" ? "dock" : first?.slot === "sidebar-panel" ? "side" : m.edge === "left" ? "left" : "right" };
     absorbCount.value++;
   });
   viewsCameBack(r.ids);
-  return r.accepted.map((a) => ok[a]!.k);
+  return r.accepted.map((a) => ok[a].k);
 }
 
 /**
@@ -1448,6 +1620,8 @@ export function absorbViews(m: AbsorbMsg): number[] {
 export async function sendViews(ids: readonly string[], to: string, edge: AbsorbEdge = "auto", o: { closeSource?: boolean; quiet?: boolean } = {}): Promise<SendResult> {
   const items = ids.map((id) => findItem(layout.value, id)).filter((i): i is ViewItem => !!i).slice(0, MAX_TRANSFER_VIEWS);
   if (!items.length) return { accepted: [] };
+  const stays = staysForUnsaved(items, o.quiet);
+  if (stays) return { accepted: [], reason: stays };
   const views = items.map((i) => toTransfer(i, titles.value[i.id]));
   if (views.some((v) => !transferFits(v))) {
     const reason = "This view has too much open in it to move to another window.";
@@ -1469,6 +1643,16 @@ export async function sendViews(ids: readonly string[], to: string, edge: Absorb
     if (isDesktop() && to !== "main") bus.focus(to);
   }
   return r;
+}
+
+/** A view that holds changes that are not saved stays where it is: in another window it starts again, from what was saved. Says so. */
+export function staysForUnsaved(items: readonly ViewItem[], quiet = false): string | null {
+  const ids = new Set(items.map((i) => (isOtherItem(i) ? innerIdOf(i.id) : i.id)));
+  const names = unsavedNames((id) => ids.has(id));
+  if (!names.length) return null;
+  const why = unsavedStays(names);
+  if (!quiet) toast(why, { icon: "warn" });
+  return why;
 }
 
 /** Merge everything this window shows into another window. */
@@ -1494,11 +1678,18 @@ export async function dockInMainTopBar(id: string): Promise<boolean> {
 }
 const SIDE_TAKEN = "The main window's sidebar panel is in use. Close what is there, then try again.";
 const TOP_TAKEN = "The main window's top bar already holds a view. Remove it there, then try again.";
+/** A one-view window whose app holds changes that are not saved keeps it. Says so. */
+export function popStays(): boolean {
+  const names = unsavedNames();
+  if (names.length) toast(unsavedStays(names), { icon: "warn" });
+  return names.length > 0;
+}
 /**
  * From a one-view window (frame/PopWindow.tsx): hand its view to the main window's sidebar panel or top bar, and close
  * this window once the main window has it. Refused, the view stays here and a toast says why.
  */
 export async function dockPopInMain(v: ViewTransfer, edge: "side" | "top"): Promise<boolean> {
+  if (popStays()) return false;
   if (!transferFits(v)) { toast("This view has too much open in it to move to another window.", { icon: "warn" }); return false; }
   const r = await runtimeBus().send({ to: "main", edge, views: [v] });
   if (r.accepted.length) { closeThisWindow(); return true; }
@@ -1524,6 +1715,9 @@ async function sendWhenReady(items: readonly ViewItem[], to: string) {
   if (items.some((i) => findItem(layout.value, i.id))) toast("Some views stayed here: the new window did not take them.", { icon: "warn" });
 }
 
+/** Browsers let a page open a window only right after a press in it. An app's press does not count here, so the note offers one that does. */
+const windowBlocked = (again: () => void) => toast("Your browser blocked the new window.", { icon: "warn", action: "Open it", onAction: again });
+
 /**
  * Tear views off into a new window with a new runtime (desktop: a native window; `mini serve`: a browser popup).
  * A move: the views leave this window once the new one is up, and start again there (what an app saved in the host
@@ -1534,6 +1728,7 @@ export function tearOff(ids: readonly string[]): boolean {
   const first = items[0];
   if (!first) return false;
   if (isRuntimeWindow && items.length >= layout.value.items.length) { toast("This view is already in its own window."); return false; }
+  if (staysForUnsaved(items)) return false;
   if (items.some((i) => !paramsFit(i.params))) { toast("This view has too much open in it to move into a new window.", { icon: "warn" }); return false; }
   const rest = items.slice(1);
   if (isDesktop()) {
@@ -1554,7 +1749,7 @@ export function tearOff(ids: readonly string[]): boolean {
     url = runtimeUrl(location.origin, id); name = `mini-${id}`;
   }
   const w = window.open(url, name, "popup,width=980,height=700");
-  if (!w) { toast("Your browser blocked the new window. Allow pop-ups for this page, then try again.", { icon: "warn" }); return false; }
+  if (!w) { windowBlocked(() => { tearOff(ids); }); return false; }
   if (!rest.length) {
     try { const wk = new URL(url).searchParams.get("window"); if (wk) registerWebPop(wk, first.appId, first.viewId, w as never); } catch { /* ignore */ }
   }
@@ -1583,12 +1778,12 @@ export function popOut(v: { appId: string; viewId: string; params?: unknown; new
   }
   const u = popUrl(location.origin, v);
   const w = window.open(u, "_blank", "popup,width=980,height=700");
-  if (!w) { toast("Your browser blocked the new window. Allow pop-ups for this page, then try again.", { icon: "warn" }); return; }
+  if (!w) { windowBlocked(() => popOut(v, o)); return; }
   try { const wk = new URL(u).searchParams.get("window"); if (wk) registerWebPop(wk, v.appId, v.viewId, w as never); } catch { /* ignore */ }
 }
 
 /** A runtime window opens another workspace's view through the host (the main window handles `view.open`). */
-function forwardOpen(req: OpenRequest) {
+export function forwardOpen(req: OpenRequest) {
   const viewId = req.viewId ?? (req.appId === CORE ? "settings" : appById.value.get(req.appId)?.manifest.views.find(v => !isTeamFrameReader(req.appId, v.id))?.id);
   if (!viewId) return;
   api.openViewAs(shellToken(), { appId: req.appId, viewId, slot: req.slot, instance: req.instance, newInstance: req.newInstance, params: req.params, ...(req.context ? { context: req.context } : {}) }).catch((e) => failToast(e));
@@ -1697,7 +1892,9 @@ function appsIn(context: Context | undefined): Promise<ShellApp[]> {
 
 function applyApps(list: ShellApp[]) {
   appInventoryRefresh.value = undefined;
+  noteAppIcons(list);
   apps.value = list;
+  setInstalledPacks(list);
   islands.value = pruneIsland(islands.value, (id) => id.startsWith("core") || list.some((a) => a.id === id && a.enabled));
 }
 
@@ -1725,7 +1922,6 @@ export async function refreshApps() {
   if (!current()) return;
   batch(() => {
     applyApps(list);
-    setInstalledPacks(list);
     const pruned = prune(layout.value, available);
     if (pruned !== layout.value) commit(pruned);
   });
@@ -1763,9 +1959,19 @@ function seedRuntimeLayout(reopen: boolean): ShellLayout {
 /** The first context load of this window is the launch: only it can be a restore or a first run. */
 let firstRunHandled = false;
 
-/** The first-run choice was made (or skipped): never show it again on this profile. */
+/**
+ * "Skip for now" was pressed and nothing of the person's own is open yet: the goals come back at every launch until something is.
+ * Only that press sets it, so somebody who already uses Mini never has it.
+ */
+const FIRST_GOALS_WAIT = "mini.firstGoalsWait";
+const goalsStillWait = (): boolean => !isRuntimeWindow && !isAuxiliaryWindow && ls.get<boolean>(FIRST_GOALS_WAIT, false);
+/** A view of an app, not one of Mini's own pages: the Library or Settings is on the way to something, not the thing itself. */
+export const ownViewOpen = (l: ShellLayout): boolean => l.items.some((i) => i.appId !== CORE);
+
+/** The first-run choice was made: never show it again on this profile. */
 export function finishFirstRunChoice(): void {
   firstRunChoice.value = false;
+  if (ls.get(FIRST_GOALS_WAIT, false)) ls.set(FIRST_GOALS_WAIT, false);
   ls.set("mini.firstRunSeen", true);
 }
 
@@ -1842,14 +2048,27 @@ async function loadActiveContext(my: number, onlyIfChanged: boolean, reopen: boo
     return "unchanged";
   }
   const ws = tree.active?.workspace ?? "";
+  const prevActiveBeforeLoad = activeContext.peek();
+  const isSwitch = !!prevActiveBeforeLoad && !sameContext(prevActiveBeforeLoad, tree.active) && !prefetched;
   // The bootstrap's apps and layout are the host's active context's: they stand only when that is the context loaded here.
   const pre = prefetched && sameContext(rawTree.active, tree.active) ? prefetched : undefined;
-  const [appList, rawLayout, reqs, sess] = await Promise.all([
-    pre?.apps ?? appsIn(tree.active),
-    ws && !isRuntimeWindow && reopen ? (pre?.layout ? pre.layout.raw : api.layout(ws).catch(() => null)) : Promise.resolve(null),
-    prefetched?.reqs ?? api.requests("pending").catch(() => [] as ApprovalRequest[]),
-    prefetched?.sess ?? api.sessions().catch(() => [] as SessionInfo[]),
-  ]);
+  const reqsPromise = prefetched?.reqs ?? api.requests("pending").catch(() => [] as ApprovalRequest[]);
+  const sessPromise = prefetched?.sess ?? api.sessions().catch(() => [] as SessionInfo[]);
+  const [appList, rawLayout, reqs, sess] = isSwitch
+    ? [
+      ...(await Promise.all([
+        pre?.apps ?? appsIn(tree.active),
+        ws && !isRuntimeWindow && reopen ? (pre?.layout ? pre.layout.raw : api.layout(ws).catch(() => null)) : Promise.resolve(null),
+      ])),
+      null as ApprovalRequest[] | null,
+      null as SessionInfo[] | null,
+    ]
+    : await Promise.all([
+      pre?.apps ?? appsIn(tree.active),
+      ws && !isRuntimeWindow && reopen ? (pre?.layout ? pre.layout.raw : api.layout(ws).catch(() => null)) : Promise.resolve(null),
+      reqsPromise,
+      sessPromise,
+    ]);
   if (my !== loadSeq) return;
   ++appsSeq;
   flushSave();
@@ -1858,9 +2077,9 @@ async function loadActiveContext(my: number, onlyIfChanged: boolean, reopen: boo
   const cachedTarget = workspaceCache.get(contextCacheKey(tree.active));
   batch(() => {
     contexts.value = tree;
-    sessions.value = sess;
+    if (sess !== null) sessions.value = sess;
     applyApps(appList);
-    applyRequests(reqs);
+    if (reqs !== null) applyRequests(reqs);
     hiddenFrames.value = [];
     const rsid = layoutScope();
     const localRelayLayout = rsid && ws ? ls.get<any>(relayLayoutKey(rsid, ws), null) : null;
@@ -1872,6 +2091,11 @@ async function loadActiveContext(my: number, onlyIfChanged: boolean, reopen: boo
     const restored = prune(initialLayout, available);
     let l = restored;
     if (isRuntimeWindow) { if (!runtime.peek().workspace) runtime.value = { ...runtime.peek(), workspace: ws }; }
+    else if (!rsid && (firstRunChoice.peek() || (!firstRunHandled && goalsStillWait()))) {
+      // The goals wait for the person's own first thing, so nothing opens by itself before it.
+      if (ownViewOpen(l)) finishFirstRunChoice();
+      else { firstRunChoice.value = true; void loadBundledApps(); }
+    }
     else if (reopen && !columns(l).length && !l.items.length) {
       // Only a true first run (nothing saved, nothing opened, choice never shown) offers the choice; an empty layout later keeps opening the first app.
       const trueFirst = !firstRunHandled && !rsid && firstRunOffer.value.length > 0 && (firstRunForced(location.search) || isTrueFirstRun({ savedPanes: 0, seen: ls.get("mini.firstRunSeen", false), hasRecents: ls.get<unknown[]>(recentsKey(), []).length > 0 }));
@@ -1896,7 +2120,7 @@ async function loadActiveContext(my: number, onlyIfChanged: boolean, reopen: boo
       const panes = columns(restored);
       if (panes.length) {
         const names = panes.map((i) => (i.appId === CORE ? pageTitle(i.viewId) : appById.peek().get(i.appId)?.manifest.name ?? i.appId));
-        const info: ResumeInfo = { paneNames: names, pendingRequests: reqs.length, appIds: [...new Set(panes.map((i) => i.appId).filter((id) => id !== CORE))] };
+        const info: ResumeInfo = { paneNames: names, pendingRequests: (reqs ?? []).length, appIds: [...new Set(panes.map((i) => i.appId).filter((id) => id !== CORE))] };
         resumeInfo.value = info;
         const sum = resumeSummary(info);
         if (sum) noteRestore(sum.announcement);
@@ -1916,6 +2140,16 @@ async function loadActiveContext(my: number, onlyIfChanged: boolean, reopen: boo
     focusedId.value = (isRuntimeWindow ? findItem(l, focusedId.peek())?.id : undefined) ?? columns(l)[0]?.id ?? null;
     recents.value = ls.get(recentsKey(), []);
   });
+  if (isSwitch) {
+    // Hydrate pending requests & sessions asynchronously after panes swap so workspace switching never stalls on them.
+    void Promise.all([reqsPromise, sessPromise]).then(([bgReqs, bgSess]) => {
+      if (my !== loadSeq) return;
+      batch(() => {
+        sessions.value = bgSess;
+        applyRequests(bgReqs);
+      });
+    });
+  }
   rememberWorkspaceSnapshot(tree.active);
   broadcast({ type: "context", context: tree.active }, (frame) => sameContext(frame.context, tree.active));
   return "loaded";
@@ -1932,6 +2166,7 @@ function openNewTabStart(appId: string): void {
 
 let contextSwitch = Promise.resolve();
 let switchingContext = false;
+let lastSwitchedTo: { ctx: Context; at: number } | null = null;
 
 /** Resolve relative switches against the host after earlier local switches finish. */
 export function switchContext(target: Context | ((tree: ContextsTree) => Context | undefined)): Promise<void> {
@@ -1963,6 +2198,7 @@ export function switchContext(target: Context | ((tree: ContextsTree) => Context
       if (cached && prevTree) {
         // Optimistic zero-flicker swap: switch UI atomically on frame 0 while confirming with host; roll back cleanly if rejected.
         const nextTree: ContextsTree = { ...prevTree, active: canonicalActive({ ...prevTree, active: c }) };
+        lastSwitchedTo = { ctx: nextTree.active, at: Date.now() };
         ++loadSeq;
         ++appsSeq;
         batch(() => {
@@ -1977,7 +2213,9 @@ export function switchContext(target: Context | ((tree: ContextsTree) => Context
         });
         try {
           await api.setActive(c);
+          lastSwitchedTo = { ctx: nextTree.active, at: Date.now() };
         } catch (e) {
+          lastSwitchedTo = null;
           if (prevSnap) {
             batch(() => {
               contexts.value = prevTree;
@@ -1996,7 +2234,9 @@ export function switchContext(target: Context | ((tree: ContextsTree) => Context
         ok = true;
         return;
       }
+      lastSwitchedTo = { ctx: c, at: Date.now() };
       await api.setActive(c);
+      lastSwitchedTo = { ctx: c, at: Date.now() };
       timer.phase("activate");
       // Reuse the in-memory contexts tree with the newly activated context to skip a second GET /contexts RTT.
       const nextTree = prevTree ? { ...prevTree, active: c } : undefined;
@@ -2004,6 +2244,7 @@ export function switchContext(target: Context | ((tree: ContextsTree) => Context
       timer.phase("refresh");
       ok = true;
     } catch (e) {
+      lastSwitchedTo = null;
       failToast(e);
     } finally {
       switchingContext = false;
@@ -2083,7 +2324,18 @@ export function closeIncomingReview(id: string, forget = false) {
 // ------------------------------------------------------------------ events
 export const hooks: { uiInvoke: (ev: MiniEvent) => void; afterApps: (appIds?: readonly string[]) => void; pushSettings: (appId: string | undefined, settings: unknown) => void; appChanged: (appId: string, change: string) => void;
   /** Frame lifecycle (state/frames.ts): the person closed these views; a parked frame that can take an open. */
-  framesClosed: (items: ViewItem[], appId?: string) => void; reuseFrame: (appId: string, viewId: string) => string | undefined } = { uiInvoke: () => {}, afterApps: () => {}, pushSettings: () => {}, appChanged: () => {}, framesClosed: () => {}, reuseFrame: () => undefined };
+  framesClosed: (items: ViewItem[], appId?: string) => void; reuseFrame: (appId: string, viewId: string, want?: string) => string | undefined;
+  /** A pane from another workspace (state/otherWorkspace.ts): an open asked by the app it shows, and what the pane is called. */
+  openFromOther: (frameId: string, req: { appId: string; viewId?: string; params?: unknown }) => string | null;
+  /** Another workspace's or project's view in a pane beside, asked by an app (`beside`), or words that say why not. */
+  openBeside: (req: OpenRequest & { context: Context }) => Promise<string | null>; otherTitle: (item: ViewItem) => { app: string; title: string; icon: string } } = {
+  openFromOther: () => null, openBeside: async () => null, otherTitle: (item) => ({ app: pageTitle(item.viewId), title: "", icon: pageIcon(item.viewId) }), uiInvoke: () => {}, afterApps: () => {}, pushSettings: () => {}, appChanged: () => {}, framesClosed: () => {}, reuseFrame: () => undefined };
+/** Told the views the person closed or moved to another window (never one that another app only replaced), and the app when it was stopped. */
+export const closedTaps = new Set<(items: readonly ViewItem[], appId?: string) => void>();
+function viewsClosed(items: ViewItem[], appId?: string): void {
+  hooks.framesClosed(items, appId);
+  for (const t of closedTaps) t(items, appId);
+}
 const debounced: Record<string, ReturnType<typeof setTimeout>> = {};
 let changedAppSettings: Set<string> | null = new Set();
 function later(key: string, fn: () => Promise<unknown>, ms = 120) {
@@ -2092,13 +2344,30 @@ function later(key: string, fn: () => Promise<unknown>, ms = 120) {
 }
 const s = (v: unknown) => (typeof v === "string" ? v : undefined);
 
+/** Is a "show this" event for the shell of this computer or this Relay session? */
+function shownHere(ev: MiniEvent): boolean {
+  const theirs = s(ev.relaySession) ?? null, mine = relaySessionId.value;
+  if (mine === null) return theirs === null;
+  return theirs !== null ? theirs === mine : relayFollowHostApps.value;
+}
+
 /** Extra listeners for host events (the core sidebar listens for `sidebar.changed`, state/sidebar.ts). */
 export const eventTaps = new Set<(ev: MiniEvent) => void>();
 
 export function handleEvent(ev: MiniEvent) {
-  if (ev.type === "settings.changed" || ev.type === "data.restored" || ev.type === "events.lagged") {
+  if (ev.type === "settings.changed") {
+    const keys = Array.isArray(ev.keys) ? (ev.keys as unknown[]) : undefined;
+    if (!isSelfCoreSettingsEcho(keys)) invalidateCoreSettingsCache();
+  } else if (ev.type === "data.restored" || ev.type === "events.lagged") {
     invalidateCoreSettingsCache();
+    invalidateAppSettingsCache();
+  } else if (ev.type === "app.settings") {
+    const appId = s(ev.appId);
+    if (!isSelfAppSettingsEcho(appId)) invalidateAppSettingsCache(appId);
+  } else if (ev.type === "apps.changed" || ev.type === "contexts.changed") {
+    invalidateAppSettingsCache();
   }
+  if (ev.type.startsWith("portal.") || ev.type === "events.lagged") readAnew(); // before the taps: they read again
   for (const tap of eventTaps) { try { tap(ev); } catch (e) { console.warn("[mini] event tap failed", e); } }
   if (ev.type !== "view.open.here") forwardHostEvent(ev);
   switch (ev.type) {
@@ -2118,14 +2387,21 @@ export function handleEvent(ev: MiniEvent) {
       });
       break;
     }
-    case "context.changed":
-      if (switchingContext) {
+    case "context.changed": {
+      const evCtx = ev.context && typeof ev.context === "object" ? (ev.context as Context) : undefined;
+      const isSelfEcho = !!evCtx
+        && !!lastSwitchedTo
+        && Date.now() - lastSwitchedTo.at < 2_000
+        && sameContext(evCtx, lastSwitchedTo.ctx)
+        && sameContext(evCtx, activeContext.peek());
+      if (switchingContext || isSelfEcho) {
         clearTimeout(debounced["context"]);
       } else {
         ++loadSeq;
         later("context", refreshContexts);
       }
       break;
+    }
     case "request.created": case "request.updated": case "request.decided": later("requests", refreshRequests, 60); break;
     case "island": {
       const appId = s(ev.appId);
@@ -2139,8 +2415,20 @@ export function handleEvent(ev: MiniEvent) {
       const view = ev.view as OpenRequest | undefined;
       const label = s(ev.action);
       const from = s(ev.appId);
+      const reminded = remindedOf(from, text);
+      if (reminded) {
+        const about = readAbout((view?.params as { about?: unknown } | undefined)?.about);
+        const again = (wait?: number) => { api.invoke({ action: REMINDER_SET, input: againInput(reminded, Date.now(), about, wait) }).catch((e) => failToast(e)); };
+        // Mini's own words, so no "From Platform tools" under them. Two buttons at most: one about something opens it, any other can wait an hour as well as ten minutes.
+        const second = about ? { label: "Open", run: () => { void import("./reminderOpen").then((m) => m.openAbout(about), failToast); } } : { label: "In 1 hour", run: () => again(HOUR_MS) };
+        const shown = toast(text, { icon: "bell", second, private: true, ttl: NOTICE_MS, source: { app: "core" }, action: "Again in 10 min", onAction: () => again() });
+        noteWentOff({ text: reminded, ...(about ? { about } : {}) }, shown, toasts, Date.now(), dismissToast);
+        break;
+      }
       toast(text, {
         action: label,
+        // An app that tells of its own accord ("1 bill is due today") may do so while the person looks elsewhere: it waits as long as a reminder.
+        ...(ev.deliver === true && !undo ? { icon: "bell", ttl: NOTICE_MS } : {}),
         ...(ev.tone === "error" ? { icon: "warn" as const } : {}),
         // The host says which app raised it (no pane); its action is that app's own Undo only when it names one.
         ...(from ? { source: { app: from } } : {}),
@@ -2156,13 +2444,7 @@ export function handleEvent(ev: MiniEvent) {
     case "view.open": {
       const appId = s(ev.appId);
       if (!appId || isTeamFrameReader(appId, s(ev.viewId) ?? (ev.type === "view.open" ? s(ev.view) : undefined))) break;
-      const evRelay = s(ev.relaySession) ?? null;
-      const myRelay = relaySessionId.value;
-      if (myRelay === null) {
-        if (evRelay !== null) break;
-      } else if (evRelay !== null ? evRelay !== myRelay : !relayFollowHostApps.value) {
-        break;
-      }
+      if (!shownHere(ev)) break;
       if (ev.type === "view.open.here") {
         const expected = parseOpenContext(ev.context);
         const app = appById.value.get(appId), viewId = s(ev.viewId);
@@ -2180,21 +2462,41 @@ export function handleEvent(ev: MiniEvent) {
       // the main window. A view in another workspace is always the main window's.
       if (context ? isRuntimeWindow : !isPrimary(isRuntimeWindow ? selfWindowId() : "main")) break;
       if (!isRuntimeWindow && windowsMeta().mainVisible === false) showMainWindow(); // a hidden main shows itself first
+      const wanted = s(ev.viewId) ?? s(ev.view), views = appById.value.get(appId)?.manifest.views;
+      // The host names the view's own default where nobody asked for a place, so a full page here is no wish to give up a split.
+      const own = s(ev.slot) === "full-page" && (wanted ? views?.find((v) => v.id === wanted) : views?.[0])?.default === "full-page";
       const req: OpenRequest = {
         appId,
-        viewId: s(ev.viewId) ?? s(ev.view),
-        slot: s(ev.slot) as Slot | undefined,
+        viewId: wanted,
+        slot: own ? undefined : s(ev.slot) as Slot | undefined,
         ...(s(ev.instance) ? { instance: s(ev.instance) } : {}),
         ...(ev.newInstance === true ? { newInstance: true } : {}),
         params: ev.params ?? undefined,
         ...(context ? { context } : {}),
       };
-      // A view in another workspace: openView switches there (and reloads its apps) first.
-      if (context) openView(req);
+      // A view in another workspace: openView switches there (and reloads its apps) first, or shows it beside when a frame here asked so.
+      if (context) {
+        const place = (c: Context) => resolveContext(contexts.peek(), c);
+        openView(takeBesideAsk(appId, wanted, context, (a, b) => sameContext(place(a), place(b))) ? { ...req, beside: true } : req);
+      }
       // An app installed a moment ago may not be in the list yet (its apps.changed can arrive after
       // this event): refresh once before deciding it is unavailable.
       else if (appId !== CORE && !appById.value.get(appId)) void refreshApps().then(() => openView(req));
       else openView(req);
+      break;
+    }
+    // An app or an agent shows the launcher (CONTRACT § 3.17): in the window that would open a view, and nothing runs.
+    case "launcher.open": {
+      if (!shownHere(ev) || !isPrimary(isRuntimeWindow ? selfWindowId() : "main")) break;
+      if (!isRuntimeWindow && windowsMeta().mainVisible === false) showMainWindow();
+      batch(() => { openWorkspaceSearch(s(ev.query) ?? ""); paletteRow.value = s(ev.row) ?? null; });
+      break;
+    }
+    // A list to pick from, in the same window. What the launcher shows already stays under it. Nothing comes up while Mini is locked.
+    case "launcher.show": {
+      if (!shownHere(ev) || !isPrimary(isRuntimeWindow ? selfWindowId() : "main") || showsLock(protection.peek())) break;
+      if (!isRuntimeWindow && windowsMeta().mainVisible === false) showMainWindow();
+      batch(() => { if (!paletteOpen.peek()) openWorkspaceSearch(); paletteList.value = ev; });
       break;
     }
     case "badge": {
@@ -2228,7 +2530,7 @@ export function handleEvent(ev: MiniEvent) {
 }
 
 /** Read the core settings back (theme, look, sidebar tint and transparency, motion, accent and density) after they changed elsewhere. */
-async function syncCoreSettings() {
+export async function syncCoreSettings() {
   const generation = tintGeneration, read = ++tintRead, transparency = transparencySnapshot(), glass = glassSnapshot();
   const cs = await api.coreSettings();
   const t = themeFromSettings(cs);
@@ -2290,7 +2592,7 @@ let auxStarted = false;
 export async function initAuxiliary() {
   if (auxStarted) return;
   auxStarted = true;
-  if (isMenubarWindow || isIslandWindow) {
+  if (isMenubarWindow || isIslandWindow || isLiveCardWindow) {
     boot.value = { state: "ready" };
     return;
   }
@@ -2304,6 +2606,7 @@ export async function initAuxiliary() {
     if (t) { themePref.value = t; ls.set("mini.theme", t); }
     motionSync.sync(settings);
     syncAppearance(settings);
+    noteAppIcons(appList);
     apps.value = appList;
     boot.value = { state: "ready" };
   } catch (e) {
@@ -2312,11 +2615,40 @@ export async function initAuxiliary() {
   }
 }
 
+let sizeWatched = false;
+/**
+ * Follow the window's size from the first moment of the load, and read it again now. The desktop window is built hidden
+ * and small and takes its saved size while the shell loads: a change that came before anyone listened would leave a wide
+ * window treated as a narrow one, with no sidebar and one pane, until the next resize.
+ */
+function watchWindowSize() {
+  const applySize = () => batch(() => {
+    winW.value = window.innerWidth;
+    winH.value = window.innerHeight;
+  });
+  applySize();
+  if (sizeWatched) return;
+  sizeWatched = true;
+  let resizeRaf = 0;
+  let resizeEndTimer: ReturnType<typeof setTimeout> | undefined;
+  window.addEventListener("resize", () => {
+    const shellEl = document.querySelector(".shell");
+    if (shellEl && !shellEl.classList.contains("win-resizing")) shellEl.classList.add("win-resizing");
+    clearTimeout(resizeEndTimer);
+    resizeEndTimer = setTimeout(() => { document.querySelector(".shell.win-resizing")?.classList.remove("win-resizing"); }, 120);
+    if (resizeRaf) return;
+    const applyResize = () => { resizeRaf = 0; applySize(); };
+    if (typeof requestAnimationFrame === "function") resizeRaf = requestAnimationFrame(applyResize);
+    else applyResize();
+  });
+}
+
 let started = false;
 export async function init() {
   if (isAuxiliaryWindow) { await initAuxiliary(); return; }
   if (started) return;
   started = true;
+  watchWindowSize();
   try {
     if (!isRuntimeWindow) discoverPopWindows();
     await bootstrap();
@@ -2325,7 +2657,8 @@ export async function init() {
     // route, is read from its own endpoint as before.
     const b = await readBootstrap();
     // Pending requests & sessions start alongside Wave 1 so they overlap with contexts/status/settings.
-    const reqsP = b && Array.isArray(b.requests) ? Promise.resolve(b.requests) : api.requests("pending").catch(() => [] as ApprovalRequest[]);
+    // The bootstrap brings at most 200: a full one is not all that waits.
+    const reqsP = b && Array.isArray(b.requests) && b.requests.length < 200 ? Promise.resolve(b.requests) : api.requests("pending").catch(() => [] as ApprovalRequest[]);
     const sessP = b && Array.isArray(b.sessions) ? Promise.resolve(b.sessions) : api.sessions().catch(() => [] as SessionInfo[]);
     const [st, settings, tree] = b
       ? [b.status, isObj(b.settings) ? b.settings : await api.coreSettings().catch(() => null), b.contexts] as const
@@ -2358,10 +2691,13 @@ export async function init() {
     trackOwnInstalls(api as never);
     await loadContext(false, readSetting<boolean>(settings, "general.reopenWindowsAndTabs", true), tree, prefetched);
     boot.value = { state: "ready" };
+    settleRegion(readSetting<unknown>(settings, REGION_KEY, null), firstRun.peek(), (r) => void api.saveCoreSettings({ [REGION_KEY]: r }).catch(() => {}));
     wireRuntimes();
     // Start page (Settings › General): "restore" keeps the saved layout, otherwise open the chosen page once.
     const start = readSetting<string>(settings, "general.startPage", "restore");
-    if (!isRuntimeWindow) {
+    // Apps left side by side come back as they were: a start page would take the place of one of them. One the organisation set still opens.
+    const split = columns(layout.peek()).length > 1 && layout.peek().mode > 1 && readSetting<boolean>(settings, "general.startPageLocked", false) !== true;
+    if (!isRuntimeWindow && !split) {
       const target = startTarget(start, (id) => appById.value.has(id));
       if (target?.kind === "library") openCore("library");
       else if (target?.kind === "app") openView({ appId: target.appId });
@@ -2373,39 +2709,35 @@ export async function init() {
     return;
   }
 
-  createEventClient({
+  /** The host came back as a new process: the open apps need new tokens before they hear they are connected again. */
+  let newSession = false;
+  // Only for the Mini on this computer: over a network a slow answer is the network's.
+  const quiet = /^http:\/\/(127\.|localhost\b|\[::1\])/.test(hostUrl()) ? watchHostQuiet({ ask: () => api.status(), sure: () => opens(eventsUrl(hostUrl(), shellToken()), 1_500) }) : undefined;
+  const events = createEventClient({
     url: () => eventsUrl(hostUrl(), shellToken()),
-    onEvent: handleEvent,
+    onEvent: (ev) => { quiet?.heard(); handleEvent(ev); },
     onBinary: forwardHostBinary,
     topics: shellTopics,
     onStatus: (online, again) => {
       connection.value = online ? "online" : "reconnecting";
-      broadcastEventsStatus(online);
+      if (!online) void renewSession().then((renewed) => { if (renewed) { newSession = true; events.retryNow(); } });
+      if (online && newSession) {
+        newSession = false;
+        void renewFrameTokens().then(() => broadcastEventsStatus(connection.peek() === "online"));
+      } else broadcastEventsStatus(online);
+      // The first connection opens after the first reads: an app installed or a request made in between came in neither.
+      if (online && !again) void Promise.all([refreshApps(), refreshRequests()]).catch(() => {});
       // Reconcile the workspace too: a switch may have happened while this client was offline.
-      if (online && again) { invalidateCoreSettingsCache(); void resyncAll().catch(() => {}); }
+      if (online && again) { invalidateCoreSettingsCache(); invalidateAppSettingsCache(); void resyncAll().catch(() => {}); }
     },
   });
 
-  let resizeRaf = 0;
-  let resizeEndTimer: ReturnType<typeof setTimeout> | undefined;
-  window.addEventListener("resize", () => {
-    const shellEl = document.querySelector(".shell");
-    if (shellEl && !shellEl.classList.contains("win-resizing")) shellEl.classList.add("win-resizing");
-    clearTimeout(resizeEndTimer);
-    resizeEndTimer = setTimeout(() => { document.querySelector(".shell.win-resizing")?.classList.remove("win-resizing"); }, 120);
-    if (resizeRaf) return;
-    const applyResize = () => {
-      resizeRaf = 0;
-      batch(() => {
-        winW.value = window.innerWidth;
-        winH.value = window.innerHeight;
-      });
-    };
-    if (typeof requestAnimationFrame === "function") resizeRaf = requestAnimationFrame(applyResize);
-    else applyResize();
-  });
+  // Someone is here, or the network is back: ask at once rather than when the wait between two tries is over (up to 15 seconds).
+  const retryNow = () => events.retryNow();
+  window.addEventListener("online", retryNow);
+  window.addEventListener("focus", retryNow);
   window.addEventListener("pagehide", flushSave);
-  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") flushSave(); });
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") flushSave(); else retryNow(); });
   // Not paused while the window is hidden: remote devices (remoteSync.ts) and the notch island (glanceBoot.ts) show these
   // islands from this window, so a finished one must still go on time.
   setInterval(() => sweepIslands(), 4000);
@@ -2438,7 +2770,7 @@ effect(() => {
   broadcast({ type: "theme", theme: resolvedTheme.value, ...material });
 });
 // A theme pack (state/themePack.ts) recolours the shell's own tokens.
-effect(() => { if (!PREVIEW) applyThemePack(packById(themePackPref.value)); }); // a preview draws its own pack
+effect(() => { if (!PREVIEW) applyThemePack(drawnPack(themePackPref.value)); }); // a preview draws its own pack
 // The accent and Increase contrast reach app frames too (CONTRACT § 5 `accent`, `contrast`): each frame hears its app's
 // effective value (a per-app look, else the global choice) for the resolved theme, on every change, and right after `init` when
 // it is not the default. Only registered app frames get them; native pages (host.webview, any website) never do.
@@ -2498,6 +2830,14 @@ effect(() => { if (firstRunNow.value) firstRunLatched.value = true; });
 const ONBOARDING_PROGRESS_KEY = "mini.onboarding.progress"; // pages/onboarding/logic.ts PROGRESS_KEY
 const hasOnboardingProgress = (() => { try { return localStorage.getItem(ONBOARDING_PROGRESS_KEY) !== null; } catch { return false; } })();
 export const firstRun = computed(() => !onboarded.value && (firstRunNow.value || ((firstRunLatched.value || hasOnboardingProgress) && boot.value.state === "ready")));
+/** "Skip for now": into Mini with nothing set up. What there is to do stands in for the blank first page until something opens. */
+export function skipOnboarding(): void {
+  finishOnboarding();
+  if (layout.peek().items.length) return;
+  firstRunChoice.value = true;
+  ls.set(FIRST_GOALS_WAIT, true);
+  void loadBundledApps();
+}
 export function finishOnboarding() {
   onboarded.value = true;
   ls.set("mini.onboarded", true);

@@ -60,6 +60,10 @@ interface StoredMessage {
    * (docs/design/company-and-federation.md § 3). Absent for the org's own messages.
    */
   origin?: string;
+  /** When its writer last corrected it. */
+  edited?: number;
+  /** When its writer took it back. The body then says so, and nothing it said is left. */
+  removed?: number;
   pending?: false;
 }
 
@@ -103,7 +107,7 @@ export interface MessageNotice {
 const NOT_DELIVERED: Record<string, string> = {
   not_here: "that address is not on the portal it names",
   unknown_recipient: "nobody there receives mail at that address",
-  federation_denied: "their organization does not accept mail from yours",
+  federation_denied: "their organisation does not accept mail from yours",
   hop_limit: "bots there stop answering each other until a person writes",
   not_a_member: "they are not in this conversation there",
   not_origin: "their side does not know this conversation",
@@ -156,7 +160,7 @@ export function parseMessage(x: unknown): Message | null {
     id: x.id, conversation: x.conversation, seq: x.seq, body: x.body, mentions, hops: x.hops, at: x.at,
     ...(str(x.via) ? { via: x.via } : {}), ...(str(x.subject) ? { subject: x.subject } : {}),
     ...(str(x.replyTo) ? { replyTo: x.replyTo } : {}), ...(str(x.clientId) ? { clientId: x.clientId } : {}),
-    ...(str(x.origin) ? { origin: x.origin } : {}),
+    ...(str(x.origin) ? { origin: x.origin } : {}), ...(num(x.edited) ? { edited: x.edited } : {}), ...(num(x.removed) ? { removed: x.removed } : {}),
   };
   const notice = parseNotice(x.notice);
   if (notice) return { ...base, from: isSystemAddress(x.from) ? x.from : "system:federation", notice };

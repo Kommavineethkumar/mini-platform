@@ -15,33 +15,28 @@
 // Its own storage is automatic (the map cannot take it back), and the Portal is optional and has its own words, so neither is
 // followed.
 
+import {
+  capBack,
+  capLost,
+  hhmm,
+  libraryTargetFor,
+  refusedAccess,
+  whenWords,
+  type AccessWord,
+  type Taken,
+  type TakenBy,
+} from "@mini/sdk/access-taken";
+
+export { hhmm, refusedAccess, whenWords, type AccessWord, type Taken, type TakenBy };
+
 /** The Reader's reach into the workspace folder (manifest: "Open the PDFs in your workspace (read only)"). */
 export const FOLDER_CAP = "host.fs";
 
-export interface AccessWord { lost: readonly string[]; back: readonly string[] }
-
-/**
- * Why the Reader stopped reading. `word`: the person took it back on the map and the shell said so. `refusal`: the host
- * refused a read for want of a grant (taken back with no word, from the Trust ledger, or never allowed).
- */
-export type TakenBy = "word" | "refusal";
-
-/** The folder taken back: how, when, the workspace it was heard in, and when the person last looked again and was refused. */
-export interface Taken<C = unknown> { by: TakenBy; at: number; context: C; lookedAt?: number }
-
 /** True when `change` takes the folder away (and does not give it back in the same word). */
-export const folderLost = (change: AccessWord): boolean =>
-  change.lost.includes(FOLDER_CAP) && !change.back.includes(FOLDER_CAP);
+export const folderLost = (change: AccessWord): boolean => capLost(change, FOLDER_CAP);
 
 /** True when `change` gives the folder back (and does not take it away in the same word). */
-export const folderBack = (change: AccessWord): boolean =>
-  change.back.includes(FOLDER_CAP) && !change.lost.includes(FOLDER_CAP);
-
-/**
- * True when the host refused a call because the grant is gone. `capability_not_declared` is left out: that is an older copy of
- * the app, which only an update fixes, and its own words already say so.
- */
-export const refusedAccess = (e: unknown): boolean => (e as { code?: unknown } | null)?.code === "capability_not_granted";
+export const folderBack = (change: AccessWord): boolean => capBack(change, FOLDER_CAP);
 
 /** What is on screen while the folder is taken: a PDF still being read in slices, one read whole, or none from the folder. */
 export type OnScreen = "slices" | "whole" | "none";
@@ -52,18 +47,6 @@ export interface TakenBanner {
   body: string;
   /** Why the last open did nothing, when the person opened a PDF from the folder while it is taken. */
   held?: string;
-}
-
-const pad = (n: number) => String(n).padStart(2, "0");
-/** "15:32" in this computer's time. */
-export const hhmm = (ms: number): string => { const d = new Date(ms); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
-const dayStart = (ms: number) => { const d = new Date(ms); d.setHours(0, 0, 0, 0); return d.getTime(); };
-
-/** "today at 15:32", "yesterday at 09:05" or "on 11 Nov at 15:32". */
-export function whenWords(at: number, now: number): string {
-  const days = Math.round((dayStart(now) - dayStart(at)) / 86_400_000);
-  const on = days === 0 ? "today" : days === 1 ? "yesterday" : `on ${new Date(at).toLocaleDateString(undefined, { day: "numeric", month: "short" })}`;
-  return `${on} at ${hhmm(at)}`;
 }
 
 /** Why opening a PDF from the folder did nothing while it is taken. */
@@ -112,7 +95,4 @@ export const pinsHeldLine = (by: TakenBy): string =>
 export const copyHeld = (): string => "Could not save a copy: the rest of this PDF can be read once access comes back.";
 
 /** Where "Open in Library" goes: the Reader's own page in the Library, at what it can reach. It only opens the page. */
-export function libraryTarget(now = Date.now()) {
-  // `n` makes each press a new opening, so pressing again after closing the page opens it again.
-  return { app: "core", view: "library", params: { appId: "dev.mini.reader", section: "granted", n: now } };
-}
+export const libraryTarget = (now = Date.now()) => libraryTargetFor("dev.mini.reader", now);

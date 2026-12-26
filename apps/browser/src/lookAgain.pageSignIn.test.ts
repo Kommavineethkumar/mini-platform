@@ -1,4 +1,4 @@
-// Look again (Labs): a sign-in on the page's own form puts the site on the signed-in list (lookAgainPageSignIn.ts). The page in
+// Look again: a sign-in on the page's own form puts the site on the signed-in list (lookAgainPageSignIn.ts). The page in
 // front is asked only whether a password box holds text; the page going on by itself after that, or the box going away, lists the
 // site as signed in on its own page and forgets what was kept of it. The person's own Back, Reload or address bar, an emptied box,
 // a new load, a private or Agent tab, a site already listed and the switch off note nothing.

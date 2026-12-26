@@ -11,7 +11,7 @@
 // While pointing, every part that can be picked is faintly outlined (the map: "the window turns into a diagram of itself"), the
 // shell's and each app's named parts, so a part is found before the pointer reaches it; the map is hidden while a panel is open.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Icon, Portal, Segmented, Select, Toggle, formatShortcut, useFieldId, useFocusScope, useOverlayHold, useOverlayReady } from "@mini/kit";
+import { Button, Icon, Portal, Segmented, Select, Toggle, formatShortcut, useFieldId, useFocusScope, useOverlayHold, useOverlayReady, useExit } from "@mini/kit";
 import { announce } from "../../state/announce";
 import { SECTION_LABELS, type Part, type PartSetting } from "./partRegistry";
 import { controlFor, type PartControl } from "./pointControls";
@@ -209,6 +209,7 @@ function anchorOf(r: { x: number; y: number; w: number; h: number }): { x: numbe
  */
 function PartPanel({ el, name, part, anchor, ready }: { el: HTMLElement; name: string; part: Part; anchor: { x: number; y: number; w: number; h: number }; ready: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
+  useExit(ref);
   const ids = useFieldId("pt");
   const at = anchorOf(anchor);
   const [pos, setPos] = useState(at);
@@ -295,6 +296,7 @@ function LinkRow({ s, el }: { s: PartSetting; el: HTMLElement }) {
  */
 function AppPartPanel({ fp, ready }: { fp: FramePart; ready: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
+  useExit(ref);
   const ids = useFieldId("pt");
   const app = appNameOf(fp.appId);
   const [defs, setDefs] = useState<AppSettingInfo[] | null>(null);
@@ -466,7 +468,7 @@ function AppNumberRow({ s, app, range, value, busy, pick }: { s: AppSettingInfo;
         {hint && <span class="pt-sub pt-num-say" data-point-say={line ? "said" : "pending"}>{hint}</span>}
       </div>
       <fieldset class="pt-num" aria-label={s.title}>
-        <button type="button" class="btn sm" data-point-step="down" aria-label={`Decrease ${s.title}`} aria-disabled={off(down) ? "true" : undefined} onClick={() => go(down)} onKeyDown={onKey}>
+        <button type="button" class="btn sm" data-point-step="down" aria-label={`Decrease ${s.title}`} title={`Decrease ${s.title}`} aria-disabled={off(down) ? "true" : undefined} onClick={() => go(down)} onKeyDown={onKey}>
           <Icon name="minus" size={12} />
         </button>
         <input type="text" inputMode="decimal" class="inp pt-num-v" role="spinbutton" aria-label={s.title} autoComplete="off" spellcheck={false}
@@ -476,7 +478,7 @@ function AppNumberRow({ s, app, range, value, busy, pick }: { s: AppSettingInfo;
           onInput={(e) => { setDraft((e.target as HTMLInputElement).value); setLine(""); }}
           onKeyDown={onFieldKey} onBlur={() => keep(true)} />
         <span id={`${ids}-h`} class="sr-only">{`Type a number, ${rangeWords(range)}, and press Enter.`}</span>
-        <button type="button" class="btn sm" data-point-step="up" aria-label={`Increase ${s.title}`} aria-disabled={off(up) ? "true" : undefined} onClick={() => go(up)} onKeyDown={onKey}>
+        <button type="button" class="btn sm" data-point-step="up" aria-label={`Increase ${s.title}`} title={`Increase ${s.title}`} aria-disabled={off(up) ? "true" : undefined} onClick={() => go(up)} onKeyDown={onKey}>
           <Icon name="plus" size={12} />
         </button>
       </fieldset>

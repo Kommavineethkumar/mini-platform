@@ -3,36 +3,35 @@ import type { CatalogEntry, ContextsTree, Layout } from "@mini/types";
 import type { ProviderDiscovery } from "../../api/client";
 import {
   WELCOME_PATHS, moveChoice,
-  DEFAULT_APPS, DEFAULT_LISTEN, DEFAULT_WORKSPACE, EXPRESS, FLOWS, MAX_NAME, NO_MODEL_APPS, ROW_TEXT, askCount, autoConnectName, batches, dashboardId, defaultSelection,
+  DEFAULT_APPS, DEFAULT_LISTEN, DEFAULT_WORKSPACE, EXPRESS, FLOWS, INVITED, MAX_NAME, NO_MODEL_APPS, ROW_TEXT, askCount, autoConnectName, dashboardId, defaultSelection,
   flowOf, isConnected, listenProblem, localEntries, nameProblem, newAccountId, nextStep, parseProgress, pendingApps, pickAutoConnect, portalCommand, portalUrlOf, prevStep, runtimeLabel,
   settledCount, sortFirstParty, stepInfo, workspacePlan,
 } from "../onboarding/logic";
-import { framesOf, layoutSummary, tilesOf } from "../map/logic";
+import { framesOf, layoutSummary, pictureOf, slotWord, tilesOf } from "../map/logic";
 
-const e = (id: string, o: Partial<CatalogEntry> = {}): CatalogEntry => ({ packageId: `dev.mini.${id}`, version: "1.0.0", name: id[0]!.toUpperCase() + id.slice(1), publisher: "Mini", description: "", category: "other", scopeKind: "public", availability: "available", installed: false, updateAvailable: false, source: "local", ...o });
+const e = (id: string, o: Partial<CatalogEntry> = {}): CatalogEntry => ({ packageId: `dev.mini.${id}`, version: "1.0.0", name: id[0].toUpperCase() + id.slice(1), publisher: "Mini", description: "", category: "other", scopeKind: "public", availability: "available", installed: false, updateAvailable: false, source: "local", ...o });
 
 describe("onboarding", () => {
-  it("walks one flow; the team step picks what sits in the middle and the recovery key is no longer a wall", () => {
+  it("walks one flow; the card picked on Welcome says what sits in the middle and the recovery key is no longer a wall", () => {
     expect(nextStep("me", "welcome")).toBe("workspace");
-    expect(nextStep("me", "workspace")).toBe("team");
-    expect(nextStep("me", "team")).toBe("engine");
+    expect(nextStep("me", "workspace")).toBe("engine");
     expect(nextStep("me", "engine")).toBe("apps");
     expect(nextStep("me", "apps")).toBe("model");
     expect(nextStep("me", "model")).toBe("done");
-    expect(nextStep("org", "team")).toBe("account");
+    expect(nextStep("org", "workspace")).toBe("account");
     expect(nextStep("org", "managed")).toBe("engine");
-    expect(nextStep("portal", "team")).toBe("portal");
+    expect(nextStep("portal", "workspace")).toBe("portal");
     expect(nextStep("portal", "portal")).toBe("account");
     expect(prevStep("me", "welcome")).toBeUndefined();
-    expect(prevStep("org", "account")).toBe("team");
-    expect(prevStep("portal", "portal")).toBe("team");
+    expect(prevStep("org", "account")).toBe("workspace");
+    expect(prevStep("portal", "portal")).toBe("workspace");
     expect(prevStep("me", "model")).toBe("apps");
     expect(prevStep("me", "done")).toBe("model");
-    expect(stepInfo("me", "apps")).toEqual({ index: 5, total: 6 });
-    expect(stepInfo("me", "done")).toEqual({ index: 6, total: 6 });
-    expect(FLOWS.portal).toHaveLength(9);
+    expect(stepInfo("me", "apps")).toEqual({ index: 4, total: 5 });
+    expect(stepInfo("me", "done")).toEqual({ index: 5, total: 5 });
+    expect(FLOWS.portal).toHaveLength(8);
     for (const f of Object.values(FLOWS)) {
-      expect(f.slice(0, 3)).toEqual(["welcome", "workspace", "team"]);
+      expect(f.slice(0, 2)).toEqual(["welcome", "workspace"]);
       expect(f).not.toContain("recovery");
       expect(f.slice(-3)).toEqual(["engine", "apps", "model"]);
     }
@@ -50,10 +49,12 @@ describe("onboarding", () => {
     // Failed and skipped apps are not coming.
     expect(ids(["dev.mini.notes", "dev.mini.browser"], [], { "dev.mini.browser": "failed", "dev.mini.notes": "skipped" })).toEqual([]);
   });
-  it("Quick start goes from Welcome straight to done, only for the personal path", () => {
+  it("Quick start goes from Welcome straight to done, and an invite goes from Welcome to the join", () => {
     expect(EXPRESS).toEqual(["welcome"]);
     expect(flowOf("me", true)).toBe(EXPRESS);
-    expect(flowOf("org", true)).toBe(FLOWS.org);
+    expect(flowOf("org", true)).toBe(INVITED);
+    expect(nextStep("org", "welcome", true)).toBe("account");
+    expect(parseProgress({ v: 1, start: "org", step: "engine", express: true })?.step).toBe("welcome");
     expect(nextStep("me", "welcome", true)).toBe("done");
     expect(prevStep("me", "done", true)).toBe("welcome");
     expect(stepInfo("me", "done", true)).toEqual({ index: 1, total: 1 });
@@ -72,13 +73,16 @@ describe("onboarding", () => {
     expect(parseProgress({ v: 1, start: "org", step: "recovery" })?.step).toBe("workspace");
     // Naming the workspace is part of every path now, and a team path saved mid-way resumes where it was.
     expect(parseProgress({ v: 1, start: "portal", step: "workspace" })?.step).toBe("workspace");
-    expect(parseProgress({ v: 1, start: "org", step: "team" })?.step).toBe("team");
+    expect(parseProgress({ v: 1, start: "org", step: "account" })?.step).toBe("account");
+    // The step that asked again about a team is gone: Welcome asks it.
+    expect(parseProgress({ v: 1, start: "org", step: "team" })?.step).toBe("workspace");
     expect(parseProgress({ v: 1, start: "portal", step: "portal" })?.step).toBe("portal");
   });
   it("keeps Quick start and the workspace name across a quit", () => {
     expect(parseProgress({ v: 1, start: "me", step: "done", express: true, name: "Home" })).toEqual({ v: 1, start: "me", step: "done", apps: undefined, express: true, name: "Home" });
     // A stale express flag on another path, or a step that Quick start does not have, is dropped.
-    expect(parseProgress({ v: 1, start: "org", step: "account", express: true })?.express).toBeUndefined();
+    expect(parseProgress({ v: 1, start: "portal", step: "account", express: true })?.express).toBeUndefined();
+    expect(parseProgress({ v: 1, start: "org", step: "account", express: true })).toMatchObject({ step: "account", express: true });
     expect(parseProgress({ v: 1, start: "me", step: "apps", express: true })?.step).toBe("welcome");
     expect(parseProgress({ v: 1, start: "me", step: "welcome", name: 42 })?.name).toBeUndefined();
     expect(parseProgress({ v: 1, start: "me", step: "welcome", name: "x".repeat(200) })?.name).toHaveLength(MAX_NAME);
@@ -111,10 +115,7 @@ describe("onboarding", () => {
   it("sorts first-party apps in sidebar order", () => {
     expect(sortFirstParty([e("notes"), e("calendar"), e("browser"), e("terminal")]).map((x) => x.name)).toEqual(["Browser", "Notes", "Terminal", "Calendar"]);
   });
-  it("installs in small batches and counts settled rows", () => {
-    expect(batches([1, 2, 3, 4, 5, 6, 7], 3)).toEqual([[1, 2, 3], [4, 5, 6], [7]]);
-    expect(batches([], 3)).toEqual([]);
-    expect(batches([1, 2], 0)).toEqual([[1], [2]]);
+  it("counts settled rows", () => {
     expect(settledCount({ a: "waiting", b: "installing", c: "installed", d: "failed", e: "review" })).toBe(3);
     expect(ROW_TEXT.installed).toBe("Ready");
   });
@@ -167,7 +168,7 @@ describe("onboarding: zero-config models", () => {
     expect(runtimeLabel(rt("ollama", { reachable: false }))).toMatch(/not running/);
     expect(autoConnectName({ runtimes: [rt("ollama")] }, { kind: "ollama" })).toBe("Ollama");
     expect(isConnected("ollama", [{ kind: "ollama" }])).toBe(true);
-    expect(NO_MODEL_APPS).toContain("Team Board");
+    expect(NO_MODEL_APPS).toContain("Board");
   });
 });
 
@@ -202,10 +203,10 @@ describe("map", () => {
     const f = framesOf(tree);
     expect(f.map((x) => x.name)).toEqual(["Planning", "Home", "Engineering"]);
     expect(f.map((x) => x.active)).toEqual([true, false, false]);
-    expect(f[2]!.group).toBe("Acme");
-    expect(f[2]!.context).toEqual({ account: "acct_1", org: "org_1", workspace: "ws_eng" });
-    expect(f[2]!.projects[0]!.context.project).toBe("p1");
-    expect(f[0]!.context).toEqual({ workspace: "local:ws_1" });
+    expect(f[2].group).toBe("Acme");
+    expect(f[2].context).toEqual({ account: "acct_1", org: "org_1", workspace: "ws_eng" });
+    expect(f[2].projects[0].context.project).toBe("p1");
+    expect(f[0].context).toEqual({ workspace: "local:ws_1" });
   });
   it("turns layouts into view tiles with names and counts", () => {
     const layout: Layout = { mode: "2", panes: [{ id: "a", appId: "dev.mini.browser", viewId: "main", slot: "pane" }, { id: "b", appId: "dev.mini.agent", viewId: "chat", slot: "pane" }], dock: { appId: "dev.mini.terminal", viewId: "main" }, sidebarPanel: null };
@@ -216,5 +217,23 @@ describe("map", () => {
     expect(layoutSummary(undefined, [])).toMatch(/No layout/);
     expect(layoutSummary({ mode: "1", panes: [] }, [])).toMatch(/Empty/);
     expect(tilesOf(undefined, {})).toEqual([]);
+  });
+  it("draws a workspace as it stands on screen: panes in their widths, the dock under the first, the side panel on the left", () => {
+    const layout: Layout = { mode: "2", panes: [{ id: "a", appId: "dev.mini.browser", viewId: "main", slot: "pane", size: 3 }, { id: "b", appId: "dev.mini.agent", viewId: "chat", slot: "pane", size: 1 }], dock: { appId: "dev.mini.terminal", viewId: "main" }, sidebarPanel: null };
+    const draw = (l: Layout | undefined) => pictureOf(l, tilesOf(l, {})).map((b) => [b.tile.appId.split(".").at(-1), ...[b.x, b.y, b.w, b.h].map((n) => Math.round(n * 100))]);
+    expect(draw(layout)).toEqual([["browser", 0, 0, 75, 74], ["agent", 75, 0, 25, 100], ["terminal", 0, 74, 75, 26]]);
+    expect(draw({ ...layout, dock: { ...layout.dock!, span: "all" } as Layout["dock"], sidebarPanel: { appId: "dev.mini.notes", viewId: "main" } }))
+      .toEqual([["browser", 24, 0, 57, 74], ["agent", 81, 0, 19, 74], ["notes", 0, 0, 24, 100], ["terminal", 24, 74, 76, 26]]);
+    expect(draw({ mode: "1", panes: [], dock: null, sidebarPanel: null })).toEqual([]);
+    expect(draw(undefined)).toEqual([]);
+  });
+  it("names this computer and Mini's own pages in plain words, never by an id", () => {
+    const tree = { local: [{ id: "w1", name: "Personal" }], accounts: [], active: { workspace: "w1" } } as unknown as Parameters<typeof framesOf>[0];
+    expect(framesOf(tree)[0].group).toBe("On this computer");
+    expect(framesOf(tree, "this computer")[0].group).toBe("On this computer");
+    const layout: Layout = { mode: "1", panes: [{ id: "a", appId: "core", viewId: "relay", slot: "pane" }], dock: null, sidebarPanel: null };
+    expect(tilesOf(layout, {}, (id) => (id === "relay" ? "Use Mini remotely" : id)).map((t) => [t.app, t.title])).toEqual([["Mini", "Use Mini remotely"]]);
+    expect(layoutSummary(layout, tilesOf(layout, {}, () => "Map"))).toBe("One pane: Map. Saved with the workspace.");
+    expect(["pane", "sidebar-panel"].map(slotWord)).toEqual(["Pane", "Sidebar panel"]);
   });
 });

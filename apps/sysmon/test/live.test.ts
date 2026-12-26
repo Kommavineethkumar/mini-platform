@@ -38,7 +38,7 @@ describe("the live feed", () => {
     expect(live.snap).not.toBeNull();
     expect(live.hist).toHaveLength(1);
     expect(f.pending()).toHaveLength(1);
-    expect(f.pending()[0]!.ms).toBe(2000);
+    expect(f.pending()[0].ms).toBe(2000);
     await f.fire(2000);
     expect(f.calls.map((c) => c.op)).toEqual(["history", "snapshot", "snapshot"]);
     expect(live.hist).toHaveLength(2);
@@ -50,7 +50,7 @@ describe("the live feed", () => {
     const f = fakeDeps(snaps(), { refreshMs: 200 });
     const live = new Live(f.deps);
     await live.start();
-    expect(f.pending()[0]!.ms).toBe(1000);
+    expect(f.pending()[0].ms).toBe(1000);
     live.stop();
   });
 
@@ -92,7 +92,7 @@ describe("the live feed", () => {
     await live.start();
     await f.fire(2000);
     expect(live.error).toBeNull();
-    expect(f.pending()[0]!.ms).toBe(4250);
+    expect(f.pending()[0].ms).toBe(4250);
     live.stop();
   });
 
@@ -144,7 +144,7 @@ describe("the live feed", () => {
     await live.start();
     await live.refreshDisk();
     expect(f.calls.some((c) => c.op === "disk" && (c.args as { refresh?: boolean }).refresh === true)).toBe(true);
-    expect(f.calls[f.calls.length - 1]!.op).toBe("snapshot");
+    expect(f.calls[f.calls.length - 1].op).toBe("snapshot");
     expect(live.busy).toBe(false);
     live.stop();
   });

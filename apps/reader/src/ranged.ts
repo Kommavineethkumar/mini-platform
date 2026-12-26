@@ -88,7 +88,7 @@ export function makeRangeSource(length: number, initial: Uint8Array, read: ReadR
       if (e <= b) return new Uint8Array(0);
       const first = Math.floor(b / sliceBytes), last = Math.min(slices - 1, Math.floor((e - 1) / sliceBytes));
       const parts = await Promise.all(Array.from({ length: last - first + 1 }, (_, k) => slice(first + k)));
-      if (parts.length === 1) return parts[0]!.subarray(b - first * sliceBytes, e - first * sliceBytes);
+      if (parts.length === 1) return parts[0].subarray(b - first * sliceBytes, e - first * sliceBytes);
       const out = new Uint8Array(e - b);
       let at = 0;
       parts.forEach((part, k) => {

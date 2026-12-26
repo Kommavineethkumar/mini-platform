@@ -96,7 +96,8 @@ function checkItem(item: KeptItem, sources: Set<string>) {
   if (item.badge !== undefined) expect(typeof item.badge === "string" && item.badge.length <= 24 && !CONTROL.test(item.badge)).toBe(true);
   if (item.updatedAt !== undefined) expect(Number.isFinite(item.updatedAt)).toBe(true);
   expect(item.open.view).toBe("main");
-  expect(Object.keys(item.open.params ?? {})).toEqual(["url"]);
+  // A highlight row opens at its passage; a bookmark opens the page.
+  expect(Object.keys(item.open.params ?? {})).toEqual(item.source === "highlights" ? ["url", "quote"] : ["url"]);
   expect(new TextEncoder().encode(JSON.stringify(item.open.params)).length).toBeLessThanOrEqual(1024);
   expect(item.open.params?.url).toMatch(/^https?:\/\//);
   expect(parseAddress(item.open.params?.url)).not.toBeNull();
@@ -126,6 +127,26 @@ afterEach(() => { vi.unstubAllGlobals(); });
 // ---------------------------------------------------------------- list
 
 describe("browser.kept.list.v1", () => {
+  it("lists pages waiting on Read later for the person and Notes only, never a read one and never the saved words", async () => {
+    const later = { v: 1, items: [
+      { id: "l1", url: "https://tides.example/story", title: "Tides", addedAt: 900, copyAt: 5, place: { block: 1, into: 0, done: 0.5 } },
+      { id: "l2", url: "https://done.example/", title: "DONE-MARKER", addedAt: 901, readAt: 902 },
+      { id: "l3", url: "javascript:alert(1)", title: "JS-MARKER", addedAt: 903 },
+    ] };
+    const kv = { [KV.bookmarks]: bookmarks, [KV.readLater]: later };
+    const c = ctx({ kv });
+    const out = await list({ source: "later" }, c);
+    expect(out.sources).toContainEqual({ id: "later", label: "Read later", icon: "book", count: 1 });
+    expect(out.items).toEqual([{ id: "l1", source: "later", title: "Tides", snippet: "tides.example", updatedAt: 900, open: { view: "main", params: { url: "https://tides.example/story" } } }]);
+    expect(c.calls.join()).not.toContain("readLater.copy");
+    expect((await list({ query: "tides" }, ctx({ kv, actor: { kind: "user" } }))).items).toHaveLength(1);
+    for (const who of [{ actor: { kind: "agent" } }, { actor: { kind: "app", appId: "dev.other.app" } }, { task: "run_1" }]) {
+      const hidden = ctx({ kv, ...who });
+      expect((await list({}, hidden)).sources.map((x) => x.id)).toEqual(["bookmarks"]);
+      expect(hidden.calls.join()).not.toContain(KV.readLater);
+    }
+  });
+
   it("lists bookmarks as rows, newest first, in the spec's shape and limits", async () => {
     const out = await list({});
     checkList(out);
@@ -222,7 +243,7 @@ describe("highlights (Labs: Gathered highlights)", () => {
     checkList(on);
     expect(on.sources[1]).toEqual({ id: "highlights", label: "Highlights", icon: "reader", count: 2 });
     const story = must(on.items.find((i) => i.source === "highlights" && i.title === "A story"), "the story row");
-    expect(story).toMatchObject({ snippet: "First passage in reading order and on", badge: "3 highlights", updatedAt: 350, open: { view: "main", params: { url: "https://news.example/story" } } });
+    expect(story).toMatchObject({ snippet: "First passage in reading order and on", badge: "3 highlights", updatedAt: 350, open: { view: "main", params: { url: "https://news.example/story", quote: "First passage in reading order and on" } } });
     const pr = must(on.items.find((i) => i.source === "highlights" && i.open.params?.url === "https://github.com/mini/pull/18"), "the pull request row");
     expect(pr).toMatchObject({ title: "github.com", badge: "1 highlight" });
     expect(pr.snippet).toHaveLength(300);
@@ -323,15 +344,15 @@ describe("browser.kept.about.v1", () => {
 // ---------------------------------------------------------------- safety
 
 describe("kept.items is read-only and asks nothing", () => {
-  it("only reads the bookmarks (and the highlights when they may be shown): no write, no request, no other capability", async () => {
+  it("only reads the bookmarks and the Read later list (and the highlights when they may be shown): no write, no request, no other capability", async () => {
     const off = ctx();
     await list({ query: "x" }, off);
     await page("https://github.com/mini/pull/18", off);
-    expect(new Set(off.calls)).toEqual(new Set([`storage.kv.get:${KV.bookmarks}`]));
+    expect(new Set(off.calls)).toEqual(new Set([`storage.kv.get:${KV.bookmarks}`, `storage.kv.get:${KV.readLater}`]));
     const on = ctx({ labs: true });
     await list({}, on);
     await page("https://github.com/mini/pull/18", on);
-    expect(new Set(on.calls)).toEqual(new Set([`storage.kv.get:${KV.bookmarks}`, `storage.kv.get:${KV.highlights}`]));
+    expect(new Set(on.calls)).toEqual(new Set([`storage.kv.get:${KV.bookmarks}`, `storage.kv.get:${KV.readLater}`, `storage.kv.get:${KV.highlights}`]));
     // ctx.cap throws on anything else (set, compareExchange, actions.invoke/ask, notify…), so reaching here means none was made.
   });
 
@@ -339,13 +360,13 @@ describe("kept.items is read-only and asks nothing", () => {
     const m = manifest as { actions: { id: string }[]; provides?: unknown };
     const by = (id: string) => m.actions.find((a) => a.id === id);
     const base = by("browser.bookmarks.list.v1");
-    for (const id of ["browser.kept.list.v1", "browser.kept.about.v1"]) {
+    for (const id of ["browser.kept.list.v1", "browser.kept.about.v1", "browser.kept.item.v1"]) {
       expect(by(id), id).toMatchObject({ sideEffect: "none", handler: "worker" });
       expect(Object.keys(must(by(id), id)).sort()).toEqual(Object.keys(must(base, "the bookmarks list")).sort());
       expect(Object.keys(worker)).toContain(id);
     }
-    expect(m.provides).toEqual([{ id: "kept.items", version: "1.0.0", features: ["list", "about"] }]);
-    expect(m.actions.slice(-2).map((a) => a.id)).toEqual(["browser.kept.list.v1", "browser.kept.about.v1"]);
+    expect(m.provides).toContainEqual({ id: "kept.items", version: "1.2.0", features: ["list", "about", "item"] });
+    expect(m.actions.slice(-3).map((a) => a.id)).toEqual(["browser.kept.list.v1", "browser.kept.about.v1", "browser.kept.item.v1"]);
     expect(checkManifest(m)).toEqual([]);
   });
 
@@ -404,6 +425,10 @@ describe("browser.bookmarks.list.v1 and a bookmark made in a private tab", () =>
   it("is listed to the person and to the Browser itself", async () => {
     expect(await listed({ kind: "user" })).toContain("x6");
     expect(await listed({ kind: "app", appId: "dev.mini.browser" })).toContain("x6");
+  });
+  it("is marked private there, so what lists it never hands it on; the others carry no mark", async () => {
+    const { bookmarks } = await worker["browser.bookmarks.list.v1"]({}, ctx({ actor: { kind: "user" } }));
+    expect(bookmarks.filter((b) => "private" in b)).toEqual([expect.objectContaining({ id: "x6", private: true })]);
   });
   it("is never listed to an agent run, a guest agent, another app (Notes too), Mini's background calls or the person inside a run", async () => {
     for (const [actor, task] of [[{ kind: "agent", appId: "dev.mini.agent" }, "run-1"], [{ kind: "external" }], [NOTES], [{ kind: "app", appId: "dev.example.other" }], [{ kind: "system" }], [{ kind: "user" }, "run-2"]] as [Actor, string?][]) {

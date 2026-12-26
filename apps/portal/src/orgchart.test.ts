@@ -13,8 +13,8 @@ describe("org chart", () => {
   it("puts everyone under their manager, by name, with the count below each", () => {
     const roots = buildChart([p("dee", "bea"), p("bea"), p("cal", "bea"), p("eve", "cal"), p("amy")]);
     expect(shape(roots)).toEqual(["amy", { bea: [{ cal: ["eve"] }, "dee"] }]);
-    expect(roots[1]!.below).toBe(3);
-    expect(roots[1]!.reports[0]!.below).toBe(1);
+    expect(roots[1].below).toBe(3);
+    expect(roots[1].reports[0].below).toBe(1);
   });
 
   it("draws a manager outside the list, or oneself, as no manager", () => {

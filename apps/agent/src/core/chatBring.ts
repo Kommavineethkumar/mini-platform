@@ -58,36 +58,37 @@ export function bringRefusal(c: Summary, currentId?: string): BringWhy | undefin
  * share is then left out of the list, title and all. With no run given this cannot know, so it does not refuse: an older
  * walled run still shows the chat, and `bringChat` (which checks every run, and the sub-agents under them) has the last word.
  */
-export function bringable(c: Summary & Pick<ConversationSummary, "lastRunId">, currentId?: string, lastRun?: Pick<Run, "context" | "steps">): boolean {
+export function bringable(c: Summary & Pick<ConversationSummary, "lastRunId">, currentId?: string, lastRun?: Pick<Run, "context" | "steps" | "private">): boolean {
   return !bringRefusal(c, currentId) && !(lastRun && !runMayShare(lastRun));
 }
 
+export interface BroughtTurn { who: "you" | "mini"; text: string }
 export type Brought =
-  | { ok: true; label: string; text: string; /** The words were cut to fit `max`. */ cut: boolean; /** How long they were before any cut. */ length: number }
+  | { ok: true; label: string; text: string; /** The same turns one by one, for an app that draws them. */ turns: BroughtTurn[]; /** The words were cut to fit `max`. */ cut: boolean; /** How long they were before any cut. */ length: number }
   | { ok: false; why: BringWhy; message: string };
 
 const refuse = (why: BringWhy): Brought => ({ ok: false, why, message: BRING_WORDS[why] });
 
 /**
- * The words of an earlier chat for a chip: 'Earlier chat "<title>" (<date>)', then its newest turns as 'You: …' and 'Mini: …'
- * (a run's text segments, joined as the loop joins them), at most `max` characters, the newest kept. `runs` holds the chat's own
- * runs and `children` the sub-agent runs under them (as `subRunIds` names them). Every run is checked, not only those whose words
- * are carried: one that may not share, or that is not there, anywhere in the chat or under it, keeps the whole chat.
+ * Whether anything keeps a chat where it is: what the list knows of it (`bringRefusal`), then every run of the chat and every
+ * sub-agent run under them (`runMayShare`). A run that is not there cannot be checked, so it refuses too. `children` holds the
+ * sub-agent runs (as `subRunIds` names them). Shared by `bringChat` (the `@chat` chip) and the model's own look at earlier
+ * chats (core/recall.ts), so a chat is walled the same way wherever it would be read.
  */
-export function bringChat(
+export function shareRefusal(
   conv: Conversation,
   runs: ReadonlyMap<string, Run>,
-  opts: { currentId?: string; max: number; children?: ReadonlyMap<string, Run> },
-): Brought {
+  opts: { currentId?: string; children?: ReadonlyMap<string, Run> },
+): BringWhy | undefined {
   const early = bringRefusal(conv, opts.currentId);
-  if (early) return refuse(early);
+  if (early) return early;
 
   const own: Run[] = [];
   for (const item of conv.items ?? []) {
     if (item.kind !== "run") continue;
     const r = runs.get(item.runId);
-    if (!r) return refuse("missing");
-    if (!runMayShare(r)) return refuse("private");
+    if (!r) return "missing";
+    if (!runMayShare(r)) return "private";
     own.push(r);
   }
 
@@ -108,24 +109,46 @@ export function bringChat(
   };
   for (const r of own) {
     const blocked = check(r, 1);
-    if (blocked) return refuse(blocked);
+    if (blocked) return blocked;
   }
+  return undefined;
+}
+
+/**
+ * The words of an earlier chat for a chip: 'Earlier chat "<title>" (<date>)', then its newest turns as 'You: …' and 'Mini: …'
+ * (a run's text segments, joined as the loop joins them), at most `max` characters, the newest kept. `runs` holds the chat's own
+ * runs and `children` the sub-agent runs under them (as `subRunIds` names them). Every run is checked, not only those whose words
+ * are carried: one that may not share, or that is not there, anywhere in the chat or under it, keeps the whole chat.
+ */
+export function bringChat(
+  conv: Conversation,
+  runs: ReadonlyMap<string, Run>,
+  opts: { currentId?: string; max: number; children?: ReadonlyMap<string, Run> },
+): Brought {
+  const early = shareRefusal(conv, runs, opts);
+  if (early) return refuse(early);
 
   const all: string[] = [];
+  const turns: BroughtTurn[] = [];
+  // What was said before the chat came to Mini stands first, in the same two voices; the header says where it is from.
+  for (const t of conv.brought?.turns ?? []) {
+    all.push(t.who === "you" ? `You: ${t.text}` : `Mini: ${t.text}`);
+    turns.push({ who: t.who === "you" ? "you" : "mini", text: t.text });
+  }
   for (const item of conv.items ?? []) {
     if (item.kind === "user") {
       const said = String(item.text ?? "").trim();
-      if (said) all.push(`You: ${said}`);
+      if (said) { all.push(`You: ${said}`); turns.push({ who: "you", text: said }); }
     } else if (item.kind === "run") {
       const answer = (runs.get(item.runId)?.segments ?? []).flatMap((s) => (s.type === "text" ? [s.text] : [])).join("\n\n").trim();
-      if (answer) all.push(`Mini: ${answer}`);
+      if (answer) { all.push(`Mini: ${answer}`); turns.push({ who: "mini", text: answer }); }
     }
   }
   if (!all.length) return refuse("empty");
 
   const title = cardLine(conv.title, 80);
   const day = Number.isFinite(conv.updatedAt) ? ` (${new Date(conv.updatedAt).toISOString().slice(0, 10)})` : "";
-  const header = `Earlier chat${title ? ` "${title}"` : ""}${day}`;
+  const header = `Earlier chat${title ? ` "${title}"` : ""}${day}${conv.brought && conv.brought.from !== "Mini" ? `, which began in ${conv.brought.from}` : ""}`;
   const length = header.length + 2 + all.join("\n\n").length;
 
   const recent = all.slice(-BRING_TURNS);
@@ -148,5 +171,5 @@ export function bringChat(
   }
   const leftOut = cut || recent.length < all.length;
   const text = `${header}\n${leftOut ? `${LEFT_OUT}\n` : ""}\n${kept.join("\n\n")}`.slice(0, Math.max(0, opts.max));
-  return { ok: true, label: title ? cardLine(conv.title, 40) : "Earlier chat", text, cut, length };
+  return { ok: true, label: title ? cardLine(conv.title, 40) : "Earlier chat", text, turns: kept.length ? turns.slice(-kept.length).map((t, i) => (i ? t : { ...t, text: (kept[0] ?? "").slice(t.who === "you" ? 5 : 6) })) : [], cut, length };
 }

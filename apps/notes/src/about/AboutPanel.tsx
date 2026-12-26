@@ -11,10 +11,12 @@ import { aboutSections, jotInput, jotSaved, subjectDetail, type AboutRow, type A
 import { viewSubject } from "./source";
 import { createJot, lookupAbout } from "./sources";
 import { useTeamNotes } from "./team";
+import { canRetry, isUse, missingWords, splitGroups, usedCount, usedTitle } from "../kept/used";
 import type { KeptItem } from "@mini/sdk/kept";
-import type { KeptGroup } from "../kept/about";
+import type { KeptGroup, KeptMiss } from "../kept/about";
 import { KeptGroups } from "../kept/KeptGroups";
 import { keptClient } from "../kept/host";
+import { countWords } from "../shelf/model";
 import "./about.css";
 
 export const ABOUT_VIEW = "about";
@@ -37,9 +39,9 @@ const SUBJECT_ICON: Readonly<Record<AboutSubject["kind"], string>> = { page: "gl
 
 /** What an empty panel says would show here, per kind of subject. */
 export const EMPTY_WORDS: Readonly<Record<AboutSubject["kind"], { title: string; sub: string }>> = {
-  page: { title: "No items were returned for this page", sub: "Clips you save from this page, notes that cite it and other things kept from this site show here." },
+  page: { title: "No items were returned for this page", sub: "Notes that quote this page, boards with something from it and chats that read it show here." },
   chat: { title: "No items were returned for this chat", sub: "Notes this chat makes and notes you jot about it show here." },
-  document: { title: "No items were returned for this document", sub: "Notes that cite this document show here." },
+  document: { title: "No items were returned for this document", sub: "Notes that quote this document, boards with something from it and chats that read it show here." },
 };
 
 /** A section's row as the list row draws it: the snippet stands in for the text, which the panel never holds. */
@@ -47,7 +49,7 @@ const asNote = (r: AboutRow): NoteView & { snippet: string } => ({ ...r, text: "
 
 type Loaded = { for: AboutSubject; sections: AboutSection[] } | null;
 /** Other apps' groups for a subject, and whether every app has answered (or run out of time). */
-type Kept = { for: AboutSubject; groups: KeptGroup[]; settled: boolean } | null;
+type Kept = { for: AboutSubject; groups: KeptGroup[]; settled: boolean; missing: KeptMiss[] } | null;
 
 export function AboutPanel() {
   const [subject, paintSubject] = useState<AboutSubject | null>(() => viewSubject(mini.view?.params));
@@ -79,10 +81,10 @@ export function AboutPanel() {
     const mine = ++asked.current;
     setLoading(true);
     // Other apps answer through `onKept`, each as it comes in; an answer for an older lookup is dropped.
-    const onKept = (groups: KeptGroup[], settled: boolean) => {
+    const onKept = (groups: KeptGroup[], settled: boolean, missing: KeptMiss[] = []) => {
       if (mine !== asked.current) return;
       // Asked again about the same subject: rows already up stay until their app answers again, so nothing flickers.
-      setKept((was) => ({ for: s, groups: settled || was?.for !== s ? groups : mergeGroups(was.groups, groups), settled }));
+      setKept((was) => ({ for: s, groups: settled || was?.for !== s ? groups : mergeGroups(was.groups, groups), settled, missing }));
     };
     try {
       const sections = await lookupAbout(s, onKept);
@@ -115,8 +117,6 @@ export function AboutPanel() {
     window.addEventListener("focus", onFocus);
     return () => { offParams(); offVis(); offCtx(); window.removeEventListener("focus", onFocus); };
   }, []);
-
-  useEffect(() => { try { mini.ui?.setTitle?.(ABOUT_TITLE, subject?.title); } catch { /* not hosted */ } }, [subject]);
 
   const open = useCallback((note: NoteView) => {
     mini.ui.openView({ view: "main", params: { noteId: note.id } });
@@ -174,21 +174,36 @@ export function AboutPanel() {
     }
   };
 
-  const slow = useDelayed(loading && !loaded);
+  const sections = loaded && loaded.for === subject ? loaded.sections : null;
+  const others = kept?.for === subject ? kept.groups : [];
+  const bare = !sections?.length && !teamSections.length && !others.length;
+  // "Nothing kept" waits for the other apps too (each is time-boxed), so it does not flash before their rows arrive. Until
+  // then the panel says it is still looking: Notes alone having nothing would leave it blank.
+  const nothing = !!sections && bare && kept?.for === subject && kept.settled;
+  const looking = !!subject && !error && bare && !nothing;
+  const slow = useDelayed(looking);
+  // What was made from the page or PDF comes first, and gives the panel its name once more than notes were.
+  const { uses, beside } = splitGroups(others);
+  const used = sections && usedCount([...sections, ...teamSections], uses), title = used === null ? ABOUT_TITLE : usedTitle(used);
+  const missing = kept?.for === subject && kept.settled ? missingWords(kept.missing) : [];
+  useEffect(() => { try { mini.ui?.setTitle?.(title, subject?.title); } catch { /* not hosted */ } }, [subject, title]);
 
   if (!subject) return <NoSubject onPick={setSubject} />;
 
-  const sections = loaded?.for === subject ? loaded.sections : null;
-  const others = kept?.for === subject ? kept.groups : [];
-  // "Nothing kept" waits for the other apps too (each is time-boxed), so it does not flash before their rows arrive.
-  const nothing = !!sections && !sections.length && !teamSections.length && !others.length && kept?.for === subject && kept.settled;
   const words = EMPTY_WORDS[subject.kind];
+  const own = (sec: AboutSection) => (
+    <section key={sec.id} class="about-sec" aria-labelledby={`about-${sec.id}`}>
+      <h3 id={`about-${sec.id}`} class="cap">{sec.title} <span class="num">{countWords(sec.total)}</span></h3>
+      {sec.notes.map((r) => <NoteRow key={r.id} note={asNote(r)} query="" selected={false} inTrash={false} peer={undefined} onPick={open} />)}
+      {sec.total > sec.notes.length && <p class="about-more">{`and ${countWords(sec.total - sec.notes.length)} more`}</p>}
+    </section>
+  );
   return (
     <div class="notes about mini-root">
       <header class="about-head">
-        <h2>{ABOUT_TITLE}</h2>
+        <h2>{title}</h2>
         <div class="about-card">
-          <span class="about-icon"><Icon name={SUBJECT_ICON[subject.kind]} size={15} /></span>
+          <span class="about-icon"><Icon name={SUBJECT_ICON[subject.kind]} size={14} /></span>
           <div class="what">
             <div class="t" title={subject.title}>{subject.title}</div>
             <div class="d" title={subjectDetail(subject)}>{subjectDetail(subject)}</div>
@@ -197,28 +212,30 @@ export function AboutPanel() {
       </header>
       <div class="about-body" ref={body} aria-busy={loading && !sections ? "true" : undefined}>
         {error && <div class="about-error"><ErrorNote error={error} /><Button size="sm" onClick={() => void load()}>Try again</Button></div>}
-        {!sections && !error && slow && <div class="about-wait" role="status" aria-label="Looking in Notes"><Skeleton width="60%" /><Skeleton /><Skeleton width="80%" /></div>}
+        {looking && slow && <div class="about-wait" role="status" aria-label={sections ? "Asking other apps" : "Looking in Notes"}>{[60, 45, 70].map((w) => <div key={w} class="about-wait-row"><Skeleton width={`${w}%`} height={11} /><Skeleton height={9} /></div>)}</div>}
         {nothing && !error && <Empty icon="note" title={words.title} sub={words.sub} />}
-        {sections?.map((sec) => (
-          <section key={sec.id} class="about-sec" aria-labelledby={`about-${sec.id}`}>
-            <h3 id={`about-${sec.id}`} class="cap">{sec.title} <span class="num">{sec.total}</span></h3>
-            {sec.notes.map((r) => <NoteRow key={r.id} note={asNote(r)} query="" selected={false} inTrash={false} peer={undefined} onPick={open} />)}
-            {sec.total > sec.notes.length && <p class="about-more">{`and ${sec.total - sec.notes.length} more`}</p>}
-          </section>
-        ))}
+        {sections?.filter(isUse).map(own)}
         {team && teamSections.length > 0 && (
           <section class="about-app about-team" aria-labelledby="about-team-head">
             <h3 id="about-team-head" class="about-app-head"><Icon name="users" size={14} /><span class="name">{`In ${team.name}`}</span></h3>
             {teamSections.map((sec) => (
               <section key={sec.id} class="about-sec" aria-labelledby={`about-team-${sec.id}`}>
-                <h4 id={`about-team-${sec.id}`} class="cap">{sec.title} <span class="num">{sec.total}</span></h4>
+                <h4 id={`about-team-${sec.id}`} class="cap">{sec.title} <span class="num">{countWords(sec.total)}</span></h4>
                 {sec.notes.map((r) => <NoteRow key={r.id} note={asNote(r)} query="" selected={false} inTrash={false} peer={undefined} onPick={open} />)}
-                {sec.total > sec.notes.length && <p class="about-more">{`and ${sec.total - sec.notes.length} more`}</p>}
+                {sec.total > sec.notes.length && <p class="about-more">{`and ${countWords(sec.total - sec.notes.length)} more`}</p>}
               </section>
             ))}
           </section>
         )}
-        {(sections || error) && <KeptGroups groups={others} hostUrl={hostUrl()} onOpen={openKept} />}
+        {(sections || error) && <KeptGroups groups={uses} hostUrl={hostUrl()} onOpen={openKept} />}
+        {sections?.filter((sec) => !isUse(sec)).map(own)}
+        {(sections || error) && <KeptGroups groups={beside} hostUrl={hostUrl()} onOpen={openKept} part="beside" />}
+        {missing.length > 0 && (
+          <div class="about-missing">
+            {missing.map((line) => <p key={line}>{line}</p>)}
+            {canRetry(kept?.missing ?? []) && <Button size="sm" kind="ghost" onClick={() => void load()}>Try again</Button>}
+          </div>
+        )}
       </div>
       <form class="about-foot" onSubmit={(e) => { e.preventDefault(); void save(); }}
         onCompositionStart={() => { composingJot.current = true; setJotComposing(true); }}

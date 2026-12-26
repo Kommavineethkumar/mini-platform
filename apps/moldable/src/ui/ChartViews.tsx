@@ -1,11 +1,12 @@
 // Graph, bars and treemap as SVG. The drawing is for the eye: every chart has a table of the same data (`toTable`) that works with
 // the keyboard and a screen reader, so the SVG itself is a single labelled image.
 import { useId, useMemo, useState } from "preact/hooks";
+import { numberInFull, numberSaid, scaleOf } from "../core/lineScale";
 import { layeredLayout, squarify } from "../core/layout";
 import type { ViewSpec } from "../core/views";
 import type { Inspect } from "./BasicViews";
 
-type Chart = Extract<ViewSpec, { kind: "graph" | "bars" | "treemap" }>;
+type Chart = Extract<ViewSpec, { kind: "graph" | "bars" | "treemap" | "line" }>;
 type Spec<K extends Chart["kind"]> = Extract<ViewSpec, { kind: K }>;
 
 const MAX_NODES = 300;
@@ -24,6 +25,12 @@ export function toTable(spec: Chart): Extract<ViewSpec, { kind: "table" }> {
       rows: spec.items.map((i) => ({ cells: [i.label, `${i.n}${spec.unit ? ` ${spec.unit}` : ""}`], value: i.value, ...(i.tone ? { tone: i.tone, note: i.note } : {}) })),
     };
   }
+  if (spec.kind === "line") {
+    return {
+      kind: "table", columns: ["Point", ...spec.series.map((s) => s.name)],
+      rows: spec.points.map((p, i) => ({ cells: [p.label, ...spec.series.map((s) => (s.values[i] == null ? "" : `${s.values[i]}${spec.unit ? ` ${spec.unit}` : ""}`))], value: p.value })),
+    };
+  }
   if (spec.kind === "treemap") {
     return { kind: "table", columns: ["Path", "Size"], rows: spec.items.map((i) => ({ cells: [i.path ?? i.label, String(i.size)], value: i.value })) };
   }
@@ -40,14 +47,16 @@ export function toTable(spec: Chart): Extract<ViewSpec, { kind: "table" }> {
 /** A bar marked by a change made by talking is drawn in its tone and always carries its word after the value. */
 function BarsChart({ items, unit, onInspect }: Spec<"bars"> & { onInspect: Inspect }) {
   const noteW = Math.max(0, ...items.map((i) => (i.note ? i.note.length * 7 + 14 : 0)));
-  const [rowH, labelW, valueW] = [24, 120, 90 + noteW];
+  const said = (n: number) => `${numberInFull(n)}${unit ? ` ${unit}` : ""}`;
+  // The longest bar leaves room for its own figure, however long that is.
+  const [rowH, labelW, valueW] = [24, 120, Math.max(90, ...items.map((i) => said(i.n).length * 7 + 14)) + noteW];
   const W = 330 + valueW;
   const max = Math.max(1, ...items.map((i) => i.n));
   const top = items.reduce((a, b) => (b.n > a.n ? b : a), items[0]);
   const marked = items.filter((i) => i.note).length;
-  const summary = `Bar chart, ${items.length} bars${top ? `, largest ${top.label} at ${top.n}${unit ? ` ${unit}` : ""}` : ""}${marked ? `, ${marked} marked` : ""}.`;
+  const summary = `Bar chart, ${items.length} bars${top ? `, largest ${top.label} at ${said(top.n)}` : ""}${marked ? `, ${marked} marked` : ""}.`;
   return (
-    <svg class="mo-chart" role="img" aria-label={summary} viewBox={`0 0 ${W} ${Math.max(rowH, items.length * rowH)}`}>
+    <svg class="mo-chart" role="img" style={{ maxWidth: W * 1.2 }} aria-label={summary} viewBox={`0 0 ${W} ${Math.max(rowH, items.length * rowH)}`}>
       {items.map((it, i) => {
         const w = (Math.max(0, it.n) / max) * (W - labelW - valueW);
         return (
@@ -55,7 +64,7 @@ function BarsChart({ items, unit, onInspect }: Spec<"bars"> & { onInspect: Inspe
             <text class="mo-svg-text" x={labelW - 8} y={16} text-anchor="end">{clip(it.label, 18)}</text>
             <rect class={`mo-bar${it.tone ? ` mo-bar-${it.tone}` : ""}`} x={labelW} y={5} width={w} height={14} rx={2} />
             <text class="mo-svg-text mo-num" x={labelW + w + 6} y={16}>
-              {it.n}{unit ? ` ${unit}` : ""}
+              {said(it.n)}
               {it.note && <tspan class={`mo-bar-note mo-bar-note-${it.tone ?? "warn"}`} dx={8}>{it.note}</tspan>}
             </text>
           </g>
@@ -65,14 +74,66 @@ function BarsChart({ items, unit, onInspect }: Spec<"bars"> & { onInspect: Inspe
   );
 }
 
+/** `small`: a glance under a script, lower and with fewer steps. Lines over the same points, on one scale. The nearest point follows the pointer; a press inspects it. */
+function LineChart({ points, series, unit, small, onInspect }: Spec<"line"> & { small?: boolean; onInspect: Inspect }) {
+  const [at, setAt] = useState<number | null>(null);
+  const one = series.length === 1;
+  const nameW = one ? 14 : Math.min(120, 16 + Math.max(...series.map((s) => Math.min(s.name.length, 14))) * 7);
+  const [W, H, top, foot] = [560, small ? 132 : 220, 12, 24];
+  const scale = useMemo(() => scaleOf(series.flatMap((s) => s.values), small ? 2 : 4), [series, small]);
+  const left = 12 + Math.max(...scale.ticks.map((t) => numberSaid(t).length)) * 7;
+  const [plotW, plotH] = [W - left - nameW, H - top - foot];
+  const x = (i: number) => left + (points.length < 2 ? plotW / 2 : (i / (points.length - 1)) * plotW);
+  const y = (n: number) => top + plotH - ((n - scale.min) / (scale.max - scale.min)) * plotH;
+  const path = (values: readonly (number | null)[]) => {
+    let d = "", pen = false;
+    values.forEach((n, i) => { if (n === null) { pen = false; return; } d += `${pen ? "L" : "M"}${x(i).toFixed(1)} ${y(n).toFixed(1)}`; pen = true; });
+    return d;
+  };
+  // The name of each line at its end, kept apart when two end close together.
+  const ends = series.map((s, k) => { let i = s.values.length - 1; while (i > 0 && s.values[i] === null) i--; return { k, name: s.name, y: y(s.values[i] ?? scale.min) }; }).sort((a, b) => a.y - b.y);
+  ends.forEach((e, i) => { const over = ends[i - 1]; if (over && e.y - over.y < 14) e.y = over.y + 14; });
+  const nearest = (e: { currentTarget: Element; clientX: number }) => {
+    const box = e.currentTarget.getBoundingClientRect(), px = ((e.clientX - box.left) / (box.width || 1)) * W;
+    return Math.max(0, Math.min(points.length - 1, Math.round(((px - left) / plotW) * (points.length - 1))));
+  };
+  const said = (n: number | null | undefined) => (n == null ? "none" : `${numberSaid(n)}${unit ? ` ${unit}` : ""}`);
+  const first = points[0], last = points[points.length - 1], here = at === null ? undefined : points[at];
+  const tip = here ? [here.label, ...series.map((s) => (one ? said(s.values[at!]) : `${s.name}  ${said(s.values[at!])}`))] : [];
+  const tipW = Math.max(0, ...tip.map((t) => t.length * 6.6)) + 16, tipX = at === null ? 0 : x(at) + 10 + tipW > W ? x(at) - 10 - tipW : x(at) + 10;
+  return (
+    <svg class="mo-chart mo-lines" role="img" style={{ maxWidth: W * 1.2 }} viewBox={`0 0 ${W} ${H}`}
+      aria-label={`Line chart, ${points.length} points${first && last ? `, ${first.label} to ${last.label}` : ""}. ${series.map((s) => `${one ? "" : `${s.name} `}from ${said(s.values[0])} to ${said(s.values[s.values.length - 1])}`).join(", ")}.`}
+      onPointerMove={(e) => setAt(nearest(e))} onPointerLeave={() => setAt(null)}
+      onClick={(e) => { const p = points[nearest(e)]; if (p) onInspect(p.value, p.label); }}>
+      {scale.ticks.map((t) => <g key={t}>
+        <line class={t === 0 ? "mo-base" : "mo-gridline"} x1={left} x2={left + plotW} y1={y(t)} y2={y(t)} />
+        <text class="mo-svg-text mo-num" x={left - 8} y={y(t) + 4} text-anchor="end">{numberSaid(t)}</text>
+      </g>)}
+      {first && <text class="mo-svg-text mo-faint" x={left} y={H - 6}>{clip(first.label, 16)}</text>}
+      {last && points.length > 1 && <text class="mo-svg-text mo-faint" x={left + plotW} y={H - 6} text-anchor="end">{clip(last.label, 16)}</text>}
+      {here && <line class="mo-cross" x1={x(at!)} x2={x(at!)} y1={top} y2={top + plotH} />}
+      {series.map((s, k) => <path key={s.name} class={`mo-line mo-line-${k % 3}`} d={path(s.values)} />)}
+      {/* A number with none on either side has no line to be seen by. */}
+      {series.flatMap((s, k) => s.values.map((n, i) => (n !== null && (at === i || (s.values[i - 1] ?? null) === null && (s.values[i + 1] ?? null) === null)
+        ? <circle key={`${k}:${i}`} class={`mo-dot mo-dot-${k % 3}`} cx={x(i)} cy={y(n)} r={4} /> : null)))}
+      {!one && ends.map((e) => <text key={e.name} class="mo-svg-text" x={left + plotW + 8} y={e.y + 4}>{clip(e.name, 14)}</text>)}
+      {here && <g class="mo-tip" transform={`translate(${tipX} ${top})`}>
+        <rect width={tipW} height={tip.length * 16 + 10} rx={6} />
+        {tip.map((t, i) => <text key={i} class={`mo-svg-text${i ? " mo-tip-n" : " mo-faint"}`} x={8} y={18 + i * 16}>{t}</text>)}
+      </g>}
+    </svg>
+  );
+}
+
 function TreemapChart({ items, onInspect }: Spec<"treemap"> & { onInspect: Inspect }) {
   const [W, H] = [420, 280];
   const rects = useMemo(() => squarify(items.map((i) => i.size), W, H), [items]);
   const total = items.reduce((s, i) => s + i.size, 0);
   return (
-    <svg class="mo-chart" role="img" aria-label={`Treemap, ${items.length} items, total size ${total}.`} viewBox={`0 0 ${W} ${H}`}>
+    <svg class="mo-chart" role="img" style={{ maxWidth: W * 1.2 }} aria-label={`Treemap, ${items.length} items, total size ${total}.`} viewBox={`0 0 ${W} ${H}`}>
       {items.map((it, i) => {
-        const r = rects[i]!;
+        const r = rects[i];
         if (r.w < 1 || r.h < 1) return null;
         return (
           <g onClick={() => onInspect(it.value, it.label)}>
@@ -98,7 +159,9 @@ function GraphChart({ nodes, edges, onInspect }: Spec<"graph"> & { onInspect: In
   const [pad, W, H] = [6, layout.width + 12, layout.height + 12];
   return (
     <>
-      <div class="mo-scroll">
+      {/* A graph wider than the pane scrolls: with the keyboard on it, the arrows do that. */}
+      {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling block must take focus so the keyboard can scroll it */}
+      <section class="mo-scroll" aria-label="Graph" tabIndex={0}>
         <svg class="mo-chart mo-graph" role="img" width={W} height={H} viewBox={`${-pad} ${-pad} ${W} ${H}`}
           aria-label={`Graph, ${nodes.length} nodes and ${edges.length} edges.`}>
           <defs>
@@ -120,7 +183,7 @@ function GraphChart({ nodes, edges, onInspect }: Spec<"graph"> & { onInspect: In
             );
           })}
         </svg>
-      </div>
+      </section>
       {nodes.length > MAX_NODES && <p class="mo-note">Showing the first {MAX_NODES} of {nodes.length} nodes. The table lists them all.</p>}
       {kinds.length > 1 && (
         <ul class="mo-legend" aria-label="Edge kinds">
@@ -133,8 +196,9 @@ function GraphChart({ nodes, edges, onInspect }: Spec<"graph"> & { onInspect: In
   );
 }
 
-export function ChartView({ spec, onInspect }: { spec: Chart; onInspect: Inspect }) {
+export function ChartView({ spec, small, onInspect }: { spec: Chart; small?: boolean; onInspect: Inspect }) {
   return spec.kind === "bars" ? <BarsChart {...spec} onInspect={onInspect} />
+    : spec.kind === "line" ? <LineChart {...spec} small={small} onInspect={onInspect} />
     : spec.kind === "treemap" ? <TreemapChart {...spec} onInspect={onInspect} />
     : <GraphChart {...spec} onInspect={onInspect} />;
 }

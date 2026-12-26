@@ -7,8 +7,14 @@ const empty = (): { doc: Doc; tree: ReturnType<typeof buildTree> } => { const do
 
 describe("starter layouts", () => {
   it("are named in plain words, without codenames, and each has a short line", () => {
-    expect(STARTERS.map((s) => s.label)).toEqual(["Brainstorm", "Retro", "Flow", "User journey"]);
+    expect(STARTERS.map((s) => s.label)).toEqual(["Brainstorm", "Look back", "Flow chart", "User journey"]);
     for (const s of STARTERS) { expect(s.blurb.length).toBeGreaterThan(0); expect(s.label).not.toMatch(/[!_]/); }
+  });
+
+  it("are still found by the names they had before", () => {
+    for (const [old, id] of [["retro", "retro"], ["flow", "flow"]]) {
+      expect(STARTERS.find((s) => s.id === id)?.keywords, old).toContain(old);
+    }
   });
 
   for (const s of STARTERS) {

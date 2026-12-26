@@ -1,0 +1,127 @@
+# Builder: records that Mini can use
+
+An app Builder writes from a sentence kept its data as one JSON text in `localStorage`. Only the app's own page could make
+sense of it, so Mini's Agent could hand such an app one line of text and nothing more: it could not list the leads in a
+sales app, add one with its fields, or move one to Won. This page describes tables: the app says once what it keeps, and
+the page, the Agent and other apps all work on the same records under the same rules. The code is
+`apps/builder/src/core/app/records.ts`.
+
+## The declaration
+
+One data block in the app's own page, so history, undo, edits and the review of what an app does all follow the file:
+
+```html
+<script type="application/json" data-mini-tables>
+{
+  "contacts": { "one": "contact", "title": "name", "fields": { "name": "text!", "email": "email" } },
+  "leads": {
+    "one": "lead", "title": "company",
+    "fields": { "company": "text!", "stage": "choice: New | Talking | Won", "value": "number", "followUp": "date", "contact": "link: contacts" }
+  }
+}
+</script>
+```
+
+- `one` is one of them in words, `many` (optional) several, `title` the field that names a record.
+- A type is one of `text`, `long`, `number`, `date`, `datetime`, `yesno`, `choice: A | B`, `link: <table>`, `email`, `url`,
+  `list`, `file`, or `worked: price times amount`, which works itself out and is never kept (`builder-worked-out.md`). `!` means it must be given. A choice left out is its first option.
+- `unique` after a text, number, date, datetime, email or url ("text! unique") means no two records have the same value: a SKU, a
+  serial number. Text is compared trimmed and without case, blanks are not compared, and a record keeps a value it already shared.
+  The page, the actions, tools and jobs all refuse a second one with a sentence that names the field and the value. Two people who
+  add the same one to shared records at the same moment can both succeed.
+- At most 8 tables, 30 fields, 20,000 records in a table, 64 KB in a record. Table names are lower case in storage. The 20,000 is
+  measured (`RECORD_LIMITS.rows`): the page would manage 50,000, but the worker that answers the Agent runs out of memory.
+- Records stay on this Mini until a person shares them with the workspace: `builder-team-data.md`. The declaration has no say in it.
+
+A declaration that cannot be read, or a `mini.table("x")` that is not declared, is an error of the check `app.tables` with a
+sentence the model can act on, so it goes to a repair turn like any other.
+
+## A record
+
+`{ ...fields, id, createdAt, updatedAt }`, plain JSON, times in ms. Every record has every field: empty text is `""`, an
+empty number, date or link is `null`, an empty list is `[]`. A link holds the other record's id.
+
+Each record is one key of the app's own storage, `tb:<table>:<id>`, outside `ls:`. Two writers never rewrite one list, so
+the Agent adding a lead and the person adding another cannot lose either. The later change to the *same* record wins, except in a form that says what the record was when it opened
+(`update(id, values, opened)`): fields the person left alone stay as they are now. Before the page saves a change it looks at what is
+stored by then and puts only the fields it changed over it, so two open copies that change different fields of one record within
+the same moment keep both. A page that is closing saves at once, without looking.
+
+## In the page
+
+`mini.table("leads")` gives `all()`, `get(id)`, `add(fields)`, `update(id, fields)`, `remove(id)`, `restore(record)`,
+`onChange(fn)` and `examples(list)`. All records are read before the app's script starts, so reads are plain values, not
+promises; writes are saved a moment later and tried again for as long as the app is open. The person is told while one is not saved
+(`builder-saves.md`). A value over the 1 MB Mini keeps under one key is refused at once, as a full browser does it: `setItem` throws a
+`QuotaExceededError`, and what was kept before stays.
+
+- A choice whose word is no longer in the list stays on the record: a form that saves it blank or as it was changes nothing.
+- A value that does not fit is an `Error` whose message is a sentence for the person ("Give the company of the lead."). Text over
+  the limit of its field is refused too, not cut. When the app's code does not catch it, Mini's line in the app says it.
+- `onChange` runs once per turn after any change, whoever made it, so an app draws from one place.
+- `examples` shows records until the person has one of their own. They live in the page only: never saved, never seen by
+  the Agent. The first record of the person's own ends them in every table, for good; an example that record links to is kept
+  as a real one.
+- A change made outside the page arrives over Mini's event stream (`storage.changed`, for this app's own keys). The
+  installed page's `connect-src` therefore also names the WebSocket of the one Mini it already talks to, and only for an
+  app with tables. The token stays in the connection's closure as before.
+- Over the same stream an app with tables or jobs hears of its localStorage values that another open copy changed. The page takes
+  the new value, never over a write of its own that is still on its way, and `window` gets a `storage` event as in a browser
+  (`runtime.ts`). The widget's own value (`app:widget`) is taken without one: every copy writes it as it draws.
+
+The page works over a `RecordStore` (`load`, `put`, `drop`, `flush`, `watch`). `kvRecordStore` is the one that ships;
+another can take its place for a table without the app's code changing.
+
+## For the Agent and other apps
+
+Per table the package gains five actions, answered by `worker.js` with no page open:
+
+| Action | Side effect | Does |
+| --- | --- | --- |
+| `<app>.<table>.list.v1` | `none` | Finds records: words, each choice, yes/no and link, dates from and to, numbers from and to; sorted and paged. A link comes with the linked record's name. |
+| `<app>.<table>.add.v1` | `local` | Keeps a new record. |
+| `<app>.<table>.update.v1` | `local` | Changes the given fields of one record. |
+| `<app>.<table>.remove.v1` | `destructive` | Deletes one record and answers with it. |
+| `<app>.<table>.import.v1` | `local` | Keeps up to 500 records in one call (`builder-app-import.md`). |
+
+Remove is refused, in one sentence with counts, while records of other tables point at the record with a required link
+(`link!`): they would be left with a link to nothing. An optional link does not hold it. The app's own page, tools and jobs
+decide for themselves, since they can take the others along.
+
+No code the model wrote runs in them. The worker holds the declaration and the same checks as the page. Side effects are the
+contract's (`developer/actions-and-agents.md`): the Agent looks things up freely and asks before it adds, changes or removes;
+another app reads a list only when its manifest names that action and the person allowed it. An app that uses only its own
+storage installs without a permission review, so Builder says what the Agent can do with its records before "Add to my Mini".
+
+Every record comes with `createdAt` and `updatedAt`, and the list action's output says the table in words (`x-record`): Recipes starts on them
+([recipes-made-apps.md](recipes-made-apps.md)).
+
+Because records change from outside the page, an app works out totals from the records and never stores one beside them.
+
+Spreadsheets in and out, and a copy of everything: `builder-app-import.md`.
+
+## Not here yet
+
+- Rules between fields ("closed needs a date"): the page checks those for its own form; the Agent's change does not run them.
+Functions the app offers the Agent (convert an amount, draft an invoice) are tools: `builder-app-tools.md`.
+
+## Files
+
+A field of type `file` keeps a picture or a document with its record: a receipt, a photo of the item, a signed form. The record holds
+`{ id, name, type, size }`; the file is a data address in its own key, `fl:<id>:<n>` (in pieces, since one value holds 1 MB), so reading a table never reads its pictures
+(`core/app/files.ts`).
+
+- `await mini.keepFile(file)` reads the file the person picked. A photo over 400 KB is drawn again as a JPEG of at most 1600 pixels.
+  Anything over 2 MB after that is refused in a sentence. `await mini.fileUrl(kept)` gives the address for an `<img>` or a download.
+- It is written when a record that names it is saved, so a cancelled form leaves nothing. A file no record names goes when the app
+  opens a day or more later, so Undo still finds it. Nothing is cleaned up in an app whose records were ever shared.
+- The Agent and other apps read a file's name, type and size. They cannot read its content or set one, so a file field is never
+  required.
+- Shared records carry only the note of the file. The file stays on the computer of who added it, and a teammate is told so.
+
+## What a person changed by hand
+
+A table may also have `labels`, `hidden`, `was` and `added`, written by Fields and by an app made from a list or a spreadsheet
+([builder-fields](builder-fields.md)). `readTables` gives a field its `label` and the old words of its choice (`was`), and keeps hidden
+fields apart from the others (`TableSpec.hidden`), so the Agent's actions, the Records window and the form never see one. The page reads a
+hidden field as empty and cannot write to it.

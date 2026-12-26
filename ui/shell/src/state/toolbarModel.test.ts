@@ -14,6 +14,12 @@ const item = (id: string, d: ToolbarItem["default"] = "menu", extra: Partial<Too
 const ITEMS = [item("bookmark", "band"), item("reader", "menu"), item("zoom", "band", { live: false, text: "125%" }), item("downloads", "menu")];
 
 describe("parseToolbarState", () => {
+  it("keeps a menu row's tick, and only a plain true", () => {
+    const row = (check: unknown) => parseToolbarState({ v: 1, url: "https://a.test/", text: "a.test", security: "secure", web: true, items: [], menu: [{ id: "menu:darkPage", label: "Dark page", check }] })?.menu[0];
+    expect(row(true)).toMatchObject({ label: "Dark page", check: true });
+    for (const v of [false, "true", 1, undefined]) expect(row(v)).not.toHaveProperty("check");
+  });
+
   it("keeps a capped title and a plain colour; drops anything else", () => {
     const base = { v: 1, url: "https://a.test/", text: "a.test", security: "secure", items: [], menu: [] };
     const s = must(parseToolbarState({ ...base, title: `  ${"t".repeat(500)}`, color: "#1a2b3c" }));
@@ -76,20 +82,6 @@ describe("parseToolbarState", () => {
   it("caps the label and tooltip", () => {
     const s = must(parseToolbarState({ ...ok, reload: { id: "lookAgain", label: "l".repeat(900), title: "t".repeat(900) } }));
     expect([must(s.reload).label.length, must(must(s.reload).title).length]).toEqual([TOOLBAR_LIMITS.text, TOOLBAR_LIMITS.text]);
-  });
-  // Engine as a lens: one more optional field, read the way `changes` is.
-  const LENS = { id: "engine", kind: "chromium", name: "Chromium", label: "Engine lens: Chromium. You chose it in Settings." };
-  it("keeps the lens: its own id, one of the three kinds, the name, the sentence and whether the site remembers it", () => {
-    expect(must(parseToolbarState({ ...ok, lens: { ...LENS, site: true, evil: 1 } })).lens).toEqual({ ...LENS, site: true });
-    expect(must(parseToolbarState({ ...ok, lens: { ...LENS, site: "yes" } })).lens).toEqual(LENS);
-    expect(must(must(parseToolbarState({ ...ok, lens: { ...LENS, label: "l".repeat(900) } })).lens).label.length).toBe(TOOLBAR_LIMITS.text);
-  });
-  it("drops a lens it cannot draw honestly, and keeps the rest of the state", () => {
-    for (const bad of [{ ...LENS, kind: "gecko" }, { ...LENS, kind: 1 }, { ...LENS, name: " " }, { ...LENS, label: "" }, { ...LENS, id: "reload" }, { ...LENS, id: "no spaces" }, "chromium", null]) {
-      const s = must(parseToolbarState({ ...ok, lens: bad }));
-      expect(s.lens, JSON.stringify(bad)).toBeUndefined();
-      expect(s.url).toBe(ok.url);
-    }
   });
   // Look again's change chip: one more optional field, read the way `reload` is.
   const CH = { id: "lookAgainChanges", label: "Changed since Tue: 2 paragraphs added, 1 removed", count: 3 };

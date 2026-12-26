@@ -1,5 +1,8 @@
 // Make text fit for a speech synthesiser: strip markup, keep it short, split it into pieces browsers will not cut off.
 
+/** About three quarters of a minute of speech: what is read out of an answer the person also has in front of them. */
+export const READ_OUT_MAX = 700;
+
 /** Plain spoken text from markdown-ish input. */
 export function toSpeakable(input: string, maxChars = 1200): string {
   let t = input
@@ -19,7 +22,7 @@ export function toSpeakable(input: string, maxChars = 1200): string {
   if (t.length > maxChars) {
     const cut = t.slice(0, maxChars);
     const end = Math.max(cut.lastIndexOf(". "), cut.lastIndexOf("? "), cut.lastIndexOf("! "));
-    t = (end > maxChars * 0.5 ? cut.slice(0, end + 1) : cut.replace(/\s+\S*$/, "")) + "…";
+    t = `${(end > maxChars * 0.5 ? cut.slice(0, end + 1) : cut.replace(/\s+\S*$/, "")).replace(/\.$/, "")}…`;
   }
   return t;
 }

@@ -8,3 +8,7 @@ declare module "*.min.mjs?raw" {
   export default source;
 }
 declare module "*.css";
+declare module "*.pdf?raw" {
+  const file: string;
+  export default file;
+}

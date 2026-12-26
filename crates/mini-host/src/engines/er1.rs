@@ -44,18 +44,8 @@ pub fn parse_date(s: &str) -> Option<i64> {
     }
     let days = days_from_civil(y, m, d);
     // Reject 2026-02-31 and friends: the date must survive a round trip.
-    let back = |z: i64| {
-        let z = z + 719_468;
-        let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
-        let doe = z - era * 146_097;
-        let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-        let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-        let mp = (5 * doy + 2) / 153;
-        let d = doy - (153 * mp + 2) / 5 + 1;
-        let m = if mp < 10 { mp + 3 } else { mp - 9 };
-        (yoe + era * 400 + i64::from(m <= 2), m, d)
-    };
-    (back(days) == (y, m, d)).then_some(days)
+    let (by, bm, bd) = mini_contract::civil_from_days(days);
+    ((by, i64::from(bm), i64::from(bd)) == (y, m, d)).then_some(days)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -86,6 +76,12 @@ pub fn staleness(min_upstream: &str, today_days: i64) -> Option<(i64, Level)> {
         Level::Ok
     };
     Some((behind.max(0), level))
+}
+
+/// The last day (`YYYY-MM-DD`) on which the host starts a build of `min_upstream`: what an app tells the person ahead of time.
+pub fn starts_until(min_upstream: &str) -> Option<String> {
+    let (y, m, d) = mini_contract::civil_from_days(parse_date(min_upstream)? + REFUSE_AFTER_DAYS);
+    Some(format!("{y:04}-{m:02}-{d:02}"))
 }
 
 /// The sentence the registry and the refusal use.
@@ -163,7 +159,7 @@ pub fn codesign_failure(out: &CheckOut) -> String {
         "its signature could not be verified"
     };
     let detail = out.stderr.lines().map(str::trim).rfind(|l| !l.is_empty()).map(|l| format!(" ({})", l.chars().take(160).collect::<String>())).unwrap_or_default();
-    format!("Mini will not start the engine: {why}{detail}. Download it again in Settings › Browser engine, or use Built-in.")
+    format!("Mini will not start the engine: {why}{detail}. Download it again in Settings › Advanced › Browser engine, or use Built-in.")
 }
 
 fn run_codesign(args: &[std::ffi::OsString]) -> std::io::Result<CheckOut> {
@@ -290,6 +286,11 @@ mod tests {
         assert_eq!(staleness("2026-10-28", base + 43), Some((43, Level::Refused)));
         assert_eq!(staleness("2026-10-28", base - 5), Some((0, Level::Ok)), "a clock behind the date is not stale");
         assert_eq!(staleness("soon", base), None);
+        // The day it names is the last one that is not refused.
+        assert_eq!(starts_until("2026-12-17").as_deref(), Some("2027-01-28"));
+        let last = parse_date(&starts_until("2026-10-28").unwrap()).unwrap();
+        assert_eq!((staleness("2026-10-28", last).unwrap().1, staleness("2026-10-28", last + 1).unwrap().1), (Level::Warn, Level::Refused));
+        assert_eq!(starts_until("soon"), None);
         assert!(staleness_text(0, Level::Ok).is_none());
         assert!(staleness_text(30, Level::Warn).unwrap().contains("30 days"));
         assert!(staleness_text(50, Level::Refused).unwrap().contains("will not start"));

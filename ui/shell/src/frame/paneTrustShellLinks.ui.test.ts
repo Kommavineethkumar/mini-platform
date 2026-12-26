@@ -138,7 +138,7 @@ describe("a refusal's toast", () => {
     await flush();
     expect(paneTrustFor.value).toEqual({ appId: NOTES, line: "rule:r1" });
     expect(settingsOpened()).toBeUndefined();
-    expect(document.body.textContent).toContain("Trust ledger for Notes");
+    expect(document.body.textContent).toContain("What you've allowed in Notes");
     nothingChanged();
   });
 
@@ -230,7 +230,7 @@ describe("the Library's Open beside an app's yes", () => {
     vi.spyOn(api, "activity").mockResolvedValue([]);
     const navigate = vi.fn();
     await mount(h(LibraryPage, { navigate, openApp: vi.fn(), toast: vi.fn(), params: { appId: NOTES } } as unknown as PageProps));
-    act(() => { button("Open Agent's yes in the Trust ledger", root).click(); });
+    act(() => { button("Open Agent's permission in What you've allowed", root).click(); });
     await flush();
     return navigate;
   };
@@ -240,7 +240,7 @@ describe("the Library's Open beside an app's yes", () => {
     const navigate = await page();
     expect(paneTrustFor.value).toEqual({ appId: NOTES, line: "rule:o1" });
     expect(navigate).not.toHaveBeenCalled();
-    expect(document.body.textContent).toContain("Trust ledger for Notes");
+    expect(document.body.textContent).toContain("What you've allowed in Notes");
     nothingChanged();
   });
 

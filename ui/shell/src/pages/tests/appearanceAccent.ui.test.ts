@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// Settings › Appearance › Accent color, Density, Reduce transparency and Increase contrast (state/appearance.ts): rows with ids Settings search
+// Settings › Appearance › Accent colour, Density, Reduce transparency and Increase contrast (state/appearance.ts): rows with ids Settings search
 // jumps to, sharing the Look panel's signals both ways.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
@@ -30,21 +30,21 @@ describe("Settings › Appearance › accent and density", () => {
     await act(() => { render(h(Appearance as never, props as never), root); });
     await settle();
     for (const id of ["accent", "density", "transparency", "contrast"]) expect(root.querySelector(`[data-setting="${id}"]`), id).not.toBeNull();
-    const density = root.querySelector<HTMLElement>('[role="tablist"][aria-label="Density"]')!;
-    const sel = () => density.querySelector('[aria-selected="true"]')?.textContent;
+    const density = root.querySelector<HTMLElement>('[role="radiogroup"][aria-label="Density"]')!;
+    const sel = () => density.querySelector('[aria-checked="true"]')?.textContent;
     expect(sel()).toBe("Comfortable");
     act(() => setDensity("compact")); // the panel's choice shows here
     expect(sel()).toBe("Compact");
-    act(() => [...density.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find((b) => b.textContent === "Comfortable")!.click());
+    act(() => [...density.querySelectorAll<HTMLButtonElement>('[role="radio"]')].find((b) => b.textContent === "Comfortable")!.click());
     expect(densityPref.value).toBe("comfortable");
     expect(save).toHaveBeenLastCalledWith("appearance.density", "comfortable");
-    const tr = root.querySelector<HTMLElement>('[role="tablist"][aria-label="Reduce transparency"]')!;
-    act(() => [...tr.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find((b) => b.textContent === "On")!.click());
+    const tr = root.querySelector<HTMLElement>('[role="radiogroup"][aria-label="Reduce transparency"]')!;
+    act(() => [...tr.querySelectorAll<HTMLButtonElement>('[role="radio"]')].find((b) => b.textContent === "On")!.click());
     expect(transparencyPref.value).toBe("reduced");
-    const ct = root.querySelector<HTMLElement>('[role="tablist"][aria-label="Increase contrast"]')!;
-    const ctSel = () => ct.querySelector('[aria-selected="true"]')?.textContent;
+    const ct = root.querySelector<HTMLElement>('[role="radiogroup"][aria-label="Increase contrast"]')!;
+    const ctSel = () => ct.querySelector('[aria-checked="true"]')?.textContent;
     expect(ctSel()).toBe("System");
-    act(() => [...ct.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find((b) => b.textContent === "On")!.click());
+    act(() => [...ct.querySelectorAll<HTMLButtonElement>('[role="radio"]')].find((b) => b.textContent === "On")!.click());
     expect(contrastPref.value).toBe("more");
     expect(save).toHaveBeenLastCalledWith("appearance.contrast", "more");
     act(() => setContrast("system")); // the panel's switch shows here

@@ -1,0 +1,399 @@
+{
+ "board": {
+  "title": "Single sign-on",
+  "goal": "People sign in once with their company account, and old passwords keep working until everyone has moved.",
+  "decision": {
+   "title": "Two ways in, one session",
+   "note": "Both ways in end in the same session, so the rest of the app needs no second version.",
+   "object": {
+    "is": "signpost"
+   }
+  },
+  "picture": {
+   "title": "What we change, and what feeds what",
+   "parts": [
+    {
+     "id": "idp",
+     "kind": "outside",
+     "title": "Company account service",
+     "note": "Confirms who someone is. The company already runs it.",
+     "object": {
+      "is": "globe"
+     }
+    },
+    {
+     "id": "admin",
+     "kind": "part",
+     "title": "Admin settings",
+     "note": "Admins will turn single sign-on on for one team at a time. Every team is on passwords now.",
+     "source": "src/admin/sign-in-settings",
+     "state": "todo",
+     "object": {
+      "is": "switch",
+      "left": "text",
+      "right": "lock",
+      "on": "left"
+     }
+    },
+    {
+     "id": "login",
+     "kind": "part",
+     "title": "Login page",
+     "note": "Has a new company account button above the password form.",
+     "source": "src/web/login",
+     "state": "done",
+     "object": {
+      "is": "screen",
+      "shows": "lock"
+     }
+    },
+    {
+     "id": "password",
+     "kind": "outside",
+     "title": "Old password check",
+     "note": "Stays as it is until everyone has moved.",
+     "source": "src/auth/password",
+     "object": {
+      "is": "lock"
+     }
+    },
+    {
+     "id": "users",
+     "kind": "store",
+     "title": "User database",
+     "note": "Keeps a company ID beside each password.",
+     "facts": {
+      "People": "1,240",
+      "With company ID": "1,198",
+      "Without": "42"
+     },
+     "source": "db/migrations/0147_company_id",
+     "state": "done",
+     "object": {
+      "is": "store"
+     }
+    },
+    {
+     "id": "sessions",
+     "kind": "part",
+     "title": "Session service",
+     "value": "Sign-in lasts 12 hours",
+     "note": "Turns either kind of sign-in into the same session.",
+     "source": "src/auth/sessions",
+     "state": "done",
+     "object": {
+      "is": "machine"
+     }
+    },
+    {
+     "id": "permissions",
+     "kind": "part",
+     "title": "Permissions module",
+     "note": "Turns 9 company groups into our 4 roles, and decides what each person may do.",
+     "source": "src/permissions/group-roles",
+     "state": "done",
+     "object": {
+      "is": "filter"
+     }
+    },
+    {
+     "id": "audit",
+     "kind": "store",
+     "title": "Audit log",
+     "note": "Will record who signed in, when, and which way they used.",
+     "source": "src/audit/events",
+     "state": "todo",
+     "object": {
+      "is": "store"
+     }
+    },
+    {
+     "id": "mobile",
+     "kind": "part",
+     "title": "Mobile app",
+     "note": "Opens the login page, then gets a session to keep on the phone.",
+     "source": "mobile/src/sign-in",
+     "state": "doing",
+     "object": {
+      "is": "phone",
+      "shows": "lock"
+     }
+    }
+   ],
+   "links": [
+    [
+     "idp",
+     "login"
+    ],
+    [
+     "admin",
+     "login"
+    ],
+    [
+     "login",
+     "sessions"
+    ],
+    [
+     "login",
+     "password",
+     "side"
+    ],
+    [
+     "password",
+     "sessions",
+     "side"
+    ],
+    [
+     "users",
+     "sessions"
+    ],
+    [
+     "sessions",
+     "permissions"
+    ],
+    [
+     "sessions",
+     "audit"
+    ],
+    [
+     "sessions",
+     "mobile"
+    ]
+   ]
+  },
+  "checks": {
+   "title": "What must be true",
+   "items": [
+    {
+     "id": "oldpass",
+     "title": "Old passwords still work",
+     "value": "Every password test passes",
+     "note": "214 of 214 tests pass with the new session service.",
+     "state": "pass",
+     "object": {
+      "is": "counter",
+      "a": "214",
+      "b": "214"
+     }
+    },
+    {
+     "id": "roles",
+     "title": "Everyone keeps their role",
+     "value": "No wrong roles",
+     "note": "Compared old and new roles for the 1,198 people with a company ID. All match.",
+     "state": "pass",
+     "object": {
+      "is": "counter",
+      "a": "1,198",
+      "b": "1,198"
+     }
+    },
+    {
+     "id": "phone",
+     "title": "Phones stay signed in",
+     "value": "At least 12 hours",
+     "note": "A 12-hour test is running on the new mobile app.",
+     "state": "run",
+     "object": {
+      "is": "clock"
+     }
+    },
+    {
+     "id": "logged",
+     "title": "Every sign-in is logged",
+     "value": "No sign-in missing",
+     "note": "Runs once the audit log knows both ways in.",
+     "state": "todo",
+     "object": {
+      "is": "checklist"
+     }
+    },
+    {
+     "id": "moved",
+     "title": "Everyone has moved",
+     "value": "All 1,240 people",
+     "note": "No one has moved yet. Passwords stay on until this is true.",
+     "state": "todo",
+     "object": {
+      "is": "counter",
+      "a": "0",
+      "b": "1,240"
+     }
+    }
+   ]
+  },
+  "steps": [
+   {
+    "id": "s1",
+    "title": "Let sessions take both sign-ins",
+    "note": "Added company IDs to the user database, then changed the session service.",
+    "state": "done"
+   },
+   {
+    "id": "s2",
+    "title": "Add the button to the login page",
+    "note": "The password form is still there, below it.",
+    "state": "done"
+   },
+   {
+    "id": "s3",
+    "title": "Match company groups to roles",
+    "note": "9 groups lead to 4 roles.",
+    "state": "done"
+   },
+   {
+    "id": "s4",
+    "title": "Add single sign-on to the mobile app",
+    "note": "Sign-in works. I am testing how long it lasts.",
+    "state": "doing"
+   },
+   {
+    "id": "s5",
+    "title": "Add admin settings and the audit log",
+    "note": "One switch for each of the 14 teams, and a log entry for each sign-in.",
+    "state": "todo"
+   },
+   {
+    "id": "s6",
+    "title": "Move people, team by team",
+    "note": "14 teams, with passwords still on.",
+    "when": "2027-01-18",
+    "state": "todo",
+    "asks": true
+   },
+   {
+    "id": "s7",
+    "title": "Turn off password sign-in",
+    "note": "Only once all 1,240 people have moved.",
+    "when": "2027-03-31",
+    "state": "todo",
+    "asks": true
+   }
+  ],
+  "thinking": [
+   {
+    "id": "n1",
+    "kind": "question",
+    "title": "Who should move first?",
+    "note": "A small team is the safest trial. Admins would find problems with the settings sooner.",
+    "when": "2027-01-08"
+   },
+   {
+    "id": "n2",
+    "kind": "question",
+    "title": "What about people with no company ID?",
+    "note": "42 people have none, so they can't move. Do they get one, or keep their passwords?",
+    "when": "2027-01-15"
+   },
+   {
+    "id": "n3",
+    "kind": "thought",
+    "title": "Why one session for both?",
+    "note": "Two kinds of session would mean changing permissions, the audit log and the mobile app twice."
+   },
+   {
+    "id": "n4",
+    "kind": "noticed",
+    "title": "I left the password code alone",
+    "note": "It is old but well tested, and it goes away at the end."
+   }
+  ]
+ },
+ "change": {
+  "picture": {
+   "parts": [
+    {
+     "id": "mobile",
+     "kind": "problem",
+     "value": "Signed out after 1 hour",
+     "note": "Ends the session when the company's 1-hour proof runs out. It should keep our 12-hour session.",
+     "why": "A test showed that it signs people out every hour"
+    },
+    {
+     "id": "admin",
+     "note": "Will turn single sign-on on by role, for admins first, then team by team. All are on passwords now.",
+     "why": "You decided that admins move first"
+    }
+   ],
+   "links": [
+    [
+     "permissions",
+     "admin",
+     "new"
+    ]
+   ]
+  },
+  "checks": {
+   "items": [
+    {
+     "id": "phone",
+     "note": "The test phone was signed out after 1 hour.",
+     "state": "fail",
+     "object": {
+      "is": "dial",
+      "value": 1,
+      "target": 12,
+      "max": 24,
+      "unit": "h"
+     },
+     "why": "The 12-hour test failed"
+    },
+    {
+     "id": "moved",
+     "note": "The 26 admins go first. No one has moved yet, and passwords stay on until all have.",
+     "why": "You decided that admins move first"
+    }
+   ]
+  },
+  "steps": [
+   {
+    "id": "s4",
+    "note": "Fixing the hourly sign-out, then running the 12-hour test again.",
+    "why": "A test showed that it signs people out every hour"
+   },
+   {
+    "id": "s5",
+    "note": "A switch for admins, one for each of the 14 teams, and a log entry for each sign-in.",
+    "why": "Admins need their own switch to move first"
+   },
+   {
+    "id": "s6",
+    "title": "Move everyone else, team by team",
+    "note": "14 teams, once the admins have used it for a week.",
+    "when": "2027-01-25",
+    "why": "A week later, because admins move first"
+   },
+   {
+    "id": "s8",
+    "title": "Move the 26 admins",
+    "note": "After the phone fix and the settings. Their passwords keep working.",
+    "when": "2027-01-18",
+    "state": "todo",
+    "asks": true,
+    "why": "You decided that admins move first"
+   }
+  ],
+  "order": [
+   "s1",
+   "s2",
+   "s3",
+   "s4",
+   "s5",
+   "s8",
+   "s6",
+   "s7"
+  ],
+  "thinking": [
+   {
+    "id": "n1",
+    "answer": "Admins move first."
+   },
+   {
+    "id": "n5",
+    "kind": "thought",
+    "title": "The risk of moving admins first",
+    "note": "If single sign-on breaks, no admin could fix it. So their passwords must keep working."
+   }
+  ]
+ }
+}

@@ -1,6 +1,6 @@
 import type { RefObject } from "preact";
-import { useCallback, useEffect, useRef, useState } from "preact/hooks";
-import { SETTLE_SM, useSettle } from "@mini/kit";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { ACTED_MS, SETTLE_SM, personActed, settle, useListMotion, useMakesRoom, useSettle, type ListMotionOptions } from "@mini/kit";
 import { effect, untracked } from "@preact/signals";
 import { humanError } from "./errors";
 import { visibleInterval } from "../../state/visibleInterval";
@@ -212,4 +212,62 @@ export function useVisiblePoll(fn: () => unknown, ms: number, active = true): vo
  */
 export function useSettleSm(ref: RefObject<HTMLElement | null>, key: unknown): void {
   useSettle(ref, key, SETTLE_SM);
+}
+
+/**
+ * A detail beside its list settles into place when another item is shown because of a press: the picked one, or the next one after
+ * the shown one was removed. An item that comes up while the person types in a search, or by itself, is simply there.
+ */
+export function useSettlePicked(ref: RefObject<HTMLElement | null>, id: string | undefined): void {
+  const last = useRef({ id, n: 0 });
+  if (last.current.id !== id) last.current = { id, n: last.current.n + (personActed() ? 1 : 0) };
+  useSettleSm(ref, last.current.n);
+}
+
+/** "Show 4 more" and "Show fewer" under a list that shows its `first` rows: the rest drops in, and what is under the list goes down with it, and back. */
+export function useMoreRows(list: RefObject<HTMLElement | null>, all: boolean, first: number, /** Which of the rows can be more: one that always stands last is not. */ of = ""): void {
+  useMakesRoom(list, all ? "all" : "", `:scope > ${of}:nth-child(n + ${first + 1})`);
+}
+
+const NO_ROWS: readonly string[] = [];
+
+/** What stands after the element in `ref` settles, the small step, when a press changed `key`: a choice above a page of cards that brings other cards. */
+export function useSettleBelow(ref: RefObject<HTMLElement | null>, key: string): void {
+  const last = useRef(key);
+  useLayoutEffect(() => {
+    if (last.current === key) return;
+    last.current = key;
+    if (!personActed()) return;
+    for (let el = ref.current?.nextElementSibling; el; el = el.nextElementSibling) if (el instanceof HTMLElement) settle(el, SETTLE_SM);
+  }, [key]);
+}
+
+/** The figures in words, taken out: "45%" and "46%" are the same words, so a line that counts by itself does not blink. */
+const sameWords = (a: string, b: string) => a.replace(/\d+/g, "#") === b.replace(/\d+/g, "#");
+/** What new words start from: they can be read in their first frame, also a warning. */
+const WORDS_FROM = 0.35;
+
+/**
+ * Words that say what a choice does ("On: requests reach you outside Mini.") come up where the old ones stood when a press changed
+ * them. They stand still, since they are about to be read, and nothing plays for a line that changes by itself or only counts.
+ */
+export function useNewWords(ref: RefObject<HTMLElement | null>, words: string | undefined): void {
+  const last = useRef(words);
+  // The press that opened the page is no answer to give: what is read next takes the place of a stand-in.
+  const drawn = useRef(performance.now());
+  useLayoutEffect(() => {
+    const was = last.current;
+    last.current = words;
+    if (was === undefined || words === undefined || sameWords(was, words) || !personActed(Math.min(ACTED_MS, performance.now() - drawn.current))) return;
+    if (ref.current) settle(ref.current, { scale: 1, opacity: WORDS_FROM });
+  }, [words]);
+}
+
+/**
+ * The kit's `useListMotion` for a page of the shell. `keys` is undefined until the rows have been read once: a page opens on a
+ * press in this same document, so its first rows would otherwise arrive as if they had been added (`ready`). `off` keeps one
+ * change still (a request that came by itself).
+ */
+export function useRowMotion(ref: RefObject<HTMLElement | null>, keys: readonly string[] | undefined, { off, ...opts }: ListMotionOptions & { off?: boolean } = {}): void {
+  useListMotion(ref, keys ?? NO_ROWS, { ...opts, ready: keys !== undefined, still: off });
 }

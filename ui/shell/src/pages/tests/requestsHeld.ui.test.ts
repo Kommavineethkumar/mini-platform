@@ -55,7 +55,7 @@ const rows = () => [...root.querySelectorAll<HTMLButtonElement>("button.row")];
 /** Each row's summary, the second line of its words. */
 const summaries = () => rows().map((b) => b.children[1]?.children[1]?.textContent ?? "");
 const tab = (name: string) => [...root.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find((b) => b.textContent === name);
-const detailTitle = () => root.querySelector("h2")?.textContent ?? "";
+const detailTitle = () => root.querySelector("h2.t-title")?.textContent ?? "";
 const page = () => h(RequestsPage, { navigate() {}, openApp() {}, toast() {}, params: {} } as unknown as PageProps);
 /** A live change as the shell hears it: the store's read of what waits again, which reads the page again; waits for that read. */
 const live = async () => {
@@ -123,6 +123,15 @@ describe("merging a read of the requests into those the page holds", () => {
 });
 
 describe("the Requests page, with more requests than one read brings", () => {
+  it("shows every request that waits, the oldest too, from the first read on", async () => {
+    store = Array.from({ length: 400 }, (_, i) => waitingReq(i, Date.now() - (400 - i) * 1000));
+    pendingRequests.value = structuredClone(store);
+    act(() => { render(page(), root); });
+    await until(() => rows().length === 400);
+    expect(root.querySelector("h1")?.nextElementSibling?.textContent).toContain("400");
+    expect(summaries()).toContain("Request 0");
+  });
+
   it("keeps every decided row it showed when a new request arrives and is decided, drawing no old row again", async () => {
     store = Array.from({ length: REQUESTS_READ_MAX }, (_, i) => req(i + 1));
     await openDecided(REQUESTS_READ_MAX);
@@ -188,8 +197,8 @@ describe("the Requests page, with more requests than one read brings", () => {
     act(() => { render(page(), root); });
     await until(() => readsDone > 0);
     await flush();
-    // Not in the first read, as before this round: the page never held it.
-    expect(summaries()).not.toContain("Request 5");
+    // The page's read does not reach it, and the shell's read of what waits does.
+    expect(summaries()).toContain("Request 5");
     // A Waiting list that showed a request keeps it while it waits.
     store = [...Array.from({ length: REQUESTS_READ_MAX - 1 }, (_, i) => req(i + 10)), waitingReq(5, T0 + 5 * MIN)];
     await live();

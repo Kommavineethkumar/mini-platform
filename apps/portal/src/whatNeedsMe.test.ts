@@ -3,6 +3,7 @@ import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { OrgNotification } from "@mini/types";
+import { handoverBody, readyBody, remindBody } from "@mini/briefs/handover";
 import { applyNeedFilter, isNeededTask, isWaiting, needCounts, needFilters, whatNeedsMe } from "./whatNeedsMe";
 import { ApprovalsRow, NeedsEmpty, TaskRow } from "./sections/WhatNeedsMe";
 import type { OrgTask } from "./types";
@@ -37,7 +38,8 @@ describe("whatNeedsMe", () => {
     expect(keys(r)).toEqual(["approvals", "t:late", "n:m2", "n:m1", "t:soon", "n:read"]);
     expect(r.items[0]).toMatchObject({ type: "approvals", count: 4 });
     expect(r.items[3]).toMatchObject({ type: "notice", kind: "mention", notice: { conversationId: "c1", messageId: "x1" } });
-    expect(r.waiting).toBe(5);
+    // Four approvals are four things to decide, though they are one line.
+    expect(r.waiting).toBe(8);
     expect(r.items.map(isWaiting)).toEqual([true, true, true, true, true, false]);
   });
 
@@ -49,9 +51,69 @@ describe("whatNeedsMe", () => {
     expect(keys(r)).toEqual(["n:rv", "n:m"]);
   });
 
+  it("lists a document to review with the other reviews, and an overdue one with overdue work", () => {
+    const doc = (id: string, day?: string) => ({ id, project: "p1", title: "Plan", why: "asked" as const, who: "Asha", at: 5, revision: 2, ...(day ? { day } : {}) });
+    const r = whatNeedsMe({ meId: ME, today, tasks: [task("late", "2026-12-10")], docs: [doc("a"), doc("b", "2026-12-09")], notifications: [note("m", { kind: "message", conversationId: "c", messageId: "x", createdAt: 50 })] });
+    expect(keys(r)).toEqual(["r:b:2", "t:late", "r:a:2", "n:m"]);
+    expect(needCounts(r.items)).toMatchObject({ all: 4, review: 2 });
+    expect(applyNeedFilter(r.items, "review").map((x) => x.key)).toEqual(["r:b:2", "r:a:2"]);
+  });
+
   it("hides approvals from someone who may not open them, and when none wait", () => {
     expect(whatNeedsMe({ meId: ME, today, tasks: [], notifications: [] }).items).toEqual([]);
     expect(whatNeedsMe({ meId: ME, today, tasks: [], notifications: [], approvals: 0 }).items).toEqual([]);
+  });
+
+  it("names who wrote in direct messages, and counts the rest of what is unread once", () => {
+    const unread = (id: string, n: number) => ({ id, mine: [{ address: `user:${ME}` as const, readSeq: 0, unread: n }] });
+    const talk = { id: "dm", with: "user:u2" as const, count: 3, head: 3, at: 4, name: "Priya", line: "Hello" };
+    const r = whatNeedsMe({ meId: ME, today, tasks: [], notifications: [], talks: [talk], conversations: [unread("dm", 3), unread("team", 2)] });
+    expect(r.items.map((x) => (x.type === "unread" ? x.unread : x.type === "talk" ? x.talk.count : null))).toEqual(expect.arrayContaining([3, { count: 2, conversations: 1, conversation: "team" }]));
+    expect(r.items).toHaveLength(2);
+  });
+
+  describe("a reminder", () => {
+    const list = (...notifications: OrgNotification[]) => whatNeedsMe({ meId: ME, today, tasks: [], notifications }).items;
+    const said = (id: string, body: string, createdAt: number, o: Partial<OrgNotification> = {}) => note(id, { kind: "task", taskId: "t", commentId: id, body, createdAt, ...o } as never);
+
+    it("is one row with the look it waits for, which says when it came and is read with it", () => {
+      const r = list(said("ask", readyBody(ME, "The prices"), 10), said("old", remindBody(ME, "look"), 20), said("new", remindBody(ME, "look"), 30), note("other", { kind: "message", conversationId: "c", messageId: "x", createdAt: 25 }));
+      expect(r.map((x) => x.key)).toEqual(["n:ask", "n:other"]);
+      expect(r[0]).toMatchObject({ notice: { commentId: "ask", createdAt: 10 }, remindedAt: 30, also: ["new", "old"] });
+    });
+    it("joins the hand-over or the approval it is about", () => {
+      const r = list(note("given", { kind: "task_assigned", taskId: "t", createdAt: 9 } as never), said("note", handoverBody(ME, {}), 10), said("r", remindBody(ME, "answer"), 20));
+      expect(r).toHaveLength(1);
+      expect(r[0]).toMatchObject({ key: "n:given", also: ["note", "r"], remindedAt: 20 });
+      expect(list(note("rv", { kind: "review_requested", taskId: "t", createdAt: 9 }), said("r", remindBody(ME, "decision"), 20))).toMatchObject([{ key: "n:rv", also: ["r"], remindedAt: 20 }]);
+    });
+    it("brings back an ask that was only read, and stays quiet once both were", () => {
+      const read = said("ask", readyBody(ME), 10, { readAt: 11 });
+      const back = list(read, said("r", remindBody(ME, "look"), 20));
+      expect(back).toMatchObject([{ key: "n:ask", notice: { id: "ask", readAt: null }, also: ["r"], remindedAt: 20 }]);
+      expect(back.map(isWaiting)).toEqual([true]);
+      expect(list(read, said("r", remindBody(ME, "look"), 20, { readAt: 21 })).map(isWaiting)).toEqual([false]);
+    });
+    it("is a row of its own when what it is about is not here, once however often it came, and never joins another ask", () => {
+      expect(list(said("r1", remindBody(ME, "look"), 20), said("r2", remindBody(ME, "look"), 30))).toMatchObject([{ key: "n:r2", also: ["r1"] }]);
+      expect(list(said("ask", readyBody(ME), 40), said("r", remindBody(ME, "look"), 20))).toHaveLength(2); // asked anew after it
+      expect(list(said("ask", readyBody(ME), 10, { taskId: "t2" } as never), said("r", remindBody(ME, "look"), 20))).toHaveLength(2);
+      expect(list(said("ask", readyBody(ME), 10), said("r", remindBody(ME, "answer"), 20))).toHaveLength(2);
+    });
+  });
+
+  it("lists a hand-over once: its note joins the assignment, and is marked read with it", () => {
+    const body = "Handed over to @{u1}.\nWhere it stands: Half done";
+    const both = [
+      note("gave", { kind: "task", taskId: "a", commentId: "k1", body, createdAt: 6 }),
+      note("as", { kind: "task_assigned", taskId: "a", assignee: `user:${ME}`, createdAt: 5 }),
+      note("ask", { kind: "task", taskId: "a", commentId: "k2", body: "@{u1} is it blue?", createdAt: 7 }),
+    ];
+    const r = whatNeedsMe({ meId: ME, today, tasks: [], notifications: both });
+    expect(keys(r)).toEqual(["n:ask", "n:as"]);
+    expect(r.items[1]).toMatchObject({ also: ["gave"] });
+    const read = both.map((n) => (n.id === "as" ? { ...n, readAt: 9 } : n));
+    expect(keys(whatNeedsMe({ meId: ME, today, tasks: [], notifications: read }))).toEqual(["n:ask", "n:gave", "n:as"]);
   });
 
   it("lists a due task that a notice points at once: the notice, with the due date on it", () => {
@@ -99,13 +161,25 @@ describe("whatNeedsMe", () => {
     expect(r.items.find((x) => x.key === "n:a2")).toMatchObject({ also: [] });
   });
 
+  it("adds one line for unread messages, without the conversations a mention already names", () => {
+    const chat = (id: string, unread: number, who = ME) => ({ id, mine: [{ address: `user:${who}` as const, unread, readSeq: 0 }] }) as never;
+    const r = whatNeedsMe({ meId: ME, today, tasks: [task("late", "2026-12-01")], conversations: [chat("c1", 4), chat("c2", 2), chat("c3", 1), chat("c4", 0), chat("c5", 9, "u2")],
+      notifications: [note("m1", { kind: "message", conversationId: "c1", messageId: "x1", createdAt: 5 })] });
+    expect(keys(r)).toEqual(["t:late", "n:m1", "unread"]);
+    expect(r.waiting).toBe(4);
+    expect(r.items.at(-1)).toMatchObject({ unread: { count: 3, conversations: 2 } });
+    // With one conversation, the button goes straight to it. With nothing unread there is no line.
+    expect(whatNeedsMe({ meId: ME, today, tasks: [], notifications: [], conversations: [chat("c2", 2)] }).items).toEqual([{ type: "unread", key: "unread", unread: { count: 2, conversations: 1, conversation: "c2" } }]);
+    expect(whatNeedsMe({ meId: ME, today, tasks: [], notifications: [], conversations: [chat("c4", 0)] }).items).toEqual([]);
+  });
+
   it("offers chips only when there is more than one kind, counts what still waits, and filters", () => {
     const r = whatNeedsMe({ meId: ME, today, approvals: 1, tasks: [task("late", "2026-12-01")], notifications: [
       note("m1", { kind: "message", conversationId: "c1", messageId: "x1" }),
       note("m2", { kind: "message", conversationId: "c1", messageId: "x2", readAt: 3 }),
     ] });
     expect(needFilters(r.items)).toEqual(["all", "mention", "task"]);
-    expect(needCounts(r.items)).toEqual({ all: 3, mention: 1, handoff: 0, review: 0, work: 0, task: 1 });
+    expect(needCounts(r.items)).toEqual({ all: 3, mention: 1, handoff: 0, review: 0, work: 0, talk: 0, task: 1 });
     expect(applyNeedFilter(r.items, "mention").map((x) => x.key)).toEqual(["n:m1", "n:m2"]);
     expect(applyNeedFilter(r.items, "task").map((x) => x.key)).toEqual(["t:late"]);
     expect(applyNeedFilter(r.items, "all")).toHaveLength(4);
@@ -128,7 +202,6 @@ describe("the rows of Needs you", () => {
   it("says when nothing needs you, and what will show up", async () => {
     await act(async () => { render(h(NeedsEmpty, {}), root); });
     expect(root.textContent).toContain("You are all caught up.");
-    expect(root.textContent).toContain("show up here");
   });
 
   it("counts approvals waiting and opens Approvals from its button", async () => {

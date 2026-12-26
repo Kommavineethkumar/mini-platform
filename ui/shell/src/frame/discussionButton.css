@@ -1,0 +1,6 @@
+/* The comment count in a pane's header and beside a lone view's name in the top band (frame/DiscussionButton.tsx). */
+.ph-talk { flex: none; display: inline-flex; align-items: center; justify-content: center; gap: var(--sp-1); min-width: var(--icon-hit); height: var(--icon-hit); padding: 0 var(--sp-15); border: 0; border-radius: var(--c-btn-r, var(--r-sm)); background: transparent; color: var(--ink2); font: inherit; font-size: var(--fs-meta); font-variant-numeric: tabular-nums; cursor: default; transition: background-color var(--dur-fast) var(--ease); }
+.ph-talk:hover { background: var(--hover); color: var(--ink); }
+.ph-talk:active { background: var(--press); }
+.ph-talk:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -1px; }
+.ph-talk[data-unread] { color: var(--accent-text); font-weight: var(--fw-semibold); }

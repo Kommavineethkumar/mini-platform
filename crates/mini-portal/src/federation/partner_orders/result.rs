@@ -78,7 +78,7 @@ struct Preview {
     work_started: bool,
 }
 
-fn authorized_proposal(tx: &mut dyn Tx, user: &User, org: &str, request: &str) -> MiniResult<ProposalReceipt> {
+fn authorized_proposal(tx: &mut Tx<'_>, user: &User, org: &str, request: &str) -> MiniResult<ProposalReceipt> {
     let org = org_for(tx, user, org)?;
     request_id(request)?;
     tx.partner_order_proposal(&org, &user.id, request)?
@@ -107,7 +107,7 @@ pub(super) async fn preview(
     Ok(no_store(json!(value)))
 }
 
-fn current_agreement(tx: &mut dyn Tx, receipt: &ProposalReceipt) -> MiniResult<AgreementKey> {
+fn current_agreement(tx: &mut Tx<'_>, receipt: &ProposalReceipt) -> MiniResult<AgreementKey> {
     if tx.partner_proposal_withdrawal(&receipt.message)?.is_some() {
         return Err(no_agreement());
     }
@@ -124,7 +124,7 @@ fn current_agreement(tx: &mut dyn Tx, receipt: &ProposalReceipt) -> MiniResult<A
 }
 
 fn plan(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     user: &User,
     receipt: &ProposalReceipt,
     share_id: &str,
@@ -202,14 +202,14 @@ struct ReplacementPlan {
     review_digest: String,
 }
 
-fn previous_attachment(tx: &mut dyn Tx, receipt: &ProposalReceipt, digest: &str) -> MiniResult<Attachment> {
+fn previous_attachment(tx: &mut Tx<'_>, receipt: &ProposalReceipt, digest: &str) -> MiniResult<Attachment> {
     tx.partner_proposal_result(&receipt.message)?
         .filter(|row| valid_digest(digest) && row.result_digest == digest)
         .ok_or_else(replacement_changed)
 }
 
 fn replacement_plan(
-    tx: &mut dyn Tx, user: &User, receipt: &ProposalReceipt, digest: &str, share_id: &str, fed: &FedCtx,
+    tx: &mut Tx<'_>, user: &User, receipt: &ProposalReceipt, digest: &str, share_id: &str, fed: &FedCtx,
 ) -> MiniResult<ReplacementPlan> {
     let previous = previous_attachment(tx, receipt, digest)?;
     if accepted_result(tx, &receipt.message)?.is_some() {
@@ -254,7 +254,7 @@ pub(super) struct SaveReplacementIn {
 }
 
 fn available_replacement(
-    tx: &mut dyn Tx, user: &User, receipt: &ProposalReceipt, previous: &Attachment, row: &Replacement, fed: &FedCtx,
+    tx: &mut Tx<'_>, user: &User, receipt: &ProposalReceipt, previous: &Attachment, row: &Replacement, fed: &FedCtx,
 ) -> MiniResult<Option<Preview>> {
     match replacement_plan(tx, user, receipt, &previous.result_digest, &row.share_id, fed) {
         Ok(p) if p.review_digest == row.review_digest && p.candidate.result_digest == row.result_digest => Ok(Some(p.candidate)),
@@ -265,7 +265,7 @@ fn available_replacement(
 }
 
 fn replacement_receipt(
-    tx: &mut dyn Tx, user: &User, receipt: &ProposalReceipt, previous: &Attachment, row: &Replacement, fed: &FedCtx,
+    tx: &mut Tx<'_>, user: &User, receipt: &ProposalReceipt, previous: &Attachment, row: &Replacement, fed: &FedCtx,
 ) -> MiniResult<Value> {
     let available = available_replacement(tx, user, receipt, previous, row, fed)?.is_some();
     // This is the author's original save receipt, even if a separate action later published the revision.
@@ -331,14 +331,14 @@ pub(super) struct PublishReplacementIn {
     review_digest: String,
 }
 
-fn staged_for_publication(tx: &mut dyn Tx, receipt: &ProposalReceipt, previous: &str, review_digest: &str) -> MiniResult<Replacement> {
+fn staged_for_publication(tx: &mut Tx<'_>, receipt: &ProposalReceipt, previous: &str, review_digest: &str) -> MiniResult<Replacement> {
     tx.partner_result_replacement(&receipt.message, previous)?
         .filter(|row| row.review_digest == review_digest)
         .ok_or_else(replacement_changed)
 }
 
 fn publish_candidate(
-    tx: &mut dyn Tx, user: &User, receipt: &ProposalReceipt, previous: &str, row: &Replacement, fed: &FedCtx,
+    tx: &mut Tx<'_>, user: &User, receipt: &ProposalReceipt, previous: &str, row: &Replacement, fed: &FedCtx,
 ) -> MiniResult<Host> {
     let p = replacement_plan(tx, user, receipt, previous, &row.share_id, fed)?;
     if p.review_digest != row.review_digest || p.candidate.result_digest != row.result_digest {
@@ -390,7 +390,7 @@ pub(super) async fn publish_replacement(
     Ok(no_store(value))
 }
 
-fn published_replacement(tx: &mut dyn Tx, message: &str, previous: &str) -> MiniResult<Option<Replacement>> {
+fn published_replacement(tx: &mut Tx<'_>, message: &str, previous: &str) -> MiniResult<Option<Replacement>> {
     Ok(tx.partner_result_replacement(message, previous)?.filter(|row| row.published_at.is_some()))
 }
 
@@ -402,7 +402,7 @@ pub(super) struct AttachIn {
 }
 
 fn available_preview(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     user: &User,
     receipt: &ProposalReceipt,
     row: &Attachment,
@@ -512,7 +512,7 @@ struct ResultAnswer {
 }
 
 pub(super) fn for_partner(
-    tx: &mut dyn Tx, origin: &Host, signer: &Host, input: ReviewWire, fed: &FedCtx,
+    tx: &mut Tx<'_>, origin: &Host, signer: &Host, input: ReviewWire, fed: &FedCtx,
 ) -> MiniResult<Value> {
     let wire = ReviewWire { message: input.message.clone(), recipient: input.recipient.clone() };
     // This authenticated lookup binds the exact original message, originating org, named recipient
@@ -539,6 +539,43 @@ pub(super) fn for_partner(
     Ok(json!(ResultAnswer { message: input.message, recipient: input.recipient, result }))
 }
 
+fn agreement_matches_proposal(agreement: &AgreementKey, proposal: &VerifiedProposal) -> bool {
+    match agreement.revision {
+        1 => proposal.accepted && agreement.digest == proposal.review_digest,
+        2 => !proposal.accepted && agreement.digest != proposal.review_digest,
+        _ => false,
+    }
+}
+
+fn valid_artifact_summary(a: &ArtifactSummary) -> bool {
+    a.expires_at > now_ms()
+        && !a.title.trim().is_empty()
+        && a.title.trim() == a.title
+        && a.title.chars().count() <= 200
+        && !a.title.chars().any(char::is_control)
+        && matches!(a.kind.as_str(), "conversation" | "run" | "note" | "report")
+}
+
+async fn run_origin_checked<T, F>(
+    s: &PortalState,
+    user: &User,
+    org: &str,
+    checked: &super::IncomingReview,
+    f: F,
+) -> Result<T, ApiError>
+where
+    T: Send + 'static,
+    F: FnOnce(&PortalState, &VerifiedProposal) -> MiniResult<T> + Send + 'static,
+{
+    let state = s.clone();
+    let proposal = checked.proposal.clone();
+    let out = tokio::task::spawn_blocking(move || f(&state, &proposal))
+        .await
+        .map_err(|_| ApiError(origin_unreachable()))??;
+    check_current_local_access(s, user, org, checked).await?;
+    Ok(out)
+}
+
 fn from_origin(state: &PortalState, checked: &VerifiedProposal) -> MiniResult<PartnerResult> {
     let Peer::Remote(origin) = &checked.message.portal else { return Err(not_available()); };
     let wire = ReviewWire { message: checked.message.clone(), recipient: checked.recipient.clone() };
@@ -547,16 +584,8 @@ fn from_origin(state: &PortalState, checked: &VerifiedProposal) -> MiniResult<Pa
         return Err(not_available());
     }
     if let PartnerResult::Available { agreement, result_digest, attached_at, artifact, read_only, work_started, .. } = &answer.result {
-        let valid_revision = match agreement.revision {
-            1 => checked.accepted && agreement.digest == checked.review_digest,
-            2 => !checked.accepted && agreement.digest != checked.review_digest,
-            _ => false,
-        };
-        if checked.withdrawn_at.is_some() || !valid_revision || !valid_digest(&agreement.digest) ||
-            !valid_digest(result_digest) || *attached_at <= 0 || !read_only || *work_started ||
-            artifact.expires_at <= now_ms() || artifact.title.trim().is_empty() || artifact.title.trim() != artifact.title ||
-            artifact.title.chars().count() > 200 || artifact.title.chars().any(char::is_control) ||
-            !matches!(artifact.kind.as_str(), "conversation" | "run" | "note" | "report")
+        if checked.withdrawn_at.is_some() || !agreement_matches_proposal(agreement, checked) || !valid_digest(&agreement.digest) ||
+            !valid_digest(result_digest) || *attached_at <= 0 || !read_only || *work_started || !valid_artifact_summary(artifact)
         {
             return Err(not_available());
         }
@@ -596,7 +625,7 @@ pub(super) fn result_versions_unverified() -> MiniError {
 }
 
 pub(super) fn versions_for_partner(
-    tx: &mut dyn Tx, origin: &Host, signer: &Host, input: ReviewWire, fed: &FedCtx,
+    tx: &mut Tx<'_>, origin: &Host, signer: &Host, input: ReviewWire, fed: &FedCtx,
 ) -> MiniResult<Value> {
     for_recipient(tx, origin, signer, ReviewWire { message: input.message.clone(), recipient: input.recipient.clone() }, fed)?;
     // Only a published replacement can change the current version. A private save cannot.
@@ -635,17 +664,9 @@ fn fetch_versions(state: &PortalState, proposal: &VerifiedProposal) -> MiniResul
     }
     let current: Option<ResultVersion> = serde_json::from_value(reply.current).map_err(|_| result_versions_unverified())?;
     if let Some(v) = &current {
-        let agreement_matches = match v.agreement.revision {
-            1 => proposal.accepted && v.agreement.digest == proposal.review_digest,
-            2 => !proposal.accepted && v.agreement.digest != proposal.review_digest,
-            _ => false,
-        };
-        if v.version == 0 || v.version > reply.protocol_version || !agreement_matches || proposal.withdrawn_at.is_some() ||
-            !valid_digest(&v.agreement.digest) || !valid_digest(&v.result_digest) || v.attached_at <= 0 ||
-            v.available != v.artifact.is_some() || v.artifact.as_ref().is_some_and(|a|
-                a.expires_at <= now_ms() || a.title.trim().is_empty() || a.title.trim() != a.title ||
-                a.title.chars().count() > 200 || a.title.chars().any(char::is_control) ||
-                !matches!(a.kind.as_str(), "conversation" | "run" | "note" | "report"))
+        if v.version == 0 || v.version > reply.protocol_version || !agreement_matches_proposal(&v.agreement, proposal) ||
+            proposal.withdrawn_at.is_some() || !valid_digest(&v.agreement.digest) || !valid_digest(&v.result_digest) ||
+            v.attached_at <= 0 || v.available != v.artifact.is_some() || v.artifact.as_ref().is_some_and(|a| !valid_artifact_summary(a))
         {
             return Err(result_versions_unverified());
         }
@@ -658,26 +679,16 @@ pub(super) async fn received_versions(
     JsonIn(input): JsonIn<ReceivedIn>,
 ) -> Result<(HeaderMap, Json<Value>), ApiError> {
     let checked = check_received(&s, &c.user, &org, input).await?;
-    let state = s.clone();
-    let proposal = checked.proposal.clone();
-    let (protocol, current) = tokio::task::spawn_blocking(move || fetch_versions(&state, &proposal))
-        .await.map_err(|_| ApiError(origin_unreachable()))??;
-    check_current_local_access(&s, &c.user, &org, &checked).await?;
+    let (protocol, current) = run_origin_checked(&s, &c.user, &org, &checked, fetch_versions).await?;
     Ok(no_store(json!({"messageId": checked.input.message_id, "protocolVersion": protocol, "current": current})))
 }
 
 pub(super) async fn received(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path(org): Path<String>,
+    State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>,
     JsonIn(input): JsonIn<ReceivedIn>,
 ) -> Result<(HeaderMap, Json<Value>), ApiError> {
     let checked = check_received(&s, &c.user, &org, input).await?;
-    let state = s.clone();
-    let proposal = checked.proposal.clone();
-    let result = tokio::task::spawn_blocking(move || from_origin(&state, &proposal))
-        .await.map_err(|_| ApiError(origin_unreachable()))??;
-    check_current_local_access(&s, &c.user, &org, &checked).await?;
+    let result = run_origin_checked(&s, &c.user, &org, &checked, from_origin).await?;
     Ok(no_store(json!({"messageId": checked.input.message_id, "result": result})))
 }
 
@@ -695,7 +706,7 @@ pub(super) fn result_unavailable() -> MiniError {
 }
 
 pub(super) fn open_partner(
-    tx: &mut dyn Tx, origin: &Host, signer: &Host, input: OpenWire, fed: &FedCtx, now: i64,
+    tx: &mut Tx<'_>, origin: &Host, signer: &Host, input: OpenWire, fed: &FedCtx, now: i64,
 ) -> MiniResult<Value> {
     let wire = ReviewWire { message: input.message.clone(), recipient: input.recipient.clone() };
     for_recipient(tx, origin, signer, wire, fed)?;
@@ -731,7 +742,7 @@ pub(super) struct ReceivedOpenIn {
 }
 
 fn open_exact_artifact(
-    tx: &mut dyn Tx, signer: &Host, recipient: &Address, candidate: &Preview, now: i64,
+    tx: &mut Tx<'_>, signer: &Host, recipient: &Address, candidate: &Preview, now: i64,
 ) -> MiniResult<OpenArtifact> {
     // Match the saved snapshot in the same transaction as the P40 open and audit.
     let (share_row, snapshot) = share::authorize_open(tx, signer, &candidate.share_id, &recipient.to_string(), now)
@@ -753,7 +764,7 @@ pub(super) struct VersionOpenWire {
 }
 
 pub(super) fn open_version_for_partner(
-    tx: &mut dyn Tx, origin: &Host, signer: &Host, input: VersionOpenWire, fed: &FedCtx, now: i64,
+    tx: &mut Tx<'_>, origin: &Host, signer: &Host, input: VersionOpenWire, fed: &FedCtx, now: i64,
 ) -> MiniResult<Value> {
     if !valid_digest(&input.result_digest) || !matches!(input.version, 1 | 2) { return Err(result_open_changed()); }
     if input.version == 1 {
@@ -827,9 +838,7 @@ fn open_at_origin(
 }
 
 pub(super) async fn received_open(
-    State(s): State<PortalState>,
-    Auth(c): Auth,
-    Path(org): Path<String>,
+    State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>,
     JsonIn(input): JsonIn<ReceivedOpenIn>,
 ) -> Result<(HeaderMap, Json<Value>), ApiError> {
     if !valid_digest(&input.result_digest) {
@@ -838,16 +847,9 @@ pub(super) async fn received_open(
     let checked = check_received(&s, &c.user, &org, ReceivedIn {
         conversation_id: input.conversation_id, message_id: input.message_id,
     }).await?;
-    let state = s.clone();
-    let proposal = checked.proposal.clone();
-    let expected = tokio::task::spawn_blocking(move || from_origin(&state, &proposal))
-        .await.map_err(|_| ApiError(origin_unreachable()))??;
-    check_current_local_access(&s, &c.user, &org, &checked).await?;
-    let state = s.clone();
-    let proposal = checked.proposal.clone();
-    let opened = tokio::task::spawn_blocking(move || open_at_origin(&state, &proposal, expected, input.result_digest))
-        .await.map_err(|_| ApiError(origin_unreachable()))??;
-    check_current_local_access(&s, &c.user, &org, &checked).await?;
+    let expected = run_origin_checked(&s, &c.user, &org, &checked, from_origin).await?;
+    let digest = input.result_digest;
+    let opened = run_origin_checked(&s, &c.user, &org, &checked, move |st, p| open_at_origin(st, p, expected, digest)).await?;
     Ok(no_store(json!({
         "messageId": checked.input.message_id, "agreement": opened.agreement,
         "resultDigest": opened.result_digest, "artifact": opened.artifact,
@@ -890,17 +892,9 @@ pub(super) async fn received_version_open(
     let checked = check_received(&s, &c.user, &org, ReceivedIn {
         conversation_id: input.conversation_id, message_id: input.message_id,
     }).await?;
-    let state = s.clone();
-    let proposal = checked.proposal.clone();
-    let (_, current) = tokio::task::spawn_blocking(move || fetch_versions(&state, &proposal))
-        .await.map_err(|_| ApiError(origin_unreachable()))??;
+    let (_, current) = run_origin_checked(&s, &c.user, &org, &checked, fetch_versions).await?;
     let expected = current.filter(|v| v.version == input.version && v.result_digest == input.result_digest).ok_or_else(result_open_changed)?;
-    check_current_local_access(&s, &c.user, &org, &checked).await?;
-    let state = s.clone();
-    let proposal = checked.proposal.clone();
-    let opened = tokio::task::spawn_blocking(move || open_version_at_origin(&state, &proposal, expected))
-        .await.map_err(|_| ApiError(origin_unreachable()))??;
-    check_current_local_access(&s, &c.user, &org, &checked).await?;
+    let opened = run_origin_checked(&s, &c.user, &org, &checked, move |st, p| open_version_at_origin(st, p, expected)).await?;
     Ok(no_store(json!({
         "messageId": checked.input.message_id, "version": opened.version, "agreement": opened.agreement,
         "resultDigest": opened.result_digest, "artifact": opened.artifact,
@@ -913,7 +907,7 @@ pub(super) fn result_revision_changed() -> MiniError {
         "partner_result_revision_changed", json!({}))
 }
 
-fn revision_approval(tx: &mut dyn Tx, message: &str, recipient: &Address, row: &Attachment, next: &Replacement) -> MiniResult<Option<i64>> {
+fn revision_approval(tx: &mut Tx<'_>, message: &str, recipient: &Address, row: &Attachment, next: &Replacement) -> MiniResult<Option<i64>> {
     let Some((digest, named, at)) = tx.partner_result_revision_approval(message, &row.result_digest)? else { return Ok(None); };
     if digest != next.result_digest || named != recipient.to_string() || next.published_at.is_none_or(|published| at < published) {
         return Err(MiniError::internal("Revised result approval does not match its publication."));
@@ -941,7 +935,7 @@ struct RevisionApproval {
 }
 
 pub(super) fn version_approval_for_partner(
-    tx: &mut dyn Tx, origin: &Host, signer: &Host, input: VersionOpenWire, fed: &FedCtx, approve_at: Option<i64>,
+    tx: &mut Tx<'_>, origin: &Host, signer: &Host, input: VersionOpenWire, fed: &FedCtx, approve_at: Option<i64>,
 ) -> MiniResult<Value> {
     for_recipient(tx, origin, signer, ReviewWire { message: input.message.clone(), recipient: input.recipient.clone() }, fed)?;
     if input.version != 2 || !valid_digest(&input.result_digest) { return Err(result_revision_changed()); }
@@ -1016,7 +1010,7 @@ async fn received_revision_decision(
     Ok(no_store(reply))
 }
 
-fn accepted_result(tx: &mut dyn Tx, message: &str) -> MiniResult<Option<Value>> {
+fn accepted_result(tx: &mut Tx<'_>, message: &str) -> MiniResult<Option<Value>> {
     let Some((digest, at)) = tx.partner_result_acceptance(message)? else { return Ok(None); };
     let row = tx.partner_proposal_result(message)?.ok_or_else(not_available)?;
     if row.result_digest != digest {
@@ -1057,7 +1051,7 @@ fn result_already_decided() -> MiniError {
         "partner_result_already_decided", json!({}))
 }
 
-fn change_request(tx: &mut dyn Tx, message: &str) -> MiniResult<Option<Value>> {
+fn change_request(tx: &mut Tx<'_>, message: &str) -> MiniResult<Option<Value>> {
     let Some((digest, note, at)) = tx.partner_result_change_request(message)? else { return Ok(None); };
     let row = tx.partner_proposal_result(message)?.ok_or_else(not_available)?;
     if row.result_digest != digest {
@@ -1067,7 +1061,7 @@ fn change_request(tx: &mut dyn Tx, message: &str) -> MiniResult<Option<Value>> {
 }
 
 pub(super) fn request_changes_partner(
-    tx: &mut dyn Tx, origin: &Host, signer: &Host, input: ChangeRequestWire, fed: &FedCtx, now: i64,
+    tx: &mut Tx<'_>, origin: &Host, signer: &Host, input: ChangeRequestWire, fed: &FedCtx, now: i64,
 ) -> MiniResult<Value> {
     let wire = ReviewWire { message: input.message.clone(), recipient: input.recipient.clone() };
     for_recipient(tx, origin, signer, wire, fed)?;
@@ -1096,7 +1090,7 @@ pub(super) fn request_changes_partner(
 }
 
 pub(super) fn read_changes_partner(
-    tx: &mut dyn Tx, origin: &Host, signer: &Host, input: OpenWire, fed: &FedCtx,
+    tx: &mut Tx<'_>, origin: &Host, signer: &Host, input: OpenWire, fed: &FedCtx,
 ) -> MiniResult<Value> {
     for_recipient(tx, origin, signer, ReviewWire { message: input.message.clone(), recipient: input.recipient.clone() }, fed)?;
     let row = tx.partner_proposal_result(&input.message.id)?.ok_or_else(not_available)?;
@@ -1128,7 +1122,7 @@ struct OriginalFeedbackAnswer {
 }
 
 pub(super) fn original_feedback_for_partner(
-    tx: &mut dyn Tx, origin: &Host, signer: &Host, input: VersionOpenWire, fed: &FedCtx,
+    tx: &mut Tx<'_>, origin: &Host, signer: &Host, input: VersionOpenWire, fed: &FedCtx,
 ) -> MiniResult<Value> {
     for_recipient(tx, origin, signer, ReviewWire { message: input.message.clone(), recipient: input.recipient.clone() }, fed)?;
     if input.version != 2 || !valid_digest(&input.result_digest) { return Err(result_revision_changed()); }
@@ -1150,28 +1144,20 @@ pub(super) async fn received_original_feedback(
     let checked = check_received(&s, &c.user, &org, ReceivedIn {
         conversation_id: input.conversation_id, message_id: input.message_id,
     }).await?;
-    let state = s.clone();
-    let proposal = checked.proposal.clone();
-    let answer = tokio::task::spawn_blocking(move || {
+    let answer = run_origin_checked(&s, &c.user, &org, &checked, move |state, proposal| {
         let Peer::Remote(origin) = &proposal.message.portal else { return Err(not_available()); };
-        let wire = VersionOpenWire { message: proposal.message.clone(), recipient: proposal.recipient,
+        let wire = VersionOpenWire { message: proposal.message.clone(), recipient: proposal.recipient.clone(),
             version: input.version, result_digest: input.result_digest };
-        let reply: OriginalFeedbackAnswer = peer_call(&state, origin, RESULT_ORIGINAL_FEEDBACK, &wire)?;
+        let reply: OriginalFeedbackAnswer = peer_call(state, origin, RESULT_ORIGINAL_FEEDBACK, &wire)?;
         let old = &reply.original;
-        let agreement_matches = match old.agreement.revision {
-            1 => proposal.accepted && old.agreement.digest == proposal.review_digest,
-            2 => !proposal.accepted && old.agreement.digest != proposal.review_digest,
-            _ => false,
-        };
         if reply.message != wire.message || reply.recipient != wire.recipient || reply.version != wire.version ||
-            reply.result_digest != wire.result_digest || !agreement_matches || proposal.withdrawn_at.is_some() ||
-            !valid_digest(&old.agreement.digest) || !valid_digest(&old.result_digest) || old.result_digest == wire.result_digest ||
-            !valid_change_note(&old.note) || old.requested_at <= 0 || old.work_started {
+            reply.result_digest != wire.result_digest || !agreement_matches_proposal(&old.agreement, proposal) ||
+            proposal.withdrawn_at.is_some() || !valid_digest(&old.agreement.digest) || !valid_digest(&old.result_digest) ||
+            old.result_digest == wire.result_digest || !valid_change_note(&old.note) || old.requested_at <= 0 || old.work_started {
             return Err(result_change_unverified());
         }
         Ok(reply)
-    }).await.map_err(|_| ApiError(origin_unreachable()))??;
-    check_current_local_access(&s, &c.user, &org, &checked).await?;
+    }).await?;
     Ok(no_store(json!({"messageId": checked.input.message_id, "version": answer.version,
         "resultDigest": answer.result_digest, "original": answer.original})))
 }
@@ -1207,13 +1193,8 @@ fn fetch_change(
         return Err(result_change_unverified());
     }
     if let Some(row) = &saved {
-        let agreement_matches = match row.agreement.revision {
-            1 => proposal.accepted && row.agreement.digest == proposal.review_digest,
-            2 => !proposal.accepted && row.agreement.digest != proposal.review_digest,
-            _ => false,
-        };
-        if !agreement_matches || !valid_digest(&row.agreement.digest) || proposal.withdrawn_at.is_some() ||
-            row.result_digest != digest || row.requested_at <= 0 || row.work_started ||
+        if !agreement_matches_proposal(&row.agreement, proposal) || !valid_digest(&row.agreement.digest) ||
+            proposal.withdrawn_at.is_some() || row.result_digest != digest || row.requested_at <= 0 || row.work_started ||
             !valid_change_note(&row.note) || note.is_some_and(|expected| expected != row.note) {
             return Err(result_change_unverified());
         }
@@ -1238,12 +1219,8 @@ pub(super) async fn received_change_status(
     let checked = check_received(&s, &c.user, &org, ReceivedIn {
         conversation_id: input.conversation_id, message_id: input.message_id,
     }).await?;
-    let state = s.clone();
-    let proposal = checked.proposal.clone();
     let digest = input.result_digest;
-    let saved = tokio::task::spawn_blocking(move || fetch_change(&state, &proposal, &digest, None))
-        .await.map_err(|_| ApiError(origin_unreachable()))??;
-    check_current_local_access(&s, &c.user, &org, &checked).await?;
+    let saved = run_origin_checked(&s, &c.user, &org, &checked, move |st, p| fetch_change(st, p, &digest, None)).await?;
     Ok(no_store(json!({"messageId": checked.input.message_id, "changeRequest": saved})))
 }
 
@@ -1257,28 +1234,24 @@ pub(super) async fn received_request_changes(
     let checked = check_received(&s, &c.user, &org, ReceivedIn {
         conversation_id: input.conversation_id, message_id: input.message_id,
     }).await?;
-    let state = s.clone();
-    let proposal = checked.proposal.clone();
     let digest = input.result_digest.clone();
-    let preflight = tokio::task::spawn_blocking(move || {
-        if let Some(saved) = fetch_change(&state, &proposal, &digest, None)? {
+    let preflight = run_origin_checked(&s, &c.user, &org, &checked, move |state, proposal| {
+        if let Some(saved) = fetch_change(state, proposal, &digest, None)? {
             return Ok(Ok(saved));
         }
-        match from_origin(&state, &proposal)? {
+        match from_origin(state, proposal)? {
             PartnerResult::Available { result_digest, accepted: false, agreement, .. } if result_digest == digest => Ok(Err(agreement)),
             PartnerResult::Available { .. } => Err(result_change_conflict()),
             _ => Err(result_unavailable()),
         }
-    }).await.map_err(|_| ApiError(origin_unreachable()))??;
-    check_current_local_access(&s, &c.user, &org, &checked).await?;
+    }).await?;
     let saved = match preflight {
         Ok(saved) if saved.note == input.note => saved,
         Ok(_) => return Err(result_already_decided().into()),
         Err(agreement) => {
-            let state = s.clone();
-            let proposal = checked.proposal.clone();
-            let saved = tokio::task::spawn_blocking(move || fetch_change(&state, &proposal, &input.result_digest, Some(&input.note)))
-                .await.map_err(|_| ApiError(origin_unreachable()))??
+            let saved = run_origin_checked(&s, &c.user, &org, &checked, move |st, p| {
+                fetch_change(st, p, &input.result_digest, Some(&input.note))
+            }).await?
                 .ok_or_else(result_change_unverified)?;
             if saved.agreement.revision != agreement.revision || saved.agreement.digest != agreement.digest {
                 return Err(result_change_unverified().into());
@@ -1286,12 +1259,11 @@ pub(super) async fn received_request_changes(
             saved
         }
     };
-    check_current_local_access(&s, &c.user, &org, &checked).await?;
     Ok(no_store(json!({"messageId": checked.input.message_id, "changeRequest": saved})))
 }
 
 pub(super) fn accept_partner(
-    tx: &mut dyn Tx, origin: &Host, signer: &Host, input: OpenWire, fed: &FedCtx, now: i64,
+    tx: &mut Tx<'_>, origin: &Host, signer: &Host, input: OpenWire, fed: &FedCtx, now: i64,
 ) -> MiniResult<Value> {
     let wire = ReviewWire { message: input.message.clone(), recipient: input.recipient.clone() };
     for_recipient(tx, origin, signer, wire, fed)?;
@@ -1321,7 +1293,7 @@ pub(super) fn accept_partner(
 }
 
 pub(super) fn read_partner_decision(
-    tx: &mut dyn Tx, origin: &Host, signer: &Host, input: ReviewWire, fed: &FedCtx,
+    tx: &mut Tx<'_>, origin: &Host, signer: &Host, input: ReviewWire, fed: &FedCtx,
 ) -> MiniResult<Value> {
     let wire = ReviewWire { message: input.message.clone(), recipient: input.recipient.clone() };
     for_recipient(tx, origin, signer, wire, fed)?;
@@ -1414,14 +1386,9 @@ fn fetch_decision(state: &PortalState, proposal: &VerifiedProposal, digest: Opti
         return Err(not_available());
     }
     if let Some(d) = &answer.decision {
-        let agreement_matches = match d.agreement.revision {
-            1 => proposal.accepted && d.agreement.digest == proposal.review_digest,
-            2 => !proposal.accepted && d.agreement.digest != proposal.review_digest,
-            _ => false,
-        };
-        if !agreement_matches || proposal.withdrawn_at.is_some() || !valid_digest(&d.agreement.digest) ||
-            !valid_digest(&d.result_digest) || digest.is_some_and(|value| value != d.result_digest) ||
-            d.accepted_at <= 0 || !d.accepted || d.work_started {
+        if !agreement_matches_proposal(&d.agreement, proposal) || proposal.withdrawn_at.is_some() ||
+            !valid_digest(&d.agreement.digest) || !valid_digest(&d.result_digest) ||
+            digest.is_some_and(|value| value != d.result_digest) || d.accepted_at <= 0 || !d.accepted || d.work_started {
             return Err(not_available());
         }
     }
@@ -1432,11 +1399,7 @@ pub(super) async fn received_decision(
     State(s): State<PortalState>, Auth(c): Auth, Path(org): Path<String>, JsonIn(input): JsonIn<ReceivedIn>,
 ) -> Result<(HeaderMap, Json<Value>), ApiError> {
     let checked = check_received(&s, &c.user, &org, input).await?;
-    let state = s.clone();
-    let proposal = checked.proposal.clone();
-    let decision = tokio::task::spawn_blocking(move || fetch_decision(&state, &proposal, None))
-        .await.map_err(|_| ApiError(origin_unreachable()))??;
-    check_current_local_access(&s, &c.user, &org, &checked).await?;
+    let decision = run_origin_checked(&s, &c.user, &org, &checked, |st, p| fetch_decision(st, p, None)).await?;
     Ok(no_store(json!({"messageId": checked.input.message_id, "decision": decision})))
 }
 
@@ -1447,27 +1410,20 @@ pub(super) async fn received_accept(
     let checked = check_received(&s, &c.user, &org, ReceivedIn {
         conversation_id: input.conversation_id, message_id: input.message_id,
     }).await?;
-    let state = s.clone();
-    let proposal = checked.proposal.clone();
     let expected = input.result_digest.clone();
-    let existing = tokio::task::spawn_blocking(move || {
-        if let Some(saved) = fetch_decision(&state, &proposal, None)? {
+    let existing = run_origin_checked(&s, &c.user, &org, &checked, move |state, proposal| {
+        if let Some(saved) = fetch_decision(state, proposal, None)? {
             if saved.result_digest != expected { return Err(result_open_changed()); }
             return Ok(Some(saved));
         }
-        match from_origin(&state, &proposal)? {
+        match from_origin(state, proposal)? {
             PartnerResult::Available { result_digest, .. } if result_digest == expected => Ok(None),
             PartnerResult::Available { .. } => Err(result_open_changed()),
             _ => Err(result_unavailable()),
         }
-    }).await.map_err(|_| ApiError(origin_unreachable()))??;
-    check_current_local_access(&s, &c.user, &org, &checked).await?;
+    }).await?;
     let decision = if let Some(saved) = existing { Some(saved) } else {
-        let state = s.clone();
-        let proposal = checked.proposal.clone();
-        tokio::task::spawn_blocking(move || fetch_decision(&state, &proposal, Some(&input.result_digest)))
-            .await.map_err(|_| ApiError(origin_unreachable()))??
+        run_origin_checked(&s, &c.user, &org, &checked, move |st, p| fetch_decision(st, p, Some(&input.result_digest))).await?
     };
-    check_current_local_access(&s, &c.user, &org, &checked).await?;
     Ok(no_store(json!({"messageId": checked.input.message_id, "decision": decision})))
 }

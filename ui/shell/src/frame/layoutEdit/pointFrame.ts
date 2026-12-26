@@ -257,7 +257,7 @@ export function settingsOfPart(defs: readonly AppSettingInfo[], part: Pick<Point
 
 /** How the app's settings page names each section. */
 export const APP_SECTION_LABELS: Record<PointPart["section"], string> = {
-  settings: "Settings", widgets: "Widgets", surfaces: "Where it appears", updates: "Updates", granted: "Granted", data: "Data",
+  settings: "Settings", widgets: "Widgets", surfaces: "Where it appears", updates: "Updates", granted: "Access", data: "Data",
 };
 
 /** Test hook. */

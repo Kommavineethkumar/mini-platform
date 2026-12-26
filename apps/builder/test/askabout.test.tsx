@@ -81,7 +81,7 @@ describe("the chat", () => {
     const box = root.querySelector("textarea") as HTMLTextAreaElement;
     await act(() => { box.value = words; box.dispatchEvent(new Event("input", { bubbles: true })); });
   };
-  const askBtn = () => [...root.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === "Ask");
+  const askBtn = () => [...root.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === "Ask a question");
 
   it("has no Ask button while the switch is off", async () => {
     await show();
@@ -91,7 +91,7 @@ describe("the chat", () => {
   it("sends the words as a question with Ask, not as a change", async () => {
     const questions: string[] = [];
     await show({ asked: [], onAsk: (q) => questions.push(q), onStop: () => {} });
-    expect(askBtn()?.disabled).toBe(true);
+    expect(askBtn()).toBeUndefined(); // nothing typed, nothing to ask
     await type("Why is the total wrong?");
     await act(() => { askBtn()?.click(); });
     expect(questions).toEqual(["Why is the total wrong?"]);

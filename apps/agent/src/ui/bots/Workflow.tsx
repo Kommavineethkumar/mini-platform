@@ -7,6 +7,11 @@ import type { BotHandoffRule, BotTrigger } from "../../core/types";
 import { copyText } from "../copy";
 import { triggerSnippet } from "./actions";
 
+/** Code or a long text as it is, in a box the keyboard can scroll. */
+export function CodeBox(p: { label?: string; children: string }) {
+  return <pre class="bs-state-json bsx-code" tabIndex={0} aria-label={p.label}>{p.children}</pre>;
+}
+
 const COMMON_ZONES = ["UTC", "America/Los_Angeles", "America/Denver", "America/Chicago", "America/New_York", "America/Sao_Paulo", "Europe/London", "Europe/Berlin", "Europe/Paris", "Africa/Johannesburg", "Asia/Dubai", "Asia/Kolkata", "Asia/Singapore", "Asia/Shanghai", "Asia/Tokyo", "Australia/Sydney", "Pacific/Auckland"];
 
 /** The zones offered: the well-known ones, and the one already saved when it is another. */
@@ -22,7 +27,7 @@ export function TimeZoneSelect({ value, onChange, label = "Time zone", ariaLabel
 
 /** A time as the schedule's zone reads it. */
 export function zoneStamp(ms: number, timeZone?: string): string {
-  const o: Intl.DateTimeFormatOptions = { weekday: "short", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", timeZoneName: "short" };
+  const o: Intl.DateTimeFormatOptions = { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short" };
   try {
     return new Intl.DateTimeFormat(undefined, { ...o, ...(timeZone ? { timeZone } : {}) }).format(ms);
   } catch {
@@ -74,7 +79,7 @@ export function TriggerSnippet({ botId, trigger }: { botId: string; trigger: Bot
         <Button size="sm" kind="ghost" icon="copy" label={`Copy agent.bot.trigger.v1 call: ${trigger.label}`} onClick={() => void copy()}>Copy trigger call</Button>
         {note && <span class="muted" role="status">{note}</span>}
       </div>
-      {open && <pre class="bs-state-json bsx-code" tabIndex={0} aria-label={`agent.bot.trigger.v1 call for ${trigger.label}`}>{text}</pre>}
+      {open && <CodeBox label={`agent.bot.trigger.v1 call for ${trigger.label}`}>{text}</CodeBox>}
     </div>
   );
 }
@@ -135,7 +140,7 @@ const STATUS_OPTIONS: { value: HandoffConditionDraft["status"]; label: string }[
 export function HandoffConditions({ draft, on, limits, onChange }: { draft: HandoffConditionDraft; on: BotHandoffRule["on"]; limits: { template: number }; onChange: (d: HandoffConditionDraft) => void }) {
   const set = (p: Partial<HandoffConditionDraft>) => onChange({ ...draft, ...p });
   return (
-    <details class="bsx-conditions">
+    <details class="ag-fold bsx-conditions">
       <summary><Icon name="filter" size={12} />Conditions and prompt template (optional)</summary>
       <div class="bs-fields">
         {on === "always" && <Select label="Run outcome" value={draft.status} options={STATUS_OPTIONS} onChange={(v) => set({ status: v })} />}

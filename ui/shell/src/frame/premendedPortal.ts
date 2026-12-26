@@ -12,9 +12,8 @@
 // then the three-part card, whose one button (Try again or Copy the text) runs only on a press.
 // Files hears it too (STA-17 for an edited file's save; apps/files/src/premended.ts): a save that failed is then the
 // three-part card, whose one button (Try again, Compare with disk, Save a copy or Copy your edits) runs only on a press.
-import { effect } from "@preact/signals";
 import { labPremended } from "../state/labSignals";
-import { broadcast, onFrameReady, post } from "./bridge";
+import { wireLabBroadcast } from "./labBroadcast";
 
 /** The Portal app (its manifest id). */
 export const PORTAL_APP = "dev.mini.portal";
@@ -32,22 +31,10 @@ const TOLD: ReadonlySet<string> = new Set([PORTAL_APP, BROWSER_APP, EDITOR_APP, 
 /** The command the Portal, the Browser and Editor listen for (each app's src/premended.ts). */
 export const PREMENDED_COMMAND = "labs.premended";
 
-const message = (on: boolean) => ({ type: "command", name: PREMENDED_COMMAND, args: { on } });
-
 let wired = false;
 /** Keep the Portal's, the Browser's and Editor's frames told whether Pre-mended is on. Idempotent. */
 export function wirePremendedPortal(): void {
   if (wired) return;
   wired = true;
-  let last: boolean | undefined;
-  effect(() => {
-    const on = labPremended.value;
-    // The first run only records the state: a frame that is already ready heard nothing yet, and an off lab needs no word.
-    if (last === undefined && !on) { last = on; return; }
-    if (on === last) return;
-    last = on;
-    broadcast(message(on), (c) => TOLD.has(c.appId));
-  });
-  // A new Portal, Browser or Editor document (first load or a reload) starts off; it hears only when the lab is on.
-  onFrameReady((ctx) => { if (TOLD.has(ctx.appId) && labPremended.peek()) post(ctx, message(true)); });
+  wireLabBroadcast(labPremended, PREMENDED_COMMAND, (id) => TOLD.has(id));
 }

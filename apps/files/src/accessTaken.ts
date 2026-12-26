@@ -9,6 +9,10 @@
 // the map: it never asks for access, never grants it and never changes a grant. The one thing it offers is a way to the
 // app's Library page, where the person can allow it again with their own press.
 
+import { cameBack, libraryTargetFor, nextTakenFor, type AccessWord } from "@mini/sdk/access-taken";
+
+export type { AccessWord };
+
 /** Files' reach into the workspace folder (manifest: "Browse, read and edit files inside the active workspace"). */
 export const FOLDER_CAP = "host.fs";
 /** Files' own storage: recent files, bookmarks and checkpoints (manifest: "Keep your recent files and bounded file checkpoints"). */
@@ -17,19 +21,11 @@ export const STORAGE_CAP = "storage.kv";
 /** The capabilities Files says something about. Any other id in a change is not Files' to explain and is left out. */
 const KNOWN: readonly string[] = [FOLDER_CAP, STORAGE_CAP];
 
-export interface AccessWord { lost: readonly string[]; back: readonly string[] }
-
 /** What Files can no longer reach after `change`, given what it could not reach before. Order is stable: folder, then storage. */
-export function nextTaken(prev: readonly string[], change: AccessWord): string[] {
-  const now = new Set(prev.filter((c) => KNOWN.includes(c)));
-  for (const c of change.lost) if (KNOWN.includes(c)) now.add(c);
-  for (const c of change.back) now.delete(c);
-  return KNOWN.filter((c) => now.has(c));
-}
+export const nextTaken = (prev: readonly string[], change: AccessWord): string[] => nextTakenFor(KNOWN, prev, change);
 
 /** True when `change` gives back the workspace folder that `prev` had lost: Files then reads the folder again. */
-export const folderCameBack = (prev: readonly string[], change: AccessWord): boolean =>
-  prev.includes(FOLDER_CAP) && change.back.includes(FOLDER_CAP) && !change.lost.includes(FOLDER_CAP);
+export const folderCameBack = (prev: readonly string[], change: AccessWord): boolean => cameBack(prev, change, FOLDER_CAP);
 
 export interface TakenView {
   /** "panel": nothing from the folder is shown; "banner": unsaved changes stay on screen under a warning. */
@@ -63,7 +59,4 @@ export function storageTakenLine(taken: readonly string[]): string | undefined {
 }
 
 /** Where "Open in Library" goes: Files' own page in the Library, at what it can reach. It only opens the page. */
-export function libraryTarget(now = Date.now()) {
-  // `n` makes each press a new opening, so pressing again after closing the page opens it again.
-  return { app: "core", view: "library", params: { appId: "dev.mini.files", section: "granted", n: now } };
-}
+export const libraryTarget = (now = Date.now()) => libraryTargetFor("dev.mini.files", now);

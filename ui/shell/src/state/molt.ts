@@ -189,7 +189,9 @@ async function runMolt(m: Molt, d: MoltDeps, release?: () => void): Promise<void
     await d.wait(t.close + maxDelay(m));
     await fresh;
     setMolt(m.id, { phase: "shut", at: d.now() });
-    const ready = m.panes.map((p) => d.whenReady(p.itemId, READY_MS));
+    // A pane that was put away meanwhile gets its new document when it is shown again: the others do not wait for it.
+    const on = new Set(d.panesOf(m.appId).map((p) => p.itemId));
+    const ready = m.panes.filter((p) => on.has(p.itemId)).map((p) => d.whenReady(p.itemId, READY_MS));
     holdApp(m.appId, false);
     release?.();
     await Promise.all(ready);

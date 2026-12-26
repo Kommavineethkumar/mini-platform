@@ -1,5 +1,6 @@
 // Terminal settings: defaults per platform, validation of what the host stored, and the font stack.
-// Pure (no DOM), so it is unit-tested; `mini.settings` feeds `readSettings`.
+// Pure but for the page's text size, so it is unit-tested; `mini.settings` feeds `readSettings`.
+import { textScaleNow } from "@mini/kit/src/textScale";
 import { SCHEME_IDS, type SchemeId } from "./theme";
 
 export type OsKind = "mac" | "win" | "linux";
@@ -7,6 +8,8 @@ export type CursorStyle = "block" | "bar" | "underline";
 export type RendererPref = "auto" | "webgl" | "dom";
 
 export interface TermSettings {
+  /** Put the screen and new output where a screen reader can read them (xterm draws on a canvas, which it cannot). */
+  screenReader: boolean;
   /** Extra font family tried before the platform defaults ("" = platform defaults only). */
   fontFamily: string;
   fontSize: number;
@@ -32,6 +35,40 @@ export interface TermSettings {
   labsCopilot: boolean;
   /** Labs: Drop files to paste paths. A file dropped on a terminal pastes its path at the prompt, quoted for the shell (never its contents, never Enter). */
   labsTermDrop: boolean;
+  /** Labs: Commands in this session. A list of what was run here, to go back to, copy, or turn into a snippet or steps. In memory only. */
+  labsCommandList: boolean;
+  /** Labs: Keep the command in sight. A pinned line names the command whose output the pane is scrolled back in. */
+  labsStickyCommand: boolean;
+  /** Labs: Errors you can open. When a command fails, the files and lines its output names can be opened from a list. */
+  labsOpenErrors: boolean;
+  /** Labs: What to do after a command fails. A line at the foot of the pane: the errors it named, Ask the Agent, Run again. */
+  labsAfterFail: boolean;
+  /** Labs: What came in after a pull. The same line after a pull, a merge or a change of branch: what came in, and what is left to do. */
+  labsAfterPull: boolean;
+  /** Labs: Open what just started. A running command that prints a web address on this computer gets a button that opens it. */
+  labsLocalSite: boolean;
+  /** Labs: Only the lines that match. A command's output is read through a filter, without running it again. */
+  labsOutputFilter: boolean;
+  /** Labs: Cover secrets on screen. Values that look like keys, tokens or passwords are covered in the terminal until they are pressed. */
+  labsCoverSecrets: boolean;
+  /** Labs: Project set-ups (setups.ts, setupsLab.tsx). */
+  labsSetups: boolean;
+  /** Labs: Run a project's scripts (scriptsLab.tsx). */
+  labsScripts: boolean;
+  /** Labs: Work through a note's commands (steps/). */
+  labsNoteSteps: boolean;
+  /** Labs: Say what you want done, and what went wrong (sayit/). A command from plain words, and plain words for a failure; put at the prompt, never run. */
+  labsSayIt: boolean;
+  /** Labs, Sessions by what they are doing (atwork/). */
+  labsAtWork: boolean;
+  /** Labs: Time left, and a time to run it later (runtime/). */
+  labsRunTime: boolean;
+  /** Labs: A card for the last command (runcard/). The status pill opens what the run left behind and what to do with it. */
+  labsRunCard: boolean;
+  /** Labs: Run again when you save (repeatLab.tsx). */
+  labsRepeat: boolean;
+  /** Labs: Save a session as a note (sessionNote.ts, sessionNoteLab.tsx). The commands and output the person keeps go to Notes, which saves on a press there. */
+  labsSessionNote: boolean;
   /** Ask the host to load its hooks into zsh, bash and fish, so commands (and coding agents) are noticed without prompt setup. */
   shellIntegration: boolean;
   /** Show coding agents running in sessions. Off: the host's `agent` is ignored everywhere. */
@@ -52,6 +89,7 @@ export const SCROLLBACK_MAX = 100_000;
 export const LINE_HEIGHT = 1.2;
 
 export const DEFAULTS: TermSettings = {
+  screenReader: false,
   fontFamily: "",
   fontSize: 13,
   cursorStyle: "block",
@@ -68,6 +106,23 @@ export const DEFAULTS: TermSettings = {
   commandMarks: true,
   labsCopilot: false,
   labsTermDrop: false,
+  labsCommandList: false,
+  labsStickyCommand: false,
+  labsOpenErrors: false,
+  labsAfterFail: false,
+  labsAfterPull: false,
+  labsLocalSite: false,
+  labsOutputFilter: false,
+  labsCoverSecrets: false,
+  labsSetups: false,
+  labsScripts: false,
+  labsNoteSteps: false,
+  labsSayIt: false,
+  labsAtWork: false,
+  labsRunTime: false,
+  labsRunCard: false,
+  labsRepeat: false,
+  labsSessionNote: false,
   shellIntegration: true,
   agentDetect: true,
   agentNotifyWaiting: true,
@@ -145,6 +200,7 @@ export function readSettings(raw: Record<string, unknown> | undefined | null): T
   const r = raw ?? {};
   const pick = <T extends string>(v: unknown, ok: readonly T[], d: T): T => (typeof v === "string" && (ok as readonly string[]).includes(v) ? (v as T) : d);
   return {
+    screenReader: typeof r.screenReader === "boolean" ? r.screenReader : DEFAULTS.screenReader,
     fontFamily: typeof r.fontFamily === "string" ? r.fontFamily.slice(0, 200) : DEFAULTS.fontFamily,
     fontSize: isNum(r.fontSize) ? clampFont(r.fontSize) : DEFAULTS.fontSize,
     cursorStyle: pick(r.cursorStyle, ["block", "bar", "underline"] as const, DEFAULTS.cursorStyle),
@@ -161,6 +217,23 @@ export function readSettings(raw: Record<string, unknown> | undefined | null): T
     commandMarks: typeof r.commandMarks === "boolean" ? r.commandMarks : DEFAULTS.commandMarks,
     labsCopilot: typeof r.labsCopilot === "boolean" ? r.labsCopilot : DEFAULTS.labsCopilot,
     labsTermDrop: typeof r.labsTermDrop === "boolean" ? r.labsTermDrop : DEFAULTS.labsTermDrop,
+    labsCommandList: typeof r.labsCommandList === "boolean" ? r.labsCommandList : DEFAULTS.labsCommandList,
+    labsStickyCommand: typeof r.labsStickyCommand === "boolean" ? r.labsStickyCommand : DEFAULTS.labsStickyCommand,
+    labsLocalSite: typeof r.labsLocalSite === "boolean" ? r.labsLocalSite : DEFAULTS.labsLocalSite,
+    labsOutputFilter: typeof r.labsOutputFilter === "boolean" ? r.labsOutputFilter : DEFAULTS.labsOutputFilter,
+    labsCoverSecrets: typeof r.labsCoverSecrets === "boolean" ? r.labsCoverSecrets : DEFAULTS.labsCoverSecrets,
+    labsOpenErrors: typeof r.labsOpenErrors === "boolean" ? r.labsOpenErrors : DEFAULTS.labsOpenErrors,
+    labsAfterFail: typeof r.labsAfterFail === "boolean" ? r.labsAfterFail : DEFAULTS.labsAfterFail,
+    labsAfterPull: typeof r.labsAfterPull === "boolean" ? r.labsAfterPull : DEFAULTS.labsAfterPull,
+    labsSetups: typeof r.labsSetups === "boolean" ? r.labsSetups : DEFAULTS.labsSetups,
+    labsScripts: typeof r.labsScripts === "boolean" ? r.labsScripts : DEFAULTS.labsScripts,
+    labsNoteSteps: typeof r.labsNoteSteps === "boolean" ? r.labsNoteSteps : DEFAULTS.labsNoteSteps,
+    labsSayIt: typeof r.labsSayIt === "boolean" ? r.labsSayIt : DEFAULTS.labsSayIt,
+    labsAtWork: typeof r.labsAtWork === "boolean" ? r.labsAtWork : DEFAULTS.labsAtWork,
+    labsRunTime: typeof r.labsRunTime === "boolean" ? r.labsRunTime : DEFAULTS.labsRunTime,
+    labsRunCard: typeof r.labsRunCard === "boolean" ? r.labsRunCard : DEFAULTS.labsRunCard,
+    labsRepeat: typeof r.labsRepeat === "boolean" ? r.labsRepeat : DEFAULTS.labsRepeat,
+    labsSessionNote: typeof r.labsSessionNote === "boolean" ? r.labsSessionNote : DEFAULTS.labsSessionNote,
     shellIntegration: typeof r.shellIntegration === "boolean" ? r.shellIntegration : DEFAULTS.shellIntegration,
     agentDetect: typeof r.agentDetect === "boolean" ? r.agentDetect : DEFAULTS.agentDetect,
     agentNotifyWaiting: typeof r.agentNotifyWaiting === "boolean" ? r.agentNotifyWaiting : DEFAULTS.agentNotifyWaiting,
@@ -172,8 +245,10 @@ export function readSettings(raw: Record<string, unknown> | undefined | null): T
 /** The xterm options that follow from the settings (everything that can change on a live terminal). */
 export function xtermOptions(s: TermSettings, os: OsKind) {
   return {
+    screenReaderMode: s.screenReader,
     fontFamily: fontStack(s.fontFamily, os),
-    fontSize: s.fontSize,
+    // The size the person set, larger or smaller with Mini's own text.
+    fontSize: clampFont(s.fontSize * textScaleNow()),
     lineHeight: LINE_HEIGHT,
     letterSpacing: 0,
     fontWeight: "400" as const,

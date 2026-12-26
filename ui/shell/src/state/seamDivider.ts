@@ -155,7 +155,7 @@ export function spanLedgerLine(d: DividerSeam, nameOf: (pane: string) => string,
   return `${spanEnds(d, nameOf)}: ${contentsLine(d)}, last at ${time}`;
 }
 
-const KIND_WORD: Record<SeamKind, string> = { drop: "dropped", share: "sent", paste: "pasted", quote: "quoted", cable: "carried by a cable", agent: "by the Agent" };
+const KIND_WORD: Record<SeamKind, string> = { drop: "dropped", share: "sent", paste: "pasted", quote: "quoted", cable: "carried by a connection", agent: "by the Agent" };
 const KIND_ORDER: readonly SeamKind[] = ["drop", "share", "paste", "quote", "cable", "agent"];
 
 /** "1 dropped, 2 sent": how things crossed. */
@@ -266,7 +266,7 @@ export function changedCount(log: readonly Seam[], d: Pick<DividerSeam, "left" |
 }
 
 const ONE: Record<SeamContent, string> = { text: "Text", link: "Link", file: "File", image: "Picture", change: "Change", read: "Read", carry: "Change after a read" };
-const HOW: Record<SeamKind, string> = { paste: "pasted", drop: "dropped", share: "sent", quote: "quoted", cable: "carried by a cable", agent: "made by the Agent" };
+const HOW: Record<SeamKind, string> = { paste: "pasted", drop: "dropped", share: "sent", quote: "quoted", cable: "carried by a connection", agent: "made by the Agent" };
 
 /** "Link pasted from Browser": one row in words. The same app on both sides says which side. */
 export function rowLine(r: Pick<LedgerRow, "side" | "kind" | "content">, leftName: string, rightName: string): string {

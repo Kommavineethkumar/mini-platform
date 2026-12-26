@@ -75,7 +75,7 @@ function fastParseHttpUrl(raw: string): ParsedUrl | null {
 
   // Pathname
   let hasPath = false;
-  let pathStart = i;
+  const pathStart = i;
   if (i < len && raw.charCodeAt(i) === 47 /* / */) {
     hasPath = true;
     let prevSlash = true;
@@ -157,8 +157,8 @@ export function parseUrl(raw: string): ParsedUrl | null {
 }
 
 export const INTERNAL_SCHEME = "mini://";
-export type InternalPage = "newtab" | "history" | "bookmarks" | "extensions";
-const INTERNAL_PAGES: InternalPage[] = ["newtab", "history", "bookmarks", "extensions"];
+export type InternalPage = "newtab" | "history" | "bookmarks" | "readlater" | "collections" | "answers" | "watched" | "extensions" | "compare" | "updates" | "data";
+const INTERNAL_PAGES: InternalPage[] = ["newtab", "history", "bookmarks", "readlater", "collections", "answers", "watched", "extensions", "compare", "updates", "data"];
 
 export const SEARCH_URLS: Record<SearchEngine, string> = {
   duckduckgo: "https://duckduckgo.com/?q=",
@@ -282,10 +282,10 @@ export function parseInput(raw: string, engine: SearchChoice = "duckduckgo"): Pa
   if (internal) return { kind: "internal", url: INTERNAL_SCHEME + internal, page: internal };
 
   const scheme = SCHEME_RE.exec(text);
-  const known = scheme ? BLOCKED_SCHEMES.has(scheme[1]!.toLowerCase()) || OTHER_SCHEMES.has(scheme[1]!.toLowerCase()) : false;
+  const known = scheme ? BLOCKED_SCHEMES.has(scheme[1].toLowerCase()) || OTHER_SCHEMES.has(scheme[1].toLowerCase()) : false;
   const hostPort = !known && HOST_PORT_RE.test(text);
   if (scheme && !hostPort) {
-    const s = scheme[1]!.toLowerCase();
+    const s = scheme[1].toLowerCase();
     if (BLOCKED_SCHEMES.has(s)) return search();
     if (s === "http" || s === "https") {
       const rest = text.slice(scheme[0].length).replace(/^\/\//, "");
@@ -363,20 +363,22 @@ function punyDecode(label: string): string | null {
   return String.fromCodePoint(...out);
 }
 
+function idnTable() {
+  idnTables ??= {
+    scripts: IDN_SCRIPTS.map((s): [string, RegExp] => [s, new RegExp(`\\p{scx=${s}}`, "u")]),
+    letter: /\p{L}/u,
+    mark: /\p{M}/u,
+    plain: /^[\p{L}\p{M}\p{N}-]+$/u,
+  };
+  return idnTables;
+}
+
 /** One label as a person sees it: decoded when it is safe to, else exactly as given. */
 function labelShown(label: string): string {
   if (!label.startsWith("xn--")) return label;
   const text = punyDecode(label);
   if (!text || !/\P{ASCII}/u.test(text) || text !== text.normalize("NFC") || text !== text.toLowerCase()) return label;
-  if (!idnTables) {
-    idnTables = {
-      scripts: IDN_SCRIPTS.map((s): [string, RegExp] => [s, new RegExp(`\\p{scx=${s}}`, "u")]),
-      letter: /\p{L}/u,
-      mark: /\p{M}/u,
-      plain: /^[\p{L}\p{M}\p{N}-]+$/u,
-    };
-  }
-  const t = idnTables;
+  const t = idnTable();
   if (!t.plain.test(text)) return label;
   const letters = Array.from(text).filter(c => t.letter.test(c));
   let common: string[] | null = null;
@@ -411,6 +413,26 @@ export function unicodeHost(host: string): string {
     const port = /:\d+$/.exec(host)?.[0] ?? "";
     return host.slice(0, host.length - port.length).split(".").map(labelShown).join(".") + port;
   } catch { return host; }
+}
+
+/**
+ * Whether one `xn--` label is written to pass for another site: Latin letters mixed with Cyrillic, Greek or Armenian ones, or a
+ * Cyrillic or Greek name made only of letters that look like Latin ones. A label that is plain ASCII, is not valid punycode, or is
+ * a whole name in one script is not one. Any runtime without \p{...} escapes says no, as the host is then only ever shown raw.
+ */
+export function isLookalikeLabel(label: string): boolean {
+  if (!label.startsWith("xn--")) return false;
+  try {
+    const text = punyDecode(label);
+    if (!text || !/\P{ASCII}/u.test(text)) return false;
+    const t = idnTable();
+    const own = Array.from(text.normalize("NFC")).filter((c) => t.letter.test(c)).map((c) => t.scripts.filter(([, re]) => re.test(c)).map(([s]) => s));
+    const latin = own.some((s) => s.includes("Latin"));
+    const other = own.some((s) => !s.includes("Latin") && s.some((x) => x === "Cyrillic" || x === "Greek" || x === "Armenian"));
+    if (latin && other) return true;
+    const letters = Array.from(text).filter((c) => t.letter.test(c));
+    return !latin && letters.length > 0 && letters.every((c) => IDN_LOOKALIKES.includes(c));
+  } catch { return false; }
 }
 
 /** `hostOf` as a person reads it. For showing only: never for matching, comparing or navigating. */
@@ -452,9 +474,12 @@ export function pageTitle(t: { title: string; url: string; name?: string }): str
   if (t.name) return t.name;
   if (t.url.startsWith(INTERNAL_SCHEME)) {
     const p = t.url.slice(INTERNAL_SCHEME.length);
-    return p === "history" ? "History" : p === "bookmarks" ? "Bookmarks" : p === "extensions" ? "Extensions" : "New tab";
+    // A comparison (Labs) says how many of what it holds, so two of them can be told apart.
+    if (/^compare(?:\/|$)/.test(p)) return t.title || "Compare pages";
+    return p === "history" ? "History" : p === "bookmarks" ? "Bookmarks" : p === "readlater" ? "Read later" : p === "collections" ? "Collections" : p === "answers" ? "Answers" : p === "watched" ? "Watched pages" : p === "extensions" ? "Extensions" : p === "updates" ? "Page updates" : p === "data" ? "Website data" : "New tab";
   }
-  return t.title || hostOf(t.url) || t.url;
+  // The whole address, not just the site: several unopened pages of one site must not all read the same.
+  return t.title || (isWebUrl(t.url) && displayUrl(t.url)) || hostOf(t.url) || t.url;
 }
 
 export type Security = "secure" | "insecure" | "local" | "internal" | "none";

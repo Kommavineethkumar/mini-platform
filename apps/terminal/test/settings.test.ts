@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import manifest from "../manifest.json";
 import { DEFAULTS, LINE_HEIGHT, clampFont, fontStack, osOf, platformFonts, quoteFamily, readSettings, splitFamilies, xtermOptions, zoomFont } from "../src/settings";
 
@@ -84,6 +84,18 @@ describe("xterm options", () => {
     expect(o.customGlyphs).toBe(true);
     expect(o.minimumContrastRatio).toBe(4.5);
     expect(o.smoothScrollDuration).toBe(0);
+  });
+  it("follows Mini's text size, in whole pixels and inside the limits", () => {
+    const root = { style: { getPropertyValue: () => scale } };
+    let scale = "1.3";
+    vi.stubGlobal("document", { documentElement: root });
+    try {
+      expect(xtermOptions(DEFAULTS, "mac").fontSize).toBe(17);
+      expect(xtermOptions({ ...DEFAULTS, fontSize: 32 }, "mac").fontSize).toBe(32);
+      scale = "0.9";
+      expect(xtermOptions(DEFAULTS, "mac").fontSize).toBe(12);
+      for (const none of ["", "big", "0", "40"]) { scale = none; expect(xtermOptions(DEFAULTS, "mac").fontSize).toBe(13); }
+    } finally { vi.unstubAllGlobals(); }
   });
   it("turns smooth scrolling and the cursor into xterm options", () => {
     const o = xtermOptions(readSettings({ smoothScroll: true, cursorStyle: "underline", cursorBlink: false, scrollback: 20000 }), "linux");

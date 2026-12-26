@@ -39,7 +39,7 @@ pub(super) fn routes(state: &PortalState) -> Router<PortalState> {
 // ---------------------------------------------------------------- the owner's side
 
 async fn create(State(s): State<PortalState>, Auth(c): Auth, JsonIn(b): JsonIn<Value>) -> ApiResult {
-    let (user, limits, url) = (c.user.clone(), s.inner.webhook_inbox.limits(), s.public_url.clone());
+    let (user, limits, url) = (c.user.clone(), s.inner.webhook_inbox.limits(), s.public_url());
     Ok(Json(s.store.write(move |tx| svc::create(tx, &user, &b, &limits, url.as_deref(), now_ms())).await?))
 }
 

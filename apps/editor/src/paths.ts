@@ -3,7 +3,9 @@
 /** The host expands this to the active workspace folder (manifest constraint `roots: ["${workspace}"]`). */
 export const WORKSPACE = "${workspace}";
 
-export const IGNORE_DIRS = new Set([".git", "node_modules", "target", "dist", "build", ".next", ".cache", "__pycache__", ".venv", ".DS_Store"]);
+/** Where the Files app keeps what was moved to Trash, and its copies of whole folders. */
+export const FILES_KEEPS: readonly string[] = [".mini-trash", ".mini-checkpoints"];
+export const IGNORE_DIRS = new Set([".git", ...FILES_KEEPS, "node_modules", "target", "dist", "build", ".next", ".cache", "__pycache__", ".venv", ".DS_Store"]);
 
 /** Normalise a person-/agent-supplied path to a clean relative path ("" = workspace root). Throws on anything that could escape. */
 export function relPath(input: unknown): string {
@@ -34,28 +36,31 @@ export const basename = (rel: string): string => rel.slice(rel.lastIndexOf("/") 
 export const extname = (name: string): string => { const i = name.lastIndexOf("."); return i > 0 ? name.slice(i + 1).toLowerCase() : ""; };
 export const isMarkdownPath = (path: string): boolean => /\.(md|markdown|mdx)$/i.test(path);
 
+/**
+ * For open files that share a name: the least of each one's folder that tells it from the others, by path ("client" and
+ * "server" for two index.ts). A file whose name no other open file has is not in it.
+ */
+export function folderHints(paths: readonly string[]): Map<string, string> {
+  const byName = new Map<string, string[]>();
+  for (const p of new Set(paths)) byName.set(basename(p), [...(byName.get(basename(p)) ?? []), p]);
+  const out = new Map<string, string>();
+  for (const same of byName.values()) if (same.length > 1) for (const p of same) {
+    const own = dirname(p).split("/");
+    const end = (path: string, n: number) => dirname(path).split("/").slice(-n).join("/");
+    let n = 1;
+    while (n < own.length && same.some((o) => o !== p && end(o, n) === end(p, n))) n++;
+    out.set(p, end(p, n) || "top folder");
+  }
+  return out;
+}
+
 /** Prose files soft-wrap (a sentence shouldn't need sideways scrolling in a narrow pane); code keeps its lines. */
 export const wrapsLines = (path: string): boolean => /\.(md|markdown|mdx|txt|text)$/i.test(path);
 
-export type Lang = "javascript" | "jsx" | "typescript" | "tsx" | "rust" | "markdown" | "json" | "css" | "html" | null;
-export function langOf(name: string): Lang {
-  switch (extname(name)) {
-    case "js": case "mjs": case "cjs": return "javascript";
-    case "jsx": return "jsx";
-    case "ts": case "mts": case "cts": return "typescript";
-    case "tsx": return "tsx";
-    case "rs": return "rust";
-    case "md": case "markdown": return "markdown";
-    case "json": case "jsonc": case "webmanifest": return "json";
-    case "css": return "css";
-    case "html": case "htm": case "svg": case "xml": return "html";
-    default: return null;
-  }
-}
-export const LANG_LABEL: Record<string, string> = { javascript: "JavaScript", jsx: "JSX", typescript: "TypeScript", tsx: "TSX", rust: "Rust", markdown: "Markdown", json: "JSON", css: "CSS", html: "HTML" };
+export { kindLabel, LANG_EXT, LANG_LABEL, type Lang, langNamed, langOf } from "./langs/names";
 
 export const MAX_OPEN_BYTES = 2 * 1024 * 1024;
-export const looksBinary = (text: string): boolean => text.includes("\0");
+export const looksBinary = (text: string): boolean => text.includes("\0") || text.startsWith("%PDF-");
 
 // ---------------------------------------------------------------- open.url (CONTRACT § 3.8)
 
@@ -68,7 +73,7 @@ export function fileUrlPath(url: unknown): string | null {
   const host = rest.slice(0, slash);
   if (host && host.toLowerCase() !== "localhost") return null; // a file on another machine
   let path: string;
-  try { path = decodeURIComponent(rest.slice(slash).split(/[?#]/)[0]!); } catch { return null; }
+  try { path = decodeURIComponent(rest.slice(slash).split(/[?#]/)[0]); } catch { return null; }
   if (/^\/[a-zA-Z]:\//.test(path)) path = path.slice(1); // file:///C:/x on Windows
   return path.includes("\0") ? null : path;
 }
@@ -79,9 +84,11 @@ export function fileUrlPath(url: unknown): string | null {
  */
 export function relCandidates(abs: string, rootName: string): string[] {
   const p = abs.replace(/\\/g, "/");
-  const marker = `/${rootName}/`;
+  // Windows does not tell `C:\Users\Pat\Mini` from `c:\users\pat\mini`.
+  const any = /^[a-zA-Z]:\//.test(p) || abs.startsWith("\\\\");
+  const [text, marker] = any ? [p.toLowerCase(), `/${rootName.toLowerCase()}/`] : [p, `/${rootName}/`];
   const out: string[] = [];
-  for (let i = p.lastIndexOf(marker); i >= 0; i = i === 0 ? -1 : p.lastIndexOf(marker, i - 1)) {
+  for (let i = text.lastIndexOf(marker); i >= 0; i = i === 0 ? -1 : text.lastIndexOf(marker, i - 1)) {
     try { const r = relPath(p.slice(i + marker.length)); if (r && !out.includes(r)) out.push(r); } catch { /* has .. */ }
   }
   return out;

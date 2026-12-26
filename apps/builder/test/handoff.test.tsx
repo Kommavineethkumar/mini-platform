@@ -11,12 +11,15 @@ import { commit, withApp } from "../src/core/app/history";
 import type { HostModel } from "../src/core/app/model";
 import type { SmokeResult } from "../src/core/app/smoke";
 import { draftOf } from "../src/core/blueprints";
+import { draftFromRequest } from "../src/core/draftCreate";
 import { Store } from "../src/core/persist";
 import type { Draft } from "../src/core/types";
 import {
   addSeen, APPS_PATH, HANDOFF_MAX_AGE_MS, projectParam, readPromptArrival, readSeen, sendTo, TAKE_LIMITS, toCanvas, toCreative,
 } from "../src/core/handoff";
 import { App, type Host } from "../src/ui/App";
+import type { TaskLink } from "@mini/sdk/taskLink";
+import { readTaskLink } from "../../teamboard/src/taskLinks";
 import { moreRows } from "../src/ui/Header";
 
 const NOW = 1_800_000_000_000;
@@ -218,6 +221,19 @@ describe("Send to…, from Builder's More", () => {
     return [...document.querySelectorAll<HTMLButtonElement>('[role="menu"] [role="menuitem"]')];
   };
 
+  it("adds the app to a task by its name and project alone, where Mini can take it", async () => {
+    const f = fakeHost(), addToTask = vi.fn(async (_: TaskLink) => ({ ok: true }));
+    await act(async () => { render(h(App, { initial: await appDraft(), host: { ...f.host, addToTask } }), root); });
+    await settle();
+    const rows = await openSend();
+    expect(rows.map((r) => r.textContent?.trim())).toEqual(["Back", "Get feedback in a session", "Put on a board", "Add to a task…"]);
+    await act(async () => { rows[3]?.click(); });
+    await settle();
+    expect(addToTask).toHaveBeenCalledExactlyOnceWith({ intent: "task.link", data: { title: "Tally", back: { view: "main", params: { project: "1b9d6bcd-bbfd-4b2d-9b5d-ab8dfbbd4bed" } } } });
+    expect(readTaskLink({ ...addToTask.mock.calls[0]?.[0], from: "dev.mini.builder" })).toMatchObject({ ok: true, work: { title: "Tally" } });
+    expect(projectParam(addToTask.mock.calls[0]?.[0].data.back.params)).toBe("1b9d6bcd-bbfd-4b2d-9b5d-ab8dfbbd4bed");
+  });
+
   it("shows its two rows in place, with Back, and opens Creative with a Review session for the app", async () => {
     const f = fakeHost();
     await act(async () => { render(h(App, { initial: await appDraft(), host: f.host }), root); });
@@ -279,5 +295,42 @@ describe("Send to…, from Builder's More", () => {
     expect(o.app).toBe("dev.mini.canvas");
     expect(o.params.handoff.screen).toEqual([{ k: "heading", t: "Tally" }, { k: "button", t: "Add one" }]);
     expect(Object.keys(o.params.handoff).at(-1)).toBe("back");
+  });
+});
+
+describe("An app an agent asked for", () => {
+  const asked = () => draftFromRequest({ sentence: "An equipment log for our office.\nMini should be able to ask what is late." }, "asked1").draft;
+
+  it("opens on Start with the agent's words to read, and makes nothing by itself", async () => {
+    const f = fakeHost();
+    await act(async () => { render(h(App, { initial: asked(), host: f.host }), root); });
+    await settle();
+    expect(box()?.value).toBe("An equipment log for our office.\nMini should be able to ask what is late.");
+    expect(root.querySelector(".bd-start-origin")?.textContent).toContain("An agent wrote this for you.");
+    expect(complete).not.toHaveBeenCalled();
+  });
+
+  it("is built in the draft the agent was told about, with the words as the person left them", async () => {
+    const f = fakeHost();
+    const d = asked();
+    await f.host.store.save(d);
+    await act(async () => { render(h(App, { initial: await appDraft(), host: f.host }), root); });
+    await settle();
+    await f.params({ project: "asked1" });
+    expect(box()?.value).toContain("equipment log");
+    await act(async () => { button("Make it")?.click(); });
+    for (let i = 0; i < 20 && !complete.mock.calls.length; i++) await settle();
+    expect(complete).toHaveBeenCalled();
+    expect((await f.host.store.projects()).map((p) => p.id)).toContain("asked1");
+    // This model wrote nothing, so the words are still there to start again from.
+    expect((await f.host.store.project("asked1")).asked).toContain("equipment log");
+    expect((await f.host.store.projects()).filter((p) => !p.name).map((p) => p.id)).toEqual(["asked1"]);
+  });
+
+  it("without a model it is the template draft it always was", async () => {
+    const f = fakeHost({ model: undefined });
+    await act(async () => { render(h(App, { initial: asked(), host: f.host }), root); });
+    await settle();
+    expect(box()).toBeNull();
   });
 });

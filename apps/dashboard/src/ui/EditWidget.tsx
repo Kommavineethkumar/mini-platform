@@ -3,12 +3,16 @@
 // layout and Reset look under "More look options". Rename, settings, links and Rebuild open their own dialogs. Every change is saved at
 // once through the store (`styleTile`, `resize`).
 import { useMemo } from "preact/hooks";
-import { Button, Disclosure, Popover, Segmented } from "@mini/kit";
+import { Button, Disclosure, Popover, RadioGroup, Segmented } from "@mini/kit";
 import { normalizeWidgetStyle, type WidgetStyleMode, type WidgetStyleTint } from "@mini/types";
 import { builtinSpec } from "../core/builtins";
+import { toTop } from "../core/doc";
 import { fieldsOf } from "../core/schemaForm";
 import { SIZES, type Instance, type Size } from "../core/types";
+import { teamLinks } from "../teamLinksState";
 import { modal, useStore } from "./ctx";
+import { PartField } from "./DayPartsLine";
+import { ProjectField } from "./ProjectTiles";
 
 const TINT_LABEL: { value: WidgetStyleTint | ""; label: string }[] = [
   { value: "", label: "None" }, { value: "accent", label: "Orange" }, { value: "agent", label: "Coral" }, { value: "ok", label: "Green" }, { value: "warn", label: "Amber" }, { value: "danger", label: "Red" },
@@ -29,10 +33,11 @@ export function EditWidget({ inst, x, y, onClose }: { inst: Instance; x: number;
   const fields = useMemo(() => fieldsOf(schema), [inst.id]);
   const custom = store.custom(inst);
   const links = spec?.settings === "links";
-  const say = (t: string) => store.say(`${title}: ${t}.`);
+  const team = spec?.id === "team-links" && teamLinks(store).canWrite.value;
+  const say = (t: string) => store.did(`${title}: ${t}.`);
   const left = Math.min(x, (typeof window !== "undefined" ? window.innerWidth : 1200) - 312);
   return (
-    <Popover x={left} y={y} width={300} label={`Edit widget ${title}`} onClose={onClose}>
+    <Popover x={left} y={y} width={300} label={`Edit widget ${title}`} role="dialog" modal onClose={onClose}>
       <div class="ew" data-testid="edit-widget">
         <div class="ew-h">Edit widget<span class="muted"> · {title}</span></div>
         <div class="ew-f">
@@ -40,6 +45,8 @@ export function EditWidget({ inst, x, y, onClose }: { inst: Instance; x: number;
           <Segmented<Size> label="Size" value={inst.size} onChange={(s) => { store.resize(inst.id, s); say(`size ${s.toUpperCase()}`); }}
             items={SIZES.filter((s) => sizes.includes(s)).map((s) => ({ value: s, label: SIZE_NAME[s] }))} />
         </div>
+        {store.editing.value && store.dayParts.on && <PartField store={store} inst={inst} title={title} />}
+        <ProjectField store={store} inst={inst} title={title} />
         <Disclosure title="More look options" defaultOpen={!!inst.style || lookOpen()} onToggle={keepLook}>
         <div class="ew-f">
           <span class="ew-l">Theme</span>
@@ -48,12 +55,12 @@ export function EditWidget({ inst, x, y, onClose }: { inst: Instance; x: number;
         </div>
         <div class="ew-f">
           <span class="ew-l" id={`ew-tint-${inst.id}`}>Tint</span>
-          <div class="ew-tints" role="radiogroup" aria-labelledby={`ew-tint-${inst.id}`}>
+          <RadioGroup class="ew-tints" labelledBy={`ew-tint-${inst.id}`}>
             {TINT_LABEL.map((t) => (
               <button type="button" role="radio" aria-checked={(style.tint ?? "") === t.value} aria-label={t.label} title={t.label} class="ew-tint" data-t={t.value || "none"}
                 onClick={() => { store.styleTile(inst.id, { tint: t.value || null }); say(t.value ? `${t.label.toLowerCase()} tint` : "no tint"); }} />
             ))}
-          </div>
+          </RadioGroup>
         </div>
         <label class="ew-check">
           <input type="checkbox" checked={style.split !== false} onChange={(e) => { const on = (e.currentTarget as HTMLInputElement).checked; store.styleTile(inst.id, { split: on }); say(on ? "summary beside detail" : "one pane"); }} />
@@ -62,9 +69,11 @@ export function EditWidget({ inst, x, y, onClose }: { inst: Instance; x: number;
         {inst.style && <div class="ew-row"><Button size="sm" kind="ghost" onClick={() => { store.styleTile(inst.id, null); say("default look"); }}>Reset look</Button></div>}
         </Disclosure>
         <div class="ew-row">
+          {team && <Button size="sm" kind="ghost" haspopup="dialog" onClick={() => { onClose(); modal.value = { t: "team-links" }; }}>Edit team links…</Button>}
           {(links || inst.ref.t !== "action") && <Button size="sm" kind="ghost" haspopup="dialog" onClick={() => { onClose(); modal.value = { t: "settings", instance: inst }; }}>
             {links ? "Edit links…" : fields.length > 0 ? "Rename and settings…" : "Rename…"}</Button>}
           {custom && <Button size="sm" kind="ghost" haspopup="dialog" label={`Rebuild ${title}`} onClick={() => { onClose(); modal.value = { t: "builder", edit: { custom, instanceId: inst.id } }; }}>Rebuild…</Button>}
+          {!store.fixed.value && toTop(store.doc.value?.items ?? [], inst.id) && <Button size="sm" kind="ghost" onClick={() => { onClose(); store.moveToTop(inst.id); }}>Move to top</Button>}
           <span style={{ flex: 1 }} />
           <Button size="sm" onClick={onClose}>Done</Button>
         </div>

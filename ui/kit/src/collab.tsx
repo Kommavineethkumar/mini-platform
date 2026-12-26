@@ -9,6 +9,7 @@
 import { cloneElement, isValidElement, type ComponentChildren, type JSX } from "preact";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Icon, Portal, useFocusScope } from "./components";
+import { useExit } from "./exit";
 import { reducedMotion } from "./motion";
 import { useOverlayHold } from "./overlay";
 import { minTopBelowTraffic } from "./trafficZone";
@@ -75,13 +76,13 @@ export function peerHue(hue: number): number {
   return ((n % PEER_HUES) + PEER_HUES) % PEER_HUES;
 }
 /** The shape glyph that goes with a hue. */
-export function peerShape(hue: number): string { return PEER_SHAPES[peerHue(hue)]!; }
+export function peerShape(hue: number): string { return PEER_SHAPES[peerHue(hue)]; }
 /** Up to two initials: "Asha Rao" → "AR", "asha" → "A". */
 export function peerInitials(name: string): string {
   const words = name.trim().split(/\s+/).filter(Boolean);
   if (!words.length) return "?";
-  const first = [...words[0]!][0] ?? "";
-  const last = words.length > 1 ? [...words[words.length - 1]!][0] ?? "" : "";
+  const first = [...words[0]][0] ?? "";
+  const last = words.length > 1 ? [...words[words.length - 1]][0] ?? "" : "";
   return (first + last).toUpperCase();
 }
 /** "Asha (manager)": the accessible name of a peer wherever only a mark is drawn. */
@@ -182,7 +183,9 @@ export function collabPillState(scope: CollabScopeLike, personalCopy = false): C
 const scopeName = (scope: CollabScopeLike) => (scope.kind === "project" ? scope.label.project ?? scope.label.workspace : scope.label.workspace);
 const scopeWords = (scope: CollabScopeLike) =>
   scope.kind === "personal" ? `Personal workspace ${scope.label.workspace}`.trim() : `Team ${scope.kind === "project" ? "project" : "workspace"} ${scopeName(scope)}`;
-const peopleWords = (n: number) => (n === 0 ? "no one else here" : n === 1 ? "1 person here" : `${n} people here`);
+const peopleWords = (n: number) => (n === 0 ? "no one else has this open" : n === 1 ? "1 person here" : `${n} people here`);
+
+const changesWords = (n: number) => (n === 1 ? "1 change" : `${n} changes`);
 
 /** The short text drawn in the pill: "Personal", "Design review · Can edit", "… · Offline". */
 export function collabPillText(scope: CollabScopeLike, o: { personalCopy?: boolean; offline?: boolean } = {}): string {
@@ -192,7 +195,7 @@ export function collabPillText(scope: CollabScopeLike, o: { personalCopy?: boole
 }
 
 /** The pill's accessible name, a full sentence: "Team workspace Design review, you can edit as member, 3 people here". */
-export function collabPillSentence(scope: CollabScopeLike, o: { personalCopy?: boolean; offline?: boolean; people?: number } = {}): string {
+export function collabPillSentence(scope: CollabScopeLike, o: { personalCopy?: boolean; offline?: boolean; people?: number; waiting?: number } = {}): string {
   const state = collabPillState(scope, o.personalCopy);
   const parts = [scopeWords(scope)];
   if (state === "personal") parts.push("only you can see it");
@@ -201,8 +204,12 @@ export function collabPillSentence(scope: CollabScopeLike, o: { personalCopy?: b
     parts.push(peopleWords(o.people ?? 0));
   }
   if (o.offline) parts.push("offline");
+  if (o.waiting) parts.push(`${changesWords(o.waiting)} waiting to send`);
   return parts.join(", ");
 }
+
+/** "You are an admin here." A role is a word of the Portal's, so its article follows its first letter. */
+const collabRoleWords = (role: string) => `You are ${/^[aeiou]/i.test(role) ? "an" : "a"} ${role} here.`;
 
 /** What the role allows, in words. */
 export function collabCapabilityWords(c: CollabCapabilitiesLike): string {
@@ -219,6 +226,8 @@ export interface CollabStatusPillProps {
   peers?: CollabPeerLike[];
   /** The room's status; `"offline"` appends the offline mark and word. */
   status?: CollabStatusLike | string;
+  /** Changes made here that have not been sent yet. Shown until they are; nothing is drawn at 0. */
+  waiting?: number;
   /** Narrow homes (a pane under 360 px): the text is hidden visually and stays the accessible name. */
   compact?: boolean;
   /** Short form for a live editable workspace. Use the icon when surrounding chrome already names it. */
@@ -229,10 +238,12 @@ export interface CollabStatusPillProps {
   personalCopy?: boolean;
   /** "Switch to my personal copy" (true) / "Back to team" (false). The button is shown only when this is given. */
   onPersonalCopy?: (on: boolean) => void;
-  /** "Fork to Personal". The button is shown only when this is given. */
+  /** "Start a new personal copy". The button is shown only when this is given. */
   onFork?: () => void;
   /** For read-only roles: who can grant edit access. */
   askWhom?: string;
+  /** Show who can see and change what is here. For read-only roles it stands in place of `askWhom`: it says why, and whom to ask. */
+  onWho?: () => void;
   /** A readable name for what a peer is editing (`peer.editing` is an id). */
   editingLabel?: (id: string, peer: CollabPeerLike) => string | undefined;
   /** Controlled popover (e.g. opened by a `PresenceStack` overflow button). Uncontrolled when left out. */
@@ -254,6 +265,7 @@ export function CollabStatusPill(p: CollabStatusPillProps): JSX.Element {
   const short = state === "edit" && scope.kind === "workspace" && p.status === "live" ? p.workspaceLabel : undefined;
   const compact = p.compact || short === "icon";
   const offline = p.status === "offline";
+  const waiting = p.waiting ?? 0;
   const [own, setOwn] = useState(false);
   const open = p.open ?? own;
   const setOpen = (v: boolean) => { if (p.open === undefined) setOwn(v); p.onOpenChange?.(v); };
@@ -275,12 +287,13 @@ export function CollabStatusPill(p: CollabStatusPillProps): JSX.Element {
         data-readonly={state === "readonly" ? "true" : undefined}
         data-copy={state === "copy" ? "true" : undefined}
         data-offline={offline ? "true" : undefined}
+        data-waiting={waiting ? "true" : undefined}
         data-compact={compact ? "true" : undefined}
         aria-haspopup="dialog"
         aria-expanded={open ? "true" : "false"}
         aria-controls={open ? popId : undefined}
-        aria-label={collabPillSentence(scope, { personalCopy, offline, people: peers.length })}
-        title={compact ? collabPillText(scope, { personalCopy, offline }) : undefined}
+        aria-label={collabPillSentence(scope, { personalCopy, offline, people: peers.length, waiting })}
+        title={compact && !open ? `${collabPillText(scope, { personalCopy, offline })}${waiting ? ` · ${waiting} to send` : ""}` : undefined}
         onClick={() => setOpen(!open)}
       >
         <span class="collab-pill-icon">
@@ -288,7 +301,8 @@ export function CollabStatusPill(p: CollabStatusPillProps): JSX.Element {
           {state === "readonly" && <span class="collab-pill-badge"><Icon name="lock" size={9} stroke={1.8} /></span>}
         </span>
         <span class="collab-pill-label">{short ? scopeName(scope) : collabPillText(scope, { personalCopy })}</span>
-        {offline && <><Icon name="cloudoff" size={13} /><span class="collab-pill-label"> · Offline</span></>}
+        {offline ? <><Icon name="cloudoff" size={13} /><span class="collab-pill-label"> · Offline</span></> : waiting > 0 && <Icon name="upload" size={13} />}
+        {waiting > 0 && <span class="collab-pill-waiting"><span class="collab-pill-label">· </span>{waiting}<span class="collab-pill-label"> to send</span></span>}
       </button>
       {open && <Portal><CollabPopover {...p} scope={scope} id={popId} state={state} offline={offline} anchor={btn} onClose={() => setOpen(false)} /></Portal>}
     </>
@@ -300,22 +314,23 @@ const POP_WIDTH = 300;
 function CollabPopover(p: CollabStatusPillProps & { id: string; state: CollabPillState; offline: boolean; anchor: { current: HTMLElement | null }; onClose: () => void }) {
   const { scope, peers = [], state, offline, anchor } = p;
   const ref = useRef<HTMLDivElement>(null);
+  useExit(ref);
   const close = useRef(p.onClose);
   close.current = p.onClose;
-  const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
+  // Under the pill, kept inside the window. Placed from the first draw: a panel still hidden while it waits for its place cannot
+  // take focus, so the keyboard stayed on the pill and nothing was read out.
+  const under = () => {
+    const r = anchor.current?.getBoundingClientRect();
+    const w = Math.min(POP_WIDTH, window.innerWidth - 16);
+    const left = Math.max(8, Math.min(r?.left ?? 8, window.innerWidth - w - 8));
+    return { left, top: Math.max((r?.bottom ?? 0) + 6, minTopBelowTraffic(left, w)) };
+  };
+  const [pos, setPos] = useState(under);
   const titleId = useId();
   useOverlayHold("dialog");
   useFocusScope(ref, { onEscape: () => close.current(), trap: true });
-  // Under the pill, kept inside the window.
   useLayoutEffect(() => {
-    const place = () => {
-      const r = anchor.current?.getBoundingClientRect();
-      if (!r) return;
-      const w = Math.min(POP_WIDTH, window.innerWidth - 16);
-      const left = Math.max(8, Math.min(r.left, window.innerWidth - w - 8));
-      setPos({ left, top: Math.max(r.bottom + 6, minTopBelowTraffic(left, w)) });
-    };
-    place();
+    const place = () => setPos(under());
     window.addEventListener("resize", place);
     return () => window.removeEventListener("resize", place);
   }, []);
@@ -333,42 +348,47 @@ function CollabPopover(p: CollabStatusPillProps & { id: string; state: CollabPil
   const readOnly = state === "readonly";
   const ask = p.askWhom ?? (scope.kind === "project" ? "Ask a project manager for edit access." : "Ask a workspace admin for edit access.");
   return (
-    <div ref={ref} id={p.id} class="collab-pop" role="dialog" aria-labelledby={titleId} tabIndex={-1} style={pos ? { left: pos.left, top: pos.top } : { left: 8, top: 8, visibility: "hidden" }}>
+    <div ref={ref} id={p.id} class="collab-pop" role="dialog" aria-labelledby={titleId} tabIndex={-1} style={{ left: pos.left, top: pos.top }}>
       <div class="collab-pop-title" id={titleId}>{scopeWords(scope)}</div>
       {state === "personal"
         ? <p>Only you can see and change this workspace.</p>
-        : <p>Your role is {scope.role}. {collabCapabilityWords(scope.capabilities)}</p>}
+        : <p>{collabRoleWords(scope.role)} {collabCapabilityWords(scope.capabilities)}</p>}
       {state === "copy" && <p>You are working in your personal copy. Your changes stay with you until you go back to the team.</p>}
-      {offline && <p>You are offline. Changes are kept here and sent when the connection is back.</p>}
-      {readOnly && <p class="collab-pop-ask">{ask}</p>}
+      {offline
+        ? <p>You are offline. {!p.waiting ? "Changes are" : p.waiting === 1 ? "1 change is" : `${p.waiting} changes are`} kept here and sent when the connection is back.</p>
+        : !!p.waiting && <p>{p.waiting === 1 ? "1 change is" : `${p.waiting} changes are`} kept here for now. Mini keeps trying to send {p.waiting === 1 ? "it" : "them"}.</p>}
+      {readOnly && !p.onWho && <p class="collab-pop-ask">{ask}</p>}
       {state !== "personal" && (
         <>
           <div class="collab-pop-head">People here</div>
           {peers.length
             ? (
-              <ul class="collab-pop-people">
+              // biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none
+              <ul role="list" class="collab-pop-people">
                 {peers.map((peer) => {
-                  const editing = peer.editing ? p.editingLabel?.(peer.editing, peer) ?? peer.editing : undefined;
+                  // `peer.editing` is an id: without a name for it, only that they are editing is said.
+                  const what = peer.editing ? p.editingLabel?.(peer.editing, peer) : undefined;
                   return (
                     <li key={peer.session ?? peer.id} data-peer-hue={peerHue(peer.hue)}>
                       <span class="peer-glyph" aria-hidden="true">{peerShape(peer.hue)}</span>
-                      <span>{peer.name}, {peer.role}{editing ? `, editing ${editing}` : ""}</span>
+                      <span>{peer.name}, {peer.role}{peer.editing ? `, editing${what ? ` ${what}` : ""}` : ""}</span>
                     </li>
                   );
                 })}
               </ul>
             )
-            : <p class="collab-pop-none">No one else is here.</p>}
+            : <p class="collab-pop-none">No one else has this open.</p>}
         </>
       )}
-      {state !== "personal" && (p.onPersonalCopy || p.onFork) && (
+      {state !== "personal" && (p.onWho || p.onPersonalCopy || p.onFork) && (
         <div class="collab-pop-actions">
+          {p.onWho && <button type="button" class="btn" onClick={act(p.onWho)}>{readOnly ? "Who can change this…" : "Who can see this…"}</button>}
           {p.onPersonalCopy && (
             <button type="button" class="btn" onClick={act(() => p.onPersonalCopy!(state !== "copy"))}>
               {state === "copy" ? "Back to team" : "Switch to my personal copy"}
             </button>
           )}
-          {p.onFork && <button type="button" class="btn" onClick={act(p.onFork)}>Fork to Personal</button>}
+          {p.onFork && <button type="button" class="btn" onClick={act(p.onFork)}>Start a new personal copy</button>}
         </div>
       )}
     </div>
@@ -388,7 +408,8 @@ export function PresenceStack({ peers, max = 4, onOverflow }: { peers: CollabPee
   const shown = peers.slice(0, limit);
   const more = peers.length - shown.length;
   return (
-    <ul class="presence-stack" aria-label="People here">
+    // biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none
+    <ul role="list" class="presence-stack" aria-label="People here">
       {shown.map((peer) => (
         <li key={peer.session ?? peer.id}>
           <span class="peer-chip" data-peer-hue={peerHue(peer.hue)} role="img" aria-label={peerName(peer)} title={peerName(peer)}>

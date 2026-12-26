@@ -112,7 +112,7 @@ describe("opening it over the pane", () => {
     expect(opened).toBe(true);
     expect(paneTrustFor.value).toEqual({ appId: NOTES, line: "rule:n1" });
     expect(settingsOpened()).toBeUndefined();
-    expect(document.body.textContent).toContain("Trust ledger for Notes");
+    expect(document.body.textContent).toContain("What you've allowed in Notes");
     const rows = [...document.body.querySelectorAll<HTMLElement>("[data-testid=pane-trust] li.tl-row:not(.static)")].map((r) => r.id);
     expect(rows).toContain("tl-app-tl-line-rule_n1");
     expect(rows).not.toContain("tl-app-tl-line-rule_m1");
@@ -179,7 +179,7 @@ describe("a step's mark from the Agent's frame", () => {
       await flush();
       expect(paneTrustFor.value).toEqual({ appId: NOTES, line: "rule:n1" });
       expect(settingsOpened()).toBeUndefined();
-      expect(document.body.textContent).toContain("Trust ledger for Notes");
+      expect(document.body.textContent).toContain("What you've allowed in Notes");
       // A link that asks for more than one line keeps to Settings.
       await send({ app: "core", view: "settings", params: { section: "agent", row: "trust", areasOf: NOTES } });
       expect(settingsOpened()?.params).toMatchObject({ section: "agent", row: "trust", areasOf: NOTES });

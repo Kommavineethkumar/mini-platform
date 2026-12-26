@@ -2,9 +2,10 @@
 // their Agents. A change is previewed first (what is lost, kept and left behind), confirmed, and then verified. The
 // view itself changes nothing.
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Button, Dialog, KV, Pill, Section, Select, Table, Who } from "@mini/kit";
+import { Button, Dialog, Icon, KV, Pill, Section, Select, Who } from "@mini/kit";
 import * as api from "../portal";
 import { toPortalError } from "../host";
+import { FitTable } from "../fitTable";
 import { Async, EmptyState, ErrorState, Note, confirmDialog, toast, useBusy, useResource } from "../kitx";
 import {
   agentLine, allowedText, buildChange, changeChoices, changeConfirmLabel, changeTitle, historyLines, isStalePreview, keptBecause, otherProjectLine,
@@ -13,6 +14,7 @@ import {
 import { ROLE_LABEL } from "../perms";
 import type { AccessApplied, AccessChange, AccessPerson, AccessPreview, ProjectAccess as Access, ProjectRoleChoice, SurfaceRef } from "../types";
 import { ROLE_OPTIONS } from "./common";
+import { Rows } from "../moves";
 
 export function ProjectAccess({ projectId, onChanged }: { projectId: string; onChanged?: () => unknown }) {
   const account = api.getAccount();
@@ -30,9 +32,9 @@ function ProjectAccessScope({ projectId, onChanged }: { projectId: string; onCha
         <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)" }}>
           <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Who can use this project, why, and what they can use. Nothing changes until you preview a change and confirm it.</div>
           {a.operatorNote && <Note icon="info">{a.operatorNote}</Note>}
-          <ul class="portal-list" aria-label={`People who can use ${a.project.name}`}>
+          <Rows keys={a.people.map((p) => p.user.id)} class="portal-list" aria-label={`People who can use ${a.project.name}`}>
             {a.people.map((p) => <PersonRow key={p.user.id} p={p} access={a} onPreview={() => setTarget(p)} />)}
-          </ul>
+          </Rows>
           {target && <ChangeDialog projectId={projectId} access={a} person={target} onClose={() => setTarget(null)} onApplied={refreshed} />}
         </div>
       )}
@@ -47,23 +49,26 @@ function PersonRow({ p, access, onPreview }: { p: AccessPerson; access: Access; 
   const { allowed, denied } = surfaceSummary(p, access.surfaces);
   const choices = changeChoices(p);
   return (
-    <li class="portal-row" style={{ alignItems: "flex-start", flexWrap: "wrap", padding: "var(--sp-25) 0" }}>
-      <div style={{ flex: "1 1 260px", minWidth: 0, display: "flex", flexDirection: "column", gap: "var(--sp-15)" }}>
-        <Who name={name} sub={p.orgRole ? `${p.user.email} · ${ROLE_LABEL[p.orgRole]}` : p.user.email} />
+    <li class="portal-row" style={{ alignItems: "flex-start", padding: "var(--sp-25) 0" }}>
+      <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: "var(--sp-15)" }}>
+        {/* The button stands beside the name alone, so the lines under it have the whole width. */}
+        <div style={{ display: "flex", flexWrap: "wrap", alignItems: "flex-start", gap: "var(--sp-2)" }}>
+          <div style={{ flex: "1 1 200px", minWidth: 0 }}><Who name={name} sub={p.orgRole ? `${p.user.email} · ${ROLE_LABEL[p.orgRole]}` : p.user.email} /></div>
+          {choices.length > 0
+            ? <Button size="sm" label={`Preview a change for ${name}`} onClick={onPreview}>Preview a change…</Button>
+            : <span class="muted" style={{ fontSize: "var(--fs-meta)", flex: "none" }}>Access comes from the organisation</span>}
+        </div>
         <div class="portal-chips" style={{ paddingLeft: "var(--sp-8)" }}>
           {p.reasons.map((r, i) => <span key={i} title={`${name} ${r.text}`}><Pill kind={r.kind === "project" ? "progress" : "neutral"}>{reasonLabel(r)}</Pill></span>)}
           {!p.canOpen && <Pill kind="warn">Cannot open the project</Pill>}
         </div>
-        <div class="portal-chips" style={{ paddingLeft: "var(--sp-8)" }}>
-          <span class="muted" style={{ fontSize: "var(--fs-meta)" }}>Can use</span>
-          {allowed.length ? allowed.map((l) => <span key={l} class="portal-chip">{l}</span>) : <span class="muted" style={{ fontSize: "var(--fs-meta)" }}>nothing</span>}
+        <div class="pt-can">
+          <span class="muted">Can use</span>
+          {allowed.length ? <ul>{allowed.map((l) => <li key={l}><Icon name="check" size={12} />{l}</li>)}</ul> : <span class="muted">nothing</span>}
         </div>
         {denied.length > 0 && <div class="muted" style={meta}>Cannot use: {denied.join(", ")}</div>}
         {p.agents.length > 0 && <div class="muted" style={meta}>Agents: {p.agents.map((a) => a.name).join(", ")}</div>}
       </div>
-      {choices.length > 0
-        ? <Button size="sm" label={`Preview a change for ${name}`} onClick={onPreview}>Preview a change…</Button>
-        : <span class="muted" style={{ fontSize: "var(--fs-meta)", flex: "none" }}>Access comes from the organisation</span>}
     </li>
   );
 }
@@ -73,8 +78,8 @@ function PersonRow({ p, access, onPreview }: { p: AccessPerson; access: Access; 
 function ChangeDialog({ projectId, access, person, onClose, onApplied }: { projectId: string; access: Access; person: AccessPerson; onClose: () => void; onApplied: () => Promise<void> }) {
   const choices = changeChoices(person);
   const roles = roleChoices(person);
-  const [kind, setKind] = useState<AccessChange["kind"]>(choices[0]!.kind);
-  const [role, setRole] = useState<ProjectRoleChoice>(roles[0]!);
+  const [kind, setKind] = useState<AccessChange["kind"]>(choices[0].kind);
+  const [role, setRole] = useState<ProjectRoleChoice>(roles[0]);
   const latestChoice = useRef({ kind, role });
   const [preview, setPreview] = useState<AccessPreview | null>(null);
   const [applied, setApplied] = useState<AccessApplied | null>(null);
@@ -246,13 +251,13 @@ function Verification({ applied, person, labelOf }: { applied: AccessApplied; pe
   const rows = verificationRows(v, person, labelOf);
   return (
     <Section title={v.ok ? "Verified" : "Check failed"} gap={8}>
-      <p style={{ margin: 0, fontSize: "var(--fs-sm)", color: v.ok ? "var(--ok)" : "var(--danger-ink)" }}>{verificationSummary(v, rows)}</p>
-      <Table compact label="Checks after the change" rows={rows} columns={[
+      <p style={{ margin: 0, fontSize: "var(--fs-sm)", color: v.ok ? "var(--ok-ink)" : "var(--danger-ink)" }}>{verificationSummary(v, rows)}</p>
+      <FitTable at={520} compact label="Checks after the change" rows={rows} columns={[
         { key: "who", title: "Who", render: (r) => r.who },
-        { key: "surface", title: "Can use", render: (r) => r.surface },
+        { key: "surface", title: "Can use", narrow: "bare", render: (r) => r.surface },
         { key: "expected", title: "Expected", width: 90, render: (r) => allowedText(r.expected) },
         { key: "now", title: "Now", width: 90, render: (r) => allowedText(r.allowed) },
-        { key: "ok", title: "Result", width: 90, render: (r) => (r.ok ? <Pill kind="ok" icon="check">OK</Pill> : <Pill kind="danger">Mismatch</Pill>) },
+        { key: "ok", title: "Result", width: 90, narrow: "keep", render: (r) => (r.ok ? <Pill kind="ok" icon="check">OK</Pill> : <Pill kind="danger">Mismatch</Pill>) },
       ]} />
       <div class="muted" style={{ fontSize: "var(--fs-meta)" }}>{applied.preview.summary}</div>
     </Section>

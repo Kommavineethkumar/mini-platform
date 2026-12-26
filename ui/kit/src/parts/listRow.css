@@ -14,7 +14,7 @@
   background: transparent; color: var(--ink);
   font: inherit; font-size: var(--fs-body); font-weight: var(--fw-regular);
   line-height: var(--lh-tight); letter-spacing: var(--track-body);
-  text-align: left; text-decoration: none;
+  text-align: start; text-decoration: none;
   cursor: default; user-select: none; -webkit-user-select: none;
   transition: background-color var(--dur-fast) var(--ease);
 }
@@ -32,7 +32,7 @@ a.mini-lr, a.mini-lr:is(:hover, :visited) { color: var(--ink); }
   padding: var(--lr-pb) var(--lr-pi);
   padding-inline-start: calc(var(--lr-pi) + var(--lr-level, 0) * var(--sp-3));
   border: 0; border-radius: var(--c-row-r, var(--r-sm)); background: transparent;
-  color: inherit; font: inherit; text-align: left; text-decoration: none; cursor: inherit;
+  color: inherit; font: inherit; text-align: start; text-decoration: none; cursor: inherit;
 }
 a.mini-lr-main, a.mini-lr-main:is(:hover, :visited) { color: inherit; }
 .mini-lr-actions { display: flex; flex: none; align-items: center; gap: var(--sp-05); }
@@ -44,12 +44,14 @@ a.mini-lr-main, a.mini-lr-main:is(:hover, :visited) { color: inherit; }
 .mini-lr-lead { display: flex; flex: none; align-items: center; justify-content: center; color: var(--muted); }
 .mini-lr-body { display: flex; flex: 1; flex-direction: column; min-width: 0; }
 .mini-lr-title, .mini-lr-sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* A name in Arabic or Hebrew reads its own way, and still begins where the other rows begin. */
+.mini-lr :is(.mini-lr-title, .mini-lr-sub) { text-align: -webkit-match-parent; text-align: match-parent; }
 .mini-lr[data-two] .mini-lr-title { font-weight: var(--fw-medium); }
 .mini-lr-sub { color: var(--muted); font-size: var(--fs-sm); }
 .mini-lr-meta { flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
 .mini-lr-trail { display: flex; flex: none; align-items: center; gap: var(--sp-1); color: var(--muted); }
-.mini-lr[data-wrap] :is(.mini-lr-title, .mini-lr-sub) { white-space: normal; overflow-wrap: anywhere; hyphens: auto; text-wrap: pretty; }
+.mini-lr[data-wrap] :is(.mini-lr-title, .mini-lr-sub) { white-space: normal; overflow-wrap: anywhere; text-wrap: pretty; }
 
 /* States. */
 .mini-lr[data-interactive]:hover { background: var(--c-row-hov-c, var(--hover)); }

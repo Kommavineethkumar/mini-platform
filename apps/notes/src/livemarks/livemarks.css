@@ -1,0 +1,61 @@
+/* "Text that looks like what it means" (labs): the note's letters drawn over its text box, which keeps the caret, the selection
+   and every key. Letters must stand where the box has them, so nothing here may change a letter's size, weight or room: only
+   colour, a stroke, lines through or under, and grounds that take no space. */
+.notes .live-layer { visibility: hidden; position: absolute; overflow: hidden; pointer-events: none; user-select: none; }
+.notes .live-sheet { position: relative; box-sizing: content-box; }
+.notes .live-size { position: absolute; top: 0; left: 0; visibility: hidden; font-family: var(--font); font-size: var(--fs-title); font-style: normal; white-space: pre; }
+.notes .live-try { position: absolute; top: 0; left: 0; visibility: hidden; box-sizing: content-box; height: 0; margin: 0; padding: 0; border: 0; overflow: hidden; }
+.notes textarea.body.live-probe { position: absolute; top: 0; left: 0; visibility: hidden; width: 200px; height: 0; min-height: 0; }
+.notes .live-sheet > span.live-try { height: auto; overflow: visible; white-space: pre; }
+
+/* One switch for both, so there are never two sets of letters and never none. Printed, and in forced colours, the box paints itself. */
+@media screen and (forced-colors: none) {
+  .notes .panes:has(> .live-layer) { position: relative; isolation: isolate; }
+  .notes textarea.body[data-live] { -webkit-text-fill-color: transparent; }
+  .notes textarea.body[data-live]::placeholder { -webkit-text-fill-color: var(--faint); }
+  .notes textarea.body[data-live] ~ .live-layer { visibility: visible; }
+}
+
+.notes .live-sheet {
+  --quiet: color-mix(in srgb, var(--faint) 90%, transparent);
+  color: var(--ink);
+}
+.notes textarea.body[aria-readonly="true"] ~ .live-layer .live-sheet { color: var(--ink2); }
+.notes .live-sheet > div { position: relative; }
+.notes .live-sheet > .live-twin { position: absolute; top: 0; visibility: hidden; width: inherit; }
+
+/* Marks step back; what they mean comes forward. */
+.notes .live-sheet .m { color: var(--quiet); -webkit-text-stroke: 0; }
+.notes .live-sheet .at { color: var(--faint); -webkit-text-stroke: 0; }
+.notes .live-sheet .n { color: var(--muted); }
+.notes .live-sheet .b { -webkit-text-stroke: .036em currentColor; }
+.notes .live-sheet .i { text-decoration: underline dotted var(--faint); text-underline-offset: .24em; text-decoration-thickness: 1px; }
+.notes .live-sheet .s { color: var(--muted); text-decoration: line-through; text-decoration-color: var(--faint); }
+.notes .live-sheet .a, .notes .live-sheet .w { color: var(--link); text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 45%, transparent); text-underline-offset: 2px; }
+.notes .live-sheet .w.gone { color: var(--muted); text-decoration-style: dashed; }
+.notes .live-sheet .c, .notes .live-sheet .t { background: var(--fill2); box-shadow: 0 0 0 var(--sp-05) var(--fill2); border-radius: var(--r-xs); -webkit-box-decoration-break: clone; box-decoration-break: clone; color: var(--ink2); } /* style-ok: the ground reaches past the letters without taking room, as padding would */
+.notes .live-sheet .t { border-radius: var(--r-sm); }
+.notes .live-sheet .box { color: var(--ink); -webkit-text-stroke: .03em currentColor; }
+.notes .live-sheet .tick { color: var(--muted); }
+.notes .live-sheet .ime { text-decoration: underline; text-decoration-color: currentColor; text-underline-offset: 3px; }
+
+/* Headings: heavier letters, a little less with each level. */
+.notes .live-sheet .h1 { -webkit-text-stroke: .06em currentColor; }
+.notes .live-sheet .h2 { -webkit-text-stroke: .046em currentColor; }
+.notes .live-sheet .h3 { color: var(--ink2); -webkit-text-stroke: .032em currentColor; }
+.notes .live-sheet :is(.h4, .h5, .h6) { color: var(--muted); -webkit-text-stroke: .03em currentColor; }
+/* Bold words in a heading are as heavy as the rest of it. */
+.notes .live-sheet :is(.h1, .h2, .h3) .b { -webkit-text-stroke: inherit; }
+
+.notes .live-sheet .head { -webkit-text-stroke: .03em currentColor; }
+.notes .live-sheet .quote { color: var(--muted); }
+.notes .live-sheet .done { color: var(--muted); }
+.notes .live-sheet .done :is(.s, .a, .w, .n, .c, .t, .at) { color: inherit; }
+
+/* A code block's lines share one ground, and a quote has its bar, both beside the letters. */
+.notes .live-sheet .code { isolation: isolate; color: var(--ink2); }
+.notes .live-sheet .code::before { content: ""; position: absolute; inset: 0 calc(-1 * var(--sp-3)); z-index: -1; background: var(--fill); } /* style-ok: behind the letters, inside the line's own stacking */
+.notes .live-sheet .code.first::before { border-radius: var(--r-md) var(--r-md) 0 0; }
+.notes .live-sheet .code.last::before { border-radius: 0 0 var(--r-md) var(--r-md); }
+.notes .live-sheet .quote::before { content: ""; position: absolute; inset: 0 auto 0 calc(-1 * var(--sp-3)); width: 3px; background: var(--hair3); }
+@media (prefers-contrast: more) { .notes .live-sheet { --quiet: var(--faint); } }

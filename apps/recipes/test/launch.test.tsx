@@ -104,7 +104,8 @@ it("keeps a newly opened recipe in view when an earlier editor save finishes", a
     return b;
   };
   try {
-    await act(() => button("Edit").click());
+    await act(() => v.root.querySelector<HTMLButtonElement>('button[aria-label="More for this recipe"]')?.click());
+    await act(() => [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((m) => m.textContent === "Edit")?.click());
     await act(() => button("Save").click());
     expect(save).toHaveBeenCalledTimes(1);
     await v.command({ name: "view.params", args: { recipeId: "daily-standup" } });

@@ -7,8 +7,10 @@ import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import * as api from "../portal";
 import { toPortalError } from "../host";
 import { Note, toast, useBusy, useResource } from "../kitx";
+import { useSaidOver } from "../reach";
 import { noticeFromError, noticeHeadline, noticeMeta, noticeRequested } from "../projectaccess";
 import type { AccessNotice } from "../types";
+import { answered, Arrive, Rows } from "../moves";
 
 const KIND_WORD = { project: "Project", workspace: "Workspace" } as const;
 
@@ -27,7 +29,7 @@ export function NoticeCard({ n, onChanged }: { n: AccessNotice; onChanged?: () =
       await wrap(async () => {
         try {
           await work();
-          if (current()) { toast(done); onChanged?.(); }
+          if (current()) { toast(done); answered(); onChanged?.(); }
         } catch (e) {
           if (current()) toast(toPortalError(e).message, "error");
         }
@@ -76,7 +78,7 @@ export function NoticeRow({ n, onChanged }: { n: AccessNotice; onChanged: () => 
     <div class="pt-notice-row">
       <ListRow icon="lock" title={n.scopeName} sub={`${KIND_WORD[n.scopeKind] ?? "Project"} · You lost access${noticeRequested(n) ? " · Request sent" : ""}`}
         trail={<Chip tone="danger" size="sm">Removed</Chip>} selected={open} aria-expanded={open} onClick={() => setOpen(!open)} />
-      {open && <NoticeCard n={n} onChanged={onChanged} />}
+      {open && <Arrive><NoticeCard n={n} onChanged={onChanged} /></Arrive>}
     </div>
   );
 }
@@ -94,7 +96,9 @@ export function NoticeItems({ list, onChanged }: { list: AccessNotice[]; onChang
 
 /** Projects and workspaces this person lost and cannot see now (Home). Nothing is shown when there are none. */
 export function AccessNotices() {
-  const { list, error, reload } = useAccessNotices();
+  const { list, error: failed, reload } = useAccessNotices();
+  // A heading about lost access over "could not check" would read as if some was lost; the page says that it is offline.
+  const error = useSaidOver(failed) ? null : failed;
   const checking = useRef(false);
   const [showChecking, setShowChecking] = useState(false);
   const account = useRef(api.getAccount()).current;
@@ -115,9 +119,9 @@ export function AccessNotices() {
     <Section title="Access you no longer have" sub="Open one to ask to be let back in, or dismiss it.">
       {showChecking ? <p role="status">Checking access notices…</p>
         : error && <Note icon="warn">Could not check access notices. <LinkButton onClick={retry}>Retry access notices</LinkButton></Note>}
-      {list.length > 0 && <ul class="portal-list" aria-label="Access you no longer have">
+      {list.length > 0 && <Rows keys={list.map((n) => n.id)} class="portal-list" aria-label="Access you no longer have">
         <NoticeItems list={list} onChanged={reload} />
-      </ul>}
+      </Rows>}
     </Section>
   );
 }
@@ -125,7 +129,7 @@ export function AccessNotices() {
 /** A project that was asked for but is not in the person's list: says who removed them, or that they cannot open it. */
 export function ProjectUnavailable({ id, onChanged }: { id: string; onChanged?: () => void }) {
   const res = useResource(async () => {
-    try { await api.milestones(id); return null; }
+    try { await api.withFreshPortalReads(() => api.milestones(id)); return null; }
     catch (e) {
       const error = toPortalError(e);
       if (!error.status || error.status === 408 || error.status >= 500) throw error;

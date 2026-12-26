@@ -16,7 +16,12 @@ import {
   runForwardedHyper, saveShortcutPrefs, shellKeyStillBound, shortcutKey, shortcutOs, shortcutPrefs,
 } from "./shortcuts";
 
-const key = (code: string, key: string, m: KeyboardEventInit = {}, type = "keydown") => new KeyboardEvent(type, { code, key, bubbles: true, cancelable: true, ...m });
+// happy-dom reports AltGraph whenever Alt is held; a real keyboard does only for the AltGr key, so tests say so (`altGr`).
+const key = (code: string, key: string, m: KeyboardEventInit = {}, type = "keydown", altGr = false) => {
+  const e = new KeyboardEvent(type, { code, key, bubbles: true, cancelable: true, ...m });
+  Object.defineProperty(e, "getModifierState", { value: (name: string) => name === "AltGraph" && altGr });
+  return e;
+};
 // happy-dom is neither a Mac nor Windows: Ctrl is the main modifier.
 const mod = shortcutOs === "mac" ? { metaKey: true } : { ctrlKey: true };
 const hyper = { ctrlKey: true, altKey: true, shiftKey: true, metaKey: true };
@@ -30,6 +35,17 @@ describe("key dispatch", () => {
     expect(shortcutKey(e)).toBe("default");
     expect(e.defaultPrevented).toBe(false);
     expect(ran).toEqual([]);
+  });
+
+  it("never runs a chord for AltGr, which types a character on many keyboards (Windows reports it as Ctrl+Alt)", () => {
+    shortcutPrefs.value = { overrides: { togglePalette: { key: "Mod+Alt+Q" } }, capsHyper: false };
+    const altGr = (on: boolean) => key("KeyQ", "@", { ctrlKey: true, altKey: true }, "keydown", on);
+    const typed = altGr(true);
+    expect(shortcutKey(typed)).toBe("default");
+    expect(typed.defaultPrevented).toBe(false);
+    expect(ran).toEqual([]);
+    // The same chord on a keyboard without AltGr is still a chord.
+    expect(shortcutKey(altGr(false))).toBe("run");
   });
 
   it("runs a moved key once, and passes the old key on to the page", () => {
@@ -62,7 +78,7 @@ describe("key dispatch", () => {
     expect(ran).toEqual(["pane.focus.2"]);
   });
 
-  it("runs a Hyper chord an app frame forwarded, by its physical key, only with the lab on", () => {
+  it("runs a Hyper shortcut an app frame forwarded, by its physical key, only with the lab on", () => {
     expect(runForwardedHyper("Digit2")).toBe(false);
     labHyper.value = true;
     expect(runForwardedHyper("Digit2")).toBe(true);
@@ -83,7 +99,7 @@ describe("key dispatch", () => {
 });
 
 describe("Caps Lock as Hyper", () => {
-  it("a key pressed while Caps Lock is down is a Hyper chord, once the switch and the lab are on", () => {
+  it("a key pressed while Caps Lock is down is a Hyper shortcut, once the switch and the lab are on", () => {
     shortcutPrefs.value = { overrides: {}, capsHyper: true };
     onHyperKey(key("CapsLock", "CapsLock"));
     expect(capsDown.value).toBe(true);

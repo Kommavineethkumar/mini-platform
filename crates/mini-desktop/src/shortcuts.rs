@@ -513,9 +513,20 @@ mod portal {
         }
     }
 
+    /// One session per shortcut: the portal lets an application bind the shortcuts of a session once, and Mini's are asked for (and
+    /// changed) one at a time.
     struct Live {
         conn: Connection,
-        session: OwnedObjectPath,
+        sessions: HashMap<String, OwnedObjectPath>,
+    }
+
+    /// What the desktop's own shortcut dialog and settings call it.
+    fn description(name: &str) -> &'static str {
+        match name {
+            "palette" => "Search in Mini",
+            "menubar" => "Open Mini's menu bar window",
+            _ => "Talk to Mini (hold to speak)",
+        }
     }
 
     fn token(prefix: &str) -> String {
@@ -549,16 +560,6 @@ mod portal {
             .get_property("version")
             .map_err(|_| "This desktop has no global shortcut service (GNOME before 48 and some Wayland compositors lack it).".to_string())?;
         let _ = version;
-        let tok = token("mini_session");
-        let results = call_with_request(&conn, &proxy, "CreateSession", &|req_tok| {
-            let mut opts: HashMap<&str, ZValue<'_>> = HashMap::new();
-            opts.insert("handle_token", ZValue::from(req_tok.to_string()));
-            opts.insert("session_handle_token", ZValue::from(tok.clone()));
-            proxy.call_method("CreateSession", &(opts,)).map(|_| ()).map_err(|e| e.to_string())
-        })
-        .map_err(|e| format!("This desktop would not start a shortcut session ({e})."))?;
-        let session: String = results.get("session_handle").and_then(|v| v.try_clone().ok()).and_then(|v| String::try_from(v).ok()).ok_or("The shortcut service gave no session.")?;
-        let session = OwnedObjectPath::try_from(session).map_err(|e| e.to_string())?;
         // Press and release come back as signals on the interface.
         for (signal, down) in [("Activated", true), ("Deactivated", false)] {
             let proxy = Proxy::new(&conn, DEST, PATH, IFACE).map_err(|e| e.to_string())?;
@@ -577,15 +578,52 @@ mod portal {
                 })
                 .ok();
         }
-        Ok(Live { conn, session })
+        let live = Live { conn, sessions: HashMap::new() };
+        // Asked for now, so a desktop that has the service and refuses to use it counts as unable from the start.
+        close(&live, &open_session(&live)?);
+        Ok(live)
     }
 
-    fn bind(live: &Live, name: &str, trigger: &str) -> Result<(), String> {
+    fn open_session(live: &Live) -> Result<OwnedObjectPath, String> {
         let proxy = Proxy::new(&live.conn, DEST, PATH, IFACE).map_err(|e| e.to_string())?;
-        let session = ObjectPath::try_from(live.session.as_str()).map_err(|e| e.to_string())?;
+        let tok = token("mini_session");
+        let results = call_with_request(&live.conn, &proxy, "CreateSession", &|req_tok| {
+            let mut opts: HashMap<&str, ZValue<'_>> = HashMap::new();
+            opts.insert("handle_token", ZValue::from(req_tok.to_string()));
+            opts.insert("session_handle_token", ZValue::from(tok.clone()));
+            proxy.call_method("CreateSession", &(opts,)).map(|_| ()).map_err(|e| e.to_string())
+        })
+        .map_err(|e| format!("This desktop would not start a shortcut session ({e})."))?;
+        let session: String = results.get("session_handle").and_then(|v| v.try_clone().ok()).and_then(|v| String::try_from(v).ok()).ok_or("The shortcut service gave no session.")?;
+        OwnedObjectPath::try_from(session).map_err(|e| e.to_string())
+    }
+
+    /// Let a session go, and the shortcut bound in it.
+    fn close(live: &Live, session: &OwnedObjectPath) {
+        if let Ok(p) = Proxy::new(&live.conn, DEST, session.as_str(), "org.freedesktop.portal.Session") {
+            let _ = p.call_method("Close", &());
+        }
+    }
+
+    /// Bind `name` in a session of its own, and let go of the one it had once the new one holds (a refusal leaves the old one).
+    fn bind(live: &mut Live, name: &str, trigger: &str) -> Result<(), String> {
+        let session = open_session(live)?;
+        if let Err(e) = bind_in(live, &session, name, trigger) {
+            close(live, &session);
+            return Err(e);
+        }
+        if let Some(old) = live.sessions.insert(name.to_string(), session) {
+            close(live, &old);
+        }
+        Ok(())
+    }
+
+    fn bind_in(live: &Live, session: &OwnedObjectPath, name: &str, trigger: &str) -> Result<(), String> {
+        let proxy = Proxy::new(&live.conn, DEST, PATH, IFACE).map_err(|e| e.to_string())?;
+        let session = ObjectPath::try_from(session.as_str()).map_err(|e| e.to_string())?;
         call_with_request(&live.conn, &proxy, "BindShortcuts", &|req_tok| {
             let mut props: HashMap<&str, ZValue<'_>> = HashMap::new();
-            props.insert("description", ZValue::from("Talk to Mini (hold to speak)"));
+            props.insert("description", ZValue::from(description(name)));
             props.insert("preferred_trigger", ZValue::from(trigger.to_string()));
             let shortcuts = vec![(name.to_string(), props)];
             let mut opts: HashMap<&str, ZValue<'_>> = HashMap::new();
@@ -612,6 +650,11 @@ mod portal {
             match cmd {
                 Cmd::Forget(name) => {
                     known.lock().unwrap_or_else(|e| e.into_inner()).remove(&name);
+                    if let Some(Ok(l)) = live.as_mut() {
+                        if let Some(session) = l.sessions.remove(&name) {
+                            close(l, &session);
+                        }
+                    }
                 }
                 Cmd::Bind { name, trigger, done } => {
                     if live.is_none() {
@@ -636,12 +679,12 @@ mod portal {
                             d(Err("The desktop did not confirm the shortcut in time.".into()));
                         }
                     });
-                    match live.as_ref().expect("set above") {
+                    match live.as_mut().expect("set above") {
                         Err(e) => finish(&once, Err(e.clone())),
                         Ok(l) => {
                             known.lock().unwrap_or_else(|e| e.into_inner()).insert(name.clone());
                             let r = bind(l, &name, &trigger);
-                            if r.is_err() {
+                            if r.is_err() && !l.sessions.contains_key(&name) {
                                 known.lock().unwrap_or_else(|e| e.into_inner()).remove(&name);
                             }
                             finish(&once, r);

@@ -37,6 +37,15 @@ function ownBuffer(data: ArrayBuffer | ArrayBufferView): ArrayBuffer {
 }
 
 /**
+ * The connection is back after it was gone: what happened meanwhile was not heard, so whoever listens for `events.lagged` reads again
+ * what they show, as when the host dropped events. `reconnected` tells the two apart for a listener that hears `hello` as well.
+ */
+function tellGap(subs: Map<string, Set<(e: MiniEvent) => void>>): void {
+  const e = { type: "events.lagged", at: Date.now(), missed: 0, reconnected: true } as unknown as MiniEvent;
+  subs.get("events.lagged")?.forEach((cb) => { try { cb(e); } catch (err) { console.error("[mini] event handler failed", err); } });
+}
+
+/**
  * Lazily-opened host event socket (`/api/v1/events`). Opens on the first subscriber, closes after the last leaves, reconnects with backoff.
  *
  * It opens with `?frames=binary` (`crates/mini-host/src/ws.rs`): a `webview.frame` the host can carry in binary comes as
@@ -53,17 +62,24 @@ export class EventsSocket implements EventBus {
   private retry = 0;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private framePages: readonly string[] | null = null;
+  /** The socket dropped since the last `hello`. */
+  private lost = false;
 
   constructor(private url: () => string, private ctor: WSCtor | undefined, private topics?: readonly string[]) {}
 
   subscribe(type: string, cb: (e: MiniEvent) => void): () => void {
     let set = this.subs.get(type);
-    if (!set) this.subs.set(type, (set = new Set()));
-    set.add(cb);
-    this.count++;
+    if (!set) { set = new Set(); this.subs.set(type, set); }
+    if (!set.has(cb)) {
+      set.add(cb);
+      this.count++;
+    }
     this.open();
     return () => {
-      if (set!.delete(cb)) this.count--;
+      if (set!.delete(cb)) {
+        this.count--;
+        if (set!.size === 0 && this.subs.get(type) === set) this.subs.delete(type);
+      }
       if (this.count === 0) this.close();
     };
   }
@@ -120,9 +136,11 @@ export class EventsSocket implements EventBus {
       const e = ev as MiniEvent;
       this.subs.get(e.type)?.forEach((cb) => { try { cb(e); } catch (err) { console.error("[mini] event handler failed", err); } });
       this.subs.get("*")?.forEach((cb) => { try { cb(e); } catch (err) { console.error("[mini] event handler failed", err); } });
+      if (e.type === "hello" && this.lost) { this.lost = false; tellGap(this.subs); }
     };
     ws.onclose = () => {
       this.retire();
+      this.lost = true;
       if (this.ws === ws) this.ws = null;
       if (this.count > 0) {
         const baseDelay = Math.min(10_000, 400 * 2 ** this.retry++);
@@ -238,6 +256,7 @@ export class MultiplexedEvents implements EventBus {
   private frameSocket: EventsSocket | null = null;
   private framePages: readonly string[] | null = null;
   private muxConnected = false;
+  private lost = false;
   private subQueued = false;
 
   constructor(
@@ -266,7 +285,7 @@ export class MultiplexedEvents implements EventBus {
     }
     let set = this.subs.get(type);
     const addedType = !set;
-    if (!set) this.subs.set(type, (set = new Set()));
+    if (!set) { set = new Set(); this.subs.set(type, set); }
     set.add(cb);
     if (addedType) this.syncSubs();
     if (type === "hello" && this.muxConnected) {
@@ -309,7 +328,8 @@ export class MultiplexedEvents implements EventBus {
       const hello: MiniEvent = { type: "hello", at: Date.now(), actor: { kind: "app", appId: this.appId } };
       this.subs.get("hello")?.forEach((cb) => { try { cb(hello); } catch (err) { console.error("[mini] event handler failed", err); } });
       this.subs.get("*")?.forEach((cb) => { try { cb(hello); } catch (err) { console.error("[mini] event handler failed", err); } });
-    }
+      if (this.lost) { this.lost = false; tellGap(this.subs); }
+    } else if (!connected) this.lost = true;
   }
 
   get connected(): boolean {

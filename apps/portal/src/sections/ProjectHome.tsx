@@ -1,24 +1,37 @@
 // A project's shared home (Prompt 21): what the team is working on, what needs me and where the
-// evidence is. Every row is a view over existing records — the project's board tasks and the
-// snapshots shared to it — and opens in the app that owns it: tasks and reviews in Team Board on
-// the card, evidence in Shared. Personal boards, chats and files never reach this view: the tasks
-// are the project's own and the server only lists snapshots the caller may see in this project.
+// evidence is. Every row is a view over existing records — the project's board tasks, what the team
+// keeps or discusses here (TeamItems.tsx), what is ahead (ComingUp.tsx), what people did lately (ProjectChanges.tsx) and the snapshots shared to it — and opens in the app that
+// owns it: tasks and reviews in Team Board on the card, evidence in Shared. Personal boards, chats and
+// files never reach this view: the tasks and the team's items are the project's own and the server
+// only lists snapshots the caller may see in this project.
+import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Pill, Section, Select, Tile, ago, textPx } from "@mini/kit";
+import { Button, LinkButton, Pill, Section, Select, Tile, ago } from "@mini/kit";
 import * as api from "../portal";
 import { toPortalError } from "../host";
 import { Async, Note, run, useBusy, useResource } from "../kitx";
 import { useSession } from "../session";
-import { bare } from "../util";
-import { dueText, type ProjectRow } from "../projects";
+import { bare, plural } from "../util";
+import { dueText, isClosed, type ProjectRow } from "../projects";
 import { snapshotIcon, snapshotLabel } from "../collab";
 import { HOME_LIMIT, canPin, evidenceIsCurrent, ofProject, pinCandidates, projectHome, type NextItem, type ReviewItem } from "../projectHome";
 import type { OrgTask, SnapshotMeta } from "../types";
 import { LINK_LIMIT, MAX_PORTFOLIOS_READ, linkLine, projectLinks, type LinkData, type LinkRow } from "../portfolioLinks";
 import { openBoard } from "./Projects";
+import { NeedHelp } from "./NeedHelp";
 import { DocumentReviews } from "./DocumentReviews";
+import { Rows, List } from "../moves";
+import { mayDecideTask, mayWriteTasks } from "../answerHere";
+import { Below, meOf, useKeptRows, type Slots } from "./answerParts";
+import { TaskApproval } from "./TaskApproval";
+import { ProjectComingUp } from "./ComingUp";
+import { ProjectChanges } from "./ProjectChanges";
+import { ProjectItems } from "./TeamItems";
+import { ProjectApps } from "./ProjectApps";
+import { ProjectTalk } from "./ProjectTalk";
+import { WriteUp } from "./WriteUp";
 
-export function ProjectHome({ row, tasks, today }: { row: ProjectRow; tasks: OrgTask[] | undefined; today: string }) {
+export function ProjectHome({ row, tasks, today, onTab }: { row: ProjectRow; tasks: OrgTask[] | undefined; today: string; onTab: (tab: "overview" | "updates" | "milestones") => void }) {
   const s = useSession();
   const org = bare(s.org.id);
   const pid = row.projectId ? bare(row.projectId) : "";
@@ -43,28 +56,50 @@ export function ProjectHome({ row, tasks, today }: { row: ProjectRow; tasks: Org
   );
   const where = { workspaceId: row.workspaceId, projectId: row.projectId };
   const openTask = (t: OrgTask) => openBoard(s, { ...where, task: t.id });
+  // An approval is decided in its row (TaskApproval), by whoever may; the row stays until it is done.
+  const reviews = useKeptRows(useMemo(() => home.reviews.map(r => ({ ...r, key: r.task.id })), [home.reviews]));
+  const decides = reviews.rows.some(r => r.kind === "approval" || reviews.keeps(r.key)) && mayDecideTask(meOf(s), row.workspaceId, row.projectId);
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
+    <HomeParts>
       {home.missing.length > 0 && (
         <Note icon="info">{home.missing.map((m) => <div key={m}>{m}</div>)}</Note>
       )}
 
-      <Section title="Next up" sub={more(home.nextTotal)} right={<Button size="sm" kind="ghost" onClick={() => openBoard(s, where)}>Open board</Button>}>
+      <ProjectApps row={row} />
+
+      <Section title="Next up" sub={firstOf(home.nextTotal)} right={pid && !isClosed(row) && <WriteUp key={JSON.stringify([s.account, s.me.user.id, org, row.workspaceId, pid])} row={row} projectId={pid} tasks={tasks} today={today} />}>
         {tasks === undefined ? <div class="muted">Task list unavailable.</div> : home.next.length === 0
-          ? <div class="muted" style={{ fontSize: textPx(12.5) }}>No open tasks outside review. Add the next piece of work on the project board.</div>
-          : <ul class="portal-list" aria-label={`Next tasks in ${row.name}`}>{home.next.map((n) => <NextRow key={n.task.id} n={n} today={today} onOpen={openTask} />)}</ul>}
+          ? <div class="muted" style={{ fontSize: "var(--pt-fs-sm)" }}>No open tasks outside review. Add the next piece of work on the project board.</div>
+          : <>
+            <NextTasks items={home.next} today={today} label={`Next tasks in ${row.name}`} onOpen={openTask} />
+            {home.nextTotal > HOME_LIMIT && <div class="portal-showmore"><LinkButton tone="muted" onClick={() => openBoard(s, row)}>{`See all ${home.nextTotal} on the board`}</LinkButton></div>}
+          </>}
       </Section>
 
-      <Section title="Waiting for review" sub={reviewSub(home.reviewTotal, home.reviewsForMe)}>
-        {tasks === undefined ? <div class="muted">Review list unavailable.</div> : home.reviews.length === 0
-          ? <div class="muted" style={{ fontSize: textPx(12.5) }}>Nothing is waiting for review in this project.</div>
-          : <ul class="portal-list" aria-label={`Reviews in ${row.name}`}>{home.reviews.map((r) => <ReviewRow key={r.task.id} r={r} onOpen={openTask} />)}</ul>}
-      </Section>
+      <NeedHelp key={JSON.stringify([s.account, s.me.user.id, org, pid])} row={row} tasks={tasks} onOpen={openTask} />
+
+      {/* The target date and its "Add to Schedule" are in Overview. */}
+      <ProjectComingUp row={row} today={today} onTarget={() => onTab("overview")} />
+
+      <ProjectTalk row={row} />
+
+      <ProjectItems row={row} />
+
+      {/* Here while something waits: an empty queue is nothing to read past. */}
+      {(tasks === undefined || reviews.rows.length > 0) && <Section title="Waiting for review" sub={reviewSub(home.reviewTotal, home.reviewsForMe)}>
+        {tasks === undefined ? <div class="muted">Review list unavailable.</div>
+          : <List class="portal-list" aria-label={`Reviews in ${row.name}`}>{reviews.rows.map((r) => decides && (r.kind === "approval" || reviews.keeps(r.key))
+            ? <TaskApproval key={r.key} taskId={r.key} since={r.task.updatedAt} canTell={mayWriteTasks(meOf(s), row.workspaceId, row.projectId)} keep={on => reviews.keep(r.key, on)} onDecided={() => {}}>{answer => <ReviewRow r={r} onOpen={openTask} answer={answer} />}</TaskApproval>
+            : <ReviewRow key={r.key} r={r} onOpen={openTask} />)}</List>}
+      </Section>}
+
+      <ProjectChanges row={row} tasks={tasks} shared={evidence.items} onTab={onTab} />
 
       {pid && <AcrossProjects key={JSON.stringify([s.account, s.portalOrigin ?? s.portalHost, s.me.user.id, org, row.workspaceId, pid])}
         account={s.account} org={org} project={pid} projectName={row.name} />}
-      {pid && <DocumentReviews projectId={pid} />}
+      {pid && <DocumentReviews projectId={pid} wanted={s.nav?.params.review}
+        team={{ account: s.account, org, workspace: bare(row.workspaceId), project: pid, me: { id: bare(s.me.user.id), name: s.me.user.name } }} />}
 
       <Section title="Pinned evidence" right={<Button size="sm" kind="ghost" onClick={() => s.go("shared", { tab: "snapshots" })}>All shared</Button>}>
         <Async res={{ ...shared, data: evidence.items }} rows={2}>
@@ -72,9 +107,12 @@ export function ProjectHome({ row, tasks, today }: { row: ProjectRow; tasks: Org
             checking={shared.loading} unavailable={!!shared.error} onChanged={shared.reload} />}
         </Async>
       </Section>
-    </div>
+    </HomeParts>
   );
 }
+
+/** The parts of a Home under each other, a project's and a workspace's alike. */
+export const HomeParts = ({ children }: { children: ComponentChildren }) => <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>{children}</div>;
 
 function AcrossProjects({ account, org, project, projectName }: { account: string; org: string; project: string; projectName: string }) {
   const [scope] = useState(() => new AbortController());
@@ -110,15 +148,14 @@ function AcrossProjects({ account, org, project, projectName }: { account: strin
   const checkingLinkedWork = current() && checking;
   if (!rows.length && !data?.incomplete && !data?.bounded && !links.error && !checkingLinkedWork) return null;
   return <Section title="Across projects" sub={rows.length > LINK_LIMIT ? `${shown} of ${rows.length} loaded` : undefined}>
-    {(data?.incomplete || links.error || checkingLinkedWork) && <Note icon="warn">
-      {checkingLinkedWork ? <span role="status">Checking linked work…</span> : "Some linked work could not be checked."}{" "}
-      <Button size="sm" disabled={links.loading || checkingLinkedWork} onClick={() => void retry()}>Retry linked work</Button>
+    {(data?.incomplete || links.error || checkingLinkedWork) && <Note icon="warn" action={<Button size="sm" disabled={links.loading || checkingLinkedWork} onClick={() => void retry()}>Retry linked work</Button>}>
+      {checkingLinkedWork ? <span role="status">Checking linked work…</span> : "Some linked work could not be checked."}
     </Note>}
     {data?.bounded && <p class="muted">This view checks at most the first {MAX_PORTFOLIOS_READ} portfolios.</p>}
-    {rows.length > 0 && <ul class="portal-list" aria-label={`Work in other projects linked to ${projectName}`}>
+    {rows.length > 0 && <List class="portal-list" aria-label={`Work in other projects linked to ${projectName}`}>
       {rows.slice(0, shown).map(r => <LinkItemRow key={r.key} r={r} />)}
-    </ul>}
-    {rows.length > LINK_LIMIT && <div><Button size="sm" kind="ghost"
+    </List>}
+    {rows.length > LINK_LIMIT && <div><Button class="pt-flush" size="sm" kind="ghost"
       onClick={() => setLimit(next ? shown + next : LINK_LIMIT)}>
       {next ? `Show ${next} more linked ${next === 1 ? "item" : "items"}` : `Show first ${LINK_LIMIT} linked items`}
     </Button></div>}
@@ -139,23 +176,30 @@ function LinkItemRow({ r }: { r: LinkRow }) {
   );
 }
 
-const more = (total: number) => total > HOME_LIMIT ? `${HOME_LIMIT} of ${total}` : undefined;
+/** Beside the title of a list that shows only its first few: "5 of 12". */
+export const firstOf = (total: number) => total > HOME_LIMIT ? `${HOME_LIMIT} of ${total}` : undefined;
 function reviewSub(total: number, mine: number): string | undefined {
   if (total === 0) return undefined;
-  const base = more(total) ?? `${total}`;
+  const base = firstOf(total) ?? `${total}`;
   return mine > 0 ? `${base} · ${mine} need${mine === 1 ? "s" : ""} you` : base;
+}
+
+/** The rows of "Next up", here and on a workspace's Home. */
+export function NextTasks({ items, today, label, onOpen }: { items: readonly NextItem[]; today: string; label: string; onOpen: (t: OrgTask) => void }) {
+  return <List class="portal-list" aria-label={label}>{items.map((n) => <NextRow key={n.task.id} n={n} today={today} onOpen={onOpen} />)}</List>;
 }
 
 function NextRow({ n, today, onOpen }: { n: NextItem; today: string; onOpen: (t: OrgTask) => void }) {
   const t = n.task;
+  const facts = [t.columnName ?? "To do", n.mine ? "Yours" : t.assigneeLabel || "Unassigned",
+    t.blockedBy?.length ? `Waiting on ${plural(t.blockedBy.length, "task")}` : ""].filter(Boolean);
   return (
     <li class="portal-row">
-      <button type="button" class="portal-rowbtn" onClick={() => onOpen(t)} aria-label={`Open ${t.title} in Team Board`}>
+      <button type="button" class="portal-rowbtn" onClick={() => onOpen(t)} aria-label={[t.title, ...facts, n.blocked ? "Blocked" : "", t.due ? dueText(t.due, today) : "", "Open in Board"].filter(Boolean).join(". ")}>
         <span style={{ flex: 1, minWidth: 0 }}>
           <span class="ell" style={{ display: "block", fontSize: "var(--fs-body)" }}>{t.title}</span>
           <span class="muted ell" style={{ display: "block", fontSize: "var(--fs-meta)" }}>
-            {t.columnName ?? "To do"} · {n.mine ? "Yours" : t.assigneeLabel || "Unassigned"}
-            {t.blockedBy?.length ? ` · Waiting on ${t.blockedBy.length} task${t.blockedBy.length === 1 ? "" : "s"}` : ""}
+            {facts.join(" · ")}
           </span>
         </span>
         {n.blocked && <Pill kind="warn">Blocked</Pill>}
@@ -165,20 +209,21 @@ function NextRow({ n, today, onOpen }: { n: NextItem; today: string; onOpen: (t:
   );
 }
 
-function ReviewRow({ r, onOpen }: { r: ReviewItem; onOpen: (t: OrgTask) => void }) {
+function ReviewRow({ r, onOpen, answer }: { r: ReviewItem; onOpen: (t: OrgTask) => void; answer?: Slots }) {
   const t = r.task;
+  const facts = [r.kind === "approval" ? "Agent run approval" : (t.columnName ?? "In review"), t.assigneeLabel || "Unassigned", t.updatedAt ? ago(t.updatedAt) : ""].filter(Boolean);
   return (
-    <li class="portal-row">
-      <button type="button" class="portal-rowbtn" onClick={() => onOpen(t)} aria-label={`Open ${t.title} in Team Board to review`}>
+    <li class={`portal-row${answer ? " pt-answer-row" : ""}`}>
+      <button type="button" class="portal-rowbtn" onClick={() => onOpen(t)} aria-label={[t.title, ...facts, r.needsMe ? "Needs you" : "", "Open in Board to review"].filter(Boolean).join(". ")}>
         <span style={{ flex: 1, minWidth: 0 }}>
           <span class="ell" style={{ display: "block", fontSize: "var(--fs-body)" }}>{t.title}</span>
           <span class="muted ell" style={{ display: "block", fontSize: "var(--fs-meta)" }}>
-            {r.kind === "approval" ? "Agent run approval" : `In ${t.columnName ?? "review"}`} · {t.assigneeLabel || "Unassigned"}
-            {t.updatedAt ? ` · ${ago(t.updatedAt)}` : ""}
+            {facts.join(" · ")}
           </span>
         </span>
         {r.needsMe && <Pill kind="progress">Needs you</Pill>}
       </button>
+      {answer?.actions}<Below panel={answer?.panel} />
     </li>
   );
 }
@@ -194,7 +239,7 @@ function Pinned({ row, list, pinned, pinsKnown, checking, unavailable, onChanged
   pinsWritable.current = pinsKnown && list !== null;
   useLayoutEffect(() => () => { pinsWritable.current = false; }, []);
   const choose = (id: string) => { currentPick.current = id; setPick(id); };
-  if (list === null) return <div class="muted" style={{ fontSize: textPx(12.5) }}>Shared items are not available on this portal.</div>;
+  if (list === null) return <div class="muted" style={{ fontSize: "var(--pt-fs-sm)" }}>Shared items are not available on this portal.</div>;
   const mayPin = (m: SnapshotMeta) => pinsKnown && canPin(m, s.me.user.id, row.manages);
   const candidates = pinsKnown ? pinCandidates(ofProject(list, row.projectId ?? "")).filter(mayPin) : [];
   const validPick = candidates.some(item => item.id === pick);
@@ -221,11 +266,11 @@ function Pinned({ row, list, pinned, pinsKnown, checking, unavailable, onChanged
       {pinned.length === 0
         ? checking ? <p role="status" class="muted">Checking pinned evidence…</p>
           : unavailable ? null
-          : <div class="muted" style={{ fontSize: textPx(12.5) }}>{list.length === 0
+          : <div class="muted" style={{ fontSize: "var(--pt-fs-sm)" }}>{list.length === 0
             ? "Nothing has been shared to this project yet. Share a board, run, note or report to the project from its app."
             : "Nothing pinned yet. Pin the few items a teammate should read first."}</div>
         : (
-          <ul class="portal-list" aria-label={`Pinned evidence in ${row.name}`}>
+          <Rows keys={pinned.map((m) => m.id)} class="portal-list" aria-label={`Pinned evidence in ${row.name}`}>
             {pinned.map((m) => (
               <li key={m.id} class="portal-row">
                 <button type="button" class="portal-rowbtn" onClick={() => { if (evidenceIsCurrent(m)) s.go("shared", { tab: "snapshots", snapshot: m.id }); }} aria-label={`Open ${m.title} in Shared`}>
@@ -235,15 +280,15 @@ function Pinned({ row, list, pinned, pinsKnown, checking, unavailable, onChanged
                     <span class="muted ell" style={{ display: "block", fontSize: "var(--fs-meta)" }}>{snapshotLabel(m.kind)} · {m.authorName ?? s.nameOf(m.authorId)} · {ago(m.createdAt)}</span>
                   </span>
                 </button>
-                {mayPin(m) && <Button size="sm" kind="ghost" disabled={busy} onClick={() => void setPin(m.id, false)}>Unpin</Button>}
+                {mayPin(m) && <Button size="sm" kind="ghost" disabled={busy} label={`Unpin ${m.title}`} onClick={() => void setPin(m.id, false)}>Unpin</Button>}
               </li>
             ))}
-          </ul>
+          </Rows>
         )}
       {candidates.length > 0 && pinned.length < HOME_LIMIT && (
         <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "flex-end" }}>
           <Select label="Pin a shared item" width={260} value={validPick ? pick : ""} options={[{ value: "", label: "Choose…" }, ...candidates.map((m) => ({ value: m.id, label: `${m.title} (${snapshotLabel(m.kind)})` }))]} disabled={busy} onChange={id => { if (!writing.current) choose(id); }} />
-          <Button size="sm" disabled={!validPick || busy} onClick={() => void setPin(currentPick.current, true)}>Pin</Button>
+          <Button disabled={!validPick || busy} onClick={() => void setPin(currentPick.current, true)}>Pin</Button>
         </div>
       )}
     </div>

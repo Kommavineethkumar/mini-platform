@@ -4,6 +4,7 @@
 import { AppIcon, Icon, ago } from "@mini/kit";
 import { ICONS } from "@mini/kit";
 import type { KeptItem, KeptSource } from "@mini/sdk/kept";
+import { countWords } from "../shelf/model";
 import { sectionPrivate, type KeptGroup } from "./about";
 
 /** The app's icon, served by Mini for the app id Notes asked. */
@@ -24,7 +25,7 @@ function KeptRow({ item, source, lockRow, onOpen }: { item: KeptItem; source: Ke
     <button type="button" class="item kept-item" onClick={() => onOpen(item)}>
       <div class="top">
         {icon && <span class="kind" role="img" aria-label={source?.label} title={source?.label}><Icon name={icon} size={11} /></span>}
-        <span class="title">{item.title}</span>
+        <span class="title" dir="auto" title={item.title}>{item.title}</span>
         {lockRow && <span class="lock" role="img" aria-label={PRIVATE_WORDS} title={PRIVATE_WORDS}><Icon name="lock" size={11} /></span>}
         {item.pinned && <span class="pin" role="img" aria-label="Pinned"><Icon name="pin" size={11} /></span>}
         {item.updatedAt !== undefined && <span class="when">{ago(item.updatedAt)}</span>}
@@ -35,11 +36,12 @@ function KeptRow({ item, source, lockRow, onOpen }: { item: KeptItem; source: Ke
   );
 }
 
-export function KeptGroups({ groups, hostUrl, onOpen }: { groups: readonly KeptGroup[]; hostUrl: string; onOpen: (group: KeptGroup, item: KeptItem) => void }) {
+/** `part`: set on a second list in the same panel, so an app in both has a heading of its own in each. */
+export function KeptGroups({ groups, hostUrl, onOpen, part }: { groups: readonly KeptGroup[]; hostUrl: string; part?: string; onOpen: (group: KeptGroup, item: KeptItem) => void }) {
   return (
     <>
       {groups.map((g) => {
-        const head = `kept-${idPart(g.provider.appId)}`;
+        const head = `kept-${part ? `${part}-` : ""}${idPart(g.provider.appId)}`;
         return (
           <section key={g.provider.appId} class="about-app" aria-labelledby={head} data-app={g.provider.appId}>
             <h3 id={head} class="about-app-head">
@@ -52,13 +54,13 @@ export function KeptGroups({ groups, hostUrl, onOpen }: { groups: readonly KeptG
               return (
                 <section key={sec.id} class="about-sec" aria-labelledby={sid}>
                   <h4 id={sid} class="cap">
-                    {locked && <span class="lock" role="img" aria-label={PRIVATE_WORDS} title={PRIVATE_WORDS}><Icon name="lock" size={11} /></span>}
-                    {sec.label} <span class="num">{sec.total}</span>
+                    {/* After the name, as in the sources rail: before it, this heading alone would start further in than the rest. */}
+                    {sec.label} {locked && <span class="lock" role="img" aria-label={PRIVATE_WORDS} title={PRIVATE_WORDS}><Icon name="lock" size={11} /></span>} <span class="num">{countWords(sec.total)}</span>
                   </h4>
                   {sec.items.map((item) => (
                     <KeptRow key={`${item.source}\n${item.id}`} item={item} source={g.sources.get(item.source)} lockRow={!locked && g.sources.get(item.source)?.private === true} onOpen={(i) => onOpen(g, i)} />
                   ))}
-                  {sec.total > sec.items.length && <p class="about-more">{`and ${sec.total - sec.items.length} more`}</p>}
+                  {sec.total > sec.items.length && <p class="about-more">{`and ${countWords(sec.total - sec.items.length)} more`}</p>}
                 </section>
               );
             })}

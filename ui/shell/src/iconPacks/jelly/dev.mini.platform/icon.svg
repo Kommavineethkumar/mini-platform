@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><title>Platform tools</title>
+<g>
+<path d="M6 41L32 28L58 41Q62 43.5 58 46.5L36 59.5Q32 62 28 59.5L6 46.5Q2 43.5 6 41Z" fill="#9A1D80"/>
+</g>
+<g>
+<defs>
+  <linearGradient id="platform-body-2" gradientUnits="userSpaceOnUse" x1="22" y1="5" x2="38" y2="58">
+    <stop offset="0" stop-color="#FF8AEA"/>
+    <stop offset="0.53" stop-color="#FC78E2"/>
+    <stop offset="1" stop-color="#EC22C4"/>
+  </linearGradient>
+</defs>
+<path d="M6 20L28 5.5Q32 3 36 5.5L58 20Q62 23.5 58 27L36 41.5Q32 44 28 41.5L6 27Q2 23.5 6 20Z" fill="url(#platform-body-2)"/>
+</g>
+</svg>

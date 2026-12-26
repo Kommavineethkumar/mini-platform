@@ -3,7 +3,7 @@
 // that a file carries no signature Mini can check, and the permissions it will ask for. "Review and install" then runs the
 // usual install, whose review asks for each permission; nothing is installed before that.
 import { useRef, useState } from "preact/hooks";
-import { Button, Pill, textPx } from "@mini/kit";
+import { Button, Pill } from "@mini/kit";
 import { PackageError, previewChip, readPackage, type PackagePreview } from "./packageRead";
 
 export type PackagePick = { preview: PackagePreview; source: Record<string, unknown> };
@@ -54,7 +54,7 @@ export function PackagePreviewCard({ preview: p, onInstall, onCancel }: { previe
       <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>By {p.publisher} (not verified) · SHA-256 <span class="mono">{p.sha256.slice(0, 12)}</span></div>
       <div><Pill kind={p.grants ? "warn" : "ok"}>{previewChip(p)}</Pill></div>
       {asks.length > 0 && (
-        <ul style={{ margin: 0, paddingLeft: "var(--sp-35)", fontSize: textPx(12.5), display: "flex", flexDirection: "column", gap: "var(--sp-05)" }} aria-label="Permissions it asks for">
+        <ul style={{ margin: 0, paddingLeft: "var(--sp-35)", fontSize: "var(--fs-sm)", display: "flex", flexDirection: "column", gap: "var(--sp-05)" }} aria-label="Permissions it asks for">
           {asks.map((l) => <li key={l.id}><b style={{ fontWeight: "var(--fw-semibold)" }}>{l.title}</b>{l.reason ? <span class="muted"> · {l.reason}</span> : null}</li>)}
         </ul>
       )}

@@ -42,6 +42,11 @@ function hostSlot(host: unknown, point: string): string | null {
   return (p && isObj(p.ui) && str(p.ui.slot, 40)) || null;
 }
 
+/** What the add-on is given when one of `slots` is a row in the host's menu: the person decides with it, so it is said before an install. */
+export function handedNote(slots: readonly AddOnSlot[], hostName: string): string {
+  return slots.some((s) => s.slot === "context-menu") ? `When you pick its command, ${hostName} hands it what you are working on there. ${hostName} puts the answer in, and you can undo it.` : "";
+}
+
 /**
  * What the add-on fills in `hostId`: one entry per contribution to a point of that host (`contributes[point][]`), or, for a point
  * it extends with no contribution listed, one for the point. A contribution with its own `ui` and no slot declared by a known

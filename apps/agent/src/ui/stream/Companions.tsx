@@ -7,6 +7,7 @@
 // when its time comes, and a companion may suggest the time, Later.tsx). In a Room (Customs), each post is recorded as written
 // there (roomData.ts), so the stream can show one Room's entries and companions' echoes never reach across a wall.
 import { Button, useFieldId } from "@mini/kit";
+import { botIconFor } from "@mini/types";
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { cleanRoom } from "../../core/memory/rooms";
 import { repliesByNote, type StreamReply } from "../../core/stream/companions";
@@ -159,7 +160,7 @@ const replyWords = (r: Pick<StreamReply, "summary" | "text">) => `${r.summary}\n
  */
 function Face({ id, c, state = "idle" }: { id: string; c?: CompanionView; state?: CompanionView["avatar"] }) {
   const look = c?.look;
-  const face: BotFaceLook = { seed: look?.seed || id, hue: look?.hue, glyph: look?.glyph || undefined, src: c?.src };
+  const face: BotFaceLook = { seed: look?.seed || id, hue: look?.hue, glyph: look?.glyph || undefined, icon: look?.icon ?? botIconFor({ seed: look?.seed, title: c?.name, tagline: c?.focus }), src: c?.src, drawn: look?.drawn };
   return <BotLookFace look={face} state={state} size="sm" />;
 }
 
@@ -269,7 +270,7 @@ function AddForm({ onAdd, onDone }: { onAdd: (name: string, focus: string, onWai
       <input ref={nameRef} id={`${id}-name`} class="inp" value={name} maxLength={80} autoComplete="off" onInput={(e) => setName(e.currentTarget.value)} />
       <label class="lbl" for={`${id}-focus`}>Focus (optional)</label>
       <input id={`${id}-focus`} class="inp" value={focus} maxLength={80} placeholder="Pushes back on plans" autoComplete="off" aria-describedby={`${id}-note`} onInput={(e) => setFocus(e.currentTarget.value)} />
-      <p id={`${id}-note`} class="st-rail-hint" role="status" aria-live="polite">{note ?? "It only reads your notes. Change it any time in Bot Studio."}</p>
+      <p id={`${id}-note`} class="st-rail-hint" role="status" aria-live="polite">{note ?? "It only reads your notes. Change it any time in the bot's settings."}</p>
       <div class="st-comp-form-row">
         <Button type="submit" size="sm" kind="primary" disabled={saving || !name.trim()}>{saving ? "Adding" : "Add"}</Button>
         <Button size="sm" kind="ghost" onClick={onDone}>Cancel</Button>

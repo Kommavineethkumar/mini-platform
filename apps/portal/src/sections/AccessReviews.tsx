@@ -1,14 +1,15 @@
 // Access reviews (PO7): an admin starts a review of who can reach the organisation or one workspace, records keep or
 // remove for each person with a reason, and closes it. Removals are carried out by the portal when the review closes.
 import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, DateField, Dialog, Field, KV, Pill, SegBar, Select, Sheet, TextArea, Who, ago } from "@mini/kit";
+import { Button, DateField, Dialog, Field, KV, Pill, SegBar, Select, Sheet, TextArea, ago } from "@mini/kit";
 import * as api from "../portal";
-import { Async, EmptyState, ErrorState, LoadingRows, Note, confirmDialog, run, toast, useBusy, useResource } from "../kitx";
+import { Async, EmptyState, ErrorState, LoadingRows, Note, Who, confirmDialog, run, toast, useBusy, useResource } from "../kitx";
 import { useSession } from "../session";
 import { REVIEW_NOTE_MAX, canCloseReview, decisionError, reviewProgress, reviewScopeLabel, reviewScopes } from "../governance";
 import { ROLE_LABEL, type OrgRole } from "../perms";
 import { bare, fmtDate, plural } from "../util";
 import type { AccessReview, AccessReviewItem, ReviewDecision } from "../types";
+import { Rows } from "../moves";
 
 export function AccessReviews({ org }: { org: string }) {
   const s = useSession();
@@ -23,12 +24,12 @@ export function AccessReviews({ org }: { org: string }) {
     <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)" }}>
       <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", flexWrap: "wrap" }}>
         <span class="muted" style={{ flex: 1, fontSize: "var(--fs-sm)", minWidth: 200 }}>Confirm, at least every quarter, that everyone who can reach your data still needs to. Each decision needs a reason for the activity log.</span>
-        {scopes.length > 0 && <Button kind="primary" icon="shield" onClick={() => setStarting(true)}>Start access review</Button>}
+        {scopes.length > 0 && !(res.data && list.length === 0) && <Button kind="primary" icon="shield" onClick={() => setStarting(true)}>Start access review</Button>}
       </div>
       <Async res={res} rows={3} isEmpty={(d) => !d || d.length === 0}
         empty={<EmptyState icon="shield" title="No access reviews yet" sub="Start one to go through who has access, person by person." action={scopes.length ? <Button kind="primary" onClick={() => setStarting(true)}>Start access review</Button> : undefined} />}>
         {() => (
-          <ul class="portal-list" aria-label="Access reviews">
+          <Rows keys={list.map((r) => r.id)} class="portal-list" aria-label="Access reviews">
             {list.map((r) => {
               const p = reviewProgress(r.items, r);
               return (
@@ -46,7 +47,7 @@ export function AccessReviews({ org }: { org: string }) {
                 </li>
               );
             })}
-          </ul>
+          </Rows>
         )}
       </Async>
       {starting && <StartReview org={org} scopes={scopes} onClose={() => setStarting(false)} onStarted={async (r) => { setStarting(false); await res.reload(); setOpenId(r.id); }} />}
@@ -89,8 +90,8 @@ function StartReview({ org, scopes, onClose, onStarted }: { org: string; scopes:
     <Dialog title="Start an access review" sub="Everyone with access is listed. Nothing changes until you close the review." width={460} onClose={close}
       footer={<><Button onClick={close}>Cancel</Button><Button kind="primary" disabled={busy} onClick={start}>Start review</Button></>}>
       <Select label="Review access to" value={scope} options={scopes} disabled={busy} onChange={setScope} />
-      <Field label="Name" disabled={busy} value={title} onInput={setTitle} placeholder="Optional, for example Q4 review" />
-      <DateField label="Finish by" disabled={busy} value={due} onInput={setDue} hint="Optional." />
+      <Field label="Name (optional)" disabled={busy} value={title} onInput={setTitle} placeholder="For example Q4 review" />
+      <DateField label="Finish by (optional)" disabled={busy} value={due} onInput={setDue} />
     </Dialog>
   );
 }
@@ -167,11 +168,11 @@ function ReviewSheet({ org, id, onClose, onChanged }: { org: string; id: string;
           {r.dueAt && open && <KV keyWidth={100} rows={[["Finish by", fmtDate(r.dueAt)]]} />}
           {open && items.length > 0 && (
             <div class="portal-toolbar">
-              <Select<"all" | "left"> label="" width={180} value={filter} onChange={setFilter} options={[{ value: "left", label: "Left to decide" }, { value: "all", label: "Everyone" }]} />
+              <Select<"all" | "left"> ariaLabel="People shown" width={180} value={filter} onChange={setFilter} options={[{ value: "left", label: "Left to decide" }, { value: "all", label: "Everyone" }]} />
             </div>
           )}
           {shown.length === 0 ? <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{items.length ? "Everyone here has a decision." : "Nobody has access in this scope."}</div> : (
-            <ul class="portal-list" aria-label="People in this review">
+            <Rows keys={shown.map((i) => i.userId)} view={filter} class="portal-list" aria-label="People in this review">
               {shown.map((i) => (
                 <li key={i.userId} class="portal-row" style={{ alignItems: "flex-start", flexWrap: "wrap", padding: "var(--sp-2) 0" }}>
                   <div style={{ flex: "1 1 200px", minWidth: 0, display: "flex", flexDirection: "column", gap: "var(--sp-1)" }}>
@@ -183,14 +184,14 @@ function ReviewSheet({ org, id, onClose, onChanged }: { org: string; id: string;
                     )}
                   </div>
                   {open && (
-                    <span style={{ display: "inline-flex", gap: "var(--sp-1)", flex: "none" }}>
+                    <span style={{ display: "inline-flex", gap: "var(--sp-2)", flex: "none" }}>
                       <Button size="sm" kind={i.decision === "keep" ? "primary" : undefined} onClick={() => beginDecision(i, "keep")} label={`Keep ${i.name || i.email}${i.decision === "keep" ? " (chosen)" : ""}`}>Keep</Button>
                       <Button size="sm" kind={i.decision === "remove" ? "danger" : undefined} onClick={() => beginDecision(i, "remove")} label={`Remove ${i.name || i.email}${i.decision === "remove" ? " (chosen)" : ""}`}>Remove</Button>
                     </span>
                   )}
                 </li>
               ))}
-            </ul>
+            </Rows>
           )}
         </>
       )}
@@ -232,10 +233,10 @@ function DecideDialog({ review, item, draft, onClose, onDone }: { review: Access
           composing.current = false;
           if (!life.sending && event.target instanceof HTMLTextAreaElement) setNote(event.target.value);
         }}>
-        <TextArea label="Reason" rows={3} value={note} onInput={setNote} disabled={busy} placeholder={decision === "keep" ? "For example: on the support rota" : "For example: moved to another team"} />
+        <TextArea label="Reason" required invalid={show && !!err} describedBy="review-reason-e" rows={3} value={note} onInput={setNote} disabled={busy} placeholder={decision === "keep" ? "For example: on the support rota" : "For example: moved to another team"} />
       </div>
       <div class="hint" style={{ display: "flex", gap: "var(--sp-2)" }}>
-        {show && err ? <span role="alert" style={{ color: "var(--danger-ink)" }}>{err}</span> : <span>Kept in the activity log with your name.</span>}
+        {show && err ? <span id="review-reason-e" role="alert" style={{ color: "var(--danger-ink)" }}>{err}</span> : <span>Kept in the activity log with your name.</span>}
         <span class="num" style={{ marginLeft: "auto" }}>{note.length} of {REVIEW_NOTE_MAX}</span>
       </div>
     </Dialog>

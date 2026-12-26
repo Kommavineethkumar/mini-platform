@@ -34,8 +34,8 @@ describe("IconSwapButton", () => {
     expect(b.classList.contains("mk-swap-ib")).toBe(true);
     expect(b.dataset.state).toBe("idle");
     const [rest, act2] = qa(".mk-swap-icon");
-    expect(rest!.dataset.on).toBe("1");
-    expect(act2!.dataset.on).toBe("0");
+    expect(rest.dataset.on).toBe("1");
+    expect(act2.dataset.on).toBe("0");
     expect(css).toMatch(/\.mk-swap-ib\s*\{[^}]*min-width:\s*var\(--icon-hit\)[^}]*height:\s*var\(--icon-hit\)[^}]*border-radius:\s*var\(--r-sm\)/);
   });
 
@@ -59,17 +59,17 @@ describe("IconSwapButton", () => {
     vi.useFakeTimers();
     mount(<><IconSwapButton icon="copy" activeIcon="check" label="A" resetAfter={300} /><IconSwapButton icon="copy" activeIcon="check" label="B" resetAfter={0} /></>);
     const [a, b] = qa("button");
-    click(a!); click(b!);
+    click(a); click(b);
     act(() => { vi.advanceTimersByTime(300); });
-    expect(a!.dataset.state).toBe("idle");
+    expect(a.dataset.state).toBe("idle");
     act(() => { vi.advanceTimersByTime(10_000); });
-    expect(b!.dataset.state).toBe("active");
+    expect(b.dataset.state).toBe("active");
   });
 
   it("stays idle when the handler returns false, and when disabled", async () => {
     mount(<><IconSwapButton icon="copy" activeIcon="check" label="A" onClick={() => false} /><IconSwapButton icon="copy" activeIcon="check" label="B" onClick={async () => false} /><IconSwapButton icon="copy" activeIcon="check" label="C" disabled /></>);
     const [a, b, c] = qa("button");
-    await act(async () => { a!.click(); b!.click(); c!.click(); await Promise.resolve(); });
+    await act(async () => { a.click(); b.click(); c.click(); await Promise.resolve(); });
     expect(qa("button").map((x) => x.dataset.state)).toEqual(["idle", "idle", "idle"]);
   });
 
@@ -140,7 +140,7 @@ describe("ModelEffortSelector", () => {
   it("lights detents up to the chosen effort and picks one on click", () => {
     mount(<EffortHost />);
     expect(qa(".mk-detent").map((d) => d.classList.contains("on"))).toEqual([true, true, false, false]);
-    click(qa(".mk-detent")[3]!);
+    click(qa(".mk-detent")[3]);
     expect(q('[role="slider"]').getAttribute("aria-valuetext")).toBe("Max");
     expect(qa(".mk-detent.cur").map((d) => d.dataset.effort)).toEqual(["max"]);
   });
@@ -151,7 +151,7 @@ describe("ModelEffortSelector", () => {
     const rg = q('[role="radiogroup"]');
     key(rg, "ArrowRight"); key(rg, "ArrowRight"); key(rg, "ArrowLeft");
     expect(onModel.mock.calls.map((c) => c[0])).toEqual(["deep", "fast", "deep"]);
-    expect(qa('[role="radio"]')[2]!.getAttribute("aria-checked")).toBe("true");
+    expect(qa('[role="radio"]')[2].getAttribute("aria-checked")).toBe("true");
   });
 
   it("ignores keys when disabled", () => {
@@ -179,7 +179,7 @@ describe("ModelEffortSelector", () => {
   it("shows an unavailable provider disabled with its reason, and arrows skip it", () => {
     const onM = vi.fn();
     mount(<ModelEffortSelector models={GROUPED} model="b/gpt" effort="low" onModelChange={onM} onEffortChange={() => {}} />);
-    const dead = qa('[role="radio"]')[3]!;
+    const dead = qa('[role="radio"]')[3];
     expect(dead.hasAttribute("disabled")).toBe(true);
     expect(dead.textContent).toContain("Ollama isn't running.");
     click(dead);
@@ -214,14 +214,14 @@ describe("MetricExplainer", () => {
     const pop = q(`#${b.getAttribute("aria-controls")}`);
     expect(b.getAttribute("aria-expanded")).toBe("false");
     expect(pop.hidden).toBe(true);
-    expect(pop.getAttribute("role")).toBe("region");
+    expect(pop.localName).toBe("section");
     expect(pop.getAttribute("aria-label")).toBe("Memory breakdown");
     click(b);
     expect(b.getAttribute("aria-expanded")).toBe("true");
     expect(pop.hidden).toBe(false);
     expect(qa("dt").map((d) => d.textContent)).toEqual(["Browser", "Agent"]);
     expect(qa("dd").map((d) => d.textContent)).toEqual(["1.2 GB", "0.8 GB"]);
-    expect((qa(".mk-metric-bar > span")[0]!).style.transform).toBe("scaleX(0.6)");
+    expect((qa(".mk-metric-bar > span")[0]).style.transform).toBe("scaleX(0.6)");
     expect(pop.textContent).toContain("Last 5 minutes");
     key(b, "Escape");
     expect(b.getAttribute("aria-expanded")).toBe("false");
@@ -259,7 +259,7 @@ describe("RewindScrubber", () => {
     expect(s.getAttribute("aria-valuetext")).toBe("Renamed section, 1 min ago");
     expect(qa(".mk-rewind-tick").length).toBe(3);
     expect(q(".mk-rewind-time").classList.contains("num")).toBe(true);
-    expect(q(".mk-rewind-time time").textContent).toBe("11:59");
+    expect(q(".mk-rewind-time time").textContent).toBe(new Date(now - 60_000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }));
     const restore = qa("button").pop()! as HTMLButtonElement;
     expect(restore.textContent).toBe("Current");
     expect(restore.disabled).toBe(true);
@@ -290,7 +290,7 @@ describe("RewindScrubber", () => {
     mount(<RewindScrubber items={items} onRestore={() => {}} now={now} />);
     const ticks = qa(".mk-rewind-tick");
     expect(ticks.map((t) => t.style.left)).toEqual(["0%", "50%", "100%"]);
-    click(ticks[0]!);
+    click(ticks[0]);
     expect(q(".mk-rewind-label").textContent).toBe("First draft");
     expect(ticks.map((t) => t.classList.contains("on"))).toEqual([true, false, false]);
   });
@@ -304,10 +304,10 @@ describe("RewindScrubber", () => {
 
 describe("SetupChecklistCard", () => {
   const items = (done: boolean[], onAction = vi.fn()) => [
-    { id: "a", title: "Connect a model", done: done[0]!, actionLabel: "Connect", onAction },
-    { id: "b", title: "Import bookmarks", detail: "From Safari or Chrome", done: done[1]!, onAction },
-    { id: "c", title: "Pick a theme", done: done[2]! },
-    { id: "d", title: "Invite a teammate", done: done[3]! },
+    { id: "a", title: "Connect a model", done: done[0], actionLabel: "Connect", onAction },
+    { id: "b", title: "Import bookmarks", detail: "From Safari or Chrome", done: done[1], onAction },
+    { id: "c", title: "Pick a theme", done: done[2] },
+    { id: "d", title: "Invite a teammate", done: done[3] },
   ];
 
   it("shows a ring and a tabular `2 of 4 ready` count", () => {
@@ -327,12 +327,12 @@ describe("SetupChecklistCard", () => {
   it("draws the arc concentric with its track, from 12 o'clock", () => {
     mount(<ProgressRing done={1} total={4} size={40} stroke={4} />);
     const [track, arc] = qa("circle");
-    expect(track!.getAttribute("cx")).toBe(arc!.getAttribute("cx"));
-    expect(track!.getAttribute("r")).toBe(arc!.getAttribute("r"));
-    expect(track!.getAttribute("r")).toBe("18");
-    expect(arc!.getAttribute("transform")).toBe("rotate(-90 20 20)");
+    expect(track.getAttribute("cx")).toBe(arc.getAttribute("cx"));
+    expect(track.getAttribute("r")).toBe(arc.getAttribute("r"));
+    expect(track.getAttribute("r")).toBe("18");
+    expect(arc.getAttribute("transform")).toBe("rotate(-90 20 20)");
     const c = 2 * Math.PI * 18;
-    expect(Number(arc!.getAttribute("stroke-dashoffset"))).toBeCloseTo(c * 0.75, 5);
+    expect(Number(arc.getAttribute("stroke-dashoffset"))).toBeCloseTo(c * 0.75, 5);
   });
 
   it("offers actions only for steps not done, and marks done steps for assistive tech", () => {
@@ -340,7 +340,7 @@ describe("SetupChecklistCard", () => {
     mount(<SetupChecklistCard items={items([false, true, false, false], onAction)} />);
     const buttons = qa(".mk-setup-item button");
     expect(buttons.map((b) => b.textContent)).toEqual(["Connect"]);
-    click(buttons[0]!);
+    click(buttons[0]);
     expect(onAction).toHaveBeenCalledTimes(1);
     expect(qa(".mk-setup-item .t").map((t) => t.textContent)).toEqual(["Connect a model (to do)", "Import bookmarks (done)", "Pick a theme (to do)", "Invite a teammate (to do)"]);
   });

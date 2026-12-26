@@ -21,6 +21,7 @@ use tokio::sync::mpsc;
 
 const HOOK: &str = r#"(()=>{
  if(window.__miniAudio)return;
+ (SHARE)(window,p=>{try{window[BIND](JSON.stringify(p))}catch{}});
  let muted=INITIAL, last=null, timer=0;
  const media=new Set(), saved=new WeakMap(), graphs=new Map();
  const prop=Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype,'muted');
@@ -97,8 +98,14 @@ pub(super) enum MediaHook {
     Failed(String),
 }
 
+/// The page-side screen-share tracker, one function expression (`assets/automation/page-share.js`), without its header
+/// comment: the hook calls it with the window and a `send` that reports over the hook's binding.
+const SHARE: &str = include_str!("../../../../../assets/automation/page-share.js");
+
 fn hook_source(muted: bool, bind: &str) -> String {
-    HOOK.replace("INITIAL", if muted { "true" } else { "false" }).replace("BIND", &json!(bind).to_string())
+    let share = SHARE.split_once("*/").map_or(SHARE, |(_, code)| code).trim().trim_end_matches(';');
+    // `SHARE` goes in last so the tracker's own text is never taken for a placeholder.
+    HOOK.replace("INITIAL", if muted { "true" } else { "false" }).replace("BIND", &json!(bind).to_string()).replace("SHARE", share)
 }
 
 /// The script that applies a mute state to a document: it installs the hook first when the document has none (its
@@ -710,17 +717,30 @@ impl Chromium {
         t.audio.values().any(|v| *v)
     }
 
+    /// Whether any document of the page shares the screen (the `getDisplayMedia` video track of one is live).
+    fn sharing(t: &Tab) -> bool {
+        t.sharing.values().any(|v| *v)
+    }
+
+    /// Forgets what the documents of a session (or one of its contexts) reported, and tells the app what changed:
+    /// a document that went away no longer plays sound and no longer shares the screen.
     pub(super) fn clear_audio(&self, id: &str, session: &str, ctx: Option<i64>) {
         let t = { self.tabs.lock().unwrap().get(id).cloned() };
         let Some(t) = t else { return };
-        let before = Self::audible(&t);
-        let mut after = false;
+        let (heard, shared) = (Self::audible(&t), Self::sharing(&t));
+        let (mut after, mut sharing) = (false, false);
         self.update(id, |t| {
-            t.audio.retain(|(s, c), _| s != session || ctx.is_some_and(|ctx| ctx != *c));
+            let gone = |(s, c): &(String, i64)| s == session && ctx.is_none_or(|ctx| ctx == *c);
+            t.audio.retain(|k, _| !gone(k));
+            t.sharing.retain(|k, _| !gone(k));
             after = Self::audible(t);
+            sharing = Self::sharing(t);
         });
-        if before != after {
+        if heard != after {
             self.page_event(&t.app_id, id, "audible", json!({"audible":after,"muted":t.muted}));
+        }
+        if shared != sharing {
+            self.page_event(&t.app_id, id, "sharing", json!({"sharing":sharing}));
         }
     }
 
@@ -730,15 +750,28 @@ impl Chromium {
             return false;
         }
         let value = serde_json::from_str::<Value>(p["payload"].as_str().unwrap_or("")).ok();
-        if let (Some(audible), Some(ctx), Some(session)) = (value.and_then(|v| v["audible"].as_bool()), p["executionContextId"].as_i64(), session) {
+        let (Some(ctx), Some(session)) = (p["executionContextId"].as_i64(), session) else { return true };
+        let key = || (session.to_owned(), ctx);
+        if let Some(audible) = value.as_ref().and_then(|v| v["audible"].as_bool()) {
             let before = Self::audible(&t);
             let mut after = false;
             self.update(&id, |t| {
-                t.audio.insert((session.into(), ctx), audible);
+                t.audio.insert(key(), audible);
                 after = Self::audible(t);
             });
             if before != after {
                 self.page_event(&t.app_id, &id, "audible", json!({"audible":after,"muted":t.muted}));
+            }
+        }
+        if let Some(sharing) = value.as_ref().and_then(|v| v["sharing"].as_bool()) {
+            let before = Self::sharing(&t);
+            let mut after = false;
+            self.update(&id, |t| {
+                t.sharing.insert(key(), sharing);
+                after = Self::sharing(t);
+            });
+            if before != after {
+                self.page_event(&t.app_id, &id, "sharing", json!({"sharing":after}));
             }
         }
         true

@@ -11,7 +11,7 @@ import type { ComputePools } from "./compute";
 import type { ControlOrder } from "./portal";
 import { canOpenSection, type SectionId } from "./perms";
 import { formatUsd } from "./gateway";
-import { botFace } from "./bots";
+import { botDrawn } from "./bots";
 import { bare, plural, workspaceDisplayNames } from "./util";
 
 /** The Portal app's own Labs switch (manifest setting `labsFloor`, off by default; also in Settings › Labs). */
@@ -34,7 +34,7 @@ export interface FloorAgent {
   /** A run waiting for a decision or a step. */
   waiting: boolean;
   /** What the figure is drawn from: a team bot's own face, or the run's id. */
-  face: { seed: string; hue?: number; glyph?: string };
+  face: { seed: string; hue?: number; glyph?: string; icon?: string };
   label: string; open?: FloorTarget;
 }
 export interface FloorBudget { spentMicros: number; budgetMicros: number; level: "ok" | "near" | "over" }
@@ -150,7 +150,7 @@ export function buildFloor(input: FloorInput): Floor {
   for (const b of input.bots ?? []) {
     const r = roomFor(b.workspaceId);
     if (!r) continue;
-    r.agents.push({ id: `bot:${b.id}`, name: b.name || "Team bot", kind: "bot", running: false, waiting: false, face: botFace(b), label: `Team bot ${b.name || "without a name"}${b.role ? `, ${b.role}` : ""}.`, open: to("teambots") });
+    r.agents.push({ id: `bot:${b.id}`, name: b.name || "Team bot", kind: "bot", running: false, waiting: false, face: botDrawn(b), label: `Team bot ${b.name || "without a name"}${b.role ? `, ${b.role}` : ""}.`, open: to("teambots") });
   }
   // Shared Agent runs the viewer may read (the Agent runs's own list). Only runs going or waiting are drawn.
   for (const o of input.orders ?? []) {

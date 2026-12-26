@@ -80,7 +80,7 @@ pub fn parse_reference(s: &str) -> Option<(Host, String)> {
 // ---------------------------------------------------------------- the gate
 
 /// Whether the org has opted in to the pilot. Off until an org owner or admin turns it on.
-pub fn pilot_enabled(tx: &mut dyn Tx, org_id: &str) -> MiniResult<bool> {
+pub fn pilot_enabled(tx: &mut Tx<'_>, org_id: &str) -> MiniResult<bool> {
     Ok(tx.fed_share_pilot(org_id)?.is_some_and(|(on, _, _)| on))
 }
 
@@ -99,7 +99,7 @@ pub(super) fn recipient_of(fed: &FedCtx, raw: &str) -> MiniResult<(Address, Host
 }
 
 /// The snapshot behind a share: a live, project-scoped snapshot of this org that `user` can see and may share.
-fn shareable(tx: &mut dyn Tx, user: &User, org: &Org, snapshot_id: &str) -> MiniResult<SnapshotRow> {
+fn shareable(tx: &mut Tx<'_>, user: &User, org: &Org, snapshot_id: &str) -> MiniResult<SnapshotRow> {
     let s = tx.snapshot_by_id(snapshot_id)?.filter(|s| s.org_id == org.id).ok_or_else(|| MiniError::not_found("Snapshot not found."))?;
     let Some(project) = s.project_id.clone() else {
         return Err(MiniError::invalid("Only a snapshot of a project can be shared with a partner."));
@@ -108,7 +108,7 @@ fn shareable(tx: &mut dyn Tx, user: &User, org: &Org, snapshot_id: &str) -> Mini
         return Err(MiniError::not_found("Snapshot not found."));
     }
     if s.created_by != user.id && !perm::can(tx, user, Perm::ManageOrg, &Target::Org(org.id.clone()))? {
-        return Err(MiniError::forbidden("Only the person who made this snapshot or an org admin can share it outside the organization."));
+        return Err(MiniError::forbidden("Only the person who made this snapshot or an org admin can share it outside the organisation."));
     }
     if s.revoked_at.is_some() || s.expires_at <= now_ms() {
         return Err(MiniError::invalid("This snapshot is revoked or expired."));
@@ -121,7 +121,7 @@ fn shareable(tx: &mut dyn Tx, user: &User, org: &Org, snapshot_id: &str) -> Mini
 
 /// Select an existing, recipient-specific share for an agreement without opening or duplicating it.
 pub(super) fn result_candidate(
-    tx: &mut dyn Tx, user: &User, org: &str, id: &str, recipient: &Address,
+    tx: &mut Tx<'_>, user: &User, org: &str, id: &str, recipient: &Address,
 ) -> MiniResult<(ShareRow, SnapshotRow)> {
     let missing = || coded(
         MiniError::not_found("This result share is not available for this agreement."),
@@ -141,7 +141,7 @@ pub(super) fn result_candidate(
     Ok((s, snapshot))
 }
 
-fn sharer_name(tx: &mut dyn Tx, id: &str) -> MiniResult<String> {
+fn sharer_name(tx: &mut Tx<'_>, id: &str) -> MiniResult<String> {
     Ok(tx.user_by_id(id)?.map(|u| if u.name.trim().is_empty() { "Someone".to_string() } else { u.name }).unwrap_or_else(|| "Someone".into()))
 }
 
@@ -194,7 +194,7 @@ struct Plan {
 }
 
 /// Everything a share would do, without doing it. `blockers` say why it cannot go now.
-fn plan(tx: &mut dyn Tx, user: &User, org_key: &str, input: &ShareIn, fed: &FedCtx) -> MiniResult<Plan> {
+fn plan(tx: &mut Tx<'_>, user: &User, org_key: &str, input: &ShareIn, fed: &FedCtx) -> MiniResult<Plan> {
     let org = find_org(tx, org_key)?;
     perm::require(tx, user, Perm::ReadOrg, &Target::Org(org.id.clone()))?;
     let Some(me) = fed.host.clone().filter(|_| fed.enabled) else {
@@ -208,10 +208,10 @@ fn plan(tx: &mut dyn Tx, user: &User, org_key: &str, input: &ShareIn, fed: &FedC
     let body = message_body(&by, &snapshot.title, note.as_deref(), &reference(&me, &share_id));
     let mut blockers = Vec::new();
     if !pilot_enabled(tx, &org.id)? {
-        blockers.push(json!({"code": "share_pilot_off", "message": "Partner review is off for this organization."}));
+        blockers.push(json!({"code": "share_pilot_off", "message": "Partner review is off for this organisation."}));
     }
     if !org_policy(tx, &org.id)?.reaches(&Peer::Remote(host.clone()), None) {
-        blockers.push(json!({"code": "federation_denied", "message": format!("This organization does not exchange mail with {host}.")}));
+        blockers.push(json!({"code": "federation_denied", "message": format!("This organisation does not exchange mail with {host}.")}));
     }
     if tx.fed_shares_for_org(&org.id)?.iter().any(|s| s.snapshot_id == snapshot.id && s.revoked_at.is_none()) {
         blockers.push(json!({"code": "share_exists", "message": "This snapshot already has a live partner share. Revoke it first."}));
@@ -220,7 +220,7 @@ fn plan(tx: &mut dyn Tx, user: &User, org_key: &str, input: &ShareIn, fed: &FedC
 }
 
 /// `POST /orgs/{org}/partner-shares/preview`: the approved recipient and exactly what leaves, now and on each open.
-pub fn preview(tx: &mut dyn Tx, user: &User, org_key: &str, input: ShareIn, fed: &FedCtx) -> MiniResult<Value> {
+pub fn preview(tx: &mut Tx<'_>, user: &User, org_key: &str, input: ShareIn, fed: &FedCtx) -> MiniResult<Value> {
     let p = plan(tx, user, org_key, &input, fed)?;
     let by = sharer_name(tx, &p.snapshot.created_by)?;
     Ok(json!({
@@ -232,14 +232,14 @@ pub fn preview(tx: &mut dyn Tx, user: &User, org_key: &str, input: ShareIn, fed:
             "title": p.snapshot.title, "kind": p.snapshot.kind, "content": p.snapshot.content,
             "bytes": p.snapshot.content.len(), "sharedBy": by,
         },
-        "staysHome": ["The project, its workspace and every other artifact", "Who else is in the organization", "Any Agent, run or tool"],
+        "staysHome": ["The project, its workspace and every other artifact", "Who else is in the organisation", "Any Agent, run or tool"],
         "cannotRecall": CANNOT_RECALL,
     }))
 }
 
 /// `POST /orgs/{org}/partner-shares`: records the share and sends the reference. The message goes through the outbox
 /// like any other, so delivery (or its explicit failure) shows on the record.
-pub fn create(tx: &mut dyn Tx, user: &User, org_key: &str, input: ShareIn, fed: &FedCtx) -> MiniResult<(Value, Option<MessageDraft>)> {
+pub fn create(tx: &mut Tx<'_>, user: &User, org_key: &str, input: ShareIn, fed: &FedCtx) -> MiniResult<(Value, Option<MessageDraft>)> {
     let p = plan(tx, user, org_key, &input, fed)?;
     if let Some(b) = p.blockers.first() {
         let code = b["code"].as_str().unwrap_or("share_blocked");
@@ -285,12 +285,12 @@ pub fn create(tx: &mut dyn Tx, user: &User, org_key: &str, input: ShareIn, fed: 
 }
 
 /// The project of the snapshot behind a share: its live events go to that project's people (events.rs).
-fn share_project(tx: &mut dyn Tx, s: &ShareRow) -> MiniResult<Option<String>> {
+fn share_project(tx: &mut Tx<'_>, s: &ShareRow) -> MiniResult<Option<String>> {
     Ok(tx.snapshot_by_id(&s.snapshot_id)?.and_then(|x| x.project_id))
 }
 
 /// May `user` see this share on the record: the person who shared it, an org admin, or anyone who can see its project.
-fn sees(tx: &mut dyn Tx, user: &User, s: &ShareRow) -> MiniResult<bool> {
+fn sees(tx: &mut Tx<'_>, user: &User, s: &ShareRow) -> MiniResult<bool> {
     if s.created_by == user.id || perm::can(tx, user, Perm::ManageOrg, &Target::Org(s.org_id.clone()))? {
         return Ok(true);
     }
@@ -300,7 +300,7 @@ fn sees(tx: &mut dyn Tx, user: &User, s: &ShareRow) -> MiniResult<bool> {
     })
 }
 
-fn record_json(tx: &mut dyn Tx, s: &ShareRow) -> MiniResult<Value> {
+fn record_json(tx: &mut Tx<'_>, s: &ShareRow) -> MiniResult<Value> {
     let delivery = match &s.message_id {
         Some(m) => tx.fed_outbox_for_message(m)?.into_iter().next().map(|o| {
             let state = match o.state {
@@ -323,7 +323,7 @@ fn record_json(tx: &mut dyn Tx, s: &ShareRow) -> MiniResult<Value> {
 }
 
 /// `GET /orgs/{org}/partner-shares`: the pilot switch and the sharing record.
-pub fn list(tx: &mut dyn Tx, user: &User, org_key: &str) -> MiniResult<Value> {
+pub fn list(tx: &mut Tx<'_>, user: &User, org_key: &str) -> MiniResult<Value> {
     let org = find_org(tx, org_key)?;
     perm::require(tx, user, Perm::ReadOrg, &Target::Org(org.id.clone()))?;
     let pilot = tx.fed_share_pilot(&org.id)?;
@@ -342,7 +342,7 @@ pub fn list(tx: &mut dyn Tx, user: &User, org_key: &str) -> MiniResult<Value> {
 }
 
 /// `PUT /orgs/{org}/partner-shares/pilot {enabled}`: org owners and admins. Turning it off stops every open at once.
-pub fn set_pilot(tx: &mut dyn Tx, user: &User, org_key: &str, input: PilotIn) -> MiniResult<Value> {
+pub fn set_pilot(tx: &mut Tx<'_>, user: &User, org_key: &str, input: PilotIn) -> MiniResult<Value> {
     let org = find_org(tx, org_key)?;
     perm::require(tx, user, Perm::ManageOrg, &Target::Org(org.id.clone()))?;
     tx.fed_put_share_pilot(&org.id, input.enabled, &user.id, now_ms())?;
@@ -351,7 +351,7 @@ pub fn set_pilot(tx: &mut dyn Tx, user: &User, org_key: &str, input: PilotIn) ->
 }
 
 /// `DELETE /orgs/{org}/partner-shares/{id}`: the sharer or an org admin stops future opens.
-pub fn revoke(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str) -> MiniResult<Value> {
+pub fn revoke(tx: &mut Tx<'_>, user: &User, org_key: &str, id: &str) -> MiniResult<Value> {
     let org = find_org(tx, org_key)?;
     perm::require(tx, user, Perm::ReadOrg, &Target::Org(org.id.clone()))?;
     let s = tx.fed_share_by_id(id)?.filter(|s| s.org_id == org.id).ok_or_else(|| MiniError::not_found("Share not found."))?;
@@ -384,12 +384,12 @@ fn unavailable() -> MiniError {
 }
 
 fn stopped() -> MiniError {
-    coded(MiniError::forbidden("The sender's organization has stopped access to this share."), "share_revoked", json!({}))
+    coded(MiniError::forbidden("The sender's organisation has stopped access to this share."), "share_revoked", json!({}))
 }
 
 /// Whether `signer`, opening for `recipient`, may read share `id` now. Wrong host, wrong person and an unknown id answer
 /// alike, so the endpoint tells nobody else that a share exists.
-pub(super) fn authorize_open(tx: &mut dyn Tx, signer: &Host, id: &str, recipient: &str, now: i64) -> MiniResult<(ShareRow, SnapshotRow)> {
+pub(super) fn authorize_open(tx: &mut Tx<'_>, signer: &Host, id: &str, recipient: &str, now: i64) -> MiniResult<(ShareRow, SnapshotRow)> {
     let s = tx.fed_share_by_id(id)?.ok_or_else(unavailable)?;
     let named = Address::parse(&s.recipient).ok_or_else(unavailable)?;
     let asked = Address::parse(recipient).ok_or_else(unavailable)?;
@@ -406,7 +406,7 @@ pub(super) fn authorize_open(tx: &mut dyn Tx, signer: &Host, id: &str, recipient
     Ok((s, snap))
 }
 
-pub(super) fn record_open(tx: &mut dyn Tx, share: &ShareRow, snapshot: &SnapshotRow, now: i64) -> MiniResult<()> {
+pub(super) fn record_open(tx: &mut Tx<'_>, share: &ShareRow, snapshot: &SnapshotRow, now: i64) -> MiniResult<()> {
     tx.fed_share_opened(&share.id, now)?;
     audit(tx, Some(&share.org_id), None, "partner_share.open", "partner_share", &share.id,
         json!({"recipient": share.recipient, "projectId": snapshot.project_id}))

@@ -3,6 +3,9 @@
 // pane lit); the band chip says until when and how much is held, wears a soft dot (never a toast) while something waits for you,
 // and ends the block in one press; the toast stack leaves a block's requests out; and the digest lists what waited and what was
 // held, each with one press to open it (a review, an inbox row, the pane that raised a notice). Nothing is answered from it.
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render, type ComponentChild } from "preact";
 import { act } from "preact/test-utils";
@@ -21,6 +24,7 @@ vi.mock("../state/inbox", async (importOriginal) => {
 });
 
 import { api } from "../api/client";
+import { inboxItems } from "../state/inbox";
 import { labFocusDim } from "../state/labSignals";
 import { focusedId, layout, pendingRequests, reviewRequestId, toasts } from "../state/store";
 import { endFocus, focusDigest, focusDigestOpen, focusPrefs, focusRun, focusSheetOpen, resetFocusDimForTest, startFocus, wireFocusDim } from "../state/focusDim";
@@ -141,7 +145,7 @@ describe("Focus dims the world, drawn", () => {
       ],
     };
     vi.setSystemTime(T0 + 25 * 60_000);
-    act(() => { focusDigest.value = d; focusDigestOpen.value = true; });
+    act(() => { inboxItems.value = [{ key: "k1", note: {} } as never]; focusDigest.value = d; focusDigestOpen.value = true; });
     draw(h(FocusDigestMount, {}));
     const dig = must($("[data-testid=focus-digest]"));
     expect(dig.textContent).toContain("25 minutes focused. 3 things waited for you, and 2 notices were held. 1 request is still waiting for your answer; nothing was answered for you.");
@@ -171,6 +175,11 @@ describe("Focus dims the world, drawn", () => {
     await press(byText("Review", must($('[aria-label="Waited for you"]'))));
     expect(reviewRequestId.value).toBe("a");
     expect(api.decide).not.toHaveBeenCalled();
+  });
+
+  it("the digest has no scroll box of its own: the dialog's is the one the keyboard reaches", () => {
+    const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "focusDim.css"), "utf8");
+    expect(css.match(/\.fd-digest \{[^}]*\}/)?.[0]).not.toMatch(/overflow|max-height/);
   });
 
   it("the menu ends a running block and reopens the last digest", async () => {

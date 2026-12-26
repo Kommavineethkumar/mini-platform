@@ -18,17 +18,17 @@ import { LIVE_POLL_MAX_MS, LIVE_POLL_MS, WAKE_DEBOUNCE_MS, needsLivePoll, nextPo
 // Some tests start from a chat with no conversation yet and set only its items.
 type Conv = NonNullable<Controller["state"]["conv"]>;
 
-type Invoke = (action: string, input: any) => any;
+type Invoke = (action: string, input: unknown) => unknown;
 
 function stub(o: { invoke?: Invoke } = {}) {
   const data = new Map<string, unknown>();
-  const listeners = new Map<string, Set<(v: any) => void>>();
-  const views: any[] = [];
-  const invoked: { action: string; input: any }[] = [];
+  const listeners = new Map<string, Set<(v: unknown) => void>>();
+  const views: unknown[] = [];
+  const invoked: { action: string; input: unknown }[] = [];
   const mini = {
     // Run health off: its backfill sweep is a timer of its own, and the "zero idle work" tests here count the view's timers.
     context: { workspace: "test" }, settings: { runHealth: false },
-    on(ev: string, cb: (v: any) => void) {
+    on(ev: string, cb: (v: unknown) => void) {
       if (!listeners.has(ev)) listeners.set(ev, new Set());
       listeners.get(ev)!.add(cb);
       return () => listeners.get(ev)!.delete(cb);
@@ -47,7 +47,7 @@ function stub(o: { invoke?: Invoke } = {}) {
     capStream: async function* () { yield { type: "text", text: "On it." }; yield { type: "done", stopReason: "end_turn", usage: { inputTokens: 1, outputTokens: 1 } }; },
     actions: { list: async () => [] },
     ui: { setTitle() {}, island() {}, toast() {}, openView(v: unknown) { views.push(v); } },
-    invoke: async (action: string, input: any) => { invoked.push({ action, input }); return o.invoke ? o.invoke(action, input) : { status: "ok", output: {} }; },
+    invoke: async (action: string, input: unknown) => { invoked.push({ action, input }); return o.invoke ? o.invoke(action, input) : { status: "ok", output: {} }; },
   };
   const emit = (ev: string, v: unknown) => listeners.get(ev)?.forEach((cb) => cb(v));
   return { mini, data, views, invoked, emit, listeners };
@@ -114,7 +114,7 @@ describe("Bot Studio: blueprints", () => {
     const cards = () => [...sheet.querySelectorAll<HTMLElement>('[role="radiogroup"] [role="radio"]')];
     const card = (id: string) => sheet.querySelector<HTMLElement>(`[role="radio"][data-template="${id}"]`)!;
     expect(cards().map((b) => b.querySelector("b")?.textContent)).toEqual(templateChoices().map((t) => t.title));
-    expect(cards().slice(0, 5).map((b) => b.querySelector("b")?.textContent)).toEqual(["Blank", "Morning briefing", "Board triage", "Workspace health check", "Research digest"]);
+    expect(cards().slice(0, 5).map((b) => b.querySelector("b")?.textContent)).toEqual(["Blank", "Morning briefing", "Research digest", "Board triage", "Standup and check-in prep"]);
     expect(cards().find((b) => b.getAttribute("aria-checked") === "true")?.textContent).toContain("Blank");
     await act(() => { card("morning").click(); });
     await step("Identity");
@@ -123,16 +123,16 @@ describe("Bot Studio: blueprints", () => {
     expect(field("Role").value).toBe("Daily briefing writer");
     expect(field<HTMLTextAreaElement>("Instructions").value).toContain("briefing");
     const radios = [...sheet.querySelectorAll<HTMLInputElement>('input[type="radio"]')];
-    expect(radios.find((r) => r.checked)!.closest("label")!.textContent).toContain("Read only");
+    expect(radios.find((r) => r.checked)!.closest("label")!.textContent).toContain("Look only");
     const checked = [...sheet.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')].filter((x) => x.checked).map((x) => x.closest("label")!.textContent);
     expect(checked.join(" ")).toContain("notes.*");
     expect(checked.join(" ")).toContain("teamboard.*");
     // arrow keys move through the templates like a radio group
     await step("Start");
     await act(() => { card("morning").dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true })); });
-    expect(cards().find((b) => b.getAttribute("aria-checked") === "true")?.textContent).toContain("Board triage");
+    expect(cards().find((b) => b.getAttribute("aria-checked") === "true")?.textContent).toContain("Research digest");
     await step("Behaviour");
-    expect(field("Role").value).toBe("Team Board triager");
+    expect(field("Role").value).toBe("Research analyst");
     await step("Start");
     await act(() => { card("morning").click(); });
     // a model just for this bot
@@ -161,7 +161,7 @@ describe("Bot Studio: blueprints", () => {
     // the template's first responsibility is suggested (not created behind the person's back)
     expect((await appears(".bot-duties")).textContent).toContain("Weekdays at 08:30");
     await act(() => { btn("Not now")!.click(); });
-    expect(root.querySelector(".bot-duties")!.textContent).not.toContain("Weekdays at 08:30");
+    expect(root.querySelector(".bot-duties")).toBeNull();
   });
 
   it("a name is required and Escape closes the sheet", async () => {
@@ -188,9 +188,9 @@ describe("Bot Studio: settings and recovery", () => {
     const sheet = await appears<HTMLElement>('.mini-sheet[aria-label="Bot settings"]');
     expect(sheet.getAttribute("aria-modal")).toBe("true");
     await type(byLabel<HTMLInputElement>("Edit bot role")!, "Field researcher");
-    const readOnly = [...sheet.querySelectorAll<HTMLInputElement>('input[type="radio"]')].find((r) => r.closest("label")!.textContent!.includes("Read only"))!;
+    const readOnly = [...sheet.querySelectorAll<HTMLInputElement>('input[type="radio"]')].find((r) => r.closest("label")!.textContent.includes("Look only"))!;
     await act(() => { readOnly.click(); });
-    const files = [...sheet.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')].find((x) => x.closest("label")!.textContent!.includes("files.*"))!;
+    const files = [...sheet.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')].find((x) => x.closest("label")!.textContent.includes("files.*"))!;
     await act(() => { files.click(); });
     await act(async () => { btn("Save bot settings")!.click(); await new Promise((r) => setTimeout(r, 20)); });
     expect(sheet.textContent).toContain("Saved.");
@@ -247,16 +247,16 @@ describe("Bot Studio: settings and recovery", () => {
     data.set(`conv-lock:${id}`, { id: "run_stopped", at: Date.now() - LOCK_QUIET_MS - 1000, unresolvedRequests: ["req_1", "req_2"] });
     await act(async () => { await c.refreshBotStatus(id); });
     const banner = await appears<HTMLElement>(".bot-recovery");
-    const group = banner.querySelector<HTMLElement>('[aria-label="Approval requests still open on the host"]')!;
+    const group = banner.querySelector<HTMLElement>('[aria-label="Requests still open"]')!;
     expect([...group.querySelectorAll("code")].map((x) => x.textContent)).toEqual(["req_1", "req_2"]);
     expect(group.textContent).toContain("may still approve them");
     const boxes = () => [...banner.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')];
     // The holder check alone is not enough, nor is one of the two requests.
-    await act(() => { boxes()[0]!.click(); });
+    await act(() => { boxes()[0].click(); });
     expect(btn("Release hold")!.disabled).toBe(true);
-    await act(() => { boxes().find((b) => b.closest("label")!.textContent!.includes("req_1"))!.click(); });
+    await act(() => { boxes().find((b) => b.closest("label")!.textContent.includes("req_1"))!.click(); });
     expect(btn("Release hold")!.disabled).toBe(true);
-    await act(() => { boxes().find((b) => b.closest("label")!.textContent!.includes("req_2"))!.click(); });
+    await act(() => { boxes().find((b) => b.closest("label")!.textContent.includes("req_2"))!.click(); });
     expect(btn("Release hold")!.disabled).toBe(false);
     await act(async () => { btn("Release hold")!.click(); await new Promise((r) => setTimeout(r, 20)); });
     expect(data.has(`conv-lock:${id}`)).toBe(false);
@@ -366,8 +366,8 @@ describe("Responsibilities and quiet checks", () => {
     const strip = root.querySelector<HTMLElement>('.bot-duties[aria-label="Responsibilities"]')!;
     const rows = [...strip.querySelectorAll(".bd-row")];
     expect(rows.map((r) => r.querySelector(".bd-t")!.textContent)).toEqual(["Morning check", "Evening wrap"]);
-    expect(rows[0]!.textContent).toContain("Daily 08:30 · next in 30 min");
-    expect(rows[1]!.textContent).toContain("Paused: 3 failures in a row");
+    expect(rows[0].textContent).toContain("Daily 08:30 · next in 30 min");
+    expect(rows[1].textContent).toContain("Paused: 3 failures in a row");
     expect(strip.textContent).toContain("1 of 2 on");
     await act(async () => { byLabel<HTMLButtonElement>("Run now: Morning check")!.click(); await new Promise((r) => setTimeout(r, 10)); });
     expect(invoked).toContainEqual({ action: "recipes.routine.run.v1", input: { id: "rt_1" } });
@@ -380,15 +380,15 @@ describe("Responsibilities and quiet checks", () => {
     expect(views).toContainEqual(expect.objectContaining({ app: "dev.mini.recipes", params: expect.objectContaining({ tab: "routines", conversationId: id, bot: true }) }));
   });
 
-  it("without Recipes the strip stays calm and still offers to add one", async () => {
+  it("without Recipes and with nothing set, the chat shows no strip; the bot's sheet still offers a schedule", async () => {
     const { c } = await setup({ invoke: (action) => { if (action.startsWith("recipes.")) throw Object.assign(new Error("No such action"), { code: "not_found" }); return { status: "ok", output: {} }; } });
     await act(async () => { await c.createBot("Scout"); });
     await show(c);
     await settle(10);
-    const strip = root.querySelector<HTMLElement>(".bot-duties")!;
-    expect(strip.textContent).toContain("Install Recipes to give Scout a schedule.");
-    expect(btn("Add responsibility")).toBeTruthy();
-    expect(root.querySelector('.bot-duties [role="alert"]')).toBeNull();
+    expect(root.querySelector(".bot-duties")).toBeNull();
+    await act(async () => { await c.loadBotLooks(); });
+    await act(() => { root.querySelector<HTMLButtonElement>(".look-btn")!.click(); });
+    expect(btn("Add a schedule")).toBeTruthy();
   });
 
   it("quiet checks read as one calm line above the composer, and nothing when there were none", async () => {
@@ -414,7 +414,7 @@ describe("Responsibilities and quiet checks", () => {
     expect(whenText(now + 10 * 60_000, now)).toBe("in 10 min");
     expect(whenText(new Date(2026, 10, 11, 18, 5).getTime(), now)).toBe("today 18:05");
     expect(whenText(new Date(2026, 10, 12, 8, 30).getTime(), now)).toBe("tomorrow 08:30");
-    expect(accessLine({ mode: "ask", scopes: [] })).toBe("Asks before acting · any app");
+    expect(accessLine({ mode: "ask", scopes: [] })).toBe("Ask first · any app");
     expect(BLUEPRINTS.map((b) => b.id)).toEqual(["morning", "triage", "watcher", "research", "custom"]);
   });
 });
@@ -444,7 +444,7 @@ describe("Double-check (built as Ensemble, a 2×2 verify)", () => {
     await act(() => { row().click(); });
     await draw();
     expect(row().getAttribute("aria-checked")).toBe("true");
-    expect(modeButton()?.getAttribute("aria-label")).toMatch(/^Mode: Act, Ask first, (Double-check|Ensemble) on$/);
+    expect(modeButton()?.getAttribute("aria-label")).toMatch(/^Mode: Work, Ask first, (Double-check|Ensemble) on$/);
     expect(root.querySelector(".ensemble-badge")!.textContent).toContain("Double-check on");
     await act(() => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); });
     const input = root.querySelector<HTMLTextAreaElement>("#ag-input")!;
@@ -466,7 +466,7 @@ describe("accessibility sweep", () => {
     await show(c);
     const unnamed = [...root.querySelectorAll<HTMLButtonElement>("button")].filter((b) => !(b.getAttribute("aria-label") || b.textContent?.trim()));
     expect(unnamed.map((b) => b.outerHTML.slice(0, 80))).toEqual([]);
-    const css = readFileSync("src/ui/agent.css", "utf8");
+    const css = ["agent", "chatList"].map((f) => readFileSync(`src/ui/${f}.css`, "utf8")).join("\n");
     expect(css).toMatch(/\.ag-list \.row:focus-within \.del/);
     expect(css).toMatch(/@media \(hover: none\), \(pointer: coarse\) \{ \.ag-list \.del \{ opacity: 1; \} \}/);
     expect(css).toMatch(/@media \(pointer: coarse\)[\s\S]*\.mini \.send \{ width: 40px; height: 40px/);
@@ -514,7 +514,7 @@ describe("zero idle work", () => {
     // The run ends: the next look sees it and the timer is gone.
     s.data.set("conversations", [{ id: "conv_bg", title: "Background", updatedAt: 7, lastStatus: "done", bot: true }]);
     await vi.advanceTimersByTimeAsync(LIVE_POLL_MS * 2 + 5);
-    expect(c.state.convs[0]!.lastStatus).toBe("done");
+    expect(c.state.convs[0].lastStatus).toBe("done");
     expect(c.livePoll()).toEqual({ polling: false, delay: 0 });
     expect(vi.getTimerCount()).toBe(0);
     expect(interval).not.toHaveBeenCalled();
@@ -594,7 +594,7 @@ describe("zero idle work", () => {
     expect(c.livePoll().polling).toBe(false);
     s.data.set("conversations", [{ id: "conv_bg", title: "Background", updatedAt: 9, lastStatus: "done" }]);
     await vi.advanceTimersByTimeAsync(10 * LIVE_POLL_MS);
-    expect(c.state.convs[0]!.lastStatus).toBe("waiting"); // nothing read while hidden
+    expect(c.state.convs[0].lastStatus).toBe("waiting"); // nothing read while hidden
     // The page itself is hidden too (another tab): still nothing.
     Object.defineProperty(document, "visibilityState", { value: "hidden", configurable: true });
     document.dispatchEvent(new Event("visibilitychange"));
@@ -603,7 +603,7 @@ describe("zero idle work", () => {
     Object.defineProperty(document, "visibilityState", { value: "visible", configurable: true });
     s.emit("visibility", true);
     await vi.advanceTimersByTimeAsync(WAKE_DEBOUNCE_MS + 5);
-    expect(c.state.convs[0]!.lastStatus).toBe("done");
+    expect(c.state.convs[0].lastStatus).toBe("done");
     expect(c.livePoll().polling).toBe(false);
   });
 
@@ -612,7 +612,7 @@ describe("zero idle work", () => {
     let release!: () => void;
     const gate = new Promise<void>((r) => { release = r; });
     const original = s.mini.capStream;
-    s.mini.capStream = async function* (...args: any[]) { await gate; yield* (original as any)(...args); } as never;
+    s.mini.capStream = async function* (...args: unknown[]) { await gate; yield* (original as any)(...args); } as never;
     const c = new Controller(s.mini as never, init);
     controllers.push(c);
     await c.load();
@@ -667,22 +667,72 @@ describe("Long chats", () => {
   };
   const shown = () => root.querySelectorAll(".note-line").length;
 
-  it("mounts every item of a chat of 40 or fewer", async () => {
-    await open(40);
-    expect(shown()).toBe(40);
-    expect(btn("Show earlier messages (10)")).toBeUndefined();
+  it("mounts every item of a chat of 24 or fewer", async () => {
+    await open(24);
+    expect(shown()).toBe(24);
+    expect(btn("Show earlier messages (8)")).toBeUndefined();
   });
 
-  it("mounts the latest 30 of a longer chat, and the earlier ones on request", async () => {
-    await open(75);
-    expect(shown()).toBe(30);
-    expect(root.querySelector('[data-item="n45"]')).not.toBeNull();
-    expect(root.querySelector('[data-item="n44"]')).toBeNull();
-    await act(() => btn("Show earlier messages (45)")?.click());
-    expect(shown()).toBe(60);
-    await act(() => btn("Show earlier messages (15)")?.click());
-    expect(shown()).toBe(75);
+  it("mounts the latest 16 of a longer chat, and the earlier ones on request", async () => {
+    await open(27);
+    expect(shown()).toBe(16);
+    expect(root.querySelector('[data-item="n11"]')).not.toBeNull();
+    expect(root.querySelector('[data-item="n10"]')).toBeNull();
+    await act(() => btn("Show earlier messages (11)")?.click());
+    expect(shown()).toBe(22);
+    await act(() => btn("Show earlier messages (5)")?.click());
+    expect(shown()).toBe(27);
     expect([...root.querySelectorAll("button")].some((b) => b.textContent?.includes("Show earlier"))).toBe(false);
+  });
+
+  it("keeps the keyboard in the chat when the button that showed the last of them goes", async () => {
+    await open(27);
+    const press = async (label: string) => { btn(label)?.focus(); await act(() => btn(label)?.click()); };
+    await press("Show earlier messages (11)");
+    expect(document.activeElement).toBe(btn("Show earlier messages (5)"));
+    await press("Show earlier messages (5)");
+    // The one right above what was on screen: notes hold no control of their own.
+    expect(document.activeElement).toBe(root.querySelector('[data-item="n4"]'));
+  });
+
+  it("starts at the latest turns, at the end, when the person comes back to it", async () => {
+    const c = await open(75);
+    await act(() => { c.set({ conv: { ...c.state.conv, id: "long" } as Conv }); });
+    await act(() => btn("Show earlier messages (59)")?.click());
+    expect(shown()).toBe(22);
+    const long = c.state.conv as Conv;
+    const scroller = root.querySelector<HTMLElement>(".ag-scroll");
+    if (!scroller) throw new Error("no thread");
+    Object.defineProperty(scroller, "scrollHeight", { configurable: true, value: 5000 });
+    // Read back a little here, then another chat: it opens at its own end.
+    scroller.scrollTop = 100;
+    scroller.dispatchEvent(new Event("scroll"));
+    await act(() => { c.set({ conv: { ...long, id: "other", items: notes(3) } as Conv }); });
+    expect(scroller.scrollTop).toBe(5000);
+    await act(() => { c.set({ conv: long }); });
+    expect(shown()).toBe(16);
+  });
+
+  it("finds words in the turns that are not mounted, and mounts them on the way there", async () => {
+    await open(75);
+    const { openFindInChat } = await import("../src/ui/FindInChat");
+    await act(() => { openFindInChat(); });
+    const box = root.querySelector<HTMLInputElement>('input[aria-label="Find in this chat"]');
+    if (!box) throw new Error("no find box");
+    expect(box.placeholder).toBe("Find in 75 messages");
+    const type = (v: string) => act(() => { box.value = v; box.dispatchEvent(new Event("input", { bubbles: true })); });
+    // Note 7 and Note 70 to 74: the ones on screen come first, and Previous goes back to the earlier one.
+    await type("note 7");
+    expect(root.querySelector(".ag-find-count")?.textContent).toBe("2 of 6");
+    expect(shown()).toBe(16);
+    await act(() => byLabel<HTMLButtonElement>("Previous match")?.click());
+    expect(root.querySelector(".ag-find-count")?.textContent).toBe("1 of 6");
+    expect(root.querySelector('[data-item="n7"]')?.getAttribute("data-find-hit")).toBe("current");
+    // The part around it alone, with the way to the rest above and below.
+    expect(shown()).toBe(22);
+    expect(btn("Show earlier messages (7)")).toBeDefined();
+    await act(() => btn("Show the 46 messages in between")?.click());
+    expect(shown()).toBe(28);
   });
 
   it("mounts back to an earlier item a timeline jump asks for", async () => {
@@ -703,7 +753,7 @@ describe("Long chats", () => {
   it("jumps from a turn-rail dash to a message the window had dropped", async () => {
     const { c } = await setup();
     await act(async () => { await c.newChat(); });
-    // Each turn is a message and two notes, so the 30-item window holds only the last 10 turns while the rail reaches back 25.
+    // Each turn is a message and two notes, so the 16-item window holds only the last 5 turns while the rail reaches back 25.
     const items = Array.from({ length: 60 }, (_, i) => [
       { kind: "user" as const, id: `u${i}`, text: `Question ${i}`, at: i },
       { kind: "note" as const, id: `a${i}`, text: `Answer ${i}`, at: i },

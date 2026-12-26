@@ -269,6 +269,9 @@ describe("Ask the board and the session (Labs, Trail)", () => {
     expect(askSaid({ canvas: { state: "asked", id: "nb1" } })).toEqual({ text: "Asked on the board. Answers will come back here.", ok: true });
     expect(askSaid({ canvas: { state: "refused" }, creative: { state: "asked", id: "nq1" } })).toEqual({ text: `${askedLine(["creative"])} ${BOARD_ASK_REFUSED_LINE}`, ok: false });
     expect(askSaid({ canvas: { state: "absent" }, creative: { state: "refused" } })).toEqual({ text: `${BOARD_ASK_ABSENT_LINE} ${ASK_REFUSED_LINE}`, ok: false });
+    // No answer is said as Builder saw it, never as a claim about the other app ("isn't open").
+    expect(BOARD_ASK_ABSENT_LINE).toBe("Canvas didn't answer. Open it and try again.");
+    expect(askSaid({ creative: { state: "absent" } }).text).toBe("Creative didn't answer. Open it and try again.");
     expect(waitingWhere(["canvas", "creative"])).toBe("On the board and in the review session");
     expect(waitingByQuestion([{ id: "nq1", text: Q, at: 5 }, { id: "nb1", text: Q, at: 5, to: "canvas" }], []).map((w) => [w.id, w.to])).toEqual([["nq1", ["canvas", "creative"]]]);
   });

@@ -71,7 +71,7 @@ export function heldReason(appId: string, s: SettingWords): HeldReason | undefin
 /** The panel's line for a held setting: where it changes, and why only there. */
 export function heldWords(reason: HeldReason, app: string): string {
   if (reason === "agent") return `Changes only in ${app} settings, because it decides what the Agent may do.`;
-  if (reason === "labs") return `A Labs switch changes only in ${app} settings or Settings › Labs, where it says what it does.`;
+  if (reason === "labs") return `A Labs switch changes only in ${app} settings or Settings › Advanced › Labs, where it says what it does.`;
   if (reason === "theirs") return `Changes only in ${app} settings, because Mini cannot tell from its name alone what it decides.`;
   return `Changes only in ${app} settings, because it decides what is asked, sent, kept or shared.`;
 }

@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><title>Tables</title>
+<g>
+<rect x="7" y="4" width="16" height="16" rx="5" fill="#007740"/>
+<rect x="27" y="4" width="30" height="16" rx="5" fill="#007740"/>
+<rect x="7" y="44" width="16" height="16" rx="5" fill="#007740"/>
+<rect x="27" y="44" width="30" height="16" rx="5" fill="#007740"/>
+</g>
+<g>
+<defs>
+  <linearGradient id="tables-body-2" gradientUnits="userSpaceOnUse" x1="22" y1="21" x2="36" y2="45">
+    <stop offset="0" stop-color="#9CEDB6"/>
+    <stop offset="1" stop-color="#00C46D"/>
+  </linearGradient>
+</defs>
+<rect x="2" y="22" width="60" height="20" rx="7" fill="url(#tables-body-2)"/>
+</g>
+<g>
+<rect x="28" y="28" width="28" height="8" rx="4" fill="#FFFFFF"/>
+</g>
+<g>
+<circle cx="15" cy="32" r="5" fill="#007740"/>
+</g>
+</svg>

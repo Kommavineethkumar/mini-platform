@@ -1,4 +1,5 @@
-// The Trust ledger (TRUST-SPEC.md 6.11): every lasting yes as one sentence, where it applies, who set it and when it ends.
+// The Trust ledger (TRUST-SPEC.md 6.11), on screen "What you've allowed" (docs/dev/SIMPLE_FIRST.md: the spec's words stay in the code
+// and these notes; a person reads permission, Remove, Allowed and Blocked): every lasting yes as one sentence, where it applies, who set it and when it ends.
 // Strike is one press with no confirm (it only tightens) and a Restore for 30 days. Org lines come first and are locked.
 // Lines come from the host's read model (GET /api/v1/trust); an older host without it gets lines built from its rules.
 // "Add a line" (spec 6.8) is offered here and nowhere else, and only by a host that makes lines (TRUST-HOST.md Part 2).
@@ -74,14 +75,16 @@ import "./trustLedger.css";
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { memo } from "preact/compat";
-import { FIRST_ROWS, ROWS_PER_CHUNK, afterPaint, drawNow, isFindKey, lastStop } from "../common/rowFill";
+import { useRowFill } from "../common/rowFill";
 import type { ActionKind, LeashTick, Risk, Rule, TrustRenewPreview, TrustRevokeBody } from "@mini/types";
-import { Button, Empty, ErrorNote, Field, Icon, MenuItem, Popover, Segmented, Select, textPx, useFocusScope } from "@mini/kit";
+import { Button, Empty, ErrorNote, Field, Icon, MenuItem, Popover, Segmented, Select, csvForSaving, platformKind, useFocusScope } from "@mini/kit";
+import { pathExample } from "../../state/typedPath";
 import { api } from "../../api/client";
 import { openCore, openView, rulesTick } from "../../state";
 import { AGENT_APP } from "./harnessLogic";
-import { useAction, useLoad, useWatch } from "../common/hooks";
+import { useAction, useLoad, useRowMotion, useWatch } from "../common/hooks";
 import { keepHeld } from "../common/keepHeld";
+import { focusIsLost } from "../common/keepPlace";
 import { humanError } from "../common/errors";
 import { ConfirmDialog, ErrorState, Loading } from "../common/ui";
 import { downloadText } from "../onboarding/Recovery";
@@ -100,7 +103,7 @@ import {
 import { joinOwnPresses, ownPressHere } from "./trustOwnPresses";
 import { KIND_TITLE, RISK_WORD, kindOf, type TrustLine } from "../../state/trustModel";
 import type { LeashLevel } from "../../state/leash";
-import { RowMenu, SettingGroup, focusSetting, settingEl } from "./SettingsUi";
+import { ChoiceGroup, MoreOptions, RowMenu, SettingGroup, focusSetting, settingEl } from "./SettingsUi";
 import { LeashBeads } from "../../frame/LeashProposal";
 import { LeashStrip } from "./LeashStrip";
 import { APP_EMPTY_SUB, MODE_BUTTON, MODE_PARAMS, appEmptyTitle, appLedgerLines, type LedgerApp } from "./trustForApp";
@@ -184,7 +187,7 @@ export function useSaid(): [{ text: string; n: number }, (text: string) => void]
 
 /** The ledger's status line (a polite live region): each result once, drawn afresh each time it is said. */
 export function StatusLine({ said }: { said: { text: string; n: number } }) {
-  return <div role="status" class="tl-said" style={{ fontSize: textPx(12.5) }}>{said.text ? <span key={said.n}>{said.text}</span> : null}</div>;
+  return <div role="status" class="tl-said" style={{ fontSize: "var(--fs-sm)" }}>{said.text ? <span key={said.n}>{said.text}</span> : null}</div>;
 }
 
 /** Open the Agent's main view at a rewound run (view params `replay`); the Agent finds the run's chat and turn. */
@@ -244,6 +247,7 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
     api.settings(AGENT_APP).then((s) => { if (live) setReplayLab(s?.labsReplay === true); }).catch(() => { /* unread: the buttons stay away */ });
     return () => { live = false; };
   }, [replayOn]);
+  const hadControls = useRef(false);
   const [struck, setStruck] = useState<Struck[]>(() => parseStruck(kvGet(STRUCK_KEY), Date.now()));
   // Round two hundred and twenty: the person's last Sort and Source picks in this place this session (memory only). Round two
   // hundred and thirty-two: the list (Yeses or Blocks) and the search too.
@@ -341,8 +345,7 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
       const card = failBox.current;
       if (!card?.isConnected) return;
       setSaid(STILL_FAILING);
-      const a = document.activeElement;
-      if (!a || a === document.body || !a.isConnected) card.querySelector<HTMLElement>("button")?.focus();
+      if (focusIsLost()) card.querySelector<HTMLElement>("button")?.focus();
     }, 0);
   };
   // Only a host with the read model can make lines; one without the lines endpoint (404) never shows the button.
@@ -446,69 +449,11 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
     if (count) setSaid(sourceSaid(count, view, keep, sourceLabel(all, view, keep, Date.now())));
   }, [trust.loading, all]);
   const groups = groupLines(shown);
-  // Round two hundred and eighty-three: how many rows are drawn while the ledger first fills (`FIRST_ROWS`, then a chunk after each
-  // paint); `Infinity` once every row has been drawn, or at once for a link to a line or an app's areas, which land on a row.
-  const [upTo, setUpTo] = useState(() => (focusLine || focusAreas ? Infinity : FIRST_ROWS));
-  const drawAll = () => setUpTo(Infinity);
-  const filling = !listLoading && upTo < shown.length;
-  useEffect(() => {
-    if (upTo === Infinity || listLoading || !shown.length) return;
-    if (!filling) { drawAll(); return; }
-    return afterPaint(() => setUpTo((n) => n + ROWS_PER_CHUNK));
-  }, [upTo, filling, listLoading, shown.length > 0]);
-  // Round two hundred and eighty-six: until every row is drawn, the browser's own find and Tab past the rows drawn so far would
-  // meet only those. So the keyboard entering the list draws the rest (on Preact's next turn, before any next key), a Tab in it
-  // draws them now, before the browser moves the keyboard, and so do the find keys and printing, before the find or the print
-  // reads the page. These listeners are the ledger's own, added while it is open and some rows are still to be drawn, and removed
-  // once every row is drawn or the ledger closes; they read nothing but the ledger's own state.
-  const allDrawn = upTo === Infinity;
-  const drawnWhole = useRef(allDrawn);
-  drawnWhole.current = allDrawn;
-  // `redraw` makes sure the ledger is asked to draw now even when every row was already asked for (the keyboard entered the list
-  // just before), which Preact would otherwise leave to its next turn.
-  const [, redraw] = useState(0);
-  const drawAllNow = () => { if (!drawnWhole.current) drawNow(() => { drawAll(); redraw((n) => n + 1); }); };
-  // Whether the key going down now is Shift+Tab: the browser moves the keyboard right after the key's listeners, in the same task.
-  const shiftTabbing = useRef(false);
-  useEffect(() => {
-    if (allDrawn) return;
-    let unmark: ReturnType<typeof setTimeout> | undefined;
-    const onKey = (e: KeyboardEvent) => {
-      if (isFindKey(e)) drawAllNow();
-      if (e.key !== "Tab" || !e.shiftKey) return;
-      shiftTabbing.current = true;
-      clearTimeout(unmark);
-      unmark = setTimeout(() => { shiftTabbing.current = false; }, 0);
-    };
-    const onPrint = () => drawAllNow();
-    window.addEventListener("keydown", onKey, true);
-    window.addEventListener("beforeprint", onPrint);
-    return () => {
-      window.removeEventListener("keydown", onKey, true);
-      window.removeEventListener("beforeprint", onPrint);
-      clearTimeout(unmark);
-      shiftTabbing.current = false;
-    };
-  }, [allDrawn]);
-  // A Shift+Tab into the list from below lands on the last row drawn so far; once every row is drawn it goes on to the list's
-  // last stop, as it would have with the whole list there, unless something else has taken the keyboard meanwhile. A press with
-  // the pointer, or a script, entering the list keeps the keyboard where it went.
-  const enteredFromBelow = useRef<{ box: HTMLElement; at: EventTarget | null } | undefined>(undefined);
-  const enterList = (e: FocusEvent) => {
-    const box = e.currentTarget as HTMLElement;
-    const from = e.relatedTarget;
-    if (shiftTabbing.current && from instanceof Node && !box.contains(from) && box.compareDocumentPosition(from) & Node.DOCUMENT_POSITION_FOLLOWING) {
-      enteredFromBelow.current = { box, at: e.target };
-    }
-    drawAll();
-  };
-  const tabInList = (e: KeyboardEvent) => { if (e.key === "Tab") drawAllNow(); };
-  useLayoutEffect(() => {
-    const below = enteredFromBelow.current;
-    if (!allDrawn || !below) return;
-    enteredFromBelow.current = undefined;
-    if (document.activeElement === below.at && below.box.isConnected) lastStop(below.box)?.focus();
-  }, [allDrawn]);
+  const { upTo, drawAll, listProps } = useRowFill(listLoading ? 0 : shown.length, 0, Boolean(focusLine || focusAreas));
+  // A struck yes goes down to the struck ones and a restored one comes back up; another view, sort or source is another list.
+  // Every line counts, not only the ones drawn so far, so filling a long ledger after its first paint moves nothing.
+  const groupsBox = useRef<HTMLDivElement>(null);
+  useRowMotion(groupsBox, listLoading ? undefined : groups.flatMap((g) => g.lines.map((l) => l.id)), { view: [view, query, sortBy, source].join("\u0003") });
   // The groups as drawn: their lines in reading order up to `upTo`, a group shown once its first line is.
   let budget = upTo;
   const drawnGroups = groups.flatMap((g) => {
@@ -519,10 +464,10 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
   });
   // The summary line under the bar: a search's count while it has matches, else the list's own count.
   const summaryText = searching
-    ? `${searchMatchText(shown, view, query)}${manyInDetails ? detailOnlyText(detailOnly.size, false) : detailOnlyText(shown.filter((l) => detailsOpen(l.id) && detailOnly.has(l.id)).length)}${view === "blocks" && !forApp ? " Edit them in Rules below." : ""}`
+    ? `${searchMatchText(shown, view, query)}${manyInDetails ? detailOnlyText(detailOnly.size, false) : detailOnlyText(shown.filter((l) => detailsOpen(l.id) && detailOnly.has(l.id)).length)}${view === "blocks" && !forApp ? " Change them in Rules below." : ""}`
     : readFailed ? loadFailedText(all, view, now)
     : lateFailed ? lateFailedText(all, view, readAt, now)
-    : view === "yes" ? summary(all, now) : `${shown.length} ${shown.length === 1 ? "block" : "blocks"}.${forApp ? "" : " Edit them in Rules below."}`;
+    : view === "yes" ? summary(all, now) : `${shown.length} ${shown.length === 1 ? "rule" : "rules"}.${forApp ? "" : " Change them in Rules below."}`;
   // Round two hundred and thirty-two: the line shows each new count at once, but what a screen reader hears (`heard`, the polite
   // live region beside it) waits until `SUMMARY_SAY_MS` after the last key typed in the search, so typing "phone" is heard once,
   // as the count for "phone", not as five counts. A change that no typing made (a press, the lines read again) is heard at once.
@@ -845,7 +790,7 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
     const at = Date.now();
     const res = await held(head.id, async () => {
       try { return await api.keepTrust({ ids: targets.map((l) => l.id), days: LEGACY_KEEP_DAYS }); }
-      catch (e) { throw (e as { status?: number })?.status === 404 ? new Error("This version of Mini can't give these yeses an end here yet.") : e; }
+      catch (e) { throw (e as { status?: number })?.status === 404 ? new Error("This version of Mini can't give these permissions an end here yet.") : e; }
     });
     if (res === undefined) { pressed(); return; }
     const done = res.kept.length;
@@ -894,13 +839,13 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
   const exportShown = async (ext: "json" | "csv") => {
     const at = Date.now();
     const lines = shown;
-    let text = ext === "csv" ? exportCsv(lines) : exportJson(lines, at);
+    let text = ext === "csv" ? csvForSaving(exportCsv(lines), platformKind()) : exportJson(lines, at);
     if (ext === "json" && fromHost) {
       const file = await api.trustExport().catch(() => null);
       if (file) text = exportHostJson(file, lines);
     }
     downloadText(exportName(at, ext), text, ext === "json" ? "application/json" : "text/csv");
-    setSaid(`Exported ${lines.length} ${lines.length === 1 ? "line" : "lines"}. Inputs and previews are never in the file.`);
+    setSaid(`Exported ${lines.length} ${lines.length === 1 ? "permission" : "permissions"}. Inputs and previews are never in the file.`);
   };
   // Round two hundred and twenty-nine: open every Details this search found its words in, and put the keyboard on the first such
   // row (the button goes once they are open, and the summary line, a live region, says they are).
@@ -971,29 +916,39 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
   // Round two hundred and forty-four: the line the banner's Renew opens, the one that ends first.
   const soonest = soonestToRenew(expiring, shown);
   // Round two hundred and forty-seven: with no lasting yes, the agent's mode alone decides what asks first (spec 6.11 Empty).
+  // With no line of any kind there is nothing to search, sort or export: those controls come with the first line.
+  // Once shown they stay for this visit, so a list that empties while someone is using it takes nothing from under the keyboard.
+  if (all.length > 0 || failed || query || source !== "all" || view !== "yes") hadControls.current = true;
+  const bare = !listLoading && !hadControls.current;
   const modeLink = (
     <Button size="sm" class="tl-mode" onClick={() => (openMode ? openMode() : openAgentMode(bar.current))}>{MODE_BUTTON}</Button>
   );
+  const addButton = canAdd && (
+    <span ref={(el) => { addRef.current = el?.querySelector("button") ?? null; }}>
+      <Button icon="plus" expanded={adding} disabled={adding} onClick={() => { setRenewing(undefined); setAdding(true); }}>Add a permission</Button>
+    </span>
+  );
+  const addForm = adding && canAdd && (
+    <AddLine onCancel={closeAdd} onMaking={(sentence) => markMine([], [`s:${sentence}`])}
+      onMissing={() => { setNoLines(true); setAdding(false); setSaid("This version of Mini can't add permissions here yet."); }}
+      onMade={(sentence) => { closeAdd(); setSaid(`Added: ${sentence}.`); toast("Permission added", SAID_HERE); void trust.reload(); reload(); }} />
+  );
+  const piRow = (
+    <section class="tl-static" aria-label="Pi">
+      <ul class="tl-list"><li class="tl-row static"><div class="tl-main"><div class="tl-sentence">{PI_ROW}</div></div></li></ul>
+    </section>
+  );
   return (
-    <SettingGroup id={forApp ? undefined : "trust"} title={forApp ? undefined : "Trust"}
-      sub={forApp ? undefined : "Every lasting yes, where it applies and when it ends. Strike one and the agent asks again next time."}>
-      <div class="tl-bar" ref={bar}>
-        <Segmented label="Show" value={view} onChange={pickView} items={[{ value: "yes", label: "Yeses" }, { value: "blocks", label: "Blocks" }]} />
-        <Field ariaLabel="Search the ledger" value={query} onInput={typeQuery} placeholder="Search" icon="search" />
-        <Select ariaLabel="Sort" value={sortBy} onChange={pickSort} options={sortOptions(fromHost)} />
+    <SettingGroup id={forApp ? undefined : "trust"} title={forApp ? undefined : "What you've allowed"}
+      sub={forApp ? undefined : "What you said may happen without asking. Remove one and Mini asks again next time."}>
+      <div class="tl-bar" ref={bar} data-bare={bare ? "" : undefined}>
+        {!bare && <Segmented label="Show" value={view} onChange={pickView} items={[{ value: "yes", label: "Allowed" }, { value: "blocks", label: "Blocked" }]} />}
+        {!bare && <Field ariaLabel="Search permissions" value={query} onInput={typeQuery} placeholder="Search" icon="search" />}
+        {!bare && <Select ariaLabel="Sort" value={sortBy} onChange={pickSort} options={sortOptions(fromHost)} />}
         {sources.length > 0 && <Select ariaLabel="Source" value={source} onChange={pickSource} options={sources} />}
-        {canAdd && (
-          <span ref={(el) => { addRef.current = el?.querySelector("button") ?? null; }}>
-            <Button icon="plus" expanded={adding} disabled={adding} onClick={() => { setRenewing(undefined); setAdding(true); }}>Add a line</Button>
-          </span>
-        )}
-        <ExportMenu disabled={shown.length === 0 || failed} onPick={(ext) => void exportShown(ext)} />
+        {!bare && addButton}
       </div>
-      {adding && canAdd && (
-        <AddLine onCancel={closeAdd} onMaking={(sentence) => markMine([], [`s:${sentence}`])}
-          onMissing={() => { setNoLines(true); setAdding(false); setSaid("This version of Mini can't make lines here yet."); }}
-          onMade={(sentence) => { closeAdd(); setSaid(`Made: ${sentence}.`); toast("Line made", SAID_HERE); void trust.reload(); reload(); }} />
-      )}
+      {!bare && addForm}
       {failed && (
         <div class="tl-load-failed" ref={failBox}>
           <ErrorState error={trust.error ?? rulesFailed?.error ?? ""} cause={trust.error ? trust.cause : rulesFailed?.cause} onRetry={() => void retryLoad()} title={LOAD_FAILED_TITLE} safe={LOAD_FAILED_SAFE} />
@@ -1005,14 +960,15 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
         <div class="tl-summary-said sr-only" aria-live="polite" aria-atomic="true">{heard}</div>
         <div class="tl-elsewhere-said sr-only" aria-live="polite" aria-atomic="true">{emptyHeard}</div>
         {searching && manyInDetails && <Button size="sm" class="tl-open-details" onClick={openDetailOnly}>{DETAILS_OPEN_BUTTON}</Button>}
+        {!bare && <span class="tl-export"><ExportMenu disabled={shown.length === 0 || failed} onPick={(ext) => void exportShown(ext)} /></span>}
       </div>
       {view === "yes" && !readFailed && yeses.some(showsNoEnd) && (
         <div class="tl-banner" role="note">
           <span>{!fromHost
-            ? "Some yeses show no end date. They were made before yeses had an end, or Mini can't read the end yet. Still right? Strike any you don't need."
+            ? "Some permissions show no end date. Remove any you don't need."
             : legacy.length
-              ? `Some yeses were made before yeses had an end date. Still right? Give them ${LEGACY_KEEP_DAYS} days, or strike any you don't need. Nothing changes until you do.`
-              : "Some yeses were made before yeses had an end date. Still right? Strike any you don't need."}</span>
+              ? `Some permissions have no end date. Give them ${LEGACY_KEEP_DAYS} days, or remove any you don't need. Nothing changes until you do.`
+              : "Some permissions have no end date. Remove any you don't need."}</span>
           {legacy.length > 0 && <Button size="sm" class="tl-keep-all" disabled={act.busy} onClick={() => void keepLegacy(legacy, "banner")}>Give them {LEGACY_KEEP_DAYS} days</Button>}
         </div>
       )}
@@ -1033,7 +989,7 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
         : view === "yes" && !query && source === "all"
           ? forApp
             ? <Empty icon="shield" title={appEmptyTitle(forApp.name)} sub={APP_EMPTY_SUB} action={modeLink} />
-            : <Empty icon="shield" title="No lasting yeses" sub="Everything that can change something outside Mini asks first." action={modeLink} />
+            : <Empty icon="shield" title="Nothing yet" sub="When you allow something for longer than once, it shows here." action={modeLink} />
           : source !== "all"
             ? (
               <div class="tl-elsewhere">
@@ -1048,10 +1004,10 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
                 <Button size="sm" onClick={() => showElsewhere(elsewhere)}>{searchElsewhereButton(elsewhere)}</Button>
               </div>
             )
-            : <div class="muted" style={{ padding: "var(--sp-3) 0" }}>{query ? "Nothing matches." : "No blocks."}</div>
+            : <div class="muted" style={{ padding: "var(--sp-3) 0" }}>{query ? "Nothing matches." : "Nothing is blocked."}</div>
       ) : (
         // biome-ignore lint/a11y/noStaticElementInteractions: the box only hears focus and Tab bubbling up from its rows; any role would add a node to the accessibility tree.
-        <div class="tl-groups" onFocusIn={allDrawn ? undefined : enterList} onKeyDown={allDrawn ? undefined : tabInList}>
+        <div class="tl-groups" ref={groupsBox} onFocusIn={listProps.onFocusIn} onKeyDown={listProps.onKeyDown}>
           {drawnGroups.map((g) => (
             <section key={g.who} aria-label={g.who}>
               <h4 class="tl-who">{g.who} <span class="muted">{groupCount(g.lines)}</span></h4>
@@ -1069,18 +1025,21 @@ export function TrustLedger({ rules, orgNameOf, reload, toast, focusLine, focusA
           ))}
         </div>
       )}
-      {view === "yes" && fromHost && !query && source === "all" && !forApp && (
-        <section class="tl-static" aria-label="Pi">
-          <h4 class="tl-who">Pi</h4>
-          <ul class="tl-list"><li class="tl-row static"><div class="tl-main"><div class="tl-sentence">{PI_ROW}</div></div></li></ul>
-        </section>
+      {!bare && view === "yes" && fromHost && !query && source === "all" && !forApp && piRow}
+      {/* Simple first: with nothing in the list, the card is its empty words; writing a permission by hand is for few people. */}
+      {bare && !listLoading && fromHost && !forApp && (
+        <MoreOptions name="trust-more" open={adding}>
+          {addButton && <div class="tl-bar">{addButton}</div>}
+          {addForm}
+          {piRow}
+        </MoreOptions>
       )}
       <StatusLine said={said} />
-      <div class="muted" style={{ fontSize: textPx(12) }}>A struck yes can be restored for {STRUCK_DAYS} days{fromHost ? "" : " from this computer"}.</div>
+      <div class="muted tl-foot" hidden={bare}>A removed permission can be restored for {STRUCK_DAYS} days{fromHost ? "" : " from this computer"}.</div>
       {/* While Disconnect asks, a refusal is said by its dialog alone, not again by the ledger behind it. */}
       <ErrorNote error={disconnecting ? undefined : act.error} />
       {disconnecting && (
-        <ConfirmDialog title={`Disconnect ${disconnecting.name}?`} sub="Its token stops working at once, and its yeses for panes are struck." confirm="Disconnect" danger busy={act.busy} error={act.error}
+        <ConfirmDialog title={`Disconnect ${disconnecting.name}?`} sub="Its token stops working at once, and its permissions for panes are removed." confirm="Disconnect" danger busy={act.busy} error={act.error}
           onClose={() => { setDisconnecting(undefined); act.setError(undefined); }} onConfirm={() => void disconnect(disconnecting)}>
           <div style={{ fontSize: "var(--fs-body)" }}>It can connect again, but it has to ask you first.</div>
         </ConfirmDialog>
@@ -1131,7 +1090,7 @@ const LedgerRow = memo(function LedgerRow({ l, rowId, timed, now, lit, busy, det
   const runs = replay ? replayRuns(l) : [];
   const ticks = rewindTicks(l);
   return (
-    <li id={rowId} tabIndex={-1} class={`tl-row ${l.status}${l.locked ? " locked" : ""}${timed.shortened ? " shortened" : ""}${lit ? " lit" : ""}`}>
+    <li id={rowId} data-flip-key={l.id} tabIndex={-1} class={`tl-row ${l.status}${l.locked ? " locked" : ""}${timed.shortened ? " shortened" : ""}${lit ? " lit" : ""}`}>
       <div class="tl-main">
         <div class="tl-sentence" id={`${rowId}-sentence`}>{l.sentence}</div>
         {timed.leashLevel && (
@@ -1178,7 +1137,7 @@ const LedgerRow = memo(function LedgerRow({ l, rowId, timed, now, lit, busy, det
             // Struck, or ended with its conversation (listed with `?include=ended`): nothing to strike.
             l.status === "revoked" || l.status === "expired" ? <span class="muted tl-gone" tabIndex={-1}>It will ask again.</span>
               : ending ? <EndChoices busy={busy} line={`${rowId}-sentence`} layer={layer} onPick={(when) => acts.current.strike(l, when)} onCancel={() => acts.current.cancelEnding(l)} />
-              : l.decision === "allow" ? <Button size="sm" class="tl-strike" label={rowControlLabel("Strike", l)} disabled={busy} onClick={() => acts.current.startEnding(l)}>Strike</Button>
+              : l.decision === "allow" ? <Button size="sm" class="tl-strike" label={rowControlLabel("Remove", l)} disabled={busy} onClick={() => acts.current.startEnding(l)}>Remove</Button>
               : null)
           // A guest's connection (TRUST-HOST.md Part 5): its strike is Disconnect, asked once, and it can't be restored.
           : isConnectionLine(l) && l.fromHost ? (
@@ -1196,7 +1155,7 @@ const LedgerRow = memo(function LedgerRow({ l, rowId, timed, now, lit, busy, det
           : l.status === "revoked" ? <Button size="sm" class="tl-restore" label={rowControlLabel("Restore", l)} disabled={busy} onClick={() => acts.current.restore(l)}>Restore</Button>
           : canStrike(l) ? <>
             {isLegacyLine(l) && <Button size="sm" class="tl-keep" label={rowControlLabel(`Keep ${LEGACY_KEEP_DAYS} days`, l)} disabled={busy} onClick={() => acts.current.keep(l)}>Keep {LEGACY_KEEP_DAYS} days</Button>}
-            <Button size="sm" class="tl-strike" label={rowControlLabel("Strike", l)} disabled={busy} onClick={() => acts.current.strike(l)}>Strike</Button>
+            <Button size="sm" class="tl-strike" label={rowControlLabel("Remove", l)} disabled={busy} onClick={() => acts.current.strike(l)}>Remove</Button>
           </>
           : null}
         {!l.locked && <RowMenu label={`More for: ${l.sentence}`} items={() => acts.current.menuFor(l)} />}
@@ -1211,10 +1170,10 @@ function ExportMenu({ disabled, onPick }: { disabled: boolean; onPick: (ext: "js
   const pick = (ext: "json" | "csv") => { setAt(undefined); onPick(ext); };
   return (
     <>
-      <Button icon="download" haspopup="menu" expanded={!!at} disabled={disabled}
-        onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setAt({ x: r.left, y: r.bottom + 4 }); }}>Export lines</Button>
+      <Button size="sm" icon="download" haspopup="menu" expanded={!!at} disabled={disabled}
+        onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setAt({ x: r.left, y: r.bottom + 4 }); }}>Export this list</Button>
       {at && (
-        <Popover x={at.x} y={at.y} width={200} label="Export lines" onClose={() => setAt(undefined)}>
+        <Popover x={at.x} y={at.y} width={200} label="Export this list" onClose={() => setAt(undefined)}>
           <MenuItem icon="download" onClick={() => pick("json")}>As JSON</MenuItem>
           <MenuItem icon="download" onClick={() => pick("csv")}>As CSV</MenuItem>
         </Popover>
@@ -1278,12 +1237,12 @@ function RenewLine({ preview, now, busy, onRenew, onCancel, line, layer }: {
   const matches = typedBack(typed, preview.sentence);
   const go = () => { if (!preview.needsConfirm || matches) void onRenew(preview.needsConfirm ? typed.trim() : undefined); };
   return (
-    <div class="tl-renew-line" ref={ref} role="group" aria-label="Renew this line" aria-describedby={line} onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); onCancel(); } }}>
+    <div class="tl-renew-line" ref={ref} role="group" aria-label="Renew this permission" aria-describedby={line} onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); onCancel(); } }}>
       {preview.needsConfirm ? <>
         <div class="tl-add-sentence">{preview.sentence}</div>
         <Field label="Type the sentence above to confirm" value={typed} onInput={setTyped} invalid={!!typed && !matches}
           hint={typed && !matches ? "It must read exactly like the sentence." : undefined} onEnter={go} />
-      </> : <div class="muted">The same line, its limits and its uses kept, for {days} {days === 1 ? "day" : "days"} more.</div>}
+      </> : <div class="muted">The same permission, with its limits, for {days} {days === 1 ? "day" : "days"} more.</div>}
       <div class="tl-renew">
         <Button size="sm" kind="ghost" disabled={busy} onClick={onCancel}>Cancel</Button>
         <Button size="sm" kind="primary" disabled={busy || (preview.needsConfirm && !matches)} onClick={go}>
@@ -1383,22 +1342,22 @@ function AddLine({ onCancel, onMade, onMissing, onMaking }: {
 
   return (
     <fieldset class="tl-add" ref={ref} onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); onCancel(); } }}>
-      <legend class="tl-add-head">Add a line</legend>
-      <div class="muted tl-add-sub">The only way to make a high-risk yes, a capped payment or a low-risk yes with no end. Type it all out.</div>
+      <legend class="tl-add-head">Add a permission</legend>
+      <div class="muted tl-add-sub">For a high-risk permission, a payment with a limit, or a low-risk one with no end. Type it all out.</div>
       <div class="tl-add-grid">
         <div>
           <div class="lbl">Who</div>
-          <Segmented label="Who" value={f.who} onChange={(who) => set({ who })} items={[{ value: "agent", label: "The agent" }, { value: "external", label: "External guests" }]} />
+          <Segmented kind="choice" label="Who" value={f.who} onChange={(who) => set({ who })} items={[{ value: "agent", label: "The agent" }, { value: "external", label: "External guests" }]} />
         </div>
         <Field label="Action" mono value={f.action} placeholder="mail.send.v1" error={err("action")}
           onInput={(action) => set({ action, ...(kindSet ? {} : { kind: guessKind(action) }) }, "action")} />
         <Select label="Kind" value={f.kind} options={LINE_KIND_OPTIONS} onChange={(kind: ActionKind) => { setKindSet(true); set({ kind }); }} />
-        <Field label="Place" value={f.where} placeholder="northwind.example or ~/Projects" error={err("where")}
+        <Field label="Place" value={f.where} placeholder={`northwind.example or ${pathExample("~/Projects")}`} error={err("where")}
           hint={EXACT_KINDS.includes(f.kind) || risk === "high" ? "Required for this kind and risk." : "Leave empty for anywhere."}
           onInput={(where) => set({ where }, "where")} />
         <div>
           <div class="lbl">Risk</div>
-          <Segmented label="Risk" value={f.risk} onChange={(r) => set({ risk: r })} items={RISK_ITEMS} />
+          <Segmented kind="choice" label="Risk" value={f.risk} onChange={(r) => set({ risk: r })} items={RISK_ITEMS} />
           {risk !== f.risk && <div class="hint">{KIND_TITLE[f.kind]} is {RISK_WORD[risk].toLowerCase()} at least.</div>}
         </div>
         {f.kind === "pay" && (
@@ -1410,16 +1369,16 @@ function AddLine({ onCancel, onMade, onMissing, onMaking }: {
       </div>
       <div>
         <div class="lbl" id="tl-add-end">Ends</div>
-        <div class="tl-add-chips" role="radiogroup" aria-labelledby="tl-add-end">
+        <ChoiceGroup class="tl-add-chips" labelledBy="tl-add-end">
           {ends.choices.map((c) => (
             <button key={String(c)} type="button" role="radio" aria-checked={c === end} class={`tl-pick${c === end ? " on" : ""}`} onClick={() => set({ end: c })}>{endLabel(c)}</button>
           ))}
-        </div>
+        </ChoiceGroup>
       </div>
       <div class="tl-add-sentence" aria-live="polite">
         {current ? <>{current.sentence}{endsOn ? <span class="muted"> Ends {endsOn}.</span> : current.expiresAt === null ? <span class="muted"> It has no end.</span> : null}</>
-          : previewErr ? null : draft ? <span class="muted">Writing the sentence…</span>
-          : <span class="muted">{Object.keys(touched).length ? `Still needed: ${Object.values(problems).join(" ")}` : "Fill in the fields to see the line as one sentence."}</span>}
+          : previewErr ? null : draft ? <span class="muted tl-add-hint">Writing the sentence…</span>
+          : <span class="muted tl-add-hint">{Object.keys(touched).length ? `Still needed: ${Object.values(problems).join(" ")}` : "Fill in the fields to see the permission as one sentence."}</span>}
       </div>
       {previewErr && <div class="tl-add-err" role="alert">{previewErr}</div>}
       {current && (
@@ -1428,7 +1387,7 @@ function AddLine({ onCancel, onMade, onMissing, onMaking }: {
       )}
       <div class="tl-add-row">
         <Button onClick={onCancel} disabled={act.busy}>Cancel</Button>
-        <Button kind="primary" disabled={!current || !matches || act.busy} onClick={() => void make()}>{current?.sentence ?? "Make this line"}</Button>
+        <Button kind="primary" disabled={!current || !matches || act.busy} onClick={() => void make()}>{current?.sentence ?? "Add this permission"}</Button>
       </div>
       <ErrorNote error={act.error} />
     </fieldset>

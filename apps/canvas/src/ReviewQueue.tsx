@@ -70,7 +70,7 @@ export function ReviewQueue({ source, comments, resolving, replyNeedsAttention, 
     if (doc && (doc.activeElement === doc.body || doc.activeElement === retired)) target.focus({ preventScroll: true });
   });
   if (!current) return null;
-  return <section ref={section} class="chat-note" aria-label="Review queue">
+  return <section ref={section} class="chat-note fb-queue" aria-label="Review queue">
     <Button size="sm" kind="ghost" class="flush review-queue-toggle" expanded={expanded}
       onClick={() => { if (source.current()) setOpen(openNow.current === pair ? undefined : pair); }}>
       {expanded ? "Hide review queue" : "Review queue"}

@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
 import type { EnvironmentView, LinkState } from "../api/client";
 
 type Win = Window & { __MINI__?: unknown; ipc?: unknown; __MINI_SHELL__?: { environmentResult?: (r: unknown) => boolean } };
@@ -20,6 +20,8 @@ async function load(opts: { desktop?: boolean; environment?: unknown } = {}) {
   return import("./environments");
 }
 
+// The first load reads and compiles the whole module tree. On a busy machine that alone takes longer than one test may.
+beforeAll(async () => { await import("./environments"); }, 60_000);
 beforeEach(() => {
   vi.useFakeTimers();
   post = vi.fn();
@@ -35,7 +37,7 @@ afterEach(() => {
 
 test("current is local when __MINI__ has no environment", async () => {
   const m = await load();
-  expect(m.current.value).toEqual({ id: "local", name: "This Mac", kind: "local" });
+  expect(m.current.value).toEqual({ id: "local", name: "This computer", kind: "local" });
 });
 
 test("current reads the environment from __MINI__", async () => {

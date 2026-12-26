@@ -1,5 +1,5 @@
 // Mini themes with a class on <html> (.dark); this page follows the system, like the shell's default. Runs before first paint.
-(function () {
+(() => {
   var q = matchMedia("(prefers-color-scheme: dark)");
   function apply() {
     document.documentElement.classList.toggle("dark", q.matches);

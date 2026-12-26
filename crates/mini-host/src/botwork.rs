@@ -67,9 +67,11 @@ fn timers() -> &'static Mutex<HashMap<(String, String), i64>> {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-enum Kind {
+pub(crate) enum Kind {
     Tasks,
     Mail,
+    /// Apps that wait for one of my bots to check them (vibe.rs).
+    Vibe,
     /// A local workspace's personal board (the key's org is the workspace, its account empty).
     Personal,
 }
@@ -91,7 +93,7 @@ struct Flight {
     again: bool,
 }
 
-type Key = (String, String, Kind);
+pub(crate) type Key = (String, String, Kind);
 
 fn flights() -> &'static Mutex<HashMap<Key, Flight>> {
     static F: OnceLock<Mutex<HashMap<Key, Flight>>> = OnceLock::new();
@@ -100,23 +102,20 @@ fn flights() -> &'static Mutex<HashMap<Key, Flight>> {
 
 /// Pulls and drives passed over while background work was paused, made once each when it ends; and the pause end a timer waits
 /// for (a pause that runs out says nothing, unlike Resume).
-fn held() -> &'static Mutex<(HashSet<Key>, Option<i64>)> {
-    static H: OnceLock<Mutex<(HashSet<Key>, Option<i64>)>> = OnceLock::new();
-    H.get_or_init(Default::default)
-}
+pub(crate) type Held = (HashSet<Key>, Option<i64>);
 
 /// Keep `key` for the end of the pause, and make sure something wakes then: Resume does (`on_resumed`), and a timer at the
 /// pause's end for one that runs out.
 fn hold(state: &S, key: Key) {
     let Some(until) = state.background.paused_until() else { return };
-    held().lock().unwrap().0.insert(key);
+    state.caches.bot_held.lock().unwrap().0.insert(key);
     arm(state, until);
 }
 
 /// A timer at the pause's end `until`, unless one already waits for it.
 fn arm(state: &S, until: i64) {
     {
-        let mut h = held().lock().unwrap();
+        let mut h = state.caches.bot_held.lock().unwrap();
         if h.1 == Some(until) {
             return;
         }
@@ -127,7 +126,7 @@ fn arm(state: &S, until: i64) {
         tokio::time::sleep(std::time::Duration::from_millis((until - now_ms()).max(0) as u64 + 50)).await;
         let Some(state) = weak.upgrade() else { return };
         let mine = {
-            let mut h = held().lock().unwrap();
+            let mut h = state.caches.bot_held.lock().unwrap();
             let mine = h.1 == Some(until);
             if mine {
                 h.1 = None;
@@ -145,12 +144,12 @@ fn arm(state: &S, until: i64) {
 /// longer): what is held waits for the new end, with a timer for it.
 pub fn on_resumed(state: &S) {
     if let Some(until) = state.background.paused_until() {
-        if !held().lock().unwrap().0.is_empty() {
+        if !state.caches.bot_held.lock().unwrap().0.is_empty() {
             arm(state, until);
         }
         return;
     }
-    let keys: Vec<Key> = std::mem::take(&mut held().lock().unwrap().0).into_iter().collect();
+    let keys: Vec<Key> = std::mem::take(&mut state.caches.bot_held.lock().unwrap().0).into_iter().collect();
     for (account, org, kind) in keys {
         wake(state, &account, &org, kind);
     }
@@ -227,6 +226,7 @@ fn wants(e: &OrgEvent, me: &str, host: &str) -> Option<Kind> {
     match e.action.as_str() {
         "task.assigned" if my_work(e, me) => Some(Kind::Tasks),
         "task.work" if my_work(e, me) && e.detail["to"].as_str() == Some("queued") && !own_give_back() => Some(Kind::Tasks),
+        "listing.requested" => Some(Kind::Vibe),
         "message.created" if e.detail["kind"].as_str() == Some("mail") => Some(Kind::Mail),
         _ => None,
     }
@@ -259,6 +259,7 @@ pub fn on_events(state: &S, acct: &AccountRow, org: &str, events: &[OrgEvent]) {
 pub fn on_resync(state: &S, account: &str, org: &str) {
     wake(state, account, org, Kind::Tasks);
     wake(state, account, org, Kind::Mail);
+    wake(state, account, org, Kind::Vibe);
 }
 
 /// One pull at a time per org and kind; a wake while one runs makes it run once more.
@@ -286,6 +287,7 @@ fn wake(state: &S, account: &str, org: &str, kind: Kind) {
                     _ => match state.store.account_get(&key.0) {
                         Ok(Some(acct)) => match kind {
                             Kind::Tasks => pull_tasks(&state, &acct, &key.1).await,
+                            Kind::Vibe => pull_vibe(&state, &acct, &key.1).await,
                             _ => pull_mail(&state, &acct, &key.1).await,
                         },
                         _ => Ok(()),
@@ -338,7 +340,7 @@ fn agent_here(state: &S, ctx: &Context, cap: &str) -> bool {
 }
 
 async fn agent_call(state: &S, ctx: &Context, action: &str, input: Value) -> MiniResult<InvokeResponse> {
-    let req = InvokeRequest { action: action.into(), input, context: Some(ctx.clone()), task: None, wait_ms: 0, stain: None, claim: None, idempotency_key: None };
+    let req = InvokeRequest { action: action.into(), input, context: Some(ctx.clone()), task: None, wait_ms: 0, stain: None, private: None, claim: None, idempotency_key: None, attended: false };
     dispatch::invoke(state, Actor::App { app_id: AGENT_APP.into() }, req).await
 }
 
@@ -490,7 +492,7 @@ fn personal_change(e: &Event) -> Option<String> {
     }
     let key = e.payload.get("key")?.as_str()?;
     let ws = e.payload.get("workspace")?.as_str()?;
-    (key.starts_with(PERSONAL_PREFIX) && ws.starts_with("local:")).then(|| ws.to_string())
+    (key.starts_with(PERSONAL_PREFIX) && mini_contract::is_personal_workspace_id(ws)).then(|| ws.to_string())
 }
 
 /// Local workspaces whose personal board had bot work still open (queued, or claimed by a driver) at Team board's last look:
@@ -580,7 +582,7 @@ async fn drive_personal(state: &S, workspace: &str) -> MiniResult<()> {
             hold(state, (String::new(), workspace.to_string(), Kind::Personal));
             break;
         }
-        let req = InvokeRequest { action: PERSONAL_ACTION.into(), input: json!({}), context: Some(ctx.clone()), task: None, wait_ms: 0, stain: None, claim: None, idempotency_key: None };
+        let req = InvokeRequest { action: PERSONAL_ACTION.into(), input: json!({}), context: Some(ctx.clone()), task: None, wait_ms: 0, stain: None, private: None, claim: None, idempotency_key: None, attended: false };
         let ran = match dispatch::invoke(state, Actor::App { app_id: TEAMBOARD_APP.into() }, req).await {
             Ok(InvokeResponse::Ok { output, .. }) => {
                 let ran = output["ran"].as_u64().unwrap_or(0);
@@ -615,18 +617,39 @@ async fn drive_personal(state: &S, workspace: &str) -> MiniResult<()> {
     Ok(())
 }
 
+fn workspaces_of(acct: &AccountRow, org: &str) -> Vec<String> {
+    acct.me["orgs"].as_array().into_iter().flatten()
+        .filter(|o| o["id"].as_str() == Some(org))
+        .flat_map(|o| o["workspaces"].as_array().cloned().unwrap_or_default())
+        .filter_map(|w| w["id"].as_str().map(String::from))
+        .collect()
+}
+
+/// The vibe checks that wait for one of my bots. The bot has to be one the Agent has here, as for any other work of a bot.
+async fn pull_vibe(state: &S, acct: &AccountRow, org: &str) -> MiniResult<()> {
+    if acct.id == mini_store::PERSONAL_ACCOUNT_ID {
+        return Ok(()); // nobody else is there to share with
+    }
+    let mut here = Vec::new();
+    for ws in workspaces_of(acct, org) {
+        let Some(ctx) = team_context(state, acct, org, &ws) else { continue };
+        if let Some(bots) = bots_here(state, &ctx).await.filter(|b| !b.is_empty()) {
+            here.push((ctx, bots));
+        }
+    }
+    if here.is_empty() {
+        return Ok(());
+    }
+    crate::vibe::pull(state, acct, org, &here).await
+}
+
 /// Have the Agent read its bots' mail in each workspace of the org where it can (the window-open watcher is the fallback; both
 /// claim each message once in the Agent's own records).
 async fn pull_mail(state: &S, acct: &AccountRow, org: &str) -> MiniResult<()> {
     if acct.id == mini_store::PERSONAL_ACCOUNT_ID {
         return pull_personal_mail(state, acct, org).await;
     }
-    let workspaces: Vec<String> = acct.me["orgs"].as_array().into_iter().flatten()
-        .filter(|o| o["id"].as_str() == Some(org))
-        .flat_map(|o| o["workspaces"].as_array().cloned().unwrap_or_default())
-        .filter_map(|w| w["id"].as_str().map(String::from))
-        .collect();
-    for ws in workspaces {
+    for ws in workspaces_of(acct, org) {
         let Some(ctx) = team_context(state, acct, org, &ws) else { continue };
         if !agent_here(state, &ctx, "portal.api") || !agent_here(state, &ctx, portal::MESSAGES_CAPABILITY) {
             continue;

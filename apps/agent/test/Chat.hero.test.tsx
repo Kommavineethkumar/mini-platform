@@ -74,6 +74,29 @@ describe("starters for the page being viewed", () => {
     expect(String(send.mock.calls[0]?.[0])).not.toContain("Research");
   });
 
+  it("reads that page and sends it with the message when the chip is pressed, leaving the box alone", async () => {
+    const { c, send } = await start(async () => [page]);
+    const sendPage = vi.spyOn(c, "sendPage").mockResolvedValue(true);
+    await act(async () => { chip("sum-up-page")?.click(); });
+    expect(sendPage).toHaveBeenCalledTimes(1);
+    expect(sendPage.mock.calls[0]?.[0]).toEqual({ id: "t1", title: "How rate limits work" });
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("offers 'Sum up this video' for a video tab, and presses it as a read of the captions", async () => {
+    const { c, send } = await start(async () => [{ ...page, video: true }]);
+    expect(chips()[0]?.dataset.slug).toBe("sum-up-video");
+    expect(chip("sum-up-video")?.textContent).toBe("Sum up this video");
+    expect(chip("sum-up-page")).toBeNull();
+    expect(chip("summarize-page")).toBeNull();
+    const sendPage = vi.spyOn(c, "sendPage").mockResolvedValue(true);
+    await act(async () => { chip("sum-up-video")?.click(); });
+    expect(sendPage).toHaveBeenCalledTimes(1);
+    expect(sendPage.mock.calls[0]?.[0]).toEqual({ id: "t1", title: "How rate limits work" });
+    expect(sendPage.mock.calls[0]?.[1]).toMatchObject({ read: "captions", text: "Summarise this video from its captions" });
+    expect(send).not.toHaveBeenCalled();
+  });
+
   it("keeps the fixed starters when the tab list fails", async () => {
     await start(async () => { throw new Error("no browser"); });
     expect(chip("sum-up-page")).toBeNull();
@@ -94,5 +117,30 @@ describe("starters for the page being viewed", () => {
     await start(async () => [{ id: "t3", title: "Elsewhere", host: "example.net" }]);
     expect(chip("sum-up-page")).toBeNull();
     expect(chip("workspace-brief")).not.toBeNull();
+  });
+});
+
+describe("the starter for a chore that repeats", () => {
+  const act1 = (id: string) => ({ id, appId: `dev.mini.${id.split(".")[0]}`, title: id, sideEffect: "none" });
+  const all = ["notes.list.v1", "notes.create.v1", "browser.read.v1", "terminal.read.v1", "teamboard.tasks.list.v1"].map(act1);
+  it("is offered while Recipes can offer one, and sends the ask as it is", async () => {
+    const { c, send } = await start(async () => []);
+    await act(async () => { c.set({ actions: all as never }); });
+    expect(chip("weekly-chore")).toBeNull();
+    const before = chips().length;
+    await act(async () => { c.set({ actions: [...all, act1("recipes.offer.v1")] as never }); });
+    expect(chips()).toHaveLength(before);
+    expect(chip("weekly-chore")?.textContent).toBe("Put my week in one note every Friday");
+    await act(async () => { chip("weekly-chore")?.click(); });
+    expect(String(send.mock.calls[0]?.[0])).toBe("Every Friday, put my week in one note");
+  });
+  it("offers the terminal's last error after everything else, and only with a terminal", async () => {
+    const { c } = await start(async () => []);
+    expect(chip("explain-error")).toBeNull();
+    await act(async () => { c.set({ actions: [act1("terminal.read.v1")] as never }); });
+    expect(chips().map((b) => b.dataset.slug)).toEqual(["draft-plan", "workspace-brief", "explain-error"]);
+    // With the everyday apps there too, their starters fill the row and it waits behind "/".
+    await act(async () => { c.set({ actions: all as never }); });
+    expect(chip("explain-error")).toBeNull();
   });
 });

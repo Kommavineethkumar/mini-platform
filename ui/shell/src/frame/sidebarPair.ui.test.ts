@@ -600,14 +600,13 @@ describe("Pair from the keyboard: the menus", () => {
     expect(menuItem("Split with C")).toBeTruthy();
   });
 
-  it.each(["closed", "moved", "private", "redacted", "navigated", "lab off"])("Ask the Agent does not attach a stale page after %s", (change) => {
+  it.each(["closed", "moved", "private", "redacted", "navigated"])("Ask the Agent does not attach a stale page after %s", (change) => {
     const onClose = tabMenu([], { v: 1 });
     const ask = menuItem("Ask the Agent beside it");
     expect(ask).toBeTruthy();
     const before = layout.value;
     act(() => {
-      if (change === "lab off") labPair.value = false;
-      else if (change === "closed") sidebarEntries.value = [];
+      if (change === "closed") sidebarEntries.value = [];
       else sidebarEntries.value = sidebarEntries.value.map((e) =>
         change === "moved" ? { ...e, ownerInstance: "br2" }
           : change === "navigated" ? { ...e, url: "https://different.test/" }
@@ -618,6 +617,15 @@ describe("Pair from the keyboard: the menus", () => {
     expect(layout.value).toBe(before);
     expect(sidebarCommand).not.toHaveBeenCalled();
     expect(menuItem("Ask the Agent beside it")).toBeUndefined();
+  });
+
+  it("asks the Agent from the menu with the lab off too; only the drags belong to the lab", () => {
+    tabMenu([pairMenuTab("B", "br2", true)], { v: 1 });
+    act(() => { labPair.value = false; });
+    expect(document.body.textContent).not.toContain("Split with");
+    expect(menuItem("Open beside")).toBeTruthy();
+    act(() => { menuItem("Ask the Agent beside it")?.click(); });
+    expect(visible()).toEqual([BROWSER, AGENT]);
   });
 
   it("Ask the Agent attaches the refreshed title for the same page", () => {

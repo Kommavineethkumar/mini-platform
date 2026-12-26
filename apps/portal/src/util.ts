@@ -1,5 +1,6 @@
 // Small pure helpers (unit-tested).
 
+import { isTeamWorkspace } from "@mini/types/workspace";
 /** Strip the account prefix a host adds to ids ("acct_1/ws_2" -> "ws_2"). */
 export function bare(id: string | undefined | null): string {
   if (!id) return "";
@@ -36,9 +37,7 @@ export function workspaceDisplayNames(workspaces: readonly WorkspaceLabelInput[]
 }
 
 export function isLocalContext(ctx: { account?: string; workspace?: string } | undefined | null): boolean {
-  if (!ctx) return true;
-  if (!ctx.account) return true;
-  return !!ctx.workspace && ctx.workspace.startsWith("local:");
+  return !isTeamWorkspace(ctx);
 }
 
 const EMAIL = /^[^\s@,;<>()]+@[^\s@,;<>()]+\.[^\s@,;<>()]{2,}$/;
@@ -49,9 +48,11 @@ export function parseEmails(text: string, existing: string[] = []): { emails: st
   const seen = new Set(existing.map((e) => e.toLowerCase()));
   const emails: string[] = [];
   const invalid: string[] = [];
-  for (const raw of text.split(/[\s,;]+/)) {
-    // "Ana <ana@x.com>" pastes leave angle brackets behind.
-    const t = raw.replace(/^[<"']+|[>"']+$/g, "").trim();
+  // "Ana Reyes <ana@x.com>", as mail programs copy it: the name before the brackets is not a wrong address. A word with an @ or
+  // a dot inside is one, so it is still looked at.
+  const plain = text.replace(/([^<>;\n]*)<([^<>]*)>/g, (_, before: string, inside: string) => `${before.split(/[\s,]+/).filter((w) => /@|\w\.\w/.test(w)).join(" ")} ${inside} `);
+  for (const raw of plain.split(/[\s,;]+/)) {
+    const t = raw.replace(/^(?:[<("']|mailto:)+|[>)"'.]+$/gi, "").trim();
     if (!t) continue;
     if (!isEmail(t)) { invalid.push(t); continue; }
     const k = t.toLowerCase();
@@ -60,6 +61,20 @@ export function parseEmails(text: string, existing: string[] = []): { emails: st
     emails.push(k);
   }
   return { emails, invalid };
+}
+
+/** What is wrong with one address, in words that say how to mend it. */
+const emailProblem = (t: string): string => {
+  const [name, domain, ...more] = t.split("@");
+  if (domain === undefined) return `“${t}” has no @.`;
+  if (more.length) return `“${t}” has more than one @.`;
+  if (!name) return `“${t}” has nothing before the @.`;
+  if (!/\.[^.]{2,}$/.test(domain)) return `“${t}” needs an ending, like .com.`;
+  return `“${t}” is not an email address.`;
+};
+/** The addresses that cannot be used, up to three by name. */
+export function badEmails(list: string[]): string {
+  return [...list.slice(0, 3).map(emailProblem), ...(list.length > 3 ? [`${list.length - 3} more cannot be used either.`] : [])].join(" ");
 }
 
 export function slugify(s: string): string {
@@ -72,12 +87,12 @@ export function plural(n: number, one: string, many = one + "s"): string {
 
 export function greeting(now = new Date()): string {
   const h = now.getHours();
-  return h < 5 ? "Good evening" : h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening";
+  return h < 5 ? "Hello" : h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening";
 }
 
 export function firstName(name: string | undefined, email?: string): string {
   const n = (name ?? "").trim();
-  if (n) return n.split(/\s+/)[0]!;
+  if (n) return n.split(/\s+/)[0];
   return (email ?? "").split("@")[0] ?? "";
 }
 
@@ -94,7 +109,7 @@ export function activityDays(raw: unknown, weeks = 20, now = Date.now()): number
   const today = Math.floor(now / dayMs);
   const put = (dayIndex: number, n: number) => {
     const i = total - 1 - (today - dayIndex);
-    if (i >= 0 && i < total) out[i]! += n;
+    if (i >= 0 && i < total) out[i] += n;
   };
   if (Array.isArray(raw)) {
     if (raw.every((x) => typeof x === "number")) {
@@ -118,21 +133,22 @@ export function activityDays(raw: unknown, weeks = 20, now = Date.now()): number
   return out;
 }
 
-/** Events per hour for the last 24 hours (oldest first). */
+/** Events per hour for the last 24 hours (oldest first), by the hours of the clock here: in India they begin at half past one of UTC. */
 export function hourlyBuckets(times: number[], now = Date.now()): number[] {
   const out = new Array<number>(24).fill(0);
   const hour = 3_600_000;
-  const end = Math.floor(now / hour);
+  const off = new Date(now).getTimezoneOffset() * 60_000, hourOf = (t: number) => Math.floor((t - off) / hour);
+  const end = hourOf(now);
   for (const t of times) {
-    const i = 23 - (end - Math.floor(t / hour));
-    if (i >= 0 && i < 24) out[i]!++;
+    const i = 23 - (end - hourOf(t));
+    if (i >= 0 && i < 24) out[i]++;
   }
   return out;
 }
 
 export function fmtTime(ms: number | undefined | null): string {
   if (typeof ms !== "number" || !Number.isFinite(ms) || ms < 946_684_800_000) return "";
-  return new Date(ms).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+  return new Date(ms).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 }
 export function fmtDate(ms: number | undefined | null): string {
   // Anything before 2000 is a missing or zeroed timestamp (or seconds written as milliseconds), never a real date for this product: show nothing rather than 1970.
@@ -148,21 +164,22 @@ export function whenOptions(now: number = Date.now()): WhenOption[] {
   const d = new Date(now);
   const at18 = (base: Date, addDays: number) => { const x = new Date(base); x.setDate(x.getDate() + addDays); x.setHours(18, 0, 0, 0); return x.getTime(); };
   const tomorrow = at18(d, 1);
-  let toFri = (5 - d.getDay() + 7) % 7;
+  const toFri = (5 - d.getDay() + 7) % 7;
   let friday = at18(d, toFri);
   if (friday <= now + 3_600_000) friday = at18(d, toFri + 7);
-  const fmt = (t: number) => new Date(t).toLocaleString(undefined, { weekday: "short", hour: "2-digit", minute: "2-digit" });
+  // The clock alone: cutting it out of a longer string left only "PM" where the time is written with one.
+  const clock = (t: number) => new Date(t).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
   const out: WhenOption[] = [
     { value: "now", label: "Now", at: now },
     { value: "1h", label: "In 1 hour", at: now + 3_600_000 },
-    { value: "tomorrow", label: `Tomorrow ${fmt(tomorrow).split(" ").slice(-1)[0]}`, at: tomorrow },
+    { value: "tomorrow", label: `Tomorrow, ${clock(tomorrow)}`, at: tomorrow },
   ];
-  if (Math.abs(friday - tomorrow) > 3_600_000) out.push({ value: "friday", label: `Friday ${fmt(friday).split(" ").slice(-1)[0]}`, at: friday });
+  if (Math.abs(friday - tomorrow) > 3_600_000) out.push({ value: "friday", label: `Friday, ${clock(friday)}`, at: friday });
   out.push({ value: "custom", label: "Pick a date and time" });
   return out;
 }
 
-const MAX_LOGO = 20_000;
+export const MAX_LOGO = 20_000;
 
 /** Returns a message when the SVG is unusable or unsafe to show, otherwise "". Empty input is fine (no logo). */
 export function logoProblem(svg: string): string {
@@ -174,6 +191,11 @@ export function logoProblem(svg: string): string {
   return "";
 }
 
+
+/** Someone the organisation no longer has: the portal knows the id and no person behind it. */
+export const FORMER = "A former member";
+/** A name in the middle of a sentence. */
+export const midName = (name: string): string => (name === FORMER ? "a former member" : name);
 
 /** The date line under an invitation, worded for its state. An expired invitation with no usable date reads just "Expired"; other states say nothing without a date. */
 export function inviteWhen(i: { state?: string; expiresAt?: number | null; acceptedAt?: number | null; revokedAt?: number | null }): string {

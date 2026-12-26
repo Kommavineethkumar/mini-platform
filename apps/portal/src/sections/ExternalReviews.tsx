@@ -7,12 +7,13 @@ import { useState } from "preact/hooks";
 import { Button, Dialog, Field, KV, Pill, Section, Select } from "@mini/kit";
 import * as api from "../portal";
 import { toPortalError } from "../host";
-import { Async, CopyButton, EmptyState, Note, confirmDialog, toast, useBusy, useResource } from "../kitx";
+import { Async, confirmDialog, CopyButton, EmptyState, Failed, Note, toast, useBusy, useResource } from "../kitx";
 import {
   SOURCE_STATUS, externalReviewWords, itemNumber, linkRefusal, linkableSources, mayUnlink, scopeError, type LinkedReview, type ReviewItemKind,
   type ReviewSource,
 } from "../externalReview";
 import type { ScopeMember } from "../types";
+import { Rows } from "../moves";
 
 const meta = { fontSize: "var(--fs-meta)" } as const;
 const stack = { display: "flex", flexDirection: "column", gap: "var(--sp-3)" } as const;
@@ -26,7 +27,7 @@ export function ExternalReviews({ projectId, projectName, manages }: { projectId
     <Async res={res} rows={3}>
       {(d) => (
         <div style={stack}>
-          <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Bring a pull request or issue in as a review task. Mini reads it from the local review simulator and never writes back.</div>
+          <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Bring a pull request or issue in as a review task. Mini only reads it, and never writes back.</div>
           <Sources projectId={projectId} projectName={projectName} sources={d.sources} manages={manages} onChanged={reload} />
           <Links projectId={projectId} projectName={projectName} sources={d.sources} links={d.links} manages={manages} onChanged={reload} />
         </div>
@@ -76,7 +77,7 @@ function Sources({ projectId, projectName, sources, manages, onChanged }: { proj
       {sources.length === 0
         ? <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{manages ? "Connect a repository or project to link its items." : "No sources yet. A project manager connects them."}</div>
         : (
-          <ul class="portal-list" aria-label={`Review sources for ${projectName}`}>
+          <Rows keys={sources.map((s) => s.id)} class="portal-list" aria-label={`Review sources for ${projectName}`}>
             {sources.map((s) => (
               <li key={s.id} class="portal-row">
                 <span style={{ flex: 1, minWidth: 0 }}>
@@ -87,18 +88,19 @@ function Sources({ projectId, projectName, sources, manages, onChanged }: { proj
                 {manages && s.status !== "disconnected" && <Button size="sm" disabled={busy} label={`Disconnect ${s.scope}`} onClick={() => void disconnect(s)}>Disconnect</Button>}
               </li>
             ))}
-          </ul>
+          </Rows>
         )}
       {manages && (
-        <div style={{ display: "flex", alignItems: "flex-end", gap: "var(--sp-2)" }}>
-          <div style={{ flex: 1 }}>
+        <div>
+          <div class="pt-field-go">
             <Field label="Repository or project" value={scope} placeholder="acme/widgets" mono disabled={busy} onInput={setScope} onEnter={() => void connect()}
-              error={shown && invalid ? invalid : undefined} hint="Connecting makes a signing secret, shown once for you to copy." />
+              error={shown && invalid ? invalid : undefined} />
+            <Button kind="primary" disabled={busy} onClick={() => void connect()}>Connect</Button>
           </div>
-          <Button kind="primary" disabled={busy} onClick={() => void connect()}>Connect</Button>
+          <div class="hint">Connecting makes a signing secret, shown once for you to copy.</div>
         </div>
       )}
-      {error && <p role="alert">{error}</p>}
+      <Failed error={error} />
       {made && (
         <Dialog title="Save the signing secret" sub="It is shown once. Use it to sign the review events you send for this repository or project." width={480} onClose={() => setMade(null)}
           footer={<><CopyButton text={made.secret} label="Copy secret" /><Button kind="primary" onClick={() => setMade(null)}>Done</Button></>}>
@@ -142,7 +144,7 @@ function Links({ projectId, projectName, sources, links, manages, onChanged }: {
       {links.length === 0
         ? <EmptyState icon="link" title="No linked items yet" sub={usable.length ? "Link a pull request or issue to make a review task." : "Connect a source first."} />
         : (
-          <ul class="portal-list" aria-label={`Linked items in ${projectName}`}>
+          <Rows keys={links.map((l) => l.id)} class="portal-list" aria-label={`Linked items in ${projectName}`}>
             {links.map((l) => {
               const w = externalReviewWords(l, Date.now());
               return (
@@ -157,7 +159,7 @@ function Links({ projectId, projectName, sources, links, manages, onChanged }: {
                 </li>
               );
             })}
-          </ul>
+          </Rows>
         )}
     </Section>
   );
@@ -203,7 +205,7 @@ function LinkForm({ projectId, sources, onCancel, onLinked }: { projectId: strin
       <Select label="Reviewer" value={reviewer} disabled={busy || !people.data}
         options={[{ value: "", label: people.error ? "Could not load the project's members" : people.data ? "Choose a teammate" : "Loading…" }, ...members.map((m) => ({ value: m.userId, label: m.name || m.email }))]}
         onChange={setReviewer} hint={shown && !reviewer ? "Choose who reviews it. The review task goes to their inbox." : "The review task goes to their inbox."} />
-      {error && <p role="alert">{error}</p>}
+      <Failed error={error} />
       <div style={{ display: "flex", gap: "var(--sp-2)", justifyContent: "flex-end" }}>
         <Button disabled={busy} onClick={onCancel}>Cancel</Button>
         <Button kind="primary" disabled={busy} onClick={() => void submit()}>Link item</Button>

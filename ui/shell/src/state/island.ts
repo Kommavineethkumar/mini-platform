@@ -1,6 +1,7 @@
 // Island state: one entry per app, the top-band island shows the winner by priority, latest wins on ties.
 // Priority (S5): Needs you › Listening › Working › Done › Admin › Rest.
 import type { ApprovalRequest } from "@mini/types";
+import type { Asked } from "./askWords";
 import { summaryShown } from "./summaryShown";
 
 export type IslandKind = "needs" | "listening" | "working" | "done" | "admin" | "rest";
@@ -63,7 +64,7 @@ export function pruneIsland(map: IslandMap, keepApp: (id: string) => boolean): I
   const keys = Object.keys(map);
   const kept = keys.filter((k) => keepApp(k));
   if (kept.length === keys.length) return map;
-  return Object.fromEntries(kept.map((k) => [k, map[k]!]));
+  return Object.fromEntries(kept.map((k) => [k, map[k]]));
 }
 
 /** Expired "done" entries are dropped. */
@@ -76,7 +77,7 @@ export function sweepIsland(map: IslandMap, now = Date.now(), ttl = DONE_TTL_MS)
 }
 
 /** Pending requests become one synthetic "Needs you" entry (one request: its summary; several: a count). */
-export function requestEntry(reqs: Pick<ApprovalRequest, "id" | "summary" | "createdAt">[], dismissed: ReadonlySet<string> = new Set()): IslandEntry | null {
+export function requestEntry(reqs: (Pick<ApprovalRequest, "id" | "summary" | "createdAt"> & Asked)[], dismissed: ReadonlySet<string> = new Set()): IslandEntry | null {
   const live = reqs.filter((r) => !dismissed.has(r.id));
   if (!live.length) return null;
   const latest = live.reduce((a, b) => (b.createdAt > a.createdAt ? b : a));
@@ -117,12 +118,12 @@ export type TakeoverMode = "rest" | "bar" | "stage";
 export const TAKEOVER_MODES: readonly TakeoverMode[] = ["rest", "bar", "stage"];
 export const isTakeoverMode = (v: unknown): v is TakeoverMode => typeof v === "string" && (TAKEOVER_MODES as readonly string[]).includes(v);
 
-/** The top band's height (px); `.topband` in styles.css. */
+/** The top band's height (px). Must match `--band-h` in styles.css, the one CSS source. */
 export const BAND_H = 48;
 /** px at the bar's left that the window's traffic lights cover (desktop, when the sidebar does not sit under them). */
 export const TRAFFIC_LIGHTS_W = 80;
 /** The shell's own "Mic in use" chip sits this far from the bar's right edge; the app keeps `[right, right + width]` free. */
-export const MIC_CHIP = { right: 196, width: 100 } as const;
+export const MIC_CHIP = { right: 206, width: 100 } as const;
 
 export const FOLD_MS = 540;
 export const ENTER_MS = 300;

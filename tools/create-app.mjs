@@ -4,8 +4,13 @@
 // tools/templates/kinds.json.
 //
 //   node tools/create-app.mjs <name> [--kind app|plugin|service|pack|extension] [--for <host app id>] [--point <id>] [--script]
-//        [--surfaces widget,status] [--pack-type language|theme|skills]
-//        [--id dev.acme.<name>] [--title "My App"] [--publisher acme:Acme] [--dir apps]
+//        [--start list] [--surfaces widget,status] [--pack-type language|theme|skills]
+//        [--id dev.acme.<name>] [--title "My App"] [--publisher acme:Acme] [--dir apps] [--sdk DIR]
+//
+// --start list: an app that already keeps, finds and edits a list, in place of one button. See tools/templates/app-list.
+//
+// --sdk DIR: a project that lives outside this repository. DIR is what `node tools/pack-sdk.mjs --out DIR` wrote; the project
+// depends on those files instead of the workspace.
 //
 // Then:  pnpm install && pnpm --filter @mini-app/<name> build && node tools/pack-apps.mjs --apps <name>
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
@@ -44,7 +49,32 @@ export function config() {
   return JSON.parse(readFileSync(join(templatesDir, "kinds.json"), "utf8"));
 }
 
-export function scaffold({ name, id, title, publisherId, publisherName, parent, kind = "app", host, point, surfaces = [], packType, script = false }) {
+/** The packed packages in `dir` (`mini-sdk.json`, written by tools/pack-sdk.mjs) as `file:` dependencies. */
+export function sdkFiles(dir) {
+  const at = resolve(dir);
+  let index;
+  try { index = JSON.parse(readFileSync(join(at, "mini-sdk.json"), "utf8")); } catch { index = undefined; }
+  if (index?.schema !== 1) throw new Error(`--sdk "${dir}" has no packed Mini packages. Make them in a Mini checkout: node tools/pack-sdk.mjs --out ${dir}`);
+  return Object.fromEntries(Object.entries(index.packages).map(([name, file]) => {
+    if (!/^[A-Za-z0-9._-]+\.tgz$/.test(file) || !existsSync(join(at, file))) throw new Error(`--sdk "${dir}" is missing ${file}. Pack the packages again.`);
+    return [name, `file:${join(at, file).split("\\").join("/")}`];
+  }));
+}
+
+/** What a project of its own keeps out of git. The same text as in crates/mini/src/appdev.rs. */
+const OUTSIDE_GITIGNORE = "node_modules/\ndist/\n*.minipkg\n";
+
+/** A template file for a project outside the repository: the packed packages in package.json, and the base options in tsconfig.json. */
+export function outsideFile(rel, text, sdk) {
+  if (rel === "package.json") {
+    for (const [name, at] of Object.entries(sdk)) text = text.replace(`"${name}": "workspace:*"`, `"${name}": ${JSON.stringify(at)}`);
+    // The preset's types name Node, which the workspace has at its root.
+    return text.replace('"devDependencies": {\n', '"devDependencies": {\n    "@types/node": "^22",\n');
+  }
+  return rel === "tsconfig.json" ? text.replace('"../../tsconfig.base.json"', '"@mini/sdk/tsconfig.app.json"') : text;
+}
+
+export function scaffold({ name, id, title, publisherId, publisherName, parent, kind = "app", host, point, surfaces = [], packType, script = false, start, sdk }) {
   const problem = validate({ name, id }) ?? plain("The title", title) ?? plain("The publisher", publisherName) ?? plain("The publisher id", publisherId);
   if (problem) throw new Error(problem);
   const cfg = config();
@@ -61,8 +91,13 @@ export function scaffold({ name, id, title, publisherId, publisherName, parent, 
   let pointId = point ?? "";
   if (needsHost && !point) {
     const short = host.split(".").pop().replace(/[^a-z0-9-]/g, "");
-    pointId = `${/^[a-z]/.test(short) ? short : "host"}.extension`;
+    pointId = kc.points?.[host] ?? `${/^[a-z]/.test(short) ? short : "host"}.extension`; // `points`: what Mini's own apps declare
   }
+
+  // --start: a fuller template of the same kind (the kind's `starts`).
+  const startCfg = start === undefined ? undefined : kc.starts?.[start];
+  if (start !== undefined && !kc.starts) throw new Error("--start only applies to an app.");
+  if (start !== undefined && !startCfg) throw new Error(`unknown start "${start}": use ${Object.keys(kc.starts).join(" or ")}, or leave --start out for a small app with one button.`);
 
   // --surfaces: `view` is always there for an app.
   const known = Object.keys(cfg.surfaces);
@@ -74,7 +109,7 @@ export function scaffold({ name, id, title, publisherId, publisherName, parent, 
     }
     if (!known.includes(s)) throw new Error(`unknown surface "${s}": use ${known.join(" or ")} (an app always has its view).`);
     if (!kc.surfaces) throw new Error(`--surfaces does not apply to a ${kind}.`);
-    if (!chosen.includes(s)) chosen.push(s);
+    if (!chosen.includes(s) && !startCfg?.surfaces?.includes(s)) chosen.push(s);
   }
 
   // --script: a service as one plain worker.js (the template named by the kind's `script` entry).
@@ -87,6 +122,7 @@ export function scaffold({ name, id, title, publisherId, publisherName, parent, 
   const packCfg = kind === "pack" ? cfg.packTypes[pt] : undefined;
   if (kind === "pack" && !packCfg) throw new Error(`unknown pack type "${pt}": use ${Object.keys(cfg.packTypes).join(", ")}.`);
 
+  const packed = sdk && !script ? sdkFiles(sdk) : undefined;
   const target = join(parent, name);
   if (existsSync(target)) throw new Error(`${relative(process.cwd(), target) || target} already exists; pick another name.`);
   const subs = substitutions({ name, id, title, publisherId, publisherName, kind, host: host ?? "", point: pointId, counterKey: kc.counterKey });
@@ -103,14 +139,15 @@ export function scaffold({ name, id, title, publisherId, publisherName, parent, 
     return text;
   };
 
-  const templateDir = join(templatesDir, script ? kc.script.dir : kc.dir);
+  const templateDir = join(templatesDir, script ? kc.script.dir : (startCfg ?? kc).dir);
   const entries = walk(templateDir).map((file) => [relative(templateDir, file), readFileSync(file, "utf8")]);
   for (const [path, text] of Object.entries(packCfg?.files ?? {})) entries.push([path, text]);
+  if (packed) entries.push([".gitignore", OUTSIDE_GITIGNORE]);
   const files = [];
   for (const [rel, text] of entries) {
     const out = join(target, render(rel));
     mkdirSync(dirname(out), { recursive: true });
-    writeFileSync(out, render(text));
+    writeFileSync(out, packed ? outsideFile(rel.split("\\").join("/"), render(text), packed) : render(text));
     files.push(relative(target, out).split("\\").join("/"));
   }
   return { target, files: files.sort() };
@@ -118,7 +155,7 @@ export function scaffold({ name, id, title, publisherId, publisherName, parent, 
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   if (!name || name.startsWith("--")) {
-    console.error('usage: node tools/create-app.mjs <name> [--kind app|plugin|service|pack|extension] [--for <host app id>] [--surfaces widget,status] [--script] [--id dev.acme.<name>] [--title "My App"] [--publisher acme:Acme] [--dir apps]');
+    console.error('usage: node tools/create-app.mjs <name> [--kind app|plugin|service|pack|extension] [--for <host app id>] [--start list] [--surfaces widget,status] [--script] [--id dev.acme.<name>] [--title "My App"] [--publisher acme:Acme] [--dir apps] [--sdk DIR]');
     process.exit(2);
   }
   const [pid, ...pname] = (opt("publisher") ?? "local:Local").split(":");
@@ -127,12 +164,16 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     const r = scaffold({
       name, id: opt("id") ?? `dev.local.${name}`, parent: resolve(opt("dir") ?? join(root, "apps")), publisherId: pid, publisherName: pname.join(":") || pid,
       title: opt("title") ?? name.split("-").map((w) => w[0].toUpperCase() + w.slice(1)).join(" "),
-      kind, host: opt("for"), point: opt("point"), packType: opt("pack-type"), script: process.argv.includes("--script"),
+      kind, host: opt("for"), point: opt("point"), packType: opt("pack-type"), script: process.argv.includes("--script"), start: opt("start"), sdk: opt("sdk"),
       surfaces: (opt("surfaces") ?? "").split(",").map((s) => s.trim()).filter(Boolean),
     });
     const shown = relative(process.cwd(), r.target);
     if (process.argv.includes("--script")) {
       console.log(`Created ${kind} ${shown}:\n  ${r.files.join("\n  ")}\n\nNext: edit worker.js, then\n  mini app check ${shown}\n  mini app pack ${shown}   # nothing to install or build`);
+      process.exit(0);
+    }
+    if (opt("sdk")) {
+      console.log(`Created ${kind} ${shown}:\n  ${r.files.join("\n  ")}\n\nNext:\n  cd ${shown}\n  npm install\n  npm test && npm run build\n  mini app check .\n  mini app pack dist`);
       process.exit(0);
     }
     console.log(`Created ${kind} ${relative(process.cwd(), r.target)}:\n  ${r.files.join("\n  ")}\n\nNext:\n  pnpm install\n  pnpm --filter @mini-app/${name} test build\n  mini app check ${relative(process.cwd(), r.target)}   # the install errors, before you install\n  node tools/pack-apps.mjs --apps ${name}   # → packages/.local/<id>.minipkg`);

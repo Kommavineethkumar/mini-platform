@@ -478,7 +478,7 @@ describe("retries asked by any view", () => {
 
 describe("sidebar entries follow the mute status", () => {
   const s = { tabs: [{ id: "t1", url: "https://a.example/", title: "A", muted: true, lastActive: 1 }], groups: [] } as never;
-  const entry = () => buildEntries(s, { now: 1, audible: A.audible.value, mute: A.muteStatus.value })[0]!;
+  const entry = () => buildEntries(s, { now: 1, audible: A.audible.value, mute: A.muteStatus.value })[0];
   const ids = () => entry().actions!.map((a) => a.id);
 
   it("keeps a muted tab audible while its mute is pending, then hides it once confirmed", async () => {
@@ -508,7 +508,7 @@ describe("sidebar entries follow the mute status", () => {
     setMuted.mockResolvedValueOnce({ ok: false, muted: false, state: "pending", pending: 1 });
     await A.mutePage("wv1", false, "t1");
     const sleeping = { tabs: [{ id: "t1", url: "https://a.example/", title: "A", sleeping: true, lastActive: 1 }], groups: [] } as never;
-    expect(buildEntries(sleeping, { now: 1, mute: A.muteStatus.value })[0]!.subtitle).toBe("Sleeping · Unmuting…");
+    expect(buildEntries(sleeping, { now: 1, mute: A.muteStatus.value })[0].subtitle).toBe("Sleeping · Unmuting…");
   });
 });
 
@@ -579,5 +579,58 @@ describe("pollPageAudio asks only pages that can answer", () => {
   it("asks every page when the caller gives no view", async () => {
     await A.pollPageAudio(() => ({ t1: page("cef") }), () => [], evaluate as never);
     expect(evaluate).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("pages Mini paused", () => {
+  const tab = (id: string, extra: Record<string, unknown> = {}) => ({ id, url: `https://${id}.example/`, title: id, ...extra }) as never;
+  const pageOf = (wvId: string, loadStart = 5) => ({ wvId, loadStart }) as never;
+  beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(100_000); A.clearMediaPaused("t1"); });
+
+  it("marks a tab, drops it from the audible set, and clears it", () => {
+    hear("t1");
+    A.markMediaPaused("t1", "wv1", 5, Date.now());
+    expect(A.mediaPaused.value.has("t1")).toBe(true);
+    expect(A.audible.value.has("t1")).toBe(false);
+    A.clearMediaPaused("t1");
+    expect(A.mediaPaused.value.has("t1")).toBe(false);
+  });
+
+  it("ignores sound reported inside the settle window, and clears the mark for sound after it", () => {
+    A.markMediaPaused("t1", "wv1", 5, Date.now());
+    vi.setSystemTime(100_000 + A.MEDIA_SETTLE_MS);
+    A.handleAudible("wv1", "t1", { audible: true }, false);
+    expect(A.audible.value.has("t1")).toBe(false);
+    expect(A.mediaPaused.value.has("t1")).toBe(true);
+    vi.setSystemTime(100_000 + A.MEDIA_SETTLE_MS + 1);
+    A.handleAudible("wv1", "t1", { audible: true }, false);
+    expect(A.audible.value.has("t1")).toBe(true);
+    expect(A.mediaPaused.value.has("t1")).toBe(false);
+  });
+
+  it("keeps the mark while the page and load are the ones paused", () => {
+    A.markMediaPaused("t1", "wv1", 5, Date.now());
+    A.syncPageAudio({ t1: pageOf("wv1") }, [tab("t1")]);
+    expect(A.mediaPaused.value.has("t1")).toBe(true);
+  });
+
+  it.each([
+    ["the page is replaced", { t1: pageOf("wv2") }, [tab("t1")]],
+    ["a new load starts", { t1: pageOf("wv1", 6) }, [tab("t1")]],
+    ["the tab has no page", {}, [tab("t1")]],
+    ["the tab is gone", { t1: pageOf("wv1") }, []],
+    ["the tab sleeps", { t1: pageOf("wv1") }, [tab("t1", { sleeping: true })]],
+  ])("forgets the pause when %s", (_name, pages, tabs) => {
+    A.markMediaPaused("t1", "wv1", 5, Date.now());
+    A.syncPageAudio(pages as never, tabs as never);
+    expect(A.mediaPaused.value.has("t1")).toBe(false);
+  });
+
+  it("forgets the pause when that page is forgotten", () => {
+    A.markMediaPaused("t1", "wv1", 5, Date.now());
+    A.forgetPageAudio("wv2");
+    expect(A.mediaPaused.value.has("t1")).toBe(true);
+    A.forgetPageAudio("wv1");
+    expect(A.mediaPaused.value.has("t1")).toBe(false);
   });
 });

@@ -78,7 +78,7 @@ describe("the mark in the thread", () => {
     const marks = root.querySelectorAll(".step-mark button");
     expect(marks).toHaveLength(1);
     expect(marks[0]?.textContent).toBe("Allowed by your yes");
-    expect(marks[0]?.getAttribute("aria-label")).toBe("Allowed by your yes. Open it in the Trust ledger");
+    expect(marks[0]?.getAttribute("aria-label")).toBe("Allowed by your yes. Open it in What you've allowed");
     await act(() => (marks[0] as HTMLButtonElement).click());
     expect(openView).toHaveBeenCalledWith({ app: "core", view: "settings", params: { section: "agent", row: "trust", line: "rule:r_1" } });
   });

@@ -80,7 +80,7 @@ describe("failures", () => {
     const invoke = vi.fn(async (r: InvokeRequest): Promise<InvokeResponse> => {
       if (r.action === "browser.tabs.list.v1") throw new Error("offline");
       if (r.action.startsWith("agent.")) return { status: "denied", error: { code: "forbidden", message: "no" }, invocation: "i" } as InvokeResponse;
-      return ok(DATA["ws-a"]![r.action]);
+      return ok(DATA["ws-a"][r.action]);
     });
     const r = await searchWorkspace("release", ACTIONS, invoke, A);
     expect(r.failed).toEqual(["Browser", "Agent"]);
@@ -97,7 +97,7 @@ describe("a workspace switch while a search is in flight", () => {
   it("drops the answer once another workspace is in front", async () => {
     let release!: () => void;
     const gate = new Promise<void>((r) => { release = r; });
-    const invoke = vi.fn(async (r: InvokeRequest) => { await gate; return ok(DATA[r.context!.workspace]![r.action]); });
+    const invoke = vi.fn(async (r: InvokeRequest) => { await gate; return ok(DATA[r.context!.workspace][r.action]); });
     let active = "ws-a";
     const pending = searchWorkspace("release", ACTIONS, invoke, A);
     active = "ws-b"; // the person switched before the answer came
@@ -122,7 +122,7 @@ const chat = (ref: string, workspace = "ws-a"): CrossHit => ({ id: `chat:${ref}`
 
 describe("opening a hit", () => {
   it("opens a tab that is still open, an Editor file that still exists and a chat that is still there, checked in its workspace", async () => {
-    const invoke = vi.fn(async (r: InvokeRequest): Promise<InvokeResponse> => (r.action === "editor.files.recent.v1" ? ok({ files: [{ path: (r.input as { path: string }).path, exists: true }] }) : ok(DATA[r.context!.workspace]![r.action])));
+    const invoke = vi.fn(async (r: InvokeRequest): Promise<InvokeResponse> => (r.action === "editor.files.recent.v1" ? ok({ files: [{ path: (r.input as { path: string }).path, exists: true }] }) : ok(DATA[r.context!.workspace][r.action])));
     expect(await checkHit(tab("ta"), deps(invoke))).toEqual({ ok: true, target: { appId: BROWSER, params: { tabId: "ta" } } });
     expect(await checkHit(file("docs/release.md"), deps(invoke))).toEqual({ ok: true, target: { appId: EDITOR, params: { path: "docs/release.md", line: 4 } } });
     expect(await checkHit(chat("ca"), deps(invoke))).toEqual({ ok: true, target: { appId: AGENT, params: { conversationId: "ca" } } });
@@ -135,16 +135,16 @@ describe("opening a hit", () => {
     expect(invoke).not.toHaveBeenCalled();
   });
   it("says a closed tab is no longer available instead of opening another one", async () => {
-    expect(await checkHit(tab("gone"), deps(host()))).toEqual({ ok: false, message: '"Release notes" is no longer available. The tab was closed.' });
+    expect(await checkHit(tab("gone"), deps(host()))).toEqual({ ok: false, message: '"Release notes" is no longer available. The tab was closed.', gone: true });
   });
   it("says a moved file is no longer available", async () => {
     const invoke = vi.fn(async () => ok({ files: [{ path: "docs/old.md", exists: false }] }));
-    expect(await checkHit(file("docs/old.md"), deps(invoke))).toEqual({ ok: false, message: "docs/old.md is no longer available. It was moved or deleted." });
+    expect(await checkHit(file("docs/old.md"), deps(invoke))).toEqual({ ok: false, message: "docs/old.md is no longer available. It was moved or deleted.", gone: true });
     expect(invoke).toHaveBeenCalledWith({ action: "editor.files.recent.v1", input: { path: "docs/old.md" }, context: A });
   });
   it("says a deleted chat is no longer available, after looking past the newest 200 by its title", async () => {
     const invoke = host({ "ws-a": { "agent.conversations.list.v1": { conversations: [] }, "agent.conversations.search.v1": { conversations: [{ id: "other", title: "Release plan" }] } } });
-    expect(await checkHit(chat("ca"), deps(invoke))).toEqual({ ok: false, message: 'The conversation "Release plan" is no longer available.' });
+    expect(await checkHit(chat("ca"), deps(invoke))).toEqual({ ok: false, message: 'The conversation "Release plan" is no longer available.', gone: true });
     expect(invoke.mock.calls.map(([r]) => r.action)).toEqual(["agent.conversations.list.v1", "agent.conversations.search.v1"]);
     const older = host({ "ws-a": { "agent.conversations.list.v1": { conversations: [] }, "agent.conversations.search.v1": { conversations: [{ id: "ca" }] } } });
     expect((await checkHit(chat("ca"), deps(older))).ok).toBe(true);
@@ -156,7 +156,7 @@ describe("opening a hit", () => {
   });
   it("does not open when the workspace changes while the check runs", async () => {
     let active: Context = A;
-    const invoke = vi.fn(async (r: InvokeRequest) => { const out = DATA[r.context!.workspace]![r.action]; active = B; return ok(out); });
+    const invoke = vi.fn(async (r: InvokeRequest) => { const out = DATA[r.context!.workspace][r.action]; active = B; return ok(out); });
     expect(await checkHit(tab("ta"), deps(invoke, () => active))).toEqual({ ok: false, message: "The workspace changed before that result opened. Search again here." });
   });
 });

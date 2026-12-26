@@ -6,9 +6,10 @@
 // Kin (labs.kin, ROOMS-SPEC 3.8): the record also keeps the tab's own id and the ids of the tab or row it was opened from, so a
 // pulled thread in the sidebar can bring back a relative that was closed (`takeClosed`, "Reopen") with the same id: the tabs
 // opened from it, and the room that remembers it, find it on the thread again. Ids only.
-import { isTabHome, tabName } from "./tabs";
+import { isTabHome, tabName } from "./tabName";
 import type { Tab } from "./types";
 import { isOpenedBy, type OpenedBy } from "./kinOpened";
+import { readGroupFrom, type GroupFrom } from "./groupFrom";
 
 export const CLOSED_CAP = 20;
 
@@ -16,7 +17,8 @@ export interface ClosedTab {
   url: string; title: string;
   /** The optional custom tab label, separate from the actual page title. */
   name?: string;
-  group?: { id: string; name: string; color: string } | null;
+  /** `from`: where the group's links came from (core/groupFrom.ts), so a group made again on reopening still knows the way back. */
+  group?: { id: string; name: string; color: string; autoNamed?: true; from?: GroupFrom } | null;
   pinned?: boolean;
   /** Explicit local mute choice, not an engine confirmation. Unmuted and older records omit it. */
   muted?: true;
@@ -34,6 +36,8 @@ export interface ClosedTab {
   /** Kin: the tab it was opened from, and the row in another app it was opened from (`Tab.openedBy`). */
   parentId?: string;
   openedBy?: OpenedBy;
+  /** Its place: the ids of the tabs that stood before it, nearest first (`tabsBefore`). An empty list is the first tab. Older records have none and come back last. */
+  before?: string[];
 }
 
 interface Closing {
@@ -48,8 +52,35 @@ const validOpened = (t: unknown, closedAt: number): t is number => typeof t === 
 /** A tab id as the Browser makes them, read back from storage or from the shell. */
 export const isTabId = (v: unknown): v is string => typeof v === "string" && /^[A-Za-z0-9_-]{1,120}$/.test(v);
 
-/** The record for a tab being closed, or null when it must not be remembered. */
-export function closedEntry(t: Closing, groups: readonly { id: string; name: string; color: string }[], scroll: { x: number; y: number } | undefined, now: number): ClosedTab | null {
+/**
+ * The place a closing tab leaves: the ids of the tabs before it, nearest first, so reopening puts it after the nearest one that is
+ * still there. `closed` is the ring: the closed tabs that stood before it are woven in, so tabs closed side by side come back in
+ * their order whichever of them returns first. As many as the ring can hold at once. Private and Peek tabs are left out, since the
+ * ring is stored. Undefined when the tab is not in the list.
+ */
+export function tabsBefore(tabs: readonly Pick<Tab, "id" | "private" | "peek">[], id: string, closed: readonly ClosedTab[] = []): string[] | undefined {
+  const at = tabs.findIndex((t) => t.id === id);
+  if (at < 0) return undefined;
+  const out: string[] = [];
+  for (let i = at - 1; i >= 0; i--) {
+    const t = tabs[i];
+    if (t && !t.private && !t.peek && isTabId(t.id)) out.push(t.id);
+  }
+  const open = new Set(tabs.map((t) => t.id));
+  for (const g of closed) {
+    // A closed tab whose own place names this one stood after it; one that kept no place says nothing.
+    if (!g.tabId || !g.before || open.has(g.tabId) || out.includes(g.tabId) || g.before.includes(id)) continue;
+    const near = g.before.find((b) => out.includes(b));
+    if (near !== undefined) out.splice(out.indexOf(near), 0, g.tabId);
+    else if (g.before.length < CLOSED_CAP) out.push(g.tabId);
+  }
+  return out.slice(0, CLOSED_CAP);
+}
+
+const isBefore = (v: unknown): v is string[] => Array.isArray(v) && v.length <= CLOSED_CAP && v.every(isTabId);
+
+/** The record for a tab being closed, or null when it must not be remembered. `before` is its place (`tabsBefore`). */
+export function closedEntry(t: Closing, groups: readonly { id: string; name: string; color: string; autoNamed?: true; from?: GroupFrom }[], scroll: { x: number; y: number } | undefined, now: number, before?: string[]): ClosedTab | null {
   if (t.private || t.agent) return null;
   if (!t.url || t.url === "about:blank" || t.url === "mini://newtab") return null;
   const g = t.group ? groups.find((x) => x.id === t.group) : undefined;
@@ -57,7 +88,7 @@ export function closedEntry(t: Closing, groups: readonly { id: string; name: str
   return {
     url: t.url, title: t.title.slice(0, 200), closedAt: now,
     ...(name ? { name } : {}),
-    ...(g ? { group: { id: g.id, name: g.name, color: g.color } } : {}),
+    ...(g ? { group: { id: g.id, name: g.name, color: g.color, ...(g.autoNamed ? { autoNamed: true as const } : {}), ...(g.from ? { from: g.from } : {}) } } : {}),
     ...(t.pinned ? { pinned: true, ...(isTabHome(t.home) ? { home: t.home } : {}) } : {}),
     ...(t.muted === true ? { muted: true } : {}),
     ...(isEngineChoice(t.engine) ? { engine: t.engine } : {}),
@@ -67,6 +98,7 @@ export function closedEntry(t: Closing, groups: readonly { id: string; name: str
     ...(isTabId(t.id) ? { tabId: t.id } : {}),
     ...(isTabId(t.parentId) && t.parentId !== t.id ? { parentId: t.parentId } : {}),
     ...(t.openedBy && isOpenedBy(t.openedBy) ? { openedBy: { appId: t.openedBy.appId, id: t.openedBy.id } } : {}),
+    ...(before ? { before } : {}),
   };
 }
 
@@ -132,14 +164,16 @@ export function readClosed(raw: unknown): ClosedTab[] {
   const out: ClosedTab[] = [];
   for (const r of raw as Record<string, any>[]) {
     if (!r || typeof r.url !== "string" || !/^(https?:|mini:)/i.test(r.url)) continue;
-    const g = r.group && typeof r.group.id === "string" && typeof r.group.name === "string" ? { id: r.group.id, name: r.group.name.slice(0, 60), color: typeof r.group.color === "string" ? r.group.color : "#2f6fe4" } : undefined;
+    const from = r.group?.from === undefined ? undefined : readGroupFrom(r.group.from);
+    const g = r.group && typeof r.group.id === "string" && typeof r.group.name === "string" ? { id: r.group.id, name: r.group.name.slice(0, 60), color: typeof r.group.color === "string" ? r.group.color : "#2f6fe4", ...(r.group.autoNamed === true ? { autoNamed: true as const } : {}), ...(from ? { from } : {}) } : undefined;
     const sc = r.scroll && Number.isFinite(r.scroll.x) && Number.isFinite(r.scroll.y) ? { x: r.scroll.x, y: r.scroll.y } : undefined;
     const name = tabName(r.name);
     out.push({ url: r.url, ...(name ? { name } : {}), title: typeof r.title === "string" ? r.title : "", closedAt: Number(r.closedAt) || 0, ...(g ? { group: g } : {}), ...(r.pinned ? { pinned: true, ...(isTabHome(r.home) ? { home: r.home } : {}) } : {}), ...(sc ? { scroll: sc } : {}), ...(typeof r.profile === "string" && /^project-[a-z0-9-]{1,32}$/.test(r.profile) ? { profile: r.profile } : {}), ...(validOpened(r.openedAt, Number(r.closedAt) || 0) ? { openedAt: r.openedAt } : {}),
       ...(r.muted === true ? { muted: true } : {}),
       ...(isEngineChoice(r.engine) ? { engine: r.engine } : {}),
       ...(isTabId(r.tabId) ? { tabId: r.tabId } : {}), ...(isTabId(r.parentId) && r.parentId !== r.tabId ? { parentId: r.parentId } : {}),
-      ...(isOpenedBy(r.openedBy) ? { openedBy: { appId: r.openedBy.appId, id: r.openedBy.id } } : {}) });
+      ...(isOpenedBy(r.openedBy) ? { openedBy: { appId: r.openedBy.appId, id: r.openedBy.id } } : {}),
+      ...(isBefore(r.before) ? { before: [...r.before] } : {}) });
   }
   return out.slice(0, CLOSED_CAP);
 }
@@ -198,6 +232,15 @@ export function closedGroups(rows: readonly { id: string; tab: ClosedTab }[]): C
     else found.set(g.id, { id: g.id, name: g.name, color: g.color, ids: [id] });
   }
   return [...found.values()].filter((g) => g.ids.length >= 2);
+}
+
+/** One closed group as a list row: its saved id, name and colour, how many tabs would come back, and when the newest one closed. */
+export interface ClosedGroupRow { id: string; name: string; color: string; count: number; closedAt: number }
+
+/** `closedGroups` as rows for a list (History): the same groups, newest first, with a count and a time instead of ids. */
+export function closedGroupRows(rows: readonly { id: string; tab: ClosedTab }[]): ClosedGroupRow[] {
+  const closedAt = new Map(rows.map((r) => [r.id, r.tab.closedAt]));
+  return closedGroups(rows).map(({ id, name, color, ids }) => ({ id, name, color, count: ids.length, closedAt: closedAt.get(ids[0] ?? "") ?? 0 }));
 }
 
 /**

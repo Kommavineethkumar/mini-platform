@@ -17,7 +17,7 @@ use serde_json::{Map, Value};
 /// The constraint key.
 pub const KEY: &str = "actions";
 /// Most patterns one declaration may list.
-pub const MAX: usize = 16;
+pub const MAX: usize = 32;
 const PATTERN_MAX: usize = 120;
 
 fn segment_ok(s: &str) -> bool {
@@ -26,10 +26,19 @@ fn segment_ok(s: &str) -> bool {
 
 /// An action id's shape as patterns use it: dotted segments of `[A-Za-z0-9_-]`, at least three, the last a version (`v1`).
 fn id_ok(s: &str, min_segments: usize) -> bool {
-    let parts: Vec<&str> = s.split('.').collect();
-    parts.len() >= min_segments
-        && parts.iter().all(|p| segment_ok(p))
-        && parts.last().is_some_and(|v| v.len() >= 2 && v.starts_with('v') && v[1..].chars().all(|c| c.is_ascii_digit()))
+    let mut count = 0usize;
+    let mut last = "";
+    for part in s.split('.') {
+        if !segment_ok(part) {
+            return false;
+        }
+        count += 1;
+        last = part;
+    }
+    count >= min_segments
+        && last.len() >= 2
+        && last.as_bytes()[0] == b'v'
+        && last.as_bytes()[1..].iter().all(u8::is_ascii_digit)
 }
 
 /// An exact action id (`board.task.create.v1`) or `*.` and a tail of at least two segments ending in a version
@@ -45,6 +54,7 @@ pub fn pattern_ok(p: &str) -> bool {
 }
 
 /// Whether `pattern` (already checked) matches the action id `action`.
+#[inline]
 pub fn matches(pattern: &str, action: &str) -> bool {
     match pattern.strip_prefix('*') {
         // `*.kept.list.v1` matches `x.kept.list.v1`, never `.kept.list.v1` or `kept.list.v1` alone.
@@ -53,7 +63,7 @@ pub fn matches(pattern: &str, action: &str) -> bool {
     }
 }
 
-/// The declared list, checked: `None` when the key is absent; an error for anything but 1 to 16 valid, distinct patterns.
+/// The declared list, checked: `None` when the key is absent; an error for anything but 1 to 32 valid, distinct patterns.
 pub fn parse(constraints: &Map<String, Value>) -> MiniResult<Option<Vec<String>>> {
     let Some(v) = constraints.get(KEY) else { return Ok(None) };
     let bad = || MiniError::invalid(format!(
@@ -76,7 +86,8 @@ pub fn parse(constraints: &Map<String, Value>) -> MiniResult<Option<Vec<String>>
 pub fn allows(constraints: &Map<String, Value>, action: &str) -> bool {
     match constraints.get(KEY) {
         None => true,
-        Some(Value::Array(list)) => list.iter().filter_map(Value::as_str).any(|p| pattern_ok(p) && matches(p, action)),
+        // Check `matches` before `pattern_ok` to skip segment validation on non-matching patterns.
+        Some(Value::Array(list)) => list.iter().filter_map(Value::as_str).any(|p| matches(p, action) && pattern_ok(p)),
         Some(_) => false,
     }
 }
@@ -90,7 +101,7 @@ pub fn allows_call(constraints: &Map<String, Value>, action: &str, reads_only: b
         Some(Value::Array(list)) => list
             .iter()
             .filter_map(Value::as_str)
-            .any(|p| pattern_ok(p) && matches(p, action) && (reads_only || !p.starts_with('*'))),
+            .any(|p| (reads_only || !p.starts_with('*')) && matches(p, action) && pattern_ok(p)),
         Some(_) => false,
     }
 }
@@ -111,21 +122,80 @@ fn covers(wide: &str, narrow: &str) -> bool {
 /// `prev` reaches everything; an absent `next` is within only an absent `prev`; else every pattern of `next` must be
 /// covered by one of `prev`'s.
 pub fn within(prev: Option<&Value>, next: Option<&Value>) -> bool {
-    let list = |v: &Value| v.as_array().map(|a| a.iter().filter_map(Value::as_str).map(String::from).collect::<Vec<_>>());
     match (prev, next) {
         (None, _) => true,
         (Some(_), None) => false,
-        (Some(p), Some(n)) => match (list(p), list(n)) {
-            (Some(p), Some(n)) => n.iter().all(|x| p.iter().any(|w| covers(w, x))),
+        (Some(p), Some(n)) => match (p.as_array(), n.as_array()) {
+            (Some(p), Some(n)) => n
+                .iter()
+                .filter_map(Value::as_str)
+                .all(|x| p.iter().filter_map(Value::as_str).any(|w| covers(w, x))),
             _ => false,
         },
     }
 }
 
-/// The install review's line for a narrowed declaration: "Can use only these actions of other apps: …".
-pub fn review_label(constraints: &Map<String, Value>) -> Option<String> {
+/// An action as a person reads it: the app it belongs to and what it does there.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ActionName {
+    pub app: String,
+    pub title: String,
+}
+
+fn upper_first(s: &str) -> String {
+    let mut c = s.chars();
+    c.next().map(|f| f.to_uppercase().chain(c).collect()).unwrap_or_default()
+}
+
+/// "Add an entry" reads "add an entry" inside a sentence; "AI model" keeps its case.
+fn lower_first(s: &str) -> String {
+    let mut c = s.chars();
+    match (c.next(), c.clone().next()) {
+        (Some(f), next) if !next.is_some_and(char::is_uppercase) => f.to_lowercase().chain(c).collect(),
+        _ => s.to_string(),
+    }
+}
+
+/// Without the app that offers it, an id still reads as words: `spending.linked.update.v1` is Spending, "linked update".
+/// `None` for the app: a `*.` pattern, any app that has it.
+fn readable(pattern: &str) -> (Option<String>, String) {
+    let mut parts: Vec<&str> = pattern.split('.').collect();
+    parts.pop();
+    let app = parts.first().copied().filter(|p| *p != "*").map(upper_first);
+    let rest = parts.get(1..).unwrap_or_default().join(" ").replace(['_', '-'], " ");
+    (app, rest)
+}
+
+/// Action ids in plain words, by app: "Spending (add an entry, see linked entries) and Notes (list notes)". `name` answers for
+/// an id when the app that offers it is known. The shell's sentence is made the same way (sdk/types/capabilities.ts
+/// `actionsInWords`).
+pub fn in_words(patterns: &[&str], name: impl Fn(&str) -> Option<ActionName>) -> String {
+    let mut apps: Vec<(String, Vec<String>)> = Vec::new();
+    for p in patterns {
+        let (app, title) = match name(p) {
+            Some(n) => (n.app, lower_first(&n.title)),
+            None => {
+                let (app, title) = readable(p);
+                (app.unwrap_or_else(|| "any app that has it".into()), title)
+            }
+        };
+        match apps.iter_mut().find(|(a, _)| *a == app) {
+            Some((_, titles)) => titles.push(title),
+            None => apps.push((app, vec![title])),
+        }
+    }
+    let said: Vec<String> = apps.iter().map(|(a, t)| format!("{a} ({})", t.join(", "))).collect();
+    match said.as_slice() {
+        [] => String::new(),
+        [one] => one.clone(),
+        [head @ .., last] => format!("{} and {last}", head.join(", ")),
+    }
+}
+
+/// The install review's line for a narrowed declaration: "Can use only these actions of other apps: Spending (add an entry)".
+pub fn review_label(constraints: &Map<String, Value>, name: impl Fn(&str) -> Option<ActionName>) -> Option<String> {
     let list: Vec<&str> = constraints.get(KEY)?.as_array()?.iter().filter_map(Value::as_str).collect();
-    Some(format!("Can use only these actions of other apps: {}", list.join(", ")))
+    Some(format!("Can use only these actions of other apps: {}", in_words(&list, name)))
 }
 
 #[cfg(test)]
@@ -187,7 +257,7 @@ mod tests {
     fn parse_takes_one_to_sixteen_distinct_patterns() {
         assert_eq!(parse(&map(json!({}))).unwrap(), None);
         assert_eq!(parse(&map(json!({ "actions": ["*.kept.list.v1"] }))).unwrap(), Some(vec!["*.kept.list.v1".to_string()]));
-        for bad in [json!([]), json!("*.kept.list.v1"), json!([1]), json!(["*"]), json!(["a.b.v1", "a.b.v1"]), json!((0..17).map(|i| format!("a.b{i}.v1")).collect::<Vec<_>>())] {
+        for bad in [json!([]), json!("*.kept.list.v1"), json!([1]), json!(["*"]), json!(["a.b.v1", "a.b.v1"]), json!((0..=MAX).map(|i| format!("a.b{i}.v1")).collect::<Vec<_>>())] {
             assert!(parse(&map(json!({ "actions": bad }))).is_err(), "{bad}");
         }
     }
@@ -208,10 +278,18 @@ mod tests {
 
     #[test]
     fn the_review_names_the_actions() {
+        let title = |id: &str| match id {
+            "spending.add.v1" => Some(ActionName { app: "Spending".into(), title: "Add an entry".into() }),
+            "agent.ask.v1" => Some(ActionName { app: "Agent".into(), title: "AI answers a question".into() }),
+            _ => None,
+        };
+        let said = |actions: Value| review_label(&map(json!({ "actions": actions })), title);
         assert_eq!(
-            review_label(&map(json!({ "actions": ["*.kept.list.v1", "*.kept.about.v1"] }))).as_deref(),
-            Some("Can use only these actions of other apps: *.kept.list.v1, *.kept.about.v1")
+            said(json!(["spending.add.v1", "spending.linked.update.v1", "agent.ask.v1"])).as_deref(),
+            Some("Can use only these actions of other apps: Spending (add an entry, linked update) and Agent (AI answers a question)"),
+            "titles where they are known, readable words where they are not, never an id"
         );
-        assert_eq!(review_label(&map(json!({}))), None);
+        assert_eq!(said(json!(["*.kept.list.v1", "*.kept.about.v1"])).as_deref(), Some("Can use only these actions of other apps: any app that has it (kept list, kept about)"));
+        assert_eq!(review_label(&map(json!({})), title), None);
     }
 }

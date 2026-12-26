@@ -4,23 +4,32 @@
 import { clickScript, readScript, typeScript } from "./core/scripts";
 import { scanAll, untrustedEnvelope } from "./core/injection";
 import { hostOf, normalizeWebUrl } from "./core/url";
+import { changeWords, pageChanges } from "./core/pageDiff";
+import { pageName, watchIdOf } from "./core/watchPage";
 import type { Tab } from "./core/types";
 import { MiniApiError } from "@mini/sdk";
 import { mini } from "./mini";
 import { surfaceOf } from "./engines/offscreen";
 import { wv } from "./webview";
 import { fitScreenshot, type Shot } from "./screenshotFit";
+import { readWhole } from "./hidePartsLab";
 import { evalIn, navigate, settled, webviewIdOf, ensurePage, waitLoaded } from "./pages";
 import { dispatch, tabs, uid } from "./state";
 import { AUTOMATION_ACTIONS, clickByRef, consoleAction, networkAction } from "./automation";
+import { assertMayChange } from "./agentReadPages";
 import { agentTabs, assertNotBlocked, assertNotStopped, ensureLive, mustBeDriving, noteTab, pickTab } from "./agentGuard";
 import { PROMPT_ACTIONS, withPrompts } from "./agentPrompts";
 import { takeNotes } from "./agentNotes";
 import { STORAGE_ACTIONS } from "./agentStorage";
 import { CLOSE_ACTIONS } from "./agentCloseAction";
+import { suggestCardAction } from "./agentCardAction";
 import { assertAllowed } from "./orgPolicy";
+import { assertLinkSafe } from "./linkWarn";
 import { runOf } from "./agent";
+import { isJobRun } from "./jobs";
 import { foundByOn, runWithChat, sameRun } from "./core/kinFound";
+import { searchAction } from "./agentSearch";
+import { transcriptAction } from "./agentTranscript";
 
 export async function navigateAction(input: { url?: string; newTab?: boolean; tabId?: string; runId?: string; runName?: string; incognito?: boolean }) {
   // Kin: the chat whose run this is, checked against the caller in agent.ts; it rides on the tab's run (never a private tab's).
@@ -29,6 +38,7 @@ export async function navigateAction(input: { url?: string; newTab?: boolean; ta
   const url = typeof input?.url === "string" ? normalizeWebUrl(input.url) : null;
   if (!url) throw new MiniApiError("invalid_input", "url must be a web address such as https://example.com.");
   await assertAllowed(url, { agent: true });
+  assertLinkSafe(url);
   let tab: Tab | undefined;
   if (!input.newTab) {
     try { tab = await pickTab(input); } catch (e) { if (input.tabId) throw e; }
@@ -43,7 +53,8 @@ export async function navigateAction(input: { url?: string; newTab?: boolean; ta
     const parent = [...agentTabs()].sort((a, b) => b.lastActive - a.lastActive)[0]?.id;
     const incognito = input.incognito === true;
     await dispatch({ type: "open", id, url, agent: true, private: incognito, activate: false, now: Date.now(), parentId: parent ?? null, ...(runOf(input) ? { run: runWithChat(runOf(input), found, incognito) } : {}) });
-    void mini.cap("notify", "toast", { text: `The agent opened ${hostOf(url)} in its own ${incognito ? "private " : ""}tab` }).catch(() => {});
+    // A job from the address field has its own card, which says what it is doing (ui/Jobs.tsx).
+    void isJobRun(input.runId).then((job) => (job ? undefined : mini.cap("notify", "toast", { text: `The agent opened ${hostOf(url)} in its own ${incognito ? "private " : ""}tab` }))).catch(() => {});
     tab = tabs.value.tabs.find((t) => t.id === id);
     if (!tab) throw new MiniApiError("internal", "The new tab did not open.");
     // A tab that isn't on screen has no page yet: create it (hidden) and wait for it.
@@ -71,7 +82,7 @@ async function readAction(input: { tabId?: string; runId?: string }) {
   mustBeDriving(t);
   assertNotBlocked(t);
   await ensureLive(t);
-  const r = await evalIn<{ url: string; title: string; text: string; links: { text: string; href: string }[] }>(t.id, readScript());
+  const r = await readWhole(t.id, () => evalIn<{ url: string; title: string; text: string; links: { text: string; href: string }[] }>(t.id, readScript()));
   const links = (r.links ?? []).slice(0, 100);
   // The page's words reach the Agent as data: scanned for text aimed at an AI, and marked untrusted (core/injection.ts).
   const injection = scanAll([r.title, r.text, ...links.map((l) => l.text)]);
@@ -82,26 +93,37 @@ async function readAction(input: { tabId?: string; runId?: string }) {
 
 type PageActionResult = { ok: boolean; reason?: string; detail?: string };
 
-async function comparePageAction(input: { watchId?: string; tabId?: string; runId?: string; reset?: boolean }) {
+async function comparePageAction(input: { watchId?: string; url?: string; tabId?: string; runId?: string; reset?: boolean }) {
   const watchId = typeof input?.watchId === "string" ? input.watchId : "";
-  if (!/^[a-zA-Z0-9_-]{1,80}$/.test(watchId)) throw new MiniApiError("invalid_input", "watchId must be 1 to 80 letters, digits, underscores or hyphens.");
+  if (watchId && !/^[a-zA-Z0-9_-]{1,80}$/.test(watchId)) throw new MiniApiError("invalid_input", "watchId must be 1 to 80 letters, digits, underscores or hyphens.");
   const tab = await pickTab(input);
   if (tab.private) throw new MiniApiError("forbidden", "Private tabs cannot be saved for page comparisons.");
-  const key = `page-watch:${watchId}`;
+  const key = `page-watch:${watchId || watchIdOf(typeof input.url === "string" && input.url.trim() ? input.url : tab.url)}`;
   const previous = await mini.kv.get<{ url: string; title: string; text: string; revision?: string }>(key);
   const page = await readAction({ ...input, tabId: tab.id });
   const current = tabs.value.tabs.find((t) => t.id === tab.id);
   if (!current || current.private) throw new MiniApiError("forbidden", "The tab is no longer available for page comparisons.");
-  if (previous && previous.url !== page.url && !input.reset) throw new MiniApiError("conflict", "This watch belongs to a different page. Reset it explicitly to compare this page.");
+  // Found by its address, a page that now leads somewhere else has changed. A name of the caller's own belongs to one page.
+  const moved = !!previous && previous.url !== page.url;
+  if (moved && watchId && !input.reset) throw new MiniApiError("conflict", "This watch belongs to a different page. Reset it explicitly to compare this page.");
   const baseline = !previous || input.reset === true;
-  const changed = !baseline && (previous.title !== page.title || previous.text !== page.text);
+  const changed = !baseline && (moved || previous.title !== page.title || previous.text !== page.text);
   const result = await mini.cap<{ swapped: boolean }>("storage.kv", "compareExchange", {
     key,
     expected: previous == null ? { present: false } : { present: true, value: previous },
     replacement: { present: true, value: { url: page.url, title: page.title, text: page.text, revision: uid("watch") } },
   });
   if (!result.swapped) throw new MiniApiError("conflict", "Another check updated this watch; try again.");
-  return { ...page, baseline, changed };
+  const name = pageName(page.url);
+  if (!changed || !previous) return { ...page, baseline, changed, said: `${name} ${baseline ? "was saved, to compare with next time" : "has not changed"}.` };
+  // What changed is the page's own words too: marked as untrusted, and the lines that are gone are looked through like the rest.
+  const changes = pageChanges(previous, page);
+  return {
+    ...page, baseline, changed, changes,
+    said: moved ? `${pageName(previous.url)} now opens ${name}.` : `${name} changed since the last check${changeWords(changes)}.`,
+    injection: page.injection.flagged ? page.injection : scanAll([previous.title, ...changes.gone]),
+    untrusted: { ...page.untrusted, fields: [...page.untrusted.fields, "changes", "said"] },
+  };
 }
 
 function pageResult(r: PageActionResult & Record<string, unknown>, what: string) {
@@ -114,15 +136,16 @@ function pageResult(r: PageActionResult & Record<string, unknown>, what: string)
   }
 }
 
-async function clickAction(input: { selector?: string; text?: string; tabId?: string; runId?: string; ref?: string; doubleClick?: boolean; button?: string; modifiers?: string[] }) {
+async function clickAction(input: { selector?: string; text?: string; tabId?: string; runId?: string; ref?: string; label?: string; role?: string; doubleClick?: boolean; button?: string; modifiers?: string[] }) {
   // A ref from browser.snapshot.v1 is the precise way: trusted input where the engine has it.
-  if (input?.ref) return clickByRef(input);
+  if (input?.ref || input?.label) return clickByRef(input);
   await assertNotStopped();
   if (!input?.selector && !input?.text) throw new MiniApiError("invalid_input", "Give a ref from browser.snapshot.v1, a selector, or the text of the thing to click.");
   const t = await pickTab(input);
   mustBeDriving(t);
   assertNotBlocked(t);
   await ensureLive(t);
+  await assertMayChange(tabs.value.tabs.find((x) => x.id === t.id) ?? t);
   const r = await evalIn<PageActionResult & { tag?: string; text?: string }>(t.id, clickScript({ selector: input.selector, text: input.text }));
   pageResult(r, "Click");
   await settled(t.id); // a click that navigates is waited for; one that doesn't returns right away
@@ -136,6 +159,7 @@ async function typeAction(input: { selector?: string; text?: string; submit?: bo
   mustBeDriving(t);
   assertNotBlocked(t);
   await ensureLive(t);
+  await assertMayChange(tabs.value.tabs.find((x) => x.id === t.id) ?? t);
   const r = await evalIn<PageActionResult & { submitted?: boolean }>(t.id, typeScript({ selector: input.selector, text: input.text, submit: !!input.submit }));
   pageResult(r, "Type");
   if (input.submit) await settled(t.id);
@@ -262,11 +286,14 @@ type ActionHandler = { handle(input: unknown): Promise<unknown> }["handle"];
 const ACTIONS: Record<string, ActionHandler> = {
   "browser.navigate.v1": navigateAction,
   "browser.read.v1": readAction,
+  "browser.page.transcript.v1": (input) => transcriptAction(input as Parameters<typeof transcriptAction>[0]),
+  "browser.search.v1": (input) => searchAction(input as Parameters<typeof searchAction>[0], navigateAction),
   "browser.page.compare.v1": comparePageAction,
   "browser.click.v1": clickAction,
   "browser.type.v1": typeAction,
   "browser.screenshot.v1": screenshotAction,
   "browser.check_url.v1": checkUrlAction,
+  "browser.card.suggest.v1": (input) => suggestCardAction((input ?? {}) as Parameters<typeof suggestCardAction>[0]),
   ...AUTOMATION_ACTIONS,
   ...STORAGE_ACTIONS,
   ...CLOSE_ACTIONS,

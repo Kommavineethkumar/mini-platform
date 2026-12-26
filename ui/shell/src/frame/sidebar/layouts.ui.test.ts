@@ -28,7 +28,7 @@ it("keeps search above each layout and opens the palette from the sheet", () => 
   vi.stubGlobal("fetch", vi.fn(() => new Promise(() => {})));
   try {
     act(() => render(h(Sidebar, { sheet: true }), root));
-    for (const layout of ["rooms", "browser", "day", "stacks", "zero", "sites"] as const) {
+    for (const layout of ["rooms", "browser", "day", "stacks", "zero"] as const) {
       act(() => { sidebarLayout.value = layout; paletteOpen.value = false; sidebarSheet.value = true; });
       const search = root.querySelector<HTMLButtonElement>(".sb-top .search-pill")!;
       expect(search).not.toBeNull();
@@ -43,13 +43,26 @@ it("keeps search above each layout and opens the palette from the sheet", () => 
   }
 });
 
+it("keeps a pinned tab in sight in every layout that leaves it out of its list, once", () => {
+  vi.stubGlobal("fetch", vi.fn(() => new Promise(() => {})));
+  sidebarEntries.value = [entry("Kept", { pinned: true, order: 0 }), entry("Other", { order: 1 })];
+  act(() => render(h(Sidebar, { sheet: true }), root));
+  for (const variant of ["thread", "browser", "day", "stacks", "rooms"] as const) {
+    act(() => { sidebarLayout.value = variant; });
+    expect([...root.querySelectorAll('.sb-pin[aria-label="Kept"], .sb-r[aria-label="Kept"]')], variant).toHaveLength(1);
+  }
+  act(() => { sidebarLayout.value = "day"; sidebarEntries.value = [entry("Other", { order: 1 })]; });
+  expect(root.querySelector(".sb-pins")).toBeNull();
+  sidebarLayout.value = "browser"; vi.unstubAllGlobals();
+});
+
 it("only marks the focused view's row current across every layout, Rooms included", () => {
   vi.stubGlobal("fetch", vi.fn(() => new Promise(() => {})));
   apps.value = ["browser", "terminal"].map((id) => ({ id, enabled: true, scope: { kind: "local" }, manifest: { name: id, capabilities: [] } })) as never;
   sidebarEntries.value = [entry("Google", { state: { active: true } }), entry("Shell", { appId: "terminal", state: { active: true } })];
   layout.value = { mode: 2, items: [{ id: "browser-view", appId: "browser", viewId: "main", slot: "pane" }, { id: "terminal-view", appId: "terminal", viewId: "main", slot: "pane" }] };
   act(() => render(h(Sidebar, { sheet: true }), root));
-  for (const variant of ["rooms", "browser", "day", "stacks", "zero", "sites"] as const) {
+  for (const variant of ["rooms", "browser", "day", "stacks", "zero"] as const) {
     act(() => { sidebarLayout.value = variant; focusedId.value = "terminal-view"; });
     expect([...root.querySelectorAll('[aria-current="true"]')].map((e) => e.getAttribute("aria-label"))).toEqual(["Shell"]);
     act(() => { focusedId.value = "browser-view"; });
@@ -61,7 +74,8 @@ it("only marks the focused view's row current across every layout, Rooms include
 it("folds earlier Source tabs and activates them after reopening", () => {
   sidebarEntries.value = [entry("Earlier tab", { lastActiveAt: new Date(2026, 10, 10, 9).getTime() })];
   act(() => render(h(ArcList, { onMenu: vi.fn() }), root));
-  expect(root.querySelector(".sb-sechead")?.textContent).toContain("Tabs");
+  // Its app is open, so the tabs are under the app's row and not in a section of their own.
+  expect(root.querySelector(".sb-openapp .t")?.textContent).toBe("Browser");
   const fold = root.querySelector<HTMLButtonElement>('[aria-label="Earlier today, 1 tab"]')!;
   expect(fold.getAttribute("aria-expanded")).toBe("true");
   act(() => fold.click());
@@ -104,7 +118,7 @@ it("shows loose tabs and returns to the selected stack", () => {
   sidebarEntries.value = [entry("Grouped", { group: { id: "g", title: "Project" }, state: { active: true } }), entry("Loose")];
   act(() => render(h(StacksList, { onMenu: vi.fn() }), root));
   expect(root.querySelector(".sb-stackh .nm")?.textContent).toBe("Project");
-  act(() => root.querySelector<HTMLButtonElement>('[title="Show the loose tabs"]')!.click());
+  act(() => root.querySelector<HTMLButtonElement>('[title="Show the ungrouped tabs"]')!.click());
   expect(root.querySelector(".sb-stackh .nm")?.textContent).toBe("Tabs");
   expect(root.querySelector(".sb-onscreen")?.textContent).toContain("Loose");
   act(() => root.querySelector<HTMLButtonElement>(".sb-pilerow")!.click());
@@ -129,7 +143,7 @@ it("lists the Journal layout only while its lab is on, and falls back to the def
     act(() => { sidebarLayout.value = "journal"; });
     act(() => render(h(Sidebar, { sheet: true }), root));
     expect(root.querySelector(".jr-body")).toBeNull();
-    expect(root.querySelector(".sb-scroll")?.getAttribute("aria-label")).toBe("Thread");
+    expect(root.querySelector(".sb-scroll")?.getAttribute("aria-label")).toBe("Tabs and items");
     // The layouts wait behind the menu's "Layout: …" row, which shows them in place.
     // In a browser the menu's backdrop takes the click that closes it; here the click reaches the button and keeps the same
     // menu open, so the row is only there the first time.

@@ -1,3 +1,5 @@
+import type { SnoozeRepeat } from "./snoozeRepeat";
+
 export type SidebarEntryKind = "tab" | "task" | "session" | "chat" | "run" | "item";
 
 export interface SidebarEntry {
@@ -6,12 +8,17 @@ export interface SidebarEntry {
   kind: SidebarEntryKind;
   title: string;
   subtitle?: string;
-  /** Engine label shown beside the row status. */
+  /** Pinned tab: the site's colour as `#rrggbb`, drawn as a soft tint and thin ring on the selected tile. Anything else is dropped; hidden on private rows. */
+  accent?: string;
+  /** The Browser: the engine that draws this tab, only when it is not the one new tabs open in. Drawn as a dot while open tabs use two engines, and named in the row's tooltip. */
   badge?: string;
   /** Mounted view instance that owns this entry. */
   ownerInstance?: string;
   /** `data:` URL (SVG/PNG, ≤ 8 KB) or a path inside the app's package. */
   icon?: string;
+  /** The same icon as it moves: a `data:` GIF, PNG, WebP or SVG, ≤ 48 KB. Mini plays it in place of `icon` on the selected row and
+   * draws `icon` everywhere else, and always with motion reduced, so give both, and only on the row in front. */
+  iconMotion?: string;
   /** Tabs: the page URL (shown as the domain). */
   url?: string;
   /** Arc folder / Stacks pile. */
@@ -29,9 +36,21 @@ export interface SidebarEntry {
   lastActiveAt?: number;
   /** Hidden until then; Day's "Later" section. */
   snoozedUntil?: number;
+  /** The row comes back again and again at a time of the day (`at`, `HH:MM`), on `days` (0 is Sunday; none: every day) or once a month on `monthDay`. Never kept on a redacted row. Absent: it does not repeat. */
+  snoozeRepeat?: SnoozeRepeat;
+  /** The snoozed row comes back when its page changes; `latest`: at `snoozedUntil` at the latest, by the person's own choice. */
+  snoozeChange?: { latest: boolean };
+  /** When what the row stands for takes place (a live session, a meeting): Unix milliseconds, `end` after `start`. Mini says it in
+   * words that stay true while the app is closed ("On now, 12 min left", "In 5 min"), so the app's own words leave it out.
+   * Never kept on a redacted row. Absent: no set time. */
+  time?: { start: number; end: number };
+  /** What the thing came to, in the app's words: `line` is one short line ("3 decided, 5 actions", cut to 120 characters), `points` at
+   * most 12 of what was decided or is to be done, one line each (cut to 160). It is not drawn on the row: Mini's search finds a session
+   * by it and shows it, and the home page says the line, also while the app is closed. Never kept on a redacted row. */
+  about?: { line?: string; points?: string[] };
   /** `asks` (added 2026-12-16, additive): the agent in this row waits on the person's answer, as opposed to `unread` alone,
    * which also covers a turn that ended while nobody looked. Absent: the app does not say. */
-  state?: { active?: boolean; loading?: boolean; audible?: boolean; agent?: boolean; unread?: boolean; asks?: boolean; badge?: number | string };
+  state?: { active?: boolean; loading?: boolean; audible?: boolean; sharing?: boolean; agent?: boolean; unread?: boolean; asks?: boolean; badge?: number | string };
   /** `data:` URL ≤ 64 KB (Stacks piles). */
   thumbnail?: string;
   /** A live mini-chart on the row: 2 to 60 numbers (not negative); the top of the box is `max` (default the largest). */
@@ -42,8 +61,10 @@ export interface SidebarEntry {
   order?: number;
   /** `true`: this row holds private data and is shown as a neutral placeholder while Mini is locked or Presenting. `false`: it may show. Absent: follows the app's `shell.sidebar` `privacy` declaration (`private` or nothing = public). */
   private?: boolean;
-  /** Context menu items; picking one sends `sidebar.action {id, action}`. */
-  actions?: { id: string; label: string; destructive?: boolean }[];
+  /** Context menu items; picking one sends `sidebar.action {id, action}`. `hint` (added 2026-12-18, additive): the key the app
+   * already binds to the row, as text of at most 24 characters (for example "⌘D"); the menu draws it beside the label and
+   * never acts on it. Blank or not text: dropped. */
+  actions?: { id: string; label: string; destructive?: boolean; hint?: string }[];
 }
 
 // ---------------------------------------------------------------- Kin (ROOMS-SPEC.md 3.8; contract cases: sdk/js/contract/sidebar-kin.cases.json)

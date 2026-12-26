@@ -147,11 +147,11 @@ describe("a saved name", () => {
 });
 
 describe("what a tab is called", () => {
-  it("is its name first, then its title, then its host, then its address", () => {
+  it("is its name first, then its title, then its address without the scheme", () => {
     const url = "https://docs.example/a";
     expect(pageTitle({ title: "Page", url, name: "Mine" })).toBe("Mine");
     expect(pageTitle({ title: "Page", url })).toBe("Page");
-    expect(pageTitle({ title: "", url })).toBe("docs.example");
+    expect(pageTitle({ title: "", url })).toBe("docs.example/a");
     expect(pageTitle({ title: "", url: "nothing" })).toBe("nothing");
     expect(pageTitle({ title: "", url: "mini://history", name: "Old stuff" })).toBe("Old stuff");
     expect(pageTitle({ title: "", url: "mini://history" })).toBe("History");

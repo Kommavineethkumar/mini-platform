@@ -5,8 +5,135 @@ Canvas and Creative; the rest of Builder is described in its code (`apps/builder
 
 ## Start
 
-Start asks one question, `What do you want to make?`, with one box and `Make it`, a few starters, `Continue <name>` and
-`Your apps`. The box has the keyboard when Start opens. Enter makes the app; Shift+Enter starts a new line.
+Start asks one question, `What do you want to make?`, with one box and `Make it`. The box has the keyboard when Start opens.
+Enter makes the app; Shift+Enter starts a new line.
+
+`Style: Mini standard` in the foot of the box is how the app will look and read. A press lists the styles of the workspace or
+project, or Mini's own four. What you ask for in your own words comes first: "make it green" is green in any style. `Styles and
+checks…` at the end of the list is where an owner or admin sets the styles, the one people start with, and whether an app gets a
+[vibe check](../design/builder-styles.md) before it is shared. Working alone, the styles there are your own.
+
+With no model chosen, Start says so with `Choose a model`; `Make it` keeps the words in the box and makes nothing, and the notice
+goes by itself once a model is chosen. Leaving `Start from a template` without choosing comes back to Start.
+
+Under the box, `Or start from an idea` has six cards for work: Project tracker, Request desk, Team leave, Meeting follow-ups,
+Customer list and Decision log. Each is a small picture of the app over its name and what you get, and pressing one puts a whole brief in the box: what the app keeps, its
+screens, search and filter, editing, and a widget or a reminder. Nothing is sent until the person presses `Make it`. The briefs
+work for one person alone, and Request desk and Team leave also for a team that shares the records. `More ideas` shows ideas for
+home in place, and `Surprise me` puts a random idea in the box.
+
+`Your apps` lists every kept app, with search and sorting from four apps on. The app that is open now comes first, marked
+`Last open`, and pressing it goes back to it; it can be renamed, duplicated and deleted there like the others. An app kept within
+the last day says `New` before when it was edited. `Continue <name>` shows only for work that is not an app yet. With no apps, one
+line says where they will be. `Start from a template`, which opens the developer studio's template picker, and `Keyboard
+shortcuts` are at the foot of the page. An app this Mini has installed says `In your Mini`, and its menu has `Open the app`.
+
+In a workspace or project, `Shown in <its name>` under that lists the apps that people there are making and want a look at: try one,
+comment on it or on a part of it (each such part has a numbered mark, as its comment has), reply to a comment, say whether it looks good or needs changes, or make a copy of your own. `Show to the team…` in the app's More menu puts one
+there, where its maker can ask for all open comments at once and say which of them a new version answers,
+and in a copy `Suggest to <maker>…` gives them your version to try and use. `I'll do this` under a comment opens your copy with that
+comment in the box, and tells everyone that you do it.
+`Suggest other words`, for a part that you select, shows them in the app while you type; the maker presses `Use these words` and they are in.
+When they show a newer version, your copy says so and can take it in together with what you changed.
+`Asked for in <its name>` has what people there need an app for: ask for one, say that you want it too, or press `Make this` to
+start from those words. While you describe an app, a line under the box says when someone there already shows one like it or asked for one.
+The ask leads to the app once its maker shows it
+([Builder: showing an app to the team](../design/builder-team-apps.md)). `Ask a teammate to try it` tells one person about it, and
+`Ask which version they prefer` puts two versions beside each other for the team to choose from. `Hand it over…` asks who can carry on with an app, and `Carry on with it` makes it yours, with the comments that are open.
+`Try it together` lets everyone who presses it see which part of the app the others select, and what they add to it, on records that are
+only for trying. `Rules for <its name>'s apps` are a few lines that Builder keeps to in every app
+made there, until you turn them off in one of yours. What people do to these apps also stands in the team's `What changed`, on the home page.
+
+## The working screen
+
+The app fills the window, on a ground tinted with its icon's colour. The header has `Apps` (back to Start, where the other apps and a new
+one are), the app's name with the version on screen, the ways to work with it (`Try it`, `Edit` and `Map`), `Undo`, `Redo`, `More`, `Vibe check`, `Share` and `Publish`. Undo, Redo, Vibe check, Share and Publish wait for an app
+to use them on.
+
+Under the app one row has the number of versions, the box to ask, and `View` (`Full width`, `Tablet`, `Phone`, `With sample data`,
+`Compare versions`, `Reload the app`). The box is one line until you write in it. It opens over the app's lower edge, with what
+the newest change did, and stays open while a change runs or while there is something to answer. Esc or `Back to the app` closes
+it; words you typed keep it open. Press `Chat and versions` for the chat, with every version in it, beside the app, and `Hide the
+chat` to give the app the window again. Drag the line between the chat and the app to give the chat another width; Builder keeps
+it, and a double-click brings back the usual one. Up in an empty box brings back the last thing you asked, and Up again older ones,
+to send again or change.
+
+**Screens** down the side shows each screen of the app as a small picture. Press one to open it. An app with one screen has no
+list. **Map** shows all of them on one board with what each is for: press one to open it, `Change` to start an ask about it, or
+`Add a screen`. A line joins two screens whose records belong together, such as deals and their company. `What it keeps` lists the
+app's lists; press one to ask for one more detail in it. The pictures have sample data in them.
+
+**About this app** (More) is one sheet with what the app does, what it does in Mini and what it could do, its screens, the
+lists it keeps, and what it can use, marking what Mini asks about first. All of it is read from the app, so it cannot say
+something the package does not do. An offer such as "Show it on the Dashboard" writes the ask in the chat box; nothing is sent
+until you send it. Its screens show as pictures: press one to open it in the app. `Change` under a screen, `Add a detail` beside a list and `Add a screen` start a sentence in the chat box,
+such as "On the Report screen, ", for you to finish; words you had already typed stay above it. `Check` opens the app out of sight and looks for errors, and `Download` saves a `.minipkg`: a message names the
+file and says to look in your Downloads folder, or why it could not be made. The studio's
+Widget, Readiness, Problems and Ship panes are still there, under More, For developers. They show the same version number as the
+chat; the package's own number is in Compose. In a narrow window their tabs are a row that scrolls, and fades at an end with more.
+
+**Publish** opens on the app itself, its screens and its name, and says whether this Mini already has the app and which of the chat's versions it is, what the app will be able to do, and has one main
+button: `Add to my Mini`, or `Update in my Mini` with `Open` beside it. When the version on screen is the one installed, `Open` is the main button. In an organisation project, sharing is a second button.
+
+**Vibe check**, beside Share and Publish, reads the app against its style, rule by rule, and says `Clear`, `Worth a look` or
+`Not checked`, with the words in the app that show it. The button keeps the answer for the version on screen. `Fix it` has Builder
+put right what was found and check once more; Undo brings back the version before. The Agent can do both when it is asked
+("does my stock app pass the vibe check?", "fix what it found"). An admin can say that only apps that pass are shared
+([app styles](../design/builder-styles.md)).
+
+**After it is published** an app can go on changing. `Change in Builder`, in the app's own menu and in its Library settings, opens it
+here. People keep the version they have until you publish again: the header says which one that is, and Publish lists what is new
+since. When a version would hide something people have put in, Publish and Share say what, and `Ask Builder to keep it` writes the ask
+for you. When people have an earlier version, Share also asks `What is new in it?`; they read your words once, at the top of the app,
+after they update. `Earlier versions` in Publish puts one you published before back on screen; publish it to give it to people
+([how it works](../design/builder-updates.md)).
+For an app that a teammate makes, `Change in Builder` offers `Suggest a change…` instead: the maker reads it when they open the app, and
+tells you once it is in ([how it works](../design/builder-team-apps.md)).
+
+**When something cannot be saved**, an app made here says so in a line at the bottom, keeps what was typed, and saves it by itself as soon as
+it can. Closing it meanwhile leaves it open out of sight. An app published before Builder 1.8.0 needs `Add again` in Publish, or Share, to get this
+([how it works](../design/builder-saves.md)).
+
+While a change is made, the box says the step and for how long. When your AI model has said nothing for a few seconds, a line says
+that Mini asks a busy model again by itself, up to 4 times in all, and that `Stop` gives your words back. If it still does not
+answer, Builder ends there, for a new app too: it says how many times the model was asked, what the model said, and to wait or
+choose another model. A first version you stop leaves your words in the box, and the stage says so.
+
+Words typed in `Notes` or `Try another way` are still there after Esc or a press outside, until they are used or you press
+`Cancel`. When your latest changes cannot be saved, a notice over the app says so, with why and `Try again`, and goes by itself once
+they are saved.
+
+Each change in the chat ends with one quiet line: `Version 3`, whether it is `On screen` or `Undone`, when, `Show changes` and
+`Go back`, or `Bring back` on one that is undone. While the first version is made, the stage lists the steps and, once Builder has planned it, what the app will do. An
+ask that comes to nothing stays in the chat with why, `Try again` and `Change what I asked`. Once an app has seven changes, all
+but the last four fold into `8 earlier changes`: one line each, and a press opens a change in full. The version on screen never
+folds.
+
+**Edit mode.** With the no-code view on (it starts on; Settings › Advanced › Labs), the header has `Try it` and `Edit`. In `Try it` the app works as it
+will in Mini. In `Edit` a press on the app selects a part, and the row under the app has `Select a part`, `Edit text` and `Style`. A selected part shows in the chat box with a few quick changes; or type what
+should change. A line under the app says what to do next, and Esc goes back to `Try it`. `Edit text` and `Style` wait while a
+change runs.
+
+With the no-code view off, the chat is always beside the app, and the bar over the app has its width, sample data and Reload.
+
+Under 720 px the screen shows the app or the chat, with the box under either. One row under the header has `App` and `Chat`, `Try it`
+and `Edit`, and `View` (`With sample data`, `Compare versions`, `Reload the app`) or, in `Edit`, the ways to edit. The screen turns to the chat by itself when only the person
+can go on. The reasons for this layout are in [Builder's no-code view](../design/builder-no-code.md).
+
+## Sharing an app's records
+
+An app that keeps lists starts with a line that says `Only you can see these records`, with `Share`. In a team workspace that
+lets everyone in it work on the same records; guests and viewers can only look. Teammates are asked first, and their own records
+stay theirs. `Manage` goes back to your own records, stops sharing for everyone, or lets you suggest a change to the app. The line
+also says who else has the app open, and `3 new changes` lists what teammates added, changed (and in which field) or removed since
+you were last there. What a teammate put your name on stands first. Press one to open the record; **Put it back** beside a removed one brings it back for everyone.
+`Comment` in the line, or beside a change, is for talking about one record: the comments stay with it, and `@Kim` puts one first for Kim. Design and limits:
+[Builder: records a workspace shares](../design/builder-team-data.md).
+While the app is closed, Mini's **What changed** says that a teammate added or changed something in it, or commented there; a press opens the app at the list of what is new.
+
+## Several apps at once
+
+Every kept app has a row under Builder in Mini's sidebar (`src/core/sideRows.ts`, `src/ui/useSideRows.ts`). A press opens it, and the plus on Builder's row starts a new one. While an app is being built, another app or a new one opens in a second Builder view and the build goes on behind it; its row says "Building", then shows a dot when it was finished out of sight or needs an answer. Closing Builder from the sidebar ends its builds. See `docs/design/open-apps.md`.
 
 ## Hand-offs with Canvas and Creative
 
@@ -41,3 +168,34 @@ what to do.
 
 `{ project }` in Builder's view params opens one of the person's apps; when it is not there any more, Start says so under
 `Your apps`.
+
+## A setup for the Agent
+
+An app can hold a setup for the Agent, and its page can then be the Agent's screen for that kind of work: `Make one in Builder…` in the Agent's Setups starts one. The page has one block (`data-mini-setup`) and uses `mini.work`. Builder asks before it is kept, the package names the two actions of the Agent it may call, and the person adds the setup in the Agent. What it may see is in `docs/design/agent-harnesses.md`, "Made in Builder". The code is `apps/builder/src/core/app/agentSetup.ts`.
+
+## Copy an app to another workspace (Labs)
+
+With **Copy an app to another workspace** on in Settings › Advanced › Labs, `Copy to another workspace…` is under More and in an app's menu under
+Your apps, when you have another workspace. Mini asks where it goes and says what goes along and what stays. Copy the same app again
+to bring that copy to your newest version, or a copy to bring your changes back to the app it came from. When both were changed, Mini
+offers to put both together where that works ([how it works](../design/builder-carry.md)).
+
+## Board kits (Labs)
+
+With **Board kits** on in Settings › Advanced › Labs, `New…` also offers `Board kit`: the colours, words, small objects and starting boards
+(scenes) for the boards that agents draw in Canvas. It has three parts, `Look`, `Objects` and `Scenes`, beside a board that shows
+each change at once in light or dark.
+
+- `Describe an object` and `Describe a scene` ask the person's own model. The answer is checked before it is shown, and `Stop`
+  ends the wait. Both can also be done without a model: a scene is built card by card, for any kind of work.
+- `Use on my boards` gives the kit to Canvas and draws new boards with it. `Keep` stores it without using it. `All my kits` lists
+  them, with `Use`, `Stop using`, `Edit` and `Delete`. Boards that were drawn with a kit stay as they are. What is not kept yet
+  is never replaced without asking.
+- `Save as file` and `Open a file` pass a kit to another person. A file is only read and checked, never run.
+- `Share with <workspace or project>`, when Builder is open in a team one: everyone there with Board kits on sees the kit under
+  `From your team` at once, with who shared it, and can `Use` it or `Copy to edit`. Whoever may write there can `Take back` a kit;
+  those who use it keep their copy. Kits can't be published to a whole organisation or in the public list yet
+  ([what that needs](../superpowers/specs/2026-12-24-board-kits-design.md#6-sharing)).
+
+Canvas keeps the kits, so without Canvas a kit can only be saved as a file or shared. Turning the switch off keeps them; while one is
+in use, `New…` still offers `Board kit`, so that it can be stopped.

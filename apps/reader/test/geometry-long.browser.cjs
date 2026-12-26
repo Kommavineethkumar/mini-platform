@@ -3,7 +3,7 @@
 const assert = require('node:assert/strict');
 const { run } = require('./browser-kit.cjs');
 
-run('geometry-long', async ({ page, LIVE_PAGES, liveWindow, openDoc, goto, readerInfo, frames, scrollTop, topPage, inkOf, mounted, pictures, topOf, until, centreOf }) => {
+run('geometry-long', async ({ page, LIVE_PAGES, liveWindow, openDoc, goto, readerInfo, frames, scrollTop, topPage, inkOf, mounted, pictures, topOf, centreOf }) => {
   // Waits (bounded) until the centre page is drawn and the pictures have settled; returns that page.
   const centreDrawn = async () => {
     const until = Date.now() + 20000;

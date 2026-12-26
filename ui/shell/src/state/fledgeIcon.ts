@@ -138,7 +138,7 @@ function drawFallback(ctx: CanvasRenderingContext2D, b: Body, look: IconLook, na
   ctx.fillStyle = PAINT.ink;
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
-  ctx.font = `600 ${Math.round(b.size * 0.5)}px -apple-system, "Segoe UI", system-ui, sans-serif`;
+  ctx.font = `600 ${Math.round(b.size * 0.5)}px -webkit-system-font, -apple-system, "Segoe UI", system-ui, sans-serif`;
   ctx.fillText(initialOf(name), b.x + b.size / 2, b.y + b.size / 2 + b.size * 0.02);
   ctx.restore();
 }

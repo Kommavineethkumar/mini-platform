@@ -127,7 +127,7 @@ export interface Lift {
  * O + b + M(p − O) = C + M(b + p − C), which is exactly where the pane draws that point.
  */
 export function hostTransform(at: Rect, lift?: Lift | null): { transform: string; origin: string } {
-  if (!lift || !lift.matrix || lift.matrix === "none") return { transform: `translate(${at.x}px, ${at.y}px)`, origin: "0px 0px" };
+  if (!lift?.matrix || lift.matrix === "none") return { transform: `translate(${at.x}px, ${at.y}px)`, origin: "0px 0px" };
   const cx = lift.box.x + lift.box.w / 2, cy = lift.box.y + lift.box.h / 2;
   return { transform: `translate(${at.x}px, ${at.y}px) ${lift.matrix}`, origin: `${round2(cx - at.x)}px ${round2(cy - at.y)}px` };
 }
@@ -139,7 +139,7 @@ export type Stack = "pane" | "over" | "lifted" | "sidebar" | "sheet";
 /**
  * z-index per stack. The layer has no stacking context of its own, so hosts sit in the shell's: over panes (auto)
  * and grips (3), over the sidebar (6) for the sidebar panel, over the sidebar sheet (45) for a panel shown in the
- * sheet, over a lifted pane (50). Everything the shell pops up (drop zones 40, menus 35, dialogs 40+, the
+ * sheet, over a lifted pane (50). Everything the shell pops up (drop zones 40, menus 70, dialogs 40+, the
  * occlusion pictures 20, the palette 60, toasts 80) stays above pane frames. The tablet slide-over (labs.tabletrooms)
  * lies over the right pane: its pane is at 4, so its frame goes over the grips and the pane under it (5), under the sidebar.
  */

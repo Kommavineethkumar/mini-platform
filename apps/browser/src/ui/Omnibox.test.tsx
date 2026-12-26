@@ -5,6 +5,7 @@ import { computed, signal } from "@preact/signals";
 import type { Tab } from "../core/types";
 import { PASTE_MAX } from "../core/omnibox";
 import { parseInput } from "../core/url";
+import { formatShortcut } from "@mini/kit";
 
 // Only the address bar is real; state, tab actions and the site tile are stubs.
 const tabs = signal<unknown>({ tabs: [], groups: [] });
@@ -27,6 +28,8 @@ vi.mock("../core/suggest", async (orig) => {
   return { ...real, suggest: (q: string, inp: Parameters<typeof real.suggest>[1]) => { suggestCalls.push(q); return real.suggest(q, inp); } };
 });
 const { Omnibox } = await import("./Omnibox");
+const { pageLinksIndex } = await import("../pageLinks");
+const { buildPageLinks } = await import("../core/pageLinks");
 
 let root: HTMLDivElement;
 const input = () => {
@@ -752,6 +755,15 @@ describe("Omnibox paste and go", () => {
     await focusField();
     const e = await rightClick();
     expect(e.defaultPrevented).toBe(true);
+    expect(items().map((i) => i.textContent?.trim())).toEqual(["Paste and go"]); // no way to copy is given, so no Copy link
+  });
+
+  it("opens the same menu with Shift+F10, which a Mac turns into no right-click", async () => {
+    await mount(spies());
+    await focusField();
+    const e = new KeyboardEvent("keydown", { key: "F10", shiftKey: true, bubbles: true, cancelable: true });
+    await act(async () => { input().dispatchEvent(e); });
+    expect(e.defaultPrevented).toBe(true);
     expect(items().map((i) => i.textContent?.trim())).toEqual(["Paste and go"]);
   });
 
@@ -1065,5 +1077,180 @@ describe("Omnibox middle-click", () => {
     if (ask) await middle(ask);
     expect(behind).not.toHaveBeenCalled();
     expect(go).not.toHaveBeenCalled();
+  });
+});
+
+describe("Omnibox Shift+Enter and Copy link", () => {
+  const tabOf = (url: string) => ({ id: "a", url, title: "A", lastActive: 1 }) as unknown as Tab;
+  const spies = () => ({ onGo: vi.fn(), onBeside: vi.fn(), onAsk: vi.fn(), onSwitch: vi.fn() });
+  const mount = async (s: ReturnType<typeof spies>, url = "https://example.com/here", extra: Record<string, unknown> = {}) => {
+    await act(async () => render(h(Omnibox, { tab: tabOf(url), ...s, onSite: noop, ...extra }), root));
+    await act(async () => { input().focus(); });
+  };
+  const press = (init: KeyboardEventInit) => act(() => { input().dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init })); });
+  const items = () => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')];
+  const rightClick = async () => { await act(async () => { input().dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })); }); };
+  const labels = () => items().map((i) => i.textContent?.trim());
+  const SEARCH = "https://duckduckgo.com/?q=";
+  beforeEach(() => { settings.value = { searchEngine: "duckduckgo" }; history.value = []; });
+  afterEach(() => { settings.value = { searchEngine: "web" }; history.value = []; });
+
+  it("searches address-like text on Shift+Enter", async () => {
+    const s = spies();
+    await mount(s);
+    await type("github.com");
+    await press({ key: "Enter", shiftKey: true });
+    expect(s.onGo).toHaveBeenCalledExactlyOnceWith(`${SEARCH}github.com`);
+  });
+
+  it("goes to the address on plain Enter for the same text", async () => {
+    const s = spies();
+    await mount(s);
+    await type("github.com");
+    await press({ key: "Enter" });
+    expect(s.onGo).toHaveBeenCalledExactlyOnceWith("https://github.com/");
+  });
+
+  it("ignores the highlighted suggestion on Shift+Enter", async () => {
+    history.value = [{ url: "https://github.com/org/repo", title: "A repo", visitedAt: 2000, by: "you" }];
+    const s = spies();
+    await mount(s);
+    await type("github");
+    expect(shownRows()).toContain("A repo");
+    await press({ key: "ArrowDown" });
+    await press({ key: "Enter", shiftKey: true });
+    expect(s.onGo).toHaveBeenCalledExactlyOnceWith(`${SEARCH}github`);
+  });
+
+  it("opens the search beside on Alt+Shift+Enter", async () => {
+    const s = spies();
+    await mount(s);
+    await type("github.com");
+    await press({ key: "Enter", shiftKey: true, altKey: true });
+    expect(s.onBeside).toHaveBeenCalledExactlyOnceWith(`${SEARCH}github.com`);
+    expect(s.onGo).not.toHaveBeenCalled();
+  });
+
+  it("asks Mini on Command+Enter, and gives it a job in the background on Command+Shift+Enter", async () => {
+    const s = spies(), onJob = vi.fn();
+    await mount(s, undefined, { onJob });
+    await type("what is this");
+    await press({ key: "Enter", shiftKey: true, metaKey: true });
+    expect(onJob).toHaveBeenCalledExactlyOnceWith("what is this");
+    expect(s.onAsk).not.toHaveBeenCalled();
+    await act(async () => { input().focus(); });
+    await type("what is that");
+    await press({ key: "Enter", metaKey: true });
+    expect(s.onAsk).toHaveBeenCalledExactlyOnceWith("what is that");
+    expect(s.onGo).not.toHaveBeenCalled();
+  });
+
+  it("offers a job as a row under the search, and starts it from there", async () => {
+    const s = spies(), onJob = vi.fn();
+    await mount(s, undefined, { onJob });
+    await type("find the ferry times for Sunday");
+    expect(shownRows().at(-1)).toBe("Let Mini do it: find the ferry times for Sunday");
+    for (let i = 1; i < shownRows().length; i++) await press({ key: "ArrowDown" });
+    await press({ key: "Enter" });
+    expect(onJob).toHaveBeenCalledExactlyOnceWith("find the ferry times for Sunday");
+    expect(s.onGo).not.toHaveBeenCalled();
+  });
+
+  it("starts none where it may not, and keeps the words in the field", async () => {
+    const s = spies();
+    await mount(s);
+    await type("find the ferry times for Sunday");
+    expect(shownRows().join()).not.toContain("Let Mini do it");
+    await press({ key: "Enter", shiftKey: true, metaKey: true });
+    expect(s.onAsk).not.toHaveBeenCalled();
+    expect(s.onGo).not.toHaveBeenCalled();
+    expect(input().value).toBe("find the ferry times for Sunday");
+  });
+
+  it("does nothing on Shift+Enter in an empty field", async () => {
+    const s = spies();
+    await mount(s, "mini://newtab");
+    await press({ key: "Enter", shiftKey: true });
+    expect(s.onGo).not.toHaveBeenCalled();
+    expect(s.onBeside).not.toHaveBeenCalled();
+  });
+
+  it("lists Shift+Enter in the footer's tooltip only", async () => {
+    await mount(spies());
+    await type("github.com/org/repo");
+    const foot = root.querySelector<HTMLElement>(".sug-foot");
+    expect(foot?.title).toContain(`${formatShortcut("Shift+Enter")} search`);
+    expect(foot?.textContent).not.toContain("search");
+  });
+
+  it("offers Copy link under Paste and go while the field shows the page's own address", async () => {
+    const copy = vi.fn();
+    await mount(spies(), "https://example.com/here", { onCopyLink: copy });
+    await rightClick();
+    expect(labels()).toEqual(["Paste and go", "Copy link"]);
+    await act(async () => { items()[1]?.click(); });
+    expect(copy).toHaveBeenCalledTimes(1);
+    expect(items()).toEqual([]);
+  });
+
+  it.each([
+    ["after typing", "https://example.com/here", true],
+    ["on a page that is not on the web", "mini://newtab", false],
+    ["on an internal page", "mini://history", false],
+  ])("does not offer Copy link %s", async (_name, url, typed) => {
+    await mount(spies(), url, { onCopyLink: vi.fn() });
+    if (typed) await type("something");
+    await rightClick();
+    expect(labels()).toEqual(["Paste and go"]);
+  });
+
+  it("does not offer Copy link when the parent gives no way to copy", async () => {
+    await mount(spies());
+    await rightClick();
+    expect(labels()).toEqual(["Paste and go"]);
+  });
+});
+
+describe("The team's pages", () => {
+  it("come after the search, say who added them, and open only when picked", async () => {
+    const { teamPages } = await import("../teamPages");
+    const go = vi.fn(), ben = { id: "u_ben", name: "Ben" };
+    teamPages.value = [{ v: 1, id: "p:1", url: "https://tides.example/tables", title: "Tide tables", why: "For Friday", at: 1, by: ben, mine: false, read: false, readers: [], pending: false }];
+    try {
+      await show("https://fixture.invalid/", go);
+      await act(() => input().focus());
+      await type("tide tables");
+      const rows = [...root.querySelectorAll('[role="option"]')];
+      expect(rows.at(-1)?.textContent).toContain("Tide tables");
+      expect(rows.at(-1)?.textContent).toContain("tides.example · Ben: For Friday");
+      expect(rows.at(-1)?.textContent).toContain("From the team");
+      await act(() => { input().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
+      expect(go).toHaveBeenCalledOnce();
+      expect(go.mock.calls[0]?.[0]).not.toContain("tides.example/tables");
+      go.mockClear();
+      // A field of its own: this one is on its way to the search.
+      await act(() => { render(null, root); });
+      await show("https://fixture.invalid/", go);
+      await act(() => input().focus());
+      await type("tide tables");
+      await act(async () => { ([...root.querySelectorAll('[role="option"]')].at(-1) as HTMLElement).click(); });
+      expect(go.mock.calls[0]?.[0]).toBe("https://tides.example/tables");
+    } finally { teamPages.value = []; }
+  });
+});
+
+describe("Omnibox: a page found by what links to it", () => {
+  afterEach(() => { pageLinksIndex.value = null; });
+  it("says under the page where it is linked, also for one the Browser never opened, and opens it on a press", async () => {
+    pageLinksIndex.value = buildPageLinks([{ appId: "dev.mini.notes", appName: "Notes", items: [{ id: "n1", title: "Harbor walk", kind: "Note", open: { view: "main" }, pages: ["https://pier.invalid/times"] }] }]);
+    const go = vi.fn();
+    await show("https://example.com/path", go);
+    await act(async () => { input().focus(); });
+    await type("harbor");
+    const row = [...root.querySelectorAll<HTMLElement>('[role="option"]')].at(-1);
+    expect(shownRows()).toEqual(["harbor", "pier.invalid/times"]);
+    expect(row?.textContent).toContain("Linked in Harbor walk · Note");
+    await act(async () => { row?.click(); });
+    expect(go).toHaveBeenCalledExactlyOnceWith("https://pier.invalid/times");
   });
 });

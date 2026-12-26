@@ -67,7 +67,7 @@ export async function blockerScenario(browser) {
     const items = await group.locator('.dep-t').allInnerTexts();
     assert.deepEqual(items, ['Write spec', 'Design API']);
     await group.getByRole('button', { name: 'Design API', exact: true }).click();
-    await page.waitForFunction(() => document.querySelector('iframe').contentDocument.querySelector('input[aria-label="Task title"]')?.value === 'Design API');
+    await page.waitForFunction(() => document.querySelector('iframe').contentDocument.querySelector('[aria-label="Task title"]')?.value === 'Design API');
     assert.equal(await title.inputValue(), 'Design API');
     assert.deepEqual(errors, []);
     console.log('Teamboard blockers: card label, hover list, and open-blocker passed');

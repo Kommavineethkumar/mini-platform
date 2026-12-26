@@ -5,7 +5,7 @@
 // and Library is unchanged. `growPreview` (the Garden's "Weeks from now") only reads the record.
 //
 // What it never does: remove, disable or hide an app, or send anything anywhere. Nothing is noted while Mini is locked or when app
-// use counting is turned off. A wilted tile only offers "Remove it?"; the press opens the app's own Uninstall and its confirmation.
+// use counting is turned off. A wilted tile only offers "Uninstall it?"; the press opens the app's own Uninstall and its confirmation.
 import { computed, effect, signal } from "@preact/signals";
 import { lockedNow } from "./audience";
 import {

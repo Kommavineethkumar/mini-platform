@@ -12,6 +12,11 @@ export interface WorkerCtx {
   /** Call a capability you declared in the manifest: `ctx.cap("storage.kv", "get", { key })`. */
   cap<T = any>(capability: string, op: string, args?: unknown): Promise<T>;
   /**
+   * The same call as `cap`, read as it comes: `for await (const chunk of ctx.capStream("model", "complete", req))`. `cap` waits for
+   * the whole stream. Leaving the loop stops the host's side. An op that answers one value gives that one value. At most 8 at once. Absent on a Mini from before it.
+   */
+  capStream?<T = any>(capability: string, op: string, args?: unknown): AsyncIterableIterator<T>;
+  /**
    * Invoke another action (yours or another app's) through the dispatcher. Resolves to the action's **output**
    * (`const { id } = await ctx.invoke<{ id: string }>("notes.create.v1", { text })`); a denial rejects with an `Error`
    * whose `code` is the contract error code, and a decision that does not come in time rejects with `code: "timeout"` and

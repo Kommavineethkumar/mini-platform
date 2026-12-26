@@ -67,6 +67,8 @@ const key = (frameId: string, link: string, role: string) => `${frameId}|${link}
 
 export class LinkBroker {
   private regs = new Map<string, Reg>();
+  /** What the frames that fell silent had said: a computer that slept or stood still has not lost its apps, and they say hello only once. */
+  private silent = new Map<string, Extract<LinkIn, { type: "link.hello" }>>();
   readonly stats = { relayedState: 0, relayedSignals: 0, droppedSignals: 0, dropped: 0, rateLimited: 0 };
   private flushing = false;
   private o: Required<Omit<BrokerOptions, "builtins">> & { builtins: Builtin[] };
@@ -128,8 +130,10 @@ export class LinkBroker {
   hello(frame: BrokerFrame, msg: Extract<LinkIn, { type: "link.hello" }>) {
     if (!this.declared(frame.appId, msg.link, msg.role)) { frame.post({ type: "link.status", link: msg.link, state: "down", reason: "refused" }); return; }
     const k = key(frame.frameId, msg.link, msg.role);
-    const prev = this.regs.get(k);
-    prev?.cancelRetry?.();
+    // The same frame again: its app was loaded anew (updated, or reloaded), and knows nothing of who was on the other side. The old
+    // side ends first, so that a provider is asked to open again and is told that a consumer it had is gone.
+    this.remove(k, "stopped");
+    this.silent.delete(k);
     const reg: Reg = { frameId: frame.frameId, appId: frame.appId, link: msg.link, role: msg.role, lastSeen: this.env.now(), buckets: { t: this.env.now(), pub: 0, sig: 0, calls: 0 } };
     if (msg.role === "provider") { reg.version = msg.version; reg.features = msg.features; }
     else { reg.range = msg.range; reg.want = msg.features; reg.state = "down"; reg.attempts = 0; }
@@ -137,11 +141,18 @@ export class LinkBroker {
     this.reconcile();
     this.onChange();
   }
-  bye(frameId: string, link: string, role: "provider" | "consumer") { if (this.remove(key(frameId, link, role), "stopped")) this.onChange(); }
-  ping(frameId: string, link: string, role: "provider" | "consumer") { const r = this.regs.get(key(frameId, link, role)); if (r) r.lastSeen = this.env.now(); }
+  bye(frameId: string, link: string, role: "provider" | "consumer") { this.silent.delete(key(frameId, link, role)); if (this.remove(key(frameId, link, role), "stopped")) this.onChange(); }
+  ping(frameId: string, link: string, role: "provider" | "consumer") {
+    const k = key(frameId, link, role), r = this.regs.get(k);
+    if (r) { r.lastSeen = this.env.now(); return; }
+    // Heard again after it was taken for gone: it is connected as when it first said hello.
+    const was = this.silent.get(k), frame = this.env.frame(frameId);
+    if (was && frame) this.hello(frame, was);
+  }
   /** A frame went away (unmounted, reloaded, its app stopped). */
   frameGone(frameId: string, reason: DownReason = "stopped") {
     let any = false;
+    for (const k of [...this.silent.keys()]) if (k.startsWith(`${frameId}|`)) this.silent.delete(k);
     for (const [k, r] of [...this.regs]) if (r.frameId === frameId) any = this.remove(k, reason) || any;
     if (any) this.onChange();
   }
@@ -149,10 +160,19 @@ export class LinkBroker {
   appsChanged() {
     for (const [k, r] of [...this.regs]) {
       const app = this.env.apps().find((a) => a.id === r.appId);
-      if (!app || !app.enabled) this.remove(k, "disabled");
+      if (!app?.enabled) this.remove(k, "disabled");
     }
     this.reconcile();
     this.onChange();
+  }
+  /**
+   * This window was away (hidden, or the computer slept) and the frames' clocks stood still with it, so what they did not say
+   * meanwhile says nothing about them: each has the usual time again from now. Without it the sweep on the way back takes a
+   * healthy Island app for a crashed one, and the shell's own island flashes in the top bar until the next ping.
+   */
+  awake() {
+    const now = this.env.now();
+    for (const r of this.regs.values()) r.lastSeen = now;
   }
   /** Heartbeat sweep: a frame that stopped pinging is treated as crashed. Call about once a second. */
   tick() {
@@ -160,8 +180,12 @@ export class LinkBroker {
     let changed = false;
     for (const [k, r] of [...this.regs]) {
       if (!this.env.frame(r.frameId)) changed = this.remove(k, "stopped") || changed; // the iframe is gone (closed, reloaded)
-      else if (now - r.lastSeen > this.o.staleMs) changed = this.remove(k, "crashed") || changed;
+      else if (now - r.lastSeen > this.o.staleMs) {
+        this.silent.set(k, r.role === "provider" ? { type: "link.hello", link: r.link, role: "provider", version: r.version ?? "", features: r.features ?? [] } : { type: "link.hello", link: r.link, role: "consumer", range: r.range ?? "", features: r.want ?? [] });
+        changed = this.remove(k, "crashed") || changed;
+      }
     }
+    for (const k of [...this.silent.keys()]) if (!this.env.frame(k.slice(0, k.indexOf("|")))) this.silent.delete(k);
     if (changed) { this.reconcile(); this.onChange(); }
   }
 
@@ -236,7 +260,7 @@ export class LinkBroker {
     // try again later (a provider that was still starting, a hiccup); the delay grows and stops at the last step
     const n = c.attempts ?? 0;
     c.attempts = n + 1;
-    const delay = this.o.retryMs[Math.min(n, this.o.retryMs.length - 1)]!;
+    const delay = this.o.retryMs[Math.min(n, this.o.retryMs.length - 1)];
     c.cancelRetry = this.env.after(delay, () => { c.cancelRetry = undefined; if (this.regs.get(key(c.frameId, c.link, "consumer")) === c && c.state === "down") this.reconcile(); });
   }
 
@@ -284,7 +308,7 @@ export class LinkBroker {
   async call(frameId: string, msg: Extract<LinkIn, { type: "link.call" }>) {
     const c = this.regs.get(key(frameId, msg.link, "consumer"));
     const reply = (m: Record<string, unknown>) => this.env.frame(frameId)?.post({ type: "link.result", re: msg.id, ...m });
-    if (!c || c.state !== "up" || !c.bound) return reply({ ok: false, error: { code: "not_found", message: `${msg.link} is not available.` } });
+    if (c?.state !== "up" || !c.bound) return reply({ ok: false, error: { code: "not_found", message: `${msg.link} is not available.` } });
     c.lastSeen = this.env.now();
     if (!this.allow(c, "calls")) return reply({ ok: false, error: { code: "conflict", message: "Too many calls." } });
     const pf = c.bound.frameId ? this.env.frame(c.bound.frameId) : undefined;
@@ -297,4 +321,16 @@ export class LinkBroker {
 
   /** For tests and diagnostics. */
   snapshot() { return [...this.regs.values()].map((r) => ({ frame: r.frameId, app: r.appId, link: r.link, role: r.role, state: r.state, reason: r.reason, bound: r.bound?.appId })); }
+}
+
+/** A sweep this long after the last one means that this window's own clock stood still: it was hidden, or the computer slept. */
+export const AWAY_MS = 5000;
+/** The once-a-second sweep. After a gap the frames are given their time again before any is taken for gone. */
+export function heartbeat(b: Pick<LinkBroker, "tick" | "awake">): (now: number) => void {
+  let last: number | null = null;
+  return (now) => {
+    if (last !== null && now - last > AWAY_MS) b.awake();
+    last = now;
+    b.tick();
+  };
 }

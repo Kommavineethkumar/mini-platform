@@ -7,7 +7,8 @@ import { resolve } from "node:path";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { Session } from "../src/Session";
+import { boardOf, ranksOf, RULES_ID, type Entry, type Item } from "../src/model";
+import { orderKey, Session } from "../src/Session";
 
 const fx = vi.hoisted(() => ({ room: undefined as unknown }));
 
@@ -55,6 +56,7 @@ const ROW = 40;
 const rect = (top: number) => ({ x: 0, y: top, left: 0, top, right: 200, bottom: top + ROW, width: 200, height: ROW, toJSON() {} }) as DOMRect;
 let root: HTMLDivElement;
 beforeEach(() => {
+  localStorage.clear();
   root = document.body.appendChild(document.createElement("div"));
   vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
     if (!this.classList.contains("card") || !this.parentElement) return rect(0);
@@ -76,16 +78,17 @@ afterEach(async () => {
   vi.restoreAllMocks();
 });
 
-async function open() {
-  fx.room = fakeRoom(entries());
-  await act(async () => { render(<Session opening={{ session: "x1", title: "Offsite ideas", kind: "brainstorm" }} onBack={() => {}} />, root); });
+async function open(session = "x1", list: { id: string; value: unknown }[] = entries()) {
+  fx.room = fakeRoom(list);
+  await act(async () => { render(<Session key={session} opening={{ session, title: "Offsite ideas", kind: "brainstorm" }} onBack={() => {}} />, root); });
   await act(async () => { await Promise.resolve(); await Promise.resolve(); });
 }
 const card = (id: string) => root.querySelector<HTMLElement>(`.card[data-card="${id}"]`) as HTMLElement;
 const order = () => [...root.querySelectorAll<HTMLElement>(".card")].map(c => c.dataset.card);
-async function sortByVotes() {
+const sortByVotes = () => pickOrder("Most votes first");
+async function pickOrder(label: string) {
   await act(() => { root.querySelector<HTMLElement>('header button[aria-label="More"]')!.click(); });
-  const item = [...document.body.querySelectorAll<HTMLElement>('[role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"]')].find(n => n.textContent?.includes("Most votes first"));
+  const item = [...document.body.querySelectorAll<HTMLElement>('[role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"]')].find(n => n.textContent?.includes(label));
   await act(() => { item!.click(); });
 }
 
@@ -107,6 +110,48 @@ it("puts cards straight in their new places under reduced motion", async () => {
   await sortByVotes();
   expect(order()).toEqual(["c2", "c1", "c3"]);
   for (const id of ["c1", "c2", "c3"]) expect(card(id).style.transform).toBe("");
+});
+
+it("remembers the order for that session on this device, and forgets it with Oldest first", async () => {
+  await open();
+  await sortByVotes();
+  await act(() => render(null, root));
+  await open("x2");
+  expect(order()).toEqual(["c1", "c2", "c3"]);
+  await act(() => render(null, root));
+  await open();
+  expect(order()).toEqual(["c2", "c1", "c3"]);
+  await pickOrder("Oldest first");
+  expect(order()).toEqual(["c1", "c2", "c3"]);
+  expect(localStorage.getItem(orderKey("x1"))).toBeNull();
+});
+
+it("gives the first three of a lane their place by votes, and none to cards with as many votes as another", () => {
+  const places = (...votes: number[]) => {
+    const list = votes.flatMap((n, i) => [{ id: `c${i}`, value: { t: "card", text: `Card ${i}`, lane: "ideas", by, at: i } }, ...Array.from({ length: n }, (_, k) => vote(`c${i}`, `p${k}`, 9))]);
+    return [...ranksOf(boardOf(list as Entry<Item>[], "brainstorm", "me").lanes[0]?.cards ?? [])];
+  };
+  expect(places(1, 5, 0, 3, 2)).toEqual([["c1", 1], ["c3", 2], ["c4", 3]]);
+  expect(places(3, 3, 2, 1)).toEqual([["c2", 3]]);
+  expect(places(4, 2, 1, 1)).toEqual([["c0", 1], ["c1", 2]]);
+  expect(places(0, 0, 0)).toEqual([]);
+  // Two cards are no contest.
+  expect(places(2, 1)).toEqual([]);
+});
+
+it("shows the places while the cards go by votes, in words for a screen reader, and never while votes are hidden", async () => {
+  const places = () => [...root.querySelectorAll<HTMLElement>(".rank-mark")].map((m) => [m.closest<HTMLElement>(".card")?.dataset.card, m.querySelector("[aria-hidden]")?.textContent]);
+  const list = [...entries(), vote("c1", "asha", 6)];
+  await open("x1", list);
+  expect(places()).toEqual([]);
+  expect(card("c2").querySelector(".top-mark")?.textContent).toBe("Top");
+  await sortByVotes();
+  expect(places()).toEqual([["c2", "1"], ["c1", "2"]]);
+  expect(card("c2").querySelectorAll(".top-mark")).toHaveLength(1);
+  expect(card("c1").querySelector(".rank-mark .sr-only")?.textContent).toBe("Second most votes in this lane");
+  await act(() => render(null, root));
+  await open("x1", [...list, { id: RULES_ID, value: { t: "rules", votes: 0, hidden: true, by, at: 1 } }]);
+  expect(places()).toEqual([]);
 });
 
 it("folds a long card to its first lines behind a named Show more toggle", async () => {

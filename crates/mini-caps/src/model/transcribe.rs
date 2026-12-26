@@ -133,7 +133,7 @@ pub fn select_transcriber<'a>(
 ) -> MiniResult<(&'a Provider, String)> {
     if providers.is_empty() {
         return Err(MiniError::not_found(
-            "no voice model is set up yet; add an OpenAI or OpenAI-compatible provider in Settings › Models",
+            "no voice model is set up yet; add an OpenAI or OpenAI-compatible provider in Settings › Agent › Models",
         ));
     }
     let find = |id: &str| {
@@ -180,7 +180,7 @@ pub fn select_transcriber<'a>(
                 .or_else(|| first(&guessed))
                 .ok_or_else(|| {
                     MiniError::not_found(
-                        "no voice model is set up yet; add an OpenAI provider, or an OpenAI-compatible one with a speech model such as whisper-1, in Settings › Models",
+                        "no voice model is set up yet; add an OpenAI provider, or an OpenAI-compatible one with a speech model such as whisper-1, in Settings › Agent › Models",
                     )
                 })?
         }

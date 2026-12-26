@@ -8,7 +8,7 @@
 //             Done, and a Tab still held runs nothing and does not walk the focus. Esc ignores the next one for good and Tab
 //             moves the focus again. On the ghost's own buttons Tab moves between them. A reload forgets the session's log;
 //             the switch holds. Off: the ghost and its rows go at once.
-//   commons   Off: no command. On: "Stand in the Commons" brings the view up with the keyboard on the card you face; Right
+//   commons   Off: no command. On: "Panes standing around you" brings the view up with the keyboard on the card you face; Right
 //             turns to the next card, which becomes the focused pane and the live one in front; a Ring puts a card behind you;
 //             Escape goes back, from the Turn slider too, with every pane where it was. A reload comes back to the panes, not
 //             the view. With motion reduced the cards do not swing. Turning the lab off from the Labs page, which is itself the
@@ -123,7 +123,7 @@ try {
   };
   const ghost = page.locator(".desktab");
   const ghostLines = () => page.locator(".desktab-ghost").allTextContents();
-  const saveNote = (text) => run(text, "Save as a note");
+  const saveNote = (text) => run(text, "Save a quick note: ");
   /** Put the keyboard on the shell itself: a sidebar button, not an app frame and not a field. */
   const keyboardOnShell = async () => { await settingsButton.focus(); await delay(300); };
 
@@ -268,8 +268,8 @@ try {
       await openShell();
       await openLabs("commons");
       assert.equal(await isOn("commons"), false, "off on a fresh profile");
-      const rows = await rowsFor("Stand in the Commons");
-      assert.ok(!rows.some((r) => r.startsWith("Stand in the Commons")), rows.join(" | "));
+      const rows = await rowsFor("Panes standing around you");
+      assert.ok(!rows.some((r) => r.startsWith("Panes standing around you")), rows.join(" | "));
       await closePalette();
       assert.equal(await cm.count(), 0);
     });
@@ -283,7 +283,7 @@ try {
       await run("Browser", /^Browser/);
       before = await paneIds();
       console.log(`       ${before.length} panes on screen before standing`);
-      await run("Stand in the Commons", "Stand in the Commons");
+      await run("Panes standing around you", "Panes standing around you");
       await cm.waitFor();
       assert.equal(await cards.count(), before.length, "one card for each pane on screen");
       assert.match(await say(), /^Facing .*It is the focused pane/);
@@ -341,13 +341,13 @@ try {
     });
 
     await check("commons over a reload: back in the panes, the switch still on; off from the Labs page takes the view down", async () => {
-      await run("Stand in the Commons", "Stand in the Commons");
+      await run("Panes standing around you", "Panes standing around you");
       await cm.waitFor();
       await openShell();
       assert.equal(await cm.count(), 0, "a reload comes back to the panes");
       await openLabs("commons");
       assert.equal(await isOn("commons"), true, "on after a reload");
-      await run("Stand in the Commons", "Stand in the Commons");
+      await run("Panes standing around you", "Panes standing around you");
       await cm.waitFor();
       // The Labs page is the focused pane, so it is the live one in front: its switch works from inside the view.
       assert.equal(await page.locator(".cm-stage").locator(switchOf("commons")).count(), 1, "the Labs page is live in front");
@@ -356,8 +356,8 @@ try {
       await delay(600);
       assert.equal(await cm.count(), 0, "off: the view is down");
       assert.equal(await isOn("commons"), false);
-      const rows = await rowsFor("Stand in the Commons");
-      assert.ok(!rows.some((r) => r.startsWith("Stand in the Commons")), rows.join(" | "));
+      const rows = await rowsFor("Panes standing around you");
+      assert.ok(!rows.some((r) => r.startsWith("Panes standing around you")), rows.join(" | "));
       await closePalette();
       await snap(page, "labs-r15b-commons-off-again");
     });

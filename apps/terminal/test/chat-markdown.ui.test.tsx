@@ -2,7 +2,7 @@
 // The chat view's Markdown, drawn: real elements for what the reader knows, and plain text for everything else. Nothing a
 // reply says can become a script, a tag or a link to anything but the web or mail.
 import { render } from "preact";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { Markdown } from "../src/chatMarkdown";
 
 const draw = (text: string): HTMLElement => {
@@ -42,6 +42,13 @@ it("draws fenced code with a language label, and an unclosed fence to the end", 
   expect(pres[0]?.querySelector("b")).toBeNull();
   expect(pres[1]?.querySelector(".md-lang")).toBeNull();
   expect(pres[2]?.querySelector("code")?.textContent).toBe("print(1)\nstill code");
+});
+
+it("draws a task list with a box for each item in place of its marker", () => {
+  const root = draw("- [x] fix it\n- [ ] test **it**\n- [y] not a task");
+  const items = [...root.querySelectorAll("li")];
+  expect(items.map((li) => li.textContent)).toEqual(["fix it", "test it", "[y] not a task"]);
+  expect(items.map((li) => li.querySelector(".md-box")?.getAttribute("aria-label"))).toEqual(["Done", "To do", undefined]);
 });
 
 it("draws nested lists and keeps an ordered list's start", () => {
@@ -102,4 +109,20 @@ it("never throws on odd input and redraws when the text changes", () => {
   expect(() => draw(undefined as unknown as string)).not.toThrow();
   expect(draw("first").textContent).toBe("first");
   expect(draw("**second**").querySelector("strong")?.textContent).toBe("second");
+});
+
+it("opens a file a reply names, with its line, by press or Enter, and leaves the rest as words", () => {
+  const onFile = vi.fn();
+  render(<Markdown text={"Fixed `src/cart.ts` and src/cart.ts:17.\n\n- see `res.json` and v1.2.3\n- [web](https://a.example/b.ts)\n\n```ts\nsrc/no.ts\n```"} onFile={onFile} />, document.body);
+  const links = [...document.querySelectorAll<HTMLElement>(".md-file")];
+  expect(links.map((l) => l.textContent)).toEqual(["src/cart.ts", "src/cart.ts:17"]);
+  expect(links[1]?.title).toBe("Open src/cart.ts in the Editor at line 17");
+  links[0]?.click();
+  links[1]?.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+  expect(onFile.mock.calls).toEqual([[{ path: "src/cart.ts" }], [{ path: "src/cart.ts", line: 17 }]]);
+  expect(document.querySelector("li")?.textContent).toBe("see res.json and v1.2.3");
+});
+
+it("keeps file names as plain words where nothing opens them", () => {
+  expect(draw("`src/cart.ts` src/cart.ts:17").querySelector("[data-file]")).toBeNull();
 });

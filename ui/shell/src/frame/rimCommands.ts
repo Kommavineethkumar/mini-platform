@@ -18,15 +18,15 @@ export const RIM_COMMANDS: Record<string, () => void> = Object.fromEntries(
     if (!labRim.peek()) return;
     paletteOpen.value = false;
     setRimStrength(s);
-    toast(`Ambient rim: ${RIM_STRENGTH_LABEL[s]}.`, { icon: "check" });
+    toast(`Light on busy panes: ${RIM_STRENGTH_LABEL[s]}.`, { icon: "check" });
   }]),
 );
 
 export const RIM_PALETTE_COMMANDS: { name: string; title: string; sub: string; keywords: string[]; icon: string; available: () => boolean }[] = RIM_STRENGTHS.map((s) => ({
   name: rimCommandName(s),
-  title: `Ambient rim: ${RIM_STRENGTH_LABEL[s].toLowerCase()}`,
+  title: `Light on busy panes: ${RIM_STRENGTH_LABEL[s].toLowerCase()}`,
   sub: SUB[s],
-  keywords: ["ambient rim", "rim", "glow", "edge", "pane light", "busy pane", "labs", RIM_STRENGTH_LABEL[s].toLowerCase(), s === "whisper" ? "quieter" : "brighter"],
+  keywords: ["ambient rim", "rim", "whisper", "glow", "edge", "pane light", "busy pane", "labs", RIM_STRENGTH_LABEL[s].toLowerCase(), s === "whisper" ? "quieter" : "brighter"],
   icon: "eye",
   available: () => labRim.value && rimPrefs.value.strength !== s,
 }));

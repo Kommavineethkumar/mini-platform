@@ -7,7 +7,7 @@ import type { Lang } from "./paths";
 
 export type FormatResult = { ok: true; text: string; changed: boolean } | { ok: false; reason: string };
 
-export const canFormat = (lang: Lang): boolean => lang === "json";
+export const canFormat = (lang: Lang): boolean => lang === "json" || lang === "jsonc";
 
 /** The largest result Format document makes (the Editor opens files up to 2 MB). */
 export const FORMAT_MAX_CHARS = 8 * 1024 * 1024;

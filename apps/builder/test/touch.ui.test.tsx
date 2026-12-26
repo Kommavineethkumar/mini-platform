@@ -56,7 +56,7 @@ describe("the map's model", () => {
     expect(summaryLine(areas)).toBe("It could reach its own storage, Network and Schedule. Nothing else. Sensitive: Network.");
     const lines = plainLines("Snippets", areas);
     expect(lines.map((l) => l.text)).toEqual([
-      "Snippets could keep its own data on this Mac.",
+      "Snippets could keep its own data on this computer.",
       "Snippets could send and receive data over the internet.",
       "Snippets could run its own actions on a schedule while Mini is open.",
     ]);

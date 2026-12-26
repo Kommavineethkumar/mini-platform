@@ -47,7 +47,7 @@ export interface TeamLayout { mode: LayoutMode; items: TeamItem[] }
 /** `"builtin:needs-you"` or `"app:dev.mini.notes:pinned"` (the same keys the Dashboard keeps its widgets under). */
 export function parseWidgetKey(key: unknown): WidgetRef | null {
   if (typeof key !== "string") return null;
-  if (key.startsWith("builtin:")) { const id = key.slice(8); return builtinSpec(id) ? { t: "builtin", id } : null; }
+  if (key.startsWith("builtin:")) { const id = key.slice(8), spec = builtinSpec(id); return spec && !spec.pinned && !spec.own ? { t: "builtin", id } : null; }
   if (key.startsWith("app:")) {
     const rest = key.slice(4), at = rest.indexOf(":");
     return at > 0 && at < rest.length - 1 ? { t: "app", app: rest.slice(0, at), widget: rest.slice(at + 1) } : null;
@@ -80,7 +80,7 @@ export function parseTeamLayout(values: unknown): TeamLayout | null {
 /** The team's widgets as a dashboard. An app widget whose app is not installed here is left out (the rest still show). */
 export function teamDoc(team: TeamLayout, available: WidgetDecl[]): Doc {
   // Ids follow the widget, so a rebuild (an app came or went) keeps each widget's state instead of reloading them all.
-  const newId = (r: WidgetRef) => "team_" + refKey(r).replace(/[^\w-]/g, "_").slice(0, 90);
+  const newId = (r: WidgetRef) => `team_${refKey(r).replace(/[^\w-]/g, "_").slice(0, 90)}`;
   const items: Instance[] = [];
   for (const t of team.items) {
     if (t.ref.t === "builtin") {

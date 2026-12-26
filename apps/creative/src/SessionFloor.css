@@ -1,0 +1,38 @@
+/* Give the floor (Labs, SessionFloor.tsx). Under the live bar, the host's "Give the floor" button; while someone has the
+   floor, a banner in that person's own colour with how long they have had it, sliding in when the floor changes hands.
+   While the room is quiet the floating reactions rest; when the floor is handed back, the saved-up reactions rise
+   together as one wave for whoever spoke. Kit tokens only; still with reduced motion; plain outlines in forced colours. */
+.creative-app .floor-row { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); margin: var(--sp-1) var(--sp-3) 0; font-size: var(--fs-sm); color: var(--muted); }
+.creative-app .floor-row:empty { display: none; }
+.creative-app .floor-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); padding: var(--sp-05) var(--sp-05) var(--sp-05) var(--sp-2); border-radius: var(--r-md); background: color-mix(in srgb, var(--peer, var(--accent)) 14%, var(--raised)); color: var(--ink); box-shadow: inset 3px 0 0 var(--peer, var(--accent)); animation: floor-in calc(var(--dur-slow) * 2) var(--ease) both; /* style-ok: the speaker's colour runs down the banner's edge */ }
+.creative-app .floor-bar.mine { background: color-mix(in srgb, var(--peer, var(--accent)) 24%, var(--raised)); }
+.creative-app .floor-dot { flex: none; width: 8px; height: 8px; border-radius: var(--r-pill); background: var(--peer, var(--accent)); animation: floor-speak calc(var(--dur-slow) * 4) var(--ease-in-out) infinite; }
+.creative-app .floor-who { font-weight: var(--fw-semibold); }
+.creative-app .floor-time { font-variant-numeric: tabular-nums; color: var(--muted); }
+.creative-app .floor-note { display: inline-flex; align-items: center; gap: var(--sp-05); font-size: var(--fs-meta); color: var(--muted); }
+.creative-app .floor-menu-rule { margin: var(--sp-05) 0; border: 0; border-top: 1px solid var(--hair); }
+
+/* The room at rest while someone speaks: the floating reactions wait, so nothing moves over the board. */
+.creative-app[data-floor-quiet] :is(.react-float, .play-air) { visibility: hidden; }
+
+/* The wave: the saved-up reactions rise together, one after another, with "9 reactions for Ben" under them. */
+.creative-app .floor-wave { display: inline-flex; align-items: center; gap: var(--sp-2); padding: var(--sp-05) var(--sp-2); border-radius: var(--r-pill); background: var(--raised); color: var(--ink); animation: floor-wave-out calc(var(--dur-slow) * 14) var(--ease) both; }
+.creative-app .floor-wave-marks { display: inline-flex; gap: var(--sp-1); }
+.creative-app .floor-wave-mark { display: inline-flex; align-items: baseline; font-size: var(--fs-lead); line-height: var(--lh-flat); animation: floor-rise calc(var(--dur-slow) * 3) var(--ease) both; animation-delay: calc(var(--i, 0) * var(--dur-fast)); }
+.creative-app .floor-wave-mark small { font-size: var(--fs-meta); color: var(--muted); }
+.creative-app .floor-wave-words { font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+
+@keyframes floor-in { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
+@keyframes floor-speak { 0%, 100% { scale: 1; } 50% { scale: 1.35; } }
+@keyframes floor-rise { from { opacity: 0; transform: translateY(10px) scale(.6); } 70% { opacity: 1; transform: translateY(-3px) scale(1.12); } to { opacity: 1; transform: none; } }
+@keyframes floor-wave-out { 0%, 85% { opacity: 1; } to { opacity: 0; } }
+
+:root[data-motion="reduced"] .creative-app :is(.floor-bar, .floor-dot, .floor-wave-mark, .floor-wave) { animation: none; }
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion="full"]) .creative-app :is(.floor-bar, .floor-dot, .floor-wave-mark, .floor-wave) { animation: none; }
+}
+@media (forced-colors: active) {
+  .creative-app .floor-bar { border: 1px solid CanvasText; box-shadow: none; }
+  .creative-app .floor-dot { background: Highlight; }
+  .creative-app .floor-wave { border: 1px solid CanvasText; }
+}

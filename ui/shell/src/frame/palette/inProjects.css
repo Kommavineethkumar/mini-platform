@@ -1,0 +1,13 @@
+/* The project a row is in (useInProjects.tsx): a dot in its colour and its name, at the end of the row's muted line. */
+.pal-item .pal-in { flex: 0 1 auto; min-width: 0; max-width: 11em; display: inline-flex; align-items: baseline; gap: var(--sp-1); font-size: var(--fs-sm); line-height: 1.3; color: var(--muted); white-space: nowrap; }
+.pal-in > i { flex: none; align-self: center; width: 7px; height: 7px; border-radius: 30%; background: var(--pj); } /* style-ok: the project tile's proportional corner, small */
+.pal-in > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; unicode-bidi: plaintext; }
+.pal-in > b { flex: none; font-weight: var(--fw-regular); }
+/* A list with little room gives it to the name; a screen reader is still told. */
+@container pal-list (max-width: 30em) { .pal-item .pal-in { display: none; } }
+/* On the accent the project's colour may not stand out, so its dot is the ink's. */
+:where(:root:not([data-look~="row-sel-ink"])) .pal-item[aria-selected="true"] .pal-in { color: var(--on-accent); }
+:where(:root:not([data-look~="row-sel-ink"])) .pal-item[aria-selected="true"] .pal-in > i { background: currentColor; }
+.palette .pal-list[aria-multiselectable="true"] .pal-item[aria-selected="true"] .pal-in { color: var(--muted); }
+.palette .pal-list[aria-multiselectable="true"] .pal-item[aria-selected="true"] .pal-in > i { background: var(--pj); }
+.pal-in-says { font-size: calc(12.5px * var(--text-scale)); line-height: 1.45; } /* style-ok: the detail side's own text size, as textPx(12.5) in Palette.tsx */

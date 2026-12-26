@@ -106,9 +106,9 @@ export const permissionPhrase = (p: string) => PHRASES[p.toLowerCase()] ?? `use 
 export function permissionsPhrase(p: Pick<PermissionPrompt, "permission" | "includes">): string {
   const all = p.includes && p.includes.length > 1 ? p.includes : [p.permission];
   const phrases = [...new Set(all.map(permissionPhrase))];
-  if (phrases.length === 1) return phrases[0]!;
+  if (phrases.length === 1) return phrases[0];
   // "use your camera" + "use your microphone" share the verb: say it once.
-  const verb = /^use your /.test(phrases[0]!) && phrases.every((x) => x.startsWith("use your ")) ? "use your " : "";
+  const verb = /^use your /.test(phrases[0]) && phrases.every((x) => x.startsWith("use your ")) ? "use your " : "";
   const rest = phrases.map((x) => (verb ? x.slice(verb.length) : x));
   return verb + (rest.length === 2 ? `${rest[0]} and ${rest[1]}` : `${rest.slice(0, -1).join(", ")} and ${rest[rest.length - 1]}`);
 }
@@ -125,7 +125,7 @@ export type SitePerms = Record<string, Record<string, "allow" | "deny">>;
 export const remembered = (p: SitePerms, origin: string, permission: string): "allow" | "deny" | null => p[origin]?.[permission] ?? null;
 export function remember(p: SitePerms, origin: string, permission: string, decision: "allow" | "deny"): SitePerms {
   const keys = Object.keys(p);
-  const base = keys.length > 200 && !p[origin] ? Object.fromEntries(keys.slice(-150).map((k) => [k, p[k]!])) : p;
+  const base = keys.length > 200 && !p[origin] ? Object.fromEntries(keys.slice(-150).map((k) => [k, p[k]])) : p;
   return { ...base, [origin]: { ...base[origin], [permission]: decision } };
 }
 export function forget(p: SitePerms, origin: string): SitePerms { const { [origin]: _o, ...rest } = p; return rest; }
@@ -160,8 +160,8 @@ export function registrableDomain(host: string): string {
   if (!h || /^\[.*\]$/.test(h) || /^\d+(\.\d+){3}$/.test(h)) return h;
   const parts = h.split(".");
   if (parts.length <= 2) return h;
-  const tld = parts[parts.length - 1]!;
-  const second = parts[parts.length - 2]!;
+  const tld = parts[parts.length - 1];
+  const second = parts[parts.length - 2];
   const n = tld.length === 2 && SECOND_LEVEL.has(second) ? 3 : 2;
   return parts.slice(-n).join(".");
 }

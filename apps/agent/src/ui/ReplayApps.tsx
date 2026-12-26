@@ -57,7 +57,7 @@ export function ReplayApps({ at }: { at: Pick<WorldAt, "apps" | "readOnly"> }) {
     <div class="ag-replay-apps" style={{ display: "flex", flexDirection: "column", gap: "var(--sp-1)", minWidth: 0 }}>
       <b id="ag-replay-apps-h">{at.apps.length ? "Apps this chat changed" : "Apps this chat used"}</b>
       {at.apps.length > 0 && (
-        <ul aria-labelledby="ag-replay-apps-h" style={{ margin: 0, padding: 0, listStyle: "none", display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(180px, 1fr))", gap: "var(--sp-15)" }}>
+        <ul aria-labelledby="ag-replay-apps-h" style={{ margin: 0, padding: 0, listStyle: "none", display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 280px), 1fr))", gap: "var(--sp-15)" }}>
           {at.apps.map((a, i) => {
             const id = `ag-replay-app-${i}`;
             const lines = appLines(a);

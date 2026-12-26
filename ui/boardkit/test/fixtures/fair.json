@@ -1,0 +1,396 @@
+{
+ "board": {
+  "title": "School spring fair",
+  "goal": "A safe spring fair for 600 visitors on Saturday, April 24, 2027, for no more than $8,500.",
+  "decision": {
+   "title": "Book the stage first, then the rest",
+   "note": "The insurer and the town both ask for the stage size, so nothing can be filed before it is booked.",
+   "object": {
+    "is": "signpost"
+   }
+  },
+  "picture": {
+   "title": "What has to be ready before what",
+   "parts": [
+    {
+     "id": "budget",
+     "kind": "limit",
+     "title": "Budget",
+     "value": "At most $8,500",
+     "note": "Safety covers insurance, first aid and the permit fee.",
+     "facts": {
+      "Stage": "$2,900",
+      "Food": "$1,800",
+      "Games": "$1,700",
+      "Safety": "$1,400",
+      "Printing": "$400"
+     },
+     "object": {
+      "is": "split",
+      "total": 8500
+     }
+    },
+    {
+     "id": "stage",
+     "kind": "part",
+     "tag": "Rental",
+     "title": "Stage rental",
+     "value": "$2,900",
+     "note": "24 by 16 feet, with sound and a ramp. A deposit holds it for the fair.",
+     "when": "2027-02-05",
+     "source": "Harlow Stages, quote of January 14",
+     "state": "wait",
+     "object": {
+      "is": "sign",
+      "text": "STAGE"
+     }
+    },
+    {
+     "id": "insurance",
+     "kind": "part",
+     "tag": "Paperwork",
+     "title": "Event insurance",
+     "value": "$1 million of cover",
+     "note": "The insurer needs the stage size, and then five working days.",
+     "when": "2027-02-26",
+     "state": "todo",
+     "object": {
+      "is": "page",
+      "pages": 1
+     }
+    },
+    {
+     "id": "permit",
+     "kind": "outside",
+     "tag": "Town",
+     "title": "Town permit",
+     "note": "Needs the insurance paper and the site plan. The town answers within 10 working days.",
+     "when": "2027-03-05",
+     "state": "todo",
+     "object": {
+      "is": "lock",
+      "open": false
+     }
+    },
+    {
+     "id": "food",
+     "kind": "part",
+     "tag": "Food",
+     "title": "Food stalls",
+     "value": "8 stalls",
+     "note": "5 have said yes. Each one needs the permit number for its health form.",
+     "when": "2027-03-22",
+     "state": "doing",
+     "object": {
+      "is": "storefront"
+     }
+    },
+    {
+     "id": "posters",
+     "kind": "part",
+     "tag": "Printing",
+     "title": "Posters",
+     "value": "150 posters",
+     "note": "They go to the printer by this day, once the permit is granted.",
+     "when": "2027-03-26",
+     "state": "todo",
+     "object": {
+      "is": "megaphone"
+     }
+    },
+    {
+     "id": "volunteers",
+     "kind": "part",
+     "tag": "People",
+     "title": "Volunteers",
+     "value": "40 people",
+     "note": "Two shifts of 20. The stall list decides who stands where.",
+     "when": "2027-04-09",
+     "state": "todo",
+     "object": {
+      "is": "people",
+      "count": 4
+     }
+    },
+    {
+     "id": "fair",
+     "kind": "part",
+     "tag": "Event",
+     "title": "Fair day",
+     "value": "600 visitors",
+     "note": "Five hours on the school field.",
+     "when": "2027-04-24 11:00",
+     "object": {
+      "is": "calendar",
+      "day": "24"
+     }
+    }
+   ],
+   "links": [
+    [
+     "stage",
+     "insurance"
+    ],
+    [
+     "insurance",
+     "permit"
+    ],
+    [
+     "permit",
+     "food"
+    ],
+    [
+     "permit",
+     "posters"
+    ],
+    [
+     "food",
+     "volunteers"
+    ],
+    [
+     "posters",
+     "fair"
+    ],
+    [
+     "volunteers",
+     "fair"
+    ]
+   ]
+  },
+  "checks": {
+   "title": "What must be true on the day",
+   "items": [
+    {
+     "id": "cost",
+     "title": "Costs stay within the budget",
+     "value": "At most $8,500",
+     "note": "Planned so far: $8,200. The final costs are not known yet.",
+     "state": "todo",
+     "object": {
+      "is": "dial",
+      "value": 8200,
+      "limit": 8500,
+      "max": 10000,
+      "unit": "$"
+     }
+    },
+    {
+     "id": "filed",
+     "title": "The permit is filed on time",
+     "note": "The insurance paper should arrive a week earlier, which leaves room for a mistake.",
+     "when": "2027-03-05",
+     "state": "todo",
+     "object": {
+      "is": "calendar",
+      "day": "5"
+     }
+    },
+    {
+     "id": "queue",
+     "title": "Food queues stay short",
+     "value": "At most 75 visitors per stall",
+     "note": "With the 5 stalls we have now, it would be 120. All 8 stalls bring it to 75.",
+     "state": "hold",
+     "object": {
+      "is": "dial",
+      "value": 120,
+      "limit": 75,
+      "max": 150
+     }
+    },
+    {
+     "id": "helpers",
+     "title": "Every shift has enough helpers",
+     "value": "At least 40 people",
+     "note": "14 parents have offered so far.",
+     "state": "todo",
+     "object": {
+      "is": "dial",
+      "value": 14,
+      "target": 40,
+      "max": 50
+     }
+    },
+    {
+     "id": "firstaid",
+     "title": "First aid is on the field",
+     "value": "2 first aiders all day",
+     "note": "The town asks for this above 500 visitors. No one is booked yet.",
+     "state": "todo",
+     "object": {
+      "is": "counter",
+      "a": "0",
+      "b": "2"
+     }
+    }
+   ]
+  },
+  "steps": [
+   {
+    "id": "s1",
+    "title": "Split the budget",
+    "note": "Five shares, with $300 left over.",
+    "state": "done"
+   },
+   {
+    "id": "s2",
+    "title": "Compare stage quotes",
+    "note": "Harlow Stages was the lowest of three. The next one was $3,800.",
+    "state": "done"
+   },
+   {
+    "id": "s3",
+    "title": "Draw the site plan",
+    "note": "The stage is on the field and 8 stalls stand along the drive.",
+    "state": "done"
+   },
+   {
+    "id": "s4",
+    "title": "Book the stage",
+    "note": "A $725 deposit holds it. I need your yes to pay it.",
+    "state": "wait"
+   },
+   {
+    "id": "s5",
+    "title": "Invite the food stalls",
+    "note": "5 of 8 have said yes. I am writing to three more.",
+    "state": "doing"
+   },
+   {
+    "id": "s6",
+    "title": "Insure the fair and file the permit",
+    "note": "The insurance paper goes in with the permit form.",
+    "state": "todo",
+    "asks": true
+   },
+   {
+    "id": "s7",
+    "title": "Print and hang the posters",
+    "note": "You see the design before it goes to the printer.",
+    "state": "todo",
+    "asks": true
+   },
+   {
+    "id": "s8",
+    "title": "Fill the volunteer shifts",
+    "note": "I start with the 14 parents who have offered.",
+    "state": "todo"
+   }
+  ],
+  "thinking": [
+   {
+    "id": "n1",
+    "kind": "question",
+    "title": "What gives way if a price goes up?",
+    "note": "Only $300 is spare. Should games, food or printing shrink first?",
+    "when": "2027-01-29"
+   },
+   {
+    "id": "n2",
+    "kind": "question",
+    "title": "Does the school's policy cover the fair?",
+    "note": "If the school office says it does, we save about $450 of the safety money.",
+    "when": "2027-02-19"
+   },
+   {
+    "id": "n3",
+    "kind": "noticed",
+    "title": "The permit holds up the most",
+    "note": "The stalls need its number, and posters printed before it is granted could be wasted.",
+    "when": "2027-03-19"
+   },
+   {
+    "id": "n4",
+    "kind": "thought",
+    "title": "Why 8 stalls?",
+    "note": "I weighed 6, but that is 100 visitors for each stall, and most people eat around noon."
+   },
+   {
+    "id": "n5",
+    "kind": "idea",
+    "title": "A plan for rain",
+    "note": "The gym holds 400 people, so a wet day would need two entry times. I have left this alone for now."
+   }
+  ]
+ },
+ "change": {
+  "picture": {
+   "parts": [
+    {
+     "id": "budget",
+     "facts": {
+      "Stage": "$3,500",
+      "Games": "$1,400"
+     },
+     "why": "The stage costs $600 more: $300 was spare, and games give up $300"
+    },
+    {
+     "id": "stage",
+     "value": "$3,500",
+     "source": "Harlow Stages, new price of January 18",
+     "why": "The price went up by $600"
+    },
+    {
+     "id": "insurance",
+     "when": "2027-02-12",
+     "why": "It must be ready a week before the new permit deadline"
+    },
+    {
+     "id": "permit",
+     "when": "2027-02-19",
+     "why": "The town moved the deadline two weeks earlier"
+    }
+   ]
+  },
+  "checks": {
+   "items": [
+    {
+     "id": "cost",
+     "note": "Planned now: $8,500. Nothing is spare, so one more rise would break this.",
+     "object": {
+      "value": 8500,
+      "was": 8200
+     },
+     "why": "The dearer stage used up the spare $300"
+    },
+    {
+     "id": "filed",
+     "when": "2027-02-19",
+     "object": {
+      "day": "19"
+     },
+     "why": "The town moved the deadline two weeks earlier"
+    }
+   ]
+  },
+  "steps": [
+   {
+    "id": "s4",
+    "note": "The deposit is now $875. I need your yes to pay it.",
+    "why": "The deposit is a quarter of the price, which went up"
+   }
+  ],
+  "thinking": [
+   {
+    "id": "n1",
+    "answer": "Games first. Keep the food as it is."
+   },
+   {
+    "id": "n2",
+    "when": "2027-02-05",
+    "why": "The insurance is now due two weeks earlier"
+   },
+   {
+    "id": "n3",
+    "when": "2027-03-05",
+    "why": "Filing two weeks earlier brings the answer forward too"
+   },
+   {
+    "id": "n6",
+    "kind": "noticed",
+    "title": "The stage date can't slip now",
+    "note": "The insurer needs five working days. A stage booked after February 5 would make its paper late."
+   }
+  ]
+ }
+}

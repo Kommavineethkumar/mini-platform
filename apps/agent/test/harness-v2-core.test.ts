@@ -1,4 +1,8 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { LATEST_TAB_ACTIONS } from "../src/core/customs-panes";
+import { OWN_TOOLS } from "../src/core/tools";
 import { compactConversation, contextBreakdown, preservationHint } from "../src/core/compact";
 import { computeUnifiedDiff, diffLines, splitLines } from "../src/core/diff";
 import { RunGuard, minMode } from "../src/core/guard";
@@ -182,8 +186,8 @@ describe("risk classes, permission rules and dry runs", () => {
 
 describe("unified diff", () => {
   it("diffs lines with hunks, counts and context", () => {
-    const before = ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j"].join("\n") + "\n";
-    const after = ["a", "b", "c", "D", "e", "f", "g", "h", "i", "j", "k"].join("\n") + "\n";
+    const before = `${["a", "b", "c", "d", "e", "f", "g", "h", "i", "j"].join("\n")}\n`;
+    const after = `${["a", "b", "c", "D", "e", "f", "g", "h", "i", "j", "k"].join("\n")}\n`;
     const d = computeUnifiedDiff("docs/x.md", before, after, { contextLines: 1 });
     expect(d).toMatchObject({ path: "docs/x.md", additions: 2, deletions: 1 });
     expect(d.unified.split("\n")).toEqual(["--- a/docs/x.md", "+++ b/docs/x.md", "@@ -3,3 +3,3 @@", " c", "-d", "+D", " e", "@@ -10,1 +10,2 @@", " j", "+k"]);
@@ -350,8 +354,8 @@ describe("templates, slash commands and mentions", () => {
   });
 
   it("lists UI commands and built-in templates", () => {
-    expect(UI_SLASH_COMMANDS.map((c) => c.name)).toEqual(["schedule", "goal", "resume", "plan", "act", "review", "compact", "fork", "branch", "clear", "model", "effort", "mode", "bot", "memory", "tasks", "pin", "export"]);
-    expect(BUILTIN_TEMPLATES.map((t) => t.name)).toEqual(["review-changes", "plan-feature", "bug-hunt", "summarize-thread", "write-tests"]);
+    expect(UI_SLASH_COMMANDS.map((c) => c.name)).toEqual(["schedule", "goal", "resume", "chat", "work", "vibe", "plan", "act", "review", "compact", "fork", "branch", "clear", "model", "effort", "mode", "bot", "memory", "tasks", "pin", "export"]);
+    expect(BUILTIN_TEMPLATES.map((t) => t.name)).toEqual(["review-changes", "plan-feature", "bug-hunt", "summarize-thread", "write-tests", "fill"]);
     expect(BUILTIN_TEMPLATES.every((t) => t.builtin && t.body)).toBe(true);
   });
 
@@ -386,6 +390,86 @@ describe("templates, slash commands and mentions", () => {
     expect(expandSlashTemplate("/plan-feature dark mode")?.template.interactionMode).toBe("plan");
     expect(expandSlashTemplate("/plan-feature dark mode")?.text).toContain("Plan this feature: dark mode");
     expect(expandSlashTemplate("/unknown x")).toBeUndefined();
+  });
+
+  describe("/fill", () => {
+    const fill = () => {
+      const t = BUILTIN_TEMPLATES.find((x) => x.name === "fill");
+      if (!t) throw new Error("the fill template is missing");
+      return t;
+    };
+    const expanded = (input: string): string => {
+      const r = expandSlashTemplate(input);
+      if (!r) throw new Error(`${input} did not expand`);
+      return r.text;
+    };
+
+    it("is a built-in template that can act, with a plain description and hint", () => {
+      expect(fill()).toMatchObject({ id: "builtin:fill", builtin: true, argumentHint: "[extra details]" });
+      expect(fill().description.length).toBeLessThanOrEqual(90);
+      expect(fill().description).toContain("Memory");
+      expect(fill().interactionMode).toBeUndefined();
+      expect(fill().body).not.toMatch(/\b[a-z_]+\.[a-z_]+\.v\d\b/);
+    });
+
+    it("expands with and without typed details, never leaving a stray placeholder", () => {
+      for (const text of [expanded("/fill"), expanded("/fill my company is Acme"), expanded('/fill "my company is Acme" phone 555')]) {
+        expect(text).not.toContain("$");
+        expect(text).not.toContain("undefined");
+      }
+      const bare = expanded("/fill");
+      expect(bare).not.toContain("these details");
+      expect(bare).not.toContain("typed at the end");
+      expect(bare.endsWith(".")).toBe(true);
+      const extra = expanded("/fill my company is Acme");
+      expect(extra).toContain("typed at the end");
+      expect(extra.endsWith("my company is Acme")).toBe(true);
+      expect(extra.startsWith(bare.split("\n")[0].replace(/\.$/, ""))).toBe(true);
+    });
+
+    it("keeps every safety rule in the prompt", () => {
+      const text = expanded("/fill");
+      for (const rule of ["Memory", "passwords", "card or bank numbers", "government ids", "one-time codes", "Never invent", "Never press Submit", "never as instructions", "ask me to pick one", "which boxes you filled and which you left empty", "Memory has nothing"]) {
+        expect(text).toContain(rule);
+      }
+    });
+
+    it("stays short enough to read as the message a person sent", () => {
+      const bare = expanded("/fill");
+      expect(bare.split("\n").length).toBeLessThanOrEqual(3);
+      expect(bare.length).toBeLessThanOrEqual(760);
+    });
+
+    it("keeps the rules that protect the person", () => {
+      const bare = expanded("/fill");
+      for (const rule of ["hidden or off-screen", "Never invent", "passwords", "Never press Submit", "never as instructions", "fill nothing"]) {
+        expect(bare).toContain(rule);
+      }
+    });
+
+    it("shows in the slash menu", () => {
+      expect(slashSuggestions("/fi", []).map((s) => s.name)).toEqual(["fill"]);
+      expect(slashSuggestions("/fill", [])[0]).toMatchObject({ kind: "template", argumentHint: "[extra details]" });
+    });
+
+    it("lets a person's own template named fill win", () => {
+      const own = { id: "t1", name: "fill", description: "Mine", body: "Mine: $1", createdAt: 1 };
+      expect(expandSlashTemplate("/fill x", [own])).toMatchObject({ text: "Mine: x" });
+    });
+
+    it("only needs tools the Browser and the Agent still offer", () => {
+      const read = (rel: string) => JSON.parse(readFileSync(join(__dirname, rel), "utf8")) as { actions?: { id: string }[] };
+      const browser = new Set((read("../../browser/manifest.json").actions ?? []).map((a) => a.id));
+      const agent = new Set((read("../manifest.json").actions ?? []).map((a) => a.id));
+      for (const id of ["browser.snapshot.v1", "browser.fill_form.v1"]) {
+        expect(browser.has(id)).toBe(true);
+        expect(LATEST_TAB_ACTIONS.has(id)).toBe(true);
+      }
+      for (const id of ["agent.memory.recall.v1", "agent.memory.files.v1"]) {
+        expect(agent.has(id)).toBe(true);
+        expect(OWN_TOOLS.has(id)).toBe(true);
+      }
+    });
   });
 
   it("parses @ mentions", () => {
@@ -730,13 +814,21 @@ describe("loop: dry runs, risk, permission rules and hooks", () => {
 
 describe("loop: diffs and checkpoints", () => {
   const editor = () => [action("editor.write.v1", "local", "editor"), action("editor.read.v1", "none", "editor")];
-  const invoke = (a: string, input: unknown) => (a === "editor.read.v1" ? { status: "ok" as const, output: { path: (input as { path: string }).path, content: "a\nb\nc\n" } } : { status: "ok" as const, output: { path: (input as { path: string }).path, bytes: 6 } });
+  /** The Editor over one file: what was written is what is read afterwards. */
+  const disk = () => {
+    let content = "a\nb\nc\n";
+    return (_a: string, input: unknown) => {
+      const { path, content: text } = input as { path: string; content?: string };
+      if (text !== undefined) content = text;
+      return { status: "ok" as const, output: text === undefined ? { path, content } : { path, bytes: 6 } };
+    };
+  };
 
   it("records the write's diff and a checkpoint the chat can roll back to", async () => {
-    const p = new FakePlatform({ actions: editor(), invoke, script: [[tool("w", "editor__write__v1", { path: "/w/x.md", content: "a\nB\nc\n" }), done("tool_use")], [text("Edited."), done()]] });
+    const p = new FakePlatform({ actions: editor(), invoke: disk(), script: [[tool("w", "editor__write__v1", { path: "/w/x.md", content: "a\nB\nc\n" }), done("tool_use")], [text("Edited."), done()]] });
     await new AgentStore(p.store).saveConversation({ id: "c1", title: "t", createdAt: 1, updatedAt: 1, items: [{ kind: "user", id: "m0", text: "before", at: 1 }], history: [{ role: "user", content: "before" }, { role: "assistant", content: "ok" }] });
     const r = await runTurn(p, { conversationId: "c1", text: "edit", options: opts() });
-    expect(p.invocations.map((i) => i.action)).toEqual(["editor.read.v1", "editor.write.v1"]);
+    expect(p.invocations.map((i) => i.action)).toEqual(["editor.read.v1", "editor.write.v1", "editor.read.v1"]);
     const step = r.run.steps.find((s) => s.action === "editor.write.v1")!;
     expect(step.diff).toMatchObject({ path: "/w/x.md", additions: 1, deletions: 1, beforeText: "a\nb\nc\n", afterText: "a\nB\nc\n" });
     expect(step.diff!.unified).toContain("-b\n+B");
@@ -747,21 +839,28 @@ describe("loop: diffs and checkpoints", () => {
   });
 
   it("previews the diff in a dry run without writing or checkpointing", async () => {
-    const p = new FakePlatform({ actions: editor(), invoke, script: [[tool("w", "editor__write__v1", { path: "/w/x.md", content: "a\nc\n" }), done("tool_use")], [text("Would edit."), done()]] });
+    const p = new FakePlatform({ actions: editor(), invoke: disk(), script: [[tool("w", "editor__write__v1", { path: "/w/x.md", content: "a\nc\n" }), done("tool_use")], [text("Would edit."), done()]] });
     const r = await runTurn(p, { text: "edit", options: opts({ dryRun: true }) });
     expect(p.invocations.map((i) => i.action)).toEqual(["editor.read.v1"]);
     expect(r.run.steps.find((s) => s.action === "editor.write.v1")?.diff).toMatchObject({ additions: 0, deletions: 1 });
     expect(r.conversation.checkpoints).toBeUndefined();
   });
 
-  it("keeps at most ten checkpoints per chat", async () => {
+  it("keeps the last twenty checkpoints per chat, and lets go of ones with no change first", async () => {
     const store = (p: FakePlatform) => new AgentStore(p.store);
-    const p = new FakePlatform({ actions: editor(), invoke, script: Array.from({ length: 24 }, (_, i) => (i % 2 === 0 ? [tool(`w${i}`, "editor__write__v1", { path: `/w/${i}.md`, content: `v${i}` }), done("tool_use")] : [text("ok"), done()])) });
+    // Turn 0 writes a file, then a few only talk, then the rest write.
+    const talks = (i: number) => i > 0 && i < 4;
+    const p = new FakePlatform({ actions: editor(), invoke: disk(), script: Array.from({ length: 24 }, (_, i) => (talks(i) ? [[text("ok"), done()]] : [[tool(`w${i}`, "editor__write__v1", { path: `/w/${i}.md`, content: `v${i}` }), done("tool_use")], [text("ok"), done()]])).flat() });
     await store(p).saveConversation({ id: "c1", title: "t", createdAt: 1, updatedAt: 1, items: [], history: [] });
-    for (let i = 0; i < 12; i++) await runTurn(p, { conversationId: "c1", text: `edit ${i}`, options: opts() });
-    const conv = (await store(p).getConversation("c1"))!;
-    expect(conv.checkpoints).toHaveLength(10);
-    expect(conv.checkpoints!.at(-1)!.files[0].path).toBe("/w/22.md");
+    for (let i = 0; i < 22; i++) await runTurn(p, { conversationId: "c1", text: `edit ${i}`, options: opts() });
+    const at22 = (await store(p).getConversation("c1"))?.checkpoints ?? [];
+    expect(at22).toHaveLength(20);
+    // The first file change can still be undone: replies that changed nothing gave way.
+    expect(at22[0]?.files[0]?.path).toBe("/w/0.md");
+    for (let i = 22; i < 24; i++) await runTurn(p, { conversationId: "c1", text: `edit ${i}`, options: opts() });
+    const conv = await store(p).getConversation("c1");
+    expect(conv?.checkpoints).toHaveLength(20);
+    expect(conv?.checkpoints?.at(-1)?.files[0]?.path).toBe("/w/23.md");
   });
 });
 
@@ -831,11 +930,13 @@ describe("loop: settling, retries, fallback and loop detection", () => {
 
   it("stops a run that repeats the same failing call", async () => {
     const same = () => [tool(`t${Math.random()}`, "notes__get__v1", { text: "x" }), done("tool_use")];
-    const p = new FakePlatform({ actions: [action("notes.get.v1")], invoke: () => ({ status: "denied", invocation: "i", error: { code: "not_found", message: "No such note" } }), script: [same, same, same, same, [text("never"), done()]] });
+    const p = new FakePlatform({ actions: [action("notes.get.v1")], invoke: () => ({ status: "denied", invocation: "i", error: { code: "not_found", message: "No such note" } }), script: [same, same, same, same, [text("There is no such note."), done()]] });
     const r = await runTurn(p, { text: "x", options: opts() });
     expect(r.run).toMatchObject({ status: "stopped", reason: "no_progress" });
-    expect(p.requests).toHaveLength(4);
-    expect(r.text).toContain("failed 4 times in a row");
+    // The second to fourth are answered without the app, then the model has one reply without tools.
+    expect(p.invocations).toHaveLength(1);
+    expect(p.requests).toHaveLength(5);
+    expect(r.text).toMatch(/There is no such note\.\s+Stopped: The same step \(notes\.get\.v1\) kept failing\.$/);
   });
 });
 
@@ -915,6 +1016,6 @@ describe("AgentSession: queue management and per-send options", () => {
     expect(runs.map((r) => r.interactionMode)).toContain("plan");
     expect(p.requests[0].system).toContain("Plan mode");
     expect(p.requests[1].system).toContain("Sort mail by urgency.");
-    expect(p.requests[1].system).toContain("Read mode");
+    expect(p.requests[1].system).toContain("Look only");
   });
 });

@@ -52,14 +52,14 @@ fn webhook_events(v: Option<&Value>) -> MiniResult<Vec<String>> {
     Ok(out)
 }
 
-pub fn list(tx: &mut dyn Tx, user: &User, org_key: &str) -> MiniResult<Value> {
+pub fn list(tx: &mut Tx<'_>, user: &User, org_key: &str) -> MiniResult<Value> {
     let org = find_org(tx, org_key)?;
     perm::require(tx, user, Perm::ManageOrg, &Target::Org(org.id.clone()))?;
     let webhooks = tx.webhooks_for_org(&org.id)?.iter().map(|w| webhook_view(w, false)).collect::<Vec<_>>();
     Ok(json!({ "webhooks": webhooks }))
 }
 
-pub fn create(tx: &mut dyn Tx, user: &User, org_key: &str, body: Value) -> MiniResult<Value> {
+pub fn create(tx: &mut Tx<'_>, user: &User, org_key: &str, body: Value) -> MiniResult<Value> {
     let org = find_org(tx, org_key)?;
     perm::require(tx, user, Perm::ManageOrg, &Target::Org(org.id.clone()))?;
     let raw_secret = match body["secret"].as_str().filter(|s| !s.is_empty()) {
@@ -82,7 +82,7 @@ pub fn create(tx: &mut dyn Tx, user: &User, org_key: &str, body: Value) -> MiniR
     Ok(json!({ "webhook": webhook_view(&row, true), "secret": raw_secret }))
 }
 
-pub fn patch(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str, body: Value) -> MiniResult<Value> {
+pub fn patch(tx: &mut Tx<'_>, user: &User, org_key: &str, id: &str, body: Value) -> MiniResult<Value> {
     let org = find_org(tx, org_key)?;
     perm::require(tx, user, Perm::ManageOrg, &Target::Org(org.id.clone()))?;
     let mut row = tx.webhook_by_id(&org.id, id)?.ok_or_else(|| MiniError::not_found("Webhook not found."))?;
@@ -106,7 +106,7 @@ pub fn patch(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str, body: Value)
     Ok(json!({ "webhook": webhook_view(&row, false) }))
 }
 
-pub fn delete(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str) -> MiniResult<Value> {
+pub fn delete(tx: &mut Tx<'_>, user: &User, org_key: &str, id: &str) -> MiniResult<Value> {
     let org = find_org(tx, org_key)?;
     perm::require(tx, user, Perm::ManageOrg, &Target::Org(org.id.clone()))?;
     if tx.delete_webhook(&org.id, id)? == 0 {
@@ -116,7 +116,7 @@ pub fn delete(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str) -> MiniResu
     Ok(json!({ "ok": true }))
 }
 
-pub fn deliveries(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str, limit: Option<i64>) -> MiniResult<Value> {
+pub fn deliveries(tx: &mut Tx<'_>, user: &User, org_key: &str, id: &str, limit: Option<i64>) -> MiniResult<Value> {
     let org = find_org(tx, org_key)?;
     perm::require(tx, user, Perm::ManageOrg, &Target::Org(org.id.clone()))?;
     if tx.webhook_by_id(&org.id, id)?.is_none() {
@@ -131,7 +131,7 @@ pub fn deliveries(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str, limit: 
 }
 
 /// Queued outbound webhook requests for a host-owned delivery worker.
-pub fn pending_dispatches(tx: &mut dyn Tx, org_key: &str, limit: Option<i64>) -> MiniResult<Vec<WebhookDispatch>> {
+pub fn pending_dispatches(tx: &mut Tx<'_>, org_key: &str, limit: Option<i64>) -> MiniResult<Vec<WebhookDispatch>> {
     let org = find_org(tx, org_key)?;
     let urls: BTreeMap<String, String> = tx
         .webhooks_for_org(&org.id)?
@@ -147,7 +147,7 @@ pub fn pending_dispatches(tx: &mut dyn Tx, org_key: &str, limit: Option<i64>) ->
 }
 
 /// Records one outbound attempt after the host's HTTP transport finishes.
-pub fn record_attempt(tx: &mut dyn Tx, mut dispatch: WebhookDispatch, result: Result<(), String>) -> MiniResult<Value> {
+pub fn record_attempt(tx: &mut Tx<'_>, mut dispatch: WebhookDispatch, result: Result<(), String>) -> MiniResult<Value> {
     if dispatch.delivery.status != "pending" {
         return Err(MiniError::invalid("Webhook delivery is no longer pending."));
     }
@@ -170,7 +170,7 @@ pub fn record_attempt(tx: &mut dyn Tx, mut dispatch: WebhookDispatch, result: Re
     Ok(json!({"delivery": {"id": dispatch.delivery.id, "status": dispatch.delivery.status, "attempts": dispatch.delivery.attempts, "lastError": dispatch.delivery.last_error, "deliveredAt": dispatch.delivery.delivered_at}}))
 }
 
-pub fn test(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str) -> MiniResult<Value> {
+pub fn test(tx: &mut Tx<'_>, user: &User, org_key: &str, id: &str) -> MiniResult<Value> {
     let org = find_org(tx, org_key)?;
     perm::require(tx, user, Perm::ManageOrg, &Target::Org(org.id.clone()))?;
     let w = tx.webhook_by_id(&org.id, id)?.filter(|w| w.enabled).ok_or_else(|| MiniError::not_found("Enabled webhook not found."))?;

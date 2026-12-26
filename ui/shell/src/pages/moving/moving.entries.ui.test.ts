@@ -13,7 +13,7 @@ import { Done } from "../onboarding";
 let root: HTMLDivElement;
 const text = () => root.textContent ?? "";
 const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 20)); });
-const browser = { id: "dev.mini.browser", enabled: true, manifest: { id: "dev.mini.browser", name: "Browser", actions: [], views: [], capabilities: [] } };
+const browser = { id: "dev.mini.browser", version: "1.0.0", enabled: true, scope: { kind: "user" }, manifest: { id: "dev.mini.browser", name: "Browser", actions: [], views: [], capabilities: [] } };
 
 beforeEach(() => {
   root = document.createElement("div");

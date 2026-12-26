@@ -21,19 +21,16 @@ Notes keeps plain-text notes per workspace, lets people search and pin them, sho
 
 Notes has no private API. The view calls `notes.create.v1`, `notes.list.v1` and the rest, the same actions an agent, the `mini call` command or another app uses. There is one code path, so what an agent can do and what the UI can do never drift apart, and the agent gets the same validation and error messages.
 
-```ts file=../apps/notes/src/api.ts lines=1-12
-// The UI talks to the same actions an agent would: one code path (src/worker.ts) for both.
-import { mini } from "@mini/sdk";
-import type { NoteKind, NotesActions } from "./core";
-import type { ImportFile } from "./portable";
-
+```ts file=../apps/notes/src/api.ts region=client
 const notes = mini.typed<NotesActions>();
 
 export const api = {
-  /** `kind`: only notes of that kind (clips, recipes and so on); left out, every kind. */
-  list: (kind?: NoteKind) => notes.call("notes.list.v1", kind ? { kind } : {}).then((r) => r.notes),
-  search: (query: string, kind?: NoteKind) => notes.call("notes.search.v1", { query, limit: 100, ...(kind ? { kind } : {}) }).then((r) => r.notes),
-  /** `forkOf`: Passing paper's Copy only, the note the new one is a copy of (Notes' own id; the worker keeps it only from Notes itself). */
+  /** `kind`: only notes of that kind (clips, recipes and so on); left out, every kind. `limit`: more than the usual 200 (at most 2,000). */
+  list: (kind?: NoteKind, limit?: number) => notes.call("notes.list.v1", { ...(kind ? { kind } : {}), ...(limit ? { limit } : {}) }).then((r) => r.notes),
+  /** How many notes there are; `undefined` where Mini cannot say. */
+  count: () => notes.call("notes.list.v1", { limit: 1, total: true }).then((r) => r.total),
+  /** One note as it is stored now. Rejects when it is gone or in Trash. */
+  get: (id: string, expectedWorkspace?: string) => notes.call("notes.get.v1", { id, expectedWorkspace }).then((r) => r.note),
 ```
 
 `mini.typed<NotesActions>()` gives typed `call` for the app's own actions. The type `NotesActions` lives in `core.ts` next to the logic, and the worker uses the same type with `defineWorker<NotesActions>`, so a renamed field is a compile error in both places.
@@ -42,167 +39,48 @@ export const api = {
 
 The manifest describes every action for people and agents:
 
-```json file=../apps/notes/manifest.json lines=30-65
-      "title": "Save to Notes",
-      "slots": [
-        "pane",
-        "sidebar-panel",
-        "dock"
-      ],
-      "default": "pane",
-      "unlisted": true
-    },
-    {
-      "id": "about",
-      "title": "Kept about this",
-      "slots": [
-        "sidebar-panel",
-        "pane"
-      ],
-      "default": "sidebar-panel",
-      "unlisted": true
-    }
-  ],
-  "actions": [
-    {
-      "id": "notes.create.v1",
-      "title": "Create a note",
-      "description": "Adds a note. The first line becomes its title. Give url, sourceTitle or app to keep where a capture came from as a citation under the note. Give kind to say what it is; a capture from a web page is a clip unless you say otherwise.",
-      "input": {
-        "type": "object",
-        "properties": {
-          "text": {
-            "type": "string",
-            "description": "Note text (markdown-ish plain text)"
-          },
-          "pinned": {
-            "type": "boolean"
-          },
-          "kind": {
-```
-
-Creating and updating are `local`; listing and searching are `none`; deleting is `destructive`, so an agent is always asked first. The widget action is `none` because the Dashboard calls it on a timer.
-
-### 3. Storage: one key per note
-
-```ts file=../apps/notes/src/worker.ts lines=7-18
-import { heldKey } from "./baton";
-import { KIN_SOURCE_FIELD, kinCitedPage, kinSourceOf } from "@mini/types";
-import { relayedSource } from "./capture/relay";
-import { aboutLookup, aboutTerms } from "./about/match";
-import { aboutSource } from "./about/source";
-import { IMPORT_MAX_FILES, SKIP_REASON, exportFormat, exportNote, readMarkdownFile, sameTextKey, type ImportReport, type SkippedFile } from "./portable";
-
-/** Keys per `getMany`. A note holds up to 200k characters, so a batch stays a few MB at worst. */
-const MANY_BATCH = 16;
-/** `getMany` batches in flight once the first has shown the host has it. */
-const MANY_CONCURRENCY = 2;
-/** One-key `get`s in flight on hosts without `getMany`. */
-```
-
-Each note is a key `note:<id>`. Writes are small and independent, `list` finds the family by prefix, and nothing ever approaches the 1 MB value limit.
-
-### 4. An action, start to finish
-
-```ts file=../apps/notes/src/worker.ts lines=25-34
-/** Times a search or a list reads the library before giving up on notes that keep changing under it. */
-const SEARCH_ATTEMPTS = 2;
-
-/** The host lacks the operation (an older host, or a test double): the only error a read may fall back from. */
-const unsupported = (e: unknown) => /has no operation|unknown op/i.test(String((e as Error)?.message ?? e));
-
-/** Run `fn` over `items` with at most `limit` in flight; the first failure stops new work and rejects. */
-async function pool<T>(items: T[], limit: number, fn: (item: T) => Promise<void>): Promise<void> {
-  let next = 0;
-  let failed = false;
-```
-
-`requireText` and the other validators come from `core.ts`; they throw errors whose message is a plain sentence. The action logs an id, never the text, and only touches the sidebar when it matters.
-
-### 5. The sidebar, without ever failing the action
-
-```ts file=../apps/notes/src/worker.ts lines=20-23
-/**
- * Notes a search reads at once, and a list, a widget or the sidebar while the index cannot answer: about 13 MB of
- * text if each note is full length and uses two bytes per character.
- */
-```
-
-Publishing the pinned notes is a courtesy to the person, so a failure is logged and swallowed. The sidebar is a view of the data, not the data. Note that it runs in the **worker**, so the sidebar is right even if Notes has never been opened this session.
-
-### 6. Autosave and being a good frame
-
-```ts file=../apps/notes/src/App.tsx lines=80-85
-}
-
-function legacyCopy(ta: HTMLTextAreaElement | null): Promise<void> {
-  if (!ta) return Promise.reject(new Error("nothing to copy"));
-  ta.select();
-  return document.execCommand("copy") ? Promise.resolve() : Promise.reject(new Error("copy blocked"));
-```
-
-The editor saves 700 ms after typing stops. When the view is hidden or the workspace changes it **flushes at once**, so switching away never loses text; when it becomes visible again it reloads, because an action may have changed the data in the meantime. It also opens the note named by `mini.view.params` when it is opened from the sidebar or a Dashboard card.
-
-The same component reacts to the workspace changing and to visibility:
-
-```ts file=../apps/notes/src/App.tsx lines=93-94
-  const [sel, setSel] = useState<Sel>({ kind: "none" });
-  const [draft, setDraft] = useState("");
-```
-
-### 7. Errors in plain words
-
-```ts file=../apps/notes/src/api.ts lines=14-30
-    text, pinned, expectedWorkspace, ...(forkOf ? { forkOf } : {}), ...(kind ? { kind } : {}),
-  }),
-  update: (id: string, patch: { text?: string; pinned?: boolean; kind?: NoteKind }, expectedWorkspace?: string) => notes.call("notes.update.v1", { id, ...patch, expectedWorkspace }).then((r) => r.note),
-  /** Moves the note to Trash; `permanent` deletes it for good. */
-  remove: (id: string, expectedWorkspace?: string, permanent = false, expectedTrashedAt?: number) => notes.call("notes.delete.v1", { id, expectedWorkspace, ...(permanent ? { permanent: true, expectedTrashedAt } : {}) }).then((r) => r.deleted),
-  restore: (id: string, expectedWorkspace?: string) => notes.call("notes.restore.v1", { id, expectedWorkspace }).then((r) => r.note),
-  trash: (kind?: NoteKind) => notes.call("notes.trash.list.v1", kind ? { kind } : {}).then((r) => r.notes),
-  revisions: (id: string) => notes.call("notes.revisions.list.v1", { id }).then((r) => r.revisions),
-  /** Adds `.md` files as notes; answers what became a note and what was skipped, each with why (portable.ts). */
-  importFiles: (files: ImportFile[], duplicates?: "keep", expectedWorkspace?: string) => notes.call("notes.import.v1", { files, ...(duplicates ? { duplicates } : {}), expectedWorkspace }),
-  restoreRevision: (id: string, revisionId: string, expectedWorkspace?: string) => notes.call("notes.revisions.restore.v1", { id, revisionId, expectedWorkspace }).then((r) => r.note),
-};
-
-/** Say what went wrong in plain words. */
-export function explain(e: unknown): string {
-  const code = (e as { code?: string })?.code;
-  const msg = (e as { message?: string })?.message ?? String(e);
-```
-
-The view maps host error codes to sentences. Nothing the person sees is a code.
-
-### 8. Being a good citizen of Mini
-
-```json file=../apps/notes/manifest.json lines=231-283
-        "required": [
-          "notes"
-        ]
+```json file=../apps/notes/manifest.json entry=actions:notes.restore.v1
+{
+  "id": "notes.restore.v1",
+  "title": "Restore a note from Trash",
+  "description": "Brings a note back from Trash with its text, pin and earlier versions as they were.",
+  "input": {
+    "type": "object",
+    "properties": {
+      "id": {
+        "type": "string"
       },
-      "sideEffect": "none",
-      "handler": "worker",
-      "preview": {
-        "kind": "text",
-        "template": "Lists notes that contain every word of “{query}”. Changes nothing."
+      "expectedTrashedAt": {
+        "type": "integer",
+        "minimum": 0,
+        "description": "For Undo, restore only the note moved to Trash at this timestamp"
+      },
+      "expectedWorkspace": {
+        "type": "string",
+        "description": "Reject the write if the active workspace has changed"
       }
     },
-    {
-      "id": "notes.update.v1",
-      "title": "Update a note",
-      "description": "Changes a note's text, pinned state and/or kind.",
-      "input": {
+    "required": [
+      "id"
+    ]
+  },
+  "output": {
+    "type": "object",
+    "properties": {
+      "note": {
         "type": "object",
+        "description": "The note as it is now",
         "properties": {
           "id": {
             "type": "string"
           },
-          "text": {
-            "type": "string"
+          "title": {
+            "type": "string",
+            "description": "its first line"
           },
-          "pinned": {
-            "type": "boolean"
+          "text": {
+            "type": "string",
+            "description": "all of it, as Markdown"
           },
           "kind": {
             "type": "string",
@@ -213,23 +91,245 @@ The view maps host error codes to sentences. Nothing the person sees is a code.
               "transcript",
               "recipe",
               "notebook"
-            ],
-            "description": "Change what the note is: note, clip, bookmark, transcript, recipe or notebook"
+            ]
           },
-          "expectedWorkspace": {
+          "pinned": {
+            "type": "boolean"
+          },
+          "createdAt": {
+            "type": "number",
+            "description": "ms time"
+          },
+          "updatedAt": {
+            "type": "number",
+            "description": "ms time"
+          },
+          "agentAccess": {
             "type": "string",
-            "description": "Reject the write if the active workspace has changed"
-          },
-          "expectedUpdatedAt": {
-            "type": "integer",
-            "minimum": 0,
-            "description": "Leave the note alone if it changed after this time (a guarded write)"
+            "description": "read when agents and apps may not change it. Left out otherwise"
           }
         },
         "required": [
-          "id"
+          "id",
+          "title",
+          "text",
+          "kind",
+          "pinned",
+          "createdAt",
+          "updatedAt"
         ]
       },
+      "restored": {
+        "type": "boolean",
+        "description": "false when it was not in Trash"
+      },
+      "undo": {
+        "type": "object",
+        "description": "How to take this change back: one of Notes' own actions and its input, with what it does in a line.",
+        "properties": {
+          "action": {
+            "type": "string"
+          },
+          "input": {
+            "type": "object"
+          },
+          "title": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "required": [
+      "note",
+      "restored"
+    ]
+  },
+  "sideEffect": "local",
+  "handler": "worker",
+  "preview": {
+    "kind": "text",
+    "template": "Takes note {id} out of Trash, with its text, pin and versions as they were"
+  }
+}
+```
+
+Creating, updating and restoring are `local`; listing and searching are `none`; deleting is `destructive`, so an agent is always asked first. The widget action is `none` because the Dashboard calls it on a timer.
+
+### 3. Storage: one key per note
+
+```ts file=../apps/notes/src/worker.ts region=storage
+const kv = {
+  get: async (ctx: WorkerCtx, id: string, expectedWorkspace?: string): Promise<Note | null> => {
+    const r = await ctx.cap<{ value?: Note | null }>("storage.kv", expectedWorkspace === undefined ? "get" : "getGuarded", { key: KEY_PREFIX + id, expectedWorkspace });
+    const note = r?.value ?? null;
+    if (note !== null && !isNote(note)) throw unread("That note");
+    return note;
+  },
+  set: (ctx: WorkerCtx, n: Note, expectedWorkspace?: string) => ctx.cap("storage.kv", expectedWorkspace === undefined ? "set" : "setGuarded", { key: KEY_PREFIX + n.id, value: n, expectedWorkspace }),
+};
+```
+
+Each note is a key `note:<id>`. Writes are small and independent, `list` finds the family by prefix, and nothing ever approaches the 1 MB value limit.
+
+### 4. An action, start to finish
+
+```ts file=../apps/notes/src/worker.ts region=create
+/** Makes a note. `id`: one agreed on with others that may be making it too (`idTogether`); null when one of them already has. */
+async function createNote(input: NotesActions["notes.create.v1"]["input"], ctx: WorkerCtx, id?: string): Promise<CreatedNote | null> {
+  if (input.expectedWorkspace !== undefined && input.expectedWorkspace !== ctx.context.workspace) throw Object.assign(new Error("Workspace changed; return to the original workspace to save."), { code: "conflict" });
+  // A capture (an intent with a source) keeps where it came from as a citation footer.
+  const text = requireText(captureText(requireText(input?.text), { url: input.url, title: input.sourceTitle, app: input.app }));
+  const asked = optionalKind(input?.kind);
+  const now = Date.now();
+  // Kin: a capture from another app keeps the entry it was saved from (ids only), when that app named one.
+  // "Save to Notes": a capture the person saved from Notes' own sheet passes the Browser tab on (capture/relay.ts).
+  const source = captureSource(input?.kinFrom, ctx.actor, input?.kinPage) ?? relayedSource(input?.kinSource, ctx.actor);
+  // Kin: a note an agent run created keeps the chat that made it (ids only), when the run's guard named one.
+  const madeBy = makerOf(input?.kinFrom, ctx.actor);
+  // Kin: a copy Notes made for Passing paper keeps the note it was copied from (Notes' own id, only from Notes itself).
+  const original = await forkOriginal(ctx, input?.forkOf, input.expectedWorkspace);
+  const forkedFrom = original?.id;
+  // What it is: the kind asked for; else a copy is what its original is; else a capture that names a web page (its
+  // `url`, or the Browser tab it was saved from) is a clip; else a plain note, which stores no `kind` at all.
+  const kind = asked ?? (original ? kindOf(original) : source || /^https?:/i.test(safeUrl(input.url) ?? "") ? "clip" : "note");
+  // The same note asked for again in the same chat: one is enough, and it stays as it is.
+  const there = id === undefined && madeBy && !forkedFrom ? await madeAlready(ctx, text, kind, madeBy, now) : undefined;
+  if (there) return { id: there.id, note: view(there), already: true, undo: null };
+  const note = withKind<Note>({ id: id ?? newId(now), text, pinned: input.pinned === true, createdAt: now, updatedAt: now, ...(source ? { source } : {}), ...(madeBy ? { madeBy } : {}), ...(forkedFrom ? { forkedFrom } : {}) }, kind);
+  // "Kept about this": a note jotted in Notes' own panel about a chat cites that chat (about/source.ts).
+  if (!note.source) { const about = aboutSource((input as { aboutChat?: unknown })?.aboutChat, ctx.actor); if (about) note.source = about; }
+  if (id === undefined) await kv.set(ctx, note, input.expectedWorkspace);
+  else if (!await swapNote(ctx, null, note, input.expectedWorkspace)) return null;
+  ctx.log("created", note.id);
+  // The way back to what an app made it of. Never a reason for the note not to be there.
+  const way = wayOfCreate(input, ctx.actor);
+  if (way) try { await ctx.cap("storage.kv", "set", { key: wayKey(note.id), value: way }); } catch (e) { ctx.log("way back not kept", String((e as Error)?.message ?? e)); }
+  await publishSidebar(ctx);
+  // With a sum of its words: a line added since and taken out again leaves it the note that was made, and it can still go.
+  const undo = undoCreate(note);
+  // In a team's place Notes shows the team's notes, and this one is not among them: whoever reads the answer is told where it went.
+  return { id: note.id, note: view(note), undo: { ...undo, input: { ...undo.input, expectedMark: markOf(note.text) } }, ...(isTeamWorkspace(ctx.context) ? { message: OWN_NOTE } : {}) };
+}
+```
+
+`requireText` and the other validators come from `core.ts`; they throw errors whose message is a plain sentence. The action logs an id, never the text, and only touches the sidebar when it matters.
+
+### 5. The sidebar, without ever failing the action
+
+```ts file=../apps/notes/src/worker.ts region=sidebar
+async function publishSidebar(ctx: WorkerCtx) {
+  try {
+    const pinned = (await indexedLive(ctx, "pinnedOnly", SIDEBAR_LIMIT, false)) ?? (await newestLive(ctx, SIDEBAR_LIMIT, true));
+    const shown = pinned.notes.filter((n) => n.pinned);
+    // Pins as places: each pinned note's kept spot (place.ts), read only to say whether it is still in the note.
+    let spots = new Map<string, unknown>();
+    try { spots = await readMany(ctx, shown.flatMap((n) => [spotKey(n.id), placesKey(n.id)])); } catch (e) { ctx.log("spots not read", String((e as Error)?.message ?? e)); }
+    // The recent rows are a glance: if they cannot be read, the pinned rows still go out.
+    let recent: Note[] = [];
+    let total = 0;
+    try { ({ notes: recent, total } = (await indexedLive(ctx, "updated", RECENT_WINDOW, false)) ?? (await newestLive(ctx, RECENT_WINDOW, false))); } catch (e) { ctx.log("recent notes not read", String((e as Error)?.message ?? e)); }
+    const listed: SidebarEntry[] = [
+      ...sidebarEntries(pinned.notes, (n) => placeStateOf(n.text, spots.get(spotKey(n.id))), (n) => morePlaceStates(titleOf(n.text), n.text, spots.get(placesKey(n.id)))),
+      ...recentEntries(recent),
+    ];
+    // Last, so that little can change between reading the marks and putting them back.
+    let marked: SidebarEntry[] = [];
+    let open = new Map<string, unknown>();
+    try {
+      marked = (await ctx.cap<{ entries?: SidebarEntry[] }>("shell.sidebar", "list", {}))?.entries ?? [];
+      const ids = onlyOpenIds(listed, marked);
+      if (ids.length) open = await readMany(ctx, ids.map((id) => `${KEY_PREFIX}${id}`));
+    } catch (e) { ctx.log("open notes not read", String((e as Error)?.message ?? e)); }
+    const rows = withOpenRows(listed, marked, (id) => { const n = open.get(`${KEY_PREFIX}${id}`); return isNote(n) && !isTrashed(n) ? n : undefined; });
+    await ctx.cap("shell.sidebar", "set", { entries: total > rows.length ? [...rows, ALL_NOTES_ROW] : rows });
+  } catch (e) { ctx.log("sidebar not updated", String((e as Error)?.message ?? e)); }
+}
+```
+
+Publishing the pinned notes is a courtesy to the person, so a failure is logged and swallowed. The sidebar is a view of the data, not the data. Note that it runs in the **worker**, so the sidebar is right even if Notes has never been opened this session.
+
+### 6. Autosave and being a good frame
+
+```ts file=../apps/notes/src/App.tsx region=autosave
+const flush = useCallback(async () => {
+  window.clearTimeout(timer.current);
+  do { if (!await runSave()) return false; } while (pending.current !== null);
+  return true;
+}, [runSave]);
+```
+
+The editor saves 700 ms after typing stops. When the view is hidden or the workspace changes it **flushes at once**, so switching away never loses text; when it becomes visible again it reloads, because an action may have changed the data in the meantime. It also opens the note named by `mini.view.params` when it is opened from the sidebar or a Dashboard card.
+
+The same component reacts to the workspace changing and to visibility:
+
+```ts file=../apps/notes/src/App.tsx region=visibility
+const offVis = mini.on("visibility", (v) => { if (v) refreshOnReturn(); else { returning.current = null; void flush(); } });
+```
+
+### 7. Errors in plain words
+
+```ts file=../apps/notes/src/api.ts region=errors
+/** Say what went wrong in plain words. */
+export function explain(e: unknown): string {
+  const code = (e as { code?: string })?.code;
+  const msg = (e as { message?: string })?.message ?? String(e);
+  switch (code) {
+    case "not_in_mini": return msg;
+    case "capability_not_granted":
+    case "capability_not_declared": return "Notes is not allowed to store data. Reinstall it, or allow storage in the app's settings.";
+    case "request_denied": return "That change was not allowed.";
+    case "request_expired": return "Nobody answered the approval request in time.";
+    case "network_error": return "Can't reach Mini right now. Is it still running?";
+    case "timeout": return "That took too long. Try again.";
+    case "worker_error": return `Notes could not do that: ${msg}`;
+    default: return msg;
+  }
+}
+```
+
+The view maps host error codes to sentences. Nothing the person sees is a code.
+
+### 8. Being a good citizen of Mini
+
+```json file=../apps/notes/manifest.json entry=intents
+[
+  {
+    "intent": "show.note",
+    "title": "Open the note",
+    "view": "main"
+  },
+  {
+    "intent": "share.url",
+    "title": "Save to Notes",
+    "view": "capture"
+  },
+  {
+    "intent": "share.text",
+    "title": "Save to Notes",
+    "view": "capture"
+  },
+  {
+    "intent": "create.note",
+    "title": "New note",
+    "action": "notes.create.v1",
+    "map": {
+      "text": "{$.title}\n\n{$.text}",
+      "url": "$.url",
+      "sourceTitle": "$.sourceTitle",
+      "app": "$.app",
+      "kinFrom": "$.kinFrom",
+      "kinPage": "$.kinPage",
+      "kind": "$.kind"
+    },
+    "result": {
+      "view": "main",
+      "params": {
+        "noteId": "$.id",
+        "made": "app"
+      }
+    }
+  }
+]
 ```
 
 Three intents make Notes a target of "send to": a link, some text or "new note" from any other app lands in a note, with `map` shaping the incoming data into the action's input. The widget declaration makes a "Pinned notes" card on the Dashboard whose rows open the note. See [Integrating with Mini](integrating.md).

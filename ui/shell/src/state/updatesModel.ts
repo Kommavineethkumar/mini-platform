@@ -79,7 +79,8 @@ export function errorChip(o: Pick<UpdateOffer, "to">, failure?: string, fromHost
 export const UPDATED_FOR_MS = 10 * 60_000;
 
 /** A successful update this session, by app id: the versions it moved between and when. */
-export interface RecentUpdate { from?: string; to: string; at: number }
+export interface RecentUpdate { from?: string; to: string; at: number;
+  /** Where it was updated (account, organisation, workspace, project), until the app list there shows the new version. */ place?: string }
 
 /**
  * The line under an app's name on a Library card or Updates row (portal.html, flow LIB-08): a version-neutral running message, "Update failed · Retry" with "You are still on 0.9.2." after a failed try, and "Updated" for a
@@ -92,11 +93,24 @@ export type UpdateStatusView =
 export function updateStatus(o: {
   name: string; offer?: Pick<UpdateOffer, "from" | "to" | "error">; busy: boolean; failure?: string; recent?: RecentUpdate; now: number;
 }): UpdateStatusView | undefined {
-  if (o.busy && o.offer) return { state: "busy", text: "An update for this app is already running." };
+  if (o.busy && o.offer) return { state: "busy", text: `Updating ${o.name}…` };
   const why = (o.failure || o.offer?.error || "").trim();
   if (o.offer && why) return { state: "failed", pill: "Update failed · Retry", why, ...(o.offer.from ? { still: `You are still on ${o.offer.from}.` } : {}) };
   if (o.recent && o.now - o.recent.at < UPDATED_FOR_MS) return { state: "updated", badge: "Updated", text: o.recent.from ? `${o.recent.from} → ${o.recent.to}` : o.recent.to };
   return undefined;
+}
+
+/** How much of the release notes a toast carries. */
+const NOTE_MAX = 90;
+/** The toast after an update that worked: the version, and the first line of what is new. */
+export function updatedLine(name: string, to?: string, whatsNew?: string): string {
+  const line = (whatsNew ?? "").split("\n").map((l) => l.replace(/^[\s#*•-]+/, "").trim()).find(Boolean);
+  const head = to ? `${name} is now ${to}` : `${name} updated`;
+  return line ? `${head}: ${line.length > NOTE_MAX ? `${line.slice(0, NOTE_MAX - 1).trimEnd()}…` : line}` : head;
+}
+/** The toast after a try that failed: why, and that the version the person has still works. */
+export function notUpdatedLine(o: Pick<UpdateOffer, "name" | "from">, why: string): string {
+  return [`${o.name} did not update.`, why.trim(), o.from ? `You still have ${o.from}.` : ""].filter(Boolean).join(" ");
 }
 
 /** The sentence under the policy control. */
@@ -116,7 +130,8 @@ export const POLICY_OPTIONS: { value: UpdatePolicyValue; label: string }[] = [
 ];
 
 /** One line of the history in the app's Library page. */
-export interface HistoryRow { from?: string; to?: string; at?: number; via?: string; result?: string; added?: string[]; error?: string }
+export interface HistoryRow { from?: string; to?: string; at?: number; via?: string; result?: string; added?: string[]; error?: string;
+  /** On a rolled-back line: who went back. An older host leaves it out. */ by?: string }
 export function historyText(h: HistoryRow): string {
   switch (h.result) {
     case "failed": return `Update to ${h.to ?? "a new version"} failed${h.error ? `: ${h.error}` : ""}`;
@@ -124,7 +139,8 @@ export function historyText(h: HistoryRow): string {
       // Host history describes a past move, not the currently installed version or why it changed.
       const from = typeof h.from === "string" ? h.from.trim() : "";
       const to = typeof h.to === "string" ? h.to.trim() : "";
-      return from && to ? `Rolled back from ${from} to ${to}.` : "Rollback recorded.";
+      const who = h.by === "person" ? "You rolled back" : "Rolled back";
+      return from && to ? `${who} from ${from} to ${to}.` : "Rollback recorded.";
     }
     default: {
       const move = h.from && h.to ? `${h.from} to ${h.to}` : h.to ?? "";
@@ -132,3 +148,7 @@ export function historyText(h: HistoryRow): string {
     }
   }
 }
+
+/** What the person reads when Mini put the version before back by itself. */
+export const rolledBackLine = (name: string, failed: string, back: string | undefined): string =>
+  `${name} ${failed} did not start, so Mini put ${back ? `version ${back}` : "the version before it"} back.`;

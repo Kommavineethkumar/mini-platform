@@ -65,7 +65,7 @@ function token(theme: Theme, name: string, seen = 0): string {
 }
 function solid(theme: Theme, name: string): Rgb {
   const p = parseColor(token(theme, name));
-  if (!p || p.alpha !== 1) throw new Error(`${name} is not an opaque colour in the ${theme} theme`);
+  if (p?.alpha !== 1) throw new Error(`${name} is not an opaque colour in the ${theme} theme`);
   return p.rgb;
 }
 const GROUNDS = ["--ground", "--side", "--raised"] as const;
@@ -568,6 +568,11 @@ describe("one menu row lit at a time", () => {
     expect(selectors.flat().length).toBeGreaterThanOrEqual(3);
     for (const sel of selectors.flat()) expect(sel).toMatch(/\.mi:hover:not\(:disabled\):not\(\[data-keys\] \*\)/);
   });
+  it("the row the keys are on is lit in a menu that was opened with the mouse, where WebKit has no :focus-visible", () => {
+    const of = (sel: string) => [...code.matchAll(/([^{}]+)\{([^}]*)\}/g)].filter((m) => present(m[1]).split(",").some((x) => x.trim() === sel)).map((m) => present(m[2]).trim()).filter((r) => !/^outline-offset/.test(r));
+    expect(of("[data-keys] .mi:focus")).toHaveLength(2);
+    expect(of("[data-keys] .mi:focus")).toEqual(of(".mi:focus-visible"));
+  });
 });
 
 describe("shortcut chip on a filled button", () => {
@@ -583,5 +588,11 @@ describe("one hover for an icon button", () => {
     expect(present(rules[0])[1]).toBe(':not(:disabled):where(:not([aria-disabled="true"]))');
     expect(present(rules[0])[2]).toMatch(/background(-color)?:\s*var\(--fill2\)/);
     expect(present(rules[0])[2]).toMatch(/color:\s*var\(--ink\)/);
+  });
+});
+
+describe("the ring round what needs the person", () => {
+  it("calls a few times and then stands still: it stands on glass, which is painted again with every frame for as long as something waits", () => {
+    expect(css).toMatch(/\.mini-attn \{[^}]*animation: mini-attn 1\.8s var\(--ease\) 3;/);
   });
 });

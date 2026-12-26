@@ -1,10 +1,11 @@
 // "Describe a diagram" (Labs: `labsDiagram`): a dialog with the ask, the wait, and what the answer would put on the
 // board. It only reads and reports: the owner (diagram.tsx) asks the model and writes the shapes, and nothing is
 // written until Insert or Apply is pressed.
-import { Button, Dialog, Segmented, Spinner, TextArea } from "@mini/kit";
+import { useEffect, useRef } from "preact/hooks";
+import { Button, Dialog, frameHidden, Segmented, Spinner, TextArea } from "@mini/kit";
 import type { Ask, Want } from "./diagramAsk";
-import { MAX_ASK } from "./diagramAsk";
-import { costWords } from "./mermaidBoard";
+import { MAX_ASK, NO_DIAGRAM } from "./diagramAsk";
+import { costWords, unreadWords } from "./mermaidBoard";
 import "./mermaid.css";
 import "./diagram.css";
 
@@ -71,11 +72,25 @@ const PAUSED = "The board is opening again. This works as soon as it is open.";
 const PAUSED_ID = "canvas-diagram-paused";
 const TITLE: Record<DiagramMode, string> = { new: "Describe a diagram", refine: "Refine diagram", children: "Suggest children" };
 
+/** A short reply gets a short field; a long one eight rows and a scroll. */
+const rawRows = (raw: string): number => Math.min(8, Math.max(2, raw.split("\n").reduce((n, line) => n + Math.max(1, Math.ceil(line.length / 56)), 0)));
+
 export function DiagramPanel(p: DiagramPanelProps) {
   const { mode, state } = p;
   const asking = state?.step === "asking", ready = state?.step === "ready" ? state : null, failed = state?.step === "failed" ? state : null;
   const blank = !p.ask.trim(), paused = !!p.paused;
   const pausedReason = p.pausedReason ?? PAUSED;
+  // Each step takes the last one's button away. The keyboard goes on to what this step is for: the dialog while it waits,
+  // the button that answers a result, the words again after Back. Focus the person has put somewhere else stays there.
+  const at = useRef<HTMLSpanElement>(null), step = state?.step ?? "asked", was = useRef(step);
+  useEffect(() => {
+    if (was.current === step) return;
+    was.current = step;
+    const dialog = at.current?.closest<HTMLElement>(".mini-dialog"), doc = dialog?.ownerDocument;
+    if (!dialog || !doc?.hasFocus() || frameHidden(doc) || (doc.activeElement !== doc.body && doc.activeElement !== dialog)) return;
+    const to = step === "asking" ? dialog : step === "asked" ? dialog.querySelector("textarea") : dialog.querySelector<HTMLElement>(".df .btn.primary:not(:disabled)") ?? dialog;
+    to?.focus({ preventScroll: true });
+  }, [step]);
   const wait = paused ? { disabled: true, title: pausedReason, describedBy: PAUSED_ID } : {};
   const sub = mode === "new" ? "Your model writes it as Mermaid; the Canvas turns that into shapes you can edit."
     : mode === "refine" ? `Changes ${p.subject} in place: shapes that stay keep their position and comments.`
@@ -98,6 +113,7 @@ export function DiagramPanel(p: DiagramPanelProps) {
 
   return (
     <Dialog title={TITLE[mode]} sub={sub} width={560} onClose={p.onClose} class="canvas-diagram" footer={footer}>
+      <span ref={at} hidden />
       {paused && <p id={PAUSED_ID} class="canvas-diagram-note" role="status">{pausedReason}</p>}
       {mode !== "children" && (
         <div onCompositionStartCapture={() => p.onComposition(true)}
@@ -110,38 +126,41 @@ export function DiagramPanel(p: DiagramPanelProps) {
         </div>
       )}
       {mode === "new" && !state && (
-        <div class="canvas-diagram-row"><Segmented label="Diagram kind" items={WANTS} value={p.want} onChange={p.onWant} /></div>
+        <div class="canvas-diagram-row"><Segmented kind="choice" label="Diagram kind" items={WANTS} value={p.want} onChange={p.onWant} /></div>
       )}
       {!state && mode === "refine" && p.path && <p class="canvas-diagram-note canvas-diagram-path">{pathNote(p.path, p.under ?? null)}</p>}
-      {!state && mode !== "children" && <p class="canvas-diagram-note">Your words{mode === "refine" ? " and the diagram's labels" : ""} are sent to the model set in Settings › Models. Nothing is added to the board until you say so.</p>}
+      {!state && mode !== "children" && <p class="canvas-diagram-note">Your words{mode === "refine" ? " and the diagram's labels" : ""} are sent to the model set in Settings › Agent › Models. Nothing is added to the board until you say so.</p>}
       {asking && (
-        <p class="canvas-diagram-wait" role="status" aria-live="polite">
-          <Spinner /> {state.attempt === 1 ? "Asking the model…" : "The answer could not be read. Asking once more…"}
-        </p>
+        <div class="canvas-diagram-wait">
+          <p role="status" aria-live="polite"><Spinner /> {state.attempt === 1 ? "Asking the model…" : "The answer could not be read. Asking once more…"}</p>
+          {/* Outside the live region: it changes with every line and would be read out each time. */}
+          {p.written > 0 && <p class="canvas-diagram-progress">{p.written} {p.written === 1 ? "line" : "lines"} written so far</p>}
+        </div>
       )}
-      {/* Outside the live region: it changes with every line and would be read out each time. */}
-      {asking && p.written > 0 && <p class="canvas-diagram-note canvas-diagram-progress">{p.written} {p.written === 1 ? "line" : "lines"} written so far</p>}
       {ready && (
         <p class="canvas-diagram-found" role="status" aria-live="polite">
           {mode === "new"
             ? `${ready.read.kind === "mindmap" ? "Mind map" : "Flowchart"}: adds ${costWords(ready.read.cost)}.`
             : nothing ? "The answer changes nothing." : p.change?.words ? `Applying: ${p.change.words}.` : ""}
           {ready.repaired ? " Read on the second try." : ""}
+          {/* The lines are listed further down; the count is said here, where a screen reader is told of a change. */}
+          {ready.read.warnings.length > 0 && <span class="sr-only"> {unreadWords(ready.read.warnings.length)}.</span>}
         </p>
       )}
       {problem && <p class="canvas-mermaid-error" role="alert">{problem}</p>}
       {ready && ready.read.warnings.length > 0 && (
         <div class="canvas-mermaid-warnings">
-          <p>{ready.read.warnings.length === 1 ? "1 line was not read:" : `${ready.read.warnings.length} lines were not read:`}</p>
-          <ul aria-label="Warnings">
-            {ready.read.warnings.map((w, i) => <li key={i}><span class="canvas-mermaid-line">Line {w.line}</span> {w.message}</li>)}
+          <p>{unreadWords(ready.read.warnings.length)}:</p>
+          {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling block must take focus so the keyboard can scroll it. */}
+          <ul aria-label="Warnings" tabIndex={0}>
+            {ready.read.warnings.map((w, i) => <li key={i}><span class="canvas-mermaid-line">Line {w.line}:</span> {w.message}</li>)}
           </ul>
         </div>
       )}
       {failed && (
         <>
-          <p class="canvas-mermaid-error" role="alert">{failed.line > 0 ? `Line ${failed.line}: ${failed.error}` : failed.error}</p>
-          {failed.raw && <div class="canvas-diagram-raw"><TextArea label="What came back" mono rows={8} value={failed.raw} disabled /></div>}
+          <p class="canvas-mermaid-error" role="alert">{failed.line > 0 ? `Line ${failed.line}: ${failed.error}` : failed.error === NO_DIAGRAM ? "The model answered, but not with a diagram. Try again, or go back and describe it another way." : failed.error}</p>
+          {failed.raw && <div class="canvas-diagram-raw"><TextArea label="What came back" mono rows={rawRows(failed.raw)} value={failed.raw} disabled /></div>}
         </>
       )}
     </Dialog>

@@ -5,9 +5,10 @@ import { fileURLToPath } from "node:url";
 import { createElement, render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { parseActivityCall } from "@mini/sdk/activities";
 import { collabScopeKey } from "@mini/types";
 import { PRIVATE_ROOM, type Person, type ScheduleEvent, type Stored } from "../src/model";
-import { LEAD_MIN, dueReminders, ownOccurrences, pruneSent, reminderText, remindersOn } from "../src/reminders";
+import { LEAD_MIN, ME_KEY, REMINDER_ACTIVITY_ID, dueReminders, eventIdOfJoin, joinActionId, ownOccurrences, pruneSent, reminderCard, reminderText, readMeIds, remindersOn, withMe } from "../src/reminders";
 import { App } from "../src/App";
 
 // The app is drawn at the end of this file with a stand-in for the host: `mini` and the collab room hook are replaced.
@@ -20,6 +21,8 @@ const host = vi.hoisted(() => ({
   selfId: "me" as string | undefined,
   room: vi.fn(),
   call: vi.fn(),
+  kv: new Map<string, unknown>(),
+  cap: vi.fn(),
 }));
 vi.mock("@mini/sdk", async (load) => ({
   ...await load<typeof import("@mini/sdk")>(),
@@ -36,7 +39,7 @@ vi.mock("@mini/sdk", async (load) => ({
     collab: { room: host.room, onScope: (fn: typeof host.onScope) => { host.onScope = fn; return () => { host.onScope = undefined; }; } },
     ui: { setTitle: () => {}, openView: () => {} },
     activeInterval: () => () => {},
-    cap: async () => ({}),
+    cap: host.cap,
     call: host.call,
     request: async () => [],
   },
@@ -183,6 +186,69 @@ describe("reminderText", () => {
   });
 });
 
+describe("reminderCard", () => {
+  const soon = { start: NOW + 3 * MIN, end: NOW + 30 * MIN };
+  const link = "https://meet.example/x";
+  const due = (events: Stored[]) => dueReminders(events, NOW, IDS, {});
+
+  it("a team event with a link is its title, who is coming, the start time, and a Join button for that event", () => {
+    const card = reminderCard(due([mine("evt-1", { ...soon, title: "Design review", link, attendees: [me, { id: "u2", name: "Ana" }] })]), NOW, IDS);
+    expect(card).toEqual({ title: "Design review", subtitle: "With Rico, Ana", endsAt: soon.start, staleAt: soon.start + MIN, joinEventId: "evt-1" });
+    expect(REMINDER_ACTIVITY_ID).toBe("meeting-reminder");
+  });
+
+  it("PRIVACY: a private occurrence has the generic title and no names, and never a Join button, even with a link", () => {
+    const card = reminderCard(due([stored("p", { ...soon, title: "Secret surgery", host: rico, attendees: [me], link }, true)]), NOW, IDS);
+    expect(card).toEqual({ title: "A private event", subtitle: "Starting soon", endsAt: soon.start, staleAt: soon.start + MIN });
+  });
+
+  it("has no Join button for an event with no call, an http link, or an id the action cannot carry", () => {
+    expect(reminderCard(due([mine("a", { ...soon })]), NOW, IDS).joinEventId).toBeUndefined();
+    expect(reminderCard(due([mine("a", { ...soon, link: "http://meet.example/x" })]), NOW, IDS).joinEventId).toBeUndefined();
+    expect(reminderCard(due([mine("A_B", { ...soon, link })]), NOW, IDS).joinEventId).toBeUndefined();
+    expect(reminderCard(due([mine("x".repeat(60), { ...soon, link })]), NOW, IDS).joinEventId).toBeUndefined();
+  });
+
+  it("with a live session in a team room offers Join", () => {
+    const card = reminderCard(due([mine("l", { ...soon, live: true })]), NOW, IDS);
+    expect(card.joinEventId).toBe("l");
+  });
+
+  it("counts the rest, and the first event decides what is told", () => {
+    const card = reminderCard(due([
+      mine("a", { start: NOW + 2 * MIN, end: NOW + 30 * MIN, title: "First", link }),
+      mine("b", { ...soon, title: "Second" }),
+    ]), NOW, IDS);
+    expect(card).toMatchObject({ title: "First", subtitle: "With Rico · +1 more", joinEventId: "a" });
+    const priv = reminderCard(due([stored("p", { start: NOW + 2 * MIN, end: NOW + 30 * MIN }, true), mine("b", { ...soon, title: "Second" })]), NOW, IDS);
+    expect(priv).toMatchObject({ title: "A private event", subtitle: "Starting soon · +1 more" });
+    expect(JSON.stringify(priv)).not.toContain("Second");
+  });
+
+  it("cuts a long title to 80 and a long subtitle to 120, without control characters, an emoji half or a broken line", () => {
+    const names: Person[] = Array.from({ length: 3 }, (_, i) => ({ id: `n${i}`, name: "N".repeat(30) }));
+    const [host = rico] = names;
+    const card = reminderCard(due([mine("a", { ...soon, title: `${"😀".repeat(100)}\u202e\n`, host, attendees: [me, ...names] })]), NOW, IDS);
+    expect([...card.title].length).toBeLessThanOrEqual(80);
+    expect(card.title).not.toMatch(/[\u202e\n]/);
+    expect([...(card.subtitle ?? "")].length).toBeLessThanOrEqual(120);
+  });
+
+  it("an empty title is told as an event", () => {
+    expect(reminderCard(due([mine("a", { ...soon, title: "  " })]), NOW, IDS).title).toBe("An event");
+  });
+});
+
+describe("the Join action id", () => {
+  it("round-trips a safe event id and refuses a wrong prefix, an empty, long, uppercase or slashed one, and a non-string", () => {
+    expect(joinActionId("abc-123")).toBe("join.abc-123");
+    expect(eventIdOfJoin("join.abc-123")).toBe("abc-123");
+    expect(joinActionId("x".repeat(59))).toBe(`join.${"x".repeat(59)}`);
+    for (const bad of ["x".repeat(60), "", "ABC", "a/b", "a b"]) expect(joinActionId(bad)).toBeNull();
+    for (const bad of ["open.abc", "join.", `join.${"x".repeat(60)}`, "join.ABC", "join.a/b", "abc", 5, null, undefined, {}]) expect(eventIdOfJoin(bad)).toBeNull();
+  });
+});
+
 describe("pruneSent", () => {
   it("drops starts over 2 hours old and caps the map at 200", () => {
     const old = { "o|1": NOW - 3 * 3_600_000, "k|2": NOW - 3_600_000 };
@@ -201,7 +267,6 @@ const ONLY_ME = "collab/v1/p/schedule-private";
 const PERSONAL = "collab/v1/p/schedule";
 const teamContext = { account: "acc", org: "org", workspace: "ws1" };
 const teamPrefix = (account = "acc") => `collab/v1/t/${collabScopeKey("workspace", { account, orgId: "org", workspaceId: "ws1" })}/schedule`;
-const ME_KEY = "schedule.reminders.me.v1";
 const SENT_KEY = "schedule.reminders.sent.v1";
 const PROBLEM = "Mini could not turn reminders on. Allow Schedule to use notifications and schedules, then try again.";
 
@@ -221,15 +286,16 @@ function harness(opts: { settings?: Record<string, unknown>; context?: Record<st
     return {};
   });
   const ctx = { context: opts.context ?? { workspace: "local:home" }, settings: opts.settings ?? { meetingReminders: true }, cap, invoke: async () => undefined, log } as never;
-  const islands = () => calls.filter((c) => c.cap === "notify").map((c) => c.args);
+  const islands = () => calls.filter((c) => c.cap === "notify" && c.op === "island").map((c) => c.args);
+  const cards = () => calls.filter((c) => c.cap === "notify" && c.op === "activity").map((c) => c.args);
   const writes = () => calls.filter((c) => c.cap === "storage.kv" && c.op === "set").map((c) => c.args.key as string);
   const schedules = () => calls.filter((c) => c.cap === "schedule");
-  return { kv, calls, log, ctx, islands, writes, schedules };
+  return { kv, calls, log, ctx, islands, cards, writes, schedules };
 }
 const saved = (o: Partial<ScheduleEvent>) => ({ value: event(o), seq: 1 });
 const worker = async () => (await import("../src/worker")).default;
 const tick = async (h: ReturnType<typeof harness>) => (await worker())["schedule.reminder.tick.v1"](undefined, h.ctx);
-const sync = async (h: ReturnType<typeof harness>, input?: { me?: unknown }) => (await worker())["schedule.reminder.sync.v1"](input as never, h.ctx);
+const sync = async (h: ReturnType<typeof harness>) => (await worker())["schedule.reminder.sync.v1"]({}, h.ctx);
 const clock = (now: number) => vi.spyOn(Date, "now").mockReturnValue(now);
 const SOON = { start: NOW + 3 * MIN, end: NOW + 30 * MIN };
 
@@ -258,26 +324,56 @@ describe("the reminder tick", () => {
     clock(NOW);
     const h = harness({ kv: { [`${ONLY_ME}/e/a`]: saved(SOON) } });
     expect(await tick(h)).toEqual({ told: 1 });
-    expect(h.islands()).toEqual([{ state: "working", text: "A private event starts in 3 min" }]);
-    expect(h.kv.get(SENT_KEY)).toMatchObject({ sent: { [`me:a|${SOON.start}`]: SOON.start }, shown: SOON.start });
+    expect(h.cards()).toMatchObject([{ op: "start", id: "meeting-reminder", kind: "generic", title: "A private event", subtitle: "Starting soon", endsAt: SOON.start }]);
+    expect(h.islands()).toEqual([]);
+    expect(h.kv.get(SENT_KEY)).toMatchObject({ sent: { [`me:a|${SOON.start}`]: SOON.start }, shown: SOON.start, via: "activity" });
     expect(await tick(h)).toEqual({ told: 0 });
-    expect(h.islands()).toHaveLength(1);
+    expect(h.cards()).toHaveLength(1);
+  });
+
+  it("tells Recipes once for each event about to start, a private one with no more than its card says", async () => {
+    clock(NOW);
+    const sent: unknown[] = [];
+    const h = harness({ context: teamContext, kv: { [ME_KEY]: ["me-1"], [`${teamPrefix()}/e/t`]: saved({ ...SOON, title: "Plan the week", attendees: [me] }), [`${ONLY_ME}/e/a`]: saved({ ...SOON, start: SOON.start + MIN, title: "Hidden diagnosis" }) } });
+    const plain = h.ctx as unknown as { cap: (c: string, op: string, a: Record<string, unknown>) => Promise<unknown> };
+    h.ctx = { ...plain, actor: { kind: "app", appId: "dev.mini.schedule" }, cap: async (c: string, op: string, a: Record<string, unknown>) => (c === "actions.invoke" ? { actions: [{ id: "recipes.trigger.event.v1" }] } : plain.cap(c, op, a)), invoke: async (_: string, i: unknown) => { sent.push(i); } } as never;
+    await tick(h);
+    await tick(h);
+    expect(sent).toEqual([
+      { event: "schedule.event.starting", payload: { eventId: "t", title: "Plan the week", startsAt: SOON.start } },
+      { event: "schedule.event.starting", payload: { title: "A private event", startsAt: SOON.start + MIN } },
+    ]);
+  });
+
+  it("names an Only me event to Recipes only once the person lets recipes read those, never on a yes to Chat alone, and never on its card", async () => {
+    for (const [settings, title] of [[{ chatReadsPrivate: true }, "A private event"], [{ recipesReadPrivate: true }, "Budget review"]] as const) {
+    clock(NOW);
+    const sent: { payload: unknown }[] = [];
+    const h = harness({ settings: { meetingReminders: true, ...settings }, kv: { [`${ONLY_ME}/e/a`]: saved({ ...SOON, title: "Budget review" }) } });
+    const plain = h.ctx as unknown as { cap: (c: string, op: string, a: Record<string, unknown>) => Promise<unknown> };
+    h.ctx = { ...plain, actor: { kind: "app", appId: "dev.mini.schedule" }, cap: async (c: string, op: string, a: Record<string, unknown>) => (c === "actions.invoke" ? { actions: [{ id: "recipes.trigger.event.v1" }] } : plain.cap(c, op, a)), invoke: async (_: string, i: { payload: unknown }) => { sent.push(i); } } as never;
+    await tick(h);
+    expect(sent.map((s) => s.payload)).toEqual([{ title, startsAt: SOON.start }]);
+    expect(h.cards()).toMatchObject([{ title: "A private event" }]);
+    }
   });
 
   it("PRIVACY: an Only me event puts no title or name in the island, the log or anything it writes", async () => {
     clock(NOW);
     const h = harness({ kv: { [`${ONLY_ME}/e/a`]: saved({ ...SOON, title: "Hidden diagnosis", host: { id: "u7", name: "Dr Quill" }, attendees: [{ id: "u8", name: "Pat Ient" }] }) } });
     await tick(h);
-    const seen = JSON.stringify([h.islands(), h.log.mock.calls, [...h.kv.entries()].filter(([k]) => !k.startsWith("collab/"))]);
+    const seen = JSON.stringify([h.cards(), h.islands(), h.log.mock.calls, [...h.kv.entries()].filter(([k]) => !k.startsWith("collab/"))]);
     for (const secret of ["Hidden diagnosis", "Dr Quill", "Pat Ient"]) expect(seen).not.toContain(secret);
-    expect(h.islands()).toEqual([{ state: "working", text: "A private event starts in 3 min" }]);
+    expect(h.cards()).toMatchObject([{ op: "start", id: "meeting-reminder", kind: "generic", title: "A private event", subtitle: "Starting soon", endsAt: SOON.start }]);
+    expect(h.cards()[0]).not.toHaveProperty("actions");
   });
 
   it("treats a personal-workspace room like Only me", async () => {
     clock(NOW);
     const h = harness({ kv: { [`${PERSONAL}/e/a`]: saved({ ...SOON, title: "Home thing" }) } });
     await tick(h);
-    expect(h.islands()).toEqual([{ state: "working", text: "A private event starts in 3 min" }]);
+    expect(h.cards()).toMatchObject([{ op: "start", id: "meeting-reminder", kind: "generic", title: "A private event", subtitle: "Starting soon", endsAt: SOON.start }]);
+    expect(h.cards()[0]).not.toHaveProperty("actions");
   });
 
   it("shows a team event's title and names only to people who host or are invited, once their id is saved", async () => {
@@ -285,21 +381,80 @@ describe("the reminder tick", () => {
     const team = { [`${teamPrefix()}/e/t`]: saved({ ...SOON, title: "Design review", attendees: [me] }) };
     const h = harness({ context: teamContext, kv: team });
     expect(await tick(h)).toEqual({ told: 0 });
-    expect(h.islands()).toEqual([]);
+    expect(h.cards()).toEqual([]);
     h.kv.set(ME_KEY, [me.id]);
     expect(await tick(h)).toEqual({ told: 1 });
-    expect(h.islands()).toEqual([{ state: "working", text: "Design review starts in 3 min · with Rico" }]);
+    expect(h.cards()).toMatchObject([{ op: "start", title: "Design review", subtitle: "With Rico", endsAt: SOON.start }]);
   });
 
-  it("sends rest once after the event has started, then stays quiet", async () => {
-    const h = harness({ kv: { [`${ONLY_ME}/e/a`]: saved(SOON) } });
+  it("goes on with the time left once the event has started, says when it is nearly over, and leaves when the time is up", async () => {
+    const h = harness({ context: teamContext, kv: { [ME_KEY]: [me.id], [`${teamPrefix()}/e/t`]: saved({ ...SOON, title: "Layoffs round two", attendees: [me], link: "https://meet.example/x" }) } });
     clock(NOW);
     await tick(h);
     clock(SOON.start + MIN);
     await tick(h);
-    expect(h.islands()).toEqual([{ state: "working", text: "A private event starts in 3 min" }, { state: "rest", text: "" }]);
     await tick(h);
-    expect(h.islands()).toHaveLength(2);
+    expect(h.cards().slice(1)).toEqual([{
+      op: "update", id: "meeting-reminder", title: "Your meeting is on", subtitle: "Counting down to the end", priority: "normal", tint: null,
+      startedAt: SOON.start, endsAt: SOON.end, staleAt: SOON.end + 2 * MIN, actions: [{ id: "join.t", label: "Join" }],
+    }]);
+    clock(SOON.end - 4 * MIN);
+    await tick(h);
+    await tick(h);
+    expect(h.cards().slice(2)).toMatchObject([{ op: "update", subtitle: "Ends in a few minutes", tint: "warn" }]);
+    clock(SOON.end);
+    await tick(h);
+    await tick(h);
+    expect(h.cards().slice(3)).toEqual([{ op: "end", id: "meeting-reminder", final: { title: "The planned time is up", subtitle: "Your event was planned to end now", icon: "clock" }, dismissAfterMs: 20_000 }]);
+    expect(h.kv.get(SENT_KEY)).toEqual({ sent: { [`t|${SOON.start}`]: SOON.start }, asked: expect.anything() });
+    // PRIVACY: nothing that names the meeting stays up while it runs (a screen is often shared then).
+    expect(JSON.stringify(h.cards().slice(1))).not.toMatch(/Layoffs|Rico/);
+    for (const c of h.cards()) expect(parseActivityCall(c)).toMatchObject({ ok: true, ignored: [] });
+    expect(h.islands()).toEqual([]);
+  });
+
+  it("follows an end that moves, and leaves without a word when the event is gone", async () => {
+    const key = `${ONLY_ME}/e/a`;
+    const h = harness({ kv: { [key]: saved(SOON) } });
+    clock(NOW);
+    await tick(h);
+    clock(SOON.start + MIN);
+    await tick(h);
+    expect(h.cards().at(-1)).toMatchObject({ op: "update", title: "Your event is on", actions: null });
+    h.kv.set(key, saved({ ...SOON, end: SOON.end + 30 * MIN }));
+    await tick(h);
+    expect(h.cards().at(-1)).toMatchObject({ op: "update", endsAt: SOON.end + 30 * MIN });
+    h.kv.delete(key);
+    await tick(h);
+    await tick(h);
+    expect(h.cards().slice(3)).toEqual([{ op: "end", id: "meeting-reminder", dismissAfterMs: 0 }]);
+  });
+
+  it("takes the card down at the start of an entry that lasts most of the day, and shows nothing for one never reminded of", async () => {
+    const h = harness({ kv: { [`${ONLY_ME}/e/a`]: saved({ ...SOON, end: SOON.start + 8 * 60 * MIN }) } });
+    clock(NOW);
+    await tick(h);
+    clock(SOON.start + MIN);
+    await tick(h);
+    expect(h.cards()).toMatchObject([{ op: "start" }, { op: "end", dismissAfterMs: 0 }]);
+    const late = harness({ kv: { [`${ONLY_ME}/e/a`]: saved(SOON) } });
+    await tick(late);
+    expect(late.cards()).toEqual([]);
+  });
+
+  it("the next event's reminder takes the place of the one that is on", async () => {
+    const next = { start: SOON.end, end: SOON.end + 30 * MIN };
+    const h = harness({ kv: { [`${ONLY_ME}/e/a`]: saved(SOON), [`${ONLY_ME}/e/b`]: saved(next) } });
+    clock(NOW);
+    await tick(h);
+    clock(SOON.start + MIN);
+    await tick(h);
+    clock(SOON.end - 4 * MIN);
+    expect(await tick(h)).toEqual({ told: 1 });
+    await tick(h);
+    clock(next.start);
+    await tick(h);
+    expect(h.cards().map((c) => [c.op, c.endsAt])).toEqual([["start", SOON.start], ["update", SOON.end], ["start", next.start], ["update", next.end]]);
   });
 
   it("does not record the reminder when the island call is refused, so the next minute tries again", async () => {
@@ -318,7 +473,7 @@ describe("the reminder tick", () => {
     await tick(h);
     expect(h.writes().length).toBeGreaterThan(0);
     for (const key of h.writes()) expect([ME_KEY, SENT_KEY]).toContain(key);
-    expect(h.calls.every((c) => ["storage.kv", "notify", "schedule"].includes(c.cap))).toBe(true);
+    expect(h.calls.every((c) => ["storage.kv", "notify", "schedule"].includes(c.cap) || (c.cap === "actions.invoke" && c.op === "list"))).toBe(true);
   });
 
   it("ignores events of other accounts", async () => {
@@ -328,43 +483,116 @@ describe("the reminder tick", () => {
       kv: { [ME_KEY]: [me.id], [`${teamPrefix("other")}/e/t`]: saved({ ...SOON, attendees: [me] }), [`${teamPrefix()}/e/ok`]: saved({ ...SOON, title: "Mine", attendees: [me] }) },
     });
     await tick(h);
-    expect(h.islands()).toEqual([{ state: "working", text: "Mine starts in 3 min · with Rico" }]);
+    expect(h.cards()).toMatchObject([{ title: "Mine", subtitle: "With Rico" }]);
+  });
+
+  it("starts a card with a countdown, a stale time and a Join button for a team event with a call", async () => {
+    clock(NOW);
+    const h = harness({ context: teamContext, kv: { [ME_KEY]: [me.id], [`${teamPrefix()}/e/t`]: saved({ ...SOON, title: "Design review", attendees: [me], link: "https://meet.example/x" }) } });
+    await tick(h);
+    expect(h.cards()).toEqual([{
+      op: "start", id: "meeting-reminder", kind: "generic", title: "Design review", subtitle: "With Rico", icon: "cal", priority: "high",
+      startedAt: NOW, endsAt: SOON.start, staleAt: SOON.start + MIN, actions: [{ id: "join.t", label: "Join" }],
+    }]);
+  });
+
+  it("falls back to the one text line when the card is refused", async () => {
+    clock(NOW);
+    const h = harness({ kv: { [`${ONLY_ME}/e/a`]: saved(SOON) } });
+    const cap = h.ctx as unknown as { cap: (c: string, op: string, a: Record<string, unknown>) => Promise<unknown> };
+    const inner = cap.cap;
+    cap.cap = async (c, op, a) => { if (op === "activity") throw new Error("no"); return inner(c, op, a); };
+    expect(await tick(h)).toEqual({ told: 1 });
+    expect(h.islands()).toEqual([{ state: "working", text: "A private event starts in 3 min" }]);
+    expect(h.kv.get(SENT_KEY)).toMatchObject({ shown: SOON.start, via: "island" });
+    clock(SOON.start + MIN);
+    await tick(h);
+    expect(h.islands()).toEqual([{ state: "working", text: "A private event starts in 3 min" }, { state: "rest", text: "" }]);
+  });
+
+  it("ends an earlier card when a later reminder can only be shown as the text line", async () => {
+    clock(NOW);
+    const h = harness({ kv: { [`${ONLY_ME}/e/a`]: saved(SOON), [SENT_KEY]: { sent: {}, shown: NOW + MIN, via: "activity" } } });
+    const cap = h.ctx as unknown as { cap: (c: string, op: string, a: Record<string, unknown>) => Promise<unknown> };
+    const inner = cap.cap;
+    cap.cap = async (c, op, a) => { if (op === "activity" && a.op === "start") throw new Error("no"); return inner(c, op, a); };
+    await tick(h);
+    expect(h.islands()).toEqual([{ state: "working", text: "A private event starts in 3 min" }]);
+    expect(h.cards().filter((c) => c.op === "end")).toEqual([{ op: "end", id: "meeting-reminder", dismissAfterMs: 0 }]);
+    expect(h.kv.get(SENT_KEY)).toMatchObject({ via: "island" });
+  });
+
+  it("takes a card down with an end that leaves nothing behind, and clears a line an older version wrote", async () => {
+    clock(NOW);
+    const card = harness({ kv: { [SENT_KEY]: { sent: {}, shown: NOW - 1, via: "activity" } } });
+    await tick(card);
+    expect(card.cards()).toEqual([{ op: "end", id: "meeting-reminder", dismissAfterMs: 0 }]);
+    expect(card.islands()).toEqual([]);
+    expect(card.kv.get(SENT_KEY)).toEqual({ sent: {} });
+    const old = harness({ kv: { [SENT_KEY]: { sent: {}, shown: NOW - 1 } } });
+    await tick(old);
+    expect(old.islands()).toEqual([{ state: "rest", text: "" }]);
+    expect(old.cards()).toEqual([]);
+  });
+
+  it("with the setting off takes down a card it showed earlier", async () => {
+    clock(NOW);
+    const h = harness({ settings: {}, kv: { [SENT_KEY]: { sent: {}, shown: NOW + 60_000, via: "activity" } } });
+    await tick(h);
+    expect(h.cards()).toEqual([{ op: "end", id: "meeting-reminder", dismissAfterMs: 0 }]);
+  });
+
+  it("turning reminders off in the app takes down a card too", async () => {
+    const h = harness({ settings: {}, kv: { [SENT_KEY]: { sent: {}, shown: NOW + 60_000, via: "activity" } } });
+    await sync(h);
+    expect(h.cards()).toEqual([{ op: "end", id: "meeting-reminder", dismissAfterMs: 0 }]);
+  });
+
+  it("clears an older text line when the next reminder is a card", async () => {
+    clock(NOW);
+    const h = harness({ kv: { [`${ONLY_ME}/e/a`]: saved(SOON), [SENT_KEY]: { sent: {}, shown: NOW + 1000 } } });
+    await tick(h);
+    expect(h.islands()).toEqual([{ state: "rest", text: "" }]);
+    expect(h.cards()).toHaveLength(1);
   });
 });
 
 describe("the reminder sync", () => {
-  it("on arms one schedule that checks every minute and stores the person's id once", async () => {
+  it("on arms one schedule that checks every minute and takes nothing to fill in", async () => {
     const h = harness();
-    expect(await sync(h, { me: me.id })).toEqual({ on: true });
-    expect(await sync(h, { me: me.id })).toEqual({ on: true });
+    expect(await sync(h)).toEqual({ on: true });
+    expect(await sync(h)).toEqual({ on: true });
     expect(h.schedules()[0]).toEqual({
       cap: "schedule", op: "set",
       args: { id: "meeting-reminders", every: 1, catchUp: false, action: "schedule.reminder.tick.v1", input: {}, label: "Meeting reminders", enabled: true },
     });
-    expect(h.kv.get(ME_KEY)).toEqual([me.id]);
-  });
-
-  it("keeps at most 8 ids, newest last, and ignores a non-string or over-long id", async () => {
-    const h = harness();
-    for (let i = 0; i < 10; i++) await sync(h, { me: `id${i}` });
-    expect(h.kv.get(ME_KEY)).toEqual(["id2", "id3", "id4", "id5", "id6", "id7", "id8", "id9"]);
-    await sync(h, { me: 42 });
-    await sync(h, { me: "x".repeat(201) });
-    await sync(h, { me: "" });
-    await sync(h);
-    expect(h.kv.get(ME_KEY)).toEqual(["id2", "id3", "id4", "id5", "id6", "id7", "id8", "id9"]);
+    expect(h.writes()).toEqual([]);
   });
 
   it("off removes the schedule", async () => {
     const h = harness({ settings: { meetingReminders: false } });
-    expect(await sync(h, { me: me.id })).toEqual({ on: false });
+    expect(await sync(h)).toEqual({ on: false });
     expect(h.schedules()).toEqual([{ cap: "schedule", op: "remove", args: { id: "meeting-reminders" } }]);
     expect(h.kv.has(ME_KEY)).toBe(false);
   });
 
-  it.each(["schedule", "storage.kv"])("says so in plain words instead of throwing when %s is refused", async (refuse) => {
+  it.each(["schedule"])("says so in plain words instead of throwing when %s is refused", async (refuse) => {
     const h = harness({ refuse });
-    expect(await sync(h, { me: me.id })).toEqual({ on: false, problem: PROBLEM });
+    expect(await sync(h)).toEqual({ on: false, problem: PROBLEM });
+  });
+});
+
+describe("who the person is, as the screen saves it", () => {
+  it("keeps the newest id last, at most 8, and ignores a non-string, empty or over-long id", () => {
+    let list: string[] = [];
+    for (let i = 0; i < 10; i++) list = withMe(list, `id${i}`) ?? list;
+    expect(list).toEqual(["id2", "id3", "id4", "id5", "id6", "id7", "id8", "id9"]);
+    for (const bad of [42, "", "x".repeat(201), undefined, "id9"]) expect(withMe(list, bad)).toBeNull();
+    expect(withMe(list, "id3")).toEqual(["id2", "id4", "id5", "id6", "id7", "id8", "id9", "id3"]);
+  });
+  it("reads only strings back", () => {
+    expect(readMeIds(["a", 1, null, "b"])).toEqual(["a", "b"]);
+    expect(readMeIds("a")).toEqual([]);
   });
 });
 
@@ -431,6 +659,12 @@ describe("the app turns the check on and off", () => {
     reply = { on: true };
     host.room.mockReset();
     host.call.mockReset();
+    host.kv.clear();
+    host.cap.mockReset();
+    host.cap.mockImplementation(async (_c: string, op: string, args: { key: string; value?: unknown }) => {
+      if (op === "set") { host.kv.set(args.key, args.value); return {}; }
+      return { value: host.kv.get(args.key) };
+    });
     host.room.mockImplementation(async (name: string) => name === PRIVATE_ROOM
       ? { scope: { key: "private", label: { workspace: "Me" }, kind: "personal" }, status: "connected", close: vi.fn(), update: vi.fn(), remove: vi.fn(), get: vi.fn() }
       : {
@@ -451,10 +685,11 @@ describe("the app turns the check on and off", () => {
     expect(syncs()).toHaveLength(0);
   });
 
-  it("turns the check on with who the person is, once", async () => {
+  it("saves who the person is, then turns the check on with nothing to fill in, once", async () => {
     await open();
     await setSetting(true);
-    expect(syncs()).toEqual([[SYNC, { me: "me" }]]);
+    expect(syncs()).toEqual([[SYNC, {}]]);
+    expect(host.kv.get(ME_KEY)).toEqual(["me"]);
     await setSetting(true);
     expect(syncs()).toHaveLength(1);
   });
@@ -462,15 +697,32 @@ describe("the app turns the check on and off", () => {
   it("turns the check on when the app opens with the setting already on", async () => {
     host.settings = { meetingReminders: true };
     await open();
-    expect(syncs()).toEqual([[SYNC, { me: "me" }]]);
+    expect(syncs()).toEqual([[SYNC, {}]]);
   });
 
-  it("sends no name in a workspace that has no teammates", async () => {
+  it("saves no name in a workspace that has no teammates", async () => {
     host.workspace = "local:home";
     host.selfId = undefined;
     await open();
     await setSetting(true);
     expect(syncs()).toEqual([[SYNC, {}]]);
+    expect(host.kv.has(ME_KEY)).toBe(false);
+  });
+
+  it("still turns the check on when who the person is cannot be saved", async () => {
+    host.cap.mockRejectedValue(new Error("no storage"));
+    await open();
+    await setSetting(true);
+    expect(syncs()).toEqual([[SYNC, {}]]);
+  });
+
+  it("saves nothing when the check is taken away", async () => {
+    await open();
+    await setSetting(true);
+    host.kv.clear();
+    await setSetting(false);
+    expect(syncs()).toHaveLength(2);
+    expect(host.kv.has(ME_KEY)).toBe(false);
   });
 
   it("shows the plain-words problem when Mini refuses", async () => {
@@ -499,6 +751,6 @@ describe("the app turns the check on and off", () => {
     host.scopeKey = "second";
     await act(async () => host.onScope?.({ key: "second", kind: "workspace" }));
     await settle();
-    expect(syncs()).toEqual([[SYNC, { me: "me" }], [SYNC, { me: "me" }]]);
+    expect(syncs()).toEqual([[SYNC, {}], [SYNC, {}]]);
   });
 });

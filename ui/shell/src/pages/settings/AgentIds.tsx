@@ -2,16 +2,17 @@
 // Authorization Grant for the MCP servers set to use them; this group is where the person names the issuer address,
 // copies the two documents to publish there, and sees which agent got an ID for which server.
 import { useEffect, useState } from "preact/hooks";
-import { Button, Checkbox, ErrorNote, Field, textPx } from "@mini/kit";
+import { Button, Checkbox, ErrorNote, Field } from "@mini/kit";
 import { api } from "../../api/client";
 import { eventTaps } from "../../state/store";
 import { useAction, useLoad } from "../common/hooks";
 import { ConfirmDialog, ErrorState, Loading } from "../common/ui";
+import type { PageProps } from "../common/shell";
 import { Setting, SettingGroup } from "./SettingsUi";
 import { byAgent, docText, issuerProblem, keyLine, liveGrants, nextKeyText, nextStep, rotateConfirmText, rotationUntil, type AgentIdsStatus } from "./agentIdsModel";
 import "./agentIds.css";
 
-export function AgentIds({ wagServers, toast }: { wagServers: number; toast: (msg: string) => void }) {
+export function AgentIds({ wagServers, toast }: { wagServers: number; toast: PageProps["toast"] }) {
   const st = useLoad(() => api.agentIds(), []);
   const act = useAction();
   const [draft, setDraft] = useState<string | undefined>();
@@ -23,7 +24,12 @@ export function AgentIds({ wagServers, toast }: { wagServers: number; toast: (ms
   const data: AgentIdsStatus | undefined = st.data;
   // A new ID was signed somewhere in Mini, or a switch changed (this lab's, from another window): show it at once.
   useEffect(() => {
-    const tap = (ev: { type: string }) => { if (ev.type === "wag.issued" || ev.type === "settings.changed") void st.reload(); };
+    const tap = (ev: { type: string; keys?: unknown }) => {
+      if (ev.type === "wag.issued") { void st.reload(); return; }
+      if (ev.type !== "settings.changed") return;
+      const keys = Array.isArray(ev.keys) ? ev.keys : [];
+      if (!keys.length || keys.some((k) => typeof k === "string" && (k === "labs.agentids" || k === "labs" || k.startsWith("mcp.")))) void st.reload();
+    };
     eventTaps.add(tap);
     return () => { eventTaps.delete(tap); };
   }, []);
@@ -54,7 +60,8 @@ export function AgentIds({ wagServers, toast }: { wagServers: number; toast: (ms
     if (r) { setDraft(undefined); toast(value.trim() ? "Issuer address saved" : "Issuer address removed"); void st.reload(); }
   };
   const copy = async (what: string, text: string) => {
-    try { await navigator.clipboard.writeText(text); toast(`${what} copied`); } catch { /* blocked */ }
+    try { await navigator.clipboard.writeText(text); toast(`${what} copied`); }
+    catch { toast("Mini could not copy it. Your system did not allow it.", undefined, "error"); }
   };
   const rotate = async () => {
     const r = await act.run(() => api.rotateAgentIdsKey(leaked));
@@ -72,7 +79,7 @@ export function AgentIds({ wagServers, toast }: { wagServers: number; toast: (ms
   const agents = byAgent(data.recent);
   return (
     <SettingGroup id="agent-ids" title="Agent IDs" sub={`Each agent signs in with its own ID that Mini signs and that lasts ${data.ttlSeconds} seconds, instead of a shared key.`}>
-      {step && <div class="muted" role="note" style={{ fontSize: textPx(12.5), padding: "var(--sp-1) 0" }}>Next: {step}</div>}
+      {step && <div class="muted" role="note" style={{ fontSize: "var(--fs-sm)", padding: "var(--sp-1) 0" }}>Next: {step}</div>}
       <Setting id="agent-ids-issuer" title="Issuer address" sub="Where you publish Mini's public keys for the servers' sign-in services to read."
         help="A server's sign-in service trusts this address once. Mini can't serve it from this computer, so publish the two documents below there, on any https site you control."
         control={<Button disabled={act.busy || !!problem || value.trim() === (data.issuer ?? "")} onClick={save}>Save</Button>} />
@@ -96,7 +103,7 @@ export function AgentIds({ wagServers, toast }: { wagServers: number; toast: (ms
             </span>
           )} />
       )}
-      <Setting id="agent-ids-live" title="Alive now" sub={live.length ? "Each badge is one agent's ID. It fades as it runs out, and nobody can use it after." : "No ID is alive. An agent gets one the moment it calls a server set to Agent IDs."} />
+      <Setting id="agent-ids-live" title="Alive now" sub={live.length ? "Each badge is one agent's ID. Its ring empties as it runs out, and nobody can use it after." : "No ID is alive. An agent gets one the moment it calls a server set to Agent IDs."} />
       {live.length > 0 && (
         <ul class="agent-id-badges" aria-label="Agent IDs alive now">
           {live.map(({ grant, left, seconds }) => (
@@ -111,9 +118,9 @@ export function AgentIds({ wagServers, toast }: { wagServers: number; toast: (ms
       )}
       <Setting id="agent-ids-recent" title="Recent IDs" sub={agents.length ? `${data.recent.length} given to ${agents.length} ${agents.length === 1 ? "agent" : "agents"}` : "None yet. They show here when an agent uses a server set to Agent IDs."} />
       {agents.length > 0 && (
-        <ul aria-label="Agents that got an ID" style={{ margin: 0, padding: "0 0 var(--sp-2) var(--sp-4)", fontSize: textPx(12.5) }}>
+        <ul aria-label="Agents that got an ID" style={{ margin: 0, padding: "0 0 var(--sp-2) var(--sp-4)", fontSize: "var(--fs-sm)" }}>
           {agents.map((a) => (
-            <li key={a.sub}><b>{a.name}</b> <span class="muted">· {a.count} for {a.servers.join(", ")} · last {new Date(a.last).toLocaleString()}</span><span class="mono muted" style={{ display: "block", fontSize: textPx(11) }}>{a.sub}</span></li>
+            <li key={a.sub}><b style={{ fontWeight: "var(--fw-semibold)" }}>{a.name}</b> <span class="muted">· {a.count} for {a.servers.join(", ")} · last {new Date(a.last).toLocaleString()}</span><span class="mono muted" style={{ display: "block", fontSize: "var(--fs-meta)" }}>{a.sub}</span></li>
           ))}
         </ul>
       )}

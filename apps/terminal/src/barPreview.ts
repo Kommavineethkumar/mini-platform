@@ -3,6 +3,7 @@
 // Terminal's own actions, the shell asks Terminal to draw what it would do. Pure: worked out here from what the view already
 // holds (its sessions, tabs and profiles); nothing is typed, spawned, cleared, stored or sent. Return in the bar runs the
 // action as before, through the usual path.
+import { enterWord } from "@mini/kit/src/platform";
 import { MAX_PANES, panes, rects, split, type Rect, type Tab } from "./layout";
 import { DEFAULT_PROFILE, type Profile } from "./profiles";
 import type { SessionView } from "./sessions";
@@ -20,6 +21,8 @@ export interface DryContext {
   profiles: readonly Profile[];
   /** Lines with text that a clear would take away in a session open here, or null when unknown. */
   linesOf?: (id: string) => number | null;
+  /** The folder of the project the person is in, where a new tab starts when nothing else says where (desk/model.ts). */
+  home?: string;
 }
 
 /** One line as it would be typed: shown with its control keys spelled out, and whether Return follows it. */
@@ -106,7 +109,7 @@ function inputRun(ask: DryAsk, ctx: DryContext): { run: TermDryRun; label: strin
   if (state === "missing") return { run, label: fitLabel(`No open session has the id “${short(id)}”, so nothing would be typed`, "No open session has that id, so nothing would be typed") };
   if (state === "ended") return { run, label: fitLabel(`“${name}” has ended, so nothing would be typed`) };
   const one = all.length === 1 ? short(all[0].text, 48) : null;
-  const label = one === "" ? fitLabel(`Return would be pressed in “${name}”`)
+  const label = one === "" ? fitLabel(`${enterWord()} would be pressed in “${name}”`)
     : one !== null
     ? runs ? fitLabel(`“${one}” would run in “${name}”`, `A command would run in “${name}”`) : fitLabel(`“${one}” would be typed into “${name}”, not run`, `Text would be typed into “${name}”, not run`)
     : runs === all.length ? fitLabel(`${plural(all.length, "line", "lines")} would run in “${name}”`)
@@ -131,7 +134,7 @@ function startRun(ask: DryAsk, ctx: DryContext): { run: TermDryRun; label: strin
   const asked = text(ask.input.profile);
   const prof = ctx.profiles.find((p) => p.id === asked) ?? DEFAULT_PROFILE;
   const cwd = text(ask.input.cwd);
-  const where = cwd ? short(cwd, 60) : prof.cwd ? short(prof.cwd, 60) : "the workspace folder";
+  const where = cwd ? short(cwd, 60) : prof.cwd ? short(prof.cwd, 60) : ctx.home && !ask.input.split ? short(ctx.home, 60) : "the workspace folder";
   const name = text(ask.input.name) ? short(text(ask.input.name) as string) : null;
   const dir = ask.input.split === "right" || ask.input.split === "down" ? ask.input.split : null;
   const tab = ctx.tabs.find((t) => t.key === ctx.activeTab);

@@ -1,15 +1,38 @@
 // Notebook pages (Lepiter-like): a page is a title plus snippets of prose, scripts and examples. Pure data and string work.
+import { isOpening, readable } from "./questions";
+
 export type SnippetKind = "text" | "script" | "example";
 export interface Snippet { id: string; kind: SnippetKind; source: string }
-export interface Page { id: string; title: string; snippets: Snippet[]; updated: number }
+export interface Page { id: string; title: string; snippets: Snippet[]; updated: number; /** Kept at the top of the page list. */ pinned?: boolean }
 
 const rid = (prefix: string): string => `${prefix}_${Math.random().toString(36).slice(2, 10)}`;
 
 export const newSnippet = (kind: SnippetKind, source = ""): Snippet => ({ id: rid("s"), kind, source });
 export const newPage = (title: string, now = Date.now()): Page => ({ id: rid("p"), title, snippets: [newSnippet("text")], updated: now });
+/** The same words and scripts as a new page, apart from the one it came from. */
+export const copyPage = (page: Page, title: string): Page => ({ ...newPage(title), snippets: page.snippets.map((s) => newSnippet(s.kind, s.source)) });
+
+/** `title`, or "title 2" and on when a page has it already, so that no two read alike and a [[link]] finds the right one. */
+export function freeTitle(pages: readonly Pick<Page, "title">[], title: string): string {
+  const name = title.trim() || "Untitled";
+  const taken = (t: string) => pages.some((p) => same(p.title, t));
+  let n = 1;
+  while (taken(n === 1 ? name : `${name} ${n}`)) n++;
+  return n === 1 ? name : `${name} ${n}`;
+}
+/** The name of a new page. */
+export const untitled = (pages: readonly Page[]): string => freeTitle(pages, "Untitled");
+
+/** The name a copy of `title` takes: "Orders copy", then "Orders copy 2" and so on while that one is taken. */
+export function copyTitle(pages: readonly Page[], title: string): string {
+  const base = `${title.trim() || "Untitled"} copy`;
+  let name = base;
+  for (let n = 2; pages.some((p) => same(p.title, name)); n++) name = `${base} ${n}`;
+  return name;
+}
 
 // --- links -----------------------------------------------------------------------------------------------------------------
-const WIKI = /\[\[([^\[\]\n]+)\]\]/g;
+const WIKI = /\[\[([^[\]\n]+)\]\]/g;
 const same = (a: string, b: string): boolean => a.trim().toLowerCase() === b.trim().toLowerCase();
 
 /** Distinct `[[Title]]` targets in text snippets, in order of appearance, first spelling kept. */
@@ -43,9 +66,13 @@ export type Block =
   | { type: "codeFence"; lang: string; text: string };
 
 // shortcut: no nested emphasis (bold inside italic), no `_italic_`, no reference links; upgrade if pages need richer prose.
-const INLINE = /`([^`\n]+)`|\*\*(.+?)\*\*|\*([^*\s][^*]*?)\*|\[\[([^\[\]\n]+)\]\]|\[([^\]\n]+)\]\(([^)\s]+)\)/g;
+const INLINE = /`([^`\n]+)`|\*\*(.+?)\*\*|\*([^*\s][^*]*?)\*|\[\[([^[\]\n]+)\]\]|\[([^\]\n]+)\]\(([^)\s]+)\)/g;
+
+/** A line longer than this shows as it is: a pattern that never closes would be searched for from every one of its characters. */
+const LINE_MOST = 10_000;
 
 function parseInline(s: string): Inline[] {
+  if (s.length > LINE_MOST && s.split("\n").some((l) => l.length > LINE_MOST)) return [{ type: "text", text: s }];
   const out: Inline[] = [];
   let last = 0;
   const text = (t: string) => { if (t) out.push({ type: "text", text: t }); };
@@ -63,6 +90,14 @@ function parseInline(s: string): Inline[] {
   return out;
 }
 
+/** `# Title ##` without its closing marks. Read from the end: a pattern for it can take minutes on a line made of spaces. */
+function headingText(raw: string): string {
+  const text = raw.trimEnd();
+  let end = text.length;
+  while (text[end - 1] === "#") end--;
+  return end > 0 && end < text.length && /\s/.test(text[end - 1]) ? text.slice(0, end).trimEnd() : text;
+}
+
 const LIST_ITEM = /^\s*(?:([-*+])|\d+[.)])\s+(.*)$/;
 
 export function parseBlocks(md: string): Block[] {
@@ -72,7 +107,7 @@ export function parseBlocks(md: string): Block[] {
   while (i < lines.length) {
     const line = lines[i];
     const fence = /^```\s*(\S*)/.exec(line);
-    const heading = /^(#{1,3})\s+(.*?)(?:\s+#+)?\s*$/.exec(line);
+    const heading = /^(#{1,3})\s+(\S.*)?$/s.exec(line);
     const item = LIST_ITEM.exec(line);
     if (!line.trim()) { i++; continue; }
     if (fence) {
@@ -81,7 +116,7 @@ export function parseBlocks(md: string): Block[] {
       i++; // the closing fence (an unclosed one runs to the end of the text)
       blocks.push({ type: "codeFence", lang: fence[1], text: body.join("\n") });
     } else if (heading) {
-      blocks.push({ type: "heading", level: heading[1].length as 1 | 2 | 3, inline: parseInline(heading[2]) });
+      blocks.push({ type: "heading", level: heading[1].length as 1 | 2 | 3, inline: parseInline(headingText(heading[2] ?? "")) });
       i++;
     } else if (item) {
       const ordered = !item[1];
@@ -112,9 +147,10 @@ export function toMarkdown(page: Page): string {
   const parts = page.snippets
     .map((s) => (s.kind === "text" ? s.source.trim() : `${OPEN[s.kind]}\n${s.source}\n\`\`\``))
     .filter(Boolean);
-  return [`# ${page.title}`, ...parts].join("\n\n") + "\n";
+  return `${[`# ${page.title}`, ...parts].join("\n\n")}\n`;
 }
 
+// A question (core/questions.ts) is a text snippet of its own.
 // shortcut: two text snippets in a row come back merged into one, and a text snippet quoting a moldscript fence is read as code.
 export function fromMarkdown(md: string, now = Date.now()): Page {
   const lines = md.replace(/\r\n?/g, "\n").split("\n");
@@ -127,7 +163,12 @@ export function fromMarkdown(md: string, now = Date.now()): Page {
   const flush = () => { const t = prose.join("\n").trim(); if (t) snippets.push(newSnippet("text", t)); prose = []; };
   for (let i = h1 ? first + 1 : 0; i < lines.length; i++) {
     const open = !otherFence && /^```moldscript(\s+example)?\s*$/.exec(lines[i]);
-    if (open) {
+    const end = !otherFence && isOpening(lines[i]) ? lines.findIndex((l, j) => j > i && l.startsWith("```")) : -1;
+    if (end > 0) {
+      flush();
+      snippets.push(newSnippet("text", lines.slice(i, end + 1).join("\n")));
+      i = end;
+    } else if (open) {
       flush();
       const body: string[] = [];
       for (i++; i < lines.length && lines[i] !== "```"; i++) body.push(lines[i]);
@@ -160,7 +201,7 @@ export function searchPages(pages: Page[], query: string): SearchHit[] {
   for (const page of pages) {
     if (page.title.toLowerCase().includes(q)) titles.push({ page, excerpt: page.title });
     for (const s of page.snippets) {
-      const flat = s.source.replace(/\s+/g, " ");
+      const flat = readable(s.source).replace(/\s+/g, " ");
       const at = flat.toLowerCase().indexOf(q);
       if (at >= 0) bodies.push({ page, snippetId: s.id, excerpt: excerpt(flat, at, q.length) });
     }

@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Icon, IconButton, Kbd } from "@mini/kit";
+import { Icon, IconButton, Kbd, useExit } from "@mini/kit";
 import { invalidFindRegex } from "./live";
 
 export interface FindState { open: boolean; query: string; caseSensitive: boolean; regex: boolean; index: number; count: number }
@@ -23,6 +23,8 @@ export function FindBar(props: {
   const { state: f } = props;
   const input = useRef<HTMLInputElement>(null);
   const composing = useRef(false);
+  const bar = useRef<HTMLDivElement>(null);
+  useExit(bar);
   const closed = useRef(false);
   const close = () => {
     if (closed.current) return;
@@ -53,7 +55,7 @@ export function FindBar(props: {
   const invalid = invalidFindRegex(f.regex, f.query);
   const label = invalid ? "Invalid regular expression" : findLabel(f);
   return (
-    <div class="findbar" role="search" aria-label="Find in terminal output" onKeyDown={(e) => {
+    <div ref={bar} class="findbar" role="search" aria-label="Find in terminal output" onKeyDown={(e) => {
       if (e.key !== "Escape" || e.defaultPrevented || e.repeat || closed.current ||
           composing.current || e.isComposing || e.keyCode === 229 ||
           e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
@@ -85,8 +87,9 @@ export function FindBar(props: {
           else changeQuery(value);
         }}
         onKeyDown={(e) => {
+          // Enter goes up, to older output: the search begins at the newest match, as in other terminals.
           if (closed.current || composing.current || e.isComposing || e.keyCode === 229) return;
-          if (e.key === "Enter") { e.preventDefault(); if (!e.repeat) step(e.shiftKey ? -1 : 1); }
+          if (e.key === "Enter") { e.preventDefault(); if (!e.repeat) step(e.shiftKey ? 1 : -1); }
         }}
       />
       {/* A quiet keycap says how to leave (empty) or how to step through matches (typed). */}
@@ -95,8 +98,8 @@ export function FindBar(props: {
       <span class="findn" aria-live="polite" data-empty={f.count === 0 && !!f.query}>{label}</span>
       <button type="button" class="fbtn" aria-pressed={f.caseSensitive} aria-label="Match case" title="Match case" onClick={() => toggle("caseSensitive")}>Aa</button>
       <button type="button" class="fbtn" aria-pressed={f.regex} aria-label="Regular expression" title="Regular expression" onClick={() => toggle("regex")}>.*</button>
-      <IconButton icon="up" label="Previous match" onClick={() => step(-1)} disabled={!f.query || invalid} />
-      <IconButton icon="down" label="Next match" onClick={() => step(1)} disabled={!f.query || invalid} />
+      <IconButton icon="up" label="Previous match" shortcut="Enter" onClick={() => step(-1)} disabled={!f.query || invalid} />
+      <IconButton icon="down" label="Next match" shortcut="Shift+Enter" onClick={() => step(1)} disabled={!f.query || invalid} />
       <IconButton icon="x" label="Close find" onClick={close} />
     </div>
   );

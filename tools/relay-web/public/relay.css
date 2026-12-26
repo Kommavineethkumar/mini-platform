@@ -97,16 +97,16 @@ a { color: inherit; text-decoration: none; }
 /* facts */
 .facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 0; margin: 0; border-radius: var(--r-xl); box-shadow: inset 0 0 0 1px var(--hair); overflow: hidden; }
 .facts dt, .facts dd { margin: 0; padding: 0 12px; border-top: 1px solid var(--hair); font-size: var(--fs-body); min-height: 38px; display: flex; align-items: center; line-height: 1.4; }
+.facts dd { overflow-wrap: anywhere; }
 .facts dt:first-of-type, .facts dt:first-of-type + dd { border-top: 0; }
 .facts dt { color: var(--muted); padding-right: 24px; }
-.facts dd { overflow-wrap: anywhere; }
 .facts dd.mono { font-size: calc(12px * var(--text-scale)); }
 
 /* welcome / add */
 .intro { display: flex; flex-direction: column; gap: 14px; }
-.intro .h-big { margin: 0; }
 .lead { margin: 0; color: var(--muted); font-size: var(--fs-lead); line-height: 1.55; max-width: 46ch; }
 .h-big { margin: 0 0 10px; font-size: calc(26px * var(--text-scale)); font-weight: 650; letter-spacing: var(--track-head); line-height: 1.15; }
+.intro .h-big { margin: 0; }
 .steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; border-radius: var(--r-xl); box-shadow: inset 0 0 0 1px var(--hair); overflow: hidden; counter-reset: s; }
 .steps li { display: flex; gap: 12px; align-items: flex-start; padding: 12px 14px; border-top: 1px solid var(--hair); font-size: var(--fs-body); line-height: 1.5; counter-increment: s; }
 .steps li:first-child { border-top: 0; }

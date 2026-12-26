@@ -32,13 +32,16 @@ impl Store {
         if !protect::kv_sealed(namespace) {
             return Ok(json.to_string());
         }
-        self.protection.seal("kv", &kv_aad(namespace, key), json)
+        let keys = [namespace, key];
+        let aad = mini_seal::AadRef::new("kv", "kv", "value", &keys);
+        self.protection.seal_ref("kv", aad, json)
     }
 
     /// Unseal and parse a stored kv value; the plaintext JSON is wiped once parsed.
     pub(crate) fn kv_value(&self, namespace: &str, key: &str, stored: &str) -> MiniResult<Value> {
-        self.protection
-            .open_with("kv", &kv_aad(namespace, key), stored, from_json)
+        let keys = [namespace, key];
+        let aad = mini_seal::AadRef::new("kv", "kv", "value", &keys);
+        self.protection.open_with_ref("kv", aad, stored, from_json)
     }
 
     /// Unseal and parse a stored kv value using a pre-fetched [`protect::BatchOpener`].
@@ -50,7 +53,9 @@ impl Store {
         key: &str,
         stored: &str,
     ) -> MiniResult<Value> {
-        opener.open_with(&kv_aad(namespace, key), stored, from_json)
+        let keys = [namespace, key];
+        let aad = mini_seal::AadRef::new("kv", "kv", "value", &keys);
+        opener.open_with_ref(aad, stored, from_json)
     }
 
     /// Compare a stored kv value against `expected`, short-circuiting without parsing JSON when a
@@ -69,7 +74,9 @@ impl Store {
             (None, Some(_)) => Ok(false),
             (Some(_), None) => Ok(false),
             (Some(s), Some(exp)) => {
-                opener.open_with(&kv_aad(namespace, key), s, |plain| {
+                let keys = [namespace, key];
+                let aad = mini_seal::AadRef::new("kv", "kv", "value", &keys);
+                opener.open_with_ref(aad, s, |plain| {
                     if expected_json.is_some_and(|ej| ej == plain) {
                         return Ok(true);
                     }
@@ -100,8 +107,9 @@ impl Store {
         if matches!(class, mini_seal::Classification::Damaged) {
             return Err(MiniError::internal("a stored value is damaged"));
         }
-        let aad = kv_aad(namespace, key);
-        self.protection.open_with("kv", &aad, stored, |plain| {
+        let keys = [namespace, key];
+        let aad = mini_seal::AadRef::new("kv", "kv", "value", &keys);
+        self.protection.open_with_ref("kv", aad, stored, |plain| {
             let keep = match class {
                 mini_seal::Classification::Sealed { kid, .. } => {
                     self.protection.active_kid("kv") == Some(kid.0)
@@ -111,15 +119,30 @@ impl Store {
             if keep {
                 Ok(Cow::Borrowed(stored))
             } else {
-                self.protection.seal("kv", &aad, plain).map(Cow::Owned)
+                self.protection.seal_ref("kv", aad, plain).map(Cow::Owned)
             }
         })
     }
 
     /// Unseal and parse a stored request; the plaintext JSON is wiped once parsed.
     pub(crate) fn request_value(&self, id: &str, stored: &str) -> MiniResult<ApprovalRequest> {
+        let keys = [id];
+        let aad = mini_seal::AadRef::new("requests", "requests", "json", &keys);
         self.protection
-            .open_with("requests", &req_aad(id), stored, from_json)
+            .open_with_ref("requests", aad, stored, from_json)
+    }
+
+    /// Batch variant of [`Self::request_value`] using a hoisted [`protect::BatchOpener`].
+    #[inline]
+    pub(crate) fn request_value_with(
+        &self,
+        opener: &protect::BatchOpener,
+        id: &str,
+        stored: &str,
+    ) -> MiniResult<ApprovalRequest> {
+        let keys = [id];
+        let aad = mini_seal::AadRef::new("requests", "requests", "json", &keys);
+        opener.open_with_ref(aad, stored, from_json)
     }
 
     /// `(summary, json)` as stored. While locked an audit row is still written, with its structure
@@ -129,12 +152,11 @@ impl Store {
             return Ok((e.summary.clone(), to_json(e)?));
         }
         if self.protection.is_ready() {
-            let s =
-                self.protection
-                    .seal("activity", &activity_aad(&e.id, "summary"), &e.summary)?;
-            let j = self
-                .protection
-                .seal("activity", &activity_aad(&e.id, "json"), &to_json(e)?)?;
+            let keys = [e.id.as_str()];
+            let s_aad = mini_seal::AadRef::new("activity", "activity", "summary", &keys);
+            let j_aad = mini_seal::AadRef::new("activity", "activity", "json", &keys);
+            let s = self.protection.seal_ref("activity", s_aad, &e.summary)?;
+            let j = self.protection.seal_ref("activity", j_aad, &to_json(e)?)?;
             return Ok((s, j));
         }
         let mut red = e.clone();
@@ -169,20 +191,39 @@ impl Store {
 
     /// Number of values per column that are not sealed yet (kv counts only namespaces that are sealed).
     pub fn count_unsealed(&self) -> MiniResult<Vec<(SealColumn, i64)>> {
+        let ready = self.protection.all_stores_ready();
+        let ep = self.protection.write_epoch().wrapping_add(1);
+        if ready
+            && self.all_sealed_clean_epoch.load(std::sync::atomic::Ordering::Acquire) == ep
+            && self.kv_cache_fresh()
+            && self.all_sealed_clean_epoch.load(std::sync::atomic::Ordering::Acquire) == ep
+        {
+            return Ok(SealColumn::ALL.iter().map(|&c| (c, 0)).collect());
+        }
+        if ready {
+            let _ = self.kv_cache_fresh();
+        }
         let conn = self.reader();
         let plain_list = protect::PLAIN_NAMESPACES
             .iter()
             .map(|n| format!("'{n}'"))
             .collect::<Vec<_>>()
             .join(",");
-        let mut out = Vec::new();
+        let mut out = Vec::with_capacity(SealColumn::ALL.len());
+        let mut total = 0i64;
         for c in SealColumn::ALL {
             let sql = match c {
                 SealColumn::KvValue => format!("SELECT COUNT(*) FROM kv WHERE value NOT LIKE 'mini-seal:%' AND namespace NOT IN ({plain_list})"),
                 _ => format!("SELECT COUNT(*) FROM {} WHERE {} NOT LIKE 'mini-seal:%'", c.table(), c.column()),
             };
             let n: i64 = conn.query_row(&sql, [], |r| r.get(0)).map_err(db_err)?;
+            total += n;
             out.push((c, n));
+        }
+        if total == 0 && ready && self.protection.all_stores_ready() && self.protection.write_epoch().wrapping_add(1) == ep {
+            self.all_sealed_clean_epoch.store(ep, std::sync::atomic::Ordering::Release);
+        } else {
+            self.all_sealed_clean_epoch.store(0, std::sync::atomic::Ordering::Release);
         }
         Ok(out)
     }
@@ -202,17 +243,41 @@ impl Store {
     pub fn checkpoint(&self) -> MiniResult<()> {
         let conn = self.conn();
         let _readers = self.readers.as_ref().map(|r| r.drain());
-        conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))
-            .map_err(db_err)
+        let res = conn
+            .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))
+            .map_err(db_err);
+        if let Some(p) = &self.wal_shm {
+            p.invalidate_and_remap();
+        }
+        res
     }
 
     pub fn vacuum(&self) -> MiniResult<()> {
         let conn = self.conn();
         let _readers = self.readers.as_ref().map(|r| r.drain());
-        conn.execute_batch("VACUUM").map_err(db_err)
+        let res = conn.execute_batch("VACUUM").map_err(db_err);
+        if let Some(p) = &self.wal_shm {
+            p.invalidate_and_remap();
+        }
+        res
     }
 
     // ------------------------------------------------------------ retention deletes
+
+    /// Delete kv rows of `app:<app_id>:*` whose key starts with `key_prefix` and were last written at `since` or later.
+    pub fn kv_delete_since(&self, app_id: &str, key_prefix: &str, since: i64) -> MiniResult<usize> {
+        let ns = format!("app:{app_id}:");
+        let (Some(nu), Some(ku)) = (next_prefix(&ns), next_prefix(key_prefix)) else { return Ok(0) };
+        let deleted = self.delete_batched(
+            "kv",
+            "namespace >= ?1 AND namespace < ?2 AND key >= ?3 AND key < ?4 AND updated_at >= ?5",
+            params![ns, nu, key_prefix, ku, since],
+        );
+        // As below: a failed run may still have deleted rows.
+        self.docs_clear_prefix(&ns);
+        self.kv_cache.invalidate_namespace_prefix(&ns);
+        deleted
+    }
 
     /// Delete kv rows of `app:<app_id>:*` whose key starts with `key_prefix` and were last written before `cutoff`.
     pub fn kv_delete_older(
@@ -240,6 +305,7 @@ impl Store {
         };
         // Batches commit one by one, so a failed run may still have deleted rows: clear either way.
         self.docs_clear_prefix(&ns);
+        self.kv_cache.invalidate_namespace_prefix(&ns);
         deleted
     }
 
@@ -258,7 +324,11 @@ impl Store {
             let n = {
                 let conn = self.conn();
                 let mut st = conn.prepare_cached(&sql).map_err(db_err)?;
-                st.execute(args).map_err(db_err)?
+                let n = st.execute(args).map_err(db_err)?;
+                if table == "kv" && n > 0 {
+                    self.kv_cache.clear_all();
+                }
+                n
             };
             total += n;
             if n < DELETE_BATCH {
@@ -271,6 +341,17 @@ impl Store {
 
     /// Every sealed kv row of the app namespaces, unsealed: `(namespace, key, value, updated_at)`. For export.
     pub fn kv_dump(&self) -> MiniResult<Vec<(String, String, Value, i64)>> {
+        let mut out = Vec::new();
+        self.kv_dump_each(|ns, k, v, at| {
+            out.push((ns.to_string(), k.to_string(), v, at));
+            Ok(())
+        })?;
+        Ok(out)
+    }
+
+    /// The same, one row at a time, so that what is made of a row can take the place of the row itself: a backup reads everything
+    /// once, and holding all of it as values beside the file would need several times its size.
+    pub fn kv_dump_each(&self, mut row: impl FnMut(&str, &str, Value, i64) -> MiniResult<()>) -> MiniResult<()> {
         let raw: Vec<(String, String, String, i64)> = {
             let conn = self.reader();
             let mut st = conn
@@ -281,14 +362,12 @@ impl Store {
                 .map_err(db_err)?;
             rows.collect::<Result<_, _>>().map_err(db_err)?
         };
-        let mut out = Vec::new();
         for (ns, k, v, at) in raw {
-            if !protect::kv_sealed(&ns) {
-                continue;
+            if protect::kv_sealed(&ns) {
+                row(&ns, &k, self.kv_value(&ns, &k, &v)?, at)?;
             }
-            out.push((ns.clone(), k.clone(), self.kv_value(&ns, &k, &v)?, at));
         }
-        Ok(out)
+        Ok(())
     }
 
     /// Namespaces of apps whose name starts with `app:<app_id>:` that hold `key`.
@@ -354,6 +433,9 @@ impl Store {
             ));
             drop(conn);
             // `execute_batch` runs its statements one by one: clear even when a later one failed.
+            self.kv_cache.clear_all();
+            self.all_sealed_clean_epoch
+                .store(0, std::sync::atomic::Ordering::Release);
             self.docs_clear_prefix("");
             self.protection.history_index().invalidate();
             erased.map_err(db_err)?;
@@ -377,7 +459,43 @@ impl Store {
 
     // ------------------------------------------------------------ history
 
+    /// The column that says which workspace a visit was in. It is not a migration: one would lock this profile to every older
+    /// Mini, which reads and writes the table by column name and so passes over a column it does not know. It is added the first
+    /// time a visit says its workspace, so a profile where none ever does stays as it was.
+    pub(crate) fn history_place_column(&self) -> MiniResult<()> {
+        if self.history_places.load(Ordering::SeqCst) {
+            return Ok(());
+        }
+        let mut conn = self.conn();
+        let tx = conn
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+            .map_err(db_err)?;
+        // Another process with this profile open may have been first.
+        if !has_history_places(&tx)? {
+            tx.execute_batch(
+                "ALTER TABLE history ADD COLUMN workspace TEXT;
+                 CREATE INDEX IF NOT EXISTS history_workspace ON history (workspace, visited_at) WHERE workspace IS NOT NULL;",
+            )
+            .map_err(db_err)?;
+        }
+        tx.commit().map_err(db_err)?;
+        self.history_places.store(true, Ordering::SeqCst);
+        Ok(())
+    }
+
+    /// What to select for a visit's workspace.
+    pub(crate) fn history_place_sql(&self) -> &'static str {
+        if self.history_places.load(Ordering::SeqCst) {
+            "workspace"
+        } else {
+            "NULL"
+        }
+    }
+
     pub fn history_insert(&self, e: &HistoryEntry) -> MiniResult<()> {
+        if e.workspace.is_some() {
+            self.history_place_column()?;
+        }
         let epoch = self.protection.write_epoch();
         let url = self
             .protection
@@ -387,20 +505,8 @@ impl Store {
             .seal("history", &hist_aad(&e.id, "title"), &e.title)?;
         let conn = self.conn();
         let _guard = self.protection.write_guard(epoch)?;
-        let mut st = conn
-            .prepare_cached("INSERT INTO history (id, visited_at, actor_kind, run_id, app_id, url, title, profile) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)")
-            .map_err(db_err)?;
-        st.execute(params![
-            e.id,
-            e.visited_at,
-            e.actor.kind,
-            e.actor.run,
-            e.actor.app,
-            url,
-            title,
-            e.actor.profile
-        ])
-        .map_err(db_err)?;
+        insert_history(&conn, "INSERT", e, &url, &title)?;
+        self.refresh_shm_after_write(&conn);
         self.protection.history_index().inserted(e);
         Ok(())
     }
@@ -417,6 +523,7 @@ impl Store {
             .map_err(db_err)?;
         let changed = st.execute(params![id, t]).map_err(db_err)? > 0;
         if changed {
+            self.refresh_shm_after_write(&conn);
             self.protection.history_index().titled(id, title);
         }
         Ok(changed)
@@ -445,7 +552,10 @@ impl Store {
         q: &HistoryQuery,
         before_row: Option<(i64, &str)>,
     ) -> MiniResult<Vec<HistoryEntry>> {
-        let mut sql = String::from("SELECT id, visited_at, actor_kind, run_id, app_id, url, title, profile FROM history WHERE 1 = 1");
+        let mut sql = format!(
+            "SELECT id, visited_at, actor_kind, run_id, app_id, url, title, profile, {} FROM history WHERE 1 = 1",
+            self.history_place_sql()
+        );
         let mut p: Vec<Box<dyn rusqlite::ToSql>> = Vec::new();
         for (v, col) in [(&q.actor_kind, "actor_kind"), (&q.run, "run_id")] {
             if let Some(v) = v {
@@ -526,6 +636,7 @@ impl Store {
                 String,
                 String,
                 Option<String>,
+                Option<String>,
             )> = {
                 let conn = self.reader();
                 let mut st = conn.prepare_cached(&full).map_err(db_err)?;
@@ -540,6 +651,7 @@ impl Store {
                             r.get(5)?,
                             r.get(6)?,
                             r.get(7)?,
+                            r.get(8)?,
                         ))
                     })
                     .map_err(db_err)?;
@@ -549,7 +661,7 @@ impl Store {
             if let Some((id, at, ..)) = raw.last() {
                 cursor = Some((*at, id.clone()));
             }
-            for (id, at, kind, run, app, url, title, profile) in raw {
+            for (id, at, kind, run, app, url, title, profile, workspace) in raw {
                 let url = opener.open(&hist_aad(&id, "url"), &url)?;
                 let title = opener.open(&hist_aad(&id, "title"), &title)?;
                 // A token has no whitespace, so matching title and url separately equals matching "{title} {url}".
@@ -571,6 +683,7 @@ impl Store {
                         app,
                         profile,
                     },
+                    workspace,
                 });
                 if out.len() >= limit {
                     return Ok(out);
@@ -620,6 +733,57 @@ impl Store {
         self.history_delete_where("profile = ?1", Some(Box::new(profile.to_string())))
     }
 
+    /// Every visit that says it was made in `workspace`, from `since` on when it is given.
+    pub fn history_delete_workspace(&self, workspace: &str, since: Option<i64>) -> MiniResult<usize> {
+        if !self.history_places.load(Ordering::SeqCst) {
+            return Ok(0);
+        }
+        let deleted = self.delete_batched(
+            "history",
+            "workspace = ?1 AND visited_at >= ?2",
+            &[&workspace, &since.unwrap_or(i64::MIN)],
+        );
+        self.protection.history_index().invalidate();
+        deleted
+    }
+
+    /// Visits that do not say their workspace, by exactly what the Browser's own list of one workspace has for them: the time,
+    /// who, the profile and the address. A visit that differs in any of these may be another workspace's, and stays.
+    pub fn history_delete_unplaced(&self, visits: &[UnplacedVisit]) -> MiniResult<usize> {
+        let place = self.history_place_sql();
+        let sql = format!("SELECT id, url FROM history WHERE visited_at = ?1 AND actor_kind = ?2 AND profile IS ?3 AND {place} IS NULL");
+        let mut gone = Vec::new();
+        // All are found before the first one goes: with the key missing nothing is deleted.
+        for v in visits {
+            let rows: Vec<(String, String)> = {
+                let conn = self.reader();
+                let mut st = conn.prepare_cached(&sql).map_err(db_err)?;
+                let rows = st
+                    .query_map(params![v.visited_at, v.kind, v.profile], |r| Ok((r.get(0)?, r.get(1)?)))
+                    .map_err(db_err)?;
+                rows.collect::<Result<_, _>>().map_err(db_err)?
+            };
+            for (id, url) in rows {
+                if self.protection.open("history", &hist_aad(&id, "url"), &url)? == v.url {
+                    gone.push(id);
+                }
+            }
+        }
+        let mut n = 0;
+        for id in &gone {
+            n += self.history_delete_id(id)?;
+        }
+        Ok(n)
+    }
+
+    /// How many visits do not say their workspace, from `since` on when it is given.
+    pub fn history_count_unplaced(&self, since: Option<i64>) -> MiniResult<i64> {
+        let sql = format!("SELECT COUNT(*) FROM history WHERE visited_at >= ?1 AND {} IS NULL", self.history_place_sql());
+        self.reader()
+            .query_row(&sql, [since.unwrap_or(i64::MIN)], |r| r.get(0))
+            .map_err(db_err)
+    }
+
     pub fn history_delete_agent(&self) -> MiniResult<usize> {
         self.history_delete_where("actor_kind = 'agent'", None)
     }
@@ -636,6 +800,27 @@ impl Store {
         }
         Ok(n)
     }
+}
+
+pub(crate) fn has_history_places(conn: &Connection) -> MiniResult<bool> {
+    conn.query_row("SELECT 1 FROM pragma_table_info('history') WHERE name = 'workspace'", [], |_| Ok(()))
+        .optional()
+        .map(|r| r.is_some())
+        .map_err(db_err)
+}
+
+/// Write one visit with its sealed address and title. `verb` is `INSERT` or `INSERT OR IGNORE`. The workspace is named only when
+/// the visit says it: until one does, the table has no such column. Returns whether a row was added.
+pub(crate) fn insert_history(conn: &Connection, verb: &str, e: &HistoryEntry, url: &str, title: &str) -> MiniResult<bool> {
+    let (col, val) = if e.workspace.is_some() { (", workspace", ", ?9") } else { ("", "") };
+    let sql = format!("{verb} INTO history (id, visited_at, actor_kind, run_id, app_id, url, title, profile{col}) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8{val})");
+    let mut st = conn.prepare_cached(&sql).map_err(db_err)?;
+    let a = &e.actor;
+    let mut p: Vec<&dyn rusqlite::ToSql> = vec![&e.id, &e.visited_at, &a.kind, &a.run, &a.app, &url, &title, &a.profile];
+    if e.workspace.is_some() {
+        p.push(&e.workspace);
+    }
+    Ok(st.execute(p.as_slice()).map_err(db_err)? > 0)
 }
 
 pub(crate) fn hist_aad(id: &str, column: &str) -> Aad {
@@ -665,6 +850,19 @@ pub struct HistoryEntry {
     pub title: String,
     pub visited_at: i64,
     pub actor: HistoryActor,
+    /// The id of the workspace the visit was made in, when the Browser said it (Labs: History by workspace). Plain, like the actor.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workspace: Option<String>,
+}
+
+/// A visit as the Browser's own list has it, to find the host's row for it ([`Store::history_delete_unplaced`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnplacedVisit {
+    pub url: String,
+    pub visited_at: i64,
+    /// `person` or `agent`.
+    pub kind: &'static str,
+    pub profile: Option<String>,
 }
 
 #[derive(Debug, Clone, Default)]

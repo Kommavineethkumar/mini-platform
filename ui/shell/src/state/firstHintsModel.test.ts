@@ -65,7 +65,7 @@ describe("the line", () => {
     expect(win.keys).toEqual(["Ctrl", "K"]);
     expect(win.spoken).toBe("Tip: open search from anywhere with Control K.");
   });
-  it("shows a moved key or a Hyper chord as it is", () => {
+  it("shows a moved key or a Hyper shortcut as it is", () => {
     expect(hintLine("split", "Mod+Shift+2", "mac").text).toBe("Split into two panes with ⇧⌘2");
     expect(hintLine("palette", "Hyper+Space", "linux").keys).toEqual(["Hyper", "Space"]);
   });

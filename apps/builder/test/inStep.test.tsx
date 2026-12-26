@@ -1,9 +1,10 @@
 // @vitest-environment happy-dom
 // Keeping the board and session in step (Trail, Labs): an app put on a board, or sent for feedback in a review session, keeps
 // changing here. Builder keeps what it last sent to each place (per app, on this device) and, when the app now differs, offers one
-// line, "The board and the review session show an older version." with Update. Update asks Canvas (`work.feedback.canvas`) and
-// Creative (`work.feedback.creative`), each only where it is behind; the line then says what came of it and goes. A place not
-// open, older or silent: one plain sentence naming it, nothing changed here for it.
+// line in its own words of what it sent, "Sent an older version to the board and the review session", with Update (Say only what
+// was confirmed: never "The board shows an older version"). Update asks Canvas (`work.feedback.canvas`) and Creative
+// (`work.feedback.creative`), each only where it is behind; the line then says what their answers said and goes. A place not
+// open, older or silent: the kit's "Canvas board not confirmed", what to do in its title, nothing changed here for it.
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -15,9 +16,10 @@ import type { HostModel } from "../src/core/app/model";
 import type { SmokeResult } from "../src/core/app/smoke";
 import { draftOf } from "../src/core/blueprints";
 import { canvasOutline, toCanvas } from "../src/core/handoff";
+import { TRAIL_BOARD_NOT_CONFIRMED, TRAIL_REVIEW_NOT_CONFIRMED } from "@mini/kit";
 import {
-  ABSENT_WORDS, BEHIND_WORDS, behindShort, behindWords, BOARD_UPDATED_MS, BOARDS_LIMITS, boardBehind, BOTH_BEHIND_WORDS, inStepSaid, keepSent, outlineNow, readBoards, REFUSED_WORDS,
-  screenBehind, SESSION_ABSENT_WORDS, SESSION_BEHIND_WORDS, SESSION_REFUSED_WORDS, sentFor, sentScreenFor, sessionToldWords, storedBoards, updatedWords,
+  ABSENT_WORDS, absentHint, BEHIND_WORDS, behindShort, behindWords, BOARD_UPDATED_MS, BOARDS_LIMITS, boardBehind, BOTH_BEHIND_WORDS, inStepSaid, keepSent, keepUpdated, outlineNow, readBoards,
+  REFUSED_WORDS, screenBehind, SESSION_ABSENT_WORDS, SESSION_BEHIND_WORDS, SESSION_REFUSED_WORDS, sentFor, sentScreenFor, sentTimesFor, sessionToldWords, storedBoards, updatedWords,
 } from "../src/core/inStep";
 import { Store } from "../src/core/persist";
 import type { Draft } from "../src/core/types";
@@ -66,13 +68,21 @@ describe("Keeping the board in step, as Builder reads it", () => {
     expect(Object.keys(book[0] ?? {})).toEqual(["project", "outline"]);
   });
 
-  it("says which places are behind, as a sentence and as the strip's short words", () => {
+  it("says which places this device sent an older version, as a sentence and as the strip's short words, claiming nothing of them", () => {
     expect(behindWords(["canvas"])).toBe(BEHIND_WORDS);
     expect(behindWords(["creative"])).toBe(SESSION_BEHIND_WORDS);
     expect(behindWords(["canvas", "creative"])).toBe(BOTH_BEHIND_WORDS);
-    expect(behindShort(["canvas"])).toBe("Older version on the board");
-    expect(behindShort(["creative"])).toBe("Older version in the review session");
-    expect(behindShort(["canvas", "creative"])).toBe("Older version on the board and in the review session");
+    expect(BEHIND_WORDS).toBe("This app has changed since it was last sent to the board.");
+    expect(SESSION_BEHIND_WORDS).toBe("This app has changed since it was last sent to the review session.");
+    expect(BOTH_BEHIND_WORDS).toBe("This app has changed since it was last sent to the board and the review session.");
+    // The words of Where this app is's rows ("Sent an older version"), naming the place.
+    expect(behindShort(["canvas"])).toBe("Sent an older version to the board");
+    expect(behindShort(["creative"])).toBe("Sent an older version to the review session");
+    expect(behindShort(["canvas", "creative"])).toBe("Sent an older version to the board and the review session");
+    // Nothing here says what the board or the session shows: that is only said from their answers.
+    for (const w of [BEHIND_WORDS, SESSION_BEHIND_WORDS, BOTH_BEHIND_WORDS, ...(["canvas", "creative"] as const).map((t) => behindShort([t]))]) {
+      expect(w, w).not.toMatch(/\bshows?\b|older version (on|in) /i);
+    }
   });
 
   it("says what changed on the board in plain words", () => {
@@ -89,12 +99,22 @@ describe("Keeping the board in step, as Builder reads it", () => {
       .toEqual({ text: "Updated: board up to date; session up to date.", ok: true });
     expect(inStepSaid({ creative: { state: "updated", added: 2, gone: 0 } })).toEqual({ text: sessionToldWords(2, 0), ok: true });
     expect(sessionToldWords(2, 1)).toBe("Review session told: 2 new, 1 not in the app now.");
+    // Confirmed: Creative answered that nothing changed, so the session has this version, by its own word.
+    expect(sessionToldWords(0, 0)).toBe("The review session already has this version.");
     expect(inStepSaid({ canvas: { state: "updated", added: 1, gone: 0 }, creative: { state: "absent" } }))
-      .toEqual({ text: `Board updated: 1 new. ${SESSION_ABSENT_WORDS}`, ok: false });
+      .toEqual({ text: "Board updated: 1 new. Creative review not confirmed.", ok: false, hint: "Creative didn't answer. Open it and press Update again." });
     expect(inStepSaid({ canvas: { state: "absent" }, creative: { state: "updated", added: 0, gone: 2 } }))
-      .toEqual({ text: `${ABSENT_WORDS} Review session told: 2 not in the app now.`, ok: false });
+      .toEqual({ text: "Canvas board not confirmed. Review session told: 2 not in the app now.", ok: false, hint: "Canvas didn't answer. Open it and press Update again." });
     expect(inStepSaid({ canvas: { state: "refused" }, creative: { state: "refused" } })).toEqual({ text: `${REFUSED_WORDS} ${SESSION_REFUSED_WORDS}`, ok: false });
-    expect(SESSION_ABSENT_WORDS).toBe("Creative isn't open. Open it and try again.");
+    // No answer from either: the kit's words for both, one hint naming both apps.
+    expect(inStepSaid({ canvas: { state: "absent" }, creative: { state: "absent" } }))
+      .toEqual({ text: "Canvas board not confirmed. Creative review not confirmed.", ok: false, hint: absentHint(["canvas", "creative"]) });
+    expect(absentHint(["canvas", "creative"])).toBe("Canvas and Creative didn't answer. Open them and press Update again.");
+    // Alone, the kit's words as the panels say them.
+    expect(inStepSaid({ canvas: { state: "absent" } })).toEqual({ text: TRAIL_BOARD_NOT_CONFIRMED, ok: false, hint: absentHint(["canvas"]) });
+    expect(inStepSaid({ creative: { state: "absent" } })).toEqual({ text: TRAIL_REVIEW_NOT_CONFIRMED, ok: false, hint: absentHint(["creative"]) });
+    expect(ABSENT_WORDS).toBe("Canvas board not confirmed");
+    expect(SESSION_ABSENT_WORDS).toBe("Creative review not confirmed");
   });
 });
 
@@ -139,12 +159,17 @@ const mount = async (f: ReturnType<typeof fakeHost>) => {
   await settle();
 };
 const sentBefore = (outline: WorkOutline, screen?: WorkScreenPart[]) => storedBoards([{ project: PROJECT, outline, ...(screen ? { screen } : {}) }]);
+/** What the book holds after a send from here: what went, and when (Every step has its moment). */
+const sentNow = (outline: WorkOutline, screen?: WorkScreenPart[]) => storedBoards([{ project: PROJECT, outline, ...(screen ? { screen } : {}), sentAt: expect.any(Number) }]);
+/** After a confirmed Update of what was sent before (an older book, no time): what the place holds now, and when it was updated. */
+const updatedNow = (outline: WorkOutline, screen?: WorkScreenPart[]) => storedBoards([{ project: PROJECT, outline, ...(screen ? { screen } : {}), updatedAt: [expect.any(Number)] }]);
 
 describe("Keeping the board in step on the working screen (Labs, Trail)", () => {
   it("shows one line with Update only when the app was put on a board and changed since", async () => {
     await mount(fakeHost({ kept: sentBefore(OLD) }));
     expect(line()?.textContent).toBe(`${behindShort(["canvas"])}Update`);
     expect(line()?.querySelector(".bd-around-words")?.getAttribute("title")).toBe(BEHIND_WORDS);
+    expect(line()?.textContent).toBe("Sent an older version to the boardUpdate");
     expect(updateButton()?.getAttribute("aria-label")).toBe("Update the board");
     expect(line()?.querySelector(".bd-around-said")?.getAttribute("role")).toBe("status");
     expect(root.querySelectorAll("section.bd-around")).toHaveLength(1);
@@ -175,29 +200,61 @@ describe("Keeping the board in step on the working screen (Labs, Trail)", () => 
     expect(f.update).toHaveBeenCalledTimes(1);
     expect(f.rest).toHaveBeenCalled();
     expect(line()?.textContent).toBe("Board updated: 3 new, 1 not in the app now.");
-    expect(f.stored.at(-1)).toEqual(sentBefore(NOW, SCREEN_NOW));
+    expect(f.stored.at(-1)).toEqual(updatedNow(NOW, SCREEN_NOW));
     await act(async () => { vi.advanceTimersByTime(BOARD_UPDATED_MS + 10); });
     expect(line()?.textContent).toBe("");
   });
 
-  it("Canvas not open, older, silent, or failing: says so in one plain line, keeps the button, and changes nothing here", async () => {
-    const cases: [Update | null, string][] = [
-      [vi.fn<Update>(async () => ({ state: "absent" })), ABSENT_WORDS],
-      [null, ABSENT_WORDS],
-      [vi.fn<Update>(async () => { throw new Error("no answer"); }), ABSENT_WORDS],
-      [vi.fn<Update>(async () => ({ state: "refused" })), REFUSED_WORDS],
+  it("Canvas not open, older, silent, or failing: says it is not confirmed in one line, keeps the one button, and changes nothing here", async () => {
+    const HINT = "Canvas didn't answer. Open it and press Update again.";
+    const cases: [Update | null, string, string | null][] = [
+      [vi.fn<Update>(async () => ({ state: "absent" })), ABSENT_WORDS, HINT],
+      [null, ABSENT_WORDS, HINT],
+      [vi.fn<Update>(async () => { throw new Error("no answer"); }), ABSENT_WORDS, HINT],
+      // Canvas answered that it would not: its word, said as such, with nothing to add.
+      [vi.fn<Update>(async () => ({ state: "refused" })), REFUSED_WORDS, null],
     ];
-    for (const [update, words] of cases) {
+    for (const [update, words, hint] of cases) {
       render(null, root);
       const f = fakeHost({ kept: sentBefore(OLD), update });
       await mount(f);
       await act(async () => { updateButton()?.click(); });
       await settle();
-      expect(line()?.textContent).toBe(`${words}Update`);
+      const msg = line()?.querySelector<HTMLElement>(".bd-around-msg");
+      // On screen: the words alone (no "Sent an older version" beside them), then the one Update.
+      expect(msg?.querySelector(".ell")?.textContent).toBe(words);
+      expect(line()?.querySelector(".bd-around-words")).toBeNull();
+      expect(line()?.querySelectorAll("button")).toHaveLength(1);
+      expect(updateButton()?.getAttribute("aria-label")).toBe("Update the board");
+      // What to do: in the title, and read out after the words in the polite live region.
+      expect(msg?.getAttribute("title")).toBe(hint ? `${words}. ${hint}` : words);
+      expect(line()?.textContent).toBe(hint ? `${words}. ${hint}Update` : `${words}Update`);
+      expect(msg?.closest('[role="status"]')).not.toBeNull();
       expect(f.stored).toEqual([]);
       expect(root.querySelector('[role="alert"]')).toBeNull();
     }
-    expect(ABSENT_WORDS).toBe("Canvas isn't open. Open it and try again.");
+    expect(ABSENT_WORDS).toBe(TRAIL_BOARD_NOT_CONFIRMED);
+  });
+
+  it("while Update is on its way, it says Updating…, keeps the focus, and a second press asks nothing more", async () => {
+    let answer: (r: WorkBoardUpdate) => void = () => {};
+    const update = vi.fn<Update>(() => new Promise<WorkBoardUpdate>((r) => { answer = r; }));
+    const f = fakeHost({ kept: sentBefore(OLD), update });
+    await mount(f);
+    const button = line()?.querySelector<HTMLButtonElement>(".bd-instep-update");
+    button?.focus();
+    await act(async () => { button?.click(); });
+    const busy = line()?.querySelector<HTMLButtonElement>(".bd-instep-update");
+    expect(busy?.textContent?.trim()).toBe("Updating…");
+    expect(busy?.getAttribute("aria-disabled")).toBe("true");
+    expect(busy?.getAttribute("aria-label")).toBe("Updating the board");
+    expect(busy?.disabled).toBe(false);
+    expect(document.activeElement).toBe(busy);
+    await act(async () => { busy?.click(); });
+    expect(update).toHaveBeenCalledTimes(1);
+    await act(async () => { answer({ state: "updated", added: 1, gone: 0 }); });
+    await settle();
+    expect(line()?.textContent).toBe("Board updated: 1 new.");
   });
 
   it("Put on a board keeps what was sent, so the line waits for the app to change", async () => {
@@ -210,7 +267,7 @@ describe("Keeping the board in step on the working screen (Labs, Trail)", () => 
     await act(async () => { board?.click(); });
     await settle();
     expect((f.opened.at(-1) as { app: string }).app).toBe("dev.mini.canvas");
-    expect(f.stored.at(-1)).toEqual(sentBefore(NOW, SCREEN_NOW));
+    expect(f.stored.at(-1)).toEqual(sentNow(NOW, SCREEN_NOW));
     expect(line()?.textContent).toBe("");
   });
 });
@@ -246,7 +303,7 @@ describe("A sketch of the screen: a change of page order alone (Labs, Trail)", (
     await act(async () => { updateButton()?.click(); });
     await settle();
     expect(f.update).toHaveBeenCalledWith(PROJECT, NOW, "canvas", SCREEN_NOW);
-    expect(f.stored.at(-1)).toEqual(sentBefore(NOW, SCREEN_NOW));
+    expect(f.stored.at(-1)).toEqual(updatedNow(NOW, SCREEN_NOW));
   });
 
   it("an older Canvas, one that is not open, or a board sent without the page order: a reorder is not behind", async () => {
@@ -289,8 +346,8 @@ describe("Keeping the review session in step too (Labs, Trail)", () => {
     expect(update.mock.calls.find((c) => c[2] === "creative")?.[3]).toEqual(SCREEN_NOW);
     expect(update.mock.calls.find((c) => c[2] === "canvas")?.[3]).toEqual([{ k: "heading", t: "Tally" }, { k: "button", t: "Add one" }]);
     expect(line()?.textContent).toBe("Updated: board 3 new, 1 not in the app now; session told.");
-    expect(f.stored.at(-1)).toEqual(sentBefore(NOW, SCREEN_NOW));
-    expect(f.told.at(-1)).toEqual(sentBefore(NOW, SCREEN_NOW));
+    expect(f.stored.at(-1)).toEqual(updatedNow(NOW, SCREEN_NOW));
+    expect(f.told.at(-1)).toEqual(updatedNow(NOW, SCREEN_NOW));
     await act(async () => { vi.advanceTimersByTime(BOARD_UPDATED_MS + 10); });
     expect(line()?.textContent).toBe("");
   });
@@ -315,9 +372,10 @@ describe("Keeping the review session in step too (Labs, Trail)", () => {
     await mount(f);
     await act(async () => { updateButton()?.click(); });
     await settle();
-    expect(line()?.textContent).toBe(`Board updated: 1 new. ${SESSION_ABSENT_WORDS}Update`);
+    expect(line()?.textContent).toBe(`Board updated: 1 new. ${SESSION_ABSENT_WORDS}. Creative didn't answer. Open it and press Update again.Update`);
+    expect(line()?.querySelector(".bd-around-msg .ell")?.textContent).toBe(`Board updated: 1 new. ${SESSION_ABSENT_WORDS}.`);
     expect(updateButton()?.getAttribute("aria-label")).toBe("Update the review session");
-    expect(f.stored.at(-1)).toEqual(sentBefore(NOW, SCREEN_NOW));
+    expect(f.stored.at(-1)).toEqual(updatedNow(NOW, SCREEN_NOW));
     expect(f.told).toEqual([]);
     // Another try asks only the session.
     update.mockClear();
@@ -328,7 +386,7 @@ describe("Keeping the review session in step too (Labs, Trail)", () => {
     expect(line()?.textContent).toBe("Review session told: 1 not in the app now.");
   });
 
-  it("an older Creative (no update) reads as not open; a board-only app never names Creative", async () => {
+  it("an older Creative (no update) reads as no answer; a board-only app never names Creative", async () => {
     const older = vi.fn<Update>(async (_p, _o, app) => (app === "creative" ? { state: "absent" } : counts(1, 0)));
     const f = fakeHost({ kept: sentBefore(OLD), update: older });
     await mount(f);
@@ -357,7 +415,7 @@ describe("Keeping the review session in step too (Labs, Trail)", () => {
         expect(opened.params.handoff.outline).toEqual(NOW);
         // The screen in the session: the app's parts in page order go too, and are kept as what the session was sent.
         expect(opened.params.handoff.screen).toEqual(SCREEN_NOW);
-        expect(f.told.at(-1)).toEqual(sentBefore(NOW, SCREEN_NOW));
+        expect(f.told.at(-1)).toEqual(sentNow(NOW, SCREEN_NOW));
         expect(f.stored).toEqual([]);
         expect(line()?.textContent).toBe("");
       } else {
@@ -381,7 +439,7 @@ describe("The screen in the session (Labs, Trail)", () => {
     await act(async () => { updateButton()?.click(); });
     await settle();
     expect(f.update).toHaveBeenCalledWith(PROJECT, NOW, "creative", SCREEN_NOW);
-    expect(f.told.at(-1)).toEqual(sentBefore(NOW, SCREEN_NOW));
+    expect(f.told.at(-1)).toEqual(updatedNow(NOW, SCREEN_NOW));
     // An older Creative, or a session sent without the page order: a reorder is not behind.
     for (const o of [{ sessions: sentBefore(NOW, REORDERED), screens: async () => false }, { sessions: sentBefore(NOW), screens: async () => true }]) {
       render(null, root);
@@ -419,6 +477,59 @@ describe("The screen in the session (Labs, Trail)", () => {
       expect(update?.outline).toEqual(NOW);
       if (features.includes("screen")) expect(update?.screen).toEqual(SCREEN_NOW);
       else expect(update && "screen" in update).toBe(false);
+    }
+  });
+});
+
+// Every step has its moment (docs/design/trail.md "The story so far"): each book's entry keeps when this device sent the app there and
+// when that place confirmed an Update, times only, read strictly, at most 3 Updates; only the place's own "updated" is kept.
+describe("Every step has its moment: the times kept with what was sent (Labs, Trail)", () => {
+  it("a send keeps when it went; a confirmed Update keeps that and adds its own time, the newest 3; a new send starts over", () => {
+    let book = keepSent([], PROJECT, OLD, null, 1000);
+    expect(sentTimesFor(book, PROJECT)).toEqual({ sentAt: 1000 });
+    for (const t of [2000, 3000, 4000, 5000]) book = keepUpdated(book, PROJECT, NOW, SCREEN_NOW, t);
+    expect(book).toEqual([{ project: PROJECT, outline: NOW, screen: SCREEN_NOW, sentAt: 1000, updatedAt: [3000, 4000, 5000] }]);
+    expect(BOARDS_LIMITS.updates).toBe(3);
+    expect(readBoards(storedBoards(book))).toEqual(book);
+    // Sent again: what went then, from that moment, with no Updates of the earlier send.
+    expect(sentTimesFor(keepSent(book, PROJECT, NOW, null, 6000), PROJECT)).toEqual({ sentAt: 6000 });
+    // Kept with no time given (an older caller): untimed, and an Update with none keeps what was there.
+    expect(keepSent([], PROJECT, NOW)).toEqual([{ project: PROJECT, outline: NOW }]);
+    expect(sentTimesFor(keepUpdated(book, PROJECT, NOW), PROJECT)).toEqual({ sentAt: 1000, updatedAt: [3000, 4000, 5000] });
+    expect(sentTimesFor(book, "other")).toBeNull();
+    expect(keepUpdated(book, "../x", NOW, null, 7000)).toBe(book);
+    // No words: the times are numbers and nothing else.
+    expect(Object.keys(book[0] ?? {}).sort()).toEqual(["outline", "project", "screen", "sentAt", "updatedAt"]);
+  });
+
+  it("reads the times strictly: off the rules is no time, an older book reads as before, and the entry itself is never lost", () => {
+    const read = (e: Record<string, unknown>) => readBoards({ v: 1, projects: [{ project: PROJECT, outline: NOW, ...e }] });
+    expect(read({})).toEqual([{ project: PROJECT, outline: NOW }]);
+    expect(read({ sentAt: -1, updatedAt: "soon" })).toEqual([{ project: PROJECT, outline: NOW }]);
+    expect(read({ sentAt: "1000", updatedAt: [Number.NaN] })).toEqual([{ project: PROJECT, outline: NOW }]);
+    // One bad time makes the Updates none; one before the send is dropped; sorted, the newest 3.
+    expect(read({ sentAt: 1000, updatedAt: [2000, null] })).toEqual([{ project: PROJECT, outline: NOW, sentAt: 1000 }]);
+    expect(read({ sentAt: 1000, updatedAt: [500, 4000, 2000, 3000, 5000] })).toEqual([{ project: PROJECT, outline: NOW, sentAt: 1000, updatedAt: [3000, 4000, 5000] }]);
+    expect(read({ sentAt: 1000.4, updatedAt: [] })).toEqual([{ project: PROJECT, outline: NOW, sentAt: 1000 }]);
+    expect(read({ updatedAt: Array.from({ length: 50 }, (_, i) => i) })).toEqual([{ project: PROJECT, outline: NOW }]);
+  });
+
+  it("on the working screen, a confirmed Update keeps its time with the send's; one with no answer or refused keeps nothing", async () => {
+    const timed = storedBoards(keepSent([], PROJECT, OLD, null, 1000));
+    const f = fakeHost({ kept: timed, update: vi.fn<Update>(async () => ({ state: "updated", added: 1, gone: 0 })) });
+    await mount(f);
+    await act(async () => { updateButton()?.click(); });
+    await settle();
+    const after = readBoards(f.stored.at(-1));
+    expect(sentTimesFor(after, PROJECT)).toEqual({ sentAt: 1000, updatedAt: [expect.any(Number)] });
+    expect(after[0]?.updatedAt?.[0]).toBeGreaterThanOrEqual(1000);
+    for (const answer of [{ state: "absent" }, { state: "refused" }] as WorkBoardUpdate[]) {
+      render(null, root);
+      const g = fakeHost({ kept: timed, update: vi.fn<Update>(async () => answer) });
+      await mount(g);
+      await act(async () => { updateButton()?.click(); });
+      await settle();
+      expect(g.stored).toEqual([]);
     }
   });
 });

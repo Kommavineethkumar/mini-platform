@@ -41,7 +41,7 @@ export default async function notebook(t) {
     const line = (words) => sheet().locator("li.nb-line", { hasText: words }).first();
     // Saving a line is an action that asks first: allow it in the review, like a person does.
     const approve = async () => {
-      await agent.getByRole("button", { name: "Review", exact: true }).first().click();
+      await agent.getByRole("button", { name: "Review to allow or deny", exact: true }).first().click();
       await page.getByRole("button", { name: "Allow once", exact: true }).click();
     };
     const sent = () => JSON.stringify(model.calls[model.calls.length - 1]);

@@ -80,7 +80,7 @@ describe("suggest", () => {
 
   it("a host-prefix match can outrank a looser title match", () => {
     const rows = suggest("tauri", base);
-    expect(rows[0]!.url).toBe("https://tauri.app/plugins");
+    expect(rows[0].url).toBe("https://tauri.app/plugins");
   });
 
   it("prefers recent and frequent history", () => {
@@ -90,14 +90,14 @@ describe("suggest", () => {
       hist("https://freq.example/doc", "Doc notes", 20 * day), hist("https://freq.example/doc", "Doc notes", 19 * day), hist("https://freq.example/doc", "Doc notes", 18 * day), hist("https://freq.example/doc", "Doc notes", 17 * day),
     ];
     const rows = suggest("doc notes", { ...base, tabs: [], bookmarks: [], history });
-    expect(rows[0]!.url).toBe("https://new.example/doc");
+    expect(rows[0].url).toBe("https://new.example/doc");
     expect(rows.findIndex((r) => r.url.startsWith("https://freq"))).toBeLessThan(rows.findIndex((r) => r.url.startsWith("https://old")));
   });
 
   it("always ends with a web search row", () => {
     const rows = suggest("tauri webview memory", base);
     expect(rows[rows.length - 1]).toMatchObject({ kind: "search", label: "Search DuckDuckGo" });
-    expect(rows[rows.length - 1]!.url).toContain("duckduckgo.com/?q=tauri+webview+memory");
+    expect(rows[rows.length - 1].url).toContain("duckduckgo.com/?q=tauri+webview+memory");
   });
 
   it("labels the web search row with the engine name", () => {
@@ -199,11 +199,36 @@ describe("international hosts in rows", () => {
     expect(rows[0]).toMatchObject({ kind: "tab", tabId: "t9", url: idn, sub: "bücher.de" });
   });
 
+  it("never offers an empty new tab, so typing in one does not list itself", () => {
+    const here = tab("t9", "mini://newtab", "");
+    const rows = addressSuggestions("a", here, { ...only, tabs: [here, tab("t8", "https://example.com/a", "A page")] });
+    expect(rows.some((r) => r.url === "mini://newtab")).toBe(false);
+    expect(rows.some((r) => r.tabId === "t8")).toBe(true);
+  });
+
   // Known limit, pinned so a later change is deliberate: matching still uses the address as the engine reports it.
   it("still matches the xn-- form, not the Unicode text", () => {
     const input = { ...only, history: [hist(idn, "Books")] };
     expect(suggest("bücher", input).some((r) => r.url === idn)).toBe(false);
     expect(suggest("bcher", input).some((r) => r.url === idn)).toBe(true);
     expect(suggest("xn--bcher", input).some((r) => r.url === idn)).toBe(true);
+  });
+});
+
+describe("many pages of one site", () => {
+  const many = Array.from({ length: 12 }, (_, i) => tab(`m${i}`, `https://travel.example.com/${i}`, `Soup stop ${i}`));
+  it("leaves room for the other sites that match", () => {
+    const rows = suggest("soup", { ...base, tabs: many, history: [hist("https://recipes.example.org/lentil", "Lentil soup with lemon", day)], bookmarks: [bm("b9", "https://kitchen.example.net/s", "All my soup")] });
+    expect(rows.map((r) => r.sub)).toEqual(["travel.example.com", "travel.example.com", "travel.example.com", "travel.example.com", "kitchen.example.net", "recipes.example.org", undefined]);
+    expect(rows[0]).toMatchObject({ top: true, kind: "tab" });
+  });
+  it("fills the list from one site when nothing else matches", () => {
+    expect(suggest("soup", { ...base, tabs: many, history: [], bookmarks: [] }).filter((r) => r.kind === "tab")).toHaveLength(6);
+  });
+  it("finds the other site among many older visits too", () => {
+    const visits = [hist("https://recipes.example.org/lentil", "Lentil soup with lemon", 40 * day), ...Array.from({ length: 40 }, (_, i) => hist(`https://travel.example.com/${i}`, `Soup stop ${i}`, (40 - i) * 60_000))];
+    const rows = suggest("soup", { ...base, tabs: [], bookmarks: [], history: visits });
+    expect(rows.map((r) => r.title)).toContain("Lentil soup with lemon");
+    expect(rows.filter((r) => r.kind === "history")).toHaveLength(6);
   });
 });

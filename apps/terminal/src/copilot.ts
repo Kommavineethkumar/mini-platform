@@ -6,6 +6,8 @@
 // the line marked. Nothing here runs anything: a suggestion only fills the input when the person accepts it with →, and Enter
 // is always theirs. Risk detection is a heuristic, never a guarantee; the words say "check", not "safe".
 
+import type { OsKind } from "./settings";
+
 /** A built-in command: the text that can be suggested, and what it does in plain words. */
 export interface CatalogueEntry {
   /** The whole command as it would be typed (no placeholders), also the word prefix it explains. */
@@ -97,6 +99,32 @@ export const CATALOGUE: readonly CatalogueEntry[] = [
   { cmd: "open .", explain: "Opens this folder in the Finder." },
 ];
 
+/** Commands of macOS and Linux that Command Prompt and PowerShell do not have: explained if typed, never offered on Windows. */
+const NOT_ON_WINDOWS = new Set(["ls -la", "du -sh", "df -h", "top", "ps aux", "make", "python3 -m venv .venv", "python3", "open ."]);
+
+/** The catalogue on Windows: its own everyday commands first, then the ones that are the same everywhere (git, npm, docker). */
+export const WINDOWS_CATALOGUE: readonly CatalogueEntry[] = [
+  { cmd: "dir", explain: "Lists the files in {args}, with sizes and dates.", bare: "Lists the files in this folder, with sizes and dates." },
+  { cmd: "cls", explain: "Clears the screen." },
+  { cmd: "type", explain: "Prints the contents of {args}.", noSuggest: true },
+  { cmd: "copy", explain: "Copies {args}.", noSuggest: true },
+  { cmd: "xcopy", explain: "Copies folders and everything in them: {args}.", noSuggest: true },
+  { cmd: "robocopy", explain: "Copies folders and everything in them: {args}.", noSuggest: true },
+  { cmd: "move", explain: "Moves or renames {args}.", noSuggest: true },
+  { cmd: "ren", explain: "Renames {args}.", noSuggest: true },
+  { cmd: "del", explain: "Deletes {args}. It does not go to the Recycle Bin.", noSuggest: true },
+  { cmd: "rd", explain: "Deletes the folder {args} if it is empty.", noSuggest: true },
+  { cmd: "rmdir", explain: "Deletes the folder {args} if it is empty.", noSuggest: true },
+  { cmd: "where", explain: "Shows where the program {args} is installed.", noSuggest: true },
+  { cmd: "start .", explain: "Opens this folder in File Explorer." },
+  { cmd: "explorer .", explain: "Opens this folder in File Explorer." },
+  { cmd: "tasklist", explain: "Lists every running program." },
+  { cmd: "ipconfig", explain: "Shows this computer's network addresses." },
+  { cmd: "winget install", explain: "Downloads and installs the app {args}.", noSuggest: true },
+  { cmd: "py -m venv .venv", explain: "Creates a Python virtual environment in .venv." },
+  ...CATALOGUE.map((e) => (NOT_ON_WINDOWS.has(e.cmd) ? { ...e, noSuggest: true } : e)),
+];
+
 export type RiskLevel = "caution" | "danger";
 
 /** A risky part of a line: what to check and why, with its place in the line (UTF-16 offsets, end exclusive). */
@@ -111,22 +139,22 @@ interface Tok { text: string; start: number; end: number; op?: boolean }
 
 const OPS = ["&&", "||", ">>", ";", "|", "&", ">"] as const;
 
-/** Split a line into words and operators, honouring quotes and backslashes (a quoted "rm -rf" is one word, never a command). */
-export function tokenize(line: string): Tok[] {
+/** Split a line into words and operators, honouring quotes and backslashes (a quoted "rm -rf" is one word, never a command). On Windows a backslash is part of a path. */
+export function tokenize(line: string, os?: OsKind): Tok[] {
   const out: Tok[] = [];
   let i = 0;
   const n = line.length;
   while (i < n) {
-    const c = line[i]!;
+    const c = line[i];
     if (c === " " || c === "\t") { i++; continue; }
     const op = OPS.find((o) => line.startsWith(o, i));
     if (op) { out.push({ text: op, start: i, end: i + op.length, op: true }); i += op.length; continue; }
     const start = i;
     let text = "";
     while (i < n) {
-      const ch = line[i]!;
+      const ch = line[i];
       if (ch === " " || ch === "\t" || OPS.some((o) => line.startsWith(o, i))) break;
-      if (ch === "\\" && i + 1 < n) { text += line[i + 1]; i += 2; continue; }
+      if (ch === "\\" && i + 1 < n && os !== "win") { text += line[i + 1]; i += 2; continue; }
       if (ch === "'" || ch === "\"") {
         const close = line.indexOf(ch, i + 1);
         const stop = close < 0 ? n : close;
@@ -156,10 +184,10 @@ function commands(toks: Tok[]): Cmd[] {
     let sudo = false;
     let k = 0;
     while (k < cur.length) {
-      const w = cur[k]!.text;
+      const w = cur[k].text;
       if (w === "sudo" || w === "doas") {
         sudo = true; k++;
-        while (k < cur.length && cur[k]!.text.startsWith("-")) k += /^-[ugCDhpr]$/.test(cur[k]!.text) ? 2 : 1; // -u user takes a value
+        while (k < cur.length && cur[k].text.startsWith("-")) k += /^-[ugCDhpr]$/.test(cur[k].text) ? 2 : 1; // -u user takes a value
         continue;
       }
       if (PREFIX.has(w) || ASSIGN.test(w)) { k++; continue; }
@@ -167,12 +195,12 @@ function commands(toks: Tok[]): Cmd[] {
     }
     const words = cur.slice(k);
     const cmd: Cmd = { words, sudo, redirects, pipedInto: null };
-    if (pipe && out.length) out[out.length - 1]!.pipedInto = words;
+    if (pipe && out.length) out[out.length - 1].pipedInto = words;
     if (words.length || redirects.length) out.push(cmd);
     cur = []; redirects = []; pipe = next === "pipe";
   };
   for (let i = 0; i < toks.length; i++) {
-    const t = toks[i]!;
+    const t = toks[i];
     if (t.op && (t.text === ">" || t.text === ">>")) { const target = toks[i + 1]; if (target && !target.op) { redirects.push(target); i++; } continue; }
     if (t.op) { close(t.text === "|" ? "pipe" : "end"); continue; }
     cur.push(t);
@@ -184,7 +212,7 @@ function commands(toks: Tok[]): Cmd[] {
 const base = (w: string) => w.slice(w.lastIndexOf("/") + 1).toLowerCase();
 /** Short flags joined (`-rf` → r, f) and long flags, lower-cased for the letters' sake only where it does not matter. */
 const shortHas = (w: string, ch: string) => /^-[A-Za-z]+$/.test(w) && w.slice(1).includes(ch);
-const spanOf = (toks: Tok[]): Pick<Risk, "start" | "end"> => ({ start: toks[0]!.start, end: toks[toks.length - 1]!.end });
+const spanOf = (toks: Tok[]): Pick<Risk, "start" | "end"> => ({ start: toks[0].start, end: toks[toks.length - 1].end });
 
 /** The riskiest thing in one simple command, or null. */
 function riskOfCmd(c: Cmd): Risk | null {
@@ -194,14 +222,14 @@ function riskOfCmd(c: Cmd): Risk | null {
     if (/^\/dev\/(?:sd|hd|nvme|disk|rdisk|mmcblk|vd|xvd)/.test(r.text)) return at("danger", "Writes straight onto a disk device, overwriting what is on it.", [r]);
   }
   if (!w.length) return null;
-  const name = base(w[0]!.text);
+  const name = base(w[0].text);
   const args = w.slice(1);
   const flags = args.filter((a) => a.text.startsWith("-"));
   const operands = args.filter((a) => !a.text.startsWith("-"));
   const has = (...names: string[]) => flags.filter((f) => names.includes(f.text));
   const everything = operands.some((o) => ["/", "/*", "~", "~/", "~/*", "$HOME", "*", ".", "./", ".."].includes(o.text));
 
-  if (/^(mkfs|newfs)\./.test(name)) return at("danger", "Erases or repartitions a disk or partition. Everything on it is lost.", [w[0]!]);
+  if (/^(mkfs|newfs)\./.test(name)) return at("danger", "Erases or repartitions a disk or partition. Everything on it is lost.", [w[0]]);
   switch (name) {
     case "rm": {
       const rec = flags.filter((f) => shortHas(f.text, "r") || shortHas(f.text, "R") || f.text === "--recursive");
@@ -209,17 +237,17 @@ function riskOfCmd(c: Cmd): Risk | null {
       if (rec.length && everything) return at("danger", "Deletes everything under that folder, without asking. This cannot be undone.", [...new Set([...rec, ...force])].sort((a, b) => a.start - b.start));
       if (rec.length && force.length) return at("danger", "Deletes the named files and folders and everything inside them, without asking. This cannot be undone.", [...new Set([...rec, ...force])].sort((a, b) => a.start - b.start));
       if (rec.length) return at("danger", "Deletes the named folders and everything inside them. This cannot be undone.", rec);
-      return at("caution", "Deletes the named files. The terminal has no Trash, so they cannot be brought back.", [w[0]!]);
+      return at("caution", "Deletes the named files. The terminal has no Trash, so they cannot be brought back.", [w[0]]);
     }
     case "rmdir": return null;
-    case "shred": return at("danger", "Overwrites the files so they can never be recovered.", [w[0]!]);
+    case "shred": return at("danger", "Overwrites the files so they can never be recovered.", [w[0]]);
     case "dd": {
       const of = args.filter((a) => a.text.startsWith("of="));
       if (of.length) return at("danger", "Writes raw bytes onto the target, overwriting what is there; pointed at a disk, it erases the disk.", of);
       return null;
     }
     case "mkfs": case "wipefs": case "fdisk": case "sfdisk": case "parted": case "format":
-      return at("danger", "Erases or repartitions a disk or partition. Everything on it is lost.", [w[0]!]);
+      return at("danger", "Erases or repartitions a disk or partition. Everything on it is lost.", [w[0]]);
     case "diskutil":
       if (operands[0] && /^(erase|partition|zero|secureErase|reformat)/i.test(operands[0].text)) return at("danger", "Erases or repartitions a disk. Everything on it is lost.", [operands[0]]);
       return null;
@@ -231,7 +259,7 @@ function riskOfCmd(c: Cmd): Risk | null {
       return null;
     }
     case "chown":
-      if (flags.some((f) => shortHas(f.text, "R") || f.text === "--recursive") && everything) return at("caution", "Changes the owner of everything under that folder.", [w[0]!]);
+      if (flags.some((f) => shortHas(f.text, "R") || f.text === "--recursive") && everything) return at("caution", "Changes the owner of everything under that folder.", [w[0]]);
       return null;
     case "git": return riskOfGit(args, at);
     case "find": {
@@ -241,14 +269,14 @@ function riskOfCmd(c: Cmd): Risk | null {
     }
     case "kill": case "killall": case "pkill": {
       const nine = has("-9", "-KILL", "-SIGKILL", "-s");
-      return at("caution", "Stops running programs at once; they do not get to save their work.", nine.length ? nine : [w[0]!]);
+      return at("caution", "Stops running programs at once; they do not get to save their work.", nine.length ? nine : [w[0]]);
     }
     case "shutdown": case "reboot": case "halt": case "poweroff":
-      return at("caution", "Shuts down or restarts this computer.", [w[0]!]);
-    case "truncate": return at("caution", "Cuts the file to the given size; what is cut is gone.", [w[0]!]);
+      return at("caution", "Shuts down or restarts this computer.", [w[0]]);
+    case "truncate": return at("caution", "Cuts the file to the given size; what is cut is gone.", [w[0]]);
     case "docker": {
       const sub = operands.map((o) => o.text).join(" ");
-      if (/\b(system|volume|image|container|builder) prune\b/.test(sub) || /^(volume rm|rmi)\b/.test(sub)) return at("danger", "Deletes containers, images or volumes, and the data in them.", [operands[0] ?? w[0]!]);
+      if (/\b(system|volume|image|container|builder) prune\b/.test(sub) || /^(volume rm|rmi)\b/.test(sub)) return at("danger", "Deletes containers, images or volumes, and the data in them.", [operands[0] ?? w[0]]);
       return null;
     }
     case "kubectl":
@@ -265,7 +293,7 @@ function riskOfCmd(c: Cmd): Risk | null {
       const remote = operands.slice(1).filter((o) => /^[^/\s]*[^/\s:]:/.test(o.text) && !/^[A-Za-z]:\\/.test(o.text));
       const del = has("--delete", "--delete-after", "--delete-before");
       if (del.length) return at("danger", "Deletes files at the target that are not in the source.", del);
-      if (remote.length) return at("caution", `Sends files from this computer to ${remote[0]!.text.split(":")[0]}.`, remote);
+      if (remote.length) return at("caution", `Sends files from this computer to ${remote[0].text.split(":")[0]}.`, remote);
       return null;
     }
     case "mv":
@@ -280,9 +308,9 @@ function riskOfCmd(c: Cmd): Risk | null {
       const rec = flags.filter((f) => /^(-recurse|\/s)$/i.test(f.text) || f.text.toLowerCase() === "-r");
       const force = flags.filter((f) => /^(-force|\/q|\/f)$/i.test(f.text));
       if (rec.length || force.length) return at("danger", "Deletes the named files and folders, and everything inside them, without asking.", [...rec, ...force].sort((a, b) => a.start - b.start));
-      return at("caution", "Deletes the named files.", [w[0]!]);
+      return at("caution", "Deletes the named files.", [w[0]]);
     }
-    case "format-volume": case "clear-disk": return at("danger", "Erases a disk. Everything on it is lost.", [w[0]!]);
+    case "format-volume": case "clear-disk": return at("danger", "Erases a disk. Everything on it is lost.", [w[0]]);
     default: return null;
   }
 }
@@ -333,22 +361,50 @@ function riskOfGit(args: Tok[], at: (l: RiskLevel, why: string, t: Tok[]) => Ris
   }
 }
 
+/** Command Prompt's and PowerShell's own ways to lose files. Their words and switches are the same in capitals. `undefined`: not one of them. */
+function riskOfWindowsCmd(c: Cmd): Risk | null | undefined {
+  const name = (c.words[0]?.text ?? "").toLowerCase().replace(/^.*[\\/]/, "").replace(/\.exe$/, "");
+  const rest = c.words.slice(1);
+  const having = (...sw: string[]) => rest.filter((t) => sw.includes(t.text.toLowerCase()));
+  const at = (why: string, toks: Tok[]): Risk => ({ level: "danger", why, ...spanOf(toks) });
+  switch (name) {
+    case "rd": case "rmdir": {
+      const s = having("/s");
+      return s.length ? at("Deletes the folder and everything in it. Nothing goes to the Recycle Bin.", s) : null;
+    }
+    case "del": case "erase": {
+      const s = having("/s", "*", "*.*");
+      return s.length ? at("Deletes every file that matches. Nothing goes to the Recycle Bin.", s) : undefined;
+    }
+    case "remove-item": case "ri": {
+      const s = rest.filter((t) => /^-r(?:e|ec|ecu|ecur|ecurs|ecurse)?$/i.test(t.text));
+      return s.length ? at("Deletes the folder and everything in it. Nothing goes to the Recycle Bin.", s) : undefined;
+    }
+    case "format": {
+      const d = rest.filter((t) => /^[a-z]:$/i.test(t.text));
+      return d.length ? at("Erases everything on that drive.", d) : null;
+    }
+    default: return undefined;
+  }
+}
+
 const FORK_BOMB = /:\s*\(\s*\)\s*\{\s*:\s*\|\s*:\s*&\s*\}\s*;\s*:/;
 
 /** The riskiest part of the whole line (every command in it, pipes included), or null. Danger beats caution; first wins. */
-export function riskOf(line: string): Risk | null {
+export function riskOf(line: string, os?: OsKind): Risk | null {
   const fb = FORK_BOMB.exec(line);
   if (fb) return { level: "danger", why: "Starts copies of itself until the computer runs out of memory and stops responding.", start: fb.index, end: fb.index + fb[0].length };
-  const cmds = commands(tokenize(line));
+  const cmds = commands(tokenize(line, os));
   let found: Risk | null = null;
   for (const c of cmds) {
     // Downloading a script and piping it into a shell runs code nobody has read.
-    if (c.words.length && ["curl", "wget"].includes(base(c.words[0]!.text)) && c.pipedInto?.length && /^(sh|bash|zsh|fish|dash|python3?|perl|ruby|node|iex)$/.test(base(c.pipedInto[0]!.text))) {
+    if (c.words.length && ["curl", "wget"].includes(base(c.words[0].text)) && c.pipedInto?.length && /^(sh|bash|zsh|fish|dash|python3?|perl|ruby|node|iex)$/.test(base(c.pipedInto[0].text))) {
       const r: Risk = { level: "danger", why: "Downloads a script and runs it at once, without showing it to you first.", ...spanOf(c.pipedInto.slice(0, 1)) };
       if (!found || found.level === "caution") found = r;
       continue;
     }
-    const r = riskOfCmd(c);
+    const own = (os === "win" ? riskOfWindowsCmd(c) : undefined);
+    const r = own === undefined ? riskOfCmd(c) : own;
     if (!r) continue;
     const withSudo = c.sudo && !/administrator/.test(r.why) ? { ...r, why: `${r.why} It runs as administrator.` } : r;
     if (!found || (found.level === "caution" && withSudo.level === "danger")) found = withSudo;
@@ -359,26 +415,26 @@ export function riskOf(line: string): Risk | null {
 const words = (s: string) => tokenize(s).filter((t) => !t.op).map((t) => t.text);
 
 /** What the line will do, in one plain sentence; null when Mini does not know the command. */
-export function explain(line: string): string | null {
-  const risk = riskOf(line);
+export function explain(line: string, os?: OsKind): string | null {
+  const risk = riskOf(line, os);
   if (risk) return risk.why;
-  const cmds = commands(tokenize(line)).filter((c) => c.words.length);
+  const cmds = commands(tokenize(line, os)).filter((c) => c.words.length);
   if (!cmds.length) return null;
-  const first = explainCmd(cmds[0]!);
+  const first = explainCmd(cmds[0], os);
   if (!first) return null;
   const more = cmds.length - 1;
-  const withSudo = cmds[0]!.sudo ? `${first} It runs as administrator.` : first;
+  const withSudo = cmds[0].sudo ? `${first} It runs as administrator.` : first;
   return more ? `${withSudo} Then ${more === 1 ? "one more command" : `${more} more commands`}.` : withSudo;
 }
 
-function explainCmd(c: Cmd): string | null {
+function explainCmd(c: Cmd, os?: OsKind): string | null {
   const w = c.words.map((t) => t.text);
   let best: CatalogueEntry | null = null;
   let bestLen = 0;
-  for (const e of CATALOGUE) {
+  for (const e of os === "win" ? WINDOWS_CATALOGUE : CATALOGUE) {
     const ew = words(e.cmd);
     if (ew.length <= bestLen || ew.length > w.length) continue;
-    if (ew.every((x, i) => (i === 0 ? base(w[0]!) === x : w[i] === x))) { best = e; bestLen = ew.length; }
+    if (ew.every((x, i) => (i === 0 ? base(w[0]) === x : w[i] === x))) { best = e; bestLen = ew.length; }
   }
   if (!best) return null;
   const rest = w.slice(bestLen).filter((a) => !a.startsWith("-"));
@@ -403,7 +459,7 @@ export const MAX_TYPED = 500;
 /** Catalogue suggestions start after this many typed characters (history ones after one). */
 export const CATALOGUE_MIN = 2;
 // eslint-disable-next-line no-control-regex
-const CONTROL = /[\x00-\x1f\x7f-\x9f]/;
+const CONTROL = /\p{Cc}/u;
 
 /**
  * The completion for what was typed: the newest history line that starts with it, else the first catalogue command that
@@ -445,12 +501,12 @@ export interface ScreenLine {
  * typed (so the ghost lands right after the shell's echo, and never at a prompt that does not echo); a ghost is offered only
  * when the cells it would cover are empty (a shell's own autosuggestion, fish's, wins) and it fits on the row.
  */
-export function copilotView(typed: string | null, history: readonly string[], screen: ScreenLine): CopilotView | null {
+export function copilotView(typed: string | null, history: readonly string[], screen: ScreenLine, os?: OsKind): CopilotView | null {
   if (typed === null || !typed.trim() || !screen.before.endsWith(typed)) return null;
-  let s = suggest(typed, history);
+  let s = suggest(typed, history, os === "win" ? WINDOWS_CATALOGUE : CATALOGUE);
   if (s && (s.rest.length > screen.room || screen.after.slice(0, s.rest.length).trim() !== "")) s = null;
   const full = s ? s.line : typed;
-  const risk = riskOf(full);
+  const risk = riskOf(full, os);
   if (!s && !risk) return null;
-  return { typed, ghost: s?.rest ?? "", source: s?.source ?? null, explain: explain(full), risk };
+  return { typed, ghost: s?.rest ?? "", source: s?.source ?? null, explain: explain(full, os), risk };
 }

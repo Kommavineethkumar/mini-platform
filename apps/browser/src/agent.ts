@@ -7,13 +7,14 @@ import { openTab } from "./tabActions";
 import { MiniApiError, type UiHandlerCtx } from "@mini/sdk";
 import { mini } from "./mini";
 import { webviewIdOf } from "./pages";
-import { dispatch } from "./state";
+import { dispatch, tabs } from "./state";
 import { revokeAccess } from "./access";
 import { clearPermits } from "./live";
 import { clearAgentStep } from "./live";
 import { setFrame } from "./overlay";
 import { assertAllowed } from "./orgPolicy";
 import { withFoundBy } from "./core/kinFound";
+import { stopJobOfRun } from "./jobs";
 
 /** The run an agent call belongs to, for History (`runId`, and `runName` when the Agent sends the task's name). */
 export function runOf(input: { runId?: string; runName?: string } | undefined): { id: string; name?: string } | undefined {
@@ -39,6 +40,8 @@ export async function openAction(input: { url?: unknown }, ctx?: UiHandlerCtx) {
 export const AGENT_ACTION_NAMES = [
   "browser.navigate.v1",
   "browser.read.v1",
+  "browser.page.transcript.v1",
+  "browser.search.v1",
   "browser.page.compare.v1",
   "browser.click.v1",
   "browser.type.v1",
@@ -61,6 +64,7 @@ export const AGENT_ACTION_NAMES = [
   "browser.agent_storage.remove.v1",
   "browser.agent_storage.list.v1",
   "browser.tabs.close.v1",
+  "browser.card.suggest.v1",
 ] as const;
 
 let actions: Promise<typeof import("./agentActions")> | undefined;
@@ -80,7 +84,7 @@ export function registerAgentActions() {
       const fn = (await loadAgentActions()).WRAPPED[name];
       if (!fn) throw new MiniApiError("internal", `${name} has no implementation.`);
       // Kin: a navigate's `kinFrom` counts only from an Agent run, as the host stamped the caller (core/kinFound.ts).
-      return fn(name === "browser.navigate.v1" ? withFoundBy(input, ctx?.actor) : input);
+      return fn(name === "browser.navigate.v1" || name === "browser.search.v1" ? withFoundBy(input, ctx?.actor) : input);
     });
   }
 }
@@ -97,6 +101,8 @@ export async function stopAgent(id: string) {
   revokeAccess();
   clearPermits();
   clearAgentStep(id);
+  // A job from the address field is stopped as a whole: its run ends, not only this tab.
+  stopJobOfRun(tabs.peek().tabs.find((t) => t.id === id)?.run?.id);
   const wvId = webviewIdOf(id);
   await dispatch({ type: "release", id });
   await setFrame(wvId, null).catch(() => {});

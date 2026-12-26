@@ -20,7 +20,7 @@ try {
     await page.keyboard.press("ControlOrMeta+a");
     const draft = "A draft from the first view · 先";
     await page.keyboard.insertText(draft);
-    await frame.waitForSelector('.tab[aria-selected="true"] .dirty');
+    await frame.waitForSelector('.tab[data-on="true"] .dirty');
     await page.evaluate(() => {
       window.__shell.send({ type: "visibility", visible: false });
       window.__shell.send({ type: "command", name: "view.checkpoint.v1", id: "checkpoint1", args: {} });

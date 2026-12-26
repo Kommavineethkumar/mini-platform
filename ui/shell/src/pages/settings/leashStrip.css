@@ -1,7 +1,7 @@
 /* Earned leash proposals (TRUST-SPEC.md 6.12): the "1 proposal" strip above the ledger's list and on the Requests page. The
    cards are the approval card's own (.approval-card, .lp-*). Kit tokens only. */
 .ls-strip { display: flex; flex-direction: column; gap: var(--sp-2); padding-bottom: var(--sp-3); container-type: inline-size; }
-.ls-head { margin: 0; font-size: var(--fs-meta); font-weight: var(--fw-semibold); }
+.ls-head { margin: 0; font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--muted); }
 .ls-item { border-radius: var(--c-card-r, var(--r-lg)); }
 .ls-item:focus-visible { outline: var(--bw-md) solid var(--focus-ring); outline-offset: var(--sp-05); }
 .ls-err { font-size: var(--fs-sm); color: var(--danger-ink); }

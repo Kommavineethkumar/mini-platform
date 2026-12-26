@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { KIN_MOVED_MAX, SAMPLE_MS, MOVE_MIN, createBrowserBus, createDesktopBus, parseAbsorb, parseKinMoved, parseShowTab, peersFromWindows, PEER_TTL_MS, SETTLE_MS, type ChannelLike, type KinMovedWord, type ShowTab, type Timers } from "./runtimeBus";
+import { setPressTabHandler, KIN_MOVED_MAX, SAMPLE_MS, MOVE_MIN, createBrowserBus, createDesktopBus, parseAbsorb, parseKinMoved, parseShowTab, peersFromWindows, PEER_TTL_MS, SETTLE_MS, type ChannelLike, type KinMovedWord, type ShowTab, type Timers } from "./runtimeBus";
 
 const fakeTimers = () => {
   const once: (() => void)[] = [];
@@ -30,13 +30,13 @@ describe("peers from the desktop's windows push", () => {
     const p = peersFromWindows(list, {}, "main");
     expect(p.map((x) => x.windowId)).toEqual(["win_2", "win_3"]);
     expect(p[0]).toMatchObject({ title: "Agent", runtimeId: "rt_abcdefghij", views: [{ appId: "a", viewId: "main" }, { appId: "b", viewId: "main" }] });
-    expect(p[1]!.title).toBe("c");
+    expect(p[1].title).toBe("c");
   });
   it("a runtime window sees the main window, hidden or not", () => {
     const p = peersFromWindows(list, { mainVisible: false, primary: "win_3" }, "win_2");
     expect(p.map((x) => x.windowId)).toEqual(["main", "win_3"]);
     expect(p[0]).toMatchObject({ main: true, hidden: true, focusedAt: 0 });
-    expect(p[1]!.focusedAt).toBe(1);
+    expect(p[1].focusedAt).toBe(1);
   });
 });
 
@@ -51,9 +51,9 @@ describe("desktop bus", () => {
     const p = bus.send({ to: "win_2", edge: "right", views: [view, view] });
     expect(posted[0]).toMatchObject({ type: "runtime.send", to: "win_2", edge: "right", views: [view, view], closeSource: false });
     expect(bus.receiveSent({ nonce: "other", accepted: [0] })).toBe(false);
-    expect(bus.receiveSent({ nonce: posted[0]!.nonce, accepted: [1, 1, 9, -1, "x"] })).toBe(true);
+    expect(bus.receiveSent({ nonce: posted[0].nonce, accepted: [1, 1, 9, -1, "x"] })).toBe(true);
     expect(await p).toEqual({ accepted: [1] });
-    expect(bus.receiveSent({ nonce: posted[0]!.nonce, accepted: [0] })).toBe(false);
+    expect(bus.receiveSent({ nonce: posted[0].nonce, accepted: [0] })).toBe(false);
   });
   it("says so in plain words when nobody answers", async () => {
     const { bus, timers } = make();
@@ -98,6 +98,17 @@ describe("desktop bus", () => {
     expect(bus.receiveSendAll({ to: "main", edge: "right" })).toBe(true);
     expect(bus.receiveSendAll({ to: "a b" })).toBe(false);
     expect(asked).toEqual([{ to: "main", edge: "right" }]);
+  });
+  it("asks the window that holds a tab for it by the row's id, and takes the same ask", () => {
+    const { bus, posted } = make();
+    bus.pressTab?.("main", "t1");
+    bus.pressTab?.("main", "a\nb");
+    expect(posted).toEqual([{ type: "runtime.showTab", windowId: "main", id: "t1" }]);
+    const pressed: string[] = [];
+    setPressTabHandler((id) => pressed.push(id));
+    expect([{ id: "t2" }, { id: "" }, { id: "x".repeat(201) }, "t2", null].map((m) => bus.receiveShowTab(m))).toEqual([true, false, false, false, false]);
+    expect(pressed).toEqual(["t2"]);
+    setPressTabHandler(() => {});
   });
   it("builds its peers from the windows push", () => {
     const { bus } = make();

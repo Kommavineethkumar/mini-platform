@@ -17,7 +17,8 @@ import type { ComponentChildren } from "preact";
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { commands, needsEditable, type CommandContext } from "./commands";
 import { MAX_CHILDREN, MAX_REPLY_TOKENS, acceptDiagram, childrenPrompt, generatePrompt, linesSoFar, readReply, refinePrompt, runAsk, type Ask, type Diagram, type Reply, type ReplyChunk, type Want } from "./diagramAsk";
-import { DiagramPanel, type DiagramMode, type RefinePath } from "./DiagramPanel";
+import type { DiagramMode, DiagramPanelProps, RefinePath } from "./DiagramPanel";
+import { lateView } from "./late";
 import { changeWords, childrenGraph, refineBase, refineOps, type RefineBase, type RefineResult } from "./diagramRefine";
 import { canvasTextMeasure } from "./exportImage";
 import type { Graph } from "./graph/types";
@@ -26,6 +27,8 @@ import { TEXT_SIZE } from "./graph/measure";
 import { refusalFor } from "./graphBoard";
 import { mindBase, mindChildrenOps, mindNodeOf, mindRefineOps, mindTarget, type MindBase } from "./mindRefine";
 import { isBox, type DocOp, type ShapeId, type World } from "./model";
+
+const DiagramPanel = lateView("The diagram window", () => import("./DiagramPanel").then((m) => m.DiagramPanel), (p: DiagramPanelProps) => p.onClose());
 
 export interface DiagramHost {
   /** The Labs switch. */

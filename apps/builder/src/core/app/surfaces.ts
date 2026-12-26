@@ -7,15 +7,40 @@
 //              and shortcuts can call with `{ text }`. Each line waits in the app's own storage until the app is open.
 //   reminders  the app keeps `[{ at, text }]` in localStorage "app:reminders"; the package gains a `background` block
 //              whose worker action notifies for the due ones, also while the app is closed.
+//   tools      the page holds `<script type="text/mini-tool">` blocks (tools.ts); the package gains one action for each, for
+//              the Agent and other apps.
+//   jobs       the page holds `<script type="text/mini-job">` blocks (jobs.ts); the package gains one action and two
+//              `background` triggers for each.
+//   tables     the app declares its records and uses `mini.table(name)` (records.ts); the package gains, per table, actions
+//              that list, add, change and remove them, for the Agent and other apps.
+//   setup      the page holds a `<script type="application/json" data-mini-setup>` block (agentSetup.ts); the package gains one
+//              read-only action with it, for the Agent.
 //
 // The worker is one plain script with no imports (developer/kinds.md "A small service can be one plain script"), written
 // here as functions and serialised with `toString()`, like the page runtime: none of the serialised functions
 // (`bootSurfaces`, `appWorkerTable`, `reminderTools`, `widgetDataOf`) may reference anything outside its own body.
 // Everything an app stores is treated as untrusted: it is checked, cut to size and stripped of control characters before
 // it reaches a widget, a notification or the app's own callback.
-// Pure: no DOM at module level, no Preact. The only value import is the kit's icon table.
-import { ICONS } from "@mini/kit/src/icons";
+// Pure: no DOM at module level, no Preact.
 import type { AppDraft, Draft } from "../types";
+import { agentSetupAction, agentSetupNote, agentSetupOf, agentSetupWorkerSource } from "./agentSetup";
+import { jobManifest, jobNotes, jobWorkerSource, pagelessScripts } from "./jobs";
+import { toolManifestActions, toolNotes, toolWorkerSource } from "./tools";
+import { OPEN_USE } from "./links";
+import { openRecordBootSource, recordWords } from "./openRecord";
+import { LAUNCH_LIMITS, type LaunchWorkerConfig, launcherActionId, launcherManifest, launcherNote, recordScreens } from "./launch";
+import { quickWords } from "./quickWords";
+import { SEND_USE } from "./sends";
+import { pagelessSource } from "./sources";
+import { SHOW_USE } from "./shows";
+import { WATCH_USE } from "./watch";
+import { pagelessWeb, WEB_USE } from "./webData";
+import {
+  kvRecordStore, RECORD_LIMITS, recordActions, recordBootSource, recordManifestActions, recordNotes, recordTools, recordWorkerConfig, sharedManifestActions,
+  type RecordWorkerConfig, TABLE_USE, type TableSpec, tablesOf,
+} from "./records";
+import { rowTaker } from "./bring";
+import { teamKeyFor } from "./team";
 
 /** The kv prefix the storage shim keeps localStorage under (runtime.ts `KV_PREFIX`; a test pins that they agree). */
 export const LS_PREFIX = "ls:";
@@ -50,6 +75,8 @@ export const SURFACE_LIMITS = {
   widgetCaption: 120,
   widgetItems: 8,
   widgetItemText: 80,
+  /** Points of a chart; the newest are kept. */
+  widgetPoints: 31,
 } as const;
 
 /** Which conventions an app uses. */
@@ -57,13 +84,25 @@ export interface AppSurfaces {
   widget: boolean;
   inbox: boolean;
   reminders: boolean;
+  /** The tables the app keeps records in (records.ts). Absent when it has none. */
+  tables?: TableSpec[];
+  /** The app opens websites with `mini.open` (links.ts). Absent when it does not. It adds nothing to the package's manifest. */
+  links?: true;
+  /** The app hands things to other apps with `mini.send` (sends.ts). Absent when it does not. Nothing in the manifest either. */
+  sends?: true;
+  /** The app opens a note, a task, an event or a file in its own app with `mini.show` (shows.ts). Absent when it does not. Nothing in the manifest either. */
+  shows?: true;
+  /** The app keeps other apps' data up to date with `mini.watch` (watch.ts). Absent when it does not. The manifest names what it reads (crossApp.ts). */
+  watches?: true;
+  /** The app shows website data the person saved, with `mini.web` or `mini.webRead` (webData.ts). Absent when it does not. */
+  web?: true;
 }
 
 const SCRIPT_RE = /<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi;
 const TYPE_RE = /(?:^|\s)type\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i;
 const JS_TYPES = new Set(["", "text/javascript", "application/javascript", "module", "text/ecmascript", "application/ecmascript"]);
 
-/** The page's runnable inline scripts, joined (the same reading as permissions.ts: a data block uses nothing). */
+/** The page's runnable inline scripts and its jobs, joined (the same reading as permissions.ts: a data block uses nothing). */
 function scriptText(html: string): string {
   const bodies: string[] = [];
   for (const m of html.matchAll(SCRIPT_RE)) {
@@ -71,48 +110,45 @@ function scriptText(html: string): string {
     const t = TYPE_RE.exec(m[1] ?? "");
     if (JS_TYPES.has((t?.[1] ?? t?.[2] ?? t?.[3] ?? "").trim().toLowerCase())) bodies.push(m[2] ?? "");
   }
+  bodies.push(...pagelessScripts(html).map((j) => j.body));
   return bodies.join("\n");
 }
 
 const quoted = (key: string) => new RegExp(`["'\`]${key}["'\`]`);
+/** The kit's `save("reminders", …)` writes the same key (kit.ts `APP_HELPERS`), so it counts as a write that names it. */
+const saves = (name: string) => new RegExp(`(?<![\\w$.])save\\s*\\(\\s*["'\`](?:app:)?${name}["'\`]`);
 const WIDGET_USE = quoted(WIDGET_KEY);
+const WIDGET_SAVE = saves("widget");
 const REMINDERS_USE = quoted(REMINDERS_KEY);
+const REMINDERS_SAVE = saves("reminders");
 /** `mini.inbox` as a call or a test, never `somemini.inbox` or `x.mini.inbox`. */
 export const INBOX_USE = /(?<![\w$.])mini\s*\.\s*inbox(?![\w$])/;
 /** A script that names the reminders key (platform.ts adds this to what needs `notify`). */
-export const REMINDERS_KEY_USE = REMINDERS_USE;
+export const REMINDERS_KEY_USE = new RegExp(`${REMINDERS_USE.source}|${REMINDERS_SAVE.source}`);
 
 /**
  * The conventions `html` uses, from its script and nothing else. The widget and the reminders need the reserved key as a
- * string in the script together with a localStorage write; the inbox needs `mini.inbox`.
+ * string in the script together with a localStorage write, or the kit's `save()` with its name; the inbox needs `mini.inbox`.
  */
 export function surfacesOf(html: string): AppSurfaces {
   const script = scriptText(html);
+  const tables = TABLE_USE.test(script) ? tablesOf(html) : [];
   const writes = /(?<![\w$])localStorage\s*\.\s*setItem\s*\(|(?<![\w$])localStorage\s*\[/.test(script);
   return {
-    widget: writes && WIDGET_USE.test(script),
+    widget: (writes && WIDGET_USE.test(script)) || WIDGET_SAVE.test(script),
     inbox: INBOX_USE.test(script),
-    reminders: writes && REMINDERS_USE.test(script),
+    reminders: (writes && REMINDERS_USE.test(script)) || REMINDERS_SAVE.test(script),
+    ...(tables.length > 0 ? { tables } : {}),
+    ...(OPEN_USE.test(script) ? { links: true as const } : {}),
+    ...(SEND_USE.test(script) ? { sends: true as const } : {}),
+    ...(SHOW_USE.test(script) ? { shows: true as const } : {}),
+    ...(WATCH_USE.test(script) ? { watches: true as const } : {}),
+    ...(WEB_USE.test(script) ? { web: true as const } : {}),
   };
 }
 
-export const usesAnySurface = (s: AppSurfaces) => s.widget || s.inbox || s.reminders;
-
-// ---- the icon -----------------------------------------------------------------------------------
-
-/** The four squares every generated app shipped with before, and the fallback for a name the kit does not have. */
-export const FALLBACK_ICON =
-  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><rect x="2.2" y="2.2" width="4.6" height="4.6" rx="1.2"/><rect x="9.2" y="2.2" width="4.6" height="4.6" rx="1.2"/><rect x="2.2" y="9.2" width="4.6" height="4.6" rx="1.2"/><rect x="9.2" y="9.2" width="4.6" height="4.6" rx="1.2"/></svg>\n';
-
-/** Kit icon bodies are plain shapes. Anything else (a script, a handler, a link) falls back, whatever the table holds. */
-const SAFE_ICON_BODY = /^(?:<\/?(?:path|circle|rect|line|polyline|polygon|ellipse|g)\b[^<>]*>)+$/;
-
-/** The package's `icon.svg`: the kit icon the app's header names, drawn on the kit's 24px grid. */
-export function appIcon(name: string): string {
-  const body = Object.hasOwn(ICONS, name) ? ICONS[name] : undefined;
-  if (!body || !SAFE_ICON_BODY.test(body) || /\bon[a-z]+\s*=|href\s*=/i.test(body)) return FALLBACK_ICON;
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${body}</svg>\n`;
-}
+/** Whether the app needs a worker and manifest entries. Opening websites and handing things to other apps need neither. */
+export const usesAnySurface = (s: AppSurfaces) => s.widget || s.inbox || s.reminders || !!s.tables?.length;
 
 // ---- the widget summary ---------------------------------------------------------------------------
 
@@ -122,6 +158,7 @@ export interface WidgetLimits {
   caption: number;
   items: number;
   itemText: number;
+  points: number;
 }
 
 const WIDGET_LIMITS: WidgetLimits = {
@@ -130,14 +167,17 @@ const WIDGET_LIMITS: WidgetLimits = {
   caption: SURFACE_LIMITS.widgetCaption,
   items: SURFACE_LIMITS.widgetItems,
   itemText: SURFACE_LIMITS.widgetItemText,
+  points: SURFACE_LIMITS.widgetPoints,
 };
 
 /**
  * What the app saved under "app:widget" as the contract's WidgetData (crates/mini-contract/src/widgets.rs `validate_data`):
- * `{ value, label?, caption? }` is a `metric`, `{ items: [{ title, subtitle? }], label?, caption? }` a `list`, and anything
- * else (nothing saved yet, a broken value) an `empty` widget with a plain sentence. Never throws. Serialised into the worker.
+ * `{ value, label?, caption?, delta?, good? }` is a `metric`, `{ progress: { value, max }, … }` a ring, `{ points: [[x, y]…],
+ * chart?, unit?, … }` a chart, `{ items: [{ title, subtitle?, badge?, icon?, tint?, time? }], … }` a `list`, or an agenda (`timeline`)
+ * when every item has a time. An item with `{ table, record }` opens the app at that record of its own (openRecord.ts); `records` says
+ * which tables it has. Anything else (nothing saved yet, a broken value) an `empty` widget with a plain sentence. Never throws. Serialised into the worker.
  */
-export function widgetDataOf(saved: unknown, name: string, limits: WidgetLimits): Record<string, unknown> {
+export function widgetDataOf(saved: unknown, name: string, limits: WidgetLimits, records?: { app: string; tables: string[] }): Record<string, unknown> {
   const clean = (v: unknown, max: number): string => {
     if (typeof v !== "string" && typeof v !== "number") return "";
     let out = "";
@@ -160,20 +200,73 @@ export function widgetDataOf(saved: unknown, name: string, limits: WidgetLimits)
   const s = summary as Record<string, unknown>;
   const title = clean(s.label, limits.label) || name;
   const caption = clean(s.caption, limits.caption);
-  if (Array.isArray(s.items)) {
-    const items: Array<{ title: string; subtitle?: string }> = [];
-    for (const it of s.items.slice(0, limits.items)) {
+  const amount = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
+  const rowsOf = (): { rows: Array<Record<string, unknown>>; timed: number } => {
+    const rows: Array<Record<string, unknown>> = [];
+    let timed = 0;
+    for (const it of Array.isArray(s.items) ? s.items.slice(0, limits.items) : []) {
       const row: Record<string, unknown> = it && typeof it === "object" && !Array.isArray(it) ? (it as Record<string, unknown>) : { title: it };
       const text = clean(row.title, limits.itemText);
+      if (!text) continue;
+      const out: Record<string, unknown> = { title: text };
       const subtitle = clean(row.subtitle, limits.itemText);
-      if (text) items.push(subtitle ? { title: text, subtitle } : { title: text });
+      const badge = clean(row.badge, 16);
+      if (subtitle) out.subtitle = subtitle;
+      if (badge) out.badge = badge;
+      if (typeof row.icon === "string" && /^[a-z][a-z-]{0,23}$/.test(row.icon)) out.icon = row.icon;
+      if (row.tint === "ok" || row.tint === "warn" || row.tint === "danger" || row.tint === "accent") out.tint = row.tint;
+      if (amount(row.time) && row.time > 0) {
+        out.time = row.time;
+        timed++;
+      }
+      const table = typeof row.table === "string" ? row.table.toLowerCase() : "";
+      if (records?.tables.includes(table) && typeof row.record === "string" && row.record && row.record.length <= 200) out.open = { app: records.app, view: "main", params: { table, record: row.record } };
+      rows.push(out);
     }
-    if (items.length > 0) return { kind: "list", title, items, ...(caption ? { caption } : {}) };
+    return { rows, timed };
+  };
+  const ring = s.progress && typeof s.progress === "object" ? (s.progress as Record<string, unknown>) : null;
+  if (ring && amount(ring.value) && amount(ring.max) && ring.max > 0) {
+    // "3 of 5 done" under a ring that says 3 of 5 is no caption. What is left, by name, is the pane beside it.
+    const said = new RegExp(`^${ring.value} ?(?:of|/) ?${ring.max}(?: [^ ]+)?[.]?$`, "i").test(caption);
+    const left = rowsOf().rows;
+    return { kind: "progress", title, progress: { value: Math.max(0, ring.value), max: ring.max, ...(caption && !said ? { label: caption } : {}) }, ...(left.length ? { items: left } : {}) };
   }
+  if (Array.isArray(s.points)) {
+    const points: Array<[string | number, number]> = [];
+    for (const p of s.points.slice(-limits.points)) {
+      if (!Array.isArray(p) || !amount(p[1])) continue;
+      points.push([amount(p[0]) ? p[0] : clean(p[0], 20), p[1]]);
+    }
+    const unit = clean(s.unit, 12);
+    if (points.length > 1) {
+      // The figure above the chart. Bars are separate days or things, so without one it is what they add up to. A unit may be a level
+      // or a share (kg, %), which has no sum: then Mini shows the newest.
+      const total = s.chart === "bar" && !unit ? Math.round(points.reduce((n, p) => n + p[1], 0) * 100) / 100 : "";
+      const own = typeof s.value === "number" ? (amount(s.value) ? s.value : "") : clean(s.value, limits.value);
+      const figure = own === "" ? total : own;
+      return { kind: "chart", title, ...(figure === "" ? {} : { value: figure }), chart: s.chart === "bar" || s.chart === "line" ? s.chart : "area", series: [{ name: caption, points }], ...(unit ? { unit } : {}), ...(caption ? { caption } : {}) };
+    }
+  }
+  const listed = rowsOf();
+  if (listed.rows.length > 0) return { kind: listed.timed === listed.rows.length ? "timeline" : "list", title, items: listed.rows, ...(caption ? { caption } : {}) };
   const value = typeof s.value === "number" ? (Number.isFinite(s.value) ? s.value : "") : clean(s.value, limits.value);
   if (value === "") return empty;
-  return { kind: "metric", title, value, ...(caption ? { caption } : {}) };
+  const delta = amount(s.delta) && s.delta !== 0 ? { delta: { value: s.delta, ...(typeof s.good === "boolean" ? { good: s.good } : {}) } } : {};
+  return { kind: "metric", title, value, ...(caption ? { caption } : {}), ...delta };
 }
+
+/**
+ * How the writer of an app picks the widget's form, below the page structure (prompt.ts `pageText`): the skill `design-widget` in few
+ * words. A test holds every example here and in the skill to the contract.
+ */
+export const WIDGET_TEXT = `Home widget: one glance answers one question. Save the shape that answers it, as JSON under "${WIDGET_KEY}":
+- how far along, with an end (a budget, a goal, a checklist): {"progress":{"value":340,"max":500},"label":"Spent in May","caption":"$160 left"}, and when the rest has names, "items":[{"title":"Kim","subtitle":"Roses"}] with what is still to do; the ring says 340 of 500 itself, so no word repeats it
+- up or down (weight, sales, hours): {"points":[["Mon",3],["Tue",5],["Wed",4]],"chart":"bar","value":12,"label":"Orders this week","caption":"best on Tuesday"}, value is the figure above it and answers the label: the whole week's total for things that add up, the newest for a level like a weight; "bar" for 5 to 12 separate days or things, "area" for 7 to 30 points that flow
+- what is next: {"items":[{"title":"Kim, haircut","time":1767258000000,"subtitle":"45 min"}],"label":"Today"}, soonest first, time in ms
+- which ones need me: {"items":[{"title":"Studio lease","subtitle":"Due Friday","badge":"$900","icon":"clock","tint":"warn"}],"label":"Unpaid"}, worst first, tint ok, warn or danger only when it means that; a row for a record of a table also has "table":"leads","record":its id, so a press opens it
+- one number alone, the last choice: {"value":"$1,240","label":"Owed to you","caption":"3 invoices"}
+label is the question in two to four words, never the app's name; caption is the one fact that gives the number its meaning.`;
 
 /** `widgetDataOf` with the shipped limits: what the widget shows for a saved summary. */
 export const widgetData = (saved: unknown, name: string) => widgetDataOf(saved, name, WIDGET_LIMITS);
@@ -248,10 +341,11 @@ type Plug = (host: CapHost, local: LocalShim, fail: (err: unknown) => void) => R
 
 /**
  * The source the generated page runs after the runtime (`bootRuntime`) and before the app's script, or "" for an app that
- * uses neither the inbox nor reminders. runtime.ts `appBootSource` appends it.
+ * uses no tables, no inbox and no reminders. runtime.ts `appBootSource` appends it.
  */
-export function surfaceBootSource(surfaces?: Pick<AppSurfaces, "inbox" | "reminders">): string {
-  if (!surfaces || (!surfaces.inbox && !surfaces.reminders)) return "";
+export function surfaceBootSource(surfaces?: Pick<AppSurfaces, "inbox" | "reminders" | "tables">, html = "", panel = ""): string {
+  const records = recordBootSource(surfaces?.tables ?? [], openRecordBootSource(surfaces?.tables ?? [], html), panel);
+  if (!surfaces || (!surfaces.inbox && !surfaces.reminders)) return records;
   const config: SurfaceBootConfig = {
     inbox: surfaces.inbox,
     reminders: surfaces.reminders,
@@ -265,7 +359,7 @@ export function surfaceBootSource(surfaces?: Pick<AppSurfaces, "inbox" | "remind
     staleMs: SURFACE_LIMITS.reminderStaleMs,
     pollMs: SURFACE_LIMITS.pollMs,
   };
-  return `\n(${bootSurfaces.toString()})(window,${JSON.stringify(config)},(${reminderTools.toString()}));`;
+  return `${records}\n(${bootSurfaces.toString()})(window,${JSON.stringify(config)},(${reminderTools.toString()}));`;
 }
 
 /**
@@ -378,8 +472,9 @@ function bootSurfaces(win: Window & { __mb?: unknown }, cfg: SurfaceBootConfig, 
 // ---- the manifest ------------------------------------------------------------------------------------
 
 /** The ids of the actions a draft's worker answers. Action ids are global in Mini, so they start with the app's own id. */
+export const namespaceOf = (appId: string) => appId.trim().toLowerCase().replace(/[^a-z0-9_.-]+/g, "-") || "app";
 export function surfaceActionIds(appId: string) {
-  const ns = appId.trim().toLowerCase().replace(/[^a-z0-9_.-]+/g, "-") || "app";
+  const ns = namespaceOf(appId);
   return { widget: `${ns}.widget.v1`, add: `${ns}.add.v1`, reminders: `${ns}.reminders.v1` };
 }
 
@@ -387,6 +482,8 @@ export interface SurfaceManifest {
   actions: Record<string, unknown>[];
   widgets?: Record<string, unknown>[];
   background?: Record<string, unknown>;
+  /** The tables' commands in Mini's launcher, and the action its search asks (launch.ts). */
+  launcher?: Record<string, unknown>;
 }
 
 /**
@@ -394,12 +491,15 @@ export interface SurfaceManifest {
  * `ActionDef` and `WidgetDef` (crates/mini-contract/src/lib.rs), `WidgetExt` (widgets.rs) and `BackgroundBlock` (background.rs).
  * `caps` are the app's derived capabilities: a narrowed list may only name what the manifest declares.
  */
-export function surfaceManifest(d: Pick<Draft, "id" | "name">, app: Pick<AppDraft, "html">, caps: readonly string[]): SurfaceManifest | null {
+export function surfaceManifest(d: Pick<Draft, "id" | "name" | "teamKey">, app: Pick<AppDraft, "html">, caps: readonly string[]): SurfaceManifest | null {
   const uses = surfacesOf(app.html);
-  if (!usesAnySurface(uses)) return null;
-  const ids = surfaceActionIds(d.id);
   const name = d.name.trim() || "App";
-  const out: SurfaceManifest = { actions: [] };
+  const jobs = jobManifest(namespaceOf(d.id), name, app.html, caps);
+  const tools = toolManifestActions(namespaceOf(d.id), name, app.html);
+  const setup = agentSetupOf(app.html);
+  if (!usesAnySurface(uses) && !jobs && tools.length === 0 && !setup) return null;
+  const ids = surfaceActionIds(d.id);
+  const out: SurfaceManifest = { actions: [...tools, ...(setup ? [agentSetupAction(namespaceOf(d.id), name)] : [])] };
   const only = (wanted: string[]) => wanted.filter((c) => caps.includes(c));
   if (uses.widget) {
     out.actions.push({
@@ -444,6 +544,12 @@ export function surfaceManifest(d: Pick<Draft, "id" | "name">, app: Pick<AppDraf
       handler: "worker",
     });
   }
+  if (uses.tables) out.actions.push(...recordManifestActions(namespaceOf(d.id), name, uses.tables), ...(teamKeyFor(d, uses) ? sharedManifestActions(namespaceOf(d.id), name, uses.tables) : []));
+  const launch = launcherManifest(namespaceOf(d.id), name, uses.tables ?? [], app.html);
+  if (launch) {
+    out.actions.push(...launch.actions);
+    out.launcher = launch.launcher;
+  }
   if (uses.reminders) {
     out.actions.push({
       id: ids.reminders,
@@ -463,6 +569,13 @@ export function surfaceManifest(d: Pick<Draft, "id" | "name">, app: Pick<AppDraf
       capabilities: only(["storage.kv", "notify"]),
     };
   }
+  // Scheduled jobs (jobs.ts) share the one background block with reminders.
+  if (jobs) {
+    out.actions.push(...jobs.actions);
+    const had = out.background as { triggers: unknown[]; budget: { timeMs: number }; capabilities: string[] } | undefined;
+    const capabilities = [...new Set([...(had?.capabilities ?? []), ...jobs.capabilities])];
+    if (jobs.triggers.length > 0) out.background = { triggers: [...(had?.triggers ?? []), ...jobs.triggers], budget: jobs.budget, capabilities };
+  }
   return out;
 }
 
@@ -472,10 +585,16 @@ export function surfaceManifest(d: Pick<Draft, "id" | "name">, app: Pick<AppDraf
  */
 export function surfaceNotes(app: Pick<AppDraft, "html">): string[] {
   const uses = surfacesOf(app.html);
-  const out: string[] = [];
+  // First what it does without being asked: the panels show the first few and fold the rest.
+  const out: string[] = jobNotes(app.html);
   if (uses.widget) out.push("It has a widget you can put on the Dashboard or in the sidebar.");
+  out.push(...recordNotes(uses.tables ?? []), ...launcherNote(uses.tables ?? []));
   if (uses.inbox) out.push("The Agent, search and shortcuts can add to it. The Agent asks you first.");
-  if (uses.reminders) out.push("Its reminders show while it is open. To get them while it is closed, turn it on in Settings, Running: Mini leaves background work off until you do.");
+  if (uses.reminders) out.push("Its reminders show while it is open. To get them while it is closed, turn them on: Mini offers it right after the app is added.");
+  out.push(...toolNotes(app.html), ...agentSetupNote(app.html));
+  if (uses.links) out.push("It can open websites in your browser when you press a link.");
+  if (uses.sends) out.push("It can hand a task, a note or an event to another app. Mini asks you each time.");
+  if (uses.shows) out.push("It can open a note, a task, an event or a file in its own app when you press it.");
   return out;
 }
 
@@ -484,24 +603,29 @@ export function surfaceNotes(app: Pick<AppDraft, "html">): string[] {
 interface WorkerConfig {
   name: string;
   ls: string;
-  widget: { action: string; key: string; limits: WidgetLimits } | null;
+  widget: { action: string; key: string; limits: WidgetLimits; records?: { app: string; tables: string[] } } | null;
   inbox: { action: string; prefix: string; max: number; text: number } | null;
   reminders: { action: string; key: string; prefix: string; max: number; text: number; perRun: number; staleMs: number } | null;
+  tables?: RecordWorkerConfig;
 }
 
 interface WorkerCtx {
   cap(capability: string, op: string, args?: Record<string, unknown>): Promise<unknown>;
 }
 
-/** The package's `worker.js` for the conventions `app` uses, or null when it uses none. One file, no imports. */
-export function appWorkerSource(d: Pick<Draft, "id" | "name">, app: Pick<AppDraft, "html">): string | null {
+/** The package's `worker.js` for the conventions `app` uses, or null when it uses none. One file, no imports. `sites` are the manifest's, for a job that reads from the internet. */
+export function appWorkerSource(d: Pick<Draft, "id" | "name" | "teamKey">, app: Pick<AppDraft, "html">, sites: readonly string[] = []): string | null {
   const uses = surfacesOf(app.html);
-  if (!usesAnySurface(uses)) return null;
+  const calls = pagelessWeb(app.html, pagelessSource(app.html));
+  const jobs = jobWorkerSource(namespaceOf(d.id), d.name.trim() || "App", app.html, LS_PREFIX, sites, calls);
+  const tools = toolWorkerSource(namespaceOf(d.id), d.name.trim() || "App", app.html, LS_PREFIX, sites, calls);
+  const extra = [jobs, tools, agentSetupWorkerSource(namespaceOf(d.id), app.html)].filter((s): s is string => s !== null);
+  if (!usesAnySurface(uses) && extra.length === 0) return null;
   const ids = surfaceActionIds(d.id);
   const config: WorkerConfig = {
     name: d.name.trim() || "App",
     ls: LS_PREFIX,
-    widget: uses.widget ? { action: ids.widget, key: WIDGET_KEY, limits: WIDGET_LIMITS } : null,
+    widget: uses.widget ? { action: ids.widget, key: WIDGET_KEY, limits: WIDGET_LIMITS, ...(uses.tables ? { records: { app: d.id, tables: uses.tables.map((t) => t.name) } } : {}) } : null,
     inbox: uses.inbox ? { action: ids.add, prefix: INBOX_PREFIX, max: SURFACE_LIMITS.inboxMax, text: SURFACE_LIMITS.inboxText } : null,
     reminders: uses.reminders
       ? {
@@ -514,17 +638,34 @@ export function appWorkerSource(d: Pick<Draft, "id" | "name">, app: Pick<AppDraf
           staleMs: SURFACE_LIMITS.reminderStaleMs,
         }
       : null,
+    ...(uses.tables ? { tables: recordWorkerConfig(namespaceOf(d.id), uses.tables, d.name.trim() || "App") } : {}),
   };
   // The config is data inside a script: `<` is escaped only so the text reads the same wherever it is shown.
-  const json = JSON.stringify(config).replace(/</g, "\\u003c").replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
-  return `// Made by Builder. It reads and writes only this app's own storage.\nexport default (${appWorkerTable.toString()})(${json},(${reminderTools.toString()}),(${widgetDataOf.toString()}));\n`;
+  const data = (v: unknown) => JSON.stringify(v).replace(/</g, "\\u003c").replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
+  const base = (more: string) => `(${appWorkerTable.toString()})(${data(config)},(${reminderTools.toString()}),(${widgetDataOf.toString()})${more})`;
+  let table = base("");
+  if (config.tables) {
+    const launch: LaunchWorkerConfig = { action: launcherActionId(namespaceOf(d.id)), shares: !!teamKeyFor(d, uses), records: config.tables, limits: LAUNCH_LIMITS };
+    // The actions and the launcher's screens go by the same checks and read the same store.
+    table = `((tools,store)=>Object.assign(${base(`,(${recordActions.toString()}),tools,store,(${rowTaker.toString()})`)},(${recordScreens.toString()})(${data(launch)},tools,store,(${recordWords.toString()})(tools),(${quickWords.toString()})(tools))))((${recordTools.toString()})(${JSON.stringify(RECORD_LIMITS)}),(${kvRecordStore.toString()}))`;
+  }
+  if (extra.length === 0) return `// Made by Builder. It reads and writes only this app's own storage.\nexport default ${table};\n`;
+  return `// Made by Builder. It saves only to this app's own storage; its jobs and tools reach outside only as the manifest says.\nexport default Object.assign(${table},\n${extra.join(",\n")});\n`;
 }
 
 /**
  * The worker's action table (`{ "<id>": (input, ctx) => ... }`, as the host's runtime reads a worker's default export).
  * Serialised into worker.js; runs in QuickJS with no window, where `ctx.cap` is the only way out.
  */
-export function appWorkerTable(cfg: WorkerConfig, tools: typeof reminderTools, toWidget: typeof widgetDataOf) {
+export function appWorkerTable(
+  cfg: WorkerConfig,
+  tools: typeof reminderTools,
+  toWidget: typeof widgetDataOf,
+  recordTable?: typeof recordActions,
+  checks?: ReturnType<typeof recordTools>,
+  makeStore?: typeof kvRecordStore,
+  takeRows?: typeof rowTaker,
+) {
   const { read, key, clean } = tools();
   const table: Record<string, (input: unknown, ctx: WorkerCtx) => Promise<unknown>> = {};
   /** A localStorage value of the app: the shim stores each one as a string under the `ls:` prefix. */
@@ -546,7 +687,7 @@ export function appWorkerTable(cfg: WorkerConfig, tools: typeof reminderTools, t
       } catch {
         // Nothing readable is the same as nothing saved: the widget says so in words.
       }
-      return toWidget(value, cfg.name, widget.limits);
+      return toWidget(value, cfg.name, widget.limits, widget.records);
     };
   }
 
@@ -595,6 +736,8 @@ export function appWorkerTable(cfg: WorkerConfig, tools: typeof reminderTools, t
       return { sent };
     };
   }
+
+  if (cfg.tables && recordTable && checks && makeStore && takeRows) Object.assign(table, recordTable(cfg.tables, checks, makeStore, takeRows));
 
   return table;
 }

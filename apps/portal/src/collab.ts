@@ -6,9 +6,9 @@ import { bare } from "./util";
 
 // ---------------------------------------------------------------- snapshots
 
-export const SNAPSHOT_KINDS: SnapshotKind[] = ["board", "run", "note", "dashboard", "report"];
-export const SNAPSHOT_LABEL: Record<SnapshotKind, string> = { board: "Board", run: "Agent run", note: "Note", dashboard: "Dashboard", report: "Report" };
-export const SNAPSHOT_ICON: Record<SnapshotKind, string> = { board: "kanban", run: "agent", note: "note", dashboard: "chart", report: "note" };
+export const SNAPSHOT_KINDS: SnapshotKind[] = ["page", "board", "run", "note", "dashboard", "report"];
+export const SNAPSHOT_LABEL: Record<SnapshotKind, string> = { board: "Board", run: "Agent run", note: "Note", dashboard: "Dashboard", report: "Report", page: "Page" };
+export const SNAPSHOT_ICON: Record<SnapshotKind, string> = { board: "kanban", run: "agent", note: "note", dashboard: "chart", report: "note", page: "globe" };
 export const snapshotLabel = (k: string) => SNAPSHOT_LABEL[k as SnapshotKind] ?? k.charAt(0).toUpperCase() + k.slice(1);
 export const snapshotIcon = (k: string) => SNAPSHOT_ICON[k as SnapshotKind] ?? "file";
 
@@ -41,6 +41,24 @@ export function snapshotWhere(s: Pick<SnapshotMeta, "workspaceId" | "projectId">
     else if (s.workspaceId && bare(w.id) === bare(s.workspaceId)) return w.name;
   }
   return s.projectId ? "A project" : s.workspaceId ? "A workspace" : "Whole organisation";
+}
+
+/** What Shared's own find field and kind chips leave of the snapshots loaded: every word typed is in the title, the kind, who
+ *  shared it or where. */
+export function findSnapshots(list: readonly SnapshotMeta[], q: string, org: Pick<MeOrg, "workspaces">, nameOf: (id: string) => string): SnapshotMeta[] {
+  const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  if (!words.length) return [...list];
+  return list.filter((m) => {
+    const hay = `${m.title} ${snapshotLabel(m.kind)} ${m.authorName ?? nameOf(m.authorId)} ${snapshotWhere(m, org)}`.toLowerCase();
+    return words.every((w) => hay.includes(w));
+  });
+}
+
+/** The kinds in a list with how many there are of each, in the order Shared names them; a kind it does not know comes last. */
+export function snapshotKindCounts(list: readonly Pick<SnapshotMeta, "kind">[]): { kind: string; n: number }[] {
+  const n = new Map<string, number>();
+  for (const m of list) n.set(m.kind, (n.get(m.kind) ?? 0) + 1);
+  return [...new Set<string>([...SNAPSHOT_KINDS, ...n.keys()])].flatMap((kind) => { const count = n.get(kind); return count ? [{ kind, n: count }] : []; });
 }
 
 export type SnapshotView =

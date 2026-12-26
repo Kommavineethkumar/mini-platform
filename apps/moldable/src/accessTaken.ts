@@ -13,33 +13,28 @@
 // own storage is automatic (the map cannot take it back), and its git reads ask the host nothing (workspace.ts), so neither
 // is followed.
 
+import {
+  capBack,
+  capLost,
+  hhmm,
+  libraryTargetFor,
+  refusedAccess,
+  whenWords,
+  type AccessWord,
+  type Taken,
+  type TakenBy,
+} from "@mini/sdk/access-taken";
+
+export { hhmm, refusedAccess, whenWords, type AccessWord, type Taken, type TakenBy };
+
 /** Moldable's reach into the workspace folder (manifest: "Let scripts and the Code view read files in your workspace folder"). */
 export const FOLDER_CAP = "host.fs";
 
-export interface AccessWord { lost: readonly string[]; back: readonly string[] }
-
-/**
- * Why Moldable stopped reading. `word`: the person took it back on the map and the shell said so. `refusal`: the host refused
- * a read for want of a grant (taken back with no word, from the Trust ledger, or never allowed).
- */
-export type TakenBy = "word" | "refusal";
-
-/** The folder taken back: how, when, the workspace it was heard in, and when the person last looked again and was refused. */
-export interface Taken<C = unknown> { by: TakenBy; at: number; context: C; lookedAt?: number }
-
 /** True when `change` takes the folder away (and does not give it back in the same word). */
-export const folderLost = (change: AccessWord): boolean =>
-  change.lost.includes(FOLDER_CAP) && !change.back.includes(FOLDER_CAP);
+export const folderLost = (change: AccessWord): boolean => capLost(change, FOLDER_CAP);
 
 /** True when `change` gives the folder back (and does not take it away in the same word). */
-export const folderBack = (change: AccessWord): boolean =>
-  change.back.includes(FOLDER_CAP) && !change.lost.includes(FOLDER_CAP);
-
-/**
- * True when the host refused a call because the grant is gone. `capability_not_declared` is left out: that is an older copy of
- * the app, which only an update fixes, and its own words already say so.
- */
-export const refusedAccess = (e: unknown): boolean => (e as { code?: unknown } | null)?.code === "capability_not_granted";
+export const folderBack = (change: AccessWord): boolean => capBack(change, FOLDER_CAP);
 
 /** What a read of the folder throws while it is taken, in place of the host's refusal: plain words, and nothing was asked. */
 export class FolderHeld extends Error {
@@ -48,18 +43,6 @@ export class FolderHeld extends Error {
 }
 
 export const isFolderHeld = (e: unknown): e is FolderHeld => e instanceof FolderHeld;
-
-const pad = (n: number) => String(n).padStart(2, "0");
-/** "15:32" in this computer's time. */
-export const hhmm = (ms: number): string => { const d = new Date(ms); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
-const dayStart = (ms: number) => { const d = new Date(ms); d.setHours(0, 0, 0, 0); return d.getTime(); };
-
-/** "today at 15:32", "yesterday at 09:05" or "on 11 Nov at 15:32". */
-export function whenWords(at: number, now: number): string {
-  const days = Math.round((dayStart(now) - dayStart(at)) / 86_400_000);
-  const on = days === 0 ? "today" : days === 1 ? "yesterday" : `on ${new Date(at).toLocaleDateString(undefined, { day: "numeric", month: "short" })}`;
-  return `${on} at ${hhmm(at)}`;
-}
 
 export interface TakenBanner {
   title: string;
@@ -118,7 +101,4 @@ export const heardIn = (value: unknown, workspace: unknown): boolean => {
 };
 
 /** Where "Open in Library" goes: Moldable's own page in the Library, at what it can reach. It only opens the page. */
-export function libraryTarget(now = Date.now()) {
-  // `n` makes each press a new opening, so pressing again after closing the page opens it again.
-  return { app: "core", view: "library", params: { appId: "dev.mini.moldable", section: "granted", n: now } };
-}
+export const libraryTarget = (now = Date.now()) => libraryTargetFor("dev.mini.moldable", now);

@@ -66,14 +66,14 @@ const timeline = (id: string, record: string): WorkOrderTimeline => ({
     step: "run_outcome", revision: 1, certainty: "unknown", state: null }],
 });
 
-it("keeps only the same work order's still-listed delivery revision selected on refresh", async () => {
+it("keeps only the same work order's still-listed delivery version selected on refresh", async () => {
   const fixtureAccount = "delivery-choice-fixture";
   const first = row("focused-order", "Original order");
   const other = row("another-order", "Different order");
   const details = (id: string, revisions: number[]) => {
     const sample = timeline(id, "sample");
     return { ...sample, events: revisions.map(revision => ({
-      ...sample.events[0]!, id: `submitted-${revision}`, step: "delivery_submitted", revision,
+      ...sample.events[0], id: `submitted-${revision}`, step: "delivery_submitted", revision,
     })) };
   };
   let visible = [1, 2];
@@ -91,11 +91,11 @@ it("keeps only the same work order's still-listed delivery revision selected on 
   const select = () => root.querySelector<HTMLSelectElement>('section[aria-label="Shared delivery reports"] select');
   await vi.waitFor(() => expect(select()).not.toBeNull());
   const chooseFirst = async () => {
-    const control = need(select(), "report revision");
+    const control = need(select(), "report version");
     await act(async () => { control.value = "1"; control.dispatchEvent(new Event("change", { bubbles: true })); });
   };
   await chooseFirst();
-  const openReport = () => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Open exact report");
+  const openReport = () => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Open this report");
   expect(openReport()?.disabled).toBe(false);
   let finish!: (value: unknown) => void;
   nextRefresh = new Promise(resolve => { finish = resolve; });
@@ -108,7 +108,7 @@ it("keeps only the same work order's still-listed delivery revision selected on 
   } finally { await act(async () => { finish(details(first.id, visible)); }); }
   nextRefresh = undefined;
   await vi.waitFor(() => expect(select()).not.toBeNull());
-  expect(openReport()?.disabled, "The same confirmed delivery revision should stay selected").toBe(false);
+  expect(openReport()?.disabled, "The same confirmed delivery version should stay selected").toBe(false);
   expect(select()?.value).toBe("1");
   expect(fx.request.mock.calls.map(([, , path]) => path)).toEqual([
     "/workspaces/eng/work-orders", "/work-orders/focused-order/timeline", "/work-orders/focused-order/timeline",
@@ -475,7 +475,7 @@ it("clearing a verification outcome before Review leaves the next choice editabl
   expect(root.textContent).not.toContain("Send for review");
   await choose("Reported verification outcome", "passed");
   await click("Review verification report");
-  expect(root.textContent).toContain("Report passed for revision 2?");
+  expect(root.textContent).toContain("Report passed for version 2?");
   expect(root.textContent).toContain("Send for review");
   expect(fx.request.mock.calls.map(([, method]) => method)).toEqual(["GET", "GET", "GET"]);
   expect(fx.saved.size).toBe(0);
@@ -510,7 +510,7 @@ it.each([false, true])("retries only local cleanup of a confirmed verification (
   await vi.waitFor(() => expect(root.textContent).toContain("Portal confirmed"));
   const button = (label: string) => [...root.querySelectorAll("button")].find(b => b.textContent?.trim() === label);
   expect(button("Retry local cleanup"), "Confirmed verification needs local cleanup only").toBeDefined();
-  expect(button("Check Portal for this verification")).toBeUndefined();
+  expect(button("Check whether it was sent")).toBeUndefined();
   const attempts = fx.request.mock.calls.length;
   const marker = need([...fx.saved.keys()][0], "reserved marker");
   await click("Retry local cleanup");
@@ -528,10 +528,10 @@ it.each([false, true])("retries only local cleanup of a confirmed verification (
   expect(fx.request.mock.calls.filter(([,method]) => method === "POST")).toHaveLength(1);
   if (competing) {
     expect(fx.saved.get(marker)).toEqual(replacement);
-    expect(button("Check Portal for this verification")).toBeDefined();
+    expect(button("Check whether it was sent")).toBeDefined();
   } else {
     expect(fx.saved.has(marker)).toBe(false);
-    expect(button("Check Portal for this verification")).toBeUndefined();
+    expect(button("Check whether it was sent")).toBeUndefined();
   }
 });
 
@@ -575,17 +575,17 @@ it("recovers the exact verification receipt without another write after a lost r
   await vi.waitFor(() => expect(posted).toBe(1));
   await click("Back to the timeline");
   await click("Open verification checkpoints");
-  await click("Check Portal for this verification");
+  await click("Check whether it was sent");
   await vi.waitFor(() => expect(root.textContent).toContain("did not confirm this exact verification"));
   mismatched = false;
-  await click("Check Portal for this verification");
+  await click("Check whether it was sent");
   await vi.waitFor(() => expect(root.textContent).toContain("Verification report saved; awaiting its own review."));
   expect(root.textContent).not.toContain("Later verification reviewed");
   await vi.waitFor(() => expect(posted).toBe(1));
   expect(fx.saved.size).toBe(0);
 });
 
-it("does not offer replay from a stale accepted revision after an exact receipt is absent", async () => {
+it("does not offer replay from a stale accepted version after an exact receipt is absent", async () => {
   const order = { ...row("verify-shift", "Handoff fixture"), status: "delivered" };
   const binding = "a".repeat(64);
   let requestId = "";
@@ -595,7 +595,7 @@ it("does not offer replay from a stale accepted revision after an exact receipt 
     if (route.endsWith("/timeline")) return timeline(order.id, "fixture-delivery");
     if (route.endsWith("/verification-checkpoints") && method === "GET") {
       reads++;
-      if (reads === 2) throw { status: 503, message: "Cannot refresh the accepted revision" };
+      if (reads === 2) throw { status: 503, message: "Cannot refresh the accepted version" };
       return {
         acceptedRevision: reads === 1 ? { number: 1, binding } : { number: 2, binding: "b".repeat(64) },
         canPropose: true, canReview: false, checkpoints: [],
@@ -615,16 +615,16 @@ it("does not offer replay from a stale accepted revision after an exact receipt 
   await choose("Reported verification outcome", "passed");
   await click("Review verification report");
   await click("Send for review");
-  await click("Check Portal for this verification");
-  await vi.waitFor(() => expect(root.textContent).toContain("Could not refresh the accepted revision"));
-  expect(root.textContent).not.toContain("Repeat this exact request");
-  expect(root.textContent).not.toContain("Dismiss local check");
+  await click("Check whether it was sent");
+  await vi.waitFor(() => expect(root.textContent).toContain("Could not refresh the accepted version"));
+  expect(root.textContent).not.toContain("Send the same request again");
+  expect(root.textContent).not.toContain("Stop checking this share");
   expect(fx.saved.size).toBe(1);
-  await click("Check Portal for this verification");
-  await vi.waitFor(() => expect(root.textContent).toContain("Accepted revision 2"));
-  expect(root.textContent).toContain("Dismiss local check for revision 1");
-  expect(root.textContent).not.toContain("Repeat this exact request");
-  await click("Dismiss local check for revision 1");
+  await click("Check whether it was sent");
+  await vi.waitFor(() => expect(root.textContent).toContain("Accepted version 2"));
+  expect(root.textContent).toContain("Stop checking version 1");
+  expect(root.textContent).not.toContain("Send the same request again");
+  await click("Stop checking version 1");
   await vi.waitFor(() => expect(fx.saved.size).toBe(0));
   expect(writes).toBe(1);
 });
@@ -651,7 +651,7 @@ it("does not revive a verification read when the host leaves and returns to its 
     release({ acceptedRevision: { number: 2, binding: "b".repeat(64) }, canPropose: true, canReview: false, checkpoints: [] });
   });
   expect(root.textContent).toContain("The Portal workspace changed. Reopen the work order.");
-  expect(root.textContent).not.toContain("Accepted revision 2");
+  expect(root.textContent).not.toContain("Accepted version 2");
   expect(root.textContent).not.toContain("Review verification report");
 });
 
@@ -703,7 +703,7 @@ if (process.env.MINI_P100_PACKAGED === "1") it("recovers cross-team verification
     await verify(profile.host);
   };
   const waitText = (text: string) => vi.waitFor(() => expect(root.textContent).toContain(text));
-  const check = "Check Portal for this verification";
+  const check = "Check whether it was sent";
   const missingCheck = () => expect([...root.querySelectorAll("button")].some(b => b.textContent?.trim() === check)).toBe(false);
   const route = `/work-orders/${order}/verification-checkpoints`;
   try {
@@ -799,7 +799,7 @@ if (process.env.MINI_P89_LEGACY) it("reads the accepted delivery from the real o
     await click(`View timeline for Read the saved legacy report (${order})`);
     await click("Open saved delivery");
     await vi.waitFor(() => expect(root.textContent).toContain("The legacy report is still readable."));
-    expect(root.textContent).toContain("Legacy delivery report · revision 1");
+    expect(root.textContent).toContain("Legacy delivery report · version 1");
     expect(root.textContent).toContain("Saved delivery, read only. Accepted");
     expect(root.textContent).not.toContain("Open verification checkpoints");
     expect(root.textContent).not.toContain("Prepare delivery report");
@@ -881,7 +881,7 @@ if (portal) it("shows both teams the same shared milestones and refuses an outsi
   const milestones = () => root.querySelector('[aria-label="Shared milestones"]')?.textContent ?? "";
   const first = milestones();
   const focus = async (revision: string) => {
-    const select = root.querySelector<HTMLSelectElement>('select[aria-label="Focus shared timeline on delivery revision"]');
+    const select = root.querySelector<HTMLSelectElement>('select[aria-label="Focus shared timeline on delivery version"]');
     expect(select).not.toBeNull();
     const before = fx.request.mock.calls.length;
     await act(async () => { need(select, "select").value = revision; need(select, "select").dispatchEvent(new Event("change", { bubbles: true })); });
@@ -889,19 +889,19 @@ if (portal) it("shows both teams the same shared milestones and refuses an outsi
   };
   expect(first).toContain("Delivery terms version 1");
   expect(first).toContain("Release version 2");
-  expect(first).toContain("Delivery revision 2");
+  expect(first).toContain("Delivery version 2");
   await focus("1");
   expect(milestones()).toContain("No run outcome was reported");
   expect(milestones()).toContain("Delivery terms version 1");
   expect(milestones()).toContain("Release version 2");
-  expect(milestones()).not.toContain("Delivery revision 2");
+  expect(milestones()).not.toContain("Delivery version 2");
   expect(milestones()).not.toContain("Later verification reported");
   await focus("2");
   const second = milestones();
   expect(second).toContain("Portal did not observe the run");
   expect(second).toContain("Delivery terms version 1");
   expect(second).toContain("Release version 2");
-  expect(second).not.toContain("Delivery revision 1");
+  expect(second).not.toContain("Delivery version 1");
   if (process.env.MINI_P100_TIMELINE) expect(second).toContain("Later verification reviewed");
   await focus("");
   expect(milestones()).toBe(first);
@@ -930,22 +930,22 @@ if (portal) it("shows both teams the same shared milestones and refuses an outsi
     const key = `${fx.context.workspace}/verification-receipt:v1:${Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, "0")).join("")}`;
     fx.saved.set(key, { kind: "proposal", id: "unconfirmed-prior-fixture", revision: { number: 1, binding: priorBinding }, outcome: "passed" });
     await open("provider", to, providerId);
-    await vi.waitFor(() => expect(root.textContent).toContain("Saved verification action for revision 1"));
-    await vi.waitFor(() => expect(root.textContent).toContain("Accepted revision 1"));
-    expect(root.textContent).not.toContain("Dismiss local check for revision 1");
-    await click("Check Portal for this verification");
+    await vi.waitFor(() => expect(root.textContent).toContain("your last answer for version 1 was sent"));
+    await vi.waitFor(() => expect(root.textContent).toContain("Accepted version 1"));
+    expect(root.textContent).not.toContain("Stop checking version 1");
+    await click("Check whether it was sent");
     await vi.waitFor(() => expect(root.textContent).toContain("This will not change anything saved in Portal."));
-    expect(root.textContent).toContain("Accepted revision 2");
-    expect(root.textContent).not.toContain("Repeat this exact request");
+    expect(root.textContent).toContain("Accepted version 2");
+    expect(root.textContent).not.toContain("Send the same request again");
     expect(fx.saved.has(key)).toBe(true);
     fx.failSave = true;
-    await click("Dismiss local check for revision 1");
+    await click("Stop checking version 1");
     await vi.waitFor(() => expect(root.textContent).toContain("Mini could not dismiss the local receipt."));
     expect(fx.saved.has(key)).toBe(true);
     expect(submitted).toHaveLength(0);
     fx.failSave = false;
-    await click("Check Portal for this verification");
-    await click("Dismiss local check for revision 1");
+    await click("Check whether it was sent");
+    await click("Stop checking version 1");
     await vi.waitFor(() => expect(fx.saved.has(key)).toBe(false));
     expect(submitted).toHaveLength(0);
 
@@ -956,10 +956,10 @@ if (portal) it("shows both teams the same shared milestones and refuses an outsi
     await click("Back to the timeline");
     await open("requester", from);
     await vi.waitFor(() => expect(root.textContent).toContain("No verification reports are visible yet."));
-    expect(root.textContent).not.toContain("Check Portal for this verification");
+    expect(root.textContent).not.toContain("Check whether it was sent");
     await open("provider", to, providerId);
     expect(submitted).toHaveLength(1);
-    await click("Check Portal for this verification");
+    await click("Check whether it was sent");
     await vi.waitFor(() => expect(root.textContent).toContain("Verification report saved; awaiting its own review."));
     expect(report()).toContain("Awaiting review");
     expect(submitted).toHaveLength(1);
@@ -973,10 +973,10 @@ if (portal) it("shows both teams the same shared milestones and refuses an outsi
     await click("Back to the timeline");
     await open("provider", to, providerId);
     await vi.waitFor(() => expect(report()).toContain("Reviewed separately"));
-    expect(root.textContent).not.toContain("Check Portal for this verification");
+    expect(root.textContent).not.toContain("Check whether it was sent");
     await open("reviewer", from, reviewerId);
     expect(submitted).toHaveLength(2);
-    await click("Check Portal for this verification");
+    await click("Check whether it was sent");
     await vi.waitFor(() => expect(root.textContent).toContain("Verification review recorded separately."));
     expect(report()).toContain("Reviewed separately");
     expect(submitted).toHaveLength(2);
@@ -1014,12 +1014,12 @@ async function compareOrders(left: string, right: string, revision = "1") {
   await click("Compare recommendations");
   await choose("First work order", left);
   await choose("Second work order", right);
-  await choose("First revision", revision);
-  await choose("Second revision", revision);
-  await click("Compare selected revisions");
+  await choose("First version", revision);
+  await choose("Second version", revision);
+  await click("Compare selected versions");
 }
 
-it("waits for the new Portal revision selection before comparing work orders", async () => {
+it("waits for the new Portal version selection before comparing work orders", async () => {
   const first = row("a"), second = { ...row("b"), to: { id: "research", name: "Research" } };
   fx.request.mockImplementation(async (_account, method, path: string) => {
     expect(method).toBe("GET");
@@ -1034,10 +1034,10 @@ it("waits for the new Portal revision selection before comparing work orders", a
   await click("Compare recommendations");
   await choose("First work order", "a");
   await choose("Second work order", "b");
-  await choose("First revision", "1");
-  await choose("Second revision", "1");
-  const revision = need(root.querySelector<HTMLSelectElement>('select[aria-label="Second revision"]'), "second revision");
-  const compare = need([...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Compare selected revisions"), "Compare");
+  await choose("First version", "1");
+  await choose("Second version", "1");
+  const revision = need(root.querySelector<HTMLSelectElement>('select[aria-label="Second version"]'), "second version");
+  const compare = need([...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Compare selected versions"), "Compare");
   expect(compare.disabled).toBe(false);
   await act(async () => {
     revision.value = "2";
@@ -1046,7 +1046,7 @@ it("waits for the new Portal revision selection before comparing work orders", a
   });
   const comparisons = () => fx.request.mock.calls.filter(([, , path]) => String(path).includes("/recommendation-comparison?"));
   expect(comparisons()).toEqual([]);
-  await click("Compare selected revisions");
+  await click("Compare selected versions");
   await vi.waitFor(() => expect(comparisons()).toEqual([
     ["fixture", "GET", "/work-orders/a/recommendation-comparison?otherOrder=b&leftRevision=1&rightRevision=2", undefined],
   ]));
@@ -1075,7 +1075,7 @@ it("retries an unusable exact comparison without changing the selected reports",
   });
   await show("compare-retry-fixture");
   await compareOrders("a", "b");
-  await vi.waitFor(() => expect(root.textContent).toContain("Portal did not confirm both selected report revisions."));
+  await vi.waitFor(() => expect(root.textContent).toContain("Portal did not confirm both selected report versions."));
   expect(root.textContent).not.toContain("Wrong report");
   expect(reads).toBe(1);
   const retry = need([...root.querySelectorAll("button")].find(b => b.textContent?.trim() === "Retry comparison"), "comparison retry");
@@ -1088,7 +1088,7 @@ it("retries an unusable exact comparison without changing the selected reports",
   ]);
 });
 
-it("compares only explicit revisions, labels historical text, and clears it when a selection changes", async () => {
+it("compares only explicit versions, labels historical text, and clears it when a selection changes", async () => {
   const first = row("a", "Returns"), second = { ...row("b", "Returns"), to: { id: "research", name: "Research" } };
   let finish!: (data: unknown) => void;
   const delayed = new Promise(resolve => { finish = resolve; });
@@ -1115,15 +1115,15 @@ it("compares only explicit revisions, labels historical text, and clears it when
   await show();
   await compareOrders("a", "b");
   await vi.waitFor(() => expect(root.textContent).toContain("First finding"));
-  expect(root.textContent).toContain("Historical revision");
+  expect(root.textContent).toContain("Historical version");
   expect(root.textContent).toContain("Evidence was not rechecked");
   expect(root.textContent).toContain("Different wording");
   await choose("Second work order", "");
   expect(root.textContent).not.toContain("First finding");
   held = true;
   await choose("Second work order", "b");
-  await choose("Second revision", "1");
-  await click("Compare selected revisions");
+  await choose("Second version", "1");
+  await click("Compare selected versions");
   await choose("Second work order", "");
   await act(async () => { finish(reply); });
   expect(root.textContent).not.toContain("First finding");
@@ -1197,7 +1197,7 @@ it.each(["stale", "recorded"] as const)("checks exact saved decision without res
   expect(fx.freshSummary).toHaveBeenCalledExactlyOnceWith("GET", `/api/v1/portal/${account}${pairPath}`,
     undefined, { cache: "no-store" });
   if (outcome === "stale") {
-    await vi.waitFor(() => expect(root.textContent).toContain("Choose current revisions to save a new decision."));
+    await vi.waitFor(() => expect(root.textContent).toContain("Choose current versions to save a new decision."));
     expect(root.querySelector<HTMLTextAreaElement>('textarea[aria-label="Decision rationale"]')?.value).toBe("Keep the two findings.");
   } else {
     await vi.waitFor(() => expect(root.textContent).toContain("Decision saved"));
@@ -1305,7 +1305,7 @@ it("previews only the selected provider and drops an older preview response", as
   expect(fx.request.mock.calls.filter(([, method]) => method === "POST")).toHaveLength(1);
 });
 
-it("reads only the receiving provider’s selected revision and ignores a superseded reply", async () => {
+it("reads only the receiving provider’s selected version and ignores a superseded reply", async () => {
   const order = row("mine", "Provider fixture");
   let finish!: (v: unknown) => void;
   const pending = new Promise(resolve => { finish = resolve; });
@@ -1328,24 +1328,24 @@ it("reads only the receiving provider’s selected revision and ignores a supers
   const outcome = () => root.querySelector('[aria-label="Published recommendation summary"]')?.textContent;
   await show("provider", "support");
   await click("View timeline for Provider fixture (mine)");
-  await choose("Published summary revision", "2");
+  await choose("Published summary version", "2");
   expect(reads).toBe(0);
   await click("View published summary");
-  await choose("Published summary revision", "1");
+  await choose("Published summary version", "1");
   await click("View published summary");
-  await vi.waitFor(() => expect(outcome()).toContain("No summary has been published for revision 1."));
+  await vi.waitFor(() => expect(outcome()).toContain("No summary has been published for version 1."));
   await act(async () => { finish(published); });
   expect(outcome()).not.toContain("Your report was preferred.");
-  await choose("Published summary revision", "2");
+  await choose("Published summary version", "2");
   await click("View published summary");
   await vi.waitFor(() => expect(outcome()).toContain("Your report was preferred."));
-  expect(outcome()).toContain("Revision 2");
+  expect(outcome()).toContain("Version 2");
   expect(outcome()).not.toContain("Private buyer rationale");
   expect(outcome()).not.toContain("other-provider");
   expect(reads).toBe(3);
 });
 
-it("checks the same open provider revision after a reviewer publishes it", async () => {
+it("checks the same open provider version after a reviewer publishes it", async () => {
   const order = row("provider-order", "Provider refresh fixture");
   let published = false;
   const reads: string[] = [];
@@ -1363,10 +1363,10 @@ it("checks the same open provider revision after a reviewer publishes it", async
   });
   await show("provider-refresh", "support");
   await click("View timeline for Provider refresh fixture (provider-order)");
-  await choose("Published summary revision", "3");
+  await choose("Published summary version", "3");
   await click("View published summary");
   const summary = () => root.querySelector('[aria-label="Published recommendation summary"]')?.textContent;
-  await vi.waitFor(() => expect(summary()).toContain("No summary has been published for revision 3."));
+  await vi.waitFor(() => expect(summary()).toContain("No summary has been published for version 3."));
   published = true;
   expect(summary()).not.toContain("Your report was preferred.");
   await click("Check for published summary");
@@ -1415,7 +1415,7 @@ if (comparisonPortal) it("renders two exact team reports from a real Portal", as
   await vi.waitFor(() => expect(root.textContent).toContain("Double charges lead"));
   expect(root.textContent).toContain("Wording confusion leads");
   expect(root.textContent).toContain("Does this hold next week?");
-  expect(root.textContent).toContain("Historical revision");
+  expect(root.textContent).toContain("Historical version");
   expect(root.textContent).toContain("Both teams identified a distinct cause.");
   expect(root.textContent).not.toContain("42 refunds in week 14");
   expect(root.textContent).not.toContain("The next week changed the conclusion.");
@@ -1465,14 +1465,14 @@ if (comparisonPortal) it("renders two exact team reports from a real Portal", as
     const button = () => [...root.querySelectorAll("button")].find(b => b.getAttribute("aria-label")?.endsWith(`(${id})`));
     await vi.waitFor(() => expect(button()?.disabled).toBe(false));
     await act(async () => { need(button(), "button()").click(); });
-    await choose("Published summary revision", "2");
+    await choose("Published summary version", "2");
     await click("View published summary");
   };
   const received = () => root.querySelector('[aria-label="Published recommendation summary"]')?.textContent;
   if (process.env.MINI_P64_PROVIDER_REFRESH === "1") {
     await show("provider", providerWorkspace);
     await openReceived(right);
-    await vi.waitFor(() => expect(received()).toContain("No summary has been published for revision 2."));
+    await vi.waitFor(() => expect(received()).toContain("No summary has been published for version 2."));
     const query = new URLSearchParams({ otherOrder: left, leftRevision: "2", rightRevision: "2" });
     const target = `/work-orders/${encodeURIComponent(right)}/recommendation-comparison`;
     const fresh = await fx.request("reviewer", "GET", `${target}/summary-preview?${query}`) as { previewKey: string };
@@ -1480,14 +1480,14 @@ if (comparisonPortal) it("renders two exact team reports from a real Portal", as
     await expect(fx.request("reviewer", "POST", `${target}/summary`, {
       otherOrder: left, leftRevision: 2, rightRevision: 2, previewKey: fresh.previewKey,
     })).rejects.toMatchObject({ status: 503 }); // The harness intentionally loses the publisher's acknowledgment.
-    expect(received()).toContain("No summary has been published for revision 2.");
+    expect(received()).toContain("No summary has been published for version 2.");
     await click("Check for published summary");
     await vi.waitFor(() => expect(received()).toContain("Your report was preferred."));
-    expect(received()).toContain("Revision 2");
+    expect(received()).toContain("Version 2");
     expect(root.textContent).not.toContain("The current report covers the new sample.");
     await show("otherProvider", otherWorkspace);
     await openReceived(left);
-    await vi.waitFor(() => expect(received()).toContain("No summary has been published for revision 2."));
+    await vi.waitFor(() => expect(received()).toContain("No summary has been published for version 2."));
     expect(posts).toBe(2);
     return;
   }
@@ -1502,20 +1502,20 @@ if (comparisonPortal) it("renders two exact team reports from a real Portal", as
   await vi.waitFor(() => expect(milestones()).toContain("Recommendation summary published"));
   const summaryMilestone = () => [...root.querySelectorAll('[aria-label="Shared milestones"] li')]
     .find(row => row.textContent?.includes("Recommendation summary published"))?.textContent;
-  expect(summaryMilestone()).toContain("Delivery revision 2");
+  expect(summaryMilestone()).toContain("Delivery version 2");
   expect(summaryMilestone()).toContain("The reviewer preferred this report.");
   expect(summaryMilestone()).toContain("This does not accept or reject the delivery.");
-  await choose("Focus shared timeline on delivery revision", "1");
+  await choose("Focus shared timeline on delivery version", "1");
   expect(milestones()).not.toContain("Recommendation summary published");
-  await choose("Focus shared timeline on delivery revision", "2");
+  await choose("Focus shared timeline on delivery version", "2");
   expect(milestones()).toContain("Recommendation summary published");
   await vi.waitFor(() => expect(received()).toContain("Your report was preferred."));
-  expect(received()).toContain("Revision 2");
+  expect(received()).toContain("Version 2");
   expect(root.textContent).not.toContain("The current report covers the new sample.");
   expect(root.textContent).not.toContain("The next week changed the conclusion.");
   await show("otherProvider", otherWorkspace);
   await openReceived(left);
-  await vi.waitFor(() => expect(received()).toContain("No summary has been published for revision 2."));
+  await vi.waitFor(() => expect(received()).toContain("No summary has been published for version 2."));
   expect(root.textContent).not.toContain("Your report was preferred.");
   expect(milestones()).not.toContain("Recommendation summary published");
   expect(posts).toBe(2);
@@ -1533,10 +1533,10 @@ it("keeps a test dispatch blocked when its acknowledged goal changes", async () 
   });
   await show(account, "support", "lead");
   await click("View timeline for Goal-bound fixture (goal-bound)");
-  await click("Review stale test job");
+  await click("Approve the test job again…");
   await vi.waitFor(() => expect(root.textContent).toContain("Open Goal reviews to review the current proposal."));
   expect(root.textContent).toContain("This test job stays blocked.");
-  expect(root.textContent).not.toContain("Confirm fresh test job review");
+  expect([...root.querySelectorAll("button")].some(b => b.textContent === "Approve the test job again")).toBe(false);
   expect(fx.request.mock.calls.every(([, method]) => method === "GET")).toBe(true);
   expect(fx.saved.size).toBe(0);
 });
@@ -1576,7 +1576,7 @@ it("previews and confirms only the acknowledged replacement and recovers its exa
   });
   const open = async () => { await show(account, "support", "lead"); await click("View timeline for Replace goal (replace-goal)"); };
   await open();
-  await click("Review stale test job");
+  await click("Approve the test job again…");
   await click("Find acknowledged replacement");
   await vi.waitFor(() => expect(root.textContent).toContain("This Portal does not support replacement goal reviews."));
   expect(root.textContent).not.toContain("Confirm replacement goal review");
@@ -1590,7 +1590,7 @@ it("previews and confirms only the acknowledged replacement and recovers its exa
   expect(root.textContent).not.toContain("Confirm replacement goal review");
   choice = "exact";
   await click("Find acknowledged replacement");
-  await vi.waitFor(() => expect(root.textContent).toContain("Goal revision 2 replaces revision 1"));
+  await vi.waitFor(() => expect(root.textContent).toContain("Goal version 2 replaces version 1"));
   expect(root.textContent).not.toContain(goalReviewId);
   expect(posted).toBe(0);
   await click("Confirm replacement goal review");
@@ -1598,12 +1598,12 @@ it("previews and confirms only the acknowledged replacement and recovers its exa
   expect(posted).toBe(1);
   await act(async () => render(null, root));
   await open();
-  await click("Check Portal for this action");
+  await click("Check whether it went through");
   await vi.waitFor(() => expect(root.textContent).toContain("Portal did not confirm this exact action."));
   expect(fx.saved.size).toBe(1);
   wrongReceipt = false;
-  await click("Check Portal for this action");
-  await vi.waitFor(() => expect(root.textContent).toContain("Portal recorded the replacement goal review. The test job remains held."));
+  await click("Check whether it went through");
+  await vi.waitFor(() => expect(root.textContent).toContain("The test job is approved for the new goal. It is still held."));
   expect(fx.saved.size).toBe(0);
   expect(fx.request.mock.calls.filter(([, method]) => method === "POST")).toHaveLength(1);
 });
@@ -1671,10 +1671,10 @@ if (replacementPortal) it("recovers the exact replacement goal through two insta
       return data;
     });
     await open(provider);
-    await click("Review stale test job");
+    await click("Approve the test job again…");
     await vi.waitFor(() => expect(root.textContent).toContain("The acknowledged goal review no longer applies."));
     await click("Find acknowledged replacement");
-    await vi.waitFor(() => expect(root.textContent).toContain("Goal revision 4 replaces revision 3"));
+    await vi.waitFor(() => expect(root.textContent).toContain("Goal version 4 replaces version 3"));
     await click("Confirm replacement goal review");
     await vi.waitFor(() => expect(root.textContent).toContain("Mini will not send it again automatically."));
     const key = need(fx.device.key, "fx.device.key");
@@ -1686,12 +1686,12 @@ if (replacementPortal) it("recovers the exact replacement goal through two insta
     await verify(provider.host);
     expect((await provider.host.shell("GET", "/contexts")).active).toMatchObject({ account: provider.account, org, workspace: provider.workspace });
     await open(provider);
-    await click("Check Portal for this action");
-    await vi.waitFor(() => expect(root.textContent).toContain("Portal recorded the replacement goal review. The test job remains held."));
+    await click("Check whether it went through");
+    await vi.waitFor(() => expect(root.textContent).toContain("The test job is approved for the new goal. It is still held."));
     expect(await need(fx.device.kv, "fx.device.kv").get(key, provider.workspace)).toBeUndefined();
     await open(requester);
     await vi.waitFor(() => expect(root.textContent).toContain("Held before a runner could start it."));
-    expect(root.textContent).not.toContain("Review test job release");
+    expect(root.textContent).not.toContain("Let the test job run…");
     expect(root.textContent).not.toContain(goalReviewId);
     expect([posts, checks]).toEqual([1, 1]);
     writeFileSync(marker, requestId, { flag: "wx" });
@@ -1784,36 +1784,36 @@ if (dispatchPortal) it("renders the exact local test dispatch for both teams on 
   await show("provider", to, lead);
   const openTarget = () => click(`View timeline for Same numeric fixture (${held})`);
   await openTarget();
-  await click("Review test job release");
+  await click("Let the test job run…");
   expect(posts).toHaveLength(0);
   fx.failSave = true;
-  await click("Confirm test job release");
+  await click("Let the test job run");
   await vi.waitFor(() => expect(root.textContent).toContain("Nothing was sent."));
   expect(posts).toHaveLength(0);
   fx.failSave = false;
-  await click("Review test job release");
-  await click("Confirm test job release");
+  await click("Let the test job run…");
+  await click("Let the test job run");
   await vi.waitFor(() => expect(root.textContent).toContain("Local fixture dropped this confirmation."));
   expect(posts).toHaveLength(1);
   expect(fx.saved.size).toBe(1);
   await click("Back to work orders");
   await show("requester", from, "separate-requester");
   await check(held, "Queued for a test runner");
-  expect(root.textContent).not.toContain("Check Portal for this action");
+  expect(root.textContent).not.toContain("Check whether it went through");
   await show("provider", to, lead);
   await openTarget();
-  await click("Check Portal for this action");
-  await vi.waitFor(() => expect(root.textContent).toContain("Portal recorded the release."));
+  await click("Check whether it went through");
+  await vi.waitFor(() => expect(root.textContent).toContain("The test job is back in the queue."));
   expect(posts).toHaveLength(1);
   expect(fx.saved.size).toBe(0);
 
-  await click("Review test job hold");
+  await click("Hold the test job…");
   expect(posts).toHaveLength(1);
-  await click("Confirm test job hold");
+  await click("Hold the test job");
   await vi.waitFor(() => expect(root.textContent).toContain("Local fixture dropped this confirmation."));
-  await click("Check Portal for this action");
+  await click("Check whether it went through");
   await vi.waitFor(() => {
-    expect(root.textContent).toContain("Portal recorded the hold.");
+    expect(root.textContent).toContain("The test job is held.");
     expect(root.textContent).toContain("Held before a runner could start it.");
   });
   expect(posts).toHaveLength(2);
@@ -1825,13 +1825,13 @@ if (dispatchPortal) it("renders the exact local test dispatch for both teams on 
   await show("provider", to, lead);
   const openStale = () => click(`View timeline for Same numeric fixture (${stale})`);
   await openStale();
-  await click("Review stale test job");
+  await click("Approve the test job again…");
   expect(posts).toHaveLength(2);
   await vi.waitFor(() => {
     expect(root.textContent).toContain("stays held until you separately release it");
     expect(root.textContent).toContain("Disposable pool");
   });
-  await click("Confirm fresh test job review");
+  await click("Approve the test job again");
   await vi.waitFor(() => expect(root.textContent).toContain("Local fixture dropped this confirmation."));
   expect(posts).toHaveLength(3);
   await show("requester", from, "separate-requester");
@@ -1839,11 +1839,11 @@ if (dispatchPortal) it("renders the exact local test dispatch for both teams on 
   await show("provider", to, lead);
   await openStale();
   wrongRenewalRevision = true;
-  await click("Check Portal for this action");
+  await click("Check whether it went through");
   await vi.waitFor(() => expect(root.textContent).toContain("Portal did not confirm this exact action."));
   expect(fx.saved.size).toBe(1);
   wrongRenewalRevision = false;
-  await click("Check Portal for this action");
+  await click("Check whether it went through");
   await vi.waitFor(() => {
     expect(root.textContent).toContain("The test job remains held.");
     expect(root.textContent).toContain("Held before a runner could start it");
@@ -1854,7 +1854,7 @@ if (dispatchPortal) it("renders the exact local test dispatch for both teams on 
   const openDone = () => click(`View timeline for Same numeric fixture (${done})`);
   await click("Back to work orders");
   await openDone();
-  await click("Review test result to share");
+  await click("Share the test result…");
   await vi.waitFor(() => expect(root.textContent).toContain("Share the checked sum (10) and test completion time with Engineering?"));
   expect(posts).toHaveLength(3);
   await show("requester", from, "separate-requester");
@@ -1862,8 +1862,8 @@ if (dispatchPortal) it("renders the exact local test dispatch for both teams on 
   await check(otherCompleted, "No checked test result has been shared.");
   await show("provider", to, lead);
   await openDone();
-  await click("Review test result to share");
-  await click("Share checked test result");
+  await click("Share the test result…");
+  await click("Share the test result");
   await vi.waitFor(() => expect(root.textContent).toContain("Local fixture dropped this confirmation."));
   expect(posts).toHaveLength(4);
   await show("requester", from, "separate-requester");
@@ -1872,18 +1872,18 @@ if (dispatchPortal) it("renders the exact local test dispatch for both teams on 
   await show("provider", to, lead);
   await openDone();
   wrongSharedReceipt = true;
-  await click("Check Portal for this action");
+  await click("Check whether it went through");
   await vi.waitFor(() => expect(root.textContent).toContain("Portal did not confirm this exact action."));
   expect(fx.saved.size).toBe(1);
   wrongSharedReceipt = false;
-  await click("Check Portal for this action");
+  await click("Check whether it went through");
   await vi.waitFor(() => {
-    expect(root.textContent).toContain("Portal recorded the test result share.");
+    expect(root.textContent).toContain("The test result is shared.");
     expect(root.textContent).toContain("Shared test result: sum 10.");
   });
   expect(posts).toHaveLength(4);
   expect(fx.saved.size).toBe(0);
-  expect(root.textContent).not.toContain("Review test result to share");
+  expect(root.textContent).not.toContain("Share the test result…");
 
   const openAbsent = () => click(`View timeline for Same numeric fixture (${absent})`);
   await click("Back to work orders");
@@ -1894,11 +1894,11 @@ if (dispatchPortal) it("renders the exact local test dispatch for both teams on 
   expect(selector()?.querySelector(`option[value="${twinPool}"]`)?.textContent).toContain(twinPool.slice(-8));
   expect(selector()?.querySelector(`option[value="${queuePool}"]`)?.textContent).toContain(queuePool.slice(-8));
   await act(async () => { need(selector(), "selector()").value = queuePool; need(selector(), "selector()").dispatchEvent(new Event("change", { bubbles:true })); });
-  await click("Review test job queue");
+  await click("Queue a test job…");
   await vi.waitFor(() => expect(root.textContent).toContain("Queue the fixed test to add 2, 3 and 5"));
   expect(sentQueuePreview).toBe(1);
   expect(posts).toHaveLength(4);
-  await click("Confirm test job queue");
+  await click("Queue the test job");
   await vi.waitFor(() => expect(root.textContent).toContain("Local fixture dropped this confirmation."));
   expect(posts).toHaveLength(5);
   expect(admittedJobId).toMatch(/^job/);
@@ -1908,9 +1908,9 @@ if (dispatchPortal) it("renders the exact local test dispatch for both teams on 
   expect(root.textContent).not.toContain(admittedJobId);
   await show("provider", to, lead);
   await openAbsent();
-  await click("Check Portal for this queue request");
+  await click("Check whether it went through");
   await vi.waitFor(() => {
-    expect(root.textContent).toContain("Portal recorded the queue request.");
+    expect(root.textContent).toContain("The test job is in the queue.");
     expect(root.textContent).toContain("Queued for a test runner");
   });
   expect(posts).toHaveLength(5);
@@ -1930,15 +1930,15 @@ if (dispatchPortal) it("renders the exact local test dispatch for both teams on 
   await waitForState("A test runner has claimed this job.");
   writeFileSync(claimSeen, admissionRequest, { flag:"wx", mode:0o600 });
   await waitForState("No checked test result has been shared.");
-  await click("Review test result to share");
+  await click("Share the test result…");
   await vi.waitFor(() => expect(root.textContent).toContain("Share the checked sum (10) and test completion time with Engineering?"));
   expect(posts).toHaveLength(5);
   await show("requester", from, "separate-requester");
   await check(absent, "No checked test result has been shared.");
   await show("provider", to, lead);
   await openAbsent();
-  await click("Review test result to share");
-  await click("Share checked test result");
+  await click("Share the test result…");
+  await click("Share the test result");
   await vi.waitFor(() => expect(root.textContent).toContain("Local fixture dropped this confirmation."));
   expect(posts).toHaveLength(6);
   await show("requester", from, "separate-requester");
@@ -1946,8 +1946,8 @@ if (dispatchPortal) it("renders the exact local test dispatch for both teams on 
   await check(otherCompleted, "No checked test result has been shared.");
   await show("provider", to, lead);
   await openAbsent();
-  await click("Check Portal for this action");
-  await vi.waitFor(() => expect(root.textContent).toContain("Portal recorded the test result share."));
+  await click("Check whether it went through");
+  await vi.waitFor(() => expect(root.textContent).toContain("The test result is shared."));
   expect(posts).toHaveLength(6);
   expect(fx.saved.size).toBe(0);
 }, 20000);
@@ -2114,8 +2114,8 @@ if (fixtureDeliveryPortal) it("delivers only the selected checked local test evi
     await boundShow("provider");
     await open(matched);
     await click("Prepare delivery report");
-    await click("Check exact submission");
-    await vi.waitFor(() => expect(composer()?.textContent).toContain("Report submitted as revision 1"));
+    await click("Check whether it was sent");
+    await vi.waitFor(() => expect(composer()?.textContent).toContain("Report submitted as version 1"));
     expect(await currentReceipt()).toBe(false);
     expect(submitted).toHaveLength(1);
 
@@ -2125,13 +2125,13 @@ if (fixtureDeliveryPortal) it("delivers only the selected checked local test evi
       const reportPicker = () => root.querySelector<HTMLSelectElement>('[aria-label="Shared delivery reports"] select');
       await vi.waitFor(() => expect([...reportPicker()?.options ?? []].map(option => option.value)).toContain("1"));
       await act(async () => { need(reportPicker(), "reportPicker()").value="1"; need(reportPicker(), "reportPicker()").dispatchEvent(new Event("change",{bubbles:true})); });
-      await click("Open exact report");
+      await click("Open this report");
     };
     await openReport();
     const exact = () => root.querySelector('[aria-label="Opened delivery report"]');
     await vi.waitFor(() => expect(exact()?.textContent).toContain("Checked local test result: sum 10"));
     expect(exact()?.textContent).toContain("No Agent result reported.");
-    expect(exact()?.textContent).toContain("No decision on this revision.");
+    expect(exact()?.textContent).toContain("No decision on this version.");
     expect(decisions).toHaveLength(0);
     await click("Accept delivery");
     await click("Confirm delivery decision");
@@ -2317,8 +2317,8 @@ if (stewardshipPortal) it("distinguishes the live service listing from the exist
   const listing = () => root.querySelector('section[aria-label="Service listing and assignment"]')?.textContent;
   await view("requester", from);
   await click(`View timeline for Review this release (${order})`);
-  await vi.waitFor(() => expect(listing()).toContain("service listing revision 1"));
-  expect(listing()).toContain("current service listing is revision 2 and has a different steward");
+  await vi.waitFor(() => expect(listing()).toContain("service listing version 1"));
+  expect(listing()).toContain("current service listing is version 2 and has a different steward");
   expect(listing()).toContain("did not reassign this work order");
   expect(listing()).toContain("ask the receiving team to review its assignment");
   expect(listing()).not.toContain("rahul");
@@ -2328,8 +2328,8 @@ if (stewardshipPortal) it("distinguishes the live service listing from the exist
   await vi.waitFor(() => expect(timelineReads).toBe(2));
   await view("provider", to, other);
   await click(`View timeline for Review this release (${order})`);
-  await vi.waitFor(() => expect(listing()).toContain("service listing revision 1"));
-  expect(listing()).not.toContain("current service listing is revision 2");
+  await vi.waitFor(() => expect(listing()).toContain("service listing version 1"));
+  expect(listing()).not.toContain("current service listing is version 2");
   expect(listing()).toContain("Review existing assignment");
   expect(listing()).toContain("The assigned person no longer has task access in this workspace.");
   expect(listing()).toContain("This does not move the order or carry over approvals or grants.");
@@ -2503,7 +2503,7 @@ it("keeps a refused or mismatched provider summary from replacing the exact publ
   });
   await show(account, "support");
   await click(`View timeline for Provider exact fixture (${orderId})`);
-  await choose("Published summary revision", "3");
+  await choose("Published summary version", "3");
   await click("View published summary");
   const summary = () => root.querySelector('[aria-label="Published recommendation summary"]')?.textContent ?? "";
   await vi.waitFor(() => expect(summary()).toContain("Your report was preferred."));

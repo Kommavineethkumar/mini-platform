@@ -235,7 +235,8 @@ describe("The sketch knows its app, on a board (Labs, Trail)", () => {
     expect(button.closest(".pin-at")?.getAttribute("data-frame")).toBe("f:1");
     await act(async () => { button.click(); });
     await tick(40);
-    expect(mocks.openView).toHaveBeenCalledWith(expect.objectContaining({ app: "dev.mini.builder", params: { project: "p1" } }));
+    // Leave as one motion: the way back also names the board it came from, in words.
+    expect(mocks.openView).toHaveBeenCalledWith(expect.objectContaining({ app: "dev.mini.builder", params: { project: "p1", from: { app: "canvas", place: expect.any(String) } } }));
   });
 
   it("refuses politely a frame that is not there, a shape that is not a frame, and a board that is not open here; keeps nothing", async () => {
@@ -302,7 +303,8 @@ describe("The sketch knows its app, on a board (Labs, Trail)", () => {
     expect(root.querySelector(".made-mark-words")).toBeNull();
     await act(async () => { button.click(); });
     await tick(40);
-    expect(mocks.openView).toHaveBeenCalledWith(expect.objectContaining({ app: "dev.mini.builder", params: { project: "p1" } }));
+    // Leave as one motion: the way back also names the board it came from, in words.
+    expect(mocks.openView).toHaveBeenCalledWith(expect.objectContaining({ app: "dev.mini.builder", params: { project: "p1", from: { app: "canvas", place: expect.any(String) } } }));
   });
 
   it("the board remembers the sketch: after an Update the mark gains one line that opens the saved sketch and current frame", async () => {

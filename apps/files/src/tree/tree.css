@@ -1,0 +1,22 @@
+/* The whole folder tree (Labs, labsTree). Each level steps in by one arrow; a file keeps the arrow's room so names line up. */
+.file-list.tree { --step: var(--sp-4); }
+.tree .file-row { padding-left: calc(var(--sp-05) + var(--depth, 0) * var(--step)); gap: var(--sp-05); }
+.tree .file-row > .file-name { margin-left: var(--sp-1); }
+.tree .file-row > .row-meta { margin-left: var(--sp-15); }
+.tree-arrow { flex: none; align-self: stretch; width: 22px; display: grid; place-items: center; color: var(--muted); }
+.tree-arrow[data-tree-arrow]:hover { color: var(--ink); }
+.tree-arrow > svg { transition: transform var(--dur-fast) var(--ease); }
+.tree-arrow[data-open] > svg { transform: rotate(90deg); }
+.tree-failed { color: var(--warn-ink); }
+:root[data-motion="reduced"] .tree-arrow > svg { transition: none; }
+@media (prefers-reduced-motion: reduce) { .tree-arrow > svg { transition: none; } }
+
+/* With Pick several files: at rest the tick box stands on the icon, past the arrow; once something is picked all boxes stand in one column at the edge. */
+.tree .pick-box { left: calc(var(--sp-05) + 22px + var(--sp-05) - 7px + var(--depth, 0) * var(--step)); }
+.tree.picking .file-row { padding-left: calc(var(--sp-6) + var(--sp-1) + var(--depth, 0) * var(--step)); }
+.tree.picking .pick-box { left: 0; }
+@media (hover: none) {
+  .file-list.tree:has(.pickable) .file-row { padding-left: calc(var(--sp-8) + var(--sp-1) + var(--depth, 0) * var(--step)); }
+  .tree .pick-box { left: 0; }
+  .tree-arrow { width: 28px; }
+}

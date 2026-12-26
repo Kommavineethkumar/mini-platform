@@ -56,9 +56,9 @@ describe("the engine popup at rest", () => {
 
   it("shows only the switch rows and More…, with a check on the current engine", async () => {
     await act(() => render(h(EngineItems, { tab, onDone: () => {} }), root));
-    expect(rows().map(b => b.textContent?.trim())).toEqual(["Switch to Built-in", "Switch to Chromium", "More…"]);
-    expect(rowNamed("Switch to Built-in").getAttribute("aria-current")).toBe("true");
-    expect(rowNamed("Switch to Built-in").disabled).toBe(false);
+    expect(rows().map(b => b.textContent?.trim())).toEqual(["Built-in", "Switch to Chromium", "More…"]);
+    expect(rowNamed("Built-in").getAttribute("aria-current")).toBe("true");
+    expect(rowNamed("Built-in").disabled).toBe(false);
   });
 
   it("reveals the site rule and new-tab default families behind More…, and moves focus to the first of them", async () => {
@@ -79,7 +79,7 @@ describe("the engine popup at rest", () => {
     await act(() => render(h(EngineItems, { tab:reviewed, onDone: () => {} }), root));
     const blocked = rowNamed("Chromium, Not for this profile.");
     expect(blocked.disabled).toBe(true);
-    expect(rowNamed("Switch to Built-in").getAttribute("aria-current")).toBe("true");
+    expect(rowNamed("Built-in").getAttribute("aria-current")).toBe("true");
     await act(() => { blocked.dispatchEvent(new MouseEvent("click", {bubbles:true})); });
     expect(switches.requestEngine).not.toHaveBeenCalled();
     await act(() => rowNamed("More…").click());
@@ -161,8 +161,8 @@ it("does not clear a site rule from a tab the agent is driving", async () => {
 });
 
 it.each([
-  { label: "Cancel", phase: "download", by: "replacement" },
-  { label: "Cancel", phase: "download", by: "same request switching" },
+  { label: "Cancel setup", phase: "download", by: "replacement" },
+  { label: "Cancel setup", phase: "download", by: "same request switching" },
   { label: "Retry", phase: "error", by: "replacement" },
   { label: "Dismiss engine progress", phase: "download", by: "replacement" },
 ] as const)("does not apply stale $label after $by", async ({ label, phase, by }) => {
@@ -179,6 +179,45 @@ it.each([
   expect(switches.cancelEngineSwitch).not.toHaveBeenCalled();
   expect(switches.requestEngine).not.toHaveBeenCalled();
   expect(switches.dismissEngineProgress).not.toHaveBeenCalled();
+});
+
+it("describes the shared effect only on a cancelable engine setup", async () => {
+  const first = { source, token: 1, engineId: "system", phase: "download" as const };
+  const second = { ...first, token: 2 };
+  switches.pendingSwitches.value = { a: first, b: second };
+  await act(() => render(h("div", {}, h(EngineProgress, { tabId: "a" }), h(EngineProgress, { tabId: "b", inline: true })), root));
+
+  const rows = [...root.querySelectorAll(".engine-progress")];
+  expect(rows).toHaveLength(2);
+  const describedBy = rows.map(row => {
+    const cancel = row.querySelector<HTMLButtonElement>("button[aria-describedby]");
+    expect(cancel?.textContent).toBe("Cancel setup");
+    expect(cancel?.disabled).toBe(false);
+    const id = cancel?.getAttribute("aria-describedby");
+    if (!id) throw new Error("Missing Cancel setup description");
+    const description = document.getElementById(id);
+    expect(description?.textContent).toBe("Applies to all tabs waiting for this engine.");
+    expect(description?.closest(".engine-progress")).toBe(row);
+    expect(description?.closest('[role="status"]')).toBeNull();
+    return id;
+  });
+  expect(new Set(describedBy).size).toBe(2);
+
+  await act(() => {
+    switches.pendingSwitches.value = {
+      a: { ...first, phase: "switching" },
+      b: { ...second, phase: "error", error: "Fixture transfer stopped" },
+    };
+  });
+  const switching = rows[0]?.querySelector<HTMLButtonElement>("button");
+  expect(switching?.textContent).toBe("Cancel setup");
+  expect(switching?.disabled).toBe(true);
+  expect(switching?.hasAttribute("aria-describedby")).toBe(false);
+  expect(rows[1]?.querySelector("button")?.textContent).toBe("Retry");
+  expect(rows[1]?.querySelector("button")?.hasAttribute("aria-describedby")).toBe(false);
+  expect(root.textContent).not.toContain("Applies to all tabs waiting for this engine.");
+  expect(switches.cancelEngineSwitch).not.toHaveBeenCalled();
+  expect(switches.requestEngine).not.toHaveBeenCalled();
 });
 
 it("keeps download byte updates and controls outside the engine phase status", async () => {
@@ -211,7 +250,7 @@ it.each(["preparing", "warming", "switching"] as const)("does not expose a stale
   switches.pendingSwitches.value = { a: { source, token: 1, engineId: "system", phase } };
   await act(() => render(h(EngineProgress, { tabId: "a" }), root));
   expect(root.querySelector("progress")).toBeNull();
-  expect(root.querySelector('[role="status"]')?.textContent).toBe(`Built-in · ${phase}`);
+  expect(root.querySelector('[role="status"]')?.textContent).toBe(`Built-in · ${{ preparing: "Getting ready", warming: "Starting", switching: "Switching this tab" }[phase]}`);
   expect(root.textContent).toContain("Your page will switch when ready");
 });
 
@@ -221,11 +260,11 @@ it.each(["preparing", "warming", "switching"] as const)(
     switches.pendingSwitches.value = { a: { source, token: 1, engineId: "system", phase } };
     await act(() => render(h(EngineProgress, { tabId: "a" }), root));
     const button = (name: string) => [...root.querySelectorAll("button")].find(b => b.textContent === name);
-    expect(root.querySelector('[role="status"]')?.textContent).toBe(`Built-in · ${phase}`);
+    expect(root.querySelector('[role="status"]')?.textContent).toBe(`Built-in · ${{ preparing: "Getting ready", warming: "Starting", switching: "Switching this tab" }[phase]}`);
     expect(button("Retry")).toBeUndefined();
-    expect(button("Cancel")?.disabled).toBe(phase === "switching");
+    expect(button("Cancel setup")?.disabled).toBe(phase === "switching");
     if (phase !== "switching") {
-      await act(() => button("Cancel")?.click());
+      await act(() => button("Cancel setup")?.click());
       expect(switches.cancelEngineSwitch).toHaveBeenCalledExactlyOnceWith("a");
     }
     expect(switches.requestEngine).not.toHaveBeenCalled();
@@ -235,8 +274,8 @@ it.each(["preparing", "warming", "switching"] as const)(
 it("allows a current request to be cancelled", async () => {
   switches.pendingSwitches.value = { a: { source, token: 1, engineId: "old", phase: "download" } };
   await act(() => render(h(EngineProgress, { tabId: "a" }), root));
-  const cancel = [...root.querySelectorAll("button")].find(b => b.textContent === "Cancel");
-  if (!cancel) throw new Error("Missing Cancel button");
+  const cancel = [...root.querySelectorAll("button")].find(b => b.textContent === "Cancel setup");
+  if (!cancel) throw new Error("Missing Cancel setup button");
   await act(() => cancel.click());
   expect(switches.cancelEngineSwitch).toHaveBeenCalledExactlyOnceWith("a");
 });

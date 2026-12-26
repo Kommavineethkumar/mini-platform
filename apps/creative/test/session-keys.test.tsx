@@ -73,7 +73,7 @@ function fakeRoom(entries: Row[]) {
     },
     change: () => { for (const cb of watch) cb({ status }); },
     get: (id: string) => entries.find(e => e.id === id), close: vi.fn(),
-    patch: vi.fn(async () => {}), batch: vi.fn(async (_ops: { op: string; id: string }[]) => {}), update: vi.fn(async (_id: string, _value: unknown) => {}),
+    patch: vi.fn(async (_id: string, _change: object, _base?: unknown) => {}), batch: vi.fn(async (_ops: { op: string; id: string }[]) => {}), update: vi.fn(async (_id: string, _value: unknown) => {}),
   };
 }
 
@@ -141,7 +141,7 @@ describe("keyboard on cards", () => {
     const stops = [...root.querySelectorAll<HTMLElement>(".card")].filter(c => c.tabIndex === 0).map(c => must(c.querySelector(".card-text"), "card text").textContent);
     expect(stops).toEqual(["First idea", "Short one"]);
     expect(card("Second idea").tabIndex).toBe(-1);
-    expect(card("First idea").title).toBe("Arrow keys move between cards. V votes, E edits, L labels");
+    expect(card("First idea").title).toBe("Arrow keys move between cards. V votes, E edits, L labels, X selects, 1 to 3 pick the lane");
   });
 
   it("moves down and up within a lane, and the Tab stop follows", async () => {
@@ -225,6 +225,84 @@ describe("keyboard on cards", () => {
     expect(document.activeElement).toBe(card("Second idea"));
   });
 
+  it("moves the card to a lane with 1, 2 or 3, and the keyboard goes with it", async () => {
+    const entries = board();
+    const room = await open(entries);
+    room.patch.mockImplementation(async (id: string, change: object) => {
+      const i = entries.findIndex(e => e.id === id);
+      const was = must(entries[i], "patched card");
+      entries[i] = { ...was, value: { ...(was.value as object), ...change } };
+      room.change();
+    });
+    await focus(card("Second idea"));
+    // The lane it is in already: nothing to do. No fourth lane either.
+    await key(card("Second idea"), "1");
+    await key(card("Second idea"), "4");
+    await key(card("Second idea"), "2", { ctrlKey: true });
+    expect(room.patch).not.toHaveBeenCalled();
+    await key(card("Second idea"), "3");
+    await act(async () => { await new Promise(r => setTimeout(r, 0)); });
+    expect(room.patch).toHaveBeenCalledExactlyOnceWith("a2", { lane: "decided" }, expect.objectContaining({ lane: "ideas" }));
+    expect(lane("Decided").contains(card("Second idea"))).toBe(true);
+    expect(document.activeElement).toBe(card("Second idea"));
+    expect(root.querySelector('main > [role="status"].sr-only')?.textContent).toBe("Moved to Decided.");
+  });
+
+  it.each(["Delete", "Backspace"])("deletes the card with %s and offers Undo", async (k: string) => {
+    const room = await openLive(board());
+    await focus(card("First idea"));
+    await key(card("First idea"), k, { repeat: true });
+    // In the add field the key is for typing.
+    await key(must(lane("Ideas").querySelector(".lane-add textarea"), "add field"), k);
+    expect(room.batch).not.toHaveBeenCalled();
+    await key(card("First idea"), k);
+    await act(async () => { await Promise.resolve(); });
+    expect(room.batch).toHaveBeenCalledExactlyOnceWith([{ op: "del", id: "a1" }]);
+    expect(root.querySelector(".creative-undo")?.textContent).toContain("Card deleted");
+    expect(document.activeElement).toBe(card("Second idea"));
+  });
+
+  describe("Ctrl+C on a card", () => {
+    const writeText = vi.fn(async (_text: string) => {});
+    const nav = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+    beforeEach(() => { writeText.mockReset(); Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } }); });
+    afterEach(() => { if (nav) Object.defineProperty(navigator, "clipboard", nav); else Reflect.deleteProperty(navigator, "clipboard"); });
+    const said = () => root.querySelector('main > [role="status"].sr-only')?.textContent;
+
+    it.each([false, true])("copies its words and says so (view only: %s)", async (readOnly: boolean) => {
+      fx.room = Object.assign(fakeRoom(board()), { readOnly });
+      await act(async () => { render(<Session opening={{ session: "x1", title: "Offsite ideas", kind: "brainstorm" }} onBack={() => {}} />, root); });
+      await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+      const c = card("Second idea");
+      await focus(c);
+      expect(c.getAttribute("aria-keyshortcuts")).toContain("Control+C");
+      // A plain C is not a card key: Comment pins has it.
+      await key(c, "c");
+      expect(writeText).not.toHaveBeenCalled();
+      await key(c, "c", { ctrlKey: true });
+      await act(async () => { await new Promise(r => setTimeout(r, 0)); });
+      expect(writeText).toHaveBeenCalledExactlyOnceWith("Second idea");
+      expect(c.querySelector(".saved-mark")?.textContent).toBe("Copied");
+      expect(said()).toBe("Copied Second idea");
+      expect(document.activeElement).toBe(c);
+    });
+
+    it("leaves selected words to the browser, and says when the clipboard refuses", async () => {
+      await open(board());
+      const c = card("First idea");
+      await focus(c);
+      const picked = vi.spyOn(globalThis, "getSelection").mockReturnValue({ toString: () => "idea" } as Selection);
+      await key(c, "c", { ctrlKey: true });
+      expect(writeText).not.toHaveBeenCalled();
+      picked.mockRestore();
+      writeText.mockRejectedValueOnce(new Error("Not allowed"));
+      await key(c, "c", { ctrlKey: true });
+      await act(async () => { await new Promise(r => setTimeout(r, 0)); });
+      expect(root.querySelector('.creative-error-slot')?.textContent).toContain("The card could not be copied");
+      expect(c.querySelector(".saved-mark")).toBeNull();
+    });
+  });
+
   it("shows the keys line after a card is reached from the keyboard, and hides it on pointer use", async () => {
     await open(board());
     const line = () => root.querySelector(".keys-line");
@@ -235,8 +313,22 @@ describe("keyboard on cards", () => {
     await act(() => { card("First idea").blur(); });
     await focus(card("First idea"));
     expect(line()?.textContent).toBe(CARD_KEYS);
-    expect(CARD_KEYS).toBe("Arrow keys move between cards. V votes, E edits, L labels");
+    expect(CARD_KEYS).toBe("Arrow keys move between cards. V votes, E edits, L labels, X selects, 1 to 3 pick the lane");
     await act(() => { document.dispatchEvent(new Event("pointerdown", { bubbles: true })); });
     expect(line()).toBeNull();
+  });
+});
+
+describe("cards for a screen reader", () => {
+  it("are a named list in each lane, and a card just added is said", async () => {
+    const room = await open(board());
+    const cards = must(lane("Ideas").querySelector('ul[role="list"][aria-label="Cards in Ideas"]'), "card list");
+    expect(cards.querySelectorAll(".card")).toHaveLength(3);
+    const field = must(lane("Ideas").querySelector<HTMLTextAreaElement | HTMLInputElement>("form textarea, form input"), "add field");
+    await act(() => { field.value = "Fourth idea"; field.dispatchEvent(new Event("input", { bubbles: true })); });
+    await act(async () => { must(field.closest("form"), "form").dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
+    await act(async () => { await Promise.resolve(); });
+    expect(room.update).toHaveBeenCalled();
+    expect([...root.querySelectorAll('.sr-only[role="status"]')].map(e => e.textContent)).toContain("Added Fourth idea");
   });
 });

@@ -27,7 +27,7 @@ describe("each frame's voice", () => {
   });
 
   it("names the card as :where(.flk) under a frame, so a pack's `note` rule (one class more) always wins", () => {
-    const selectors = [...CSS.matchAll(/([^{}]+)\{/g)].map((m) => m[1]!.trim()).filter((s) => s.includes("data-frame="));
+    const selectors = [...CSS.matchAll(/([^{}]+)\{/g)].map((m) => m[1].trim()).filter((s) => s.includes("data-frame="));
     for (const s of selectors) {
       for (const one of s.split(/,(?![^(]*\))/)) expect(one, one).not.toMatch(/\]\)?\s+\.flk(?![-\w])(?!::)/);
     }
@@ -49,7 +49,7 @@ describe("one piece whatever paints it", () => {
 
   it("keeps Mini's own look without a frame: the accent card, its ink, and the button the other way round", () => {
     expect(rule(".flk")).toMatch(/background:\s*var\(--accent-fill\);\s*color:\s*var\(--on-accent\)/);
-    expect(rule(".flk-btn")).toMatch(/background:\s*var\(--on-accent\);\s*color:\s*var\(--accent\)/);
+    expect(rule(".flk-btn")).toMatch(/background:\s*var\(--on-accent\);\s*color:\s*var\(--accent-fill\)/);
   });
 
   it("keeps the text at full strength on the accent, and the button a real target with hover and press", () => {

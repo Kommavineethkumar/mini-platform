@@ -7,7 +7,7 @@ import { applyPlan, nsFromName, widgetTitlesFor, type Plan } from "./scaffold";
 import { slugify } from "./generate";
 import type { Draft, SurfaceId } from "./types";
 
-export type MakeKind = "app" | "addon" | "theme" | "widget";
+export type MakeKind = "app" | "addon" | "theme" | "widget" | "boardkit" | "livecard";
 
 export interface KindInfo {
   id: MakeKind;
@@ -19,13 +19,19 @@ export interface KindInfo {
 
 /** The four kinds, in the vision's order. */
 export const KINDS: readonly KindInfo[] = [
-  { id: "app", title: "App", sub: "A pane people open", made: "builder" },
+  { id: "app", title: "App", sub: "Something people open and use", made: "builder" },
   { id: "addon", title: "Add-on", sub: "Adds a panel to another app", made: "terminal" },
-  { id: "theme", title: "Theme", sub: "Colours and rail", made: "settings" },
+  { id: "theme", title: "Theme", sub: "Colours for Mini", made: "settings" },
   { id: "widget", title: "Widget", sub: "A tile for the Dashboard", made: "builder" },
 ];
 
-export const kindInfo = (k: MakeKind): KindInfo => KINDS.find((x) => x.id === k) ?? { id: k, title: k, sub: "", made: "builder" };
+/** Labs (`labsBoardKits`): the look, objects and scenes of the boards that agents draw. It makes a kit, not a project. */
+export const BOARD_KIT: KindInfo = { id: "boardkit", title: "Board kit", sub: "Objects and scenes for boards", made: "settings" };
+
+/** Labs (`labs.sitecards`): a part of a website, at hand in the sidebar. It is made in the Browser (liveCard.ts). */
+export const LIVE_CARD: KindInfo = { id: "livecard", title: "Live card", sub: "A part of a website, at hand", made: "settings" };
+
+export const kindInfo = (k: MakeKind): KindInfo => [...KINDS, BOARD_KIT, LIVE_CARD].find((x) => x.id === k) ?? { id: k, title: k, sub: "", made: "builder" };
 export const MAX_NAME = 40;
 
 /** The name as it will be used, or a reason it cannot be. */
@@ -47,6 +53,9 @@ export function starterFor(kind: "app" | "widget", current: string): string {
   if (BLUEPRINTS.some((b) => b.id === current) && offers(current, need)) return current;
   return kind === "app" ? "focus" : "live";
 }
+
+/** The templates an App or a Widget can begin from, in the order Set up your app lists them. */
+export const startersFor = (kind: "app" | "widget") => BLUEPRINTS.filter((b) => b.offers.includes(kind === "app" ? "main" : "widget"));
 
 /** Builder's plan for a kind and a name: an app keeps its starter's surfaces (with a view); a widget is the widget alone. */
 export function kindPlan(kind: "app" | "widget", name: string, current: string): Plan {

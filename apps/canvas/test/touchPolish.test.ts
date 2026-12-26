@@ -26,7 +26,7 @@ function block(query: string, needle: string): string {
   }
 }
 /** The declarations of every rule in `body` whose selector matches `sel`. */
-const decls = (body: string, sel: RegExp) => [...body.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter((m) => sel.test(m[1]!)).map((m) => m[2]!).join(";");
+const decls = (body: string, sel: RegExp) => [...body.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter((m) => sel.test(m[1])).map((m) => m[2]).join(";");
 
 describe("touch targets", () => {
   const coarse = block("(pointer: coarse)", ".colour-chip");
@@ -56,7 +56,7 @@ describe("touch targets", () => {
 
   it("keeps the mouse sizes outside the coarse block", () => {
     expect(css).toMatch(/\.canvas-app \.colour-chip \{[^}]*width: 28px; height: 28px;/);
-    expect(css).toMatch(/\.canvas-app \.review-swatch \{ width: 20px; height: 20px;/);
+    expect(css).toMatch(/\.canvas-app \.review-swatch \{ width: 24px; height: 24px;/);
   });
 
   it("presses toolbar buttons and swatches to .96 with the fast token, on a finger only", () => {
@@ -69,7 +69,7 @@ describe("touch targets", () => {
 
   it("eases colours only with the fast token and the theme's ease", () => {
     for (const m of coarse.matchAll(/transition: ([^;]+);/g)) {
-      for (const part of m[1]!.split(/,\s*/)) expect(part).toMatch(/^(color|background-color|transform) var\(--dur-fast\) var\(--ease\)$/);
+      for (const part of m[1].split(/,\s*/)) expect(part).toMatch(/^(color|background-color|transform) var\(--dur-fast\) var\(--ease\)$/);
     }
   });
 
@@ -122,7 +122,7 @@ describe("touch: sheets and the text being typed", () => {
 describe("less motion", () => {
   const media = block("(prefers-reduced-motion: reduce)", ".colour-chip");
   const reduced = [...css.matchAll(/(:root\[data-motion="reduced"\][^{]*)\{([^}]*)\}/g)];
-  const inReduced = (sel: RegExp, decl: RegExp) => reduced.some((m) => sel.test(m[1]!) && decl.test(m[2]!));
+  const inReduced = (sel: RegExp, decl: RegExp) => reduced.some((m) => sel.test(m[1]) && decl.test(m[2]));
 
   it("turns the sheets, the press and the swatch transition off for the system setting", () => {
     expect(decls(media, /\.layers-pane, \.canvas-app \.chat\.feedback/)).toMatch(/animation: none/);

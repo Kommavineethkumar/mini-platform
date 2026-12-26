@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><title>Tables, layer 2</title>
+<defs>
+  <linearGradient id="tables-body-2" gradientUnits="userSpaceOnUse" x1="22" y1="21" x2="36" y2="45">
+    <stop offset="0" stop-color="#9CEDB6"/>
+    <stop offset="1" stop-color="#00C46D"/>
+  </linearGradient>
+</defs>
+<rect x="2" y="22" width="60" height="20" rx="7" fill="url(#tables-body-2)"/>
+</svg>

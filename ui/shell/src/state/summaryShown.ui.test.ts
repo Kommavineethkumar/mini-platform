@@ -95,7 +95,7 @@ describe("the shell's lines that name a request", () => {
   it("the notices for a request answered elsewhere or lapsed", () => {
     const r = req({ status: "denied", decision: "deny" });
     for (const t of [answeredText(r, "phone", names), answeredText(r, "lock", names), answeredText(r, "org", names)]) {
-      expect(t).toMatch(/^(You|An admin of your organization) did not allow a request from /);
+      expect(t).toMatch(/^(You|An admin of your organisation) did not allow a request from /);
       expect(t.endsWith(`: ${SHOWN}.`), t).toBe(true);
       noDigits(t, "answered");
     }

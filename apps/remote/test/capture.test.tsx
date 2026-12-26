@@ -82,7 +82,7 @@ describe("Capture on the phone", () => {
     await press(q(".sl-send"));
     expect(sent).toHaveLength(1);
     expect(sent[0]).toMatchObject({ sayland: 1, kind: "capture", line: "Compare the two ferry fares", room: "rm_ferry001", roomName: "Ferry research", to: "agent" });
-    expect(q(".sl-item")?.textContent).toContain("Sent to the Mac.");
+    expect(q(".sl-item")?.textContent).toContain("Sent to your computer.");
     expect(q<HTMLTextAreaElement>("textarea")?.value).toBe("");
     const id = sent[0]?.id ?? "";
     await show({ d: digest({ results: [{ id, state: "landed", roomName: "Ferry research", to: "agent" }] }), online: true });
@@ -92,7 +92,7 @@ describe("Capture on the phone", () => {
     expect(sent[1]).toEqual({ sayland: 1, kind: "undo", id });
   });
 
-  it("Undo while the capture is still on its way stays undone, and the Mac is told to take it back", async () => {
+  it("Undo while the capture is still on its way stays undone, and your computer is told to take it back", async () => {
     let letGo: () => void = () => {};
     hold = new Promise<void>((r) => { letGo = r; });
     await show({ d: digest(), online: true });
@@ -118,8 +118,8 @@ describe("Capture on the phone", () => {
     expect(q(".sl-why")?.textContent).toBe("Will land in Weekly plan › Notes, because you said “weekly plan”.");
     await press(q(".sl-send"));
     expect(sent).toHaveLength(0);
-    expect(q(".sl-item")?.textContent).toContain("Saved on this phone. It lands in Weekly plan when the Mac is reachable.");
-    expect(say).toHaveBeenCalledWith("Saved on this phone. It lands in Weekly plan when the Mac is reachable.", "info");
+    expect(q(".sl-item")?.textContent).toContain("Saved on this phone. It lands in Weekly plan when your computer is reachable.");
+    expect(say).toHaveBeenCalledWith("Saved on this phone. It lands in Weekly plan when your computer is reachable.", "info");
     expect(readQueue("rs_test").map((x) => x.state)).toEqual(["waiting"]);
     await show({ d: digest(), online: true });
     expect(sent).toHaveLength(1);
@@ -127,9 +127,9 @@ describe("Capture on the phone", () => {
     expect(readQueue("rs_test").map((x) => x.state)).toEqual(["sent"]);
   });
 
-  it("with the lab off on the Mac nothing is sent, and the tab says how to turn it on", async () => {
+  it("with the lab off on your computer nothing is sent, and the tab says how to turn it on", async () => {
     await show({ d: null, online: true });
-    expect(q(".sl-note")?.textContent).toContain("Settings › Labs");
+    expect(q(".sl-note")?.textContent).toContain("Settings › Advanced › Labs");
     await type("buy milk");
     expect(q(".sl-chip.unsure")).toBeNull(); // no Rooms known: it lands in what is open
     await press(q(".sl-send"));
@@ -205,5 +205,38 @@ describe("speech on the phone", () => {
     expect(button("Speak")).not.toBeNull();
     await press(button("ferry research: book the venue"));
     expect(q(".sl-why")?.textContent).toBe("Will land in Ferry research › Notes, because you said “ferry research”.");
+  });
+
+  it("a pasted link is offered to open on the computer, whole, and says when it opened", async () => {
+    const LINK = `https://ferry.example/times?ask=today&${"a".repeat(600)}`;
+    await show({ d: digest({ can: ["open"] }), online: true });
+    expect(q("#sl-hint")?.textContent).toBe("Your keyboard's mic works too. Paste a link to open it on your computer.");
+    await type(LINK);
+    expect(q<HTMLTextAreaElement>("textarea")?.value).toBe(LINK);
+    expect(q(".sl-why")?.textContent).toBe("Opens ferry.example in the Browser on your computer.");
+    await press(button("Open on your computer"));
+    expect(sent).toEqual([expect.objectContaining({ kind: "capture", to: "browser", line: LINK, room: null })]);
+    const id = sent[0]?.id ?? "";
+    await show({ d: digest({ can: ["open"], results: [{ id, state: "landed", roomName: "", to: "browser" }] }), online: true });
+    expect(q(".sl-state")?.textContent).toBe("Opened in the Browser on your computer.");
+    // There is nothing to take back once a page is open.
+    expect(button("Undo")).toBeNull();
+    // The person can keep it as a line instead.
+    await type(LINK);
+    await press(q(".sl-chip"));
+    await press(button("A line in Notes"));
+    expect(button("Send to your computer")).not.toBeNull();
+  });
+
+  it("a computer that does not say it can open a link is offered none; a link too long to send is refused, not cut", async () => {
+    await show({ d: digest(), online: true });
+    await type("https://ferry.example/times");
+    expect(button("Open on your computer")).toBeNull();
+    expect(button("Send to your computer")).not.toBeNull();
+    await type(`https://ferry.example/${"a".repeat(2100)}`);
+    expect(q<HTMLTextAreaElement>("textarea")?.value).toBe("");
+    expect(say).toHaveBeenCalledWith("That link is too long to send.", "info");
+    await type("x".repeat(900));
+    expect(q<HTMLTextAreaElement>("textarea")?.value).toHaveLength(400);
   });
 });

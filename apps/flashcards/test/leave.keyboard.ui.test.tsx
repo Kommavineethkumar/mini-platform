@@ -1,0 +1,73 @@
+// @vitest-environment happy-dom
+// Escape in each form: it closes at once while nothing was changed, and asks before what was typed is lost.
+import { type JSX, render } from "preact";
+import { act } from "preact/test-utils";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+vi.mock("@mini/sdk", () => ({ mini: { app: { id: "dev.mini.flashcards" }, context: {}, settings: {}, typed: () => ({ call: async () => ({}) }), call: async () => ({}), on: () => () => {} } }));
+import type { Card } from "../src/decks";
+import { EditCard, NewPerDay, RenameDeck } from "../src/dialogs";
+import { SetDay } from "../src/KnowBy";
+import { PlanRound } from "../src/RoundPlans";
+import type { TeamDecks } from "../src/useTeamDecks";
+import type { Ways } from "../src/useWays";
+import { LeaveWay } from "../src/WaysView";
+
+let root: HTMLElement;
+const closed = vi.fn();
+const settle = async () => { for (let i = 0; i < 3; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
+const show = async (form: JSX.Element) => { await act(async () => { render(null, root); }); await act(async () => { render(form, root); }); await settle(); };
+const boxOf = (label: string): HTMLInputElement => {
+  const el = [...document.querySelectorAll<HTMLInputElement>("input,textarea,select")].find((i) => [...(i.labels ?? [])].some((l) => l.textContent?.startsWith(label)) || i.getAttribute("aria-label") === label);
+  if (!el) throw new Error(`No field “${label}”`);
+  return el;
+};
+const held = (el: HTMLInputElement) => (el.type === "checkbox" || el.type === "radio" ? el.checked : el.value);
+const set = async (label: string, value: string | true) => {
+  const el = boxOf(label);
+  await act(async () => { el.focus(); if (value === true) { el.click(); return; } el.value = value; for (const name of ["input", "change"]) el.dispatchEvent(new Event(name, { bubbles: true })); });
+  await settle();
+};
+const leaveByKey = async () => { await act(async () => { (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); }); await settle(); };
+const asks = () => (document.body.textContent ?? "").includes("Leave without saving?");
+const press = async (name: string) => { await act(async () => { [...document.querySelectorAll("button")].find((b) => b.textContent === name)?.click(); }); await settle(); };
+
+beforeEach(() => { closed.mockClear(); vi.spyOn(HTMLElement.prototype, "getClientRects").mockReturnValue([{}] as unknown as DOMRectList); root = document.createElement("div"); document.body.append(root); });
+afterEach(async () => { await act(async () => { render(null, root); }); root.remove(); vi.restoreAllMocks(); });
+
+const save = async () => {}, tell = () => {}, deck = { id: "d", name: "German" }, team = { place: "Team", dayFor: () => undefined } as unknown as TeamDecks;
+const ways = { place: "Team", me: "u1", mayWrite: true, of: () => [], leave: save } as Partial<Ways> as Ways;
+type Form = [name: string, form: () => JSX.Element, /** A field, and what is put into it. `true` presses it. */ label: string, value: string | true];
+const FORMS: Form[] = [
+  ["Edit card", () => <EditCard card={{ id: "c", front: "das Brot", back: "bread" } as Card} onSave={save} onClose={closed} />, "Back", "bread, a loaf"],
+  ["Rename deck", () => <RenameDeck name="German" onSave={save} onClose={closed} />, "Name", "German A1"],
+  ["A way to remember it", () => <LeaveWay card="c" front="das Brot" ways={ways} onClose={closed} onLeft={tell} />, "Yours", "Sounds like bread"],
+  ["Set a time for a live round", () => <PlanRound team={team} deck={deck} tell={tell} onClose={closed} />, "Time", "18:30"],
+  ["Set a day to know it by", () => <SetDay team={team} deck={deck} tell={tell} onClose={closed} />, "Know it by", "2027-02-01"],
+];
+
+describe.each(FORMS)("%s", (_name, form, label, value) => {
+  it("closes at once on Escape while nothing was changed", async () => {
+    await show(form());
+    await leaveByKey();
+    expect([closed.mock.calls.length, asks()]).toEqual([1, false]);
+  });
+
+  it("asks on Escape once something was, and keeps it", async () => {
+    await show(form());
+    await set(label, value);
+    const now = held(boxOf(label));
+    boxOf(label).focus();
+    await leaveByKey();
+    expect([closed.mock.calls.length, asks()]).toEqual([0, true]);
+    await press("Keep editing");
+    expect([closed.mock.calls.length, asks(), held(boxOf(label))]).toEqual([0, false, now]);
+    if (value !== true) expect(now).toBe(value);
+  });
+});
+
+it("does not ask about one number that takes a moment to set again", async () => {
+  await show(<NewPerDay value={10} onSave={save} onClose={closed} />);
+  await set("New cards a day, in each deck", "12");
+  await leaveByKey();
+  expect([closed.mock.calls.length, asks()]).toEqual([1, false]);
+});

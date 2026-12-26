@@ -12,6 +12,7 @@ import { api } from "../../api/client";
 import { labLeash, labTouch, resetLabsForTest } from "../../state/labs";
 import { layout } from "../../state/store";
 import { CORE } from "../../state/layout";
+import { CLICK_GUARD_MS } from "../../state/trustModel";
 import { RequestsPage } from "../requests";
 
 const NOW = Date.now();
@@ -66,7 +67,9 @@ afterEach(() => {
 });
 
 const flush = async () => { for (let i = 0; i < 6; i++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); }); };
-const mount = async (params?: Record<string, unknown>) => { act(() => { render(h(RequestsPage, { params, navigate() {}, openApp() {}, toast }), root); }); await flush(); };
+/** Past the click-through guard: a button that allows waits this long once its request comes into view. */
+const guard = () => act(async () => { await new Promise((r) => setTimeout(r, CLICK_GUARD_MS + 30)); });
+const mount = async (params?: Record<string, unknown>) => { act(() => { render(h(RequestsPage, { params, navigate() {}, openApp() {}, toast }), root); }); await flush(); await guard(); };
 const button = (t: string) => [...root.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === t);
 const press = async (t: string) => {
   const b = button(t);
@@ -86,11 +89,11 @@ describe("the toast after a decision on the Requests page", () => {
   it("Always allow: the same words with Open the Trust ledger, read only on the press, opening Settings at the line", async () => {
     await mount();
     await press("More ways to allow");
-    await press("Always allow");
+    await press("Allow for a while");
     expect(decide).toHaveBeenCalledWith("req_1", "allow_always", undefined);
     const [text, action] = lastToast();
     expect(text).toBe("Allowed, and a rule was added");
-    expect(action?.label).toBe("Open the Trust ledger");
+    expect(action?.label).toBe("See what you've allowed");
     expect(trust).not.toHaveBeenCalled();
     await act(async () => { action?.run(); });
     await flush();
@@ -121,7 +124,7 @@ describe("the toast after a decision on the Requests page", () => {
       act(() => { render(null, root); });
       await mount();
       await press("More ways to allow");
-      await press("Always allow");
+      await press("Allow for a while");
       const [, action] = lastToast();
       await act(async () => { action?.run(); });
       await flush();
@@ -139,7 +142,7 @@ describe("the toast after a decision on the Requests page", () => {
     act(() => { render(null, root); });
     await mount();
     await press("Don't allow");
-    expect(lastToast()).toEqual(["Denied", undefined]);
+    expect(lastToast()).toEqual(["Not allowed", undefined]);
     expect(trust).not.toHaveBeenCalled();
   });
 
@@ -147,7 +150,7 @@ describe("the toast after a decision on the Requests page", () => {
     labTouch.value = false;
     await mount();
     await press("More ways to allow");
-    await press("Always allow");
+    await press("Allow for a while");
     expect(lastToast()).toEqual(["Allowed, and a rule was added", undefined]);
     expect(trust).not.toHaveBeenCalled();
   });
@@ -157,10 +160,10 @@ describe("a decided request's card", () => {
   it("a yes that left a line: Open the Trust ledger, read only on the press, opening Settings at the line", async () => {
     list = [decided()];
     await mount({ id: "req_1" });
-    expect(root.textContent).toContain("Always allowed");
-    expect(button("Open the Trust ledger")).toBeTruthy();
+    expect(root.textContent).toContain("Allowed for a while");
+    expect(button("See what you've allowed")).toBeTruthy();
     expect(trust).not.toHaveBeenCalled();
-    await press("Open the Trust ledger");
+    await press("See what you've allowed");
     expect(trust).toHaveBeenCalledTimes(1);
     expect(settingsOpened()?.params).toMatchObject({ section: "agent", row: "trust", line: "rule:r9" });
     nothingChanged();
@@ -170,7 +173,7 @@ describe("a decided request's card", () => {
     list = [decided({ decision: "allow_task" })];
     trust.mockImplementation(async () => ({ lines: [] }));
     await mount({ id: "req_1" });
-    await press("Open the Trust ledger");
+    await press("See what you've allowed");
     const params = settingsOpened()?.params as Record<string, unknown> | undefined;
     expect(params).toMatchObject({ section: "agent", row: "trust" });
     expect(params && "line" in params).toBe(false);
@@ -182,7 +185,7 @@ describe("a decided request's card", () => {
       act(() => { render(null, root); });
       await mount({ id: "req_1" });
       expect(root.querySelector(".req-ledger")).toBeNull();
-      expect(button("Open the Trust ledger")).toBeUndefined();
+      expect(button("See what you've allowed")).toBeUndefined();
     }
     expect(trust).not.toHaveBeenCalled();
   });
@@ -191,8 +194,8 @@ describe("a decided request's card", () => {
     labTouch.value = false;
     list = [decided()];
     await mount({ id: "req_1" });
-    expect(root.textContent).toContain("Always allowed");
-    expect(button("Open the Trust ledger")).toBeUndefined();
+    expect(root.textContent).toContain("Allowed for a while");
+    expect(button("See what you've allowed")).toBeUndefined();
     expect(trust).not.toHaveBeenCalled();
   });
 });

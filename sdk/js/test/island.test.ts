@@ -24,6 +24,8 @@ describe("island.setMode handshake", () => {
     expect(s.sent).toEqual([{ mini: 1, type: "island.mode", id: expect.any(String), mode: "bar" }]);
     s.send(ev({ re: s.sent[0].id }));
     const a = await p;
+    expect(parseIslandModeEvent(ev({ safeRight: 138 }))?.safeRight).toBe(138);
+    expect(parseIslandModeEvent(ev({ safeRight: "138" }))?.safeRight).toBeUndefined();
     expect(a).toMatchObject({ mode: "bar", from: "rest", phase: "start", durationMs: 540, safeLeft: 12, unsolicited: false });
     expect(island.mode).toBe("bar");
   });
@@ -69,7 +71,7 @@ describe("island.setMode handshake", () => {
 
   it("rejects an unknown mode before sending, and outside the shell", async () => {
     const s = fakeShell();
-    await expect(makeIsland(s.env).setMode("full" as any)).rejects.toMatchObject({ code: "invalid_input" });
+    await expect(makeIsland(s.env).setMode("full" as never)).rejects.toMatchObject({ code: "invalid_input" });
     expect(s.sent).toEqual([]);
     await expect(makeIsland({ parent: null, isTop: true, listen: () => () => {} }).setMode("bar")).rejects.toMatchObject({ code: "not_in_mini" });
   });
@@ -133,6 +135,8 @@ describe("island presenter messages", () => {
     expect(parseIslandState({ v: 1, now: 1, items: [], reduceMotion: false, hold: true })?.hold).toBe(true);
     expect(parseIslandState({ v: 1, now: 1, items: [], reduceMotion: false })?.hold).toBe(false);
     expect(parseIslandState({ v: 1, now: 1, items: [], reduceMotion: false, hold: "yes" })?.hold).toBe(false);
+    expect(parseIslandState({ v: 1, now: 1, items: [], reduceMotion: false, timers: true })?.timers).toBe(true);
+    expect(parseIslandState({ v: 1, now: 1, items: [], reduceMotion: false })?.timers).toBe(false);
   });
   it("posts a press and hold on the pill as a gesture only, and nothing for an unknown phase or outside Mini", () => {
     const s = fakeShell();

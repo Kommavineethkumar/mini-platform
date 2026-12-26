@@ -25,7 +25,7 @@ const mount = (defaults: unknown) => {
 it("says Mini asks when nothing was chosen", () => {
   mount({});
   expect(root.textContent).toContain("Links from other apps");
-  expect(root.textContent).toContain("Mini asks which");
+  expect(root.textContent).toContain("Mini asks which app to use");
   expect(root.querySelectorAll("button.btn").length).toBe(0);
 });
 

@@ -2,7 +2,7 @@
 // (with an optional purpose, so one bot can be on a board twice for different jobs), and removes one. Also the list of
 // bots the comment composer offers after `@`. Shown only while the Canvas Labs switch `labsTagBots` is on.
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Button, ErrorNote, frameHidden, IconButton } from "@mini/kit";
+import { Button, ErrorNote, frameHidden, IconButton, useListMotion } from "@mini/kit";
 import { MAX_PURPOSE, botLabel, botUnavailable, suggestBots, tagQuery, type BoardBot, type MyBot } from "./boardBots";
 import type { BoardBotsView } from "./useBoardBots";
 
@@ -79,15 +79,17 @@ export function BoardBotsBar({ view, readOnly, canEdit }: { view: BoardBotsView;
     catch (error) { if (canWrite()) setProblem(error instanceof Error ? error.message : String(error)); }
     finally { writing.current = false; setPending(false); }
   };
+  const row = useRef<HTMLDivElement>(null);
+  useListMotion(row, view.bots.map((b) => b.key));
   const tagHint = "Type @ in a comment to tag one. Only comments you write start your bots, and each answer is posted in its thread for everyone on this board to read.";
   // With bots on the board the chips already say how to tag them, so the longer sentence waits in the strip's title.
   const quiet = !readOnly && view.bots.length > 0;
   return (
     <section class="fb-bots" aria-label="Bots on this board" title={quiet ? tagHint : undefined}>
-      <div class="fb-bots-row">
+      <div ref={row} class="fb-bots-row">
         <span class="fb-bots-title sr-only">Bots on this board</span>
         {view.bots.map((b) => (
-          <span key={b.key} class="fb-bot" title={`Type @${botLabel(b)} in a comment to tag it`}>
+          <span key={b.key} data-flip-key={b.key} class="fb-bot" title={`Type @${botLabel(b)} in a comment to tag it`}>
             @{botLabel(b)}
             {!readOnly && <IconButton icon="x" label={`Remove ${botLabel(b)} from this board`} disabled={pending} onClick={() => void remove(b.key)} />}
           </span>
@@ -129,7 +131,7 @@ export function BoardBotsBar({ view, readOnly, canEdit }: { view: BoardBotsView;
         </form>
       )}
       {!readOnly && <ErrorNote error={problem} />}
-      {!quiet && <p class="chat-note">{readOnly
+      {!quiet && (readOnly || !adding) && <p class="chat-note">{readOnly
         ? "Your access to this board is view only, so you can't tag bots here."
         : "Add one of your bots, then tag it with @ in a frame comment and it answers in the thread."}</p>}
     </section>
@@ -143,17 +145,4 @@ export function tagChoices(tags: readonly BoardBot[] | undefined, text: string, 
   if (!at) return null;
   const bots = suggestBots(tags, at.query);
   return bots.length ? { at, bots } : null;
-}
-
-export function TagList({ bots, active, onPick }: { bots: readonly BoardBot[]; active: number; onPick(b: BoardBot): void }) {
-  return (
-    <ul class="fb-taglist" aria-label="Bots to tag">
-      {bots.map((b, i) => (
-        <li key={b.key}>
-          <button type="button" class="fb-tag" tabIndex={-1} aria-current={i === active ? "true" : undefined}
-            onMouseDown={(e) => e.preventDefault()} onClick={() => onPick(b)}>@{botLabel(b)}</button>
-        </li>
-      ))}
-    </ul>
-  );
 }

@@ -45,10 +45,12 @@ button.primary { background: var(--accent); color: var(--accent-ink); border-col
 button.quiet { border-color: transparent; background: transparent; text-decoration: underline; }
 button[aria-disabled="true"] { opacity: .6; cursor: progress; }
 label { display: block; font-weight: 600; margin: 12px 0 4px; }
-input, textarea { width: 100%; font-size: 16px; /* 16px stops iOS zooming into the field */ padding: 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--card); }
+input, textarea { width: 100%; font-weight: 400; font-size: 16px; /* 16px stops iOS zooming into the field */ padding: 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--card); }
 textarea { min-height: 9rem; resize: vertical; }
+.org-logo { display: block; width: 48px; height: 48px; object-fit: contain; border-radius: 12px; margin: 16px 0 4px; }
 .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; margin: 8px 0; }
 ul.list { list-style: none; margin: 0; padding: 0; }
+.desk li { margin: 6px 0; }
 ul.list li { margin: 8px 0; }
 a.row { display: block; min-height: var(--target); text-decoration: none; color: inherit; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; }
 a.row strong { display: block; }
@@ -61,12 +63,15 @@ a.row strong { display: block; }
 .comment.changes { border-left-color: var(--danger); }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
 .actions button { flex: 1 1 10rem; }
+/* An invitation: the two ways in keep their words on one line, one above the other on a phone, and a focused field leaves
+   its name readable. */
+#enroll .actions button { flex-basis: 13rem; }
+#enroll label input { margin-top: 6px; }
 .notice { border: 1px solid var(--line); border-left-width: 5px; border-radius: 8px; padding: 10px 12px; margin: 12px 0; background: var(--card); }
 .notice.warn { border-left-color: var(--warn-ink); }
 .notice.error { border-left-color: var(--danger); }
 .notice.ok { border-left-color: var(--ok); }
 .desk { color: var(--muted); font-size: .92rem; }
-.desk li { margin: 6px 0; }
 .tag { font-size: .75rem; border: 1px solid var(--line); border-radius: 4px; padding: 0 6px; margin-right: 6px; white-space: nowrap; }
 .count { font-size: .85rem; color: var(--muted); text-align: right; }
 @media (prefers-reduced-motion: no-preference) { button { transition: opacity .15s; } }

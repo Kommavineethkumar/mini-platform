@@ -1,4 +1,7 @@
 // Downloads list for the popover: built from the desktop's `download` webview events.
+import { sourceUrl, type PageSource } from "@mini/sdk";
+import { readKeepId, type Kept } from "./keepDownload";
+import { sizeStep } from "./sizeStep";
 
 export interface Download {
   id: string;
@@ -16,18 +19,36 @@ export interface Download {
   blocked?: boolean;
   /** The page address the download started from: kept in memory for Try again, never saved. */
   pageUrl?: string;
+  /** The desktop took hidden characters out of the name the page suggested before it saved the file (it sends only the clean name). */
+  nameCleaned?: boolean;
+  /** The host's id for a finished file it may copy into the workspace's folder (core/keepDownload.ts). It means nothing after Mini is started again. */
+  keepId?: string;
+  /** The copy made of it, if any. */
+  kept?: Kept;
+  /** One of several files saved together (pageFiles.ts): one line speaks for all of them, so this one says nothing on its own. Never saved. */
+  batch?: true;
 }
 
-export interface DownloadEvent { id?: string; downloadId?: string; suggestedFilename?: string; receivedBytes?: number; totalBytes?: number; state?: string; url?: string; path?: string | null; filename?: string | null; name?: string | null }
+export interface DownloadEvent { id?: string; keepId?: string; downloadId?: string; suggestedFilename?: string; nameCleaned?: boolean; receivedBytes?: number; totalBytes?: number; state?: string; url?: string; path?: string | null; filename?: string | null; name?: string | null }
 
 export const MAX_DOWNLOADS = 30;
 
+/**
+ * Characters that make a file name read differently from what it is: control characters, soft hyphen, zero-width and
+ * bidirectional marks, overrides and isolates (a right-to-left override turns "photo<RLO>gpj.exe" into "photoexe.jpg"),
+ * word joiner and invisible operators, the byte order mark, interlinear marks and the invisible tag characters. Joiners
+ * (U+200C, U+200D) stay: emoji and several scripts need them. The desktop drops the same set from the file it saves
+ * (`clean_download_name` in crates/mini-host/src/engines/mod.rs), so the name shown is the name on disk.
+ */
+const HIDDEN_IN_NAME = /[\p{Cc}\u00ad\u061c\u180e\u200b\u200e\u200f\u2028-\u202e\u2060-\u206f\ufeff\ufff9-\ufffb\u{e0000}-\u{e007f}]/gu;
+export const cleanName = (name: string): string => name.replace(HIDDEN_IN_NAME, "");
+
 export function fileName(e: DownloadEvent): string {
-  const given = (e.suggestedFilename || e.filename || e.name || "").trim();
+  const given = cleanName(e.suggestedFilename || e.filename || e.name || "").trim();
   if (given) return given.slice(0, 200);
-  const fromPath = e.path ? e.path.split(/[\\/]/).pop() : "";
+  const fromPath = cleanName(e.path ? e.path.split(/[\\/]/).pop() ?? "" : "").trim();
   if (fromPath) return fromPath.slice(0, 200);
-  try { const seg = decodeURIComponent((e.url ?? "").split(/[?#]/)[0]!.split("/").filter(Boolean).pop() ?? ""); if (seg && !/^https?:$/.test(seg)) return seg.slice(0, 200); } catch { /* malformed escape */ }
+  try { const seg = cleanName(decodeURIComponent((e.url ?? "").split(/[?#]/)[0].split("/").filter(Boolean).pop() ?? "")).trim(); if (seg && !/^https?:$/.test(seg)) return seg.slice(0, 200); } catch { /* malformed escape */ }
   return "Download";
 }
 
@@ -52,11 +73,13 @@ export function applyDownload(list: Download[], e: DownloadEvent, ctx: { now: nu
   const previous = list[i];
   const state = e.state === "completed" ? "completed" : ctx.blocked || e.state === "failed" ? "failed" : previous?.state ?? "started";
   const suggestedFilename = e.suggestedFilename ?? previous?.suggestedFilename;
+  const keepId = state === "completed" && !ctx.private && !ctx.blocked ? readKeepId(e.keepId) : undefined;
   const row: Download = {
     ...previous, id: previous?.id ?? ctx.id(), url: url || previous?.url || "", state, startedAt: previous?.startedAt ?? ctx.now,
     name: fileName({ ...e, suggestedFilename, filename: e.filename ?? (e.path ? undefined : previous?.name) }),
     ...(e.downloadId ? { downloadId: e.downloadId } : {}),
     ...(ctx.wvId ? { wvId: ctx.wvId } : {}), ...(suggestedFilename ? { suggestedFilename } : {}),
+    ...(e.nameCleaned ? { nameCleaned: true } : {}), ...(keepId ? { keepId } : {}),
     ...(e.receivedBytes !== undefined ? { receivedBytes: e.receivedBytes } : {}), ...(e.totalBytes !== undefined ? { totalBytes: e.totalBytes } : {}),
     ...(state !== "started" ? { endedAt: ctx.now } : {}), ...(e.path ? { path: e.path } : {}),
     ...(ctx.private ? { private: true } : {}), ...(ctx.tabId ? { tabId: ctx.tabId } : {}), ...(ctx.blocked ? { blocked: true } : {}),
@@ -74,7 +97,8 @@ export function retainDownloads(rows: Download[], report?: Download): Download[]
   return rows.filter(row => row.state === "started" || row === report || remaining-- > 0);
 }
 
-export const canOpenInReader = (d: Download) => d.state === "completed" && !d.blocked && !!d.path && /\.pdf$/i.test(d.name);
+/** A PDF of a private tab stays out of Reader, which keeps a copy in the workspace and remembers it. */
+export const canOpenInReader = (d: Download) => d.state === "completed" && !d.blocked && !d.private && !!d.path && /\.pdf$/i.test(d.name);
 
 /**
  * Try again for a failed row: the same address is sent to the page that started it, and only while that page is still the
@@ -100,39 +124,96 @@ export function canRetry(
 }
 
 /**
- * The `open.file` data for opening a finished PDF in Reader. Kin: `kinFrom` names the tab it was downloaded in (that tab's
- * sidebar id; the host stamps the Browser as the sender), never for a download from a private tab.
+ * Where a downloaded file is from, as the shared source shape (docs/design/sources.md): the file's own address, else the page it
+ * was found on (a file a page made itself has no address, and one at the 2000-character cut may be only half of it). Never for a
+ * private download.
  */
-export function downloadOpenData(d: Download): { path: string; mime: "application/pdf"; kinFrom?: string } {
-  return { path: d.path ?? "", mime: "application/pdf", ...(d.tabId && !d.private ? { kinFrom: d.tabId } : {}) };
+function downloadSource(d: Download): PageSource | undefined {
+  if (d.private) return undefined;
+  const own = d.url.length < 2000 ? sourceUrl(d.url) : null;
+  const url = own ?? (d.pageUrl && d.pageUrl.length < 2000 ? sourceUrl(d.pageUrl) : null);
+  return url ? { kind: "page", url } : undefined;
 }
-// From 999,950 B the KB figure would round up to "1000.0 KB", so megabytes start there.
-const bytes = (n: number) => n >= 999_950 ? `${(n / 1_000_000).toFixed(1)} MB` : n >= 1000 ? `${(n / 1000).toFixed(1)} KB` : `${n} B`;
+
+/**
+ * The `open.file` data for opening a finished PDF in Reader. Kin: `kinFrom` names the tab it was downloaded in (that tab's
+ * sidebar id; the host stamps the Browser as the sender), never for a download from a private tab. `source` says where on the
+ * web the file is from, so a quote taken from it later can name its address.
+ */
+export function downloadOpenData(d: Download): { path: string; mime: "application/pdf"; kinFrom?: string; source?: PageSource } {
+  const source = downloadSource(d);
+  return { path: d.path ?? "", mime: "application/pdf", ...(d.tabId && !d.private ? { kinFrom: d.tabId } : {}), ...(source ? { source } : {}) };
+}
+// From 999,950 B the KB figure would round up to "1000.0 KB", so megabytes start there (and at 1,023.95 KB on Windows).
+const bytes = (n: number, step: number) => n >= (step - 0.05) * step ? `${(n / (step * step)).toFixed(1)} MB` : n >= step ? `${(n / step).toFixed(1)} KB` : `${n} B`;
 
 export const inProgress = (list: Download[]) => list.filter((d) => d.state === "started").length;
 
 /** What is shown under the file name. */
-export function statusLine(d: Download, now: number): string {
+export function statusLine(d: Download, now: number, step: number = sizeStep()): string {
   const secs = Math.max(0, Math.round(((d.endedAt ?? now) - d.startedAt) / 1000));
-  if (d.blocked) return d.state === "completed" ? "Blocked by your organization. Delete the file if it was saved" : "Blocked by your organization";
+  if (d.blocked) return d.state === "completed" ? "Blocked by your organisation. Delete the file if it was saved" : "Blocked by your organisation";
   const took = secs < 2 ? "" : secs < 90 ? ` · ${secs} s` : ` · ${Math.round(secs / 60)} min`;
   if (d.state === "started") {
     const { receivedBytes, totalBytes } = d;
     if (receivedBytes === undefined || (receivedBytes === 0 && !totalBytes)) return `Downloading${took}`;
-    return `${bytes(receivedBytes)}${totalBytes ? ` / ${bytes(totalBytes)}` : ""}`;
+    return `${bytes(receivedBytes, step)}${totalBytes ? ` / ${bytes(totalBytes, step)}` : ""}`;
   }
   if (d.state === "cancelled") return "Cancelled";
   if (d.state === "failed") return "Failed. Try the link again";
-  return `Done${took}`;
+  return "Done"; // how long it took is news to nobody once the file is there
+}
+
+const DOCUMENT_EXT = "pdf|docx?|xlsx?|pptx?|odt|ods|odp|rtf|txt|csv|jpe?g|png|gif|webp|heic|svg|mp3|mp4|mov|zip";
+const PROGRAM_EXT = "exe|scr|com|bat|cmd|msi|pif|jar|js|jse|vbs|vbe|wsf|wsh|ps1|lnk|hta|cpl|sh|command|pkg|dmg|apk";
+// "invoice.pdf.exe", also with spaces between ("invoice.pdf .exe") or after a copy number ("invoice.pdf (1).exe").
+const DISGUISED = new RegExp(`\\.(${DOCUMENT_EXT})(?:\\s*\\(\\d+\\))?\\s*\\.(${PROGRAM_EXT})$`, "i");
+
+/** A sentence about the file's name when it is not what it looks like, or "". Shown under the row so the name can be trusted at a glance. */
+export function nameWarning(d: Pick<Download, "name" | "suggestedFilename" | "nameCleaned">): string {
+  const notes: string[] = [];
+  const asked = d.suggestedFilename?.trim();
+  if (d.nameCleaned || (asked && cleanName(asked) !== asked)) notes.push("Hidden characters were taken out of the name.");
+  const [, looksLike, really] = DISGUISED.exec(d.name) ?? [];
+  if (looksLike && really) notes.push(`Looks like a .${looksLike.toLowerCase()} file, but it is a .${really.toLowerCase()} program.`);
+  return notes.join(" ");
+}
+
+const hostOf = (address: string | undefined): string => {
+  if (!address) return "";
+  try {
+    const u = new URL(address);
+    if (u.protocol === "blob:") return hostOf(u.pathname);
+    return u.protocol === "https:" || u.protocol === "http:" ? u.host.replace(/^www\./, "") : "";
+  } catch { return ""; }
+};
+
+/**
+ * Where the file came from, in words: "From cdn.example, found on files.example" (the file's own host first, then the page it
+ * was found on when that differs), "From files.example" for a blob or one host, or "" for a private download or when no web
+ * address is known. Needs no switch: it is built from the row's own addresses.
+ */
+export function sourceLine(d: Pick<Download, "url" | "pageUrl" | "private">): string {
+  if (d.private) return "";
+  const file = hostOf(d.url);
+  const page = hostOf(d.pageUrl);
+  if (file && page && file !== page) return `From ${file}, found on ${page}`;
+  const host = file || page;
+  return host ? `From ${host}` : "";
+}
+
+/** The address to copy for where a file came from: its own, or the page it was on when the page made the file itself. */
+export function sourceAddress(d: Pick<Download, "url" | "pageUrl">): string | undefined {
+  return [d.url, d.pageUrl].find((u) => !!u && /^https?:\/\//i.test(u));
 }
 
 /** Persisted list: never private downloads, never the page a download came from, and no in-progress rows (the app may have closed mid-way). */
-export const storable = (list: Download[]): Download[] => list.filter((d) => !d.private).slice(0, MAX_DOWNLOADS).map(({ pageUrl: _page, ...d }) => (d.state === "started" ? { ...d, state: "failed" as const, endedAt: d.endedAt ?? d.startedAt } : d));
+export const storable = (list: Download[]): Download[] => list.filter((d) => !d.private).slice(0, MAX_DOWNLOADS).map(({ pageUrl: _page, batch: _batch, ...d }) => (d.state === "started" ? { ...d, state: "failed" as const, endedAt: d.endedAt ?? d.startedAt } : d));
 
 /** The top-bar status item while downloads run (CONTRACT § 5, `notify/status`), or null when none do. */
 export function downloadStatus(list: Download[]): { icon: string; text: string; tooltip: string; tint: "accent" } | null {
   const running = list.filter((d) => d.state === "started");
   if (!running.length) return null;
-  const tooltip = running.length === 1 ? `Downloading ${running[0]!.name}` : `${running.length} downloads in progress`;
+  const tooltip = running.length === 1 ? `Downloading ${running[0].name}` : `${running.length} downloads in progress`;
   return { icon: "download", text: String(running.length), tooltip: tooltip.slice(0, 200), tint: "accent" };
 }

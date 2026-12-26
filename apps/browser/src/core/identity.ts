@@ -81,6 +81,17 @@ export function labelOf(id: Identity, profiles: ProjectProfile[]): IdentityLabel
   }
 }
 
+/**
+ * The project's plain name for a tab in a project profile, for text that leaves the Browser (the agent's tab list, the
+ * Markdown export). Null for personal, private and agent tabs, and when the profile list could not be read (`profiles` null),
+ * so a tab is never called "Missing project profile" just because the list failed to load.
+ */
+export function profileNameOf(tab: Pick<Tab, "private" | "agent" | "profile">, profiles: ProjectProfile[] | null): string | null {
+  if (tab.private || tab.agent || !profiles) return null;
+  const id = identityOf(tab);
+  return id.kind === "project" ? labelOf(id, profiles).label : null;
+}
+
 // ---------------------------------------------------------------- where a link opens
 
 /** A link to open: from another app (`open.url`), a deep link that names a project, or a page in a tab. */

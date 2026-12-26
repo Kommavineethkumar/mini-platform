@@ -8,7 +8,7 @@ type Case = { name: string; appPrivate: boolean; entry: object; ctx: AudienceCon
 const doc = JSON.parse(readFileSync(new URL("../contract/sidebar-privacy.cases.json", import.meta.url), "utf8")) as { cases: Case[] };
 
 describe("sidebar row privacy: the cases the Rust side is checked against too", () => {
-  it("has the whole table", () => expect(doc.cases.length).toBeGreaterThanOrEqual(17));
+  it("has the whole table", () => expect(doc.cases.length).toBeGreaterThanOrEqual(24));
   for (const c of doc.cases) it(c.name, () => expect(redactSidebarEntry(c.entry, c.appPrivate, c.ctx)).toEqual(c.expect));
 
   it("the app's declaration is read from the shell.sidebar capability only", () => {

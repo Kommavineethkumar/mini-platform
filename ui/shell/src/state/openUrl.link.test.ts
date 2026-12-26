@@ -19,19 +19,25 @@ const store = vi.hoisted(() => ({
   active: { value: null as unknown },
   openView: vi.fn(),
   toast: vi.fn(),
+  setup: { open: false },
+  openCore: vi.fn(),
   refreshContexts: vi.fn(async () => {}),
 }));
+const APPS = vi.hoisted(() => new Map([["dev.mini.canvas", { id: "dev.mini.canvas", enabled: true, manifest: { name: "Canvas", views: [{ id: "main", outsideLinks: true }, { id: "history" }], entry: { ui: "ui/index.html" } } }]]));
 vi.mock("./store", () => ({
-  appById: { value: new Map([["dev.mini.canvas", { id: "dev.mini.canvas", enabled: true, manifest: { name: "Canvas", views: [{ id: "main", outsideLinks: true }, { id: "history" }], entry: { ui: "ui/index.html" } } }]]) },
+  appById: { value: APPS, peek: () => APPS },
   contexts: store.contexts,
   activeContext: { peek: () => store.active.value },
   launchable: { value: [] },
+  firstRun: { peek: () => store.setup.open },
+  openCore: store.openCore,
   openView: store.openView,
   refreshContexts: store.refreshContexts,
   toast: store.toast,
 }));
 vi.mock("./layoutModeModel", () => ({ surfaceAppFor: () => undefined }));
 
+import { takeInvite } from "./joinLink";
 import { openLink } from "./openUrl";
 
 const settle = async () => { for (let i = 0; i < 4; i++) await Promise.resolve(); };
@@ -136,10 +142,71 @@ describe("a link that names a workspace", () => {
   });
 });
 
+describe("a link to a shared item", () => {
+  const item = (q = "") => `mini://open?app=${CANVAS}&item=launch${q}`;
+
+  it("hands the app the item's key and nothing else, where the reader is", async () => {
+    expect(openLink(item("&view=history"))).toBe(true);
+    await settle();
+    expect(store.openView.mock.calls).toEqual([[{ appId: CANVAS, viewId: "history", params: { sharedItem: "launch" } }]]);
+    expect(store.refreshContexts).not.toHaveBeenCalled();
+  });
+
+  it("goes to the reader's own copy of the workspace or project it names first", async () => {
+    openLink(item("&ws=ws_b&prj=prj_1"));
+    await settle();
+    expect(store.openView.mock.calls).toEqual([[{ appId: CANVAS, viewId: "main", params: { sharedItem: "launch" }, context: { account: "acct_1", org: "org_b", workspace: "acct_1/ws_b", project: "prj_1" } }]]);
+    expect(store.toast).not.toHaveBeenCalled();
+  });
+
+  it("opens nothing and says one thing for a workspace that is not theirs, a project they do not see and one that does not exist", async () => {
+    for (const q of ["&ws=ws_other", "&ws=ws_b&prj=prj_secret", "&ws=ws_home"]) {
+      store.toast.mockReset();
+      openLink(item(q));
+      await settle();
+      expect(store.toast.mock.calls, q).toEqual([[LINK_NOT_YOURS, { icon: "warn" }]]);
+    }
+    expect(store.openView).not.toHaveBeenCalled();
+  });
+
+  it("opens from the desktop too, in a view that takes links from outside, and not in one that does not", async () => {
+    expect(openLink(item("&ws=ws_b"), "outside")).toBe(true);
+    await settle();
+    expect(store.openView.mock.calls[0]?.[0]).toMatchObject({ params: { sharedItem: "launch" }, context: { workspace: "acct_1/ws_b" } });
+    store.openView.mockReset();
+    expect(openLink(item("&view=history"), "outside")).toBe(false);
+    expect(openLink(item("&go=s1:2"), "outside")).toBe(false);
+    await settle();
+    expect(store.openView).not.toHaveBeenCalled();
+  });
+});
+
 describe("a link Mini cannot read", () => {
   it("opens nothing and says why", () => {
     expect(openLink(link("&prj=prj_1"))).toBe(false);
     expect(store.openView).not.toHaveBeenCalled();
     expect(store.toast).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("an invite", () => {
+  const T = "abcdefghijklmnop1234", INVITE = `mini://join?portal=https%3A%2F%2Fteam.example.test&token=${T}`;
+  it("waits for setup while that is open, and else for the form in Settings, with its code in neither's params", () => {
+    store.setup.open = true;
+    expect(openLink(INVITE, "outside")).toBe(true);
+    expect(store.openCore).not.toHaveBeenCalled();
+    expect(takeInvite()).toBe(`https://team.example.test/invite/${T}`);
+    store.setup.open = false;
+    expect(openLink(INVITE, "outside")).toBe(true);
+    expect(store.openCore).toHaveBeenCalledWith("settings", "accounts", { section: "accounts", join: "invite", n: expect.any(Number) });
+    expect(JSON.stringify(store.openCore.mock.calls)).not.toContain(T);
+    expect(takeInvite()).toBe(`https://team.example.test/invite/${T}`);
+  });
+  it("says so when it is not whole, and goes nowhere", () => {
+    store.openCore.mockReset();
+    expect(openLink("mini://join?token=abc", "outside")).toBe(false);
+    expect(store.toast).toHaveBeenCalledWith(expect.stringContaining("not complete"), { icon: "warn" });
+    expect(store.openCore).not.toHaveBeenCalled();
+    expect(takeInvite()).toBeUndefined();
   });
 });

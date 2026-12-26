@@ -1,7 +1,8 @@
 // Engine per site (ENG-07) and the old-engine warning (ENG-08): the pure parts.
 import { describe, expect, it, vi } from "vitest";
 import type { EngineInfo } from "../../api/client";
-import { staleAdvice, stalePill, stalenessOf, type Staleness } from "./engineLogic";
+import type { UpdateOffer } from "../../state/updatesModel";
+import { engineOffer, engineUpdateState, staleAdvice, stalePill, stalenessOf, type Staleness } from "./engineLogic";
 import {
   EMPTY_SITE_RULES, SITE_RULES_KEY, browserRulesIo, loadSiteRules, readSiteRules, removeSiteRule, siteRuleRows, siteRuleText, withoutSiteRule, type SiteRuleRow, type SiteRulesIo,
 } from "./engineSites";
@@ -138,7 +139,7 @@ describe("an engine pack that is behind upstream (ENG-08)", () => {
   });
 
   it("uses the host's refusal, past 42 days", () => {
-    const s = st(pack({ stale: "refused", staleDays: 44, warning: refusedText, reason: refusedText, available: false }));
+    const s = st(pack({ stale: "refused", staleDays: 44, warning: refusedText, reason: refusedText, available: false, startsUntil: "2027-01-28" }));
     expect(s).toEqual({ level: "refused", days: 44, text: refusedText });
     expect(stalePill(s)).toBe("Refused · 44 days behind");
     expect(staleAdvice(s, "Chromium", true)).toBe("Make Built-in the default, or look for an update to Chromium in Library › Updates.");
@@ -147,6 +148,9 @@ describe("an engine pack that is behind upstream (ENG-08)", () => {
 
   it("invents no age: without the host's count the chip has no number", () => {
     expect(stalePill(st(pack({ stale: "warn", warning: warnText })))).toBe("Update soon");
+    // With the host's own last day, the day is said instead of the rule.
+    const day = new Date(2027, 0, 28).toLocaleDateString(undefined, { day: "numeric", month: "long" });
+    expect(staleAdvice(st(pack({ stale: "warn", staleDays: 23, warning: warnText, startsUntil: "2027-01-28" })), "Chromium", true, "check")).toBe(`Mini starts this version of Chromium until ${day}, and not after that. Check for updates.`);
     expect(stalePill(st(pack({ stale: "refused", reason: refusedText })))).toBe("Refused: too old");
     expect(st(pack({ stale: "warn", staleDays: -3, warning: warnText })).days).toBeUndefined();
     expect(stalePill({ level: "warn", days: 1, text: "x" })).toBe("1 day behind");
@@ -158,5 +162,38 @@ describe("an engine pack that is behind upstream (ENG-08)", () => {
     expect(stalenessOf(pack({ stale: "warn", staleDays: 23 }))).toBeUndefined();
     expect(stalenessOf(pack({ stale: "warn", staleDays: 23, warning: "  " }))).toBeUndefined();
     expect(stalenessOf({ ...system, stale: "warn", staleDays: 30, warning: warnText })).toBeUndefined();
+  });
+});
+
+describe("updating an engine pack from Settings (engine-pack-updates)", () => {
+  const warn: Staleness = { level: "warn", days: 23, text: "x" };
+  const refused: Staleness = { level: "refused", days: 44, text: "x" };
+  const offer = (o: Partial<UpdateOffer> = {}): UpdateOffer => ({ appId: chromium.id, name: "Chromium", from: "157.0.8103.38", to: "158.0.1.0", added: [], policy: "click", locked: false, ...o });
+
+  it("points at the button on the page, not at Library", () => {
+    expect(staleAdvice(warn, "Chromium", true, "update")).toBe("Chromium still starts for now; Mini stops starting an engine more than 42 days behind. Update it now.");
+    expect(staleAdvice(refused, "Chromium", true, "update")).toBe("Make Built-in the default, or update Chromium now.");
+    expect(staleAdvice(refused, "Chromium", false, "update")).toBe("Update Chromium now to use it again.");
+    expect(staleAdvice(warn, "Chromium", false, "check")).toBe("Chromium still starts for now; Mini stops starting an engine more than 42 days behind. Check for updates.");
+    expect(staleAdvice(refused, "Chromium", true, "check")).toBe("Make Built-in the default, or check for an update to Chromium.");
+    expect(staleAdvice(refused, "Chromium", false, "check")).toBe("Check for an update to Chromium to use it again.");
+  });
+
+  it("finds the offer only for an installed engine pack", () => {
+    const offers = { [chromium.id]: offer(), other: offer({ appId: "other" }) };
+    expect(engineOffer(chromium, offers)?.to).toBe("158.0.1.0");
+    expect(engineOffer({ ...chromium, installed: false }, offers)).toBeUndefined();
+    expect(engineOffer(system, { system: offer({ appId: "system" }) })).toBeUndefined();
+    expect(engineOffer({ ...chromium, id: "dev.mini.engine.cef" }, offers)).toBeUndefined();
+  });
+
+  it("names the state of the update", () => {
+    expect(engineUpdateState(undefined, false)).toBe("none");
+    expect(engineUpdateState(offer(), false)).toBe("available");
+    expect(engineUpdateState(offer({ policy: "auto-safe" }), false)).toBe("available");
+    expect(engineUpdateState(offer(), true)).toBe("working");
+    expect(engineUpdateState(undefined, true)).toBe("working");
+    expect(engineUpdateState(offer({ policy: "off", locked: true }), false)).toBe("locked");
+    expect(engineUpdateState(offer({ policy: "off", locked: false }), false)).toBe("off");
   });
 });

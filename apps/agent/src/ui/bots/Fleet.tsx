@@ -1,7 +1,7 @@
 // Fleet Home: every bot's state at a glance, ready-made bots in one click, and packs in and out as `.bot.json`.
 // AGT-48: the chips Needs you / Idle / Scheduled filter the list, and a "Next run" column says when each bot runs next;
 // each row keeps its detailed state (Circuit open, Needs attention, Recovering, Paused, On demand, Healthy).
-import { Button, Checkbox, Chip, ChipGroup, EmptyPanel, Icon, Spinner } from "@mini/kit";
+import { Button, Checkbox, Chip, ChipGroup, EmptyPanel, Icon, Spinner, useListMotion } from "@mini/kit";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { BOT_ARCHETYPES } from "../../core/bot-pack";
 import type { BotPackV2 } from "../../core/types";
@@ -126,7 +126,7 @@ export function PackExport({ c, ids, label = "Export pack" }: { c: Controller; i
         <Checkbox checked={includeState} onChange={(v) => change("includeState", v)} label="Include working memory as starter state" />
       </div>
       <div class="bs-row">
-        <Button size="sm" icon="upload" disabled={busy || !ids.length} onClick={() => void make()}>{label}</Button>
+        <Button size="sm" icon="download" disabled={busy || !ids.length} onClick={() => void make()}>{label}</Button>
         {pack && <Button size="sm" kind="ghost" icon="copy" onClick={() => void copyText(text).then((ok) => setNote({ ok, text: ok ? "Copied the pack." : "Could not copy. Select the text below instead." }))}>Copy pack</Button>}
         {pack && <Button size="sm" kind="ghost" icon="download" onClick={() => setNote(downloadPack(pack) ? { ok: true, text: `Saved ${packFileName(pack)}.` } : { ok: false, text: "This frame cannot save files. Copy the pack instead." })}>Download {packFileName(pack)}</Button>}
       </div>
@@ -231,7 +231,7 @@ export function PackImport({ c, onImported }: { c: Controller; onImported?: (ids
             ))}
           </ul>
           {result.warnings.length > 0 && <div class="bs-badge warn" role="status"><Icon name="warn" size={12} /><span>{result.warnings.slice(0, 6).join(" ")}</span></div>}
-          <div class="bs-row"><Button size="sm" kind="primary" icon="download" disabled={busy} onClick={() => void apply()}>{busy ? "Importing…" : `Apply import (${result.plan.length})`}</Button></div>
+          <div class="bs-row"><Button size="sm" kind="primary" icon="upload" disabled={busy} onClick={() => void apply()}>{busy ? "Importing…" : `Apply import (${result.plan.length})`}</Button></div>
         </div>
       )}
       {note && <div class={note.ok ? "bs-ok" : "bs-error"} role={note.ok ? "status" : "alert"}>{note.text}</div>}
@@ -247,7 +247,7 @@ export function PackImport({ c, onImported }: { c: Controller; onImported?: (ids
 export function FleetFace({ s, b }: { s: Pick<UiState, "botPictures">; b: BotRuntimeState }) {
   const src = b.look?.picture ? s.botPictures?.[b.id]?.src : undefined;
   // The shared face (BotFace.tsx): the same orb the chat list draws for this bot.
-  return <BotLookFace look={{ seed: b.look?.seed || b.id, ...(b.look?.hue !== undefined ? { hue: b.look.hue } : {}), ...(b.look?.glyph ? { glyph: b.look.glyph } : {}), ...(src ? { src } : {}) }} state={runtimeStanding(b).state} size="sm" />;
+  return <BotLookFace look={{ seed: b.look?.seed || b.id, ...(b.look?.hue !== undefined ? { hue: b.look.hue } : {}), ...(b.look?.glyph ? { glyph: b.look.glyph } : {}), ...(b.look?.icon ? { icon: b.look.icon } : {}), ...(src ? { src, drawn: b.look?.drawn } : {}) }} state={runtimeStanding(b).state} size="sm" />;
 }
 
 /** The fleet at a glance. `onStart` opens the create flow on a template: a ready-made bot is made there, not on a click here. */
@@ -270,10 +270,12 @@ export function FleetHome({ c, s, onSelect, onStart }: { c: Controller; s: UiSta
     return { b, next, group: fleetGroup(b, next, !!s.sessions[b.id]?.waiting) };
   });
   const shown = only ? rows.filter((r) => r.group === only) : rows;
+  const bots = useRef<HTMLUListElement>(null);
+  useListMotion(bots, shown.map((r) => r.b.id), { view: only ?? "" });
   return (
     <div class="bsx-fleet">
-      <section class="bs-card" aria-label="Fleet health">
-        <div class="bs-card-title">Fleet home<Button size="sm" kind="ghost" icon="refresh" label="Refresh fleet" onClick={() => setRev((n) => n + 1)}>Refresh</Button></div>
+      <section class="bs-card" aria-label="All bots">
+        <div class="bs-card-title">All bots<Button size="sm" kind="ghost" icon="refresh" label="Look again at every bot" onClick={() => setRev((n) => n + 1)}>Refresh</Button></div>
         {failed === undefined && (
           <dl class="bsx-fleet-strip">
             {stats.map(([k, v, t]) => <div class={`bs-stat${t ? ` ${t}` : ""}`} key={k} data-stat={k}><dt>{k}</dt><dd>{v}</dd></div>)}
@@ -286,14 +288,14 @@ export function FleetHome({ c, s, onSelect, onStart }: { c: Controller; s: UiSta
             ))}
           </ChipGroup>
         )}
-        {failed !== undefined ? <LoadFailed what="your bots" reason={failed} onRetry={() => setRev((n) => n + 1)} /> : !fleet ? <div class="muted" role="status"><Spinner size={10} /> Loading the fleet…</div> : list.length ? shown.length ? (
+        {failed !== undefined ? <LoadFailed what="your bots" reason={failed} onRetry={() => setRev((n) => n + 1)} /> : !fleet ? <div class="muted" role="status"><Spinner size={10} /> Loading your bots…</div> : list.length ? shown.length ? (
           <>
             <div class="bsx-fleet-head" aria-hidden="true"><span>Bot and state</span><span>Next run</span></div>
-            <ul class="bsx-list bsx-fleet-list">
+            <ul ref={bots} class="bsx-list bsx-fleet-list">
               {shown.map(({ b, next, group }) => {
                 const t = fleetTone(b);
                 return (
-                  <li key={b.id}>
+                  <li key={b.id} data-flip-key={b.id}>
                     <button type="button" class="bsx-fleet-row" data-bot={b.id} data-circuit={b.circuitState} data-group={group} onClick={() => onSelect(b.id)}>
                       <span class={`bs-dot ${t.tone}`} aria-hidden="true" />
                       <FleetFace s={s} b={b} />
@@ -307,7 +309,7 @@ export function FleetHome({ c, s, onSelect, onStart }: { c: Controller; s: UiSta
             </ul>
           </>
         ) : <EmptyPanel size="compact" icon={null} title={`No bots are ${FLEET_GROUPS.find((g) => g.value === only)?.label.toLowerCase() ?? "here"}.`} announce secondary={{ label: "Show every bot", onClick: () => setOnly(undefined) }} />
-          : <EmptyPanel size="compact" icon={null} title="No bots yet." body="Start with a ready-made one below." />}
+          : <EmptyPanel size="compact" icon={null} title="No bots yet" body="Start with a ready-made one below." />}
       </section>
       <section class="bs-card" aria-label="Ready-made bots">
         <div class="bs-card-title">Ready-made bots<span class="muted">Ready to run: each works on its own and remembers between runs</span></div>

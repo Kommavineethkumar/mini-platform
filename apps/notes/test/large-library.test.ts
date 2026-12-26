@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { WorkerCtx } from "@mini/sdk/worker";
 import worker from "../src/worker";
 import { KEY_PREFIX, liveNotes, pinnedWidget, recentEntries, recentWidget, searchNotes, sidebarEntries, sortNotes, trashedNotes, view } from "../src/core";
+import { ALL_NOTES_ROW } from "../src/openRow";
 import type { Note } from "../src/core";
 
 /**
@@ -59,6 +60,7 @@ function hostCtx(opts: HostOptions = {}) {
     async cap<T>(capability: string, op: string, input?: unknown): Promise<T> {
       const args = input as CapArgs;
       const reply = (value: unknown) => value as T;
+      if (capability === "shell.sidebar" && op === "list") return reply({ entries: [] });
       if (capability === "shell.sidebar") { sidebar.push(structuredClone(args)); return reply({ count: args.entries.length }); }
       if (capability === "storage.docs") {
         if (op === "list" && opts.indexedList) return reply(structuredClone(opts.indexedList));
@@ -178,7 +180,7 @@ describe("a library larger than one getPrefix page", () => {
     expect(h.sidebar.at(-1)).toEqual({ entries: published(liveNotes(now)) });
     const entries = h.sidebar.at(-1)?.entries as { id: string }[] | undefined;
     expect(entries?.slice(0, 2).map((e) => e.id)).toEqual([created.id, "n_zz_pinned"]);
-    expect(entries?.slice(2)).toEqual(recentEntries(liveNotes(now)));
+    expect(entries?.slice(2)).toEqual([...recentEntries(liveNotes(now)), ALL_NOTES_ROW]);
 
     // Bounded: small getMany batches, never a per-key fan-out, never a burst of parallel calls.
     expect(h.ops("getMany").length).toBeGreaterThan(0);
@@ -454,8 +456,11 @@ async function expectWidgets(h: ReturnType<typeof hostCtx>, limits = [1, 5, 20])
   }
 }
 
-/** What the worker publishes from a whole library: the pinned rows, then the recent ones (flow TAB-30). */
-const published = (notes: Note[]) => [...sidebarEntries(notes), ...recentEntries(notes)];
+/** What the worker publishes from a whole library: the pinned rows, the recent ones (flow TAB-30), and "All notes" when there are more. */
+const published = (notes: Note[]) => {
+  const rows = [...sidebarEntries(notes), ...recentEntries(notes)];
+  return liveNotes(notes).length > rows.length ? [...rows, ALL_NOTES_ROW] : rows;
+};
 
 /** Pin one more note through the real action, and return what the sidebar was then told. */
 async function sidebarAfterPin(h: ReturnType<typeof hostCtx>, id: string) {
@@ -479,12 +484,12 @@ describe("widgets and the sidebar while the index cannot answer", () => {
     expect(recent.title).toBe("Recent notes");
     expect(recent.items).toHaveLength(20);
     expect(recent.items?.slice(0, 3).map((i) => i.id)).toEqual(["n_00617", "n_00618", "n_00619"]);
-    expect(recent.footer?.text).toBe("1008 more");
+    expect(recent.value).toBe((recent.items?.length ?? 0) + 1008);
 
     const sent = await sidebarAfterPin(h, "n_00001");
     expect(sent).toEqual({ entries: published(inKeyOrder(h.store)) });
-    expect(sent?.entries.filter((e) => (e as { actions?: unknown }).actions)).toHaveLength(50); // the pinned rows
-    expect(sent?.entries.slice(50)).toEqual(recentEntries(inKeyOrder(h.store)));
+    expect(sent?.entries.filter((e) => (e as { actions?: { id: string }[] }).actions?.some((a) => a.id === "unpin"))).toHaveLength(50); // the pinned rows
+    expect(sent?.entries.slice(50)).toEqual([...recentEntries(inKeyOrder(h.store)), ALL_NOTES_ROW]);
     expect(sent?.entries[0]).toMatchObject({ id: "n_00001" }); // just edited, so it is the newest
   });
 
@@ -527,7 +532,7 @@ describe("widgets and the sidebar while the index cannot answer", () => {
     expect(stamp(await w["notes.widget.pinned.v1"](undefined, h.ctx))).toEqual(stamp(pinnedWidget([], 5)));
     const recent = await w["notes.widget.recent.v1"](undefined, h.ctx);
     expect(recent.items).toHaveLength(5);
-    expect(recent.footer?.text).toBe("5 more"); // 10 live notes past the trashed 80, none of them in the first window
+    expect(recent.value).toBe(10); // 10 live notes past the trashed 80, none of them in the first window
     for (const [k, v] of h.store) h.store.set(k, { ...(v as Note), trashedAt: 1 });
     expect(stamp(await w["notes.widget.recent.v1"](undefined, h.ctx))).toEqual(stamp(recentWidget([], 5)));
   });

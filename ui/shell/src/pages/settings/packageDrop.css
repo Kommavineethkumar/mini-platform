@@ -2,3 +2,8 @@
 .pkg-drop { display: flex; flex-direction: column; align-items: center; gap: var(--sp-15); padding: var(--sp-4) var(--sp-35); border: 2px dashed var(--hair2); border-radius: var(--r-xl); text-align: center; }
 .pkg-drop[data-over] { border-color: var(--accent); background: var(--sel); }
 .pkg-preview { display: flex; flex-direction: column; gap: var(--sp-15); padding: var(--sp-3) var(--sp-35); border: 1px solid var(--hair); border-radius: var(--r-xl); }
+/* What nobody has checked about it is said whole: in a narrow card the chip goes on to a second line instead of ending in "asks …". */
+/* biome-ignore lint/complexity/noImportantStyles: the kit's Pill keeps to one line inline */
+.pkg-preview > div > span:only-child { white-space: normal !important; line-height: var(--lh) !important; }
+/* biome-ignore lint/complexity/noImportantStyles: as above */
+.pkg-preview > div > span:only-child > span { overflow: visible !important; white-space: normal !important; }

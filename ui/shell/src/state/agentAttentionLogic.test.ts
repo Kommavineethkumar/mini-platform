@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import type { IslandEntry } from "./island";
-import { agentGroups, finishedSince, remember, needsCount, FINISHED_MAX, type AgentInput, type AgentRequest } from "./agentAttentionLogic";
+import { endedNotice, agentGroups, finishedSince, remember, needsCount, FINISHED_MAX, type AgentInput, type AgentRequest } from "./agentAttentionLogic";
 
 const names: Record<string, string> = { "dev.mini.agent": "Mini Agent", "dev.mini.coder": "Coder", "dev.mini.notes": "Notes" };
 const isAgent = (id: string) => id !== "dev.mini.notes" && id !== "core.requests";
@@ -63,4 +63,12 @@ it("remembers one run per app, newest first, and only the most recent few", () =
   for (let n = 0; n < FINISHED_MAX + 3; n++) list = remember(list, [{ appId: `x${n}`, text: "", at: 10 + n }]);
   expect(list).toHaveLength(FINISHED_MAX);
   expect(list[0].appId).toBe(`x${FINISHED_MAX + 2}`);
+});
+
+it("says how a run ended: a tick only for one that got to its end", () => {
+  expect(endedNotice("Agent", "Plan a picnic · done")).toEqual({ text: "Agent finished: Plan a picnic", icon: "check" });
+  expect(endedNotice("Agent", "Plan a picnic · failed")).toEqual({ text: "Agent could not finish: Plan a picnic", icon: "warn" });
+  expect(endedNotice("Agent", "Plan a picnic · stopped")).toEqual({ text: "Agent stopped: Plan a picnic", icon: "stop" });
+  expect(endedNotice("Coder", "Tests pass")).toEqual({ text: "Coder finished: Tests pass", icon: "check" });
+  expect(endedNotice("Coder", "")).toEqual({ text: "Coder finished", icon: "check" });
 });

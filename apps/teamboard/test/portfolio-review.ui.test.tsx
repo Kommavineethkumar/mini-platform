@@ -141,7 +141,7 @@ it("previews the latest goal and selected work orders before repaint", async () 
     fx.saveCheck.mockClear();
     await act(async () => { close.click(); oldRecord.click(); });
     expect(onClose).not.toHaveBeenCalled();
-    expect(document.querySelector('[role="status"]')?.textContent).toContain("Discard your unsent goal proposal?");
+    expect(document.querySelector('[role="alert"]')?.textContent).toContain("Discard your unsent goal proposal?");
     const keep = find("Keep editing");
     if (!keep) throw new Error("Missing keep-draft action");
     await act(() => keep.click());
@@ -798,6 +798,8 @@ it("refreshes a confirmed empty portfolio list when a teammate shares access", a
 
 it("requires a fresh portfolio read before marking the previous view reviewed after a read failure", async () => {
   const root = document.body.appendChild(document.createElement("div"));
+  // Nothing is laid out here: everything counts as showing, in a window that has the keyboard.
+  const shows = [vi.spyOn(HTMLElement.prototype, "getClientRects").mockReturnValue([{}] as unknown as DOMRectList), vi.spyOn(document, "hasFocus").mockReturnValue(true)];
   const button = (name: string) => [...root.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent?.trim() === name);
   const data = (version: string): PortfolioData => ({
     portfolio: { id:"review", name:"Portfolio with commitments", leadUserId:"lead" },
@@ -826,11 +828,19 @@ it("requires a fresh portfolio read before marking the previous view reviewed af
     expect(writes()).toEqual([]);
     eligible = true;
     revision = "current-reviewed";
-    await act(() => button("Refresh portfolio")?.click());
+    const refresh = must(button("Refresh portfolio"));
+    refresh.focus();
+    await act(() => refresh.click());
     await vi.waitFor(() => expect(button("Mark reviewed")?.disabled).toBe(false));
+    // The button that refreshed is gone: the keyboard goes on to the one beside it, not to the page.
+    expect(refresh.isConnected).toBe(false);
+    await vi.waitFor(() => expect(document.activeElement).toBe(button("Mark reviewed")));
+    // When it was last reviewed is read out as it changes.
+    expect(must(root.querySelector('.tb-head-sub[role="status"]')).textContent).toBe("Not reviewed yet: nothing is marked as changed");
     await act(() => button("Mark reviewed")?.click());
     expect(writes()).toEqual([["fixture", "POST", "portfolios/review/reviews", { reviewVersion:"current-reviewed" }]]);
   } finally {
+    for (const s of shows) s.mockRestore();
     await act(() => render(null, root));
     root.remove();
   }

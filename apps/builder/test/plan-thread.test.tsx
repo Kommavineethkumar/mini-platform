@@ -11,6 +11,7 @@ import type { SmokeResult } from "../src/core/app/smoke";
 import { draftOf } from "../src/core/blueprints";
 import { Store } from "../src/core/persist";
 import { App, type Host } from "../src/ui/App";
+import { asksForDrawing } from "./drawings";
 
 const BRIEF = `APP: Tally - Count things as they happen.
 FOR: Anyone counting visitors at a door.
@@ -49,6 +50,7 @@ function fakeModel(plans: readonly string[]) {
   const seen = { plans: [] as string[], builds: [] as string[], reviews: 0 };
   const model: HostModel = {
     complete: async function* (messages: PromptMessage[]): AsyncIterable<ModelChunk> {
+      if (asksForDrawing(messages)) { yield { type: "done" }; return; }
       const system = messages[0]?.content;
       const user = messages[1]?.content ?? "";
       let text = APP;

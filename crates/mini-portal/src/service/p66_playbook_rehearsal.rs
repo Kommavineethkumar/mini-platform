@@ -73,7 +73,7 @@ fn same_receipt(result: &Value, exact: ExactPlaybook<'_>, hash: &str, binding: &
 }
 
 pub fn receipt(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     user: &User,
     exact: ExactPlaybook<'_>,
     request: &str,
@@ -104,7 +104,7 @@ struct Reviewed {
 }
 
 fn review(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     user: &User,
     exact: ExactPlaybook<'_>,
     plan: Plan,
@@ -175,7 +175,7 @@ fn review(
 }
 
 pub fn preview(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     user: &User,
     exact: ExactPlaybook<'_>,
     plan: Plan,
@@ -188,7 +188,7 @@ pub fn preview(
 }
 
 pub fn run(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     user: &User,
     exact: ExactPlaybook<'_>,
     body: Confirm,

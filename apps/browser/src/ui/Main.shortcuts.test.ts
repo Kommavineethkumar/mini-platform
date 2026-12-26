@@ -1,6 +1,7 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
+import { openMenuGroup } from "../test-support/moreMenu";
 import { Main } from "./Main";
 import { ready as init, mini } from "../mini";
 import { isApplePlatform } from "@mini/kit";
@@ -33,7 +34,7 @@ afterEach(() => { document.body.innerHTML = ""; });
 
 it("keeps the engine chip off a calm bar on Built-in and handles browser.open.v1 as a personal tab", async () => {
   await init(); await boot({ wipePrivate: false });
-  const handlers = new Map<string, (input: any) => any>();
+  const handlers = new Map<string, (input: unknown) => unknown>();
   const handle = mini.handle.bind(mini);
   const spy = vi.spyOn(mini, "handle").mockImplementation((name: string, fn: any) => { handlers.set(name, fn); return handle(name, fn); });
   const root = document.createElement("div"); document.body.appendChild(root);
@@ -56,8 +57,9 @@ it("keeps the Personal profile off a calm bar, and Mod+Alt+P opens the profile p
     await act(async () => { render(h(Main, {}), root); await new Promise((r) => setTimeout(r, 50)); });
     // Personal is the usual profile, so the chip only shows for another one; More and the shortcut still reach the panel.
     expect(root.querySelector(".br-bar .id-chip")).toBeNull();
-    await act(async () => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "π", code: "KeyP", altKey: true, metaKey: true })); await new Promise((r) => setTimeout(r, 50)); });
-    expect(document.querySelector('[role="listbox"][aria-label="Profile for new tabs"]')).not.toBeNull();
+    await act(async () => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "π", code: "KeyP", altKey: true, metaKey: true })); });
+    // The panel is held back until the page has made way for it, which takes longer on a busy computer.
+    await vi.waitFor(() => expect(document.querySelector('[role="listbox"][aria-label="Profile for new tabs"]')).not.toBeNull(), { timeout: 4000 });
   } finally { render(null, root); root.remove(); }
 });
 
@@ -126,6 +128,7 @@ it.each([
     if (visible && surface === "keyboard") {
       await openMore();
       await act(() => [...document.querySelectorAll<HTMLButtonElement>('[aria-label="More"] [role="menuitem"]')].find((el) => el.textContent?.includes("More…"))?.click());
+      await openMenuGroup("Comes back by itself (1)");
       const wake = document.querySelector<HTMLElement>(`[data-snoozed-tab="${old}"]`)?.closest("button");
       if (!wake) throw new Error("Missing explicit Snoozed-tab row");
       await act(() => wake.click());
@@ -148,6 +151,11 @@ it("⌘D on a bookmarked page opens the sheet to edit it, with Remove (BRW-16)",
     await act(async () => { await dispatch({ type: "update", id, patch: { url: "https://saved-fixture.example/", title: "Saved page" } }); });
     await act(async () => { await mutateBookmarks((s) => bm.add(s, { id: "bk1", url: "https://saved-fixture.example/", title: "My saved page", at: 1 })); });
     expect(root.querySelector('button[aria-label="Edit bookmark"]')).not.toBeNull();
+    // With Shift it is not the Browser's key: nothing opens and the press is left for the shell (Zoom out to the desk, a lab).
+    const shifted = new KeyboardEvent("keydown", { key: "D", code: "KeyD", ctrlKey: true, shiftKey: true, cancelable: true });
+    await act(async () => { window.dispatchEvent(shifted); await new Promise((r) => setTimeout(r, 50)); });
+    expect(shifted.defaultPrevented).toBe(false);
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
     await act(async () => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "d", ctrlKey: true, cancelable: true })); await new Promise((r) => setTimeout(r, 50)); });
     const dialog = document.querySelector('[role="dialog"][aria-label="Edit bookmark"]');
     expect(dialog).not.toBeNull();

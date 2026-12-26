@@ -53,7 +53,7 @@ export class ModeController {
     const g = this.env.geometry();
     return {
       type: "island.mode", ...(re ? { re } : {}), mode, from, phase, ...(reason ? { reason } : {}), durationMs,
-      reduceMotion: this.env.reduceMotion(), bar: g.bar, stage: g.stage, safeLeft: g.safeLeft, chip: { ...MIC_CHIP },
+      reduceMotion: this.env.reduceMotion(), bar: g.bar, stage: g.stage, safeLeft: g.safeLeft, ...(g.right ? { safeRight: g.right } : {}), chip: { ...MIC_CHIP, right: MIC_CHIP.right + g.right },
     };
   }
 

@@ -13,8 +13,10 @@ import { useLayoutEffect, useRef } from "preact/hooks";
 import { effectiveLook } from "../../state/glass";
 import type { ViewItem } from "../../state/layout";
 import { isFrameVisible } from "../../state/frameVisibility";
-import { discarding, markShown, mountedFrames, startFrameLifecycle, visibleFrames } from "../../state/frames";
+import { discarding, markShown, type Mounted, mountedFrames, startFrameLifecycle, visibleFrames } from "../../state/frames";
+import { startJobsAtStart } from "../../state/jobsAtStart";
 import { occluded } from "../../state/occlusion";
+import { innerIdOf, paneIdOf } from "../../state/otherWorkspaceModel";
 import { lockedPanes } from "../../state/paneLocks";
 import { focusDimActive, focusDimmed, focusLit, focusOnePane, paneDimmed } from "../../state/focusDimSignals";
 import { registerStageFocus } from "../../state/stageMode";
@@ -22,6 +24,7 @@ import { appById, dragging, focused, isRuntimeWindow, layout, maxPanes, popFrame
 import { AppFrame } from "../AppFrame";
 import type { Rect } from "../rect";
 import { clearSeams, clipTo, fallbackSize, frameRadius, hasArea, hostTransform, onSheet, overlaps, placeIn, sameGeom, zFor, type Lift, type Stack } from "./geometry";
+import { frameLeaves, landFrame, mayLeave } from "../paneLeave";
 import { notifyPlaced } from "./placed";
 import "./layer.css";
 import { setFrameFollower, setFramePlacer, syncFrameLayerNow } from "./placeNow";
@@ -65,7 +68,7 @@ function pickSlot(id: string): { el: HTMLElement; box: DOMRect } | null {
   const list = slots.get(id);
   if (!list) return null;
   for (let i = list.length - 1; i >= 0; i--) {
-    const el = list[i]!;
+    const el = list[i];
     if (!el.isConnected) continue;
     const box = el.getBoundingClientRect();
     if (box.width >= 2 && box.height >= 2) return { el, box };
@@ -75,7 +78,9 @@ function pickSlot(id: string): { el: HTMLElement; box: DOMRect } | null {
 
 // ---------------------------------------------------------------- one frame (its own root)
 function LayerFrame({ id }: { id: string }) {
-  const m = mountedFrames.value.get(id);
+  const mounted = useRef<Mounted | undefined>(undefined);
+  mounted.current = mountedFrames.value.get(id) ?? mounted.current; // one that goes stays drawn until the layer takes its host (`sync`)
+  const m = mounted.current;
   // Keep a parked frame's own ShellApp binding even after switching to another workspace whose appById differs.
   const app = m ? (m.app ?? appById.value.get(m.item.appId)) : undefined;
   if (!m || !app) return null;
@@ -102,7 +107,12 @@ interface Host {
   alpha?: string;
   covered: boolean;
   lifted: boolean;
+  /** Its view is gone, and it waits for the word of the stage: a pane that was closed fades with its frame (paneLeave.ts). */
+  held?: boolean;
 }
+
+/** How long a frame that was on screen waits for that word: two frames. */
+const HELD_MS = 32;
 
 /**
  * The frame's corners: its box's four live computed corners. Cached per host across continuous drag/resize frames
@@ -179,6 +189,7 @@ function menuOver(container: HTMLElement, r: { x: number; y: number; w: number; 
 
 /** Focus dims the world (labs.focusdim): a frame of a dimmed pane wears the scrim (frame/focusDim.css), the lit one does not. */
 function markFocus(id: string, div: HTMLElement): void {
+  id = paneIdOf(id);
   const lit = focusLit.peek();
   const on = paneDimmed(id, focusDimmed.peek(), lit, focusOnePane.peek(), focusDimActive.peek());
   if (on) div.dataset.focusDim = ""; else delete div.dataset.focusDim;
@@ -188,6 +199,7 @@ function markFocus(id: string, div: HTMLElement): void {
 // ---------------------------------------------------------------- the layer
 function startLayer(layerEl: HTMLDivElement): () => void {
   startFrameLifecycle();
+  startJobsAtStart();
   const hosts = new Map<string, Host>();
   let raf = 0;
   let followUntil = 0;
@@ -228,7 +240,9 @@ function startLayer(layerEl: HTMLDivElement): () => void {
       changed = true;
     }
     for (const [id, host] of hosts) {
-      if (m.has(id)) continue;
+      if (m.has(id)) { host.held = false; continue; }
+      if (host.visible && !host.held && mayLeave()) { host.held = true; setTimeout(() => requestSyncPlace(), HELD_MS); continue; }
+      if (frameLeaves(host.div, () => requestSyncPlace())) continue;
       render(null, host.div);
       host.div.remove();
       hosts.delete(id);
@@ -325,7 +339,10 @@ function startLayer(layerEl: HTMLDivElement): () => void {
           if (side) covered = (stack === "sidebar" && drag !== null && drag !== id) || (isOccluded && menuOver(side, at, layer));
           // A pane's frame is cut to the stage, which scrolls stacked panes on a narrow window; its corners are read
           // on the part that shows, so a cut edge on the sheet's rounded corner takes the sheet's radius.
-          if ((stack === "pane" || stack === "over") && !lift) {
+          // The side panel's column on the right (ToolsPanel.tsx) stands beside the stage, not in it: cutting its frame to
+          // the stage left nothing of it, so the column was blank and its app was told it is hidden.
+          const beside = !pane && !side && !!s.el.closest(".tools-panel");
+          if ((stack === "pane" || stack === "over") && !lift && !beside) {
             if (main === undefined) main = stageBox(layer, mainEl);
             const c = clipTo(at, main);
             const shown = c?.box ?? at;
@@ -402,8 +419,8 @@ function startLayer(layerEl: HTMLDivElement): () => void {
       }
       if (visible !== host.visible) {
         host.visible = visible;
-        if (visible) delete host.div.dataset.hidden; else host.div.dataset.hidden = "1";
-        host.div.inert = !visible || lockedPanes.peek().has(id);
+        if (visible) { delete host.div.dataset.hidden; landFrame(host.div); } else host.div.dataset.hidden = "1";
+        host.div.inert = !visible || lockedPanes.peek().has(paneIdOf(id));
         markShown(id);
         if (visible) moved = true;
       }
@@ -504,7 +521,7 @@ function startLayer(layerEl: HTMLDivElement): () => void {
       if (hasSidebarHost) requestPlace(160);
     }),
     // A view-only lend (Passing paper, state/paneLocks.ts): its frame takes no input while it shows.
-    effect(() => { const locked = lockedPanes.value; for (const [id, host] of hosts) host.div.inert = !host.visible || locked.has(id); }),
+    effect(() => { const locked = lockedPanes.value; for (const [id, host] of hosts) host.div.inert = !host.visible || locked.has(paneIdOf(id)); }),
     effect(() => { focusDimActive.value; focusDimmed.value; focusLit.value; focusOnePane.value; for (const [id, host] of hosts) markFocus(id, host.div); }),
     // The look reshapes the stage (Liquid Glass insets and rounds it) without always resizing a slot: re-read the corners.
     effect(() => { effectiveLook.value; radiusGen++; requestPlace(200); }),
@@ -547,7 +564,7 @@ function startLayer(layerEl: HTMLDivElement): () => void {
     if (document.visibilityState !== "visible" || !document.hasFocus()) return;
     sync(true);
     const id = focused.peek()?.id;
-    const frame = id ? hosts.get(id)?.div.querySelector("iframe") : null;
+    const frame = id ? (hosts.get(id) ?? hosts.get(innerIdOf(id)))?.div.querySelector("iframe") : null;
     // Focus the embedding element while the shell still owns activation, before the app handles visibility.
     // Native browser pages keep their own keyboard owner; parked or covered frames must never take it.
     if (frame && !frame.hasAttribute("data-native") && !frame.closest("[inert]") && isFrameVisible(frame)) frame.focus({ preventScroll: true });

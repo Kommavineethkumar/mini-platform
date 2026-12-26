@@ -68,13 +68,22 @@ export function stainHintOf(v: unknown): string | undefined {
 }
 
 /**
+ * What a request is called. When an app asks, a card title that only repeats the action's says who wants what instead, in the
+ * host's words ("Board wants to add an event (Schedule)"), as Mini's own card does; one the host worded itself stays.
+ */
+function titleOf(req: RemotePendingRequest): string {
+  const title = typeof req.card?.title === "string" ? req.card.title.trim() : "";
+  return !title || (req.actor.kind === "app" && req.kind === "action" && title === req.card?.what?.text) ? req.summary : title;
+}
+
+/**
  * The phone's form of a pending action request. `details: false` is the lock screen with details off. A request without a
  * host card still gets four cells: its summary as What, and the rest not known (Undo as can't be undone).
  */
 export function phoneForm(req: RemotePendingRequest, opts: { details?: boolean } = {}): PhoneForm {
   if (opts.details === false) return { form: "lock", title: LOCK_TITLE, cells: [], offers: ["review"] };
   const card = req.card;
-  const title = (typeof card?.title === "string" && card.title.trim()) || req.summary;
+  const title = titleOf(req);
   const cells = [
     cell("What", card?.what, req.summary),
     cell("Where", card?.where, NOT_KNOWN),
@@ -97,4 +106,4 @@ export const PHONE_DECISIONS: readonly RemoteRequestDecision[] = ["allow_once", 
 export const needsPresence = (decision: RemoteRequestDecision): boolean => decision !== "deny" && decision !== "answer";
 
 /** The reason the phone gives when it asks for Face ID or a fingerprint. */
-export const presenceReason = (req: RemotePendingRequest): string => `Allow once: ${(req.card?.title ?? req.summary).trim()}`;
+export const presenceReason = (req: RemotePendingRequest): string => `Allow once: ${titleOf(req).trim()}`;

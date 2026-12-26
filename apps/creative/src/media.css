@@ -1,0 +1,60 @@
+/* Pictures, links and files on the board (Labs; media.ts, CardMedia.tsx). Kit tokens only. A picture sits at the top of its
+   card's words; a link is a small postcard with its site's stamp; a file is a quiet slip with its first lines. */
+
+.creative-app .card-media { display: block; min-width: 0; max-width: 100%; margin: 0; color: inherit; text-decoration: none; }
+
+/* A picture: as wide as the card, its own colour behind it while it draws. */
+.creative-app .media-pic {
+  position: relative; overflow: hidden; width: 100%; max-height: 18rem; padding: 0; border: 0;
+  border-radius: var(--r-sm); background: var(--pic-tone); cursor: zoom-in;
+}
+.creative-app .media-pic img { display: block; width: 100%; height: 100%; max-height: 18rem; object-fit: cover; }
+.creative-app .media-pic:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+/* A picture that lands develops like an instant photo: from its own colour, through a soft blur, to sharp. */
+@keyframes creative-develop {
+  0% { opacity: 0; filter: blur(14px) saturate(.2) brightness(1.25); transform: scale(1.06); }
+  45% { opacity: .75; filter: blur(5px) saturate(.6) brightness(1.1); }
+  100% { opacity: 1; filter: none; transform: none; }
+}
+.creative-app .media-pic.developing img { animation: creative-develop calc(var(--t-glide) * 1.6) var(--e-glide) both; }
+@media (prefers-reduced-motion: reduce) { .creative-app .media-pic.developing img { animation: none; } }
+:root[data-motion="reduced"] .creative-app .media-pic.developing img { animation: none; }
+
+/* The larger picture, in a dialog: still the small copy everyone has, shown as large as it was drawn. */
+.media-big .db { display: flex; flex-direction: column; align-items: center; gap: var(--sp-2); }
+.media-big-pic { display: block; max-width: 100%; height: auto; border-radius: var(--r-sm); background: var(--pic-tone); }
+.media-big-words { margin: 0; color: var(--muted); font-size: var(--fs-sm); text-align: center; }
+
+/* A link: a postcard with its site's stamp, in the session's accent turned to the site's own hue. */
+.creative-app .media-link {
+  display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-15) var(--sp-2); border: 1px solid var(--hair);
+  border-radius: var(--r-sm); background: var(--fill2); transition: background-color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease);
+}
+.creative-app .media-link:hover { border-color: var(--k); }
+.creative-app .media-link:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.creative-app .media-stamp {
+  flex: none; display: grid; place-items: center; width: 2rem; height: 2rem; border-radius: var(--r-sm);
+  background: var(--k); color: var(--k-ink); font-weight: var(--fw-semibold);
+  transform: rotate(-4deg); transition: transform var(--dur-base) var(--ease-pop);
+}
+@supports (color: oklch(from var(--k) l c h)) { .creative-app .media-stamp { background: oklch(from var(--k) l c var(--stamp-h)); } }
+.creative-app .media-link:hover .media-stamp { transform: rotate(0deg) scale(1.06); }
+.creative-app .media-link-words { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.creative-app .media-site { font-weight: var(--fw-semibold); font-size: var(--fs-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.creative-app .media-trail { color: var(--muted); font-size: var(--fs-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.creative-app .media-go { flex: none; color: var(--muted); display: inline-flex; }
+
+/* A file: its name, its kind and size, and for a text file its first lines. */
+.creative-app .media-file { padding: var(--sp-15) var(--sp-2); border: 1px dashed var(--hair); border-radius: var(--r-sm); background: var(--fill2); }
+.creative-app .media-file-head { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; }
+.creative-app .media-file-icon { flex: none; display: inline-flex; color: var(--muted); }
+.creative-app .media-file-name { min-width: 0; flex: 1; font-weight: var(--fw-semibold); font-size: var(--fs-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.creative-app .media-file-meta { flex: none; color: var(--muted); font-size: var(--fs-sm); }
+.creative-app .media-peek {
+  margin: var(--sp-15) 0 0; max-height: 7.5em; overflow: hidden; white-space: pre-wrap; overflow-wrap: anywhere;
+  color: var(--muted); font-size: var(--fs-sm); line-height: var(--lh); font-family: var(--mono, ui-monospace, monospace);
+}
+
+/* Dragging files over the board: the lane under the pointer opens up to take them. */
+.creative-app .lane[data-media-over] { outline: 2px dashed var(--k); outline-offset: calc(-1 * var(--sp-05)); background: var(--k-wash); transition: background-color var(--dur-fast) var(--ease); }
+.creative-app .lanes[data-media-drag] .lane:not([data-media-over]) { opacity: .7; transition: opacity var(--dur-fast) var(--ease); }

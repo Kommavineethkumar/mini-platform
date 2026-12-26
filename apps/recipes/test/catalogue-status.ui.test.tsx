@@ -62,6 +62,9 @@ const output=()=>{
 };
 const start = async () => {
   document.body.append(box); await act(() => render(<App/>,box));
+  // A recipe whose app is not listed stands folded under its group.
+  await vi.waitFor(() => expect(box.querySelector(".rc-card, .rc-foldb")).toBeTruthy());
+  if (!box.querySelector(".rc-card")) await act(async () => { must(box.querySelector<HTMLElement>(".rc-foldb")).click(); });
   await vi.waitFor(() => expect(box.querySelector(".rc-card")).toBeTruthy());
   await act(async () => { card().dispatchEvent(new KeyboardEvent("keydown",{key:"Enter",bubbles:true})); });
   await vi.waitFor(() => expect(document.querySelector('[role="dialog"][aria-label="Recipe Browser proof"]')).toBeTruthy());
@@ -96,7 +99,7 @@ it("keeps the same Get and Run controls on a normal handoff while a failed looku
   fixture.catalogue.mockResolvedValueOnce({ actions: [notes] }).mockReturnValueOnce(read.promise);
   await start(); // pressing Enter on the real card opens Details without another request
   expectPaint(omit, true);
-  expect(detail().textContent).toContain("No actions from Browser are listed here.");
+  expect(detail().textContent).toContain("It needs Browser, which is not ready here.");
   noOperationalActions(1);
 
   await handoff(); // the existing Open in Recipes route makes exactly its normal refresh
@@ -105,7 +108,7 @@ it("keeps the same Get and Run controls on a normal handoff while a failed looku
   await act(async () => { read.reject(Error("raw transport detail")); });
   await vi.waitFor(() => expectPaint(failed, true));
   expect(detail().textContent).toContain("Couldn’t check the action list.");
-  expect(detail().textContent).not.toMatch(/raw transport detail|No actions from Browser are listed here/);
+  expect(detail().textContent).not.toMatch(/raw transport detail|which is not ready here/);
   noOperationalActions(2);
 });
 

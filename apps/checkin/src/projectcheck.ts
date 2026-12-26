@@ -12,7 +12,9 @@
 //   (`held_scope`) instead of silently widening who reads it.
 // * Every run leaves one durable record with what it gathered, what failed and where (`CheckRun`), and missed weeks are
 //   written down as `missed` rather than disappearing.
+import { sayDate, SHORT_MONTHS } from "@mini/sdk/days";
 import { doneTask, type Task } from "./core";
+import { isTimeZone, wallClock, zonedInstant, zoneOffsetMinutes } from "./zone";
 
 export const CHECK_KIND = "overdue-tests-stale-reviews";
 export const RUN_ACTION = "checkin.check.run.v1";
@@ -108,46 +110,7 @@ export interface CheckRun {
 
 // ------------------------------------------------------------------------------------------------- time zones
 
-const fmtCache = new Map<string, Intl.DateTimeFormat>();
-function formatter(timeZone: string): Intl.DateTimeFormat {
-  let f = fmtCache.get(timeZone);
-  if (!f) {
-    f = new Intl.DateTimeFormat("en-US", { timeZone, hourCycle: "h23", year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric", second: "numeric" });
-    fmtCache.set(timeZone, f);
-  }
-  return f;
-}
-export function isTimeZone(tz: unknown): tz is string {
-  if (typeof tz !== "string" || !tz.trim() || tz.length > 64) return false;
-  try { formatter(tz); return true; } catch { return false; }
-}
-interface Wall { y: number; m: number; d: number; hh: number; mm: number }
-/** The wall clock in `timeZone` at `at`. */
-export function wallClock(at: number, timeZone: string): Wall {
-  const parts = formatter(timeZone).formatToParts(at);
-  const n = (t: string) => Number(parts.find(x => x.type === t)?.value);
-  return { y: n("year"), m: n("month"), d: n("day"), hh: n("hour") % 24, mm: n("minute") };
-}
-/** Minutes `timeZone` is ahead of UTC at `at`. */
-export function zoneOffsetMinutes(timeZone: string, at: number): number {
-  const w = wallClock(at, timeZone);
-  const s = Number(formatter(timeZone).formatToParts(at).find(x => x.type === "second")?.value ?? 0);
-  return Math.round((Date.UTC(w.y, w.m - 1, w.d, w.hh, w.mm, s) - Math.floor(at / 1000) * 1000) / 60_000);
-}
-/**
- * The instant a wall-clock time happens in `timeZone`. A time skipped by a spring-forward jump happens as the clock
- * jumps (02:30 on the jump night runs at 03:30 local, the same instant as 01:30 + 1 h). A time repeated by a fall-back
- * happens the first time.
- */
-export function zonedInstant(y: number, m: number, d: number, hh: number, mm: number, timeZone: string): number {
-  const guess = Date.UTC(y, m - 1, d, hh, mm);
-  // Try the offsets just before and just after: the earlier valid one wins (fall-back), none valid means skipped.
-  const offsets = [zoneOffsetMinutes(timeZone, guess - 12 * 3600_000), zoneOffsetMinutes(timeZone, guess + 12 * 3600_000)];
-  const candidates = [...new Set(offsets)].map(o => guess - o * 60_000).filter(t => { const w = wallClock(t, timeZone); return w.y === y && w.m === m && w.d === d && w.hh === hh && w.mm === mm; });
-  if (candidates.length) return Math.min(...candidates);
-  // Skipped: use the offset in force before the jump, which lands just after it.
-  return guess - offsets[0]! * 60_000;
-}
+export { isTimeZone, wallClock, zoneOffsetMinutes, zonedInstant };
 const pad = (n: number) => String(n).padStart(2, "0");
 /** The local date `YYYY-MM-DD` in `timeZone` at `at`. */
 export function localDate(at: number, timeZone: string): string { const w = wallClock(at, timeZone); return `${w.y}-${pad(w.m)}-${pad(w.d)}`; }
@@ -222,7 +185,8 @@ export function describeSchedule(c: ProjectCheck, now: number): { rule: string; 
   const rule = `Every ${days[c.schedule.weekday]} at ${c.schedule.time} (${c.schedule.timeZone})`;
   if (c.status !== "active") return { rule, next: null, nextAt: null };
   const at = nextWindow(c.schedule, now);
-  const local = new Intl.DateTimeFormat("en-GB", { timeZone: c.schedule.timeZone, weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZoneName: "short" }).format(at);
+  const of = Object.fromEntries(new Intl.DateTimeFormat("en-GB", { timeZone: c.schedule.timeZone, weekday: "short", day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZoneName: "short" }).formatToParts(at).map((p) => [p.type, p.value]));
+  const local = `${sayDate(Number(of.day), SHORT_MONTHS[Number(of.month) - 1] ?? "", undefined, of.weekday)}, ${of.hour}:${of.minute} ${of.timeZoneName}`;
   return { rule, next: `${local} · ${new Date(at).toISOString().slice(0, 16).replace("T", " ")} UTC`, nextAt: at };
 }
 
@@ -232,7 +196,7 @@ export function validateSchedule(s: Partial<CheckSchedule>): CheckSchedule {
   if (!Number.isInteger(s.weekday) || s.weekday! < 0 || s.weekday! > 6) throw new Error("Choose a weekday.");
   hhmm(s.time ?? "");
   if (!isTimeZone(s.timeZone)) throw new Error("Time zone must be an IANA name such as Europe/Berlin.");
-  return { weekday: s.weekday!, time: s.time!, timeZone: s.timeZone!.trim() };
+  return { weekday: s.weekday!, time: s.time!, timeZone: s.timeZone.trim() };
 }
 export function normalizeFilters(f: Partial<CheckFilters> = {}): CheckFilters {
   const list = (v: unknown, d: string[]) => Array.isArray(v) ? [...new Set(v.filter((x): x is string => typeof x === "string").map(x => x.trim().toLowerCase()).filter(Boolean))].sort().slice(0, 8) : d;

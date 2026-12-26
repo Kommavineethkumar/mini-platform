@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Dialog, Pill, TextArea } from "@mini/kit";
+import { Failed } from "../kitx";
 import { agentServices, getAccount, withFreshPortalReads, type AgentServiceDirectory, type AgentServiceListing, type ServiceOrder } from "../portal";
 import { mini, toPortalError } from "../host";
 import { privateReceiptStore, serviceRequestDigest, type PendingServiceReceipt } from "../serviceReceipt";
@@ -122,7 +123,7 @@ export function AgentServicesDirectory({ account, person, workspace, workspaceNa
     const result = await agentServices.open(account, workspace, pending.id, pending.revision);
     if (!current()) return;
     if (result.listing.id !== pending.id || result.listing.revision !== pending.revision ||
-        result.listing.team.id !== pending.team || result.listing.retired) throw new Error("This service revision is no longer available.");
+        result.listing.team.id !== pending.team || result.listing.retired) throw new Error("This service version is no longer available.");
     setView(result.listing); setDiscard();
   });
   const clearReceipt = (review: DiscardReview) => run(async () => {
@@ -237,7 +238,7 @@ export function AgentServicesDirectory({ account, person, workspace, workspaceNa
       </Button>}
     </>}>
     <div aria-busy={busy}>
-      {error && <p role="alert">{error}</p>}
+      <Failed error={error} />
       {note && <p role="status">{note}</p>}
       {pending && !order && <section aria-label="Saved service receipt">
         <h3>Unconfirmed request saved on this device</h3>
@@ -252,7 +253,7 @@ export function AgentServicesDirectory({ account, person, workspace, workspaceNa
       {manage && directory?.canManage ? <AgentServiceManagement account={account} person={person} workspace={workspace} rows={directory.managed ?? []}
         teams={directory.requesterTeams ?? []} reload={load} onBusy={setManagementBusy} /> : order ? <div role="status">
         <p><strong>Work order recorded.</strong> Ref: <code>{order.id}</code></p>
-        <p>{order.service.name} · revision {order.service.revision} · {order.to.name}</p>
+        <p>{order.service.name} · version {order.service.revision} · {order.to.name}</p>
         <Pill kind="neutral">{order.status === "submitted" ? "Awaiting team acceptance" : order.status}</Pill>
       </div> : <>
         {!view && !pending && !error && !busy && !offered.length && <p>No Agent services are offered to this workspace.</p>}
@@ -284,7 +285,7 @@ export function AgentServicesDirectory({ account, person, workspace, workspaceNa
 function ListingDetails({ listing: s }: { listing: AgentServiceListing }) {
   return <>
     <h3>{s.name}</h3>
-    <p class="muted">{s.team.name} · {s.owner.name} · revision {s.revision} · {s.leadTimeDays} {s.leadTimeDays === 1 ? "day" : "days"}</p>
+    <p class="muted">{s.team.name} · {s.owner.name} · version {s.revision} · {s.leadTimeDays} {s.leadTimeDays === 1 ? "day" : "days"}</p>
     <dl style={{ overflowWrap: "anywhere" }}>
       <dt>Required inputs</dt><dd>{s.requiredInputs}</dd>
       <dt>Expected output</dt><dd>{s.output}</dd>

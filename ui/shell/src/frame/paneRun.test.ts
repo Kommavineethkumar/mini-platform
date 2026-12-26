@@ -7,9 +7,11 @@ import type { PaletteItem } from "../state/rank";
 import { schemaToFields, initialValues } from "../state/schema";
 import { reviewRequestId, toasts } from "../state/store";
 import { labBar, labBarAnswers } from "../state/labs";
+import { launcherChanges } from "../state/launcherUndo";
 import { barAnswers } from "./palette/barAnswers";
 import { clearLabUse, quietDays } from "../state/labUse";
 import { BAR_OWN_CAP } from "./palette/bar";
+import { HostError } from "../api/client";
 import { confirmWhy, fullAction, ownCommands, paneActions, planRun, runAction, runsAsLine } from "./paneRun";
 
 const answer = vi.hoisted(() => ({ next: null as unknown, invokes: [] as InvokeRequest[], list: [] as unknown[] }));
@@ -112,12 +114,27 @@ describe("runAction: the host decides, and the toast says what it decided", () =
     const a = act("notes.create.v1", "notes", { title: "Remember something" });
     expect(await runAction(a, { text: "hi" })).toBe("ok");
     expect(answer.invokes).toEqual([{ action: "notes.create.v1", input: { text: "hi" } }]);
-    expect(lastToast()?.text).toBe("Remember something done.");
+    expect(lastToast()?.text).toBe("Remember something: done.");
+  });
+  it("says nothing when the app shows it already", async () => {
+    answer.next = { status: "ok", invocation: "i", output: { ok: true, message: "" } };
+    expect(await runAction(act("notes.create.v1", "notes", { title: "Remember something" }), {})).toBe("ok");
+    expect(toasts.value).toEqual([]);
   });
   it("uses the action's own message when it gives one", async () => {
     answer.next = { status: "ok", invocation: "i", output: { message: "Saved to Inbox." } };
     await runAction(act("x", "notes"), {});
     expect(lastToast()?.text).toBe("Saved to Inbox.");
+  });
+  it("says what a read-only one read when it fits a line, and never a secret or bare fields", async () => {
+    const find = act("notes.find.v1", "notes", { title: "Find notes", sideEffect: "none" });
+    const said = async (output: unknown, input = {}) => { answer.next = { status: "ok", invocation: "i", output }; await runAction(find, input); return lastToast()?.text; };
+    expect(await said({ notes: [{ title: "Groceries" }, { title: "Plan" }], truncated: false })).toBe("2 notes: Groceries, Plan");
+    expect(await said({ goals: [], dates: [], text: "One goal, half way.\nMore" })).toBe("One goal, half way.");
+    expect(await said({ goals: [{ title: "Ship" }], dates: [] })).toBe("Find notes: done.");
+    expect(await said({ count: 3, ok: true })).toBe("Find notes: done.");
+    expect(await said({ notes: [{ title: "Groceries" }] }, { password: "x" })).toBe("Find notes: done.");
+    expect((await said({ notes: [{ title: "a".repeat(70) }, { title: "b".repeat(70) }, { title: "c".repeat(70) }] }))?.length).toBeLessThanOrEqual(140);
   });
   it("a run waiting for approval says so and offers Review", async () => {
     answer.next = { status: "pending", request: "req-1" };
@@ -135,6 +152,14 @@ describe("runAction: the host decides, and the toast says what it decided", () =
     answer.next = { status: "denied" };
     await runAction(act("share", "notes"), {});
     expect(lastToast()?.text).toBe("That action was denied.");
+  });
+  it("an app saying it is not the moment (conflict) is a plain notice with the info icon, not a warning", async () => {
+    answer.next = new HostError(409, { code: "conflict", message: "Nothing is playing sound right now." });
+    expect(await runAction(act("browser.media.control.v1", "browser"), {}, { viaBar: true })).toBeUndefined();
+    expect(lastToast()).toMatchObject({ text: "Nothing is playing sound right now.", icon: "info" });
+    answer.next = new HostError(500, { code: "internal", message: "Disk full." });
+    await runAction(act("browser.media.control.v1", "browser"), {});
+    expect(lastToast()).toMatchObject({ icon: "warn" });
   });
   it("a call that fails answers undefined and says so", async () => {
     answer.next = new Error("offline");
@@ -201,5 +226,27 @@ describe("recent answers are scoped to this opt-in and the bar", () => {
     answer.next = result;
     expect(await runAction(list, {})).toBe("ok");
     expect(barAnswers.value).toEqual([]);
+  });
+});
+
+describe("what is kept to be taken back", () => {
+  afterEach(() => { launcherChanges.value = []; });
+  it("names what was pressed and on which thing when the app has no words, with Undo whether the bar's lab is on or not", async () => {
+    answer.next = { status: "ok", output: { undo: { action: "x.back.v1", input: { id: "1" }, title: "Take back “Rent” paid" } } };
+    for (const on of [false, true]) {
+      labBar.value = on;
+      await runAction(act("x", "notes"), {}, { viaBar: true, what: "Mark as paid: Rent" });
+      expect(toasts.value.at(-1)).toMatchObject({ text: "Mark as paid: Rent.", action: "Undo", private: true });
+    }
+    expect(launcherChanges.value.map((c) => c.line)).toEqual(["Mark as paid: Rent", "Mark as paid: Rent"]);
+  });
+  it("is not one more change when it is itself a way back, or when nothing takes it back", async () => {
+    labBar.value = false;
+    answer.next = { status: "ok", output: { undo: { action: "x.back.v1" } } };
+    await runAction(act("x", "notes"), {}, { said: "Put it back.", takesBack: true });
+    answer.next = { status: "ok", output: {} };
+    await runAction(act("x", "notes"), {}, {});
+    expect(launcherChanges.value).toEqual([]);
+    expect(toasts.value.at(-1)?.action).toBeUndefined();
   });
 });

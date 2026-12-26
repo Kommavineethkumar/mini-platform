@@ -53,6 +53,7 @@ export function termTheme(dark: boolean, read: TokenReader = readToken): ITheme 
     // A translucent selection keeps the text colour readable on both renderers.
     selectionBackground: dark ? "rgba(108,152,248,.42)" : "rgba(47,111,228,.26)",
     selectionInactiveBackground: dark ? "rgba(255,255,255,.16)" : "rgba(0,0,0,.12)",
+    overviewRulerBorder: bg, // no line beside the scroll bar's marks: xterm would draw one in the text colour
     ...ANSI[mode],
   };
 }
@@ -82,6 +83,7 @@ export function schemeTheme(id: SchemeId, miniDark: boolean, read: TokenReader =
     background: s.bg, foreground: s.fg, cursor: s.fg, cursorAccent: s.bg,
     selectionBackground: s.dark ? "rgba(108,152,248,.42)" : "rgba(47,111,228,.26)",
     selectionInactiveBackground: s.dark ? "rgba(255,255,255,.16)" : "rgba(0,0,0,.12)",
+    overviewRulerBorder: s.bg,
     ...s.ansi,
   };
 }
@@ -98,7 +100,7 @@ export function findColors(dark: boolean) {
 export function parseHex(c: string): [number, number, number] | null {
   const m = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(c.trim());
   if (!m) return null;
-  const h = m[1]!.length === 3 ? m[1]!.split("").map((x) => x + x).join("") : m[1]!;
+  const h = m[1].length === 3 ? m[1].split("").map((x) => x + x).join("") : m[1];
   return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)];
 }
 
@@ -111,5 +113,5 @@ export function contrast(a: string, b: string): number {
   const ca = parseHex(a), cb = parseHex(b);
   if (!ca || !cb) return 0;
   const [hi, lo] = [luminance(ca), luminance(cb)].sort((x, y) => y - x);
-  return (hi! + 0.05) / (lo! + 0.05);
+  return (hi + 0.05) / (lo + 0.05);
 }

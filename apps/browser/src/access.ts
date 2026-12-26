@@ -11,8 +11,13 @@ export interface AccessRequest { id: string; tabId: string; title: string; host:
 
 export const grants = signal<Grants>({});
 export const accessRequests = signal<AccessRequest[]>([]);
-/** How long the person has to answer before the agent is told nobody did. */
-export const accessTuning = { waitMs: 90_000 };
+/**
+ * How long the person has to answer before the agent is told nobody did. The host stops waiting for the Browser after 30 s and
+ * reports only "Browser did not answer", and a yes after that would carry out the action the agent was told had failed. So the
+ * question ends first, with words that say what to do.
+ */
+export const ACCESS_WAIT_MS = 25_000;
+export const accessTuning = { waitMs: ACCESS_WAIT_MS };
 
 const waiting = new Map<string, { promise: Promise<boolean | "expired">; settle(v: boolean): void }>();
 let n = 0;
@@ -39,7 +44,7 @@ export async function requirePersonalAccess(tab: Tab, run: string | undefined): 
   waiting.delete(key);
   accessRequests.value = accessRequests.value.filter((r) => r.run !== key);
   if (answer === true) { grants.value = grant(grants.value, key, Date.now()); return; }
-  if (answer === "expired") throw new MiniApiError("request_expired", "The person didn't answer the question about using their own tab. Use an agent tab (browser.navigate.v1) instead.");
+  if (answer === "expired") throw new MiniApiError("request_expired", "The person hasn't answered the Browser's question about using their own tab. Ask them to open the Browser and choose Allow for this task, then try again. To keep out of their tabs, use an agent tab (browser.navigate.v1) instead.");
   throw new MiniApiError("request_denied", "The person doesn't want the agent to use their own tabs. Use an agent tab (browser.navigate.v1) instead, and don't ask again for this task.");
 }
 

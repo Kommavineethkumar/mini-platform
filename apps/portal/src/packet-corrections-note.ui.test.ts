@@ -214,7 +214,7 @@ it("lets the packet author retry the private follow-up journal without recording
     await act(() => { retry.click(); retry.click(); });
     await vi.waitFor(() => expect(root.textContent).toContain("Check saved follow-up"));
     expect(root.textContent).not.toContain("Retry private follow-up check");
-    expect(root.textContent).not.toContain("Choose follow-up revision");
+    expect(root.textContent).not.toContain("Choose follow-up version");
     expect(get).toHaveBeenCalledTimes(2);
     expect(get.mock.calls[1]).toEqual(get.mock.calls[0]);
     expect(exchange).not.toHaveBeenCalled();
@@ -226,7 +226,7 @@ it("lets the packet author retry the private follow-up journal without recording
   }
 });
 
-it("retains the packet follow-up choice while appending older eligible revisions", async () => {
+it("retains the packet follow-up choice while appending older eligible versions", async () => {
   const root = document.body.appendChild(document.createElement("div"));
   const correction = { ...scope, id:"correction", authorId:"author", requesterId:"recipient",
     note:"Check this claim.", response:{ action:"acknowledged", recordedAt:10 } };
@@ -245,8 +245,8 @@ it("retains the packet follow-up choice while appending older eligible revisions
     await act(() => render(h(PacketCorrections, { scope, account:"fixture", person:"author", author:"author",
       authorName:"Fixture author", title:"Fixture packet", onOpen:open }), root));
     await act(() => button("Read correction requests").click());
-    await vi.waitFor(() => expect(button("Choose follow-up revision")).toBeDefined());
-    await act(() => button("Choose follow-up revision").click());
+    await vi.waitFor(() => expect(button("Choose follow-up version")).toBeDefined());
+    await act(() => button("Choose follow-up version").click());
     await vi.waitFor(() => expect(select()).not.toBeNull());
     await act(() => {
       const choice = must(select(), "follow-up select");
@@ -256,7 +256,7 @@ it("retains the packet follow-up choice while appending older eligible revisions
     expect(button("Confirm follow-up").disabled).toBe(false);
     await act(() => button("Show older follow-up choices").click());
     await vi.waitFor(() => expect([...must(select(), "follow-up select").options].map(option => option.value)).toEqual(["","revision-three","revision-two"]));
-    expect(select()?.value, "Showing earlier revisions must not erase the reviewed choice").toBe("revision-three");
+    expect(select()?.value, "Showing earlier versions must not erase the reviewed choice").toBe("revision-three");
     expect(button("Confirm follow-up").disabled).toBe(false);
     expect(history.mock.calls).toEqual([["fixture","project","packet",undefined], ["fixture","project","packet",3]]);
     expect(followUp).toHaveBeenCalledTimes(1);

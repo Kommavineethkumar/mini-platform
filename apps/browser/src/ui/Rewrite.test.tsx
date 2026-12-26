@@ -120,10 +120,10 @@ it("lights the source passage in the original when a sentence's mark is focused 
   const lit = () => [...root.querySelectorAll(".rw-src .lit")].map((e) => e.textContent?.trim());
   expect(lit()).toEqual([]);
   const mark = must(root.querySelector<HTMLButtonElement>(".rw-mark"));
-  await act(async () => { mark.dispatchEvent(new FocusEvent("focus")); });
+  await act(async () => { mark.focus(); });
   expect(lit()).toEqual(["Heat the oven to 160 °C."]);
   expect(root.querySelector(".rw-s.lit")).not.toBeNull();
-  await act(async () => { mark.dispatchEvent(new FocusEvent("blur")); });
+  await act(async () => { mark.blur(); });
   expect(lit()).toEqual([]);
   const second = root.querySelectorAll<HTMLElement>(".rw-out .rw-s")[1];
   await act(async () => { second.dispatchEvent(new MouseEvent("mousemove", { bubbles: true })); });
@@ -201,6 +201,7 @@ it.each([
     expect(c.text).not.toHaveBeenCalled();
     expect(root.querySelector(".rw-by")?.textContent).toBe("On this device");
     expect(root.querySelector('.rw-src[aria-label="The original"]')?.textContent).toContain(block.text);
+    expect(root.querySelector<HTMLElement>(".rw-src")?.tabIndex).toBe(0); // it scrolls by itself
     expect(root.querySelector(".rw-out .rw-s")).toBeNull();
     expect(!!root.querySelector('.rw-drops button[aria-label^="Restore:"]')).toBe(canRestore);
     if (!canRestore) expect(root.querySelector(".rw-drops .rw-empty")?.textContent).toBe("Nothing was rewritten.");
@@ -323,7 +324,7 @@ it.each([
       change.click();
       if (newerFocus) outside.focus();
     });
-    const selected = must(root.querySelector<HTMLButtonElement>('.rw-ask [role="tab"][aria-selected="true"]'));
+    const selected = must(root.querySelector<HTMLButtonElement>('.rw-ask [role="radio"][aria-checked="true"]'));
     expect(selected.textContent).toBe(label);
     expect(change.isConnected).toBe(false);
     expect(document.activeElement === (newerFocus ? outside : selected)).toBe(true);

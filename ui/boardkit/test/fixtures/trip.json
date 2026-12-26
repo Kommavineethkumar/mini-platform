@@ -1,0 +1,206 @@
+{
+ "board": {
+  "title": "Team trip in October",
+  "goal": "A place for a 3-day trip for 18 people in October, for at most $7,000 and 3 hours by train.",
+  "decision": {
+   "title": "Leaning towards the farm stay",
+   "note": "It costs the least and has a big barn. It only works if the internet can be fixed. The choice is yours.",
+   "object": {
+    "is": "signpost"
+   }
+  },
+  "picture": {
+   "title": "Three places that fit, and one that is out",
+   "parts": [
+    {
+     "id": "farm",
+     "kind": "option",
+     "tag": "Leaning here",
+     "title": "Farm stay",
+     "value": "$4,100, 2 h 45 min",
+     "note": "It has a big barn for meetings. The internet is weak.",
+     "object": {
+      "is": "globe"
+     }
+    },
+    {
+     "id": "lake",
+     "kind": "option",
+     "title": "Lake house",
+     "value": "$5,400, 2 h 10 min",
+     "note": "Everyone sleeps on site. One meeting room seats only 12 of the 18 people.",
+     "object": {
+      "is": "ports",
+      "count": 18,
+      "max": 12
+     }
+    },
+    {
+     "id": "hotel",
+     "kind": "option",
+     "title": "City hotel",
+     "value": "$6,900, 50 min",
+     "note": "It has two good meeting rooms. There is no outdoor space.",
+     "object": {
+      "is": "clock",
+      "share": 28
+     }
+    },
+    {
+     "id": "lodge",
+     "kind": "out",
+     "title": "Mountain lodge",
+     "value": "5 h by train",
+     "note": "It was the prettiest place, but it is 2 hours over your travel limit.",
+     "object": {
+      "is": "dial",
+      "value": 5,
+      "limit": 3,
+      "max": 6,
+      "unit": "h"
+     }
+    }
+   ]
+  },
+  "checks": {
+   "title": "What the place must meet",
+   "items": [
+    {
+     "id": "budget",
+     "title": "The total fits the budget",
+     "value": "At most $7,000",
+     "note": "The three places cost $4,100 to $6,900.",
+     "state": "pass",
+     "object": {
+      "is": "dial",
+      "value": 6900,
+      "limit": 7000,
+      "max": 8000,
+      "unit": "$"
+     }
+    },
+    {
+     "id": "train",
+     "title": "The train ride is short enough",
+     "value": "At most 3 hours",
+     "note": "The longest of the three is 2 h 45 min.",
+     "state": "pass",
+     "object": {
+      "is": "clock",
+      "share": 92
+     }
+    },
+    {
+     "id": "internet",
+     "title": "The farm internet can be fixed",
+     "note": "I asked the owner if they can bring in a mobile router. There is no answer yet.",
+     "state": "run",
+     "object": {
+      "is": "letter"
+     }
+    }
+   ]
+  },
+  "steps": [
+   {
+    "id": "search",
+    "title": "Look at places",
+    "note": "I looked at 11 places.",
+    "state": "done"
+   },
+   {
+    "id": "shortlist",
+    "title": "Keep the best three",
+    "note": "Farm stay, lake house and city hotel.",
+    "state": "done"
+   },
+   {
+    "id": "router",
+    "title": "Ask the farm about a router",
+    "note": "I am waiting for the owner to answer.",
+    "state": "doing"
+   },
+   {
+    "id": "choose",
+    "title": "You choose the place",
+    "note": "You can choose now, or wait for the farm's answer.",
+    "state": "todo"
+   }
+  ],
+  "thinking": [
+   {
+    "id": "why-farm",
+    "kind": "thought",
+    "title": "Why the farm stay?",
+    "note": "It is $1,300 cheaper than the lake house and has a big barn. Only the weak internet holds it back."
+   },
+   {
+    "id": "split",
+    "kind": "idea",
+    "title": "Two groups at the lake house",
+    "note": "The lake house could still work if you are happy to hold meetings in two smaller groups."
+   },
+   {
+    "id": "holiday",
+    "kind": "noticed",
+    "title": "October 10 is a public holiday",
+    "note": "Trains may be fuller around that day, and some people may have plans. Keep it in mind for the dates."
+   }
+  ]
+ },
+ "change": {
+  "decision": {
+   "title": "I suggest the farm stay",
+   "note": "The internet can be fixed for $150, and it still costs the least. Please choose by Friday."
+  },
+  "picture": {
+   "parts": [
+    {
+     "id": "farm",
+     "tag": "My suggestion",
+     "value": "$4,250, 2 h 45 min",
+     "note": "It has a big barn for meetings. A mobile router fixes the weak internet.",
+     "why": "The owner can bring in a router for $150, so the total went up"
+    }
+   ]
+  },
+  "checks": {
+   "items": [
+    {
+     "id": "budget",
+     "note": "The three places cost $4,250 to $6,900, with the router included."
+    },
+    {
+     "id": "internet",
+     "value": "80 Mbps last time",
+     "note": "The owner can bring in a router for $150. The speed is what they told me.",
+     "state": "pass",
+     "object": {
+      "is": "dial",
+      "value": 80,
+      "unit": "Mbps"
+     },
+     "why": "The farm owner answered"
+    }
+   ]
+  },
+  "steps": [
+   {
+    "id": "router",
+    "note": "The owner said yes, for $150.",
+    "state": "done"
+   },
+   {
+    "id": "choose",
+    "note": "Please choose by Friday. I suggest the farm stay.",
+    "state": "wait"
+   }
+  ],
+  "thinking": [
+   {
+    "id": "why-farm",
+    "note": "Even with the router it is $1,150 cheaper than the lake house, and nothing holds it back now."
+   }
+  ]
+ }
+}

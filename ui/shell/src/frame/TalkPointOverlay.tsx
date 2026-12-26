@@ -85,8 +85,10 @@ function MarkView({ m }: { m: ShellMark }) {
   const x = m.kind === "pin" ? m.box.x : m.box.x + m.box.w;
   const y = m.box.y - BAND_H;
   const tag = m.kind !== "region" ? null : m.capturing ? null : m.picture ? "Captured" : "No picture";
+  // The number and its tag are centred on that place: at the window's edge they move in, so neither is cut.
+  const half = tag ? 56 : 14, left = Math.max(half, Math.min(x, window.innerWidth - half)), top = Math.max(14, Math.min(y, window.innerHeight - BAND_H - 14));
   return (
-    <li class={`tp-mark ${m.kind}${m.kind === "pin" && m.picture ? " pic" : ""}`} style={{ left: `${x}px`, top: `${y}px` }} aria-label={markLabel(m)} title={m.note ?? m.on}>
+    <li class={`tp-mark ${m.kind}${m.kind === "pin" && m.picture ? " pic" : ""}`} style={{ left: `${left}px`, top: `${top}px` }} aria-label={markLabel(m)} title={m.note ?? m.on}>
       <span class="tp-n" aria-hidden="true">{m.n}</span>
       {tag && <span class={`tp-tag${m.picture ? "" : " quiet"}`} aria-hidden="true">{tag}</span>}
     </li>

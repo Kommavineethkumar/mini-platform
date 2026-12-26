@@ -6,12 +6,13 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 
 const sdk = vi.hoisted(() => ({
-  params: {} as unknown, listeners: new Map<string, (a: unknown) => void>(), collab: undefined as unknown,
+  params: {} as unknown, instance: "", kv: new Map<string, unknown>(), listeners: new Map<string, (a: unknown) => void>(), collab: undefined as unknown,
   call: vi.fn(async (_action: string, _input: Record<string, unknown>): Promise<unknown> => ({})), openView: vi.fn(), setTitle: vi.fn(), close: vi.fn(),
 }));
-vi.mock("@mini/sdk", () => ({
-  mini: {
-    context: { workspace: "local:ws_1" }, settings: {}, view: { id: "capture", get params() { return sdk.params; }, slot: "pane" },
+vi.mock("@mini/sdk", async (original) => ({
+  ...(await original<object>()), mini: {
+    context: { workspace: "local:ws_1" }, settings: {}, view: { id: "capture", get params() { return sdk.params; }, get instance() { return sdk.instance; }, slot: "pane" },
+    kv: { get: async (k: string) => structuredClone(sdk.kv.get(k)), set: async (k: string, v: unknown) => { sdk.kv.set(k, structuredClone(v)); }, delete: async (k: string) => { sdk.kv.delete(k); } },
     get collab() { return sdk.collab; },
     call: sdk.call, typed: () => ({ call: sdk.call }), on: (name: string, cb: (a: unknown) => void) => { sdk.listeners.set(name, cb); return () => {}; },
     ui: { setTitle: sdk.setTitle, openView: sdk.openView, close: sdk.close },
@@ -39,7 +40,7 @@ const NOTES = [
 const host = document.createElement("div");
 document.body.append(host);
 beforeEach(() => {
-  vi.clearAllMocks(); sdk.listeners.clear(); sdk.params = PAGE; sdk.collab = undefined;
+  vi.clearAllMocks(); sdk.listeners.clear(); sdk.params = PAGE; sdk.collab = undefined; sdk.instance = ""; sdk.kv.clear();
   sdk.call.mockImplementation(async (action, input) => {
     if (action === "notes.list.v1") return { notes: NOTES };
     if (action === "notes.search.v1") return { notes: NOTES.filter((n) => n.text.toLowerCase().includes(String(input.query).toLowerCase())) };
@@ -99,7 +100,7 @@ describe("the sheet", () => {
     render(null, host);
     sdk.params = { intent: "share.text", data: { text: "just words" }, from: "dev.acme.pad" };
     await mount();
-    expect(onlyWay()).toBe("Clip");
+    expect(onlyWay()).toBe("All of it");
     expect(host.querySelector(".capture-from")).toBeNull();
   });
 
@@ -129,7 +130,11 @@ describe("the sheet", () => {
     await mount();
     await click(radio("Save as", "Bookmark"));
     await type(lineField(), "for the cache work");
+    const said = host.querySelector('.capture > [role="status"]');
+    expect(said?.textContent).toBe("");
     await click(button("Save"));
+    // Said by a line that was there before it had words.
+    expect(said?.textContent).toBe("Saved to Notes");
     expect(writes()).toEqual([["notes.create.v1", {
       text: "Ring buffers\n\nfor the cache work", kind: "bookmark", url: URL_A, sourceTitle: "Ring buffers", app: "Browser", expectedWorkspace: "local:ws_1",
       kinSource: { appId: "dev.mini.browser", id: "t7" },
@@ -169,6 +174,7 @@ describe("the sheet", () => {
     await click(button("Cancel"));
     expect(sdk.close).toHaveBeenCalledTimes(1);
     expect(host.textContent).toContain("Nothing was saved");
+    expect(document.activeElement).toBe(button("Back to the capture"));
     expect(writes()).toHaveLength(0);
     await click(button("Back to the capture"));
     expect(button("Save")).toBeTruthy();
@@ -210,6 +216,54 @@ describe("the sheet", () => {
     expect(writes()[0]?.[1]).toMatchObject({ text: `Ring buffers\n\n${md}`, kind: "clip", url: URL_A, kinSource: { appId: "dev.mini.browser", id: "t7" } });
   });
 
+  it("keeps a task sent from Board as the text it is, and leads back to it", async () => {
+    sdk.params = { intent: "share.text", from: "dev.mini.teamboard", data: { title: "Book the venue", text: "Task in To do\n\n- [ ] Ask for a quote", back: { view: "main", params: { task: "tsk_1" } } } };
+    await mount();
+    expect(onlyWay()).toBe("All of it");
+    await click(button("From Board"));
+    expect(sdk.openView).toHaveBeenCalledExactlyOnceWith({ app: "dev.mini.teamboard", view: "main", params: { task: "tsk_1" } });
+    await click(button("Save"));
+    expect(writes()[0]?.[1]).toMatchObject({ text: "Book the venue\n\nTask in To do\n\n- [ ] Ask for a quote", kind: "note", app: "Board", sourceTitle: "Book the venue" });
+    // The way back stays beside the note on this device, not in its text.
+    expect(JSON.stringify(writes())).not.toContain("tsk_1");
+    expect(sdk.kv.get("way:n_new")).toEqual({ v: 1, list: [{ app: "dev.mini.teamboard", name: "Board", title: "Book the venue", view: "main", params: { task: "tsk_1" } }] });
+    await click(button("Undo"));
+    expect(sdk.kv.get("way:n_new")).toEqual({ v: 1, list: [] });
+  });
+
+  describe("a pane that starts again with what it was handed before", () => {
+    const again = async () => { render(null, host); await mount(); await tick(12); };
+    beforeEach(() => { sdk.instance = "p1"; });
+    it("does not offer what was saved as if it were new", async () => {
+      await mount(); await click(button("Save"));
+      expect(JSON.stringify([...sdk.kv])).not.toContain("ring buffer");
+      await again();
+      expect(host.textContent).toContain("This is in your notes already");
+      expect(button("Save")).toBeUndefined();
+      await click(button("Open note"));
+      expect(sdk.openView).toHaveBeenCalledExactlyOnceWith({ view: "main", params: { noteId: "n_new" } });
+      await click(button("Save it again"));
+      expect(button("Save")).toBeTruthy();
+      // Another pane, and other words in this one, are not touched by it.
+      sdk.instance = "p2"; await again();
+      expect(button("Save")).toBeTruthy();
+      sdk.instance = "p1"; sdk.params = { capture: { url: URL_A, title: "Another" } }; await again();
+      expect(button("Save")).toBeTruthy();
+    });
+    it("says a cancelled one was not saved, and offers one that was taken back or is still open", async () => {
+      await mount(); await click(button("Cancel")); await again();
+      expect(host.textContent).toContain("Nothing was saved");
+      await click(button("Back to the capture")); await again();
+      await click(button("Save")); await click(button("Undo")); await again();
+      expect(button("Save")).toBeTruthy();
+    });
+    it("takes the same thing sent anew while it is open", async () => {
+      await mount(); await click(button("Save")); await again();
+      await act(async () => { sdk.listeners.get("command")?.({ name: "view.params", args: PAGE }); }); await tick();
+      expect(button("Save")).toBeTruthy();
+    });
+  });
+
   it("saves an Agent answer as a note that cites the chat, the whole of it or the part chosen", async () => {
     sdk.params = { capture: { title: "Ring buffers chat", text: "## Answer\n\nUse a ring buffer.", selection: "Use a ring buffer.", app: "Agent", prefer: "clip" }, kinFrom: { id: "conv_1", appId: "dev.mini.agent" } };
     await mount();
@@ -227,7 +281,7 @@ describe("the sheet", () => {
     sdk.params = { capture: { title: "Said to Voice", text: "remind me about the ring buffer", app: "Voice", kind: "transcript", prefer: "page" } };
     await mount();
     expect(onlyWay()).toBe("Transcript");
-    expect(host.querySelector("blockquote.capture-preview")?.textContent).toBe("remind me about the ring buffer");
+    expect(host.querySelector(".capture-text .md")?.textContent).toBe("remind me about the ring buffer");
     await click(button("Save"));
     expect(writes()[0]?.[1]).toMatchObject({ text: "Said to Voice\n\nremind me about the ring buffer", kind: "transcript", app: "Voice" });
   });
@@ -244,7 +298,8 @@ describe("the sheet", () => {
     sdk.params = { intent: "share.text", data: { text: "fn wrap(i) { i % n }", title: "ring.rs", sourceTitle: "ring.rs", app: "Editor" }, from: "dev.mini.editor" };
     await mount();
     expect(host.querySelector(".capture-from")?.textContent).toBe("From the Editor");
-    expect(onlyWay()).toBe("Clip");
+    expect(onlyWay()).toBe("All of it");
+    expect(host.querySelector(".capture-text pre")?.textContent).toBe("fn wrap(i) { i % n }");
     expect(host.textContent).toContain("Where it came from is kept as the source.");
     expect(host.textContent).not.toContain("Private tabs");
     expect(host.textContent).not.toContain("page address");
@@ -457,6 +512,19 @@ describe("adding to an existing note", () => {
     expect(writes()).toHaveLength(0);
   });
 
+  it("reads the notes again when they could not be read, with the keyboard in the search", async () => {
+    await mount();
+    sdk.call.mockImplementationOnce(async () => { throw new Error("Mini did not answer."); });
+    await click(radio("Add to", "Existing note")); await wait(5);
+    expect(host.querySelector(".capture-rows")?.textContent).toContain("Mini did not answer.");
+    expect(rows().map((r) => r.textContent)).toEqual(["Try again"]);
+    rows()[0]?.focus();
+    await click(rows()[0]); await wait(5);
+    expect(document.activeElement).toBe(host.querySelector('input[aria-label="Search notes"]'));
+    expect(rows()).toHaveLength(2);
+    expect(host.querySelector(".capture-rows")?.textContent).not.toContain("Mini did not answer.");
+  });
+
   it("searches, moves through the rows with the arrows, and appends with the guard", async () => {
     await pick();
     const search = must(host.querySelector<HTMLInputElement>('input[aria-label="Search notes"]'));
@@ -464,6 +532,11 @@ describe("adding to an existing note", () => {
     await wait(140);
     expect(sdk.call).toHaveBeenCalledWith("notes.search.v1", { query: "reading", limit: 20 });
     expect(rows()).toHaveLength(1);
+    const found = host.querySelector('.capture-picker > [role="status"]');
+    expect(found?.textContent).toBe("1 note found");
+    await type(search, "zebra"); await wait(140);
+    expect(found?.textContent).toBe("No note matches that.");
+    await type(search, "reading"); await wait(140);
     search.focus();
     await act(async () => { search.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true })); });
     expect(document.activeElement).toBe(rows()[0]);
@@ -561,5 +634,26 @@ describe("a team workspace", () => {
     await saved.undo?.();
     expect(r.map.get("n_t1")?.value.text).toBe("Team list");
     expect((await store.search("team")).map((t) => t.id)).toEqual(["n_t1"]);
+  });
+});
+
+describe("adding under a heading", () => {
+  const where = () => [...host.querySelectorAll("label")].find((l) => l.textContent === "Where in the note")?.parentElement?.querySelector("select");
+  const pickNote = async (title: string) => { await click([...host.querySelectorAll<HTMLButtonElement>(".capture-rows button")].find((b) => b.textContent?.includes(title))); };
+
+  it("is asked only for a note with two headings or more, starts at the end, and puts the quote where it was chosen", async () => {
+    const trip = { id: "n_3", text: "# Trip\n\n## Food\n\n- soup\n\n## Trains", title: "Trip", pinned: false, kind: "note", createdAt: 1, updatedAt: 9_500 };
+    sdk.call.mockImplementation(async (action, input) => (action === "notes.list.v1" ? { notes: [...NOTES, trip] } : { note: { id: input.id, title: "Trip" } }));
+    await mount(); await click(radio("Add to", "Existing note")); await wait(5);
+    await pickNote("Reading list");
+    expect(where()).toBeUndefined();
+    await pickNote("Trip");
+    const select = must(where());
+    expect([select.value, [...select.options].map((o) => o.text.trim())]).toEqual(["end", ["At the end", "Under Trip", "Under Food", "Under Trains"]]);
+    select.value = "1";
+    await act(async () => { select.dispatchEvent(new Event("change", { bubbles: true })); }); await tick();
+    expect(host.textContent).toContain("Added under “Food”");
+    await click(button("Save"));
+    expect(writes()).toEqual([["notes.update.v1", expect.objectContaining({ id: "n_3", text: `# Trip\n\n## Food\n\n- soup\n\n> A ring buffer is a queue.\n\n> — Source: [Ring buffers](${URL_A}) · via Browser\n\n## Trains` })]]);
   });
 });

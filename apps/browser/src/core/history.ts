@@ -1,6 +1,6 @@
 // History: capped list, private tabs never recorded.
 import { HISTORY_CAP, type HistoryEntry } from "./types";
-import { isWebUrl, parseUrl } from "./url";
+import { displayUrl, hostOf, isWebUrl, parseUrl } from "./url";
 
 export interface RecordOpts { private?: boolean; by?: "you" | "agent"; cap?: number; run?: string; runName?: string; /** `project-<key>`; absent = personal. */ profile?: string }
 
@@ -64,6 +64,29 @@ export const historyTitle = (title: string) => title.length <= 300 ? title : Arr
 export const historyScope = (v: Pick<HistoryEntry, "by" | "profile" | "run">) =>
   JSON.stringify([v.by, v.by === "agent" ? v.run : v.profile]);
 
+/** The page's own name, or "" when the title says nothing the address does not already say (empty, the site, or the address). */
+export function ownTitle(title: string | undefined, url: string): string {
+  const t = title?.trim() ?? "";
+  return t && t !== url && t !== hostOf(url) && t !== displayUrl(url) ? t : "";
+}
+
+const withoutFragment = (url: string) => { const at = url.indexOf("#"); return at < 0 ? url : url.slice(0, at); };
+
+/**
+ * The last good name the list has for this address, by the same party in the same profile, or "". A page that is opened again
+ * and has not said its title yet is listed under this instead of its bare site name.
+ */
+export function lastTitle(list: readonly HistoryEntry[], url: string, who: Pick<HistoryEntry, "by" | "profile">): string {
+  const address = withoutFragment(url);
+  for (let i = list.length - 1; i >= 0; i--) {
+    const h = list[i];
+    if (!h || h.by !== who.by || h.profile !== who.profile || withoutFragment(h.url) !== address) continue;
+    const title = ownTitle(h.title, h.url);
+    if (title) return title;
+  }
+  return "";
+}
+
 /**
  * Returns the new list (oldest first). The input list is not mutated.
  * Skipped: private tabs, non-web URLs, empty URLs.
@@ -74,14 +97,15 @@ export function recordVisit(list: HistoryEntry[], e: { url: string; title?: stri
   const by = opts.by ?? "you";
   // A queued visit can be older than one another view already stored. Keep the list in visit order.
   let at = list.length;
-  while (at > 0 && list[at - 1]!.visitedAt > e.at) at--;
+  while (at > 0 && list[at - 1].visitedAt > e.at) at--;
   const last = list[at - 1];
   const next = list.slice();
+  const title = ownTitle(e.title, e.url) || lastTitle(list, e.url, { by, profile: by === "you" ? opts.profile : undefined }) || e.title || "";
   // Consecutive visits of the same page, by the same party and scope, can be merged within the window.
   if (last && historyUrlKey(last.url) === historyUrlKey(e.url) && last.by === by && last.run === (by === "agent" ? opts.run : undefined) && last.profile === (by === "you" ? opts.profile : undefined) && e.at - last.visitedAt < MERGE_WINDOW_MS) {
-    next[at - 1] = { ...last, url: e.url, title: e.title || last.title, visitedAt: e.at, ...(by === "agent" && opts.runName ? { runName: opts.runName } : {}) };
+    next[at - 1] = { ...last, url: e.url, title: title || last.title, visitedAt: e.at, ...(by === "agent" && opts.runName ? { runName: opts.runName } : {}) };
   } else {
-    next.splice(at, 0, { url: e.url, title: e.title ?? "", visitedAt: e.at, by, ...(by === "agent" && opts.run ? { run: opts.run, ...(opts.runName ? { runName: opts.runName } : {}) } : {}), ...(by === "you" && opts.profile ? { profile: opts.profile } : {}) });
+    next.splice(at, 0, { url: e.url, title, visitedAt: e.at, by, ...(by === "agent" && opts.run ? { run: opts.run, ...(opts.runName ? { runName: opts.runName } : {}) } : {}), ...(by === "you" && opts.profile ? { profile: opts.profile } : {}) });
   }
   return next.length > cap ? next.slice(next.length - cap) : next;
 }
@@ -93,7 +117,8 @@ export function updateTitle(list: HistoryEntry[], url: string, title: string, sc
   for (let i = list.length - 1; i >= Math.max(0, list.length - 20); i--) {
     const row = list[i];
     if (row && historyUrlKey(row.url) === key && (scope === undefined || historyScope(row) === scope)) {
-      if (row.title === title) return list;
+      // A page that only gives its site's name keeps the better name it already has.
+      if (row.title === title || (!ownTitle(title, url) && ownTitle(row.title, row.url))) return list;
       const next = list.slice();
       next[i] = { ...row, title };
       return next;
@@ -103,22 +128,23 @@ export function updateTitle(list: HistoryEntry[], url: string, title: string, sc
 }
 
 // Match both Greek lowercase sigma forms, as in Bookmarks, without changing the original text.
-const historySearchText = (value: string) => value.toLowerCase().replaceAll("ς", "σ").normalize("NFC");
+export const historySearchText = (value: string) => value.toLowerCase().replaceAll("ς", "σ").normalize("NFC");
 
 /** Only visits inside this window count; both ends are epoch milliseconds and inclusive. */
 export interface HistoryWindow { since?: number; until?: number }
 
-export function searchHistory(list: HistoryEntry[], q: string, limit = 25, by?: "you" | "agent", window?: HistoryWindow): HistoryEntry[] {
+/** `also`: visits the words find in another way than by their own title and address. */
+export function searchHistory(list: HistoryEntry[], q: string, limit = 25, by?: "you" | "agent", window?: HistoryWindow, also?: (h: HistoryEntry) => unknown): HistoryEntry[] {
   const tokens = historySearchText(q).split(/\s+/).filter(Boolean);
   const out: HistoryEntry[] = [];
   for (let i = list.length - 1; i >= 0 && out.length < limit; i--) {
-    const h = list[i]!;
+    const h = list[i];
     if (by && h.by !== by) continue;
     if (window?.since !== undefined && h.visitedAt < window.since) continue;
     if (window?.until !== undefined && h.visitedAt > window.until) continue;
     if (tokens.length) {
       const hay = historySearchText(h.title + " " + h.url + (h.by === "agent" ? " " + (h.runName ?? "") : ""));
-      if (!tokens.every((t) => hay.includes(t))) continue;
+      if (!tokens.every((t) => hay.includes(t)) && !also?.(h)) continue;
     }
     out.push(h);
   }
@@ -127,6 +153,30 @@ export function searchHistory(list: HistoryEntry[], q: string, limit = 25, by?: 
 
 export function removeHistory(list: HistoryEntry[], pred: (h: HistoryEntry) => boolean): HistoryEntry[] {
   return list.filter((h) => !pred(h));
+}
+
+/** The site a visit belongs to, for "More from this site": its host without www. Empty for an address with none. */
+export const historySite = (url: string): string => hostOf(url).toLowerCase().replace(/^www\./, "");
+
+/** The days that hold visits, newest first, named as the list's headings name them. `day` is its first moment, `end` its last. */
+export function historyDays(list: readonly HistoryEntry[], now = Date.now()): { day: number; end: number; label: string }[] {
+  const newest = new Map<number, HistoryEntry>();
+  let start = 0, next = 0; // most visits share the day of the one before them
+  for (const h of list) {
+    if (h.visitedAt < start || h.visitedAt >= next) {
+      const d = new Date(h.visitedAt);
+      d.setHours(0, 0, 0, 0);
+      start = d.getTime();
+      d.setDate(d.getDate() + 1);
+      next = d.getTime();
+    }
+    if (!newest.has(start)) newest.set(start, h);
+  }
+  return groupByDay([...newest].sort((a, b) => b[0] - a[0]).map(([, h]) => h), now).map(({ day, label }) => {
+    const end = new Date(day);
+    end.setDate(end.getDate() + 1);
+    return { day, end: end.getTime() - 1, label };
+  });
 }
 
 /** Group newest-first entries by local calendar day label. */
@@ -172,16 +222,22 @@ export const countSince = (list: readonly HistoryEntry[], since: number): number
 
 const pages = (n: number, more = false) => `${n.toLocaleString()}${more ? "+" : ""} ${n === 1 && !more ? "page" : "pages"}`;
 
-/** The confirm, naming the count: "Delete 12 pages from the last hour?", "Delete all history (340 pages)?". `more`: the list shown may not hold them all. */
-export function rangeConfirm(range: HistoryRange, count: number, more = false): string {
-  if (range === "all") return `Delete all history (${pages(count, more)})?`;
-  return `Delete ${pages(count, more)} ${PHRASE[range]}?`;
+/** Whose history a deletion covers, where History keeps workspaces apart (Labs: History by workspace). Not given: there is only one list. */
+export type HistoryReach = "here" | "everywhere";
+const REACH: Record<HistoryReach, string> = { here: " in this workspace", everywhere: " in all workspaces" };
+
+/** The confirm, naming the count: "Delete 12 pages from the last hour?", "Delete all history (340 pages)?". `more`: the list shown may not hold them all. `project`: the list shows only that project's pages, and this deletes from all of them. */
+export function rangeConfirm(range: HistoryRange, count: number, more = false, project?: string, reach?: HistoryReach): string {
+  const wide = project ? `, not only what is in ${project}` : "", where = reach ? REACH[reach] : "";
+  if (range === "all") return `Delete all history${where} (${pages(count, more)})${wide}?`;
+  return `Delete ${pages(count, more)} ${PHRASE[range]}${where}${wide}?`;
 }
 
 /** The confirmed range; the count shown before deletion is only a preview. */
-export function rangeDone(range: HistoryRange): string {
-  if (range === "all") return "Deleted all history.";
-  return `Cleared history ${PHRASE[range]}.`;
+export function rangeDone(range: HistoryRange, reach?: HistoryReach): string {
+  const where = reach ? REACH[reach] : "";
+  if (range === "all") return `Deleted all history${where}.`;
+  return `Cleared history ${PHRASE[range]}${where}.`;
 }
 
 /** Undo: the entries put back among the ones there now, oldest first, none twice. */

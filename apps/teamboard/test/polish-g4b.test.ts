@@ -8,8 +8,8 @@ describe("team board polish", () => {
   it("styles the live-collaboration select and disclosures like the rest of the toolbar", () => {
     const src = read("../src/Collaboration.tsx");
     expect(src).toMatch(/class="inp sm collab-follow"\s+aria-label="Follow teammate"/);
-    expect(src.match(/class="collab-disclosure"/g)?.length ?? 0).toBe(2);
-    expect(src).toMatch(/<details ref=\{disclosure\} class="collab-disclosure" onToggle/);
+    expect(src.match(/class="collab-disclosure[" ]/g)?.length ?? 0).toBe(2);
+    expect(src).toMatch(/<details ref=\{disclosure\} class="collab-disclosure set-disc tb-mentions" onToggle/);
     expect(css).toMatch(/\.collab-disclosure > summary \{[^}]*cursor: pointer/);
   });
   it("labels date rows in the muted key style", () => {

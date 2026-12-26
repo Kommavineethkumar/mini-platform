@@ -107,7 +107,7 @@ try {
     await row(frame, "blob.bin").click();
     await frame.getByText("Binary file", { exact: false }).first().waitFor();
     await row(frame, "picture.png").click();
-    await frame.getByText("metadata only", { exact: false }).waitFor();
+    await frame.locator(".pv-stage img, .pv .mini-empty-panel").first().waitFor();
     await row(frame, "big.txt").click();
     await frame.getByText("Preview limited to", { exact: false }).waitFor();
     await row(frame, "doc.pdf").click();
@@ -217,7 +217,7 @@ try {
     await frame.getByRole("button", { name: "Edit", exact: true }).click();
     await frame.getByLabel("Edit notes.txt").fill("half typed");
     await row(frame, "data.csv").click();
-    await frame.getByRole("dialog").getByText("Discard unsaved changes?").waitFor();
+    await frame.getByRole("dialog").getByText("Save your changes?").waitFor();
     await frame.getByRole("button", { name: "Keep editing" }).click();
     assert.equal(await frame.getByLabel("Edit notes.txt").inputValue(), "half typed");
     await frame.getByRole("button", { name: "Cancel", exact: true }).click();
@@ -304,7 +304,7 @@ try {
     await frame.locator(".checkpoint-main", { hasText: "Before restore" }).click();
     await frame.locator(".checkpoint-card", { hasText: "Before restore" }).getByRole("button", { name: "Restore", exact: true }).click();
     await frame.getByRole("button", { name: "Restore file" }).click();
-    await frame.getByRole("dialog").filter({ hasText: "Discard unsaved changes?" }).waitFor();
+    await frame.getByRole("dialog").filter({ hasText: "Save your changes?" }).waitFor();
     assert.equal(disk("rw/doc2.txt"), "v1", "nothing restored yet");
     await frame.getByRole("button", { name: "Keep editing" }).click();
     assert.equal(await frame.getByLabel("Edit doc2.txt").inputValue(), "unsaved words");

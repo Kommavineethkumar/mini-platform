@@ -1,7 +1,7 @@
 use super::SqliteTx;
 use crate::model::MemberStatus;
 use crate::perm::{self, Perm, Target};
-use crate::store::{review_coverage::{CoverageScope, ReviewCoverage, ReviewCoverageTx}, Tx};
+use crate::store::review_coverage::{CoverageScope, ReviewCoverage};
 use mini_contract::{now_ms, MiniResult};
 use serde_json::json;
 use rusqlite::{params, Row};
@@ -31,26 +31,26 @@ fn row(r: &Row) -> rusqlite::Result<ReviewCoverage> {
     })
 }
 
-impl ReviewCoverageTx for SqliteTx<'_> {
-    fn insert_review_coverage(&mut self, r: &ReviewCoverage) -> MiniResult<()> {
+impl SqliteTx<'_> {
+    pub fn insert_review_coverage(&mut self, r: &ReviewCoverage) -> MiniResult<()> {
         self.exec(&format!("INSERT INTO task_review_coverage({COLS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)"),
             params![r.id,r.task_id,r.from_user,r.to_user,r.request_id,r.workflow_revision,r.offered_task_revision,
                 r.offered_at,r.expires_at,r.status,r.accepted_task_revision])?;
         Ok(())
     }
-    fn review_coverage_by_request(&mut self, task: &str, from: &str, request: &str) -> MiniResult<Option<ReviewCoverage>> {
+    pub fn review_coverage_by_request(&mut self, task: &str, from: &str, request: &str) -> MiniResult<Option<ReviewCoverage>> {
         self.one(&format!("SELECT {COLS} FROM task_review_coverage WHERE task_id=?1 AND from_user=?2 AND request_id=?3"),
             params![task,from,request], row)
     }
-    fn review_coverage_by_id(&mut self, task: &str, id: &str) -> MiniResult<Option<ReviewCoverage>> {
+    pub fn review_coverage_by_id(&mut self, task: &str, id: &str) -> MiniResult<Option<ReviewCoverage>> {
         self.one(&format!("SELECT {COLS} FROM task_review_coverage WHERE task_id=?1 AND id=?2"), params![task,id], row)
     }
-    fn finish_review_coverage(&mut self, task: &str, id: &str, status: &str, now: i64) -> MiniResult<bool> {
+    pub fn finish_review_coverage(&mut self, task: &str, id: &str, status: &str, now: i64) -> MiniResult<bool> {
         Ok(self.exec("UPDATE task_review_coverage SET status=?3 WHERE task_id=?1 AND id=?2 AND expires_at>?4
             AND (status='offered' OR (?3='withdrawn' AND status='accepted' AND accepted_at IS NOT NULL))",
             params![task,id,status,now])? == 1)
     }
-    fn reconcile_review_coverage_access(&mut self, scope: CoverageScope<'_>, user_id: &str) -> MiniResult<()> {
+    pub fn reconcile_review_coverage_access(&mut self, scope: CoverageScope<'_>, user_id: &str) -> MiniResult<()> {
         let (limit, id) = match scope {
             CoverageScope::Org(id) => ("t.org_id=?3", Some(id)),
             CoverageScope::Workspace(id) => ("t.workspace_id=?3", Some(id)),
@@ -79,22 +79,22 @@ impl ReviewCoverageTx for SqliteTx<'_> {
         }
         Ok(())
     }
-    fn open_review_coverage(&mut self, task: &str, workflow: &str, now: i64) -> MiniResult<Option<ReviewCoverage>> {
+    pub fn open_review_coverage(&mut self, task: &str, workflow: &str, now: i64) -> MiniResult<Option<ReviewCoverage>> {
         self.one(&format!("SELECT {COLS} FROM task_review_coverage WHERE task_id=?1 AND workflow_revision=?2
             AND expires_at>?3 AND status IN ('offered','accepted') ORDER BY offered_at DESC,id LIMIT 1"),
             params![task,workflow,now], row)
     }
-    fn latest_accepted_review_coverage(&mut self, task: &str, workflow: &str) -> MiniResult<Option<ReviewCoverage>> {
+    pub fn latest_accepted_review_coverage(&mut self, task: &str, workflow: &str) -> MiniResult<Option<ReviewCoverage>> {
         self.one(&format!("SELECT {COLS} FROM task_review_coverage WHERE task_id=?1 AND workflow_revision=?2
             AND accepted_at IS NOT NULL ORDER BY accepted_at DESC,id LIMIT 1"), params![task,workflow], row)
     }
-    fn accept_review_coverage(&mut self, task: &str, offer: &str, revision: &str, now: i64) -> MiniResult<bool> {
+    pub fn accept_review_coverage(&mut self, task: &str, offer: &str, revision: &str, now: i64) -> MiniResult<bool> {
         Ok(self.exec("UPDATE task_review_coverage SET status='accepted',accepted_task_revision=?3,
             accepted_at=max(?4,(SELECT coalesce(max(accepted_at),0)+1 FROM task_review_coverage WHERE task_id=?1))
             WHERE task_id=?1 AND id=?2 AND status='offered' AND expires_at>?4",
             params![task,offer,revision,now])? == 1)
     }
-    fn complete_review_coverage(&mut self, task: &str, id: &str) -> MiniResult<bool> {
+    pub fn complete_review_coverage(&mut self, task: &str, id: &str) -> MiniResult<bool> {
         Ok(self.exec("UPDATE task_review_coverage SET status='completed' WHERE task_id=?1 AND id=?2
             AND status='accepted' AND accepted_at IS NOT NULL", params![task,id])? == 1)
     }

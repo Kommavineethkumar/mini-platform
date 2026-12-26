@@ -1,0 +1,152 @@
+// @vitest-environment happy-dom
+// Undo together (Labs): in a live session, Ctrl+Z takes back only your own last change and keeps what someone did
+// after you; a card you remove waits on the shelf in Changes for anyone to put back. Off by default, and with the switch
+// off the session is exactly as before.
+import type { CollabStatus } from "@mini/sdk";
+import { render } from "preact";
+import { act } from "preact/test-utils";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { Session } from "../src/Session";
+
+const fx = vi.hoisted(() => ({ room: undefined as unknown, settings: {} as Record<string, unknown> }));
+
+vi.mock("@mini/sdk", async original => {
+  const sdk = await original<typeof import("@mini/sdk")>();
+  return {
+    ...sdk,
+    mini: {
+      collab: { scope: () => ({ kind: "personal", key: "k", label: { workspace: "k" } }), onScope: () => () => {}, room: async () => fx.room },
+      get settings() { return fx.settings; }, on: () => () => {}, ui: { setTitle: () => {} },
+    },
+    liveSession: () => ({
+      snapshot: () => ({
+        state: null, phase: "idle", people: [], hands: [], bursts: [], me: { id: "me", name: "Rico", hand: false, host: false },
+        hostHere: false, canStart: true, canControl: false, canTakeOver: false,
+      }),
+      subscribe: () => () => {}, close() {}, lookAt: vi.fn(),
+    }),
+  };
+});
+
+const me = { id: "me", name: "Rico" };
+const asha = { id: "asha", name: "Asha", hue: 200 };
+type Row = { id: string; value: Record<string, unknown> };
+type Op = { op: "set"; id: string; value: Record<string, unknown> } | { op: "del"; id: string };
+
+/** A room that keeps what is written to it and tells its listeners, as the real one does. */
+function fakeRoom(list: Row[]) {
+  const status: CollabStatus = "live";
+  const listeners = new Set<(e: unknown) => void>();
+  const emit = (entries: Row[], removed: string[], origin: "local" | "remote", by?: unknown) => {
+    for (const fn of listeners) fn({ entries, removed, origin, by });
+  };
+  const apply = (ops: Op[], origin: "local" | "remote", by?: unknown) => {
+    const set: Row[] = [], removed: string[] = [];
+    for (const o of ops) {
+      const at = list.findIndex((r) => r.id === o.id);
+      if (o.op === "set") { const row = { id: o.id, value: o.value }; if (at >= 0) list[at] = row; else list.push(row); set.push(row); }
+      else if (at >= 0) { list.splice(at, 1); removed.push(o.id); }
+    }
+    emit(set, removed, origin, by);
+  };
+  return {
+    scope: { kind: "personal", key: "k", label: { workspace: "k" }, self: me }, status, readOnly: false,
+    capabilities: { canArrange: true, canRead: true },
+    entries: () => [...list], arrangement: () => ({}), presence: () => [], setPresence: vi.fn(), arrange: async () => {},
+    subscribe: (type: string, fn: (e: unknown) => void) => { if (type === "change") listeners.add(fn); return () => listeners.delete(fn); },
+    get: (id: string) => list.find((e) => e.id === id), close: vi.fn(),
+    batch: vi.fn(async (ops: Op[]) => { apply(ops, "local"); }),
+    patch: vi.fn(async () => {}), update: vi.fn(async () => {}),
+    /** Me, writing from the board. */
+    mine: (ops: Op[]) => apply(ops, "local"),
+    /** Someone else, from another computer. */
+    theirs: (ops: Op[], by: unknown) => apply(ops, "remote", by),
+    list,
+  };
+}
+
+const card = (text: string, lane = "ideas", by: unknown = me) => ({ t: "card", text, lane, by, at: 10 });
+let root: HTMLDivElement;
+beforeEach(() => { root = document.body.appendChild(document.createElement("div")); localStorage.clear(); });
+afterEach(async () => {
+  await act(() => render(null, root));
+  root.remove();
+  fx.settings = {};
+});
+
+async function open(settings: Record<string, unknown>) {
+  fx.settings = settings;
+  const room = fakeRoom([{ id: "c1", value: card("Hack week") }, { id: "c2", value: card("Book club", "ideas", asha) }]);
+  fx.room = room;
+  await act(async () => { render(<Session opening={{ session: "x1", title: "Offsite ideas", kind: "brainstorm" }} onBack={() => {}} />, root); });
+  await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+  return room;
+}
+const press = async (key: string, mods: KeyboardEventInit = { ctrlKey: true }) => {
+  await act(async () => { document.body.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...mods })); });
+  await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+};
+const text = (id: string) => (fx.room as ReturnType<typeof fakeRoom>).list.find((r) => r.id === id)?.value.text;
+const openMore = async () => { await act(() => { root.querySelector<HTMLButtonElement>('.bar button[aria-label="More"]')?.click(); }); };
+const menuItem = (words: string) => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((m) => m.textContent?.includes(words));
+
+describe("Undo together in a session", () => {
+  it("is off by default: Ctrl+Z changes nothing and Changes is not in More", async () => {
+    const room = await open({});
+    await act(async () => { room.mine([{ op: "set", id: "c1", value: card("Hack month") }]); });
+    await press("z");
+    expect(text("c1")).toBe("Hack month");
+    expect(room.batch).not.toHaveBeenCalled();
+    await openMore();
+    expect(menuItem("Changes")).toBeUndefined();
+  });
+
+  it("takes back my own edit with Ctrl+Z, and puts it in again with Ctrl+Shift+Z", async () => {
+    const room = await open({ labsUndoTogether: true });
+    await act(async () => { room.mine([{ op: "set", id: "c1", value: card("Hack month") }]); });
+    await press("z");
+    expect(text("c1")).toBe("Hack week");
+    await press("z", { ctrlKey: true, shiftKey: true });
+    expect(text("c1")).toBe("Hack month");
+  });
+
+  it("keeps what someone else wrote after me", async () => {
+    const room = await open({ labsUndoTogether: true });
+    await act(async () => { room.mine([{ op: "set", id: "c1", value: card("Hack month", "later") }]); });
+    await act(async () => { room.theirs([{ op: "set", id: "c1", value: card("Hack season", "later") }], asha); });
+    await press("z");
+    // My move goes back; Asha's words stay.
+    expect(room.list.find((r) => r.id === "c1")?.value).toMatchObject({ text: "Hack season", lane: "ideas" });
+    expect(root.textContent).toContain("Asha");
+  });
+
+  it("does not take back someone else's change", async () => {
+    const room = await open({ labsUndoTogether: true });
+    await act(async () => { room.theirs([{ op: "set", id: "c2", value: card("Book month", "ideas", asha) }], asha); });
+    await press("z");
+    expect(text("c2")).toBe("Book month");
+    expect(room.batch).not.toHaveBeenCalled();
+  });
+
+  it("leaves Ctrl+Z to a field you are typing in", async () => {
+    const room = await open({ labsUndoTogether: true });
+    await act(async () => { room.mine([{ op: "set", id: "c1", value: card("Hack month") }]); });
+    const field = root.appendChild(document.createElement("input"));
+    await act(async () => { field.dispatchEvent(new KeyboardEvent("keydown", { key: "z", ctrlKey: true, bubbles: true, cancelable: true })); });
+    expect(text("c1")).toBe("Hack month");
+  });
+
+  it("keeps a card I remove on the shelf, where anyone can put it back from Changes", async () => {
+    const room = await open({ labsUndoTogether: true });
+    await act(async () => { room.mine([{ op: "del", id: "c1" }]); });
+    await act(async () => { await Promise.resolve(); });
+    expect(room.list.find((r) => r.id === "sh:c1")?.value).toMatchObject({ t: "shelf", card: "c1" });
+    await openMore();
+    await act(() => { menuItem("Changes")?.click(); });
+    const put = [...document.querySelectorAll<HTMLButtonElement>(".history-shelf button")].find((b) => b.textContent?.includes("Put back"));
+    expect(put).toBeDefined();
+    await act(async () => { put?.click(); await Promise.resolve(); });
+    expect(text("c1")).toBe("Hack week");
+    expect(room.list.some((r) => r.id === "sh:c1")).toBe(false);
+  });
+});

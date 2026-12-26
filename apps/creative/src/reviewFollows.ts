@@ -20,15 +20,47 @@
 // - Only words: the app's name and its parts. Never a person, a vote, a card or an id of anyone.
 // - Lab off: no key is kept, `made` is not served, and nothing is found.
 //
+// The review travels with the board (docs/design/trail.md "The review travels with the board"): the record above is only this
+// device's, so on another device the review could not be opened again, counted live or followed into an app. Now a session started
+// about a sketch is listed with the sketch's key, `review: "<key>"` beside its title and kind in the list of sessions (model.ts
+// `SessionInfo`), which every device in the workspace syncs: the random key alone, no title, card, person or vote.
+//
+// - Read in this order: the sessions listed with the key, else the one this device's record names, only while it is listed here;
+//   of several, the earliest listed (by when it was made, then its id), the same on every device (`reviewSessionOf`). This holds for
+//   Open from Where this frame went (App.tsx), `review-live` (feedbackLink.ts) and Builder's `made` (`followSketch`).
+// - A session found only by this device's record (started before this) gets the key on its listing when it is opened again here
+//   (`listReviewOn`), merged, so other devices find it from then on.
+// - What stays on this device: which app a session became the review of (`made`, above) and everything else in the record. The
+//   session's own `sketch` entry must still carry the same key before anything is written or counted, so a key alone, even one
+//   copied onto another listing, reaches nothing else.
+//
+// Every device knows where the app came from (docs/design/trail.md): which app a session became the review of stayed in this
+// device's record (`made`, above), so on a third device, which neither sent the review nor made the app, Builder's `notes` found no
+// review session for the app (its "Where this app is" had no review row) and "Where this session is" had no "Made from the reviewed
+// sketch" row. Now the listing carries the minimum that says it: `made: { project }`, Builder's own way back to the app (its random
+// project id), beside `review`. No name, no person, no card.
+//
+// - Written by `made` (`followSketch`, `listMadeOn`) once the session took the app over, on the listing, merged: a later app made
+//   from the same sketch replaces it, as it takes the session over on any one device, and the list's room settles two at once the
+//   same way for everyone. Told again for the same app, the listing is filled in when it has none (a review followed before this).
+// - Read strictly (`listedMadeOf`): anything but exactly `{ project }` with a project Creative would open is no app, and the listing
+//   stands. "Where this session is" takes the listing's app over this device's record (`madeHere`), so every device shows the same
+//   row; its name is what Builder told the session's room, else this device's record for that same app, else "The app".
+// - Finding "the sessions from that Builder app" (`linkedBook` with the list of sessions) adds the listing's app to this device's
+//   record and never takes one away, so a device that followed a sketch into an app goes on finding its review exactly as before.
+// - Older listings without the field behave exactly as before, from this device's record.
+//
 // Pure but for the functions handed the kv and the rooms.
 import type { TrailEntry, TrailStop } from "@mini/kit";
 import { parseWorkSketchKey, type Kv, type MiniCollab, type WorkReviewMade } from "@mini/sdk";
 import { HANDOFF_KEY } from "./handoff";
 import {
-  appOutlineId, isAppOutline, OUTLINE_LIMITS, oneLine, roomOf, SESSION_ID, validItem, type AppOutline, type CardApp, type Item, type OutlineWords,
-  type ScreenWords, type SessionInfo,
+  appOutlineId, earliestListed, isAppOutline, OUTLINE_LIMITS, oneLine, roomOf, sessionProblem, SESSION_ID, validItem, type AppOutline, type CardApp, type Item,
+  type OutlineWords, type ScreenWords, type SessionInfo,
 } from "./model";
 import { keptSketch } from "./sketchSession";
+import type { TalkListRoom } from "./talkAgain";
+import { readBack } from "./handoff";
 import { readBook, roomSettled, TRAIL_BOOK_KEY } from "./trail";
 
 /** Where this device keeps the sessions started from a sketch, by the sketch's key, and the app each became the review of. */
@@ -104,27 +136,112 @@ export async function reviewSessionIn(kv: Pick<Kv, "get"> | undefined, sketchKey
   try { return readSketchReviews(await kv.get(SKETCH_REVIEWS_KEY)).find((e) => e.sketchKey === sketchKey)?.session ?? null; } catch { return null; }
 }
 
+// ------------------------------------------------------------------ which session a review is, in the list of sessions
+
+/** A listed session's sketch key (`review`), read strictly: 16 letters and digits. Null otherwise. */
+export function reviewSketchOf(info: unknown): string | null {
+  const r = rec(info)?.review;
+  return typeof r === "string" ? parseWorkSketchKey(r) : null;
+}
+
+/**
+ * The session the sketch with this key was sent to, as this device can tell: the earliest of those listed with the key and the one
+ * this device's record names, counting only sessions still listed in `sessions` (the list's room as read). Null when there is none.
+ */
+export function reviewSessionOf(sketchKey: string, mine: string | null, sessions: Iterable<{ id: string; value: unknown }>): string | null {
+  if (!parseWorkSketchKey(sketchKey)) return null;
+  return earliestListed(sessions, (e) => reviewSketchOf(e.value) === sketchKey || e.id === mine);
+}
+
+/** `reviewSessionOf` with this device's record read from its kv (none when it cannot be read). */
+export async function reviewSessionHere(kv: Pick<Kv, "get"> | undefined, sketchKey: string, sessions: Iterable<{ id: string; value: unknown }>): Promise<string | null> {
+  return reviewSessionOf(sketchKey, await reviewSessionIn(kv, sketchKey), sessions);
+}
+
+/** The review's session from what a link handler reads: by the list of sessions when it has one, else by this device's record alone. */
+export async function reviewSessionFor(pane: { kv: Pick<Kv, "get"> | undefined; sessions?: (() => Iterable<{ id: string; value: unknown }>) | undefined }, sketchKey: string): Promise<string | null> {
+  return pane.sessions ? reviewSessionHere(pane.kv, sketchKey, pane.sessions()) : reviewSessionIn(pane.kv, sketchKey);
+}
+
+/**
+ * Put the sketch's key on a listed session that carries none (one found only by this device's record), so every device that lists it
+ * finds the review. Merged with any other change to the listing; quiet when it cannot be written (the record here still finds it).
+ */
+export async function listReviewOn(room: TalkListRoom | null | undefined, session: string, sketchKey: string): Promise<boolean> {
+  const info = room?.get(session)?.value;
+  if (!room || room.readOnly || !info || !parseWorkSketchKey(sketchKey) || "review" in info || sessionProblem(info) !== null) return false;
+  try { await room.patch(session, { review: sketchKey }, info); return true; } catch { return false; }
+}
+
+// ------------------------------------------------------------------ which app a review became, in the list of sessions
+
+/** The Builder app a listed session became the review of (`made` on its listing): exactly `{ project }`, read strictly. Null otherwise. */
+export function listedMadeOf(info: unknown): string | null {
+  const m = rec(rec(info)?.made);
+  if (!m || !own(m, ["project"])) return null;
+  const back = readBack("builder", m);
+  return back?.app === "builder" ? back.params.project : null;
+}
+
+/**
+ * Put the app on a listed session (`made: { project }`), merged with any other change to the listing: when it names no app or
+ * another one, since the newest app made from the sketch is the one the review follows. Never on a list this person can only view,
+ * a listing that cannot be read, or a project Creative would not open. Quiet when it cannot be written (this device's record still
+ * knows). True when it wrote.
+ */
+export async function listMadeOn(room: TalkListRoom | null | undefined, session: string, project: string): Promise<boolean> {
+  const info = room?.get(session)?.value;
+  if (!room || room.readOnly || !info || sessionProblem(info) !== null || listedMadeOf({ made: { project } }) !== project) return false;
+  if (listedMadeOf(info) === project) return false;
+  try { await room.patch(session, { made: { project } }, info); return true; } catch { return false; }
+}
+
+/**
+ * The app "Where this session is" names for a session: the one its listing carries (the same on every device), with the name this
+ * device's record has for that same app, else no name (the session's room names it); else this device's record, as before; else null.
+ */
+export function madeHere(listed: unknown, mine: { project: string; name: string } | null | undefined): { project: string; name: string } | null {
+  const project = listedMadeOf(listed);
+  if (project) return { project, name: mine?.project === project ? mine.name : "" };
+  return mine ? { project: mine.project, name: mine.name } : null;
+}
+
 // ------------------------------------------------------------------ the sessions from a Builder app
 
 /**
  * Trail's book as the links that find "the sessions from a Builder app" read it: each session a sketch became the review of (by
  * Builder's `made`) reads as if its last stop were that app, in place, so it keeps its own place in time among the others. Only
  * for finding: what the session shows of its trail is the book as kept.
+ *
+ * With the list of sessions (Every device knows where the app came from), a listed session whose listing names the app it became
+ * the review of (`made`) reads as from that app too: in place like this device's record when the record names none for it, after
+ * the rest when the record names another app, so this device's own finding never changes. Only well-formed listings count.
  */
-export function linkedBook(book: readonly TrailEntry[], reviews: readonly SketchReview[]): TrailEntry[] {
+export function linkedBook(book: readonly TrailEntry[], reviews: readonly SketchReview[], sessions?: Iterable<{ id: string; value: unknown }>): TrailEntry[] {
   const made = new Map<string, TrailStop>();
   for (const r of reviews) if (r.made) made.set(r.session, { from: "builder", title: r.made.name, at: r.made.at, back: { project: r.made.project } });
+  const also: TrailEntry[] = [];
+  for (const e of sessions ?? []) {
+    const project = SESSION_ID.test(e.id) && sessionProblem(e.value) === null ? listedMadeOf(e.value) : null;
+    if (!project) continue;
+    const mine = made.get(e.id);
+    if (mine?.back?.project === project) continue;
+    // The listing names no title of the app (the session's room does): only for finding, so none is needed.
+    const stop: TrailStop = { from: "builder", title: "", at: (e.value as SessionInfo).at, back: { project } };
+    if (mine) also.push({ key: e.id, trail: [stop] });
+    else made.set(e.id, stop);
+  }
   const out = book.map((e) => { const stop = made.get(e.key); if (!stop) return e; made.delete(e.key); return { key: e.key, trail: [stop] }; });
   for (const [key, stop] of made) out.push({ key, trail: [stop] });
-  return out;
+  return [...out, ...also];
 }
 
-/** The same, read from this device's kv. */
-export async function readLinkedBook(kv: Pick<Kv, "get">): Promise<TrailEntry[]> {
+/** The same, read from this device's kv, with the list of sessions as read now when the link handler has it. */
+export async function readLinkedBook(kv: Pick<Kv, "get">, sessions?: Iterable<{ id: string; value: unknown }>): Promise<TrailEntry[]> {
   const book = readBook(await kv.get(TRAIL_BOOK_KEY));
   let reviews: SketchReview[] = [];
   try { reviews = readSketchReviews(await kv.get(SKETCH_REVIEWS_KEY)); } catch { /* the book alone */ }
-  return linkedBook(book, reviews);
+  return linkedBook(book, reviews, sessions);
 }
 
 // ------------------------------------------------------------------ made: the session becomes the app's review session
@@ -156,8 +273,12 @@ export interface FollowPane {
   kv: Kv | undefined;
   /** A session as the list of sessions has it in this workspace, or undefined when it is not listed here. */
   listed: (session: string) => SessionInfo | undefined;
+  /** The list of sessions as read now, to find the review by the key its listing carries; left out: this device's record alone. */
+  sessions?: () => Iterable<{ id: string; value: unknown }>;
   /** The room of a session a session screen has open; else undefined. */
   openRoom?: (session: string) => unknown;
+  /** The list of sessions' room, to put the app on the session's listing (`listMadeOn`); left out: this device's record alone. */
+  list?: () => TalkListRoom | null | undefined;
 }
 
 interface MadeRoom {
@@ -188,15 +309,19 @@ async function writeMade(room: MadeRoom, m: WorkReviewMade, until: number, clock
  * Builder's `made`: the session started about the sketch with this key becomes the review session of the app. True when it did
  * (or already had); false when there is no such session here, it is not listed in this workspace, the person can only view it,
  * its sketch has another key, the write was refused, or `until` passed. A session not open here is opened with presence off, so
- * nobody is shown in it, and closed after.
+ * nobody is shown in it, and closed after. The review travels with the board: the session is found by the key its listing carries
+ * first (`reviewSessionOf`), so an app made on another device than the one that sent the review still finds it; this device then
+ * notes the session as that app's, and, given the list (`list`), so does its listing, for every device (`listMadeOn`).
  */
 export async function followSketch(m: WorkReviewMade, until: number, pane: FollowPane, clock: () => number = Date.now): Promise<boolean> {
   const { collab, kv } = pane;
   if (!collab || !kv) return false;
   let reviews: SketchReview[];
   try { reviews = readSketchReviews(await kv.get(SKETCH_REVIEWS_KEY)); } catch { return false; }
-  const r = reviews.find((e) => e.sketchKey === m.sketchKey);
-  if (!r || !pane.listed(r.session)) return false;
+  const mine = reviews.find((e) => e.sketchKey === m.sketchKey) ?? null;
+  const session = pane.sessions ? reviewSessionOf(m.sketchKey, mine?.session ?? null, pane.sessions()) : mine?.session ?? null;
+  if (!session || !pane.listed(session)) return false;
+  const r: SketchReview = mine?.session === session ? mine : { sketchKey: m.sketchKey, session, at: clock() };
   const again = r.made?.project === m.project;
   const open = pane.openRoom?.(r.session);
   let ok = false;
@@ -214,6 +339,8 @@ export async function followSketch(m: WorkReviewMade, until: number, pane: Follo
     }
   }
   if (!ok) return false;
+  // Every device knows where the app came from: the listing says which app the session is the review of now.
+  await listMadeOn(pane.list?.(), r.session, m.project);
   if (again && r.made?.name === m.name) return true;
   try {
     const now = readSketchReviews(await kv.get(SKETCH_REVIEWS_KEY));

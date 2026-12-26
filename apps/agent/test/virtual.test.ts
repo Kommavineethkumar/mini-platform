@@ -32,7 +32,8 @@ describe("todo (H19)", () => {
     const r1 = await runTurn(p, { text: "start", options: opts() });
     const r2 = await runTurn(p, { text: "go on", conversationId: r1.conversation.id, options: opts() });
     expect(p.requests[0].system).toBe(p.requests[2].system);
-    expect(JSON.stringify(p.requests[2].messages.at(-1)?.content)).toContain("Your checklist from earlier in this chat");
+    expect(p.requests[2].tail).toContain("Your checklist from earlier in this chat");
+    expect(JSON.stringify(p.requests[2].messages)).not.toContain("Your checklist from earlier in this chat");
     expect(JSON.stringify(r2.conversation.history)).not.toContain("Your checklist from earlier in this chat");
   });
 

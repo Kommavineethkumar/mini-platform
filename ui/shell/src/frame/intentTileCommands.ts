@@ -9,7 +9,7 @@ import { labIntentTile } from "../state/labs";
 import { words } from "../state/mise";
 import type { PaletteItem } from "../state/rank";
 import { openOnStage } from "../state/stageMode";
-import { paletteOpen } from "../state/store";
+import { paletteOpen, toast } from "../state/store";
 
 export const TILE_PREFIX = "intenttile:";
 export const TILE_UNDO = "intenttile.undo";
@@ -20,7 +20,7 @@ export function intentTilePaletteItems(query: string): PaletteItem[] {
   const text = query.replace(/\s+/g, " ").trim().slice(0, MAX_TEXT);
   if (!labIntentTile.value || !text) return [];
   const p = previewIntent(text);
-  if (!p || !p.result.ok || !p.result.plan.strong || p.same) return [];
+  if (!p?.result.ok || !p.result.plan.strong || p.same) return [];
   return [{
     id: `command:${TILE_PREFIX}${text}`,
     kind: "view",
@@ -41,14 +41,18 @@ export function intentTilePaletteCommands(): Row[] {
     name: TILE_OPEN, title: "Arrange for what you're doing…", sub: "Say what you are about to do; the panes arrange themselves and say why",
     keywords: ["arrange", "intent tiling", "describe a layout", "tile", "panes", "layout", "labs"], icon: "columns", available: () => labIntentTile.value,
   }];
-  if (undoOffered()) rows.push({ name: TILE_UNDO, title: "Undo arrangement", sub: "Put the panes back as they were before you arranged them", keywords: ["undo", "arrangement", "put back", "panes", "intent tiling"], icon: "refresh", available: undoOffered });
+  if (undoOffered()) rows.push({ name: TILE_UNDO, title: "Undo arrangement", sub: "Put the panes back as they were before you arranged them", keywords: ["undo", "arrangement", "put back", "panes", "intent tiling"], icon: "undo", available: undoOffered });
   return rows;
 }
 
 /** Open the band's Arrange menu and put the cursor in the field. */
 function openField(): void {
   const btn = document.querySelector<HTMLButtonElement>('.tb-layouts [aria-label="Arrange and saved layouts"]');
-  if (!btn || btn.offsetParent === null) return;
+  // No Arrange button in view (the sidebar alone, a narrow or focused window): say where the same words work.
+  if (!btn || btn.offsetParent === null) {
+    toast("The Arrange menu is not in view here. Type what you're about to do in the command bar instead, like “write while reading”.", { icon: "info" });
+    return;
+  }
   if (btn.getAttribute("aria-expanded") !== "true") btn.click();
   // The field loads with the menu the first time, so look for it a few times.
   let tries = 0;
@@ -63,7 +67,7 @@ export function runIntentTileCommand(name: string): boolean {
   if (name === TILE_OPEN) { paletteOpen.value = false; setTimeout(openField, 0); return true; }
   if (!name.startsWith(TILE_PREFIX)) return false;
   const p = previewIntent(name.slice(TILE_PREFIX.length));
-  if (!p || !p.result.ok) return false;
+  if (!p?.result.ok) return false;
   const plan = p.result.plan;
   paletteOpen.value = false;
   openOnStage(() => { arrangeIntent(plan); });

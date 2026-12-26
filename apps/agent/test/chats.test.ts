@@ -53,7 +53,7 @@ describe("store: list fields", () => {
   it("searches titles and what you wrote, with an excerpt", async () => {
     const st = new AgentStore(new MemoryKv());
     await st.saveConversation(conv("c1", "Flights to Oslo"));
-    await st.saveConversation(conv("c2", "Untitled", { items: [{ kind: "user", id: "u1", text: "Please book the cheapest train to Bergen next week", at: 1 } as any] }));
+    await st.saveConversation(conv("c2", "Untitled", { items: [{ kind: "user", id: "u1", text: "Please book the cheapest train to Bergen next week", at: 1 } as never] }));
     await st.saveConversation(conv("c3", "Other"));
     expect((await st.searchConversations("oslo")).map((h) => h.id)).toEqual(["c1"]);
     const hits = await st.searchConversations("cheapest bergen");
@@ -148,11 +148,11 @@ describe("usage of the last seven days", () => {
 
 function stub() {
   const kv = new Map<string, unknown>();
-  const listeners = new Map<string, Set<(v: any) => void>>();
+  const listeners = new Map<string, Set<(v: unknown) => void>>();
   const mini = {
     context: { workspace: "local:w" },
     settings: {},
-    on(ev: string, cb: (v: any) => void) {
+    on(ev: string, cb: (v: unknown) => void) {
       if (!listeners.has(ev)) listeners.set(ev, new Set());
       listeners.get(ev)!.add(cb);
       return () => listeners.get(ev)!.delete(cb);
@@ -309,6 +309,36 @@ describe("Controller: chat list", () => {
     await c.loadTasks();
     expect(c.state.tasks.queued.map((q) => q.id)).toEqual(["q1"]);
     c.dispose();
+  });
+
+  it("a pause asked for from the chat is the run's own pause: it can be cancelled, and a run that ends first is not left held", async () => {
+    const { c, mini } = await make();
+    const gates: Array<() => void> = [];
+    mini.capStream = async function* () {
+      await new Promise<void>((resolve) => gates.push(resolve));
+      yield { type: "text", text: "Done." };
+      yield { type: "done", stopReason: "end_turn", usage: { inputTokens: 1, outputTokens: 1 } };
+    };
+    try {
+      await c.send("a long task");
+      await vi.waitFor(() => expect(gates).toHaveLength(1));
+      const rid = requireRunId(c.session.snapshot.runId);
+      await c.requestPause(rid);
+      expect(c.session.snapshot.pauseRequested).toBe(true);
+      expect(c.state.tasks.pausing).toContain(rid);
+      await c.requestResume(rid);
+      expect(c.session.snapshot.pauseRequested).toBeFalsy();
+      expect(c.state.tasks.pausing).not.toContain(rid);
+      await c.requestPause(rid);
+      gates[0]();
+      await c.session.idle();
+      expect(c.session.snapshot.running).toBe(false);
+      expect(c.session.snapshot.pauseRequested).toBeFalsy();
+    } finally {
+      c.session.stop();
+      for (const release of gates) release();
+      c.dispose();
+    }
   });
 
   it("applies remote controls and steers for its own run, preserving a racing record and ignoring duplicate presses", async () => {

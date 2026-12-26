@@ -214,12 +214,12 @@ describe("where the sheet opens", () => {
   const button = (text: string) => [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === text);
   const agentOn = (on: boolean) => vi.spyOn(api, "settings").mockImplementation(async (id: string) => (id === AGENT_APP ? { labsStain: on } : {}) as never);
 
-  it("from Settings › Labs asks the Agent with the lab on, and a press goes through the shell's own open", async () => {
+  it("from Settings › Advanced › Labs asks the Agent with the lab on, and a press goes through the shell's own open", async () => {
     vi.spyOn(api, "stainKept").mockResolvedValue({ entries: ENTRIES, more: 0 });
     agentOn(true);
     const invoke = vi.spyOn(api, "invoke").mockResolvedValue({ status: "ok", output: { places: [{ value: "Pay@HarbourFerries.example", origin: SITE, spots: [NOTE] }] }, invocation: "i1" });
     act(() => render(h(StainKeptOpener, {}), root));
-    act(() => button("See what Stain kept")?.click());
+    act(() => button("See what Mini kept from web pages")?.click());
     await flush();
     // Round one hundred and ten: a note place also asks Notes' own Trash list once (its answer here has no notes).
     expect(invoke).toHaveBeenCalledTimes(2);
@@ -230,15 +230,15 @@ describe("where the sheet opens", () => {
     // Notes is not installed in this test's shell, so the shell's own open refuses and the sheet says so.
     act(() => opens()[0]?.click());
     expect(said()).toBe("Notes could not be opened here.");
-    expect(document.querySelector('[aria-label="What Stain kept"]')).not.toBeNull();
+    expect(document.querySelector('[aria-label="What Mini kept from web pages"]')).not.toBeNull();
   });
 
-  it("from Settings › Labs with the lab off asks nothing", async () => {
+  it("from Settings › Advanced › Labs with the lab off asks nothing", async () => {
     vi.spyOn(api, "stainKept").mockResolvedValue({ entries: ENTRIES, more: 0 });
     agentOn(false);
     const invoke = vi.spyOn(api, "invoke");
     act(() => render(h(StainKeptOpener, {}), root));
-    act(() => button("See what Stain kept")?.click());
+    act(() => button("See what Mini kept from web pages")?.click());
     await flush();
     expect(invoke).not.toHaveBeenCalled();
     expect(opens()).toEqual([]);
@@ -249,9 +249,9 @@ describe("where the sheet opens", () => {
     agentOn(true);
     const invoke = vi.spyOn(api, "invoke");
     act(() => render(h(StainKeptCardOpener, { onClose: () => {} }), root));
-    act(() => button("See what Stain kept")?.click());
+    act(() => button("See what Mini kept from web pages")?.click());
     await flush();
-    expect(document.querySelector('[aria-label="What Stain kept"]')).not.toBeNull();
+    expect(document.querySelector('[aria-label="What Mini kept from web pages"]')).not.toBeNull();
     expect(invoke).not.toHaveBeenCalled();
     expect(opens()).toEqual([]);
   });

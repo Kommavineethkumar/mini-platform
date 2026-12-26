@@ -47,7 +47,6 @@ vi.mock("@mini/sdk", async original => {
 
 const by = { id: "me", name: "Rico" };
 const amy = { id: "amy", name: "Amy" };
-const nova = { id: "nova", name: "Nova" };
 const me = { id: "me", name: "Rico", hue: null, me: true, host: false, hand: null, reaction: null, focus: null };
 const idle = (): Record<string, unknown> => ({
   state: null, phase: "idle", people: [me], hands: [], bursts: [],
@@ -108,11 +107,8 @@ async function open(entries: Row[], readOnly = false) {
 }
 
 const live = (snap: Record<string, unknown>) => act(() => { fx.snap = snap; for (const f of fx.listeners) f(); });
-const card = (text: string) => [...root.querySelectorAll<HTMLElement>(".card")].find(c => c.querySelector(".card-text")?.textContent === text);
-const lane = (title: string) => root.querySelector(`section.lane[aria-label="${title}"]`) as HTMLElement;
 const named = (scope: ParentNode, name: string) => [...scope.querySelectorAll<HTMLElement>("button")]
   .find(b => (b.getAttribute("aria-label") ?? b.textContent ?? "").trim() === name);
-const item = (name: string) => [...document.body.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(i => i.textContent?.trim() === name);
 const click = (el: Element | null | undefined) => act(() => { expect(el, "element to click").toBeTruthy(); (el as HTMLElement).click(); });
 
 
@@ -186,6 +182,22 @@ describe("Full view of the card on screen", () => {
     expect(lines).toHaveLength(1);
     await act(() => { vi.advanceTimersByTime(OFF_SCREEN_MS + 10); });
     expect(root.textContent).not.toContain(OFF_SCREEN_TEXT);
+  });
+
+  it("does not attribute a removed card to the host while the session is still live", async () => {
+    const cards = [cardRow("a", "Hack week"), cardRow("b", "Customer day")];
+    const room = await open(cards);
+    await live(hosting("a"));
+    await click(fullButton());
+    expect(dialog()).toBeTruthy();
+
+    // A teammate removes the card. The host's spotlight and running session were not changed.
+    cards.splice(0, 1);
+    await act(() => { room.change(); });
+    expect(dialog()).toBeNull();
+    expect(root.querySelector(".creative-notice")?.textContent).toContain("This card is no longer on screen.");
+    expect(root.textContent).not.toContain("The host took");
+    expect(room.update).not.toHaveBeenCalled();
   });
 
   it("votes through the same path as the card, with the same count", async () => {

@@ -8,7 +8,7 @@ export const CABLE_UNDO = "cable.undo";
 /** The longest line a cable adds. */
 export const CABLE_MAX = 2000;
 
-const HIDDEN = /[\u0000-\u001F\u007F-\u009F​-‏‪-‮⁠-⁤⁦-⁩﻿]/g;
+const HIDDEN = /[\p{Cc}​-‏‪-‮⁠-⁤⁦-⁩﻿]/gu;
 
 /** What crossed, as one line: hidden characters and line breaks become spaces, collapsed and trimmed, cut to CABLE_MAX. */
 export function cableLine(raw: unknown): string {
@@ -33,7 +33,7 @@ export function removeLine(draft: string, line: string): string | null {
   if (!line) return null;
   const lines = draft.split("\n");
   for (let i = lines.length - 1; i >= 0; i--) {
-    const candidate = lines[i]!;
+    const candidate = lines[i];
     if (candidate !== line && (i === lines.length - 1 || candidate !== `${line}\r`)) continue;
     lines.splice(i, 1);
     return lines.join("\n");
@@ -45,7 +45,7 @@ export interface CableState { team: boolean; readOnly: boolean; conflict: boolea
 
 /** Why Notes cannot take a cable right now, in words the shell lists beside the crossing, or null when it can. */
 export function cableRefusal(s: CableState): string | null {
-  if (s.team) return "Notes is in a team workspace here, and a cable only moves things on this device.";
+  if (s.team) return "Notes is in a team workspace here, and a connection between panes only moves things on this device.";
   if (s.readOnly) return "This note is view only.";
   if (s.trash) return "Notes is showing Trash.";
   if (s.conflict) return "Notes is waiting for you to settle two versions of this note.";

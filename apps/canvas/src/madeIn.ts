@@ -11,6 +11,10 @@
 // - The first time a frame is marked, the same op may also keep the parts as the sketch had them then (`sketched`, "The board
 //   remembers the sketch", sketchKept.ts), never rewritten afterwards; a copy leaves that off too.
 // - Deleting the frame takes the mark with it; taking the field off takes the mark away.
+// - The talk travels with the board (talkAgain.ts): a made frame talked over in Creative carries the talk's key (`talk`); a copy
+//   leaves that off too.
+// - The review travels with the board (sketchReview.ts): a frame whose sketch was sent for review carries the sketch's key
+//   (`review`); a copy leaves that off too, so a copy never opens the original's review.
 //
 // Pure, but for `markMadeOnce`.
 import type { MiniCollab } from "@mini/sdk";
@@ -47,10 +51,13 @@ export function madeInOps(doc: Doc, frame: ShapeId, name: string, now: number, s
   return [{ op: "update", id: frame, patch: { madeIn, ...(keep ? { sketched: keep } : {}) } }];
 }
 
-/** A shape as a copy of it is made: without the made mark, or the sketch it keeps, which belong to the frame the app was made from. */
+/**
+ * A shape as a copy of it is made: without the made mark, the sketch it keeps, the talk it was talked over in (talkAgain.ts) or the
+ * review its sketch was sent to (sketchReview.ts), which belong to that frame alone.
+ */
 export function withoutMadeIn<S extends Shape>(s: S): S {
-  if (!("madeIn" in s) && !("sketched" in s)) return s;
-  const { madeIn: _, sketched: __, ...rest } = s as S & { madeIn?: unknown; sketched?: unknown };
+  if (!("madeIn" in s) && !("sketched" in s) && !("talk" in s) && !("review" in s)) return s;
+  const { madeIn: _, sketched: __, talk: ___, review: ____, ...rest } = s as S & { madeIn?: unknown; sketched?: unknown; talk?: unknown; review?: unknown };
   return rest as S;
 }
 

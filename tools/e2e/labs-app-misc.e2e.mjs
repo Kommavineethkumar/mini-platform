@@ -36,7 +36,14 @@ const seen = async (locator) => ((await locator.textContent()) ?? "").replace(/\
 
 /** The registry as the shell declares it: read from the source so a lab added later is checked without editing this file. */
 const LABS = readFileSync(join(root, "ui/shell/src/state/labs.ts"), "utf8").split(/\n {2}\{\n(?= {4}id: ")/).slice(1).map((row) => {
-  const text = (field) => JSON.parse(new RegExp(`(?:^|\\n)    ${field}:\\s*("(?:[^"\\\\]|\\\\.)*")`).exec(row)?.[1] ?? assert.fail(`labs.ts: no ${field} in the row starting ${row.slice(0, 40)}`));
+  // A line that names keys is a getter (`get where() { return `Command bar (${formatShortcut("Mod+K")})`; }`): said here as the
+  // kit says it off a Mac, where this check runs.
+  const said = (field) => {
+    const body = new RegExp("\\n {4}get " + field + "\\(\\) \\{ return (`[^\\n]*`); \\},").exec(row)?.[1];
+    return body && new Function("formatShortcut", "keyWord", "isApplePlatform", "hyperKeys", "osOf", "platformKind", "dockName", `return ${body};`)(
+      (s) => s.replace("Mod", "Ctrl").replace("ArrowUp", "↑").replace("ArrowDown", "↓"), (k) => k, () => false, () => "Ctrl+Alt+Shift+Super", () => "linux", () => "linux", () => "the app launcher");
+  };
+  const text = (field) => said(field) ?? JSON.parse(new RegExp(`(?:^|\\n)    ${field}:\\s*("(?:[^"\\\\]|\\\\.)*")`).exec(row)?.[1] ?? assert.fail(`labs.ts: no ${field} in the row starting ${row.slice(0, 40)}`));
   return { id: text("id"), name: text("name"), sentence: text("sentence"), where: text("where"), defaultOn: /\n {4}defaultOn: true,/.test(row), kind: /switch: \{ kind: "(core|app)"/.exec(row)?.[1] };
 });
 const lab = (id) => LABS.find((l) => l.id === id) ?? assert.fail(`no lab "${id}" in ui/shell/src/state/labs.ts`);
@@ -79,7 +86,7 @@ async function session(browser, host, { quickStart = true } = {}) {
   await page.goto(host.url);
   if (quickStart) {
     await page.getByRole("button", { name: "Quick start" }).click();
-    await page.getByRole("button", { name: "Open Dashboard" }).click({ timeout: 90000 });
+    await page.getByRole("button", { name: "Just look around" }).click({ timeout: 90000 });
   }
   const row = (id) => page.locator(`[data-setting="lab-${id}"]`);
   const sw = (id) => row(id).getByRole("switch");
@@ -135,7 +142,7 @@ async function labsPage(s) {
       const about = row(id).getByRole("button", { name: `About ${lab(id).name}` });
       await about.click();
       assert.equal(await about.getAttribute("aria-expanded"), "true");
-      assert.equal((await seen(page.locator(`[data-setting="lab-${id}"] + [role=note]`))), lab(id).sentence);
+      assert.equal((await seen(page.locator(`[data-setting="lab-${id}"] [role=tooltip]`))), lab(id).sentence);
       await about.click();
     }
   });
@@ -144,7 +151,7 @@ async function labsPage(s) {
     for (const l of LABS) {
       const missing = (await state(l.id)).startsWith("Needs ");
       assert.equal(await sw(l.id).getAttribute("aria-checked"), String(l.defaultOn && !missing), l.id);
-      if (!missing) assert((await state(l.id)).startsWith(l.defaultOn ? "On by default." : "Off."), `${l.id}: ${await state(l.id)}`);
+      if (!missing) assert((await state(l.id)).startsWith(l.defaultOn ? "On by default." : "Where:"), `${l.id}: ${await state(l.id)}`);
     }
     assert(LABS.some((l) => l.defaultOn), "no default-on lab in the registry");
   });
@@ -166,7 +173,7 @@ async function labsPage(s) {
     await page.getByText(`${lab(core).name} is on.`, { exact: false }).first().waitFor();
     await openLabs();
     assert.equal(await sw(core).getAttribute("aria-checked"), "true");
-    assert((await state(core)).startsWith("On."));
+    assert((await state(core)).startsWith("Where:"));
     await sw(core).click();
     await page.waitForFunction((id) => document.querySelector(`[data-setting="lab-${id}"] [role=switch]`)?.getAttribute("aria-checked") === "false", core);
   });
@@ -292,7 +299,7 @@ async function appLabs(s) {
     f = await openApp("dev.mini.sysmon", "System Monitor", "diagnostics");
     await f.locator(".pond .creature").first().waitFor({ timeout: 20000 });
     const names = await f.getByRole("tab").allInnerTexts();
-    assert.deepEqual(names.map((n) => n.trim()), ["Pond", "List", "Numbers"]);
+    assert.deepEqual(names.map((n) => n.trim()), ["Picture", "List", "Numbers"]);
     const first = f.locator(".pond .creature").first();
     assert.match((await first.getAttribute("aria-label")) ?? "", /^.+\. .+/, "a creature has no name and sentence");
     await snap("pond-on");
@@ -383,7 +390,7 @@ async function appLabs(s) {
     await f.locator("#intention").fill("Write the labs plan");
     await f.getByRole("button", { name: "Plan hour" }).click();
     await f.getByRole("button", { name: "Close out" }).first().click();
-    await f.getByLabel("Actual activity").fill("Wrote the labs plan");
+    await f.getByLabel("What happened").fill("Wrote the labs plan");
     await f.getByRole("button", { name: "Save close-out" }).click();
     await f.getByText("completed", { exact: false }).first().waitFor();
     await f.getByRole("button", { name: "7-day patterns" }).click();
@@ -424,14 +431,14 @@ async function appLabs(s) {
     let f = await openApp("dev.mini.schedule", "Schedule");
     const views = f.getByRole("radiogroup", { name: "View" }).or(f.getByRole("group", { name: "View" })).or(f.getByRole("tablist", { name: "View" })).first();
     await views.waitFor();
-    assert.equal(await views.getByText("River", { exact: true }).count(), 0, "River is offered with the lab off");
+    assert.equal(await views.getByText("At a glance", { exact: true }).count(), 0, "River is offered with the lab off");
     await f.getByRole("button", { name: "New event" }).click();
     await f.getByLabel("Title").fill("Design review");
     await f.getByRole("button", { name: "Create event" }).click();
     await f.getByText("Design review").first().waitFor();
     await flip("river", true);
     f = await openApp("dev.mini.schedule", "Schedule");
-    await f.getByText("River", { exact: true }).first().click();
+    await f.getByText("At a glance", { exact: true }).first().click();
     const river = f.locator("section.river-view");
     await river.waitFor();
     assert.equal(await river.getAttribute("aria-label"), "The day as a river");
@@ -472,7 +479,7 @@ async function appLabs(s) {
     f = await openApp("dev.mini.schedule", "Schedule");
     await f.getByRole("button", { name: "New event" }).waitFor();
     assert.equal(await f.locator(".river-view").count(), 0, "the River stayed after the lab was turned off");
-    assert.equal(await f.getByText("River", { exact: true }).count(), 0, "River is still offered after the lab was turned off");
+    assert.equal(await f.getByText("At a glance", { exact: true }).count(), 0, "River is still offered after the lab was turned off");
   });
 }
 
@@ -600,7 +607,7 @@ async function portalLabs(browser) {
       assert.equal(made.status, "ok", `Team board did not take the task: ${JSON.stringify(made).slice(0, 300)}`);
       await flip("river", true);
       const f = await openApp("dev.mini.schedule", "Schedule");
-      await f.getByText("River", { exact: true }).first().click();
+      await f.getByText("At a glance", { exact: true }).first().click();
       const river = f.locator("section.river-view");
       await river.waitFor();
       await f.getByRole("button", { name: /^Next/ }).first().click();
@@ -636,7 +643,7 @@ try {
     const host = await startRealHost(binary, packages);
     try {
       const s = await session(browser, host);
-      if (only.has("page")) { console.log("Settings › Labs"); await labsPage(s); }
+      if (only.has("page")) { console.log("Settings › Advanced › Labs"); await labsPage(s); }
       if (only.has("apps")) { console.log("App labs"); await appLabs(s); }
       await s.page.close();
     } finally { await host.close(); }

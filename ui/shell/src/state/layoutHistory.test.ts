@@ -32,8 +32,8 @@ describe("layout history", () => {
     let h = emptyHistory;
     for (let i = 0; i < HISTORY_LIMIT + 5; i++) h = pushLayout(h, lay(1, item(`v${i}`)));
     expect(h.past).toHaveLength(HISTORY_LIMIT);
-    expect(h.past[0]!.items[0]!.id).toBe("v5");
-    expect(popLayout(h)!.layout.items[0]!.id).toBe(`v${HISTORY_LIMIT + 4}`);
+    expect(h.past[0].items[0].id).toBe("v5");
+    expect(popLayout(h)!.layout.items[0].id).toBe(`v${HISTORY_LIMIT + 4}`);
   });
 
   it("does not mutate the history it is given", () => {
@@ -60,7 +60,7 @@ describe("restoreDefaultLayout", () => {
   });
 
   it("falls back to the first pane, then the dock, and keeps params", () => {
-    expect(restoreDefaultLayout(lay(2, item("a"), item("b")), "zzz").items[0]!.id).toBe("a");
+    expect(restoreDefaultLayout(lay(2, item("a"), item("b")), "zzz").items[0].id).toBe("a");
     const only = restoreDefaultLayout(lay(1, item("d", "dock", { params: { x: 1 } })));
     expect(only.items).toEqual([{ id: "d", appId: "a", viewId: "d", slot: "pane", params: { x: 1 } }]);
   });

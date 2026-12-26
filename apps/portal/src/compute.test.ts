@@ -39,7 +39,7 @@ vi.mock("./kitx", async (original) => ({
   ...await original<typeof import("./kitx")>(),
   confirmDialog: confirm,
 }));
-import { grantBody, jobBody, jobIsOpen, jobStateLine, normJob, normPools, parseNumbers, retryAfterSeconds, runnerState, shareFull, shareLine, unallocated } from "./compute";
+import { grantBody, jobBody, jobIsOpen, jobStateLine, kindName, normJob, normPools, parseNumbers, resultWords, retryAfterSeconds, runnerState, shareFull, shareLine, unallocated } from "./compute";
 import { SECTIONS, can, canOpenSection } from "./perms";
 
 function need<T>(v: T | null | undefined, what: string): T {
@@ -74,12 +74,19 @@ describe("readings", () => {
     expect(shareFull(s)).toBe(false);
     expect(shareFull({ ...s, counts: { ...counts, queued: 5 } })).toBe(true);
   });
+  it("says a result in words, and leaves a shape it does not know to the technical details", () => {
+    expect(resultWords({ value: 16.5 })).toBe((16.5).toLocaleString());
+    expect(resultWords({ completion: " Ready. ", tokens: 1 })).toBe("Ready.");
+    expect(resultWords("Done")).toBe("Done");
+    for (const odd of [null, {}, { value: { a: 1 } }, [1, 2], { completion: "" }]) expect(resultWords(odd)).toBeNull();
+    expect([kindName("data.summarize"), kindName("later.kind")]).toEqual(["Number summary", "later.kind"]);
+  });
   it("names runner states, with drain and clean-up ahead of ready", () => {
     expect(runnerState({ status: "ready", online: true }).label).toBe("Ready");
     expect(runnerState({ status: "ready", online: false }).label).toBe("Offline");
     expect(runnerState({ status: "ready", online: true, needsCleanup: true }).label).toBe("Cleaning up");
     expect(runnerState({ status: "draining", online: true }).label).toBe("Finishing up");
-    expect(runnerState({ status: "drained", online: false }).label).toBe("Drained");
+    expect(runnerState({ status: "drained", online: false }).label).toBe("Takes no new jobs");
   });
   it("explains why a job is where it is, and never offers another host", () => {
     const j = normJob({ id: "j", state: "queued", waiting: "no_eligible_runner", attempts: 0, maxAttempts: 2 });
@@ -216,6 +223,27 @@ it("switches shared compute reads, clears the previous draft and ignores a late 
       ["bravo", "GET", jobsPath, undefined],
     ]);
     expect(request.mock.calls.every(([a, method]) => a !== "ambient-fixture" && method === "GET")).toBe(true);
+  } finally { view.close(); }
+});
+
+it("shows a job's answer with its record folded away, and says plainly what stopping a runner does", async () => {
+  const view = computeView();
+  request.mockReset().mockImplementation((_account, method, path) => {
+    if (method === "POST") return {};
+    if (path === jobsPath) return { jobs: [{ id: "j1", poolId: "pool-fixture", kind: "data.summarize", state: "done", result: { value: 42 } }] };
+    if (path === poolsPath) return { ...fixturePools("Fixture pool"), owned: [{ id: "mine", name: "Our pool", maxQueue: 20, teams: [], runners: [{ id: "run1", name: "Desk Mac", status: "ready", online: true }] }] };
+  });
+  try {
+    await view.show("alpha");
+    const jobs = view.root.querySelector('table[aria-label="Jobs"]') ?? view.root.querySelector("table");
+    expect(jobs?.textContent).toContain("Number summary");
+    expect(jobs?.querySelector("details")?.open).toBe(false);
+    expect(jobs?.querySelector("details")?.textContent).toContain('{"value":42}');
+    expect(view.root.textContent).toContain("No team can use this pool yet.");
+    const add = [...view.root.querySelectorAll<HTMLDetailsElement>("details.adm-addto")];
+    expect(add.map((d) => [d.querySelector("summary")?.textContent, d.open])).toEqual([["Give a team a share", true], ["Add a runner", false]]);
+    await act(async () => { view.root.querySelector<HTMLButtonElement>('button[aria-label="Stop taking new jobs on Desk Mac"]')?.click(); });
+    expect(request.mock.calls.filter(([, method]) => method === "POST").map(([, , path]) => path)).toEqual(["/compute/pools/mine/runners/run1/drain"]);
   } finally { view.close(); }
 });
 

@@ -6,7 +6,7 @@ import { useState } from "preact/hooks";
 import { Button, Checkbox, Dialog, Icon, MenuItem, Radio } from "@mini/kit";
 import { labFocusDim } from "../state/labSignals";
 import {
-  endFocus, focusDigest, focusDigestOpen, focusLog, focusNow, focusPrefs, focusRun, focusSheetOpen, focusWaiting, openFocusSheet,
+  endFocus, focusDigest, focusDigestOpen, focusDigestShown, focusLog, focusNow, focusPrefs, focusRun, focusSheetOpen, focusWaiting, openFocusSheet,
   runDigestAction, setFocusPrefs, showFocusDigest, startFocus,
 } from "../state/focusDim";
 import {
@@ -156,7 +156,7 @@ function Section({ title, items, d, close, empty }: { title: string; items: Focu
 
 /** The digest of the last block, opened when it ends (and again from the Controls menu or the command bar). */
 export function FocusDigestMount() {
-  const d = focusDigest.value;
+  const d = focusDigestShown.value;
   if (!d || !focusDigestOpen.value || !labFocusDim.value) return null;
   const close = () => { focusDigestOpen.value = false; };
   const waited = d.entries.filter((e) => e.outcome === "dot");

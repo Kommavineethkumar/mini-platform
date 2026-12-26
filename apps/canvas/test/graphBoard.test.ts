@@ -4,7 +4,7 @@
 import { describe, expect, it } from "vitest";
 import { ROOM_MAX } from "../src/collab";
 import {
-  boardToGraph, colorOfBox, fillOfNode, graphCost, graphToBoard, headOfArrow, kindOfNode, lossWords, nodeOfKind, treeCost, treeToBoard,
+  boardToGraph, colorOfBox, fillOfNode, graphCost, graphToBoard, headOfArrow, insideFrame, kindOfNode, lossWords, nodeOfKind, treeCost, treeToBoard,
   type BoardTarget, type PlaceResult, type PlacedDiagram,
 } from "../src/graphBoard";
 import { layoutGraph } from "../src/graph/layout";
@@ -224,6 +224,16 @@ describe("a graph onto the board", () => {
     const doc = applied(EMPTY, p);
     expect(doc.size).toBe(graphCost(graph).total);
     expect(new Set([...doc.values()].map((s) => s.parent.pos)).size).toBe(doc.size);
+  });
+});
+
+describe("a diagram dropped on a frame", () => {
+  it("is inside only when all of it fits", () => {
+    const doc = docOf([["f", box({ kind: "frame", w: 200, h: 100 })]]);
+    expect(insideFrame(doc, sid("f"), { x: 0, y: 0, w: 200, h: 100 })).toBe(true);
+    expect(insideFrame(doc, sid("f"), { x: 20, y: 0, w: 200, h: 100 })).toBe(false);
+    expect(insideFrame(doc, sid("f"), { x: -1, y: 0, w: 10, h: 10 })).toBe(false);
+    expect(insideFrame(doc, "root", { x: -900, y: 0, w: 5000, h: 10 })).toBe(true);
   });
 });
 

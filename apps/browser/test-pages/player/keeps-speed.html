@@ -1,0 +1,10 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>A course that keeps its speed</title>
+<style>body { font: 16px/1.5 system-ui, sans-serif; max-width: 40rem; margin: 3rem auto; padding: 0 1rem; }</style>
+<h1>A course that keeps its speed</h1>
+<audio id="a" controls><track kind="captions"></audio>
+<script src="sound.js"></script>
+<script>const a = document.getElementById("a"); a.src = toneUrl(20 * 60); a.addEventListener("ratechange", () => { if (a.playbackRate !== 1) a.playbackRate = 1; }); a.play().catch(() => {});</script>
+</html>

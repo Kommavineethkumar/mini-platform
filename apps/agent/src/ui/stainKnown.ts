@@ -3,7 +3,8 @@
 // - People: in a team workspace, the person's own address and the workspace's members, read from their own portal through
 //   the `portal.api` capability the Agent already has (`GET /me`, `GET /workspaces/<id>/members`). Kept in memory only, for
 //   the account and workspace they were read in, and read again when either changes. A personal workspace has no portal
-//   account, so it feeds nothing. Mini keeps no contact book the Agent can read, so contacts stay empty.
+//   account, so it feeds nothing. People is no source: it
+//   answers only what the person asks for (`people.lookup.v1`), so contacts stay empty.
 // - Sent: the addresses of sends the person allowed that ran and carried nothing from a web page (`sentRecipients`), kept
 //   in the Agent's own host storage on this device (ui/stainStorage.ts: never synced to another device or member), per
 //   workspace, capped, so a reload does not lose them. Forgotten from the memory sheet (StainSent.tsx).
@@ -11,6 +12,7 @@
 // None of this changes a call, the stain the host is told about or the host's card: a wash only changes what the Agent's
 // card says, and the host still asks with only Allow once and Don't allow.
 import type { Context } from "@mini/types";
+import { isTeamWorkspace } from "@mini/types/workspace";
 import { normalizeStain } from "../core/stain";
 
 const EMAIL = /^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/;
@@ -39,9 +41,9 @@ type PortalLike = { context?: Context; portal?: { request: <T>(account: string, 
 
 const bare = (id: string) => id.split("/").at(-1) ?? "";
 
-/** The account and team workspace people can be read for, or undefined (a personal or local workspace). */
+/** The account and team workspace people can be read for, or undefined (a personal workspace). */
 export function stainPeopleKey(c: Context | undefined): string | undefined {
-  if (!c?.account || !c.workspace || c.workspace.startsWith("local:") || !bare(c.workspace)) return undefined;
+  if (!isTeamWorkspace(c) || !bare(c.workspace)) return undefined;
   return `${c.account}\n${bare(c.workspace)}`;
 }
 

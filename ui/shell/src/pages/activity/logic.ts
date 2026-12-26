@@ -2,7 +2,11 @@
 import type { ActivityEvent } from "@mini/types";
 import { redactSecrets } from "../common/redact";
 import { actorGroup, actorLabel, type ActorGroup, type AppNames } from "../common/actors";
+import { isMiniAppId } from "@mini/types/appNames";
+import { appWords } from "../../state/askWords";
+import { intentOne } from "../../state/intents";
 import { summaryShown } from "../../state/summaryShown";
+import { REMINDER_FIRE } from "../../state/reminderTimersModel";
 import { numbersMasked } from "../../state/stainNumber";
 import { detailMasked, linesMasked } from "../../state/trustModel";
 
@@ -12,7 +16,7 @@ const WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Satur
 /** Monday = 0 ... Sunday = 6, for an ISO date (YYYY-MM-DD) read as a calendar day. */
 export function weekdayIndex(date: string): number {
   const [y, m, d] = date.split("-").map(Number);
-  const wd = new Date(Date.UTC(y!, (m ?? 1) - 1, d ?? 1)).getUTCDay(); // 0 = Sunday
+  const wd = new Date(Date.UTC(y, (m ?? 1) - 1, d ?? 1)).getUTCDay(); // 0 = Sunday
   return (wd + 6) % 7;
 }
 
@@ -20,14 +24,24 @@ export function weekdayIndex(date: string): number {
 export function heatDays(days: Stats["days"]): number[] {
   if (!days.length) return [];
   const sorted = [...days].sort((a, b) => a.date.localeCompare(b.date));
-  const pad = weekdayIndex(sorted[0]!.date);
+  const pad = weekdayIndex(sorted[0].date);
   return [...Array<number>(pad).fill(0), ...sorted.map((d) => d.count)];
+}
+
+/** What each cell of `heatDays` says when pointed at: "Thu, 24 Dec 2026: 25 actions". The cells that only fill the first week say nothing. */
+export function heatTitles(days: Stats["days"]): string[] {
+  if (!days.length) return [];
+  const sorted = [...days].sort((a, b) => a.date.localeCompare(b.date));
+  // A calendar day, not a moment: written in UTC, so no time zone moves it to the day before.
+  const day = new Intl.DateTimeFormat([], { weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+  const words = (d: Stats["days"][number]) => `${day.format(new Date(`${d.date}T00:00:00Z`))}: ${d.count === 0 ? "no actions" : d.count === 1 ? "1 action" : `${d.count.toLocaleString()} actions`}`;
+  return [...Array<string>(weekdayIndex(sorted[0].date)).fill(""), ...sorted.map(words)];
 }
 
 /** "Tuesday" when Tuesdays carry the most actions (weekdays only, as in A5). */
 export function busiestWeekday(days: Stats["days"]): string | undefined {
   const sums = Array<number>(7).fill(0);
-  for (const d of days) sums[weekdayIndex(d.date)]! += d.count;
+  for (const d of days) sums[weekdayIndex(d.date)] += d.count;
   const max = Math.max(...sums.slice(0, 5));
   return max > 0 ? WEEKDAYS[sums.indexOf(max)] : undefined;
 }
@@ -44,6 +58,48 @@ export function summarize(stats: Stats | undefined, events: readonly ActivityEve
   const denied = t.denied ?? t.grantsDenied ?? deniedEv;
   const runs = t.runs ?? new Set(events.map((e) => e.task).filter(Boolean)).size;
   return { actions, allowed, denied, runs };
+}
+
+/**
+ * A read made in the person's own name that went through: what the search bar asks each app while they type, a list a page
+ * loads. It changed nothing and nobody pressed it, and one search leaves a dozen, so the list folds these away until asked.
+ * A read that failed or was refused stays, and so does every read an agent or an app made.
+ */
+export function isLookUp(e: ActivityEvent): boolean {
+  return e.kind === "action.invoke" && e.actor.kind === "user" && e.result === "ok" && (e.detail as { sideEffect?: unknown } | undefined)?.sideEffect === "none";
+}
+
+/** How far apart two of the same may be and still be one line: longer than that, they are two occasions. */
+export const SAME_WITHIN_MS = 10 * 60_000;
+/** How many times a line stands for, when the first of them was, and the workspaces they were in, which a row does not say. */
+export interface Repeat { times: number; since: number; workspaces: readonly string[] }
+/**
+ * The same thing done again and again, with nothing in between, as one line: the newest, with how often. Only what went through folds;
+ * what failed, was refused or was decided is a line of its own. `line`: the words a row shows, so nothing that reads differently folds.
+ */
+export function foldRepeats(events: readonly ActivityEvent[], line: (e: ActivityEvent) => string): { rows: ActivityEvent[]; repeats: ReadonlyMap<string, Repeat> } {
+  const rows: ActivityEvent[] = [], repeats = new Map<string, Repeat>();
+  let last = "", before: ActivityEvent | undefined;
+  for (const e of events) {
+    const key = e.result === "ok" && e.kind !== "request.decided" && e.detail?.decision === undefined ? [e.kind, e.action, e.appId, e.task, JSON.stringify(e.actor), line(e)].join("\0") : "";
+    const head = rows[rows.length - 1];
+    if (key && head && before && key === last && before.at - e.at <= SAME_WITHIN_MS) {
+      const so = repeats.get(head.id), where = e.context?.workspace, places = so?.workspaces ?? (head.context?.workspace ? [head.context.workspace] : []);
+      repeats.set(head.id, { times: (so?.times ?? 1) + 1, since: e.at, workspaces: where && !places.includes(where) ? [...places, where] : places });
+    }
+    else rows.push(e);
+    last = key; before = e;
+  }
+  return { rows, repeats };
+}
+
+/** The apps with the most events in the range, busiest first, with each one's share of the busiest (0 to 1). */
+export function mostActive(events: readonly ActivityEvent[], range: RangeKey, max = 4, now = Date.now()): { appId: string; count: number; share: number }[] {
+  const since = sinceFor(range, now);
+  const counts = new Map<string, number>();
+  for (const e of events) if (e.appId && e.at >= since) counts.set(e.appId, (counts.get(e.appId) ?? 0) + 1);
+  const top = [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, max);
+  return top.map(([appId, count]) => ({ appId, count, share: count / (top[0]?.[1] ?? 1) }));
 }
 
 // ---------------------------------------------------------------- filters
@@ -198,12 +254,13 @@ export function resultView(e: ActivityEvent): { text: string; kind: "ok" | "dang
   if (d === "allow_task") return { text: "Allowed for the task", kind: "ok" };
   if (d === "allow_task_site") return { text: "Allowed on the site for the task", kind: "ok" };
   if (d === "answer") return { text: "Answered", kind: "ok" };
-  if (d === "allow_always") return { text: "Always allowed", kind: "ok" };
-  if (d === "deny") return { text: "Denied", kind: "danger" };
+  if (d === "allow_always") return { text: typeof e.detail?.endsAt === "number" ? "Allowed for a while" : "Always allowed", kind: "ok" };
+  if (d === "deny") return { text: "Not allowed", kind: "danger" };
   switch (e.result) {
     case "ok": return { text: "Done", kind: "ok" };
-    case "denied": return { text: "Denied", kind: "danger" };
-    case "pending": return { text: "Waiting", kind: "progress" };
+    case "denied": return { text: "Not allowed", kind: "danger" };
+    // The log says what happened then: a request was asked. Whether it still waits is the Requests page's to say.
+    case "pending": return e.kind === "request.created" ? { text: "Asked", kind: "neutral" } : { text: "Waiting", kind: "progress" };
     default: return { text: "Failed", kind: "danger" };
   }
 }
@@ -217,6 +274,30 @@ export function resultView(e: ActivityEvent): { text: string; kind: "ok" | "dang
  */
 export function eventSummaryShown(e: Pick<ActivityEvent, "kind" | "summary">): string {
   return summaryShown(typeof e.summary === "string" ? e.summary : "");
+}
+
+/** The name the host starts a line with (mini-contract `Actor::label`): the app's or run's id, "You", or the agent's own name. */
+function lineActor(actor: ActivityEvent["actor"]): string {
+  switch (actor.kind) {
+    case "user": return "You";
+    case "app": return actor.appId;
+    case "agent": return `Agent (${actor.runId})`;
+    case "external": return actor.name;
+    case "system": return "Mini";
+  }
+}
+
+/**
+ * What happened, without who did it: the list's What column and the sheet's heading stand beside a Who, so a line the host wrote
+ * as "You: Create a note" or "dev.mini.notes used files.read" reads "Create a note" and "Used files.read" there. Any other line
+ * is shown as it is. The search and the export keep the whole line.
+ */
+export function eventWhatShown(e: Pick<ActivityEvent, "kind" | "summary" | "actor">): string {
+  const line = typeof e.summary === "string" ? e.summary : "";
+  const who = lineActor(e.actor);
+  if (who && line.startsWith(`${who}: `) && line.length > who.length + 2) return summaryShown(line.slice(who.length + 2));
+  if (who && line.startsWith(`${who} used `)) return summaryShown(`U${line.slice(who.length + 2)}`);
+  return eventSummaryShown(e);
 }
 
 /**
@@ -246,13 +327,32 @@ export function whyShown<T extends { happened: string; details?: string }>(w: T)
  */
 export const callLineShown = (line: string): string => numbersMasked(line);
 
+/**
+ * An event's line in plain words: the app is named by its name, not its id, and is left out where the Who column says it already
+ * ("dev.mini.browser: Read Dashboard widgets" by Browser reads "Read Dashboard widgets"); where an app was installed is said by
+ * the workspace's name. Only for what is shown: the search and Export JSON keep the log's own line.
+ */
+export function eventLine(e: Pick<ActivityEvent, "kind" | "summary" | "actor"> & { action?: string | null }, apps: AppNames, workspaceName: (id: string) => string | undefined = () => undefined): string {
+  if (e.kind === "retention.sweep") return "Cleared old records";
+  // "Scheduled run of Tea (Every 6 minutes) finished": the host keeps a reminder as a schedule, and how long it waits is not how often it comes.
+  const reminded = e.kind === "schedule.run" && e.action === REMINDER_FIRE ? /^(?:Scheduled run|Run now|Run) of (.+) \([^()]*\) finished$/.exec(e.summary)?.[1] : undefined;
+  if (reminded) return / timer is up$/.test(reminded) ? reminded : `Reminder: ${reminded}`;
+  // "Check-ins sent create.task to Board (Add to the team board)": the Who column names the sender, and the intent's name is for apps.
+  const sent = e.kind === "intent.delivered" ? / sent ([a-z0-9][a-z0-9._-]*) to (.+?)(?: \([^()]*\))?$/i.exec(e.summary) : null;
+  if (sent?.[1] && sent[2]) return `Sent ${intentOne(sent[1])} to ${summaryShown(sent[2])}`;
+  let s = eventWhatShown(e);
+  s = s.replace(/ \((user|workspace:([^\s)]+))\)$/, (_m, scope: string, ws: string | undefined) => (scope === "user" ? "" : ` for ${(ws && workspaceName(ws)) || "one workspace"}`));
+  return s.replace(/\b(?:[a-z][a-z0-9-]*\.){2,}[a-z][a-z0-9-]*\b/g, (id) => apps[id] ?? (isMiniAppId(id) || (e.actor.kind === "app" && e.actor.appId === id) ? appWords(id) : id));
+}
+
 /** Plain name for an event kind such as `capability.call`. */
 export function kindLabel(kind: string): string {
   const m: Record<string, string> = {
     "action.invoke": "Action", "capability.call": "Capability", "request.decided": "Decision", "request.created": "Request",
-    "app.installed": "App installed", "app.uninstalled": "App removed", "app.updated": "App updated", "grant.revoked": "Grant revoked", "rule.changed": "Rule changed",
+    "app.installed": "App installed", "app.uninstalled": "App removed", "app.updated": "App updated", "grant.revoked": "Permission taken back", "grant.allowed": "Permission allowed", "rule.changed": "Rule changed",
+    "account.connected": "Account connected", "retention.sweep": "Clean-up",
   };
-  return m[kind] ?? kind.replace(/[._]/g, " ");
+  return m[kind] ?? kind.replace(/[._]/g, " ").replace(/^./, (c) => c.toUpperCase());
 }
 
 /** JSON file name and body for the Export button. */
@@ -265,7 +365,7 @@ export function exportPayload(events: ActivityEvent[], apps: AppNames, now = Dat
 
 /** Rule suggestion for "Make a rule..." from an event. */
 export function ruleFromEvent(e: ActivityEvent): { actionPattern: string; actorKind: "user" | "agent" | "external" | "any"; where: string } {
-  const pattern = e.action ?? (e.detail?.capability ? `cap:${e.detail.capability}${e.detail.op ? "." + e.detail.op : ""}` : "*");
+  const pattern = e.action ?? (e.detail?.capability ? `cap:${e.detail.capability}${e.detail.op ? `.${e.detail.op}` : ""}` : "*");
   const kind = e.actor.kind === "agent" ? "agent" : e.actor.kind === "external" ? "external" : e.actor.kind === "user" ? "user" : "any";
   const where = typeof e.detail?.site === "string" ? e.detail.site : typeof e.detail?.host === "string" ? e.detail.host : "*";
   return { actionPattern: pattern, actorKind: kind, where };

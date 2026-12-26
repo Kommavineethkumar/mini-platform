@@ -1,0 +1,43 @@
+/* A reading table (labs): the step that starts one or fills a cell, and how it is drawn in Preview. Kit tokens only. */
+.beside .rt-start { flex: 1; min-height: 0; height: auto; width: 100%; }
+.rt-team { display: flex; align-items: flex-start; gap: var(--sp-15); }
+.rt-team > svg { flex: none; margin-top: var(--sp-05); }
+.rt-rows { display: flex; flex-direction: column; gap: var(--sp-25); max-height: 260px; overflow: auto; padding: var(--sp-3); border-radius: var(--r-sm); box-shadow: inset 0 0 0 1px var(--hair); overflow-wrap: anywhere; }
+.rt-sets { min-width: 0; }
+.rt-columns { display: flex; flex-wrap: wrap; gap: var(--sp-15); margin: 0; padding: 0; list-style: none; }
+.rt-columns:empty { display: none; }
+.rt-columns li { display: inline-flex; align-items: center; gap: var(--sp-05); min-width: 0; padding-left: var(--sp-25); border-radius: var(--r-sm); background: var(--wash); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+
+.beside-strip.rt-add { flex-direction: column; flex-wrap: nowrap; align-items: stretch; gap: var(--sp-2); padding: var(--sp-3); }
+.rt-head { display: flex; align-items: flex-start; gap: var(--sp-2); }
+.rt-pick { display: flex; flex-wrap: wrap; gap: var(--sp-15); min-width: 0; }
+.rt-pick .lbl { flex: 1 0 100%; margin: 0; }
+
+.notes .md .rt { margin: 0 0 var(--sp-4); }
+.notes .md .rt .md-table { margin: 0; }
+.notes .md .rt :is(td, tbody th) { min-width: 110px; }
+.notes .md .rt td:not(.rt-empty) { min-width: 180px; }
+/* Which paper a row is stays in sight while the answers are scrolled sideways. */
+.notes .md .rt th:first-child { position: sticky; left: 0; max-width: 240px; border-right: var(--bw) solid var(--hair); }
+.notes .md .rt thead th:first-child { background: linear-gradient(var(--wash), var(--wash)) var(--ground); }
+.notes .md .rt tbody th { background: var(--ground); font-weight: var(--fw-medium); }
+.notes .md .rt tbody tr:last-child th { border-bottom-left-radius: calc(var(--r-md) - var(--bw)); }
+.notes.compact .md .rt th:first-child { max-width: 140px; }
+.rt-source, .rt-fill { padding: 0; border: 0; border-radius: var(--r-xs); background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.rt-source:hover { text-decoration: underline; text-underline-offset: 2px; }
+.rt-by { display: block; color: var(--muted); font-size: var(--fs-sm); font-weight: var(--fw-regular); }
+.notes .md .rt .rt-empty { padding: var(--sp-1); font-size: var(--fs-sm); }
+.rt-fill, .rt-empty > .muted { display: block; box-sizing: border-box; width: 100%; min-height: var(--hit-sm); padding: var(--sp-1) var(--sp-15); color: var(--muted); }
+.rt-fill { border: var(--bw) dashed var(--hair3); }
+.rt-fill:hover { background: var(--hover); color: var(--ink); }
+.rt :is(.rt-source, .rt-fill, .rt-n):focus-visible { outline: var(--bw-strong) solid var(--focus-ring); outline-offset: 1px; }
+.rt-part { display: block; }
+.rt-part + .rt-part { margin-top: var(--sp-1); }
+.rt-n { display: inline-block; min-width: 18px; margin-left: var(--sp-1); padding: 0 var(--sp-1); border: 0; border-radius: var(--r-xs); background: var(--wash); color: var(--link); font: inherit; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; text-align: center; }
+span.rt-n { color: var(--muted); }
+button.rt-n { cursor: pointer; }
+button.rt-n:hover { background: var(--hover); text-decoration: underline; }
+.rt-under { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-05) var(--sp-1); margin-top: var(--sp-15); font-size: var(--fs-sm); }
+.rt-count { display: inline-flex; align-items: center; gap: var(--sp-1); margin-right: var(--sp-1); color: var(--muted); font-variant-numeric: tabular-nums; }
+.rt-new { flex: 1 1 200px; max-width: 320px; }
+.rt-said { color: var(--ink2); }

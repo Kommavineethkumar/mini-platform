@@ -9,7 +9,7 @@ import { act } from "preact/test-utils";
 const store = vi.hoisted(() => ({ focusView: vi.fn(), deliverParams: vi.fn(), toast: vi.fn() }));
 vi.mock("../state/store", async () => {
   const { signal } = await import("@preact/signals");
-  return { ...store, appById: signal(new Map()) };
+  return { ...store, appById: signal(new Map()), activeWorkspaceId: signal(undefined) };
 });
 vi.mock("./focusReturn", () => ({ focusFrontView: vi.fn() }));
 vi.mock("../api/client", async (orig) => {
@@ -104,7 +104,7 @@ describe("a quote's way back", () => {
 
   it("records nothing with the lab off", async () => {
     labSeams.value = false;
-    expect(await quoteAcross(sel({ place: PDF_PLACE }), { item: "n", app: N, side: "right" }, "Notes", deps())).toEqual({ ok: false, note: "Living seams is off." });
+    expect(await quoteAcross(sel({ place: PDF_PLACE }), { item: "n", app: N, side: "right" }, "Notes", deps())).toEqual({ ok: false, note: "“Remember what moved between panes” is off." });
     expect(seamLog.value).toEqual([]);
   });
 });

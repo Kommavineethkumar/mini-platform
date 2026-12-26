@@ -1,5 +1,6 @@
 /** Local snippets and symbols available to the command palette (flow SRC-11). */
 import type { ClipboardEntry } from "../../state/desktopBridge";
+import { keepDamaged } from "../../state/keepDamaged";
 
 export interface Snippet { id: string; title: string; text: string }
 export { SYMBOLS, symbolMatches, type SymbolEntry, type SymbolGroup } from "./symbols";
@@ -10,20 +11,26 @@ export const BUILTIN_SNIPPETS: readonly Snippet[] = [
   { id: "clipboard", title: "Clipboard contents", text: "{clipboard}" },
 ];
 
-const KEY = "mini.palette.snippets.v1";
+export const SNIPPETS_KEY = "mini.palette.snippets.v1";
+
+const isSnippet = (entry: unknown): entry is Snippet => {
+  const s = entry as Partial<Snippet> | null;
+  return s !== null && typeof s === "object" && typeof s.id === "string" && typeof s.title === "string" && typeof s.text === "string";
+};
+/** Snippets that do not read are copied aside before anything is saved over them. Throws when there is no room for the copy. */
+const keepUnread = () => keepDamaged(SNIPPETS_KEY, (v) => Array.isArray(v) && v.every(isSnippet), "your saved snippets");
+
+/** The snippets that can be read in a stored list. */
+export const snippetsIn = (stored: unknown): Snippet[] => (Array.isArray(stored) ? stored.filter(isSnippet) : []);
 
 export function readSnippets(): Snippet[] {
-  try {
-    const value: unknown = JSON.parse(localStorage.getItem(KEY) ?? "[]");
-    if (!Array.isArray(value)) return [];
-    return value.filter((entry): entry is Snippet =>
-      entry !== null && typeof entry === "object" && typeof entry.id === "string" &&
-      typeof entry.title === "string" && typeof entry.text === "string");
-  } catch { return []; }
+  try { keepUnread(); } catch { /* no room for the copy: `saveSnippets` does not write over it */ }
+  try { return snippetsIn(JSON.parse(localStorage.getItem(SNIPPETS_KEY) ?? "[]")); } catch { return []; }
 }
 
 export function saveSnippets(snippets: Snippet[]): void {
-  localStorage.setItem(KEY, JSON.stringify(snippets));
+  keepUnread();
+  localStorage.setItem(SNIPPETS_KEY, JSON.stringify(snippets));
 }
 
 /** Placeholders Mini fills from the device: the date and time now, and the newest entry of the clipboard history. */

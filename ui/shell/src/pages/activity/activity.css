@@ -1,0 +1,55 @@
+/* The heading of each summary card, with what it counts at its end. */
+.act-h { display: flex; align-items: baseline; justify-content: space-between; gap: var(--sp-2); font-size: var(--fs-title); font-weight: var(--fw-semibold); letter-spacing: var(--track-title); line-height: var(--lh-tight); }
+.act-h > .muted { font-size: var(--fs-sm); font-weight: var(--fw-regular); letter-spacing: 0; }
+/* Activity's summary: the "Most active apps" card, each row a button that filters the list to that app. */
+.act-top { display: grid; gap: var(--sp-05); margin: var(--sp-2) calc(-1 * var(--sp-2)) 0; padding: 0; list-style: none; }
+.act-top button { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; column-gap: var(--sp-2); align-items: center; width: 100%; padding: var(--sp-15) var(--sp-2);
+  border: 0; border-radius: var(--r-sm); background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-body); text-align: start; cursor: default; transition: background var(--dur-fast) var(--ease); }
+.act-top button:hover { background: var(--hover); }
+.act-top button[aria-pressed="true"] { background: var(--fill2); font-weight: var(--fw-medium); }
+.act-top .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.act-top .count { color: var(--muted); }
+.act-top .bar { grid-column: 2 / -1; height: 3px; margin-top: var(--sp-1); border-radius: var(--r-pill); background: linear-gradient(var(--muted), var(--muted)) no-repeat left / var(--share) 100%, var(--hair); }
+.act-pair { display: grid; align-content: start; gap: var(--sp-4); }
+/* Two cards to a row: the third takes the next row whole, its two numbers side by side. */
+.act-sum { container-type: inline-size; }
+@container (min-width: 533px) and (max-width: 803px) { .act-pair { grid-column: 1 / -1; grid-template-columns: 1fr 1fr; } }
+/* What the list leaves out: the reads made in the person's own name. */
+/* The filters give way before the button drops to a line of its own. */
+.act-filters { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-25); }
+.act-filters > div { flex: 1 1 124px; min-width: 0; max-width: 170px; }
+.act-filters > div:first-child { flex: 2 1 150px; max-width: 240px; }
+.act-filters-end { display: flex; gap: var(--sp-2); margin-inline-start: auto; }
+.act-folded { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-1) var(--sp-2); font-size: var(--fs-sm); }
+/* The same thing done several times in a row is one line, which says how often. */
+.act-line { display: flex; align-items: baseline; gap: var(--sp-2); min-width: 0; }
+.act-line > :first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.act-times { flex: none; color: var(--muted); font-size: var(--fs-meta); }
+
+/* A list or a line that lays itself out by its own width. */
+.act-find, .act-list { container-type: inline-size; min-width: 0; }
+/* What happened, as a quiet timeline on one card: who, with their picture, then what, and the time at the end. The heads are read out
+   and not drawn, because the rows say what each part is. Only what did not go well has a colour. */
+.act-list:has(> .tbl, .tbl tbody) { padding: var(--sp-15); border-radius: var(--c-card-r, var(--r-3xl)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-lift)); }
+.act-list .tbl thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.act-list .tbl tbody tr td { height: calc(var(--hit-lg) + var(--sp-2)); border: 0; }
+.act-list .tbl tbody tr td:first-child { border-start-start-radius: var(--c-row-r, var(--r-lg)); border-end-start-radius: var(--c-row-r, var(--r-lg)); font-weight: var(--fw-medium); }
+.act-list .tbl tbody tr td:last-child { border-start-end-radius: var(--c-row-r, var(--r-lg)); border-end-end-radius: var(--c-row-r, var(--r-lg)); text-align: end; }
+.act-list .tbl tbody tr td:last-child .num { font-size: var(--fs-sm); }
+.act-actor { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: var(--c-tile-r, var(--r-md)); background: var(--fill2); }
+.act-ok { display: inline-flex; align-items: center; gap: var(--sp-1); color: var(--muted); font-size: var(--fs-sm); }
+.act-ok svg { color: var(--ok-ink); }
+@container (max-width: 480px) {
+  .act-folded > .btn { margin-inline-start: calc(-1 * var(--sp-2)); }
+  /* The list: who and when on one line, then what happened in full, then how it went, so nothing hides past the edge. */
+  .act-list .tbl, .act-list .tbl tbody { display: block; }
+  .act-list .tbl tbody tr { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-05) var(--sp-2); padding: var(--sp-25) var(--sp-2); border-radius: var(--c-row-r, var(--r-lg)); }
+  .act-list .tbl tbody tr td { display: block; max-width: 100%; height: auto; padding: 0; border: 0; border-radius: 0; background: none; }
+  .act-list .tbl tbody tr td:nth-child(4) { order: 2; }
+  .act-list .tbl tbody tr td:nth-child(1) { order: 1; flex: 1 1 0; min-width: 0; }
+  .act-list .tbl tbody tr td:nth-child(2) { order: 3; flex: 1 0 100%; white-space: normal; overflow-wrap: anywhere; }
+  .act-list .tbl tbody tr td:nth-child(3) { order: 4; }
+  .act-list .tbl tbody tr:not(.sel):hover { background: var(--hover); }
+  .act-list .tbl tbody tr.sel { background: var(--sel); }
+}
+@media (forced-colors: active) { .act-top button[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -2px; } }

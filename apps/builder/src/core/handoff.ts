@@ -7,6 +7,7 @@
 // the person's first ask, and its headings, buttons and fields, as a frame on Canvas). The app's code, its data and its other
 // turns stay here.
 import { readWorkScreen, type WorkScreen } from "@mini/sdk";
+import { taskLink, type TaskLink } from "@mini/sdk/taskLink";
 import type { Part } from "./app/changes";
 import { readSketchReview, type SketchReviewRef } from "./reviewFollows";
 
@@ -41,6 +42,9 @@ export function handoffId(random: () => number = Math.random): string {
   for (let i = 0; i < 16; i++) out += Math.floor(random() * 36).toString(36);
   return out;
 }
+
+/** "Add to a task…": the app's name and the params that open it here again (`projectParam`). Nothing else of the app travels. */
+export const toTask = (name: string, project: string): TaskLink => taskLink(name.trim() || "Untitled app", { view: "main", params: { project } });
 
 // ------------------------------------------------------------------ arriving: a prompt from Canvas or Creative
 
@@ -108,6 +112,51 @@ export function projectParam(params: unknown): string | null {
   const p = rec(params);
   return p && !(HANDOFF_KEY in p) && typeof p.project === "string" && PROJECT.test(p.project) ? p.project : null;
 }
+
+/** `{ nameProject }` in the view params: one of the person's apps whose name and icon they want to change (its row in Mini's sidebar). */
+export function nameProjectParam(params: unknown): string | null {
+  const p = rec(params);
+  return p && !(HANDOFF_KEY in p) && typeof p.nameProject === "string" && PROJECT.test(p.nameProject) ? p.nameProject : null;
+}
+
+/** `{ nameApp }` in the view params: an installed app, by its id in Mini, whose name and icon the person wants to change. */
+const INSTALLED = /^[a-z0-9][a-z0-9.-]{2,99}$/;
+export function nameAppParam(params: unknown): string | null {
+  const p = rec(params);
+  return p && !(HANDOFF_KEY in p) && typeof p.nameApp === "string" && INSTALLED.test(p.nameApp) ? p.nameApp : null;
+}
+
+/** `{ changeApp }` in the view params: an installed app, by its id in Mini, that the person wants to go on building. */
+export function changeAppParam(params: unknown): string | null {
+  const p = rec(params);
+  return p && !(HANDOFF_KEY in p) && typeof p.changeApp === "string" && INSTALLED.test(p.changeApp) ? p.changeApp : null;
+}
+
+/** `{ fixVibe: "org.you.stock", once }` in the view params: the app that the vibe check found something in, to put it right one time. A view that is opened again brings the same `once`. */
+export function fixVibeParam(params: unknown): { app: string; once: string } | null {
+  const p = rec(params);
+  return p && !(HANDOFF_KEY in p) && typeof p.fixVibe === "string" && INSTALLED.test(p.fixVibe) && typeof p.once === "string" && ID.test(p.once) ? { app: p.fixVibe, once: p.once } : null;
+}
+
+/** The intent that an app with shared records sends when the person wants something changed in it (sdk/js/src/teamBar.ts). */
+export const SUGGEST_INTENT = "builder.suggest";
+/** The app that sent it, in the word of Mini, which delivers it: what the app itself wrote is not read. */
+export function suggestParam(params: unknown): string | null {
+  const p = rec(params);
+  return p && !(HANDOFF_KEY in p) && p.intent === SUGGEST_INTENT && typeof p.from === "string" && INSTALLED.test(p.from) ? p.from : null;
+}
+
+/** `{ start: true }` in the view params: a new view of Builder that opens on Start. */
+export const startParam = (params: unknown): boolean => { const p = rec(params); return !!p && !(HANDOFF_KEY in p) && p.start === true; };
+/** `{ start: true, for: "agent-setup" }`, from the Agent's Setups: Start with Builder's own words for such an app in the box. Nothing is made until the person asks. */
+export const setupStartParam = (params: unknown): boolean => startParam(params) && rec(params)?.for === "agent-setup";
+
+/** `{ ready: "stock" }` or `{ ready: true }` in the view params: the list of ready-made apps, on one of them or on all. It opens and makes nothing. */
+export const readyParam = (params: unknown): string | true | null => {
+  const p = rec(params);
+  if (!p || HANDOFF_KEY in p) return null;
+  return p.ready === true ? true : typeof p.ready === "string" && /^[a-z]{2,20}$/.test(p.ready) ? p.ready : null;
+};
 
 /** The ids of hand-offs already offered, as stored: well-formed ids only, the newest last, at most HANDOFF_SEEN_MAX. */
 export function readSeen(stored: unknown): string[] {

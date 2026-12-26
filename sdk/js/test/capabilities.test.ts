@@ -28,7 +28,7 @@ describe("desktop session capabilities", () => {
   it("reads live facts with the app token and preserves pending and headless states", async () => {
     const report = {
       display: "wayland", globalShortcuts: null, notifications: "denied", tray: true, screenCapture: false,
-      browser: { engine: "webKitGtk", fullPageCapture: true, jpegCapture: true, siteBlocking: true, projectStores: true, clearProjectStore: false },
+      browser: { engine: "webKitGtk", fullPageCapture: true, jpegCapture: true, siteBlocking: true, projectStores: true, clearProjectStore: true },
     } satisfies import("@mini/types").DesktopCapabilities;
     const replies = [null, report, { ...report, globalShortcuts: false }];
     const { mini, calls } = await readyMini(() => ({ json: replies.shift() }));

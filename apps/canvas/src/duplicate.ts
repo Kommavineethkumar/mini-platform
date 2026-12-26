@@ -10,6 +10,7 @@
 // Nothing here sends anything, and a duplicate never deletes anything.
 import type { DiscardAnswer, DuplicateAnswer, DuplicateRequest } from "@mini/sdk";
 import { COLLAB_ROOM_NAME } from "@mini/types";
+import { isChatBoard } from "./chatBoard";
 import { COORDS, readRoom, type CanvasOp, type CanvasRoom } from "./collab";
 import { withoutMadeIn } from "./madeIn";
 import type { Shape, ShapeId } from "./model";
@@ -20,9 +21,10 @@ export const COPY_PREFIX = "canvas.copy.";
 export const MAX_MADE = 20;
 const TITLE_MAX = 120;
 
-/** The copy board named by view params `{board}`, or null for the shared board (anything else is ignored). */
+/** The board named by view params `{board}`: a copy or a chat's own (chatBoard.ts). Null for the shared board (anything else is ignored). */
 export function boardOf(params: unknown): string | null {
   const b = params && typeof params === "object" && !Array.isArray(params) ? (params as { board?: unknown }).board : undefined;
+  if (isChatBoard(b)) return b;
   return typeof b === "string" && b.startsWith(COPY_PREFIX) && b.length > COPY_PREFIX.length && COLLAB_ROOM_NAME.test(b) ? b : null;
 }
 

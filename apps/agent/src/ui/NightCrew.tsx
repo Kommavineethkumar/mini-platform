@@ -2,8 +2,8 @@
 // night in tokens, and in the morning a standup with what needs you at the top. "Set the budget, add a task, run the night."
 // Nothing runs until the person presses Run the night; Stop the night ends every colleague at once. Each colleague only
 // reads, within what the person already lets the Agent read (core/nightcrew.ts); what needs a yes becomes a question here.
-import { Button, Checkbox, Empty, Icon, IconButton, Pill, Select, Spinner, type BotAvatarState } from "@mini/kit";
-import { useEffect, useMemo, useState } from "preact/hooks";
+import { Button, Checkbox, Empty, Icon, IconButton, Pill, Select, Spinner, useListMotion, type BotAvatarState } from "@mini/kit";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import {
   BUDGET_MAX, BUDGET_MIN, BUDGET_STEP, CREW, boardColumns, crewMember, kindOf, memberFor, onDuty, shareOf, standup, standupLine, tokensLabel, usedWords,
   type CardState, type CrewBoard, type CrewCard, type CrewId,
@@ -116,7 +116,7 @@ function Crew({ desk, board }: { desk: NightCrewDesk; board: CrewBoard }) {
   const night = board.night;
   const live = desk.running;
   return (
-    <ul class="nc-crew" aria-label="The crew">
+    <ul class="nc-crew" aria-label="Your helpers">
       {CREW.map((m) => {
         const on = !board.offDuty.includes(m.id);
         const used = live || night ? night?.spent[m.id] ?? 0 : 0;
@@ -154,7 +154,7 @@ function Card({ desk, card, view, live, source }: { desk: NightCrewDesk; card: C
   const wrote = card.kind === "task" ? card.result : card.kind === "review" ? source?.result : undefined;
   const what = card.kind === "review" ? "the draft" : "what it wrote";
   return (
-    <li class={`nc-card is-${card.state} is-${card.kind}`} data-card={card.id}>
+    <li class={`nc-card is-${card.state} is-${card.kind}`} data-card={card.id} data-flip-key={card.id}>
       <div class="nc-ctitle">
         {label && <Pill kind={card.kind === "question" ? "warn" : "agent"}>{label}</Pill>}
         <span>{card.title}</span>
@@ -163,7 +163,9 @@ function Card({ desk, card, view, live, source }: { desk: NightCrewDesk; card: C
       {wrote && (
         <>
           <button type="button" class="nc-more muted" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? `Hide ${what}` : `Show ${what}`}</button>
-          {open && <div class="nc-result">{wrote}</div>}
+          {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling block must take focus so the keyboard can scroll it. */}
+          {/* biome-ignore lint/a11y/useSemanticElements: a named box to scroll, not a section of the page */}
+          {open && <div class="nc-result" role="group" aria-label={card.kind === "review" ? "The draft" : "What it wrote"} tabIndex={0}>{wrote}</div>}
         </>
       )}
       <div class="nc-cact">
@@ -184,17 +186,20 @@ function Board({ desk, board, view }: { desk: NightCrewDesk; board: CrewBoard; v
   const done = cols.done.length > 0;
   const empty = !board.cards.length;
   const byId = new Map(board.cards.map((c) => [c.id, c]));
+  // A task added, sent back to the queue or removed: its card is seen to arrive, travel or go.
+  const columns = useRef<HTMLDivElement>(null);
+  useListMotion(columns, COLUMNS.flatMap(([state]) => cols[state].map((c) => c.id)));
   // All four columns stand in every state, the empty board and Working while nothing runs included, so the tracks keep
   // their width when the first card is added or a night starts or ends, and nothing jumps. An empty board says so once,
   // quietly, under Queue; the other columns stay blank rather than repeat it.
   return (
-    <div class="nc-board">
+    <div ref={columns} class="nc-board">
       {COLUMNS.map(([state, name]) => {
         const cards = cols[state];
         return (
           <section class={`nc-col is-${state}`} aria-label={name}>
             <h3 class="nc-colh">{name}<span class="muted num">{cards.length}</span>{state === "done" && done && !desk.running && <button type="button" class="nc-link" onClick={() => desk.clearDone()}>Clear</button>}</h3>
-            {cards.length ? <ul>{cards.map((c) => <Card desk={desk} card={c} view={view} live={desk.running} source={c.from ? byId.get(c.from) : undefined} />)}</ul> : empty ? state === "queue" && <p class="muted nc-none">Nothing queued yet.</p> : <p class="muted nc-none">{state === "queue" ? "Nothing queued." : state === "need" ? "Nothing waits on you." : state === "working" ? "Nobody is on a card." : "Nothing yet."}</p>}
+            {cards.length ? <ul>{cards.map((c) => <Card key={c.id} desk={desk} card={c} view={view} live={desk.running} source={c.from ? byId.get(c.from) : undefined} />)}</ul> : empty ? state === "queue" && <p class="muted nc-none">Nothing queued yet.</p> : <p class="muted nc-none">{state === "queue" ? "Nothing queued." : state === "need" ? "Nothing waits on you." : state === "working" ? "Nobody is on a card." : "Nothing yet."}</p>}
           </section>
         );
       })}
@@ -256,7 +261,7 @@ function Standup({ board, view }: { board: CrewBoard; view: NightCrewHostView })
           </ul>
         </>
       ) : saysNone ? null : <p>Nothing is waiting on you.</p>}
-      <h4>The crew</h4>
+      <h4>Your helpers</h4>
       <ul class="nc-lines">{s.lines.map((l) => <li title={l.on ? tokensTitle(l.used, l.share) : undefined}>{standupLine(l)}</li>)}</ul>
     </aside>
   );
@@ -274,14 +279,14 @@ export function NightCrew({ host, view }: { host: NightCrewHost; view: NightCrew
   const canRun = desk.loaded && !desk.running && !desk.elsewhere && crew.length > 0 && queued > 0;
   const runWhy = !crew.length ? "Put someone on duty first." : !queued ? "Add a task to the queue first." : desk.elsewhere ? "The night is running in another Agent window." : undefined;
   // Turned off while this view is open: the night has been stopped (desk.follow) and nothing here can start or change one.
-  if (desk.off) return <Empty icon="kanban" title="The night crew is off" sub="Turn it on in Settings › Labs › The night crew." />;
+  if (desk.off) return <Empty icon="kanban" title="Overnight tasks are off" sub="Turn it on in Settings › Advanced › Labs › Overnight tasks for helpers." />;
   if (!desk.loaded) return <div class="nc-page"><Spinner size={16} /></div>;
   return (
     <div class="nc-page">
       <header class="nc-head">
         <div>
-          <h2><Icon name="kanban" size={16} /> The night crew</h2>
-          <p class="muted">Three colleagues work through the queue while you are away, then leave you a standup. They only read what you already let the Agent read: anything that needs your yes is not done and waits for you here. Nothing is sent, and the board stays on this device.</p>
+          <h2><Icon name="kanban" size={16} /> Overnight tasks</h2>
+          <p class="muted">Three helpers work through the queue while you are away, then leave you a standup. They only read what you already let the Agent read: anything that needs your yes is not done and waits for you here. Nothing is sent, and the board stays on this device.</p>
         </div>
         <Pill kind="agent">Labs</Pill>
       </header>
@@ -294,7 +299,7 @@ export function NightCrew({ host, view }: { host: NightCrewHost; view: NightCrew
         {desk.running
           ? <Button kind="danger" icon="stop" onClick={() => desk.stop()}>Stop the night</Button>
           : <Button kind="primary" icon="play" disabled={!canRun} title={runWhy} onClick={() => void desk.run()}>Run the night</Button>}
-        {desk.running && <span class="muted nc-live"><Spinner size={10} /> The night is running. Keep this view open; Stop ends every colleague at once.</span>}
+        {desk.running && <span class="muted nc-live"><Spinner size={10} /> The night is running. Keep this view open; Stop ends every helper at once.</span>}
       </div>
       <p class="muted nc-note" title="Counted in tokens, the same unit as each run's own limit.">The budget is split evenly between those on duty. A colleague who runs out of its share stops where it is and says why.</p>
       {desk.error && <p class="nc-err" role="alert">{desk.error}</p>}

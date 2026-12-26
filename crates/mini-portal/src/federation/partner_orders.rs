@@ -105,14 +105,14 @@ impl Review {
     }
 }
 
-fn org_for(tx: &mut dyn Tx, user: &User, key: &str) -> MiniResult<String> {
+fn org_for(tx: &mut Tx<'_>, user: &User, key: &str) -> MiniResult<String> {
     let org = find_org(tx, key)?;
     perm::require(tx, user, Perm::ManageOrg, &Target::Org(org.id.clone()))?;
     Ok(org.id)
 }
 
 fn plan(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     user: &User,
     org: &str,
     input: &ProposalIn,
@@ -133,7 +133,7 @@ fn plan(
         blockers.push(json!({"code": "share_pilot_off", "message": "The partner collaboration pilot is off."}));
     }
     if !org_policy(tx, org)?.reaches(&Peer::Remote(host.clone()), None) {
-        blockers.push(json!({"code": "federation_denied", "message": "This organization does not exchange mail with that Portal."}));
+        blockers.push(json!({"code": "federation_denied", "message": "This organisation does not exchange mail with that Portal."}));
     }
     let address = recipient.to_string();
     // Identifies canonical terms, never their authority or the partner's reachability.
@@ -500,7 +500,7 @@ fn already_proposed() -> MiniError {
 }
 
 fn outgoing(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     user: &User,
     org: &str,
     request: &str,
@@ -540,7 +540,7 @@ fn outgoing(
     })
 }
 
-fn receipt_json(tx: &mut dyn Tx, receipt: &ProposalReceipt) -> MiniResult<Value> {
+fn receipt_json(tx: &mut Tx<'_>, receipt: &ProposalReceipt) -> MiniResult<Value> {
     // The outbox's old "delivered" flag means the peer answered, not that the recipient accepted delivery.
     // New terminal results are recorded separately and survive the outbox's retention sweep.
     let delivery = if let Some(final_delivery) = &receipt.final_delivery {
@@ -760,7 +760,7 @@ struct WithdrawalCandidate {
     condition: String,
 }
 
-fn withdrawal_candidate(tx: &mut dyn Tx, receipt: &ProposalReceipt) -> MiniResult<WithdrawalCandidate> {
+fn withdrawal_candidate(tx: &mut Tx<'_>, receipt: &ProposalReceipt) -> MiniResult<WithdrawalCandidate> {
     let row = tx.partner_order_draft(&receipt.org, &receipt.author, &receipt.request)?
         .ok_or_else(not_available)?;
     let (revision, digest, objective, condition) = match tx.partner_proposal_counter(&receipt.message)? {
@@ -770,7 +770,7 @@ fn withdrawal_candidate(tx: &mut dyn Tx, receipt: &ProposalReceipt) -> MiniResul
     Ok(WithdrawalCandidate { revision, digest, recipient: row.proposal.recipient, objective, condition })
 }
 
-fn withdrawal_closed(tx: &mut dyn Tx, receipt: &ProposalReceipt) -> MiniResult<bool> {
+fn withdrawal_closed(tx: &mut Tx<'_>, receipt: &ProposalReceipt) -> MiniResult<bool> {
     Ok(tx.partner_proposal_acceptance(&receipt.message)?.is_some()
         || tx.partner_counter_decision(&receipt.message)?.is_some())
 }
@@ -931,7 +931,7 @@ fn not_available() -> MiniError {
 /// Resolve the origin's structured proposal, not the human-readable text of a DM.
 /// Both the named human and their signing Portal must match the original delivered share.
 fn for_recipient(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     origin: &Host,
     signer: &Host,
     request: ReviewWire,
@@ -956,7 +956,7 @@ fn for_recipient(
     }
     let stopped = || {
         coded(
-            MiniError::forbidden("The sender's organization no longer provides this proposal."),
+            MiniError::forbidden("The sender's organisation no longer provides this proposal."),
             "partner_proposal_review_stopped",
             json!({}),
         )
@@ -1084,7 +1084,7 @@ async fn partner_review_response(
 }
 
 fn accept_reviewed(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     origin: &Host,
     signer: &Host,
     input: ReviewWire,
@@ -1296,7 +1296,7 @@ struct ReviewAnswer {
 }
 
 fn local_review_key(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     user: &User,
     org: &str,
     input: &ReceivedIn,
@@ -1312,7 +1312,7 @@ fn local_review_key(
     if !org_policy(tx, &org.id)?.reaches(&key.portal, None) {
         return Err(coded(
             MiniError::forbidden(
-                "This organization no longer exchanges proposals with that Portal.",
+                "This organisation no longer exchanges proposals with that Portal.",
             ),
             "partner_proposal_local_policy",
             json!({}),
@@ -1498,7 +1498,7 @@ async fn check_current_local_access(
             if !org_policy(tx, &local_org.id)?.admits(&key.portal, &source_org) {
                 return Err(coded(
                     MiniError::forbidden(
-                        "This organization no longer exchanges proposals with that team.",
+                        "This organisation no longer exchanges proposals with that team.",
                     ),
                     "partner_proposal_local_policy",
                     json!({}),
@@ -1648,7 +1648,7 @@ fn counter_json(row: &CounterRecord, decision: Option<&CounterDecision>) -> Valu
     })
 }
 
-fn counter_state(tx: &mut dyn Tx, message: &str, row: &CounterRecord) -> MiniResult<Value> {
+fn counter_state(tx: &mut Tx<'_>, message: &str, row: &CounterRecord) -> MiniResult<Value> {
     let decision = tx.partner_counter_decision(message)?;
     let mut value = counter_json(row, decision.as_ref());
     if tx.partner_proposal_withdrawal(message)?.is_some() {
@@ -1658,7 +1658,7 @@ fn counter_state(tx: &mut dyn Tx, message: &str, row: &CounterRecord) -> MiniRes
 }
 
 fn counter_reviewed(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     origin: &Host,
     signer: &Host,
     input: CounterWire,
@@ -1725,7 +1725,7 @@ fn counter_reviewed(
     Ok(json!({"message":message,"counter":counter_json(&row, None)}))
 }
 
-fn sender_counter_view(tx: &mut dyn Tx, receipt: &ProposalReceipt) -> MiniResult<Value> {
+fn sender_counter_view(tx: &mut Tx<'_>, receipt: &ProposalReceipt) -> MiniResult<Value> {
     let row = tx
         .partner_order_draft(&receipt.org, &receipt.author, &receipt.request)?
         .ok_or_else(not_available)?;

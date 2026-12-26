@@ -89,10 +89,11 @@ describe("the stage's Compare", () => {
     expect(button("Compare")).toBeUndefined();
   });
 
-  it("is off, and says why, until there is a change to compare", () => {
+  it("shows only when there is a version before to compare with", () => {
     stage({ before: null });
-    expect(button("Compare")?.disabled).toBe(true);
-    expect(button("Compare")?.title).toContain("make a change first");
+    expect(button("Compare")).toBeUndefined();
+    stage({ before: beforeOf(app()) });
+    expect(button("Compare")?.disabled).toBe(false);
   });
 
   it("lays the version before over the app, moves the line by keys, and Esc stops", async () => {
@@ -102,7 +103,7 @@ describe("the stage's Compare", () => {
     expect(frames).toHaveLength(2);
     const before = root.querySelector<HTMLIFrameElement>(".bd-compare-before");
     expect(before?.getAttribute("srcdoc")).toContain("Old");
-    expect(before?.getAttribute("sandbox")).toBe("allow-scripts allow-modals allow-downloads");
+    expect(before?.getAttribute("sandbox")).toBe("allow-scripts allow-forms allow-modals allow-downloads");
     const line = root.querySelector<HTMLElement>('[role="slider"]');
     expect(line?.getAttribute("aria-valuenow")).toBe("50");
     await act(async () => { line?.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true })); });

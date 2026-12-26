@@ -61,12 +61,12 @@ const drawOver = () => act(() => render(h("div", {}, h(TapePreviewMount, {}), h(
 describe("Tape in the sidebar", () => {
   it("shows the legend and the film, newest first, each frame said in words", () => {
     act(() => render(h(TapeList, {}), root));
-    expect(root.querySelector(".tp-legend")?.textContent).toContain("On the tape: which panes stood where, how they were split, and each page's address.");
-    expect(root.querySelector(".tp-legend")?.textContent).toContain("Not on the tape: what you read or typed, page text, or pictures of the screen.");
+    expect(root.querySelector(".tp-legend")?.textContent).toContain("What is kept: which panes stood where, how they were split, and each page's address.");
+    expect(root.querySelector(".tp-legend")?.textContent).toContain("What is not kept: what you read or typed, page text, or pictures of the screen.");
     expect(root.querySelector(".tp-legend")?.textContent).toContain("30 days");
     expect(frames().map((f) => f.dataset.frame)).toEqual(["c", "b", "a"]);
-    expect(frames()[2]!.getAttribute("aria-label")).toBe("Today, 10:00 AM: Browser at github.com/mini/pull/12, Notes");
-    expect(frames()[1]!.getAttribute("aria-label")).toContain("A private pane, Notes");
+    expect(frames()[2].getAttribute("aria-label")).toBe("Today, 10:00 AM: Browser at github.com/mini/pull/12, Notes");
+    expect(frames()[1].getAttribute("aria-label")).toContain("A private pane, Notes");
     expect(frames().filter((f) => f.tabIndex === 0)).toHaveLength(1);
     expect(root.textContent).not.toMatch(/—|–/);
   });
@@ -74,7 +74,7 @@ describe("Tape in the sidebar", () => {
   it("turns the panes into a diagram on hover, puts the desk back on Enter twice, and comes back on Escape", () => {
     act(() => render(h(TapeList, {}), root));
     drawOver();
-    act(() => { frames()[2]!.dispatchEvent(new PointerEvent("pointerenter")); });
+    act(() => { frames()[2].dispatchEvent(new PointerEvent("pointerenter")); });
     expect(tapePreview.value).toBe("a");
     drawOver();
     const pre = over.querySelector('[data-testid="tape-preview"]')!;
@@ -84,17 +84,17 @@ describe("Tape in the sidebar", () => {
     act(() => { root.querySelector(".tp-film")!.dispatchEvent(new PointerEvent("pointerleave")); });
     expect(tapePreview.value).toBeNull();
 
-    const f = frames()[2]!;
+    const f = frames()[2];
     f.focus();
     key(f, "Escape");
     key(f, "Enter");
     expect(tapePreview.value).toBe("a");
-    expect(frames()[2]!.getAttribute("aria-pressed")).toBe("true");
+    expect(frames()[2].getAttribute("aria-pressed")).toBe("true");
     expect(root.querySelector(".tp-step")?.textContent).toBe("Put the desk back like this");
-    key(frames()[2]!, "Escape");
+    key(frames()[2], "Escape");
     expect(tapePreview.value).toBeNull();
-    key(frames()[2]!, "Enter");
-    key(frames()[2]!, "Enter");
+    key(frames()[2], "Enter");
+    key(frames()[2], "Enter");
     expect(columns(layout.value).map((c) => c.appId)).toEqual(["browser", "notes"]);
     expect(tapePreview.value).toBeNull();
     expect(undoLayout()).toBe(true);
@@ -103,12 +103,12 @@ describe("Tape in the sidebar", () => {
 
   it("moves between frames with the arrow keys", () => {
     act(() => render(h(TapeList, {}), root));
-    frames()[0]!.focus();
-    key(frames()[0]!, "ArrowDown");
+    frames()[0].focus();
+    key(frames()[0], "ArrowDown");
     expect(document.activeElement).toBe(frames()[1]);
-    key(frames()[1]!, "End");
+    key(frames()[1], "End");
     expect(document.activeElement).toBe(frames()[2]);
-    key(frames()[2]!, "Home");
+    key(frames()[2], "Home");
     expect(document.activeElement).toBe(frames()[0]);
   });
 
@@ -116,7 +116,7 @@ describe("Tape in the sidebar", () => {
     localStorage.setItem(TAPE_KEY, JSON.stringify({ moments: [{ id: "x", at: at(12), until: at(12, 5), mode: 1, weights: [1], workspace: "", panes: [{ col: 0, blank: true }] }] }));
     __resetTapeForTests(); labTape.value = true;
     act(() => render(h(TapeList, {}), root));
-    act(() => frames()[0]!.click());
+    act(() => frames()[0].click());
     expect(root.querySelector(".tp-step")).toBeNull();
     expect(root.querySelector(".tp-note")?.textContent).toContain("nothing to put back");
   });
@@ -125,7 +125,7 @@ describe("Tape in the sidebar", () => {
     sidebarLayout.value = "rooms";
     act(() => render(h(TimeRibbon, {}), root));
     const r = root.querySelector<HTMLButtonElement>('[data-testid="time-ribbon"]')!;
-    expect(r.getAttribute("aria-label")).toBe("Time ribbon: 3 moments today. Open Tape");
+    expect(r.getAttribute("aria-label")).toBe("Desk history: 3 moments today. Open it");
     expect(root.querySelectorAll(".tp-mark")).toHaveLength(3);
     act(() => r.click());
     expect(sidebarLayout.value).toBe("tape");
@@ -200,7 +200,7 @@ describe("the sidebar", () => {
     act(() => { sidebarLayout.value = "tape"; });
     act(() => render(h(Sidebar, { sheet: true }), root));
     expect(root.querySelector(".tp-body")).toBeNull();
-    expect(root.querySelector(".sb-scroll")?.getAttribute("aria-label")).toBe("Thread");
+    expect(root.querySelector(".sb-scroll")?.getAttribute("aria-label")).toBe("Tabs and items");
     expect(root.querySelector('[data-testid="time-ribbon"]')).toBeNull();
     // The layouts wait behind the menu's "Layout: …" row, which shows them in place.
     // In a browser the menu's backdrop takes the click that closes it; here the click reaches the button and keeps the same
@@ -209,13 +209,13 @@ describe("the sidebar", () => {
       act(() => root.querySelector<HTMLButtonElement>('[aria-label="Sidebar menu: layout"]')!.click());
       act(() => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((m) => m.textContent?.startsWith("Layout: "))?.click());
       return [...document.querySelectorAll('[role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"]')].map((m) => m.textContent ?? ""); };
-    expect(menu().some((t) => t.startsWith("Tape"))).toBe(false);
+    expect(menu().some((t) => t.startsWith("Desk history"))).toBe(false);
     act(() => root.querySelector<HTMLButtonElement>('[aria-label="Sidebar menu: layout"]')!.click());
     act(() => { labTape.value = true; });
-    expect(menu().some((t) => t.startsWith("Tape"))).toBe(true);
+    expect(menu().some((t) => t.startsWith("Desk history"))).toBe(true);
     act(() => root.querySelector<HTMLButtonElement>('[aria-label="Sidebar menu: layout"]')!.click());
     expect(root.querySelector(".tp-body")).not.toBeNull();
-    expect(root.querySelector(".sb-scroll")?.getAttribute("aria-label")).toBe("Tape");
+    expect(root.querySelector(".sb-scroll")?.getAttribute("aria-label")).toBe("Desk history");
     expect(root.querySelector('[data-testid="time-ribbon"]')).toBeNull();
     act(() => { sidebarLayout.value = "rooms"; });
     expect(root.querySelector('[data-testid="time-ribbon"]')).not.toBeNull();

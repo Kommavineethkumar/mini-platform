@@ -1,13 +1,17 @@
 // The personal board: what Team board is in a local workspace, where there is no organisation portal to reach.
-// One `storage.kv` key per local workspace holds its columns' tasks and comments. It speaks the same `BoardApi` as the
-// portal client, so the board view, the task sheet and the worker's actions work on it unchanged.
+// One `storage.kv` key per local workspace holds its columns' tasks and comments; a long board has more (boardParts.ts). It speaks
+// the same `BoardApi` as the portal client, so the board view, the task sheet and the worker's actions work on it unchanged.
 // No DOM and no host calls here: the view and the worker each pass their own `KvStore`.
+import { isStill } from "@mini/sdk/undo";
 import { addressParts, parseAddress, userAddress, workMoveAllowed, type BotAddress, type TaskAssignee } from "@mini/types";
-import { assigneeKind, bare, isAssignedTo, isBotTask, moveLocal } from "./core";
+import { assigneeKind, bare, groupByColumn, isAssignedTo, isBotTask, moveLocal, standsAt } from "./core";
 import type { AssigneeIn, BlockedBy, Board, BoardData, Column, Comment, Ctx, FieldDef, FieldValues, Milestone, MyTask, Person, Risk, Task, TaskWork, WorkState } from "./core";
 import type { BoardApi, ListFilter, MilestoneIn, MilestonePatch, MoveArgs, NewTask, TaskPatch } from "./portal";
+import { boardIsFull, boardOrNothing, type Kept, layOut, partKey, readKept, withOdd } from "./boardParts";
 import { MAX_DEPENDENCIES } from "./plan";
+import { untouchedSample, type ProjectPlan } from "./projectPlan";
 import type { DecisionRecord, WorkDecision } from "./decisions";
+import type { ImportRecord } from "./bringPlan";
 
 /** The little of `storage.kv` the personal board needs. */
 export interface KvStore {
@@ -19,6 +23,8 @@ export interface KvStore {
    * (`storage.kv` `compareExchange`): no write of one ever erases the other's.
    */
   compareExchange?(key: string, expected: unknown, replacement: unknown): Promise<boolean>;
+  /** Writes `entries` and deletes `gone` together, only while `key` is still `expected` (`storage.kv` `compareExchangeMany`). */
+  swapMany?(key: string, expected: unknown, entries: Record<string, unknown>, gone: string[]): Promise<boolean>;
 }
 
 /**
@@ -47,13 +53,20 @@ export const PERSONAL_FIELDS: FieldDef[] = [{
 
 /** `taskId` waits on `dependsOn`. Milestones and blockers are optional: a board saved before they existed has neither. */
 export interface PersonalDep { taskId: string; dependsOn: string }
-export interface PersonalState { v: 1; seq: number; createdAt: number; tasks: Task[]; comments: Comment[]; milestones?: Milestone[]; deps?: PersonalDep[] }
+export interface PersonalState { v: 1; seq: number; createdAt: number; tasks: Task[]; comments: Comment[]; milestones?: Milestone[]; deps?: PersonalDep[]; /** What was imported, the newest first, so it can be taken back (bringBoard.ts). */ imports?: PersonalImport[] }
+export interface PersonalImport extends ImportRecord { /** The milestone it made for its tasks. */ milestoneId?: string }
+
+/** A task as it was when it was deleted, with what went with it: enough to put it back. */
+export interface DeletedTask { task: Task; /** Where it was in its column. */ index: number; comments: Comment[]; deps: PersonalDep[] }
+
+/** What setting up a project did (projectPlan.ts): enough to take all of it back. */
+export interface ProjectMade { milestoneId: string; name: string; added: string[]; removed: DeletedTask[] }
 
 const me = { id: PERSONAL_ME.id, name: PERSONAL_ME.name };
 const notFound = () => Object.assign(new Error("That task is no longer on your personal board."), { code: "not_found" });
 const fixedSetup = () => new Error("A personal board keeps a simple To do, Doing, Done setup. Board settings and templates belong to organisation boards.");
 
-function makeTask(workspace: string, id: string, now: number, t: Partial<Task> & Pick<Task, "title" | "column" | "order">): Task {
+export function makeTask(workspace: string, id: string, now: number, t: Partial<Task> & Pick<Task, "title" | "column" | "order">): Task {
   return {
     id, boardId: personalKey(workspace), workspaceId: bare(workspace), projectId: null,
     notes: "", assignee: null, assigneeLabel: null, due: null, labels: [], fields: {}, createdBy: me, via: null, createdAt: now, updatedAt: now, commentCount: 0,
@@ -61,30 +74,36 @@ function makeTask(workspace: string, id: string, now: number, t: Partial<Task> &
   };
 }
 
-const taskId = (now: number, seq: number) => `tsk_${now.toString(36)}${seq.toString(36).padStart(3, "0")}`;
+export const taskId = (now: number, seq: number) => `tsk_${now.toString(36)}${seq.toString(36).padStart(3, "0")}`;
 
 /** A first board that shows what it is for: three real starting points, never an empty page. */
 export function seedState(workspace: string, now = Date.now()): PersonalState {
   const tasks = [
     makeTask(workspace, taskId(now, 1), now, {
-      title: "Explore the files in this workspace", column: "todo", order: 0, labels: ["Getting started"], fields: { priority: "medium" },
-      notes: "Open Files and skim the main folders. Jot down anything that needs attention (a stale README, a TODO, a config to tidy) and add each one here as its own card.",
+      title: "Move this card to Doing", column: "todo", order: 0, labels: ["Getting started"], fields: { priority: "medium" },
+      notes: "Drag it across, or press Alt with the right arrow while the card is selected. That is how a task says you have started. Move it on to Done when you have finished.",
     }),
     makeTask(workspace, taskId(now, 2), now, {
       title: "Hand a task to the Agent", column: "todo", order: 1, labels: ["Agent"], fields: { priority: "high" },
       notes: "Pick a card and press Run with Agent. The Agent gets the title, status, priority and these notes as a ready-to-send prompt; you review it before anything runs.",
     }),
     makeTask(workspace, taskId(now, 3), now, {
-      title: "Draft a note or blueprint for your next idea", column: "doing", order: 0, labels: ["Planning"], fields: { priority: "medium" },
-      notes: "Write a short plan in Notes, or start a blueprint in Builder: the goal, the first three steps and what done looks like. Move this card to Done when the draft exists.",
+      title: "Write down one thing to finish this week", column: "doing", order: 0, labels: ["Planning"], fields: { priority: "medium" },
+      notes: "Press Add task under To do and type it in your own words. Open the new card to give it a day: it then shows on the Timeline too.",
     }),
   ];
   // the board's own starting points, written for its owner when it is first opened: theirs
   return { v: 1, seq: tasks.length, createdAt: now, tasks: tasks.map((t) => ({ ...t, writtenBy: [OWNER_WRITER] })), comments: [] };
 }
 
-const validState = (v: unknown): v is PersonalState =>
-  !!v && typeof v === "object" && (v as PersonalState).v === 1 && Array.isArray((v as PersonalState).tasks) && Array.isArray((v as PersonalState).comments);
+let starters: Set<string> | undefined;
+const isStarterTitle = (title: string): boolean => {
+  starters ??= new Set(seedState("").tasks.map((s) => s.title));
+  return starters.has(title);
+};
+
+/** One of the board's own starting points that nobody has touched yet: it says what the board is for and is nothing to do. */
+export const isUntouchedStarter = (t: Task): boolean => !t.assignee && t.updatedAt === t.createdAt && isStarterTitle(t.title);
 
 /**
  * A task saved before assignees were addresses held `{kind: "user", id, name}` or `{kind: "agent", name}`: read as the address
@@ -92,6 +111,7 @@ const validState = (v: unknown): v is PersonalState =>
  */
 export function upgradeAssignee(t: Task): Task {
   const old = t.assignee as unknown;
+  if ((old === null || typeof old === "string") && t.assigneeLabel !== undefined) return t; // nearly all of them, and copying a long board takes time
   if (old === null || old === undefined || typeof old === "string") return { ...t, assignee: (old as Task["assignee"]) ?? null, assigneeLabel: t.assigneeLabel ?? null };
   const o = old as { kind?: unknown; id?: unknown; name?: unknown };
   const name = typeof o.name === "string" && o.name ? o.name : null;
@@ -99,17 +119,42 @@ export function upgradeAssignee(t: Task): Task {
   return { ...t, assignee: null, assigneeLabel: o.kind === "agent" ? name : null };
 }
 
-/** The workspace's board, seeded (and saved) the first time it is opened. */
+function upgradeTasks(tasks: Task[]): { tasks: Task[]; changed: boolean } {
+  let changed = false;
+  let out: Task[] | null = null;
+  for (let i = 0; i < tasks.length; i++) {
+    const cur = tasks[i];
+    const up = upgradeAssignee(cur);
+    if (up !== cur) {
+      if (!out) out = tasks.slice();
+      out[i] = up;
+      changed = true;
+    }
+  }
+  return { tasks: out ?? tasks, changed };
+}
+
+/** The board as it is saved, all of it, or null where none is. */
+export async function savedBoard(store: Pick<KvStore, "get">, workspace: string): Promise<PersonalState | null> {
+  const { state } = await readKept(store, personalKey(workspace));
+  return state && { ...state, tasks: upgradeTasks(state.tasks).tasks };
+}
+
+/**
+ * The workspace's board, seeded (and saved) the first time it is opened. Where something is stored that is not a board, the starting
+ * points are answered but never saved over it (`personalApi` says that it could not be read).
+ */
 export async function loadPersonal(store: KvStore, workspace: string, now = Date.now()): Promise<PersonalState> {
   const key = personalKey(workspace);
-  const got = await store.get<PersonalState>(key);
-  if (validState(got)) return { ...got, tasks: got.tasks.map(upgradeAssignee) };
+  const { raw: got, state } = await readKept(store, key);
+  if (state) return { ...state, tasks: upgradeTasks(state.tasks).tasks };
   const seeded = seedState(workspace, now);
+  if (got !== undefined && got !== null) return seeded;
   const swapped = store.compareExchange ? await store.compareExchange(key, got ?? undefined, seeded).catch((e) => { if ((e as { code?: unknown })?.code === "unsupported") return null; throw e; }) : null;
   if (swapped === null) await store.set(key, seeded);
   else if (!swapped) {
-    const again = await store.get<PersonalState>(key);
-    if (validState(again)) return { ...again, tasks: again.tasks.map(upgradeAssignee) };
+    const again = await savedBoard(store, workspace);
+    if (again) return again;
   }
   return seeded;
 }
@@ -187,22 +232,66 @@ export function personalFields(before: FieldValues, patch: Record<string, unknow
 }
 
 const invalid = (message: string, detail?: unknown) => Object.assign(new Error(message), { code: "invalid_input", ...(detail ? { detail } : {}) });
-const LAST_COLUMN = PERSONAL_COLUMNS[PERSONAL_COLUMNS.length - 1]!.id;
-const FIRST_COLUMN = PERSONAL_COLUMNS[0]!.id;
+const LAST_COLUMN = PERSONAL_COLUMNS[PERSONAL_COLUMNS.length - 1].id;
+const FIRST_COLUMN = PERSONAL_COLUMNS[0].id;
 
 /**
  * A task with the blockers the portal would send. A board that never had a blocker returns plain tasks, as before; once one
  * was added every task says what it waits on (possibly nothing), so the view's merge never keeps a blocker that was removed.
  */
-function withBlockers(s: PersonalState, t: Task): Task {
-  if (!s.deps) return t;
-  const mine = s.deps.filter((d) => d.taskId === t.id);
-  if (!mine.length) return { ...t, blockedBy: [], blocked: false };
-  const blockedBy: BlockedBy[] = mine.flatMap((d) => {
-    const b = s.tasks.find((x) => x.id === d.dependsOn);
-    return b ? [{ id: b.id, title: b.title, done: b.column === LAST_COLUMN }] : [];
-  });
-  return { ...t, blockedBy, blocked: blockedBy.some((b) => !b.done) };
+const withBlockers = (s: PersonalState, t: Task): Task => blockersIn(s)(t);
+/** The same for many tasks of one board: its waits and tasks are gone through once, not once for each task. */
+function blockersIn(s: PersonalState): (t: Task) => Task {
+  if (!s.deps) return (t) => t;
+  const waits = new Map<string, string[]>();
+  for (const d of s.deps) { const on = waits.get(d.taskId); if (on) on.push(d.dependsOn); else waits.set(d.taskId, [d.dependsOn]); }
+  const byId = waits.size ? new Map(s.tasks.map((t) => [t.id, t] as const)) : new Map<string, Task>();
+  return (t) => {
+    const blockedBy = (waits.get(t.id) ?? []).flatMap((id): BlockedBy[] => {
+      const b = byId.get(id);
+      return b ? [{ id: b.id, title: b.title, done: b.column === LAST_COLUMN }] : [];
+    });
+    return { ...t, blockedBy, blocked: blockedBy.some((b) => !b.done) };
+  };
+}
+
+/** O(T + D) bulk blocker hydration for board/orgTasks reads (avoids O(T * D + D * T) linear scans). */
+function withBlockersAll(s: PersonalState, tasks: Task[]): Task[] {
+  if (!s.deps) return tasks;
+  if (!tasks.length) return [];
+  const taskById = new Map<string, Task>();
+  for (const x of s.tasks) {
+    taskById.set(x.id, x);
+  }
+  const depsByTask = new Map<string, string[]>();
+  for (const d of s.deps) {
+    let list = depsByTask.get(d.taskId);
+    if (!list) {
+      list = [];
+      depsByTask.set(d.taskId, list);
+    }
+    list.push(d.dependsOn);
+  }
+  const out: Task[] = [];
+  for (const t of tasks) {
+    const depIds = depsByTask.get(t.id);
+    if (!depIds || !depIds.length) {
+      out.push({ ...t, blockedBy: [], blocked: false });
+      continue;
+    }
+    const blockedBy: BlockedBy[] = [];
+    let blocked = false;
+    for (const depId of depIds) {
+      const b = taskById.get(depId);
+      if (b) {
+        const done = b.column === LAST_COLUMN;
+        if (!done) blocked = true;
+        blockedBy.push({ id: b.id, title: b.title, done });
+      }
+    }
+    out.push({ ...t, blockedBy, blocked });
+  }
+  return out;
 }
 
 /** The portal's gate: a blocked task cannot leave the first column unless it is forced. */
@@ -246,9 +335,40 @@ function milestoneRef(s: PersonalState, id: string | null | undefined): string |
 }
 
 const withProgress = (s: PersonalState, m: Milestone): Milestone => {
-  const mine = s.tasks.filter((t) => t.milestoneId === m.id);
-  return { ...m, totalTasks: mine.length, doneTasks: mine.filter((t) => t.column === LAST_COLUMN).length };
+  let totalTasks = 0;
+  let doneTasks = 0;
+  for (let i = 0; i < s.tasks.length; i++) {
+    const t = s.tasks[i];
+    if (t.milestoneId === m.id) {
+      totalTasks++;
+      if (t.column === LAST_COLUMN) doneTasks++;
+    }
+  }
+  return { ...m, totalTasks, doneTasks };
 };
+
+/** O(T + M) milestone progress aggregation in a single pass over tasks. */
+function milestonesWithProgress(s: PersonalState): Milestone[] {
+  const list = s.milestones;
+  if (!list || !list.length) return [];
+  const counts = new Map<string, { total: number; done: number }>();
+  for (let i = 0; i < s.tasks.length; i++) {
+    const t = s.tasks[i];
+    const mid = t.milestoneId;
+    if (!mid) continue;
+    let c = counts.get(mid);
+    if (!c) {
+      c = { total: 0, done: 0 };
+      counts.set(mid, c);
+    }
+    c.total++;
+    if (t.column === LAST_COLUMN) c.done++;
+  }
+  return list.map((m) => {
+    const c = counts.get(m.id);
+    return { ...m, totalTasks: c?.total ?? 0, doneTasks: c?.done ?? 0 };
+  });
+}
 const milestoneTitleOk = (t: unknown): string => {
   if (typeof t !== "string" || !t.trim()) throw invalid('A milestone needs a "title".');
   return t.trim().slice(0, 120);
@@ -320,6 +440,19 @@ export const MAX_PERSONAL_REPORT = 4000;
 export const personalHeldKey = (workspace: string, id: string): string => `personal:held:${bare(workspace) || "default"}:${id}`;
 
 /**
+ * As the portal does: a change sent with what the task was (`base`) is turned down when that part has changed since, so an agent
+ * or another window that got there first keeps what it did. A change without a base is made as before.
+ */
+function unlessChanged(cur: Task, p: TaskPatch): void {
+  const { base } = p;
+  if (!base) return;
+  for (const field of ["title", "notes", "column", "due", "assignee"] as const) {
+    if (p[field] === undefined || !(field in base) || isStill({ [field]: base[field] }, cur) || p[field] === cur[field]) continue;
+    throw Object.assign(new Error("This task was changed since you read it. Nothing was saved."), { code: "conflict", detail: { reason: "field_conflict", field, current: cur[field] } });
+  }
+}
+
+/**
  * A `BoardApi` over `storage.kv`. Writes are serialized through one queue per api, so quick changes in a row never
  * overwrite each other; each one reads the latest board, changes it and saves it. `writer`: who writes through it, the owner
  * (`me`, the board view) or the app or agent whose action does (Team board's worker).
@@ -328,8 +461,11 @@ export function personalApi(store: KvStore, ctx: Pick<Ctx, "workspace">, clock: 
   return personalBoard(store, ctx, clock, writer).api;
 }
 
+/** One change of the whole board, made on what is there at that moment and written in one go, or not at all. */
+export type ChangeBoard = <T>(fn: (s: PersonalState, now: number) => T | Promise<T>) => Promise<T>;
+
 /** The personal board's api and its work queue, sharing one write queue. */
-export function personalBoard(store: KvStore, ctx: Pick<Ctx, "workspace">, clock: () => number = Date.now, writer: string = OWNER_WRITER): { api: BoardApi; work: PersonalWork } {
+export function personalBoard(store: KvStore, ctx: Pick<Ctx, "workspace">, clock: () => number = Date.now, writer: string = OWNER_WRITER): { api: BoardApi; work: PersonalWork; change: ChangeBoard } {
   const ws = ctx.workspace;
   const key = personalKey(ws);
   let queue: Promise<unknown> = Promise.resolve();
@@ -345,29 +481,87 @@ export function personalBoard(store: KvStore, ctx: Pick<Ctx, "workspace">, clock
       return true;
     }
   };
-  // The first read of an empty (or corrupt) key seeds it. Reads that overlap there (the view loads the board and its milestones
+  /** Writes the board while it is still what was read: as one value, or in parts once it is long. */
+  const save = async (was: Kept, next: PersonalState): Promise<boolean> => {
+    const split = !!(was.raw as { more?: unknown[] } | null)?.more?.length;
+    try {
+      if (atomic && store.swapMany) {
+        const l = layOut(next, was, LAST_COLUMN, () => newDriver().slice(4));
+        if (l) return await store.swapMany(key, was.raw, { [key]: withOdd(l.main, was, l.drop), ...Object.fromEntries([...l.add].map(([id, part]) => [partKey(key, id), part])) }, l.drop.map((id) => partKey(key, id)));
+      }
+      if (split) throw boardIsFull();
+      const whole = withOdd(next, was, []);
+      if (atomic) return await swap(was.raw ?? undefined, whole);
+      await store.set(key, whole);
+      return true;
+    } catch (e) { throw /larger than 1 MB|at most 4 MiB/i.test(e instanceof Error ? e.message : String(e)) ? boardIsFull() : e; }
+  };
+  // The first read of an empty key seeds it; one that holds something that is not a board is left alone (`boardOrNothing`). Reads that overlap there (the view loads the board and its milestones
   // at once) share one seed: two seeds a millisecond apart get different task ids, and on a host without the atomic swap the
   // later one replaced the board the view already showed, so its first edit failed with "no longer on your personal board".
   let seeding: Promise<PersonalState> | undefined;
-  const seed = () => (seeding ??= loadPersonal(store, ws, clock()).finally(() => { seeding = undefined; }));
+  const seed = () => (seeding ??= readKept(store, personalKey(ws)).then((was) => { boardOrNothing(was); return loadPersonal(store, ws, clock()); }).finally(() => { seeding = undefined; }));
+  const cloneJson = <V>(v: V): V => {
+    if (v === null || typeof v !== "object") return v;
+    if (Array.isArray(v)) {
+      const a = new Array(v.length);
+      for (let i = 0; i < v.length; i++) a[i] = cloneJson(v[i]);
+      return a as unknown as V;
+    }
+    const src = v as Record<string, unknown>;
+    const dst: Record<string, unknown> = {};
+    const keys = Object.keys(src);
+    for (let i = 0; i < keys.length; i++) {
+      const k = keys[i];
+      const val = src[k];
+      if (val !== undefined) dst[k] = cloneJson(val);
+    }
+    return dst as V;
+  };
+  const sameJson = (a: unknown, b: unknown): boolean => {
+    if (a === b) return true;
+    if (a === null || b === null || typeof a !== "object" || typeof b !== "object") return false;
+    if (Array.isArray(a)) {
+      if (!Array.isArray(b) || a.length !== b.length) return false;
+      for (let i = 0; i < a.length; i++) if (!sameJson(a[i], b[i])) return false;
+      return true;
+    }
+    if (Array.isArray(b)) return false;
+    const oa = a as Record<string, unknown>, ob = b as Record<string, unknown>;
+    const ka = Object.keys(oa), kb = Object.keys(ob);
+    let defA = 0;
+    for (let i = 0; i < ka.length; i++) {
+      const k = ka[i];
+      if (oa[k] === undefined) continue;
+      defA++;
+      if (!sameJson(oa[k], ob[k])) return false;
+    }
+    let defB = 0;
+    for (let i = 0; i < kb.length; i++) if (ob[kb[i]] !== undefined) defB++;
+    return defA === defB;
+  };
   const read = async (): Promise<PersonalState> => {
-    const got = await store.get<PersonalState>(key);
-    if (validState(got)) return { ...got, tasks: got.tasks.map(upgradeAssignee) };
-    return JSON.parse(JSON.stringify(await seed())) as PersonalState; // each reader its own copy
+    return (await savedBoard(store, ws)) ?? cloneJson(await seed()); // each reader its own copy
   };
   // One change at a time here; and against the other side (the view, the worker the host wakes), compare-and-set on the board's
   // one key, read again on a conflict. A change that changes nothing writes nothing, so the host is not woken for it.
-  const change = <T>(fn: (s: PersonalState, now: number) => T | Promise<T>): Promise<T> => {
+  const change: ChangeBoard = <T>(fn: (s: PersonalState, now: number) => T | Promise<T>): Promise<T> => {
     const run = queue.then(async () => {
       for (let attempt = 0; ; attempt++) {
-        const raw = await store.get<PersonalState>(key);
-        const before = validState(raw) ? JSON.stringify({ ...raw, tasks: raw.tasks.map(upgradeAssignee) }) : JSON.stringify(await seed());
-        const s = JSON.parse(before) as PersonalState; // the worker's runtime has no structuredClone
+        const kept = await readKept(store, key), { state } = kept;
+        let base: PersonalState;
+        let upgraded = false;
+        if (state) {
+          const up = upgradeTasks(state.tasks);
+          upgraded = up.changed;
+          base = up.changed ? { ...state, tasks: up.tasks } : state;
+        } else {
+          base = await seed();
+        }
+        const s = cloneJson(base); // fast plain-object clone without JSON stringify/parse round-trips
         const out = await fn(s, clock());
-        const after = JSON.stringify(s);
-        if (after === before && validState(raw)) return out;
-        if (!atomic) { await store.set(key, s); return out; }
-        if (await swap(raw ?? undefined, JSON.parse(after))) return out;
+        if (state && !upgraded && sameJson(base, s)) return out;
+        if (await save(kept, cloneJson(s))) return out;
         if (attempt >= 30) throw Object.assign(new Error("The board kept changing while this was saved: try again."), { code: "conflict" });
       }
     });
@@ -377,7 +571,7 @@ export function personalBoard(store: KvStore, ctx: Pick<Ctx, "workspace">, clock
   const find = (s: PersonalState, id: string) => { const t = s.tasks.find((x) => x.id === id); if (!t) throw notFound(); return t; };
   const out = (s: PersonalState, id: string) => withBlockers(s, find(s, id));
   const data = (s: PersonalState, f?: ListFilter): BoardData => ({
-    board: personalBoardMeta(ws), tasks: filterPersonal(s.tasks, f).map((t) => withBlockers(s, t)), people: [PERSONAL_ME], can: { write: true, delete: true, columns: false },
+    board: personalBoardMeta(ws), tasks: withBlockersAll(s, filterPersonal(s.tasks, f)), people: [PERSONAL_ME], can: { write: true, delete: true, columns: false },
   });
   const nextId = (s: PersonalState, now: number) => { s.seq += 1; return taskId(now, s.seq); };
   const place = (s: PersonalState, id: string, column: string, index?: number) => { s.tasks = moveLocal(s.tasks, id, column, index); };
@@ -385,7 +579,7 @@ export function personalBoard(store: KvStore, ctx: Pick<Ctx, "workspace">, clock
   const api: BoardApi = {
     board: async (f: ListFilter = {}) => data(await queue.then(read), f),
     createTask: (t: NewTask) => change((s, now) => {
-      const column = columnOf(t.column) ?? PERSONAL_COLUMNS[0]!.id;
+      const column = columnOf(t.column) ?? PERSONAL_COLUMNS[0].id;
       const task = makeTask(ws, nextId(s, now), now, {
         title: titleOk(t.title), column, order: s.tasks.filter((x) => x.column === column).reduce((m, x) => Math.max(m, x.order + 1), 0),
         notes: typeof t.notes === "string" ? t.notes.slice(0, 10_000) : "",
@@ -402,6 +596,7 @@ export function personalBoard(store: KvStore, ctx: Pick<Ctx, "workspace">, clock
     }),
     updateTask: (id: string, p: TaskPatch) => change((s, now) => {
       const cur = find(s, id);
+      unlessChanged(cur, p);
       const column = columnOf(p.column);
       if (column) gateMove(s, cur, column, p.force);
       const milestoneId = milestoneRef(s, p.milestoneId);
@@ -415,6 +610,7 @@ export function personalBoard(store: KvStore, ctx: Pick<Ctx, "workspace">, clock
         ...(p.labels !== undefined ? { labels: p.labels } : {}),
         fields: personalFields(cur.fields ?? {}, p.fields),
         updatedAt: now,
+        ...(typeof p.base?.was === "number" && standsAt(cur, p.base.updatedAt) ? { asOf: { at: now, was: p.base.was } } : {}),
       };
       if (next.title !== cur.title || next.notes !== cur.notes) next.writtenBy = addWriter(cur.writtenBy, writer);
       if (milestoneId !== undefined) { if (milestoneId) next.milestoneId = milestoneId; else delete next.milestoneId; }
@@ -439,14 +635,73 @@ export function personalBoard(store: KvStore, ctx: Pick<Ctx, "workspace">, clock
       return out(s, id);
     }),
     deleteTask: (id: string) => change((s) => {
-      find(s, id);
+      const task = find(s, id);
+      const index = groupByColumn(PERSONAL_COLUMNS, s.tasks)[task.column]?.indexOf(task) ?? 0;
+      const deleted: DeletedTask = {
+        task, index, comments: s.comments.filter((c) => c.taskId === id), deps: (s.deps ?? []).filter((d) => d.taskId === id || d.dependsOn === id),
+      };
       s.tasks = s.tasks.filter((x) => x.id !== id);
       s.comments = s.comments.filter((c) => c.taskId !== id);
       if (s.deps) s.deps = s.deps.filter((d) => d.taskId !== id && d.dependsOn !== id);
-      return { deleted: true };
+      return { deleted: true, was: deleted };
+    }),
+    restoreTask: (d: DeletedTask) => change((s) => {
+      const id = d.task.id;
+      if (s.tasks.some((t) => t.id === id)) return out(s, id);
+      const task: Task = { ...d.task };
+      // what it pointed at may have gone since, or would now go round in a circle
+      if (task.milestoneId && !(s.milestones ?? []).some((m) => m.id === task.milestoneId)) delete task.milestoneId;
+      // deleting it stopped its bot: the bot starts again only when the owner says so
+      if (task.work && (task.work.state === "queued" || task.work.state === "claimed" || task.work.state === "running")) task.work = { state: "waiting_owner", wait: "start" };
+      s.tasks.push(task);
+      place(s, id, columnOf(task.column) ?? FIRST_COLUMN, d.index);
+      const said = new Set(s.comments.map((c) => c.id));
+      s.comments.push(...d.comments.filter((c) => !said.has(c.id)));
+      for (const link of d.deps) {
+        if (!s.tasks.some((t) => t.id === link.taskId) || !s.tasks.some((t) => t.id === link.dependsOn) || reaches(s.deps ?? [], link.dependsOn, link.taskId)) continue;
+        s.deps = [...(s.deps ?? []), link];
+      }
+      return out(s, id);
+    }),
+    setUpProject: (plan: ProjectPlan) => change((s, now): ProjectMade => {
+      const linked = new Set((s.deps ?? []).flatMap((d) => [d.taskId, d.dependsOn]));
+      const groups = groupByColumn(PERSONAL_COLUMNS, s.tasks);
+      const removed = s.tasks.filter((t) => untouchedSample(t) && !linked.has(t.id))
+        .map((task): DeletedTask => ({ task, index: groups[task.column]?.indexOf(task) ?? 0, comments: [], deps: [] }));
+      const gone = new Set(removed.map((d) => d.task.id));
+      s.tasks = s.tasks.filter((t) => !gone.has(t.id));
+      s.seq += 1;
+      const milestone: Milestone = {
+        id: `ms_${now.toString(36)}${s.seq.toString(36).padStart(3, "0")}`, workspaceId: bare(ws), projectId: null, title: milestoneTitleOk(plan.name),
+        description: "", dueDate: dueDayOk(plan.due), status: "open", createdAt: now, updatedAt: now,
+      };
+      s.milestones = [...(s.milestones ?? []), milestone];
+      const added = plan.tasks.map((t) => {
+        const column = columnOf(t.column) ?? FIRST_COLUMN;
+        const task = makeTask(ws, nextId(s, now), now, {
+          title: titleOk(t.title), column, order: s.tasks.filter((x) => x.column === column).reduce((m, x) => Math.max(m, x.order + 1), 0),
+          notes: t.notes.slice(0, 10_000), due: dueOk(t.due) ?? null, fields: personalFields({}, t.fields), milestoneId: milestone.id, writtenBy: [writer],
+        });
+        s.tasks.push(task);
+        return task.id;
+      });
+      return { milestoneId: milestone.id, name: milestone.title, added, removed };
+    }),
+    undoProject: (made: ProjectMade) => change((s) => {
+      const mine = new Set(made.added), linked = new Set((s.deps ?? []).flatMap((d) => [d.taskId, d.dependsOn]));
+      const asMade = (t: Task) => mine.has(t.id) && t.updatedAt === t.createdAt && t.commentCount === 0 && !linked.has(t.id);
+      const kept = s.tasks.filter((t) => mine.has(t.id) && !asMade(t)).length;
+      s.tasks = s.tasks.filter((t) => !asMade(t));
+      if (!s.tasks.some((t) => t.milestoneId === made.milestoneId)) s.milestones = (s.milestones ?? []).filter((m) => m.id !== made.milestoneId);
+      for (const d of made.removed) {
+        if (s.tasks.some((t) => t.id === d.task.id)) continue;
+        s.tasks.push({ ...d.task });
+        place(s, d.task.id, d.task.column, d.index);
+      }
+      return { kept };
     }),
     task: async (id: string) => { const s = await queue.then(read); return { task: out(s, id), comments: s.comments.filter((c) => c.taskId === id) }; },
-    milestones: async () => { const s = await queue.then(read); return (s.milestones ?? []).map((m) => withProgress(s, m)); },
+    milestones: async () => milestonesWithProgress(await queue.then(read)),
     createMilestone: (m: MilestoneIn) => change((s, now) => {
       s.seq += 1;
       const made: Milestone = {
@@ -504,6 +759,8 @@ export function personalBoard(store: KvStore, ctx: Pick<Ctx, "workspace">, clock
     recordDecisionReview: async (): Promise<unknown> => { throw notDecisions(); },
     taskDecisions: async (): Promise<WorkDecision[]> => [],
     comments: async (id: string) => { const s = await queue.then(read); find(s, id); return s.comments.filter((c) => c.taskId === id); },
+    /** Nothing about one's own board is in an inbox. */
+    readComments: async () => ({}),
     addComment: (id: string, body: string, via?: string) => change((s, now) => {
       const t = find(s, id);
       const text = typeof body === "string" ? body.trim() : "";
@@ -513,6 +770,16 @@ export function personalBoard(store: KvStore, ctx: Pick<Ctx, "workspace">, clock
       s.comments.push(c);
       t.commentCount += 1;
       return c;
+    }),
+    removeComment: (id: string, comment: string) => change((s) => {
+      const t = find(s, id), was = s.comments.find((c) => c.id === comment && c.taskId === id && !c.from);
+      if (was) { s.comments = s.comments.filter((c) => c !== was); t.commentCount = Math.max(0, t.commentCount - 1); }
+      return out(s, id);
+    }),
+    restoreComment: (c: Comment) => change((s) => {
+      const t = find(s, c.taskId);
+      if (!s.comments.some((x) => x.id === c.id)) { s.comments = [...s.comments, c].sort((a, b) => a.createdAt - b.createdAt); t.commentCount += 1; }
+      return out(s, c.taskId);
     }),
     config: async () => ({ values: { columns: PERSONAL_COLUMNS, fields: PERSONAL_FIELDS, cardFields: ["priority"], onboarded: true }, sources: {}, layers: {} }),
     putConfig: async () => { throw fixedSetup(); },
@@ -525,10 +792,11 @@ export function personalBoard(store: KvStore, ctx: Pick<Ctx, "workspace">, clock
     botMembers: async () => [],
     orgTasks: async (f: ListFilter = {}) => {
       const s = await queue.then(read);
-      const last = PERSONAL_COLUMNS[PERSONAL_COLUMNS.length - 1]!.id;
-      return filterPersonal(s.tasks, f).map((t): MyTask => ({
-        ...withBlockers(s, t), scope: { workspace: { id: bare(ws), name: "Personal board" }, project: null },
-        columnName: PERSONAL_COLUMNS.find((c) => c.id === t.column)?.name ?? t.column, done: t.column === last,
+      const last = PERSONAL_COLUMNS[PERSONAL_COLUMNS.length - 1].id;
+      const colNames = new Map(PERSONAL_COLUMNS.map((c) => [c.id, c.name]));
+      return withBlockersAll(s, filterPersonal(s.tasks, f)).map((t): MyTask => ({
+        ...t, scope: { workspace: { id: bare(ws), name: "Personal board" }, project: null },
+        columnName: colNames.get(t.column) ?? t.column, done: t.column === last,
       }));
     },
   };
@@ -629,7 +897,7 @@ export function personalBoard(store: KvStore, ctx: Pick<Ctx, "workspace">, clock
       await store.compareExchange(k, cur, undefined).catch((e) => { if ((e as { code?: unknown })?.code === "unsupported") return drop(); throw e; });
     },
   };
-  return { api, work };
+  return { api, work, change };
 }
 
 /**

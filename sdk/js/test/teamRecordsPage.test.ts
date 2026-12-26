@@ -1,0 +1,158 @@
+// The store a built app's page works over (apps/builder/src/core/app/records.ts): its own while records are private, the
+// team's once they are shared, with nothing for the app to do.
+import { describe, expect, it, vi } from "vitest";
+import { pageStore, type Did, type PageRecord, type PageStore } from "../src/teamRecordsPage";
+import type { RecordRow, RecordStore, TeamRecords, TeamState } from "../src/teamRecords";
+import { tick } from "./harness";
+
+const lead = (id: string, name: string, at = 5): PageRecord => ({ id, name, createdAt: 1, updatedAt: at });
+function setup(rows: RecordRow[] = [], did?: Did, after?: Parameters<typeof pageStore>[6]) {
+  const kept = new Map<string, PageRecord>([["mine", lead("mine", "Mine")]]);
+  const before: PageRecord[] = [];
+  let ownTell: (t?: string, id?: string, r?: unknown) => void = () => {};
+  const own: PageStore = { load: async () => [...kept.values()], put: (_t, r, from) => { kept.set(r.id, r); if (from) before.push(from); }, drop: (_t, id) => { kept.delete(id); }, flush: vi.fn(async () => {}), watch: (fn) => { ownTell = fn; } };
+  const shared = new Map(rows.map((r) => [r.id, r])), subs = new Set<() => void>();
+  const calls: { op: string; id: string; value?: unknown; base?: unknown }[] = [];
+  let refuse = "";
+  const store: RecordStore = {
+    load: async () => [...shared.values()], readOnly: false,
+    set: async (id, value, base) => { calls.push({ op: "set", id, value, base }); if (refuse) throw new Error(refuse); shared.set(id, { id, value, at: 9 }); },
+    remove: async (id) => { calls.push({ op: "del", id }); if (refuse) throw new Error(refuse); shared.delete(id); },
+    subscribe: (cb) => { subs.add(cb); return () => subs.delete(cb); },
+  };
+  const state = { using: "mine" as TeamState["using"], offline: false }, say = vi.fn();
+  const team = { state: () => state, store: () => store, say, checked: Promise.resolve(), people: () => [], sent: () => !state.offline, now: async (_t: string, id: string, value: unknown) => { calls.push({ op: value ? "now" : "now-del", id, value }); if (refuse) throw new Error(refuse); }, me: () => ({ id: "usr_sam", name: "Sam" }) } as unknown as TeamRecords;
+  return { page: pageStore(own, team, ["leads"], did, undefined, undefined, after), kept, before, shared, calls, say, own: () => ownTell, change: () => subs.forEach((cb) => { cb(); }), use: (u: TeamState["using"], offline = false) => { state.using = u; state.offline = offline; }, refuse: (m: string) => { refuse = m; } };
+}
+
+describe("the page's store", () => {
+  it("says what a shared record was and is once a change by hand is kept, and nothing of private ones or one that was refused", async () => {
+    const after = vi.fn(), s = setup([{ id: "a", value: { name: "Acme", createdAt: 1 }, at: 1 }], undefined, after);
+    s.page.put("leads", lead("mine", "Mine 2"));
+    s.use("team"); await s.page.load("leads");
+    s.page.put("leads", { ...lead("a", "Acme"), owner: "Ben" }); await tick();
+    expect(after.mock.calls).toEqual([[{ table: "leads", id: "a" }, { name: "Acme", createdAt: 1 }, { name: "Acme", createdAt: 1, owner: "Ben" }]]);
+    s.refuse("No."); s.page.put("leads", { ...lead("a", "Acme"), owner: "Lee" }); await tick();
+    expect(after).toHaveBeenCalledOnce();
+  });
+  it("is the app's own until records are shared, and nothing goes to the team", async () => {
+    const s = setup();
+    s.page.put("leads", lead("a", "Acme"));
+    // The app's own store hears what the record was, so it can keep what another open copy changed on it meanwhile.
+    s.page.put("leads", lead("a", "Acme"), lead("a", "Was"));
+    expect(s.before).toEqual([lead("a", "Was")]);
+    s.page.drop("leads", "mine");
+    expect([...s.kept.keys()]).toEqual(["a"]);
+    expect(await s.page.load("leads")).toEqual([lead("a", "Acme")]);
+    expect(s.calls).toEqual([]);
+  });
+
+  it("then is the team's: a record goes out without its id and time, and comes back with them", async () => {
+    const s = setup([{ id: "t", value: { name: "Team", createdAt: 1 }, at: 7 }]);
+    s.use("team");
+    expect(await s.page.load("leads")).toEqual([{ id: "t", name: "Team", createdAt: 1, updatedAt: 7 }]);
+    s.page.put("leads", { ...lead("t", "Team B", 99) });
+    s.page.put("leads", { ...lead("t", "Team C", 100) });
+    expect(s.calls).toEqual([
+      { op: "set", id: "t", value: { name: "Team B", createdAt: 1 }, base: { name: "Team", createdAt: 1 } },
+      { op: "set", id: "t", value: { name: "Team C", createdAt: 1 }, base: { name: "Team B", createdAt: 1 } },
+    ]);
+    s.page.drop("leads", "t");
+    expect([...s.kept.keys()]).toEqual(["mine"]);
+  });
+
+  it("says who added a shared record, and whether that was this person", async () => {
+    const s = setup([{ id: "k", value: { name: "Kim's", createdAt: 1, addedBy: "Kim", addedById: "usr_kim" }, at: 7 }]);
+    s.use("team");
+    await s.page.load("leads");
+    s.page.put("leads", lead("a", "Acme"));
+    expect(s.calls[0]).toMatchObject({ id: "a", value: { name: "Acme", addedBy: "Sam", addedById: "usr_sam" } });
+    const [k, a] = (await s.page.load("leads")) as Record<string, unknown>[];
+    expect(k).toMatchObject({ addedBy: "Kim", mine: false });
+    expect(a).toMatchObject({ addedBy: "Sam", mine: true });
+    // Changing someone else's record leaves who added it, and what only this page works out is not sent.
+    s.page.put("leads", { ...(k as PageRecord), name: "Changed" });
+    expect(s.calls[1]?.value).toEqual({ name: "Changed", createdAt: 1, addedBy: "Kim", addedById: "usr_kim" });
+  });
+
+  it("leaves an app's own field of that name alone", async () => {
+    const s = setup();
+    s.use("team");
+    s.page.put("leads", { ...lead("a", "Acme"), addedBy: "Typed", mine: "yes" });
+    expect(s.calls[0]?.value).toMatchObject({ addedBy: "Typed", mine: "yes" });
+    const [had] = (await s.page.load("leads")) as PageRecord[];
+    expect(had).toMatchObject({ addedBy: "Typed", mine: "yes" });
+    s.page.put("leads", { ...(had as PageRecord), name: "Later" });
+    expect(s.calls[1]?.value).toMatchObject({ name: "Later", mine: "yes" });
+  });
+
+  it("a record put back after it was removed goes out as it was, without what this page worked out", async () => {
+    const s = setup([{ id: "k", value: { name: "Kim's", createdAt: 1, addedBy: "Kim", addedById: "usr_kim" }, at: 7 }]);
+    s.use("team");
+    const [k] = (await s.page.load("leads")) as PageRecord[];
+    s.page.drop("leads", "k");
+    s.page.put("leads", k as PageRecord);
+    expect(s.calls[1]?.value).toEqual({ name: "Kim's", createdAt: 1, addedBy: "Kim", addedById: "usr_kim" });
+  });
+
+  it("a change on request waits for its answer, and is only for shared records", async () => {
+    const s = setup([{ id: "t", value: { name: "Team", createdAt: 1 }, at: 7 }]);
+    await expect(s.page.changeShared?.("leads", "a", lead("a", "Acme"))).rejects.toThrow("not shared");
+    s.use("team");
+    await s.page.changeShared?.("leads", "a", lead("a", "Acme"));
+    expect(s.calls).toMatchObject([{ op: "now", id: "a", value: { addedBy: "Sam" } }]);
+    await s.page.changeShared?.("leads", "t", null);
+    expect(s.calls.at(-1)).toMatchObject({ op: "now-del", id: "t" });
+    s.refuse("You can look at these records but not change them.");
+    await expect(s.page.changeShared?.("leads", "b", lead("b", "Beta"))).rejects.toThrow("You can look at these records");
+    expect(s.say).not.toHaveBeenCalled();
+    expect(s.kept.size).toBe(1);
+  });
+
+  it("a change that did not hold is said, and the page reads again what is there", async () => {
+    const s = setup();
+    s.use("team");
+    const look = vi.fn();
+    s.page.watch(look);
+    s.refuse("You can look at these records but not change them.");
+    s.page.put("leads", lead("a", "Acme"));
+    await tick();
+    expect(s.say).toHaveBeenCalledWith("You can look at these records but not change them.");
+    expect(look).toHaveBeenCalledWith();
+    expect(await s.page.load("leads")).toEqual([]);
+  });
+
+  it("hears the team while shared and its own store while private, never both", async () => {
+    const s = setup(), look = vi.fn();
+    s.page.watch(look);
+    s.own()("leads", "mine", lead("mine", "New"));
+    expect(look.mock.calls).toEqual([["leads", "mine", lead("mine", "New")]]);
+    s.use("team"); look.mockClear();
+    s.own()("leads", "mine", null);
+    expect(look).not.toHaveBeenCalled();
+    s.change(); s.change();
+    await tick();
+    expect(look.mock.calls).toEqual([[]]);
+  });
+
+  it("tells what this person did to the shared records, once the Portal has it, and only what they did by hand", async () => {
+    const said: unknown[][] = [];
+    const s = setup([{ id: "t", value: { name: "Team", createdAt: 1 }, at: 7 }], (...a) => { said.push(a); });
+    s.page.put("leads", lead("a", "Private"));
+    s.use("team"); await s.page.load("leads"); await tick();
+    expect(said).toEqual([]);
+    s.page.put("leads", lead("b", "Beta")); s.page.put("leads", lead("t", "Team B", 99)); s.page.put("leads", lead("t", "Team B", 100)); s.page.drop("leads", "b");
+    await tick();
+    expect(said).toEqual([["added", "leads"], ["changed", "leads"], ["removed", "leads"]]);
+    s.refuse("No."); s.page.put("leads", lead("c", "Refused")); await tick();
+    expect(said).toHaveLength(3);
+    s.refuse("");
+    vi.stubGlobal("navigator", { userActivation: { isActive: false, hasBeenActive: true } });
+    s.page.put("leads", lead("d", "By a timer")); await tick();
+    vi.unstubAllGlobals();
+    expect(said).toHaveLength(3);
+    // It waits on this device: nobody has it yet, and the Portal may still refuse it.
+    s.use("team", true); s.page.put("leads", lead("e", "Offline")); s.page.drop("leads", "d"); await tick();
+    expect(said).toHaveLength(3);
+  });
+});

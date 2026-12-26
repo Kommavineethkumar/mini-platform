@@ -7,8 +7,13 @@
 // (`crates/mini-caps/src/kv.rs` MAX_VALUE_BYTES). So the history is pruned to at most
 // MAX_SNAPSHOTS sources and APP_BUDGET_BYTES of JSON, and a single source over MAX_SOURCE_BYTES is
 // refused before it is ever stored. The first and the current sources are never pruned.
-// Pure apart from `commit`, which hashes with Web Crypto. No DOM, no Preact.
+// Pure apart from `commit`, which hashes with Web Crypto (in the worker, which has none, by itself). No DOM, no Preact.
+import { sha256Hex } from "@mini/sdk/sha256";
+import { readIcon } from "@mini/draw";
 import type { AppHeader, AppPermission } from "./format";
+import { reviveIcon } from "../appIcon";
+import { readTook } from "../carried";
+import { isTeamKey, newTeamKey } from "./team";
 import type { AppDraft, Draft, Turn, TurnStatus } from "../types";
 import { reviveUses } from "./uses";
 
@@ -19,15 +24,15 @@ export const MAX_TURNS = 100;
 /** The most the serialised `app` may take, leaving room under the 1 MiB kv value for the rest of the draft. */
 export const APP_BUDGET_BYTES = 600 * 1024;
 /**
- * Matches check.ts's `html.size` error (SIZE_ERROR_BYTES): a source this large is never stored. Anything smaller passes
- * the checks without a repair turn, so it must save. The first and the current source (2 × 96 KB, plus JSON escaping)
+ * The most check.ts's `html.size` allows: a source this large is never stored. Anything smaller passes
+ * the checks without a repair turn, so it must save. The first and the current source (2 × 160 KB, plus JSON escaping)
  * still fit inside APP_BUDGET_BYTES.
  */
-export const MAX_SOURCE_BYTES = 96 * 1024;
+export const MAX_SOURCE_BYTES = 160 * 1024;
 /** The most of a new app's plan (its build brief, on the first turn) that is stored or read back, in characters. */
 export const MAX_PLAN_CHARS = 12000;
 /** The most of a later change's plan that is stored or read back, so a hundred turns of plans stay well inside the budget. */
-export const MAX_CHANGE_PLAN_CHARS = 1500;
+export const MAX_CHANGE_PLAN_CHARS = 2400;
 const planOf = (plan: string, first: boolean): string => plan.trim().slice(0, first ? MAX_PLAN_CHARS : MAX_CHANGE_PLAN_CHARS);
 
 /** What one finished turn adds. `header` is required for the first turn and replaces the old one when given. */
@@ -43,6 +48,12 @@ export interface TurnInput {
   reply?: string;
   /** Plan first: the brief (first turn) or the change plan (a large change) this turn was made from. Kept on the turn. */
   plan?: string;
+  /** This turn changed the app's name or icon. */
+  naming?: Turn["naming"];
+  /** This turn took in a version from another workspace, whose page is `page`: kept beside the app's own, to put later changes together from. */
+  took?: { from: NonNullable<Turn["took"]>; page: string };
+  /** The page came from the person's own ask here. The turn is marked so only when every one before it is (`Turn.mine`). */
+  mine?: boolean;
   at?: number;
 }
 
@@ -53,6 +64,8 @@ const byteLength = (text: string) => encoder.encode(text).length;
 export const appBytes = (app: AppDraft): number => byteLength(JSON.stringify(app));
 
 export async function snapshotSha(html: string): Promise<string> {
+  // Builder's worker runs without Web Crypto's digest.
+  if (!globalThis.crypto.subtle) return sha256Hex(html);
   const digest = await globalThis.crypto.subtle.digest("SHA-256", encoder.encode(html));
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
@@ -83,6 +96,9 @@ export async function commit(app: AppDraft | undefined, input: TurnInput): Promi
     fixes: input.fixes ?? 0,
     added: [...(input.added ?? [])],
     ...(input.plan?.trim() ? { plan: planOf(input.plan, kept.length === 0) } : {}),
+    ...(input.naming ? { naming: input.naming } : {}),
+    ...(input.took ? { took: input.took.from } : {}),
+    ...(input.mine && (kept.length === 0 || kept[kept.length - 1]?.mine) ? { mine: true as const } : {}),
   };
   const turns = [...kept, turn];
   const reply = input.reply ?? app?.lastReply;
@@ -91,7 +107,8 @@ export async function commit(app: AppDraft | undefined, input: TurnInput): Promi
     header,
     turns,
     head: turns.length - 1,
-    snapshots: { ...app?.snapshots, [sha]: input.html },
+    snapshots: { ...app?.snapshots, ...(input.took ? { [input.took.from.page]: input.took.page } : {}), [sha]: input.html },
+    ...(app?.kept?.length ? { kept: app.kept } : {}),
     ...(reply !== undefined ? { lastReply: reply } : {}),
   });
 }
@@ -129,8 +146,8 @@ export const goForwardTo = (app: AppDraft, i: number): AppDraft => (canGoForward
 /**
  * Keep the history inside its limits: at most MAX_TURNS turns (the first and the newest), only the
  * sources a turn still names, at most MAX_SNAPSHOTS of them, and APP_BUDGET_BYTES in all. The
- * least recently used sources go first; the first and the current one always stay. Past that,
- * `lastReply` is dropped.
+ * least recently used sources go first; the first, the current and the newest published one always stay, and
+ * other published ones (`kept`) go last. Past that, `lastReply` is dropped.
  */
 export function prune(app: AppDraft): AppDraft {
   let turns = app.turns;
@@ -148,16 +165,17 @@ export function prune(app: AppDraft): AppDraft {
   /** Each kept source, by the last turn that names it: oldest first. */
   const lastUse = new Map<string, number>();
   turns.forEach((t, i) => {
-    if (app.snapshots[t.sha] !== undefined) lastUse.set(t.sha, i);
+    for (const sha of [t.took?.page, t.sha]) if (sha !== undefined && app.snapshots[sha] !== undefined) lastUse.set(sha, i);
   });
-  const droppable = [...lastUse.entries()]
-    .filter(([sha]) => sha !== first && sha !== current)
-    .sort((a, b) => a[1] - b[1])
-    .map(([sha]) => sha);
+  const kept = (app.kept ?? []).filter((sha) => app.snapshots[sha] !== undefined);
+  const droppable = [
+    ...[...lastUse.entries()].sort((a, b) => a[1] - b[1]).map(([sha]) => sha).filter((sha) => !kept.includes(sha)),
+    ...kept.slice(1).reverse(),
+  ].filter((sha) => sha !== first && sha !== current);
   const snapshots: Record<string, string> = {};
-  for (const sha of lastUse.keys()) snapshots[sha] = app.snapshots[sha];
+  for (const sha of new Set([...lastUse.keys(), ...kept])) snapshots[sha] = app.snapshots[sha];
   let next: AppDraft = { ...app, turns, head, snapshots };
-  let count = lastUse.size;
+  let count = Object.keys(snapshots).length;
   while (droppable.length && (count > MAX_SNAPSHOTS || appBytes(next) > APP_BUDGET_BYTES)) {
     delete snapshots[droppable.shift() as string];
     count -= 1;
@@ -169,10 +187,16 @@ export function prune(app: AppDraft): AppDraft {
   return next;
 }
 
+/** The app with the source of a published version kept: `shas` are the published ones, newest first, and `html` the newest one's page. */
+export function keepSource(app: AppDraft, shas: readonly string[], html: string): AppDraft {
+  const kept = [...new Set(shas)];
+  return prune({ ...app, kept, snapshots: { ...app.snapshots, ...(kept[0] ? { [kept[0]]: html } : {}) } });
+}
+
 /** Put an html app on a draft. A draft is either a visual project or an html app, never both. */
 export function withApp(draft: Draft, app: AppDraft): Draft {
   if (draft.visual) throw new Error("This draft was made in the visual studio, so it cannot also hold an html app.");
-  return { ...draft, app };
+  return { ...draft, app, teamKey: isTeamKey(draft.teamKey) ? draft.teamKey : newTeamKey() };
 }
 
 const PERMISSIONS: ReadonlySet<string> = new Set<AppPermission>(["storage.kv", "notify", "net.fetch", "model"]);
@@ -180,15 +204,32 @@ const STATUSES: ReadonlySet<string> = new Set<TurnStatus>(["done", "failed", "st
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 const isString = (v: unknown): v is string => typeof v === "string";
 
-function reviveHeader(raw: unknown): AppHeader | undefined {
+export function reviveHeader(raw: unknown): AppHeader | undefined {
   if (!isRecord(raw) || !isString(raw.name) || !isString(raw.description) || !isString(raw.icon)) return undefined;
   const permissions = Array.isArray(raw.permissions) ? raw.permissions.filter((p): p is AppPermission => isString(p) && PERMISSIONS.has(p)) : [];
   const uses = reviveUses(raw.uses);
-  return { name: raw.name, description: raw.description, icon: raw.icon, permissions: [...new Set(permissions)], ...(uses.length ? { uses } : {}) };
+  const drawn = raw.drawn === undefined ? undefined : readIcon(raw.drawn);
+  return { name: raw.name, description: raw.description, icon: raw.icon, permissions: [...new Set(permissions)], ...(uses.length ? { uses } : {}), ...(drawn?.ok ? { drawn: drawn.art } : {}) };
+}
+
+/** A name and an icon choice from storage. */
+export function reviveNamed(v: unknown): { name: string; icon?: NonNullable<ReturnType<typeof reviveIcon>> } | undefined {
+  if (!isRecord(v) || !isString(v.name)) return undefined;
+  const icon = reviveIcon(v.icon);
+  return { name: v.name, ...(icon ? { icon } : {}) };
+}
+
+/** A name change from storage; dropped whole when either side cannot be read, so an undo never sets half of it. */
+function reviveNaming(raw: unknown): Turn["naming"] {
+  const side = reviveNamed;
+  if (!isRecord(raw)) return undefined;
+  const from = side(raw.from), to = side(raw.to);
+  return from && to ? { from, to } : undefined;
 }
 
 function reviveTurn(raw: unknown, index: number): Turn | undefined {
   if (!isRecord(raw) || !isString(raw.id) || !isString(raw.ask) || !isString(raw.sha) || !isString(raw.status) || !STATUSES.has(raw.status)) return undefined;
+  const naming = reviveNaming(raw.naming), took = readTook(raw.took);
   return {
     id: raw.id,
     at: typeof raw.at === "number" && Number.isFinite(raw.at) ? raw.at : 0,
@@ -201,6 +242,9 @@ function reviveTurn(raw: unknown, index: number): Turn | undefined {
     fixes: typeof raw.fixes === "number" && Number.isInteger(raw.fixes) && raw.fixes >= 0 ? raw.fixes : 0,
     added: Array.isArray(raw.added) ? raw.added.filter(isString) : [],
     ...(isString(raw.plan) && raw.plan.trim() ? { plan: planOf(raw.plan, index === 0) } : {}),
+    ...(naming ? { naming } : {}),
+    ...(took ? { took } : {}),
+    ...(raw.mine === true ? { mine: true as const } : {}),
   };
 }
 
@@ -214,5 +258,6 @@ export function reviveApp(raw: unknown): AppDraft | undefined {
     ? Object.fromEntries(Object.entries(raw.snapshots).filter((e): e is [string, string] => isString(e[1])))
     : {};
   const head = typeof raw.head === "number" && Number.isInteger(raw.head) ? Math.min(Math.max(raw.head, 0), turns.length - 1) : turns.length - 1;
-  return { html: raw.html, header, turns, head, snapshots, ...(isString(raw.lastReply) ? { lastReply: raw.lastReply } : {}) };
+  const kept = Array.isArray(raw.kept) ? raw.kept.filter((s): s is string => isString(s) && snapshots[s] !== undefined) : [];
+  return { html: raw.html, header, turns, head, snapshots, ...(kept.length ? { kept } : {}), ...(isString(raw.lastReply) ? { lastReply: raw.lastReply } : {}) };
 }

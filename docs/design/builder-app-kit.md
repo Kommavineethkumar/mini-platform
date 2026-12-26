@@ -6,7 +6,7 @@ state. The model re-wrote it in every app, and it left less room for what the ap
 
 ## What it does
 
-Mini now supplies that CSS. `apps/builder/src/core/app/kit.ts` holds one stylesheet (under 14 KB; it is put in the page by Mini and never written by the model), and both the
+Mini now supplies that CSS. `apps/builder/src/core/app/kit.ts` holds one stylesheet (under 11 KB, which a test holds; it is put in the page by Mini and never written by the model), and both the
 preview (`buildAppDoc`) and the installed page (`appPackage`) put it in the page as `<style data-mini-app-kit>`, after
 Mini's own tokens and before the app's own `<style>`. The two documents get the same text, so an app looks the same in
 Builder and in Mini.
@@ -18,7 +18,8 @@ The kit gives an app:
   are Mini's own (tokens.css, and the shell's accent set on `<html>`), so the kit never declares them. The other five
   are mapped onto Mini's surfaces by the theme bridge (`sanitize.ts`); the kit declares the same names with the old
   palette, light and dark, for a page the bridge has not reached.
-- **The page:** border-box sizing, body font, size and colours, `h1` and `h2` sizes, no stray margins.
+- **The page:** border-box sizing, body font, size and colours, `h1`, `h2` and `h3` sizes, no stray margins, and an 18px tick box that
+  answers a press 5px around it (28px in all).
 - **More variables:** `--surface-2`, `--border-strong`, `--faint`, `--accent-ink`, `--good`, `--warn`, the type
   variables (`--font-body`, `--font-display`, `--font-num`, `--size-base`, `--size-display`, `--display-weight`,
   `--display-track`), shape and motion (`--radius`, `--radius-lg`, `--shadow-1`, `--shadow-2`, `--ease`, `--dur`) and
@@ -30,6 +31,15 @@ The kit gives an app:
   `.enter`, `.divider`. None is a class of Mini's own kit, so no rule of tokens.css reaches a generated app through them
   (a test checks). That is why the names are `.cluster`, `.topbar`, `.digits` and `.keycap`: tokens.css already styles
   `.row`, `.kbd`, `.num` and `.mini-tabs .bar`.
+- **What the classes take care of:** a name in a list row (`.item > .button.grow`) starts at the row's left edge and wraps;
+  the chosen row (`aria-current` or `aria-selected`) gets a neutral fill and nothing in it moves; an open `.dialog` spaces
+  its heading, fields and buttons, is 520px wide with a `.form-grid` (two columns fit) and 760px with a `.data-table`,
+  whose rows scroll while the buttons stay in sight; every `.lane` is as tall as the longest, so a card can be dropped
+  anywhere beside another; a `textarea` with `rows="1"` is one line tall. The added base rules use `:where()`, so an app
+  made with an earlier kit that has its own rule for the same thing keeps it.
+- **The toast's mark is `data-shown`.** Apps are no longer told `data-open`, because they also put `data-open` on buttons of
+  their own, and a press on Undo reached the handler for those. `data-open` still shows the toast of an app made before.
+  While a toast is closed its buttons cannot be reached with Tab; its words stay, so a screen reader hears them change.
 - **Two small rules for every app:** a `:focus-visible` ring and `[hidden]{display:none!important}`.
 
 ## The style
@@ -63,6 +73,31 @@ A new app also gets small tested helpers its script may call instead of writing 
 `demo`, `real`, `days`, `ticks` (kit.ts `APP_HELPERS`). The sanitiser adds the ones the script calls and does not
 declare, at the end of the script, so the app stays one file.
 
+### Blocks
+
+The parts models most often get wrong by hand are supplied whole (`core/app/blocks.ts`): `fields` (an edit form drawn from the
+app's own table declaration, with errors beside the field they name), `board` (lanes with counts; drag with a mouse, a Move menu
+for touch and keyboard, `[` and `]` on a card), `month` (a calendar with the week start of the person's language, "2 more" on a
+full day, a list of days where there is little room), `chart` (bars, a line or shares of a total, on a round axis, each value
+readable by pointer, arrow keys and screen reader), `picker` (a filter) and `undoToast`. The signatures are `HELPER_SIGNATURES`
+in `look.ts`; the `board` and `dashboard` structures show where each goes.
+
+- **Where they are.** Not in the app's html. `preview.ts` `appPage` adds the ones the script calls after the script's own
+  lines, for the preview, the smoke run and the installed page alike. So they cost none of the app's size, are never sent back
+  to the model with a change, and an app gets the current ones each time it is published. All six with the pieces they share are
+  about 35 KB in that page, one alone 3 to 11 KB. The prompts for a change and for the review say these functions are Mini's.
+- **Drawing again** is calling again: the block redraws in place, and `miniKeep` puts the focus (by `data-k`) and the sideways
+  scroll back. `fields` is the exception in meaning: a call starts the form again from its values, so an app calls it when the
+  form opens.
+- **Text** from records goes in through `textContent` and attributes only. No block calls `mini` in a way that asks for anything:
+  `fields` reads linked records and keeps a chosen file, which the declared table already allows.
+- **Style.** Kit classes first. The few rules a block needs of its own (`mk-…`) are put in once, after the kit and before the
+  app's styles, so an app can restyle them. The kit itself is at its size limit.
+- **Names.** `board`, `month` and `chart` are also what apps call their variables. `core/app/scope.ts` reads where the script
+  declares a name: the block is added when a call can reach it (`const month` inside another function is no clash), and never
+  beside a declaration of the script's own that covers the whole script. A script it cannot read with certainty counts any
+  declaration as one in the way.
+
 The model is not given a list of the kit's classes. The build prompt says to use the PAGE structure and supplied
 controls, to keep one style block for what is particular to this app, and to leave the base classes and colours as
 they are; the classes it needs arrive in the PAGE markup for its layout. Tests hold the system prompt and every page
@@ -87,8 +122,10 @@ block for what is particular to the app and to leave the base classes and colour
 
 The numbers were changed together; the comment above `MIN_TOKENS` in `core/app/prompt.ts` has the sums. In short: a
 new app's reply budget is 16,000 tokens (at most 22,000 for a large file being rewritten), the whole build prompt is
-kept inside 24,000 tokens, and the prompts name 20-35 KB as the usual size. The checks warn over 48 KB and treat over
-96 KB as an error. The kit and the style element are put in by Mini, so none of those bytes count against the app.
+kept inside 24,000 tokens, and the prompts name 20-35 KB as the usual size. The checks warn over 48 KB and treat
+more than an app may hold as an error: 160 KB, or 96 KB with an AI model that takes in less than 100,000 tokens at once
+(`prompt.ts` `sourceLimit`). A change to a file over 60 KB is told its size and what is left. The kit and the style
+element are put in by Mini, so none of those bytes count against the app.
 
 ## Not done
 
@@ -102,6 +139,8 @@ kept inside 24,000 tokens, and the prompts name 20-35 KB as the usual size. The 
 
 - `apps/builder/src/core/app/kit.ts`: the stylesheet, the class and variable tables, `appKitCss`, `appKitStyle`.
 - `apps/builder/src/core/app/look.ts`: the STYLE line, its four tables, the page structures and the style element.
+- `apps/builder/src/core/app/blocks.ts`, `scope.ts`: the blocks, and which names a script uses.
 - `apps/builder/src/core/preview.ts`, `core/package.ts`: where it is put in the page.
 - `apps/builder/src/core/app/prompt.ts`: the DESIGN BRIEF and the size sums.
-- `apps/builder/test/app-kit.test.ts`, `app-look.test.ts`.
+- `apps/builder/test/app-kit.test.ts`, `app-look.test.ts`, `app-blocks.test.ts`, `app-scope.test.ts`; `test/fixtures/blocks-app.html`
+  is one small app that uses all six blocks.

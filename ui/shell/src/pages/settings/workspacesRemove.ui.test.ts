@@ -93,7 +93,7 @@ describe("the remove step (ACC-08)", () => {
     expect(group.getAttribute("aria-label")).toBe("What happens to its data");
     const radios = [...group.querySelectorAll('[role="radio"]')];
     expect(radios.map((r) => r.textContent)).toEqual([
-      "Remove it, keep its dataMini keeps its name, folder and layout on this computer, so you can add it back from this page.",
+      "Remove it, keep its dataMini keeps its name, folder and layout on this computer, so you can add it back in Settings › Accounts › Workspaces.",
       "Remove it and delete its dataIts layout is deleted and it cannot be added back.",
     ]);
     expect(radios.map((r) => r.getAttribute("aria-checked"))).toEqual(["true", "false"]);
@@ -188,13 +188,13 @@ describe("the remove step (ACC-08)", () => {
     expect(toast).not.toHaveBeenCalled();
   });
 
-  it("the only local workspace cannot be removed", async () => {
+  it("the only personal workspace cannot be removed", async () => {
     host.local = [host.local[0]];
     contexts.value = { local: [{ id: "local:ws_a", name: "Personal" }], accounts: [], active: { workspace: "local:ws_a" } } as never;
     await mount();
     await openRemove("Personal");
     const d = must(dialog(), "dialog");
-    expect(d.textContent).toContain("It is your only local workspace, so it cannot be removed. Create another first.");
+    expect(d.textContent).toContain("It is your only personal workspace, so it cannot be removed. Create another first.");
     expect(d.querySelector('[role="radiogroup"]')).toBeNull();
     expect(button("Remove workspace", d).disabled).toBe(true);
   });
@@ -251,7 +251,7 @@ describe("Removed, kept on this computer", () => {
     seedKept();
     const r = await readReceipt();
     const line = must(r.lines.find((l) => l.id === "removed-workspaces"), "the receipt line");
-    expect(line).toMatchObject({ label: "Removed workspaces kept to add back", count: 1, keepsFor: "until you add them back or forget them" });
+    expect(line).toMatchObject({ label: "Removed workspaces kept to add back", count: 1, keepsFor: "until you add them back or delete them" });
     await line.forget?.();
     expect(keptWorkspaces.value).toEqual([]);
     expect((await readReceipt()).lines.find((l) => l.id === "removed-workspaces")).toBeUndefined();

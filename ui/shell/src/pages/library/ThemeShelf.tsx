@@ -19,7 +19,7 @@ export function entryPack(e: RichEntry): ThemePack | null {
   return r.ok ? r.pack : null;
 }
 
-/** What the card offers: Use (installed, readable, not chosen), In use (chosen), Get (not installed), or a line saying why not. */
+/** What the card offers: Use (installed, readable, not chosen), In use (chosen), Install (not installed), or a line saying why not. */
 export type ThemeOffer = { kind: "use" } | { kind: "inUse" } | { kind: "get" } | { kind: "none"; why: string };
 export function themeOffer(e: RichEntry, pack: ThemePack | null, chosen: string | null, known: (id: string) => boolean): ThemeOffer {
   if (!pack) return { kind: "none", why: "Mini can't read this pack's colours." };
@@ -67,10 +67,10 @@ export function ThemeShelf({ entries, onGet, onDetails, toast }: { entries: Rich
               <span class="muted">Theme pack · {e.publisher}{pack?.layout.sidebar ? ` · ${SIDEBAR_WORDS[pack.layout.sidebar]}` : ""}</span>
             </div>
             <div class="tp-acts">
-              {offer.kind === "use" && pack && <Button size="sm" kind="primary" onClick={() => { if (switchPack(pack.id)) toast(`${pack.name} is your theme. Change it in Settings › Appearance.`); }}>Use this theme</Button>}
+              {offer.kind === "use" && pack && <Button size="sm" kind="primary" label={`Use this theme: ${e.name}`} onClick={() => { if (switchPack(pack.id)) toast(`${pack.name} is your theme. Change it in Settings › Appearance.`); }}>Use this theme</Button>}
               {offer.kind === "inUse" && <Pill kind="ok" dot>In use</Pill>}
-              {offer.kind === "get" && <Button size="sm" kind="primary" label={`Get ${e.name}`} onClick={() => onGet(e)}>Get</Button>}
-              <Button size="sm" kind="ghost" onClick={() => onDetails(e)}>Details</Button>
+              {offer.kind === "get" && <Button size="sm" label={`Install ${e.name}`} onClick={() => onGet(e)}>Install</Button>}
+              <Button size="sm" kind="ghost" label={`Details of ${e.name}`} onClick={() => onDetails(e)}>Details</Button>
             </div>
             {offer.kind === "none" && <div class="muted tp-why">{offer.why}</div>}
           </article>

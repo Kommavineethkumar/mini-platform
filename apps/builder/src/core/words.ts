@@ -60,6 +60,16 @@ const escapeText = (text: string) => text.replace(/&/g, "&amp;").replace(/</g, "
 /** Elements whose content is not text a person reads on the page. */
 const RAW = new Set(["script", "style", "textarea", "title", "template", "noscript"]);
 
+const quoted = (words: string) => words.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/** Whether the app's own script puts these words on the page as it draws, so that changing them in the page would not last: it sets
+ *  the text of the element by its id, or writes these very words into one. */
+function scriptWrites(html: string, before: string, id: string | undefined): boolean {
+  const set = "\\.(?:textContent|innerText|innerHTML)\\s*=(?!=)";
+  const ways = [`${set}[^;\\n]*(["'\`])${quoted(before)}\\1`, ...(id ? [`["'\`#]${quoted(id)}["'\`]\\s*\\)[?!]?${set}`] : [])].map((w) => new RegExp(w));
+  return [...html.matchAll(/<script\b(?![^>]*\btype\s*=\s*["']?application\/json)[^>]*>([\s\S]*?)<\/script/gi)].some((m) => ways.some((w) => w.test(m[1])));
+}
+
 export type RetextResult = { html: string } | { miss: "none" | "many" };
 
 /**
@@ -90,6 +100,8 @@ export function retext(html: string, before: string, after: string): RetextResul
   if (hits.length === 0) return { miss: "none" };
   if (hits.length > 1) return { miss: "many" };
   const { start, end } = hits[0];
+  const id = /<[a-zA-Z][^<]*\sid\s*=\s*["']?([\w-]+)[^<]*>$/.exec(html.slice(0, start))?.[1];
+  if (scriptWrites(html, want, id)) return { miss: "none" };
   const seg = html.slice(start, end);
   const lead = /^\s*/.exec(seg)?.[0] ?? "";
   const trail = /\s*$/.exec(seg)?.[0] ?? "";
@@ -111,7 +123,8 @@ export function retextPointed(r: Retext): Pointed {
 export const RETEXT_SAY = "Changed the words in place.";
 
 /**
- * Serialised into an html app's preview (`buildAppDoc` with `words`): listens for `words` (on/off) and posts `retext` (the old
+ * Serialised into an html app's preview (`buildAppDoc` with `words`): listens for `words` (on/off, and `wait` while a change
+ * runs, when nothing can be typed over) and posts `retext` (the old
  * and new words, where they are) and `words-off` (Escape with no text box open). It must not close over anything: it runs from
  * its source text inside the frame.
  */
@@ -154,8 +167,9 @@ export function bootWords(win: Window, cfg: { channel: string; max: number }) {
   };
 
   let on = false;
+  let wait = false;
   let hover: HTMLElement | null = null;
-  let editing: { el: HTMLElement; box: HTMLInputElement | HTMLTextAreaElement; before: string } | null = null;
+  let editing: { el: HTMLElement; box: HTMLInputElement | HTMLTextAreaElement; before: string; byKey: boolean } | null = null;
   const ring = () => {
     if (hover?.isConnected) return hover;
     hover = doc.createElement("div");
@@ -166,8 +180,16 @@ export function bootWords(win: Window, cfg: { channel: string; max: number }) {
     return hover;
   };
   const hide = () => { if (hover) hover.style.display = "none"; };
+  // With the keyboard: while Edit text is on, words that take no focus of their own are Tab stops too, and Enter opens them.
+  // The odd "00" (a zero to the browser) tells these from the app's own.
+  const reach = () => { for (const el of Array.from(doc.body.querySelectorAll<HTMLElement>("*"))) if (!el.hasAttribute("tabindex") && editable(el) && el.tabIndex < 0) el.setAttribute("tabindex", "00"); };
+  const unreach = () => { for (const el of Array.from(doc.querySelectorAll('[tabindex="00"]'))) el.removeAttribute("tabindex"); };
+  // An app draws its rows again as it is used.
+  const redrawn = new MutationObserver(reach);
+  /** The words the keyboard is on: their outline stays with them as the page scrolls to them. */
+  let held: EventTarget | null = null;
 
-  const close = (keep: boolean) => {
+  const close = (keep: boolean, back = false) => {
     const e = editing;
     if (!e) return;
     editing = null;
@@ -178,8 +200,9 @@ export function bootWords(win: Window, cfg: { channel: string; max: number }) {
       e.el.textContent = after;
       post({ type: "retext", before: e.before, after, path: pathOf(e.el), kind: KIND[e.el.tagName] ?? "text" });
     }
+    if (back && e.byKey) e.el.focus({ preventScroll: true });
   };
-  const open = (el: HTMLElement) => {
+  const open = (el: HTMLElement, byKey = false) => {
     close(true);
     hide();
     const before = words(el);
@@ -194,25 +217,27 @@ export function bootWords(win: Window, cfg: { channel: string; max: number }) {
     s.cssText = "position:fixed;z-index:2147483647;margin:0;box-sizing:border-box;resize:none;outline:2px solid var(--accent,#4f6bed);outline-offset:2px;border:0;border-radius:3px;padding:0;"; // style-ok: drawn inside the sandboxed app, which has no kit tokens but --accent
     s.left = `${r.left}px`; s.top = `${r.top}px`;
     s.width = `${Math.max(r.width, 60)}px`; s.height = `${Math.max(r.height, 18)}px`;
-    s.font = cs.font; s.letterSpacing = cs.letterSpacing; s.textAlign = cs.textAlign; s.textTransform = cs.textTransform;
+    // One by one: the `font` shorthand reads as "" in WebKit when a part has no short form, and the words would shrink to plain text.
+    s.fontFamily = cs.fontFamily; s.fontSize = cs.fontSize; s.fontWeight = cs.fontWeight; s.fontStyle = cs.fontStyle;
+    s.letterSpacing = cs.letterSpacing; s.textAlign = cs.textAlign; s.textTransform = cs.textTransform;
     s.color = cs.color; s.background = paintOf(el); s.lineHeight = cs.lineHeight;
     box.addEventListener("keydown", (e) => {
       const k = e as KeyboardEvent;
       k.stopPropagation();
-      if (k.key === "Escape") { k.preventDefault(); close(false); }
-      else if (k.key === "Enter" && !k.shiftKey) { k.preventDefault(); close(true); }
+      if (k.key === "Escape") { k.preventDefault(); close(false, true); }
+      else if (k.key === "Enter" && !k.shiftKey) { k.preventDefault(); close(true, true); }
     });
     box.addEventListener("blur", () => close(true));
     el.style.visibility = "hidden";
-    editing = { el, box, before };
+    editing = { el, box, before, byKey };
     doc.documentElement.append(box);
     box.focus();
     box.select();
   };
 
-  const move = (e: PointerEvent) => {
-    if (!on || editing) return;
-    const el = editable(e.target);
+  const outline = (target: EventTarget | null) => {
+    if (!on || wait || editing) return;
+    const el = editable(target);
     const h = ring();
     if (!el) { h.style.display = "none"; return; }
     const r = el.getBoundingClientRect();
@@ -220,27 +245,39 @@ export function bootWords(win: Window, cfg: { channel: string; max: number }) {
     h.style.width = `${r.width + 6}px`; h.style.height = `${r.height + 4}px`;
     h.style.display = "block";
   };
+  const move = (e: PointerEvent) => { held = null; outline(e.target); };
   const ours = (e: Event) => e.target instanceof Element && e.target.closest("[data-mini-words]") !== null;
   const swallow = (e: Event) => { if (on && !ours(e)) { e.preventDefault(); e.stopPropagation(); } };
   const click = (e: MouseEvent) => {
     if (!on || ours(e)) return;
     e.preventDefault(); e.stopPropagation();
+    if (wait) return;
     const el = editable(e.target);
     if (el) open(el); else close(true);
   };
   const key = (e: KeyboardEvent) => {
-    if (on && !editing && e.key === "Escape") { e.preventDefault(); post({ type: "words-off" }); }
+    if (!on || editing) return;
+    if (e.key === "Escape") { e.preventDefault(); post({ type: "words-off" }); return; }
+    const el = editable(e.target);
+    if (!el || e.ctrlKey || e.metaKey || e.altKey || !(e.key === "Enter" || (e.key === " " && el.getAttribute("tabindex") === "00"))) return;
+    e.preventDefault(); e.stopPropagation();
+    if (!wait && !e.repeat) open(el, true);
   };
   win.addEventListener("pointermove", move, true);
   for (const t of ["pointerdown", "pointerup", "mousedown", "mouseup", "submit", "dblclick", "contextmenu"]) win.addEventListener(t, swallow, true);
   win.addEventListener("click", click, true);
   win.addEventListener("keydown", key, true);
-  win.addEventListener("scroll", () => { hide(); close(true); }, true);
+  win.addEventListener("focusin", (e) => { if (on && !ours(e)) { held = e.target; outline(held); } }, true);
+  win.addEventListener("focusout", () => { if (held) { held = null; hide(); } }, true);
+  win.addEventListener("scroll", () => { if (held) outline(held); else hide(); close(true); }, true);
   win.addEventListener("message", (e: MessageEvent) => {
     const d = e.data;
     if (e.source !== win.parent || !d || d.mini_preview_cmd !== 1 || d.channel !== cfg.channel || d.type !== "words") return;
     on = d.on === true;
-    doc.documentElement.style.cursor = on ? "text" : "";
-    if (!on) { hide(); close(true); }
+    wait = on && d.wait === true;
+    doc.documentElement.style.cursor = on && !wait ? "text" : "";
+    redrawn.disconnect();
+    if (on) { if (doc.body) { reach(); redrawn.observe(doc.body, { childList: true, subtree: true }); } } else { held = null; unreach(); }
+    if (!on || wait) { hide(); close(!wait); }
   });
 }

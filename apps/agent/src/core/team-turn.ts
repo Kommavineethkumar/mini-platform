@@ -3,6 +3,7 @@ import { ReviewedEditRejected } from "./reviewed-edit";
 import { RunGuard } from "./guard";
 import { MemoryKv } from "./store";
 import { estimateTokens } from "./compact";
+import { addSources } from "./sources";
 import { teamSearch } from "./team-search";
 import { addUsage } from "./stream";
 import { filterActions } from "./tools";
@@ -62,12 +63,10 @@ export async function teamTurn(p: AgentPlatform, input: TurnInput, ordinaryTurn:
   const mergeSources = (team: number, sources: Source[]) => {
     if (!liveRun) return;
     const step = teamSteps[team];
-    for (const source of sources) {
-      if (!liveRun.sources.some((item) => item.url === source.url)) liveRun.sources.push(source);
-      if (step && !step.sources?.some((item) => item.url === source.url)) {
-        step.sources ??= [];
-        step.sources.push(source);
-      }
+    addSources(liveRun.sources, sources);
+    if (step) {
+      step.sources ??= [];
+      addSources(step.sources, sources);
     }
     emitRun();
   };

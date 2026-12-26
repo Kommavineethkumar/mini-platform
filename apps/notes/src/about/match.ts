@@ -8,7 +8,12 @@
 //  - a line that is only the address near the top (what the Browser's clip and the older capture template write);
 //  - any other address the person wrote in the text.
 // The first three are a note's source addresses (where it was kept from); all four are what it cites.
-import { kindOf, titleOf, type Note, type NoteKind } from "../core";
+import { MAX_KEPT_ADDRESS as MAX_ADDRESS, parseKeptAddress } from "@mini/sdk/kept";
+import { kindOf, plainLine, titleOf, type Note, type NoteKind } from "../core";
+import { ECHO_LIMITS, echoesOf, type AboutQuote } from "./echoes";
+import { type CodeLines, codeLines, MAX_CODE } from "./codeLines";
+
+export { MAX_ADDRESS };
 
 // ---------------------------------------------------------------- addresses
 
@@ -26,44 +31,10 @@ export interface Address {
   host: string;
 }
 
-export const MAX_ADDRESS = 2048;
-const TRACKING = /^(utm_[a-z0-9_]*|fbclid|gclid|msclkid|mc_cid|mc_eid)$/i;
-const DEFAULT_PORT: Readonly<Record<string, string>> = { http: "80", https: "443" };
-
-function normalQuery(raw: string): string {
-  return raw.split("&").filter((p) => p && !TRACKING.test(p.split("=")[0] ?? "")).sort().join("&");
-}
-
-/**
- * An http(s) address, normalised: scheme and host in lower case, a default port (80, 443) and a trailing dot on the
- * host dropped, an empty path read as `/`, trailing slashes dropped, percent escapes upper-cased (and `%28`, `%29`
- * read as the parentheses Notes' own citation escapes), the fragment dropped. Nothing else is decoded or resolved. Null for anything that is not a plain http(s) address: another scheme, user info (`user@host`), white
- * space or control characters, no host, a port that is not a number, or more than `MAX_ADDRESS` characters.
- * `www.` is a different host and http is a different origin from https: they are not folded together.
- */
+/** An http(s) address, normalised for comparing across Notes and Browser. */
 export function parseAddress(raw: unknown): Address | null {
-  if (typeof raw !== "string") return null;
-  const s = raw.trim();
-  // biome-ignore lint/suspicious/noControlCharactersInRegex: the rule is about control characters
-  if (!s || s.length > MAX_ADDRESS || /[\s\u0000-\u001f\u007f-\u009f\\]/.test(s)) return null;
-  const m = /^(https?):\/\/([^/?#]*)([^?#]*)(?:\?([^#]*))?(?:#.*)?$/i.exec(s);
-  if (!m) return null;
-  const scheme = (m[1] ?? "").toLowerCase();
-  const authority = m[2] ?? "";
-  if (!authority || authority.includes("@")) return null;
-  let host = authority;
-  let port = "";
-  const v6 = authority.startsWith("[");
-  const colon = v6 ? authority.indexOf("]:") + 1 : authority.lastIndexOf(":");
-  if (v6 && !authority.includes("]")) return null;
-  if (colon > 0) { host = authority.slice(0, colon); port = authority.slice(colon + 1); }
-  if (!/^\d{0,5}$/.test(port)) return null;
-  host = host.toLowerCase().replace(/\.$/, "");
-  if (!host || (!v6 && !/^[^\s:/?#[\]@]+$/.test(host))) return null;
-  port = port.replace(/^0+(?=\d)/, "");
-  const origin = `${scheme}://${host}${port && port !== DEFAULT_PORT[scheme] ? `:${port}` : ""}`;
-  const path = (m[3] || "/").replace(/\/+$/, "").replace(/%[0-9a-f]{2}/gi, (e) => (/^%2[89]$/.test(e) ? (e === "%28" ? "(" : ")") : e.toUpperCase())) || "/";
-  return { origin, path, key: origin + path, query: normalQuery(m[4] ?? ""), host };
+  const a = parseKeptAddress(raw);
+  return a ? { origin: a.origin, path: a.path, key: a.key, query: a.query, host: a.host } : null;
 }
 
 /** `source.page` as an address: the same rules, with the query unknown (a page kept there never has one). */
@@ -163,7 +134,7 @@ export type AboutSubject =
   | { kind: "document"; path: string; page?: number; title: string };
 
 /** The action's input and the view's params: the same fields, every one optional and untrusted. */
-export interface AboutInput { url?: unknown; title?: unknown; chatId?: unknown; path?: unknown; page?: unknown }
+export interface AboutInput { url?: unknown; title?: unknown; chatId?: unknown; path?: unknown; page?: unknown; code?: unknown }
 
 // biome-ignore lint/suspicious/noControlCharactersInRegex: the rule is about control characters
 const CONTROL = /[\u0000-\u001f\u007f-\u009f]/;
@@ -241,7 +212,11 @@ export function citesPath(text: string, path: string): boolean {
 export type AboutSectionId = "clips" | "cites" | "site" | "made";
 
 /** A row of a section: what the list row shows, never the note's whole text. */
-export interface AboutRow { id: string; title: string; kind: NoteKind; pinned: boolean; createdAt: number; updatedAt: number; snippet: string }
+export interface AboutRow { id: string; title: string; kind: NoteKind; pinned: boolean; createdAt: number; updatedAt: number; snippet: string;
+  /** What the note quotes from the document asked about (echoes.ts). Only in an answer to the Reader; no other caller gets the field. */
+  quotes?: AboutQuote[]
+  /** With `code: true` only: the lines of the document the note names, and the code it keeps of them. */
+  code?: CodeLines[] }
 
 export interface AboutSection {
   id: AboutSectionId;
@@ -276,12 +251,15 @@ export function aboutSnippet(text: string, max = 110): string {
   let first = true;
   let size = 0;
   for (const raw of text.split("\n")) {
-    const t = raw.trim();
+    // A quote's words, without the mark in front of them: a note that quotes the page is known by what it quotes.
+    const t = CITATION.test(raw) ? raw.trim() : raw.replace(/^\s*(?:>\s?)+/, "").trim();
     if (!t) continue;
     if (first) { first = false; continue; }
     if (CITATION.test(t) || parseAddress(t) || titleOf(t) === title) continue;
-    words.push(t.replace(/\s+/g, " "));
-    size += t.length + 1;
+    const line = plainLine(t);
+    if (!line) continue;
+    words.push(line);
+    size += line.length + 1;
     if (size > max) break;
   }
   const flat = words.join(" ");
@@ -308,10 +286,23 @@ export function sectionOf(note: Note, subject: AboutSubject): AboutSectionId | n
 /**
  * Sorts notes into the sections of `subject` as they are offered, in any order and any number of batches, holding only
  * the rows that will be shown: the newest `SECTION_LIMIT` of each section (`SITE_LIMIT` of "From this site") and a
- * count of the rest. Notes in Trash are left out.
+ * count of the rest. Notes in Trash are left out. `quotes`: the rows of a document also say what each note quotes from it.
  */
-export function aboutCollector(subject: AboutSubject) {
+export function aboutCollector(subject: AboutSubject, quotes = false, withCode = false) {
   const found = new Map<AboutSectionId, { total: number; notes: Note[] }>();
+  const path = quotes && subject.kind === "document" ? subject.path : null;
+  let room: number = ECHO_LIMITS.answer;
+  const row = (n: Note): AboutRow => {
+    const said = path === null ? [] : echoesOf(n.text, path).slice(0, room);
+    room -= said.length;
+    return said.length ? { ...rowOf(n), quotes: said } : rowOf(n);
+  };
+  let codeRoom = MAX_CODE;
+  const coded = (n: Note): AboutRow => {
+    const found = row(n), code = withCode && subject.kind === "document" ? codeLines(n.text, subject.path) : [];
+    // Past the most one answer holds, the lines are still named, without their code.
+    return code.length ? { ...found, code: code.map(({ text, ...at }) => { if (text === undefined || text.length > codeRoom) return at; codeRoom -= text.length; return { ...at, text }; }) } : found;
+  };
   const newest = (a: Note, b: Note) => b.updatedAt - a.updatedAt || a.id.localeCompare(b.id);
   return {
     offer(values: readonly unknown[]): void {
@@ -327,10 +318,12 @@ export function aboutCollector(subject: AboutSubject) {
       }
     },
     sections(): AboutSection[] {
+      codeRoom = MAX_CODE;
+      room = ECHO_LIMITS.answer;
       return SECTION_ORDER.flatMap((id) => {
         const s = found.get(id);
         const title = SECTION_TITLE[subject.kind][id];
-        return s && title ? [{ id, title, total: s.total, notes: s.notes.map(rowOf) }] : [];
+        return s && title ? [{ id, title, total: s.total, notes: s.notes.map(coded) }] : [];
       });
     },
   };
@@ -371,12 +364,12 @@ export function aboutTerms(subject: AboutSubject): string[] | null {
 /**
  * `notes.about.v1`: the sections for whatever `input` names, reading the library through `scan`, which hands over the
  * stored notes a batch at a time (only the notes that could belong, when it can tell: `aboutTerms`). Nothing named, or
- * nothing usable: no subject and no sections, and nothing is read.
+ * nothing usable: no subject and no sections, and nothing is read. `quotes` is for the one caller that gets them (`readsEchoes`).
  */
-export async function aboutLookup(input: unknown, scan: (each: (values: unknown[]) => void, subject: AboutSubject) => Promise<void>): Promise<AboutAnswer> {
+export async function aboutLookup(input: unknown, scan: (each: (values: unknown[]) => void, subject: AboutSubject) => Promise<void>, quotes = false): Promise<AboutAnswer> {
   const subject = aboutSubject(input);
   if (!subject) return { subject: null, sections: [] };
-  const collector = aboutCollector(subject);
+  const collector = aboutCollector(subject, quotes, (input as AboutInput).code === true);
   await scan((values) => collector.offer(values), subject);
   return { subject: subjectView(subject), sections: collector.sections() };
 }

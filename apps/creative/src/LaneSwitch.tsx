@@ -3,7 +3,9 @@
 //
 // Wider windows keep all the lanes side by side and never see this row.
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Icon } from "@mini/kit";
+import { Icon, motionLevel, peerHue, peerInitials, peerShape } from "@mini/kit";
+import { LANE_ICON } from "./model";
+import { freshLabel, type LaneLife, lifeWords } from "./laneLife";
 
 /** The width at and under which lanes show one at a time (the same width styles.css stacks the session at). */
 export const NARROW = "(max-width: 760px)";
@@ -37,10 +39,10 @@ export function useMedia(query: string): boolean {
     let mq: MediaQueryList | undefined;
     try { mq = typeof matchMedia === "function" ? matchMedia(query) : undefined; } catch { mq = undefined; }
     if (!mq) return;
-    const change = () => setOn(mq!.matches);
+    const change = () => setOn(mq.matches);
     change();
     mq.addEventListener?.("change", change);
-    return () => mq!.removeEventListener?.("change", change);
+    return () => mq.removeEventListener?.("change", change);
   }, [query]);
   return on;
 }
@@ -82,6 +84,8 @@ export function useSwipe(el: { current: HTMLElement | null }, on: boolean, onSte
     const up = (e: TouchEvent) => {
       const t = e.changedTouches[0];
       if (!start || !t) return;
+      // A card carried by a finger (Move cards by holding them, Labs) is not a swipe, wherever it is let go.
+      if (node.hasAttribute("data-carrying")) { start = null; return; }
       const rtl = getComputedStyle(node).direction === "rtl";
       const s = swipeStep(t.clientX - start.x, t.clientY - start.y, rtl);
       start = null;
@@ -99,14 +103,23 @@ export function useSwipe(el: { current: HTMLElement | null }, on: boolean, onSte
   }, [el, on]);
 }
 
-export interface LaneTab { id: string; title: string; count: number; panel: string }
+export interface LaneTab {
+  id: string; title: string; count: number; panel: string;
+  /** What is happening in this lane while it is out of sight (Life on the lane tabs, Labs; laneLife.ts). */
+  life?: LaneLife;
+}
 
 /** Where the shown tab sits in the row, in CSS px from the row's edge: what the gliding indicator covers. */
 export interface TabBox { x: number; y: number; w: number; h: number }
 
+/** How far the row of tabs scrolls, in CSS px, to bring the shown tab to its middle; 0 where every tab is in sight already. */
+export function tabScroll(tab: { left: number; width: number }, row: { left: number; width: number }, whole: number, view: number): number {
+  return whole <= view + 1 ? 0 : Math.round(tab.left + tab.width / 2 - (row.left + row.width / 2));
+}
+
 /**
- * The lane names as tabs: each says its name and how many cards it holds; the one shown is also marked with a tick and
- * bold text, not by colour alone. Arrow keys, Home and End move between them, as in any row of tabs.
+ * The lane names as tabs: each has the lane's own mark, its name and how many cards it holds; the one shown stands on a raised pill
+ * in bold text, so it is not told by colour alone. When the names do not fit, the row scrolls sideways and the shown tab comes into sight. Arrow keys, Home and End move between them, as in any row of tabs.
  * The raised pill behind the shown tab glides to the next one (transform only, instant under reduced motion); it takes its
  * first place without moving, and until it is measured the shown tab draws its own pill.
  */
@@ -129,6 +142,16 @@ export function LaneSwitch({ lanes, active, onPick }: { lanes: LaneTab[]; active
     ro.observe(node);
     return () => ro.disconnect();
   }, [active, lanes.length]);
+  // The shown tab comes into sight in a row longer than the pane, however it was chosen (a press, a swipe, a card moved there).
+  const opened = useRef(true);
+  useLayoutEffect(() => {
+    const node = row.current, first = opened.current;
+    opened.current = false;
+    const on = node?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');
+    // The row alone moves, never the page.
+    const by = node && on ? tabScroll(on.getBoundingClientRect(), node.getBoundingClientRect(), node.scrollWidth, node.clientWidth) : 0;
+    if (by !== 0) node?.scrollBy?.({ left: by, behavior: first || motionLevel() !== "full" ? "auto" : "smooth" });
+  }, [active]);
   useEffect(() => { if (box && !ready) { const r = requestAnimationFrame(() => setReady(true)); return () => cancelAnimationFrame(r); } }, [box, ready]);
   const pick = (i: number, focus: boolean) => {
     onPick(i);
@@ -154,13 +177,37 @@ export function LaneSwitch({ lanes, active, onPick }: { lanes: LaneTab[]; active
             key={l.id} type="button" role="tab" aria-selected={on} aria-controls={l.panel} tabIndex={on ? 0 : -1}
             class={on ? "on" : undefined} onClick={() => pick(i, false)}
           >
-            {on && <Icon name="check" size={12} />}
+            <Icon name={LANE_ICON[l.id] ?? "list"} size={12} />
             <span class="lane-switch-name">{l.title}</span>
             {/* An empty lane shows no 0, as a lane's heading does on a wide window. */}
             {l.count > 0 && <span class="lane-switch-count">{l.count}<span class="sr-only">{l.count === 1 ? " card" : " cards"}</span></span>}
+            {l.life && !on && <TabLife life={l.life} />}
           </button>
         );
       })}
     </div>
+  );
+}
+
+/**
+ * Inside a hidden lane's tab: the faces of who is on a card there, and how many cards are new to you there. The faces
+ * and the count are drawn for the eye; the tab's words say the same once (lifeWords).
+ */
+function TabLife({ life }: { life: LaneLife }) {
+  return (
+    <>
+      {life.faces.length > 0 && (
+        <span class="tab-faces" aria-hidden="true">
+          {life.faces.map((f) => (
+            <span key={f.id} class="tab-face" data-peer-hue={peerHue(f.hue)} title={f.name}>
+              <span class="tab-face-glyph">{peerShape(f.hue)}</span>{peerInitials(f.name)}
+            </span>
+          ))}
+          {life.more > 0 && <span class="tab-face tab-face-more">+{life.more}</span>}
+        </span>
+      )}
+      {life.fresh > 0 && <span key={`n${life.fresh}`} class="tab-fresh" aria-hidden="true">+{freshLabel(life.fresh)}</span>}
+      <span class="sr-only">{lifeWords(life)}</span>
+    </>
   );
 }

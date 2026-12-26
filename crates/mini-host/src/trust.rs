@@ -299,11 +299,11 @@ fn who_of_rule(actor_kind: &str) -> LineWho {
     LineWho { kind: actor_kind.to_string(), name: name.into(), id: None, harness: None }
 }
 
-fn who_of_actor(actor: &Actor) -> LineWho {
+fn who_of_actor(state: &HostState, actor: &Actor) -> LineWho {
     match actor {
         Actor::Agent { app_id, .. } => LineWho { kind: "agent".into(), name: actor.label(), id: Some(app_id.clone()), harness: None },
         Actor::External { agent_id, name } => LineWho { kind: "external".into(), name: name.clone(), id: Some(agent_id.clone()), harness: None },
-        Actor::App { app_id } => LineWho { kind: "app".into(), name: app_id.clone(), id: Some(app_id.clone()), harness: None },
+        Actor::App { app_id } => LineWho { kind: "app".into(), name: crate::app_words::asker(state, actor), id: Some(app_id.clone()), harness: None },
         Actor::User | Actor::System => LineWho { kind: "user".into(), name: "you".into(), id: None, harness: None },
     }
 }
@@ -440,7 +440,7 @@ pub fn line_from_task_yes(state: &HostState, r: &ApprovalRequest, now: i64) -> O
         id,
         source: "task".into(),
         decision: RuleDecision::Allow,
-        who: who_of_actor(&r.actor),
+        who: who_of_actor(state, &r.actor),
         kind,
         action: r.action.clone().or_else(|| r.capability.clone()).unwrap_or_default(),
         r#where: place.to_string(),
@@ -478,6 +478,8 @@ pub fn line_from_grant(state: &HostState, g: &Grant, now: i64) -> TrustLine {
     let id = format!("grant:{}", g.id);
     let (uses, last_used_at) = uses_of(state, &id);
     let created_from = state.store.kv_get(FROM_NS, &id).ok().flatten().and_then(|v| serde_json::from_value::<RuleOrigin>(v).ok());
+    // One own-network address, or one saved key and one server: the line says which.
+    let place = crate::net_ask::place_of(g);
     TrustLine {
         r#ref: LineRef { store: "grant".into(), id: g.id.clone() },
         id,
@@ -486,14 +488,17 @@ pub fn line_from_grant(state: &HostState, g: &Grant, now: i64) -> TrustLine {
         who: LineWho { kind: "app".into(), name, id: Some(g.app_id.clone()), harness: None },
         kind,
         action,
-        r#where: "*".into(),
-        where_label: "Anywhere".into(),
+        r#where: place.clone().unwrap_or_else(|| "*".into()),
+        ends_with: match g.expires_at {
+            Some(_) => Some("time".into()),
+            None => place.as_ref().map(|_| "revoke".into()),
+        },
+        where_label: place.unwrap_or_else(|| "Anywhere".into()),
         scope: LineScope { kind: "everywhere".into(), id: None, label: "Everywhere".into() },
         risk: trust_model::rule_risk(kind),
         given_at: g.created_at,
         given_via: None,
         expires_at: g.expires_at,
-        ends_with: g.expires_at.map(|_| "time".into()),
         legacy: None,
         revocable: "now".into(),
         locked: None,
@@ -581,7 +586,7 @@ pub fn vouched(state: &HostState, r: &ApprovalRequest, now: i64) -> MiniResult<O
         r#ref: LineRef { store: "vouch".into(), id: r.id.clone() },
         source: "vouch".into(),
         decision: RuleDecision::Allow,
-        who: who_of_actor(&r.actor),
+        who: who_of_actor(state, &r.actor),
         kind,
         action: r.action.clone().unwrap_or_default(),
         where_label: where_label(&place),
@@ -822,7 +827,7 @@ fn agent_may(r: &ApprovalRequest, app_id: &str) -> MiniResult<()> {
 /// (two surfaces rewriting one send would each show a send the other changed).
 fn person_may(r: &ApprovalRequest) -> MiniResult<()> {
     if r.routed_to != "user" {
-        return Err(MiniError::forbidden("An admin of your organization decides this request.").with_detail(json!({ "reason": "routed" })));
+        return Err(MiniError::forbidden("An admin of your organisation decides this request.").with_detail(json!({ "reason": "routed" })));
     }
     if is_mini_agent(&r.actor) {
         return Err(MiniError::forbidden("Mini's Agent shows this send on its own card. Swap the address there.").with_detail(json!({ "reason": "agent_card" })));
@@ -983,10 +988,12 @@ const STAIN_UNDONE: &str = "stainUndone";
 fn rebuild_card(state: &HostState, r: &mut ApprovalRequest, ctx: &Context, app: &mini_contract::InstalledApp, def: &mini_contract::ActionDef, stain: &mini_contract::Stain) {
     let agent_id = crate::card::of(r).and_then(|c| c.agent_id);
     let own = crate::card::own_of(state, ctx);
+    let asker = crate::app_words::asker(state, &r.actor);
+    let private = r.detail.get("private").and_then(|v| mini_contract::card::PrivateNote::parse(v).ok());
     if let Some(m) = r.detail.as_object_mut() {
         m.remove("card");
     }
-    crate::card::attach(r, &crate::card::CardInputs { app: Some(app), def: Some(def), stain: Some(stain), own: Some(&own), agent_id });
+    crate::card::attach(r, &crate::card::CardInputs { app: Some(app), def: Some(def), asker: Some(&asker), stain: Some(stain), private: private.as_ref(), own: Some(&own), agent_id, known: None });
 }
 
 /// `actions.invoke/unswap` `{ request }` (TRUST-HOST.md, Stain): Undo on the Agent's card for the swaps the person made on a
@@ -1292,13 +1299,19 @@ pub fn created(state: &HostState, line_id: &str, action: &str, r: &ApprovalReque
         r.app_id.as_deref(),
         "trust.created",
         Some(action),
-        format!("Always allowed: {}", r.summary),
+        format!("Permission given: {}", r.summary),
         "ok",
         json!({ "line": line_id, "createdFrom": { "requestId": r.id, "via": via } }),
         None,
         None,
     );
     state.emit(Event::new("trust.changed", json!({ "line": line_id })));
+}
+
+/// The action of the request a grant was made from, while both are still known.
+pub(crate) fn action_of_grant(state: &HostState, grant_id: &str) -> Option<String> {
+    let from: RuleOrigin = serde_json::from_value(state.store.kv_get(FROM_NS, &format!("grant:{grant_id}")).ok()??).ok()?;
+    state.store.request_get(&from.request_id?).ok()??.action
 }
 
 /// A rule reached its end: delete it, keep a tombstone and log `trust.expired`. Nothing is logged if another caller
@@ -1469,7 +1482,7 @@ pub(crate) fn revoke_when(state: &HostState, line_id: &str, when: crate::harness
         "rule" => {
             let rule = state.store.rule_get(id)?.ok_or_else(|| MiniError::not_found("No such line."))?;
             if rule.source != "local" {
-                return Err(MiniError::forbidden("This line comes from your organization and cannot be struck here."));
+                return Err(MiniError::forbidden("This line comes from your organisation and cannot be struck here."));
             }
             let mut line = line_from_rule(state, &rule, now);
             line.leash = crate::leash::meta_for(state, &rule, &line, now);
@@ -1500,6 +1513,7 @@ pub(crate) fn revoke_when(state: &HostState, line_id: &str, when: crate::harness
             line.revoked_at = Some(now);
             state.store.kv_set(REVOKED_NS, &line.id, &json!({ "line": line, "grant": grant, "revokedAt": now, "until": now + TOMBSTONE_MS }))?;
             state.store.grant_delete(id)?;
+            crate::apps::access_taken(state, &grant.app_id, &grant.capability)?;
             line
         }
         _ => {
@@ -1786,8 +1800,10 @@ pub fn preview_line(state: &HostState, b: &NewLine) -> MiniResult<Value> {
 }
 
 /// `POST /api/v1/trust/lines`: make the line, once the person typed its sentence back (`confirm`). Logs `trust.created`
-/// with `via: "settings"` and emits `trust.changed`. Returns the line.
-pub fn create_line(state: &HostState, b: &NewLine) -> MiniResult<TrustLine> {
+/// with `via: "settings"` and emits `trust.changed`. Returns the line. `before` is a last check of the rule, once the
+/// sentence matched and before it is saved: the route asks for Touch ID there when the line lets saved logins be used with
+/// no card (`biometric::confirm_rule`).
+pub fn create_line(state: &HostState, b: &NewLine, before: impl FnOnce(&Rule) -> MiniResult<()>) -> MiniResult<TrustLine> {
     let p = plan_line(state, b)?;
     if b.confirm.as_deref().map(str::trim) != Some(p.sentence.as_str()) {
         return Err(line_refusal("Type the sentence exactly as it is shown.", "confirm_mismatch").with_detail(json!({ "reason": "confirm_mismatch", "sentence": p.sentence })));
@@ -1808,6 +1824,7 @@ pub fn create_line(state: &HostState, b: &NewLine) -> MiniResult<TrustLine> {
         risk: Some(p.risk),
         constraints: p.amount_max.clone().map(|a| RuleConstraints { amount_max: Some(a), agent: None }),
     };
+    before(&rule)?;
     state.store.rule_insert(&rule)?;
     let line = line_from_rule(state, &rule, now);
     state.log(
@@ -1910,7 +1927,7 @@ fn plan_renew(state: &HostState, line_id: &str, b: &RenewBody, now: i64) -> Mini
         }
     };
     if rule.source != "local" {
-        return Err(MiniError::forbidden("This line comes from your organization and cannot be renewed here."));
+        return Err(MiniError::forbidden("This line comes from your organisation and cannot be renewed here."));
     }
     if rule.decision != RuleDecision::Allow || !matches!(rule.actor_kind.as_str(), "agent" | "external") {
         return Err(renew_refusal(ErrorCode::InvalidInput, "Only a yes for the agent or for external agents can be renewed.", "not_renewable"));
@@ -2324,7 +2341,7 @@ mod tests {
             .app_upsert(&mini_contract::InstalledApp {
                 id: "dev.test.notes".into(),
                 version: "1.0.0".into(),
-                manifest,
+                manifest: manifest.into(),
                 scope: mini_contract::Scope { kind: mini_contract::ScopeKind::User, id: None },
                 enabled: true,
                 required: false,

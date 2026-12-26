@@ -77,11 +77,11 @@ const back = async (ev: "visibilitychange" | "focus") => {
 const later = (ms = PLACES_AGAIN_MS + 1_000) => { shift += ms; };
 const openFromLabs = async () => {
   act(() => render(h(StainKeptOpener, {}), root));
-  act(() => [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === "See what Stain kept")?.click());
+  act(() => [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === "See what Mini kept from web pages")?.click());
   await flush();
 };
 
-describe("What Stain kept asks the Agent's places again as the view comes back (Labs Stain)", () => {
+describe("What Mini kept from web pages asks the Agent's places again as the view comes back (Labs Stain)", () => {
   it("shown again, a place the run wrote comes after the others, with the same values asked once, the keyboard kept and nothing said", async () => {
     await openFromLabs();
     expect(words()).toEqual(["Open note “Ferry refund”", "Open refund.md"]);
@@ -206,7 +206,7 @@ describe("What Stain kept asks the Agent's places again as the view comes back (
 
   it("a stained card's sheet shows no places and asks nothing as the view comes back", async () => {
     act(() => render(h(StainKeptCardOpener, { onClose: () => {} }), root));
-    act(() => [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === "See what Stain kept")?.click());
+    act(() => [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === "See what Mini kept from web pages")?.click());
     await flush();
     later();
     await back("focus");
@@ -314,7 +314,7 @@ describe("an ask of the Agent's places again that answers late", () => {
 // a value's last places away while the sheet stays open"): an answer asked again that is current and went through, saying a
 // value that showed places now has none, takes its Opens away as a fresh open with none would show it; a place gone from a
 // value's list goes while the others keep their order. A refusal, a failure, an odd answer or an older answer leaves them.
-describe("a place forgotten elsewhere leaves What Stain kept while it stays open (Labs Stain)", () => {
+describe("a place forgotten elsewhere leaves What Mini kept from web pages while it stays open (Labs Stain)", () => {
   it("an answer with no places takes a value's last places away, as a fresh open with none shows it, and nothing is said", async () => {
     await openFromLabs();
     expect(words()).toEqual(["Open note “Ferry refund”", "Open refund.md"]);

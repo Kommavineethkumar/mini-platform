@@ -43,7 +43,10 @@ async function freshPage() {
   browser = await chromium.launch({ executablePath: chrome, headless: true, args: ["--disable-gpu"] });
   bornAt = Date.now();
   // One page per browser (a fresh page per case exhausts headless Chrome on some Macs); a fresh navigation resets the stores.
-  page = await browser.newPage();
+  // The clipboard is the real one: Paste and go reads it on a press.
+  const context = await browser.newContext();
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  page = await context.newPage();
   await page.route("**/apps/dev.mini.browser/**", route => route.fulfill({ contentType: "text/html", body: "<p>Page</p>" }));
   await page.route("**/api/v1/**", route => route.fulfill({ status: 404, json: {} }));
   await page.route("**/api/v1/dev/shell-token", route => route.fulfill({ json: { token: "lab" } }));
@@ -125,6 +128,21 @@ async function runCase(w, sb) {
       await page.keyboard.press("Escape");
       await field.waitFor({ state: "detached", timeout: 3000 });
     }
+    // Right-click on the pill opens a small menu inside the window; Paste and go reads the real clipboard on the press and sends it to the app.
+    await page.evaluate(() => { window.__sent2 = []; window.__lab.fake("b1", (name, args) => { window.__sent2.push({ name, args }); return { rows: [] }; }); });
+    await page.evaluate(() => navigator.clipboard.writeText("mini roadmap"));
+    await page.locator(".bb-text").click({ button: "right", timeout: 3000 });
+    const entries = page.locator('[role="menuitem"]');
+    await entries.first().waitFor({ timeout: 3000 });
+    check((await entries.allTextContents()).map((t) => t.trim()).join() === "Paste and go,Copy link", "right-click on the address offers Paste and go and Copy link");
+    const box = await entries.first().boundingBox();
+    check(!!box && box.x >= 0 && box.x + box.width <= w, "the address menu fits the window");
+    await entries.first().click({ timeout: 3000 });
+    await page.waitForFunction(() => window.__sent2.some((c) => c.name === "toolbar.paste"), null, { timeout: 3000 });
+    const pasted = await page.evaluate(() => window.__sent2.find((c) => c.name === "toolbar.paste").args.text);
+    check(pasted === "mini roadmap", `Paste and go sent the clipboard (${pasted})`);
+    const closed = await entries.first().waitFor({ state: "detached", timeout: 3000 }).then(() => true, () => false);
+    check(closed, "the menu closes after Paste and go");
     // A blank tab keeps a floor, so "Search or type an address" stays easy to hit.
     await page.evaluate((st) => { window.__lab.toolbar.toolbarStates.value = { b1: window.__lab.parseToolbarState({ ...st, url: "mini://newtab", text: "", title: "", web: false }) }; }, state);
     await page.waitForTimeout(200);

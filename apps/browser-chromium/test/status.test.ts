@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatBytes, phaseLabel, problemOf, statusLine, statusTone, type Status } from "../src/status";
+import { formatBytes, phaseLabel, problemOf, statusLine, statusShort, statusTone, type Status } from "../src/status";
 
 const base: Status = { downloaded: true, available: true, selected: true, downloadBytes: 196562867 };
 const refusal = "macOS stopped the engine as it started. Download the engine again; if it keeps happening, use Built-in.";
@@ -42,4 +42,12 @@ describe("the pack's status line", () => {
 it("names warming and failed downloads in the live title summary", () => {
   expect(statusLine({ ...base, download: { phase: "warming", received: 0, total: 0 } })).toContain("Warming");
   expect(statusLine({ ...base, download: { phase: "error", received: 0, total: 0, error: "Disk full" } })).toBe("Download failed: Disk full");
+});
+
+it("keeps the tab's words short: the page has the whole reason", () => {
+  const e = { downloaded: false, available: false, selected: false, reason: "This engine is 51 days behind Chrome's security updates, so Mini will not start it." };
+  expect(statusLine(e)).toBe(e.reason);
+  expect(statusShort(e)).toBe("Not available");
+  expect(statusShort({ ...e, available: true, downloaded: true, startError: { message: "It closed at once." } })).toBe("Can't start");
+  expect(statusShort({ ...e, available: true, downloaded: true })).toBe("Downloaded");
 });

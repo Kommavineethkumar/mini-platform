@@ -5,10 +5,12 @@
 // is masked (./stainNumber.ts `numbersMasked`: "•••• 4242", "•••••• 021") before the line joins other words or is cut.
 // Only for what is shown: what is sent or decided (the request, its id, Tell the agent's line) never reads through this. Pure.
 
+import { askSentence, type Asked } from "./askWords";
 import { numbersMasked } from "./stainNumber";
 
-/** A summary, or a request's, with every card and routing number the shared rule finds masked. "" for none. */
-export function summaryShown(r: string | { summary?: string | null } | null | undefined): string {
-  const s = typeof r === "string" ? r : r?.summary;
+/** A summary, or a request's, with the app that asks by its name (./askWords.ts) and every card and routing number the shared
+ *  rule finds masked. "" for none. */
+export function summaryShown(r: string | Asked | null | undefined): string {
+  const s = typeof r === "string" ? r : r && askSentence(r);
   return typeof s === "string" && s ? numbersMasked(s) : "";
 }

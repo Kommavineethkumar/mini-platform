@@ -73,7 +73,7 @@ describe("undoCrossing", () => {
     await first;
     expect(call).toHaveBeenCalledTimes(1);
     labSeams.value = false;
-    expect(await undoCrossing({ target: "n1", landing: "n5" }, "Notes", { call })).toEqual({ ok: false, note: "Living seams is off." });
+    expect(await undoCrossing({ target: "n1", landing: "n5" }, "Notes", { call })).toEqual({ ok: false, note: "“Remember what moved between panes” is off." });
     expect(call).toHaveBeenCalledTimes(1);
   });
 });

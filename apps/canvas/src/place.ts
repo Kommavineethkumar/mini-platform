@@ -11,6 +11,8 @@
 // person's press (the Pin button, "Remember this spot", "Forget the moved spot", Unpin). No action reads or writes that key,
 // so the Agent never sees or moves a spot, and nothing of the spot is in the published entry. Pure: no DOM, no host.
 
+import { leftOut, listIn } from "./stored";
+
 export const PLACES_PREFIX = "mini.canvas.places.v1:";
 export const placesKey = (workspace: string): string => `${PLACES_PREFIX}${encodeURIComponent(workspace)}`;
 
@@ -205,7 +207,7 @@ export function placeActions(place: PlaceState): { id: string; label: string }[]
 /** A pinned board as an entry in Mini's sidebar (`shell.sidebar`, kind `item`). Structural type: no imports from the sdk. */
 export interface BoardEntry { id: string; kind: "item"; title: string; subtitle?: string; lastActiveAt: number; actions: { id: string; label: string }[] }
 
-const WHERE: Record<BoardKind, string> = { personal: "Board on this device", workspace: "Shared board", project: "Shared board" };
+const WHERE: Record<BoardKind, string> = { personal: "Board on this device", workspace: "Team board", project: "Team board" };
 
 /**
  * Pinned boards, newest pin first, for the sidebar's "Canvas" section. The title is the board's name; the subtitle says
@@ -247,6 +249,8 @@ export async function updatePlaces(kv: PlacesKv, workspace: string, current: () 
     const places = readPlaces(raw);
     const next = change(places);
     if (next === places) return places;
+    // Reading falls back to no pins, but a write must not replace what it could not read.
+    leftOut(listIn(raw, "pins"), () => true, "Your pinned boards");
     if (!kv.compareExchange) {
       await savePlaces(kv, workspace, next);
       return next;

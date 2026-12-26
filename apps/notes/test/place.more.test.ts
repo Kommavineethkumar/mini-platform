@@ -86,7 +86,7 @@ describe("more places in the sidebar row", () => {
   it("offers Keep another place once the first spot is kept, then each place's own way back", () => {
     const more = [{ id: "p1", name: "Queue notes, under Ring buffers", moved: false }, { id: "p2", name: "Queue notes, under Durable queues", moved: true }];
     expect(placeActions("kept", more).map((a) => [a.id, a.label])).toEqual([
-      ["place", "Back to where you were"], ["unpin", "Unpin"], ["spot", "Remember this spot"], ["addPlace", "Keep another place in this note"],
+      ["place", "Back to where you were"], ["unpin", "Unpin"], ["rename", "Rename…"], ["spot", "Remember this spot"], ["addPlace", "Keep another place in this note"],
       ["place:p1", "Back to Queue notes, under Ring buffers"], ["movedPlace:p2", "Forget the moved place Queue notes, under Durable queues"],
     ]);
     expect(placeActions(null).map((a) => a.id)).not.toContain("addPlace");

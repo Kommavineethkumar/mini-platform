@@ -114,7 +114,7 @@ describe("the ledger's words", () => {
     seam({ from: { app: B, item: "p1" }, to: { app: N, item: "p2" }, kind: "share", content: "link" }, 1),
     seam({ from: { app: B, item: "p1" }, to: { app: N, item: "p2" }, kind: "share", content: "link" }, 2),
     seam({ from: { app: B, item: "p1" }, to: { app: N, item: "p2" }, kind: "drop", content: "file" }, 3),
-  ]), [left, right], [left, right])[0]!;
+  ]), [left, right], [left, right])[0];
   it("says which way, what kind and when", () => {
     expect(ledgerLine(d, "Browser", "Notes", "10:42")).toBe("Browser → Notes: 2 links, 1 file, last at 10:42");
     expect(kindsLine(d)).toBe("1 dropped, 2 sent");
@@ -161,7 +161,7 @@ describe("the ledger's rows (round fifteen)", () => {
   });
   it("says each row in words, naming the side when both panes show one app", () => {
     expect(rowLine({ side: "right", kind: "paste", content: "text" }, "Browser", "Notes")).toBe("Text pasted from Notes");
-    expect(rowLine({ side: "left", kind: "cable", content: "image" }, "Notes", "Notes")).toBe("Picture carried by a cable from Notes (left)");
+    expect(rowLine({ side: "left", kind: "cable", content: "image" }, "Notes", "Notes")).toBe("Picture carried by a connection from Notes (left)");
   });
   it("goes quiet after a while, and says the session's total", () => {
     expect(quietIn(1000, 1000)).toBe(SEAM_QUIET_MS);

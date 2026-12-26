@@ -23,7 +23,7 @@ export function ghostParts(v: CopilotView): { text: string; risky: boolean }[] {
   if (!g) return [];
   const r = v.risk;
   const off = v.typed.length;
-  if (!r || r.level !== "danger" || r.end <= off) return [{ text: g, risky: false }];
+  if (r?.level !== "danger" || r.end <= off) return [{ text: g, risky: false }];
   const a = Math.max(0, r.start - off), b = Math.min(g.length, r.end - off);
   return [{ text: g.slice(0, a), risky: false }, { text: g.slice(a, b), risky: true }, { text: g.slice(b), risky: false }].filter((p) => p.text);
 }
@@ -97,10 +97,13 @@ export class CopilotOverlay {
       this.lastHint = said;
       const b = document.createElement("b");
       b.textContent = lead;
+      const say = document.createElement("span");
+      say.className = "say";
+      say.textContent = text;
       const keys = document.createElement("span");
       keys.className = "keys";
       keys.textContent = v.ghost ? "→ fills it in · Enter is yours" : "";
-      this.hint.replaceChildren(...(lead ? [b, document.createTextNode(" ")] : []), document.createTextNode(text), keys);
+      this.hint.replaceChildren(...(lead ? [b, document.createTextNode("\u00a0")] : []), say, keys);
     }
   }
 

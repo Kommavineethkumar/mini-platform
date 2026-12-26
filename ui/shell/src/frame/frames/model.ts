@@ -5,8 +5,9 @@ import type { StripModel, TopbarAction } from "@mini/types/topbar";
 import type { ShellApp } from "../../api/client";
 import type { IslandMap } from "../../state/island";
 import type { Mode, ShellLayout, ViewItem } from "../../state/layout";
-import { sidebarLayoutEntries } from "../../state/sidebar";
-import type { SbEntry } from "../../state/sidebarModel";
+import { runPhase, withoutCarriedRuns, type RunPhase } from "../../state/agentRow";
+import { appRuns, chatRuns, sidebarLayoutEntries } from "../../state/sidebar";
+import { keyOf, type SbEntry } from "../../state/sidebarModel";
 import { appById, apps, badges, contexts, focused, islands, itemTitle, layout, titles } from "../../state/store";
 
 export interface ChromeApp { app: ShellApp; open: boolean; current: boolean; working: boolean; badge: number }
@@ -45,8 +46,16 @@ export function focusedRows(lists: readonly ChromeList[], appId: string | null):
   return [];
 }
 
-/** A row's state for its small mark: working while it loads or an agent runs, else new while it holds something unread. */
+/** How the run of a row stands: its own, or the one its chat carries (state/agentRow.ts). */
+export const rowRun = (e: SbEntry): RunPhase | null => { const run = e.redacted ? undefined : chatRuns.value.get(keyOf(e)); return runPhase(run ?? e); };
+
+/**
+ * A row's state for its small mark: working while it loads or an agent runs, else new while it holds something unread. A run that
+ * waits on the person or stopped is new, not working: `RowRun` (shared.tsx) draws which of the two it is.
+ */
 export function rowState(e: SbEntry): "working" | "new" | undefined {
+  const run = rowRun(e);
+  if (run === "needs" || run === "stopped") return "new";
   if (e.state?.loading || e.state?.agent) return "working";
   return e.state?.unread ? "new" : undefined;
 }
@@ -76,10 +85,15 @@ export function splitMode(mode: number, max: number): Mode | null {
   return max >= 2 ? 2 : null;
 }
 
-export const frameApps: ReadonlySignal<ChromeApp[]> = computed(() => chromeApps(apps.value, layout.value, focused.value, islands.value, badges.value));
+export const frameApps: ReadonlySignal<ChromeApp[]> = computed(() => chromeApps(apps.value, layout.value, focused.value, islands.value, badges.value).map((a) => {
+  // A run may go on, or wait, with no view of its app open to say so: the rows it published say it (state/sidebar.ts `appRuns`).
+  const run = appRuns.value.get(a.app.id);
+  const working = run === "needs" ? false : a.working || run === "working";
+  return working === a.working ? a : { ...a, working };
+}));
 export const frameLists: ReadonlySignal<ChromeList[]> = computed(() => {
   const id = focused.value?.appId ?? null;
-  return chromeLists(sidebarLayoutEntries.value, id, id ? appById.value.get(id)?.manifest.name : undefined);
+  return chromeLists(withoutCarriedRuns(sidebarLayoutEntries.value), id, id ? appById.value.get(id)?.manifest.name : undefined);
 });
 /** Same expression as Sidebar.tsx's `userName`. */
 export const frameUserName: ReadonlySignal<string> = computed(() => {

@@ -98,7 +98,7 @@ describe("controller scheduler lifecycle", () => {
     const { startControllerScheduler } = await import("../src/ui/controllerSchedules");
     let bot: any = { id: "bot_1", title: "B", bot: true, createdAt: 1, updatedAt: 1, items: [], history: [] };
     const rows = [{ id: "schedule_x", chatId: "bot_1", bot: true, enabled: true, expression: "every 1m", prompt: "Look.", nextRunAt: Date.now() - 1000 }];
-    const invoked: any[] = [];
+    const invoked: unknown[] = [];
     const run = vi.fn();
     const host = {
       disposed: false,
@@ -106,9 +106,9 @@ describe("controller scheduler lifecycle", () => {
       store: {
         listSchedules: async () => rows, saveSchedule: async () => true, deleteSchedule: async () => {},
         getConversation: async () => bot,
-        modifyConversation: async (_id: string, fn: (c: any) => void) => { const c = JSON.parse(JSON.stringify(bot)); fn(c); bot = c; return c; },
+        modifyConversation: async (_id: string, fn: (c: unknown) => void) => { const c = JSON.parse(JSON.stringify(bot)); fn(c); bot = c; return c; },
       },
-      mini: { invoke: async (action: string, input: any) => { invoked.push({ action, input }); return { status: "ok", output: { schedules: [] } }; } },
+      mini: { invoke: async (action: string, input: unknown) => { invoked.push({ action, input }); return { status: "ok", output: { schedules: [] } }; } },
       platform: {}, note: run, runOptions: () => ({}), reload: async () => {}, refreshSchedules: async () => {},
     } as never;
     const scheduler = await startControllerScheduler(host);

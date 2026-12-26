@@ -23,6 +23,8 @@ use serde_json::{json, Map, Value};
 
 /// The capability whose request carries the app-wide declaration.
 pub const SIDEBAR_CAPABILITY: &str = "shell.sidebar";
+/// The longest `create` label.
+const CREATE_LABEL_MAX: usize = 40;
 pub const ROW_PRIVACY: &[&str] = &["public", "private"];
 
 /// What a hidden title says instead, by kind. Neutral: no word of the app's data.
@@ -38,12 +40,18 @@ pub fn placeholder_title(kind: &str) -> &'static str {
 }
 
 impl Manifest {
-    /// Install check: `shell.sidebar` may carry `privacy: public | private`, nothing else.
+    /// Install check: `shell.sidebar` may carry `privacy: public | private` and `create`, the words of the plus on the app's own row
+    /// ("New board"; `sidebarCreateLabel` in sdk/types/sidebarPrivacy.ts).
     pub(crate) fn validate_sidebar_privacy(&self) -> MiniResult<()> {
         if let Some(c) = self.declares(SIDEBAR_CAPABILITY) {
             if let Some(p) = c.constraints.get("privacy") {
                 if !p.as_str().is_some_and(|s| ROW_PRIVACY.contains(&s)) {
                     return Err(MiniError::invalid("shell.sidebar: privacy must be public or private"));
+                }
+            }
+            if let Some(l) = c.constraints.get("create") {
+                if !l.as_str().is_some_and(|s| !s.trim().is_empty() && s.trim().encode_utf16().count() <= CREATE_LABEL_MAX) {
+                    return Err(MiniError::invalid("shell.sidebar: create must be a label of 1 to 40 characters"));
                 }
             }
         }
@@ -88,7 +96,7 @@ fn redacted_row(e: &Value) -> Value {
     o.insert("redacted".into(), json!(true));
     if let Some(s) = e.get("state").and_then(Value::as_object) {
         let mut st = Map::new();
-        for k in ["active", "loading", "audible", "agent", "unread"] {
+        for k in ["active", "loading", "audible", "sharing", "agent", "unread"] {
             if let Some(v) = s.get(k).filter(|v| v.is_boolean()) {
                 st.insert(k.into(), v.clone());
             }
@@ -116,7 +124,7 @@ mod tests {
     #[test]
     fn rows_match_the_shared_cases() {
         let all = cases();
-        assert!(all.len() >= 17, "the fixture has {} cases", all.len());
+        assert!(all.len() >= 24, "the fixture has {} cases", all.len());
         for c in &all {
             let name = c["name"].as_str().unwrap();
             let ctx = AudienceContext::from_json(&c["ctx"]);
@@ -151,6 +159,14 @@ mod tests {
         assert!(m.validate_sidebar_privacy().is_ok());
         m.capabilities[0].constraints.insert("privacy".into(), json!("secret"));
         assert!(m.validate_sidebar_privacy().unwrap_err().message.contains("public or private"));
+        m.capabilities[0].constraints.insert("privacy".into(), json!("private"));
+        m.capabilities[0].constraints.insert("create".into(), json!("New board"));
+        assert!(m.validate_sidebar_privacy().is_ok());
+        for bad in [json!(""), json!("  "), json!(true), json!("x".repeat(41))] {
+            m.capabilities[0].constraints.insert("create".into(), bad);
+            assert!(m.validate_sidebar_privacy().unwrap_err().message.contains("1 to 40"));
+        }
+        m.capabilities[0].constraints.remove("create");
         m.capabilities[0].constraints.remove("privacy");
         assert!(!m.sidebar_rows_private(), "no declaration: unmarked rows stay public, as before");
     }

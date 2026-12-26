@@ -26,7 +26,8 @@ export type Density = (typeof DENSITIES)[number];
 export type Display = (typeof DISPLAYS)[number];
 /** A colour the person named, as `#rrggbb` (lower case). */
 export type Hex = `#${string}`;
-export type Style = { layout: Layout; accent: Accent | Hex; density: Density; display: Display };
+/** `of` is the id of the app style it was made in (core/vibe/styles.ts), so whoever checks the app later knows which. */
+export type Style = { layout: Layout; accent: Accent | Hex; density: Density; display: Display; of?: string };
 
 export const DEFAULT_STYLE: Style = { layout: "focus", accent: "blue", density: "regular", display: "sans" };
 
@@ -105,31 +106,35 @@ export const DISPLAY_FACES: Readonly<Record<Display, string | null>> = {
 /** The page column: 760px for one task, 1040px where two things sit side by side. */
 export const LAYOUT_WIDTH: Readonly<Record<Layout, number>> = { focus: 760, "list-detail": 1040, board: 1040, dashboard: 1040, canvas: 1040 };
 
+const STYLE_OF = /^@[a-z0-9-]{1,40}$/;
 const pick = <T extends string>(words: readonly string[], table: readonly T[], fallback: T): T =>
   (words.find((w) => (table as readonly string[]).includes(w)) as T | undefined) ?? fallback;
 
 /**
  * The four values from a STYLE line: any order, any case, commas or pipes allowed; a missing or unknown word keeps that field's
- * default. The accent is one of the four names or the person's own colour as `#rrggbb`; anything else is never read.
+ * default (`base`). The accent is one of the four names or the person's own colour as `#rrggbb`, and `@id` is the app style it
+ * was made in; anything else is never read.
  */
-export function parseStyle(line: string | undefined): Style {
+export function parseStyle(line: string | undefined, base: Style = DEFAULT_STYLE): Style {
   const words = (line ?? "")
     .toLowerCase()
     .replace(/^\s*style\s*:/, "")
     .replace(/\blist\s*[-–—/ ]?\s*detail\b/g, "list-detail")
     .split(/[\s,|;:]+/)
     .filter(Boolean);
+  const of = words.find((w) => STYLE_OF.test(w))?.slice(1) ?? base.of;
   return {
-    layout: pick(words, LAYOUTS, DEFAULT_STYLE.layout),
-    accent: (words.find((w) => isHex(w)) as Hex | undefined) ?? pick(words, ACCENTS, DEFAULT_STYLE.accent),
-    density: pick(words, DENSITIES, DEFAULT_STYLE.density),
-    display: pick(words, DISPLAYS, DEFAULT_STYLE.display),
+    layout: pick(words, LAYOUTS, base.layout),
+    accent: (words.find((w) => isHex(w)) as Hex | undefined) ?? pick<Accent | Hex>(words, ACCENTS, base.accent),
+    density: pick(words, DENSITIES, base.density),
+    display: pick(words, DISPLAYS, base.display),
+    ...(of ? { of } : {}),
   };
 }
 
 /** `"focus blue regular sans"`: the STYLE line's value, and the marker's. */
 export function styleLine(style: Style): string {
-  return `${style.layout} ${style.accent} ${style.density} ${style.display}`;
+  return `${style.layout} ${style.accent} ${style.density} ${style.display}${style.of ? ` @${style.of}` : ""}`;
 }
 
 const accentVars = ([accent, on]: readonly [string, string]) =>
@@ -152,23 +157,30 @@ export function styleCss(input: Style): string {
 
 /**
  * The page structure for one layout: a short body the build prompt shows as the example to follow, with every slot
- * filled, and the helpers the app may call (kit.ts `APP_HELPERS`, which assembly puts in the app's script).
+ * filled, and the helpers the app may call (kit.ts `APP_HELPERS` and blocks.ts `BLOCKS`, which code adds for the app).
  */
 export function frameFor(style: Style): { markup: string; helpers: string } {
   return { markup: FRAMES[parseStyle(style.layout).layout], helpers: HELPER_SIGNATURES };
 }
 
-/** The signatures of kit.ts `APP_HELPERS`, as the model reads them. app-look.test.ts checks each name exists there. */
+/** The signatures of kit.ts `HELPER_NAMES`, as the model reads them. app-look.test.ts checks that they are the same names. */
 export const HELPER_SIGNATURES = [
-  'uid() -> "m4k2x9ab3f": a new id for a record',
+  'uid() -> "m4k2x9ab3f": a new id, for something that is not a table record',
   'load(key, fallback) -> the value saved under "app:"+key, or fallback; save(key, value) -> true, or false if it could not',
-  "demo(examples) -> copies marked demo: true; real(list) -> the list without them (export and reminders take real(list))",
+  "demo(examples) -> copies marked demo: true, for examples outside the tables; real(list) -> any list without its examples (export and reminders take real(list))",
   'days(records, "date", "amount", 14) -> [{ day: "2026-12-05", label: "Dec 5", value: 0 }, ...], oldest first, a day with nothing is 0',
   "ticks(max, 4) -> { top: 100, values: [0, 25, 50, 75, 100] }: a round chart axis",
+  "Finished, tested blocks. Use them instead of writing your own form fields, board, calendar, chart or filter; give each its own empty <div>, call it again to redraw, and never name a variable or function of yours like one:",
+  'const form = fields(div, "leads", record or {}) -> labelled inputs for every field of that table; leads.add(form.read()) or leads.update(id, form.read(), opened) in try/catch with form.error(err.message); form.focus(), form.dirty(). Call it when the form opens, not at each redraw',
+  'board(div, { columns: ["New", "Won"], records, by: "stage", title: (r) => r.company, sub: (r) => r.owner, onMove: (id, column) => leads.update(id, { stage: column }), onOpen: (id) => ... }): drag, keys and a Move menu',
+  'month(div, { records, date: "due", end: "until" (optional), title: (r) => r.name, at: "2026-12", onOpen: (id) => ..., onDay: ("2026-12-24") => ..., onMonth: ("2027-01") => ... })',
+  'chart(div, { rows: [{ label, value }], kind: "bars", "line" or "split" (shares of a total), format: (v) => money(v), label: "Spending per day" })',
+  'picker(div, { options: ["All", "Open"], value, onPick: (v) => ..., label: "Show" }): a filter; undoToast("Lead removed", () => leads.restore(removed))',
 ].join("\n");
 
 const HEADER = (action: string) => `  <header class="toolbar"><h1 class="grow">Title</h1><button class="button primary" id="add">${action}</button></header>`;
-const EMPTY = '<div class="empty" id="empty" hidden><h2>Nothing here yet</h2><p>One line on what to add.</p></div>';
+const ART = '<svg class="art" viewBox="0 0 240 160" aria-hidden="true"><use href="#art-empty"></use></svg>';
+const EMPTY = `<div class="empty" id="empty" hidden>${ART}<h2>Nothing here yet</h2><p>One line on what to add.</p></div>`;
 const MORE = '<button class="button quiet" id="more" aria-haspopup="menu">More</button>';
 
 const FRAMES: Readonly<Record<Layout, string>> = {
@@ -204,13 +216,13 @@ const FRAMES: Readonly<Record<Layout, string>> = {
   board: [
     '<main class="page">',
     HEADER("Add card"),
-    '  <div class="lanes" id="board"><!-- one .lane per column, drawn from the same saved records -->',
-    '    <section class="lane" data-lane="todo">',
-    '      <header class="toolbar"><h2 class="grow">To do</h2><span class="tag">2</span></header>',
-    '      <ul class="list"><li class="tile" draggable="true" data-id="a1">Card title<span class="sub">detail</span><button class="button quiet" data-move="a1">Move to next column</button></li></ul>',
-    '      <p class="sub" hidden>Nothing in this column.</p>',
-    "    </section>",
-    "  </div>",
+    '  <div class="toolbar"><div id="filter"></div></div><!-- picker(filter, ...), only when there is something to filter by -->',
+    '  <div id="board"></div><!-- board(boardDiv, { ... }) draws the lanes, counts, cards and the ways to move them -->',
+    `  ${EMPTY}`,
+    '  <dialog class="dialog" id="edit" aria-labelledby="edit-title"><form>',
+    '    <h2 id="edit-title">Card title</h2><div id="edit-fields"></div><!-- fields(editFields, ...) -->',
+    '    <div class="toolbar"><button class="button">Save</button><button class="button quiet" type="button">Cancel</button></div>',
+    "  </form></dialog>",
     "</main>",
   ].join("\n"),
   dashboard: [
@@ -219,7 +231,7 @@ const FRAMES: Readonly<Record<Layout, string>> = {
     '  <div class="dash">',
     '    <section class="panel"><p class="result"><span class="sub">This week</span><strong class="digits" id="total">$0.00</strong></p>',
     '      <p class="sub" id="change">Up $12.40 on last week</p></section>',
-    '    <section class="panel plot" aria-label="Last 14 days"><svg id="chart" viewBox="0 0 640 220" role="img" aria-label="Amount per day"></svg></section>',
+    '    <section class="panel"><h2>Last 14 days</h2><div id="per-day"></div></section><!-- chart(perDay, { rows: days(...), ... }) -->',
     '    <section class="panel history"><h2>History</h2><ul class="list" id="items"></ul>',
     `    ${EMPTY}</section>`,
     "  </div>",

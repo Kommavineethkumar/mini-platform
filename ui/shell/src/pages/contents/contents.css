@@ -1,0 +1,47 @@
+/* A project's contents, set like the contents page of a book (index.tsx). The dots between a name and its fact are the page's one
+   ornament: on a PDF they are filled in, in the Reader's own colour, as far as the person has read. */
+.pc { --pc-in: calc(24px + var(--sp-2)); container-type: inline-size; color: var(--ink); }
+.pc-head { display: grid; gap: var(--sp-3); margin-bottom: var(--sp-6); }
+.pc-name { margin: 0; font-family: var(--font-display); font-size: calc(1.6 * var(--fs-head)); font-weight: 650; letter-spacing: var(--track-head); line-height: var(--lh-tight); overflow-wrap: anywhere; text-wrap: balance; }
+.pc-name::after { content: ""; display: block; width: var(--sp-8); height: 3px; margin-top: var(--sp-3); border-radius: var(--r-pill); background: var(--pj); }
+.pc-about { margin: 0; max-width: 60ch; color: var(--ink2); white-space: pre-line; overflow-wrap: anywhere; }
+.pc-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+.pc-filter { flex: 1 1 160px; max-width: 260px; margin-inline-start: auto; }
+
+.pc-chapter + .pc-chapter { margin-top: var(--sp-6); }
+.pc-chapter > h2 { margin: 0 0 var(--sp-1); font-size: var(--fs-lead); font-weight: var(--fw-semibold); }
+.pc-chapter > ul { margin: 0; padding: 0; list-style: none; }
+
+.pc-line { position: relative; display: flex; align-items: center; border-radius: var(--r-md); }
+.pc-line:hover { background: var(--hover); }
+.pc-open { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: var(--sp-2); min-height: max(32px, var(--hit)); padding: var(--sp-15) var(--sp-2); border: 0; border-radius: var(--r-md); background: none; color: var(--ink); font: inherit; text-align: start; }
+.pc-icon { flex: none; align-self: center; display: grid; place-items: center; width: 24px; height: 24px; border-radius: var(--r-sm); background: color-mix(in srgb, var(--app) 14%, transparent); }
+.pc-title { flex: 0 1 auto; min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; overflow-wrap: anywhere; }
+.pc-dots { position: relative; flex: 1 1 var(--sp-6); min-width: var(--sp-6); height: 3px; overflow: hidden; background: radial-gradient(circle, var(--faint) 1px, transparent 1.3px) 0 50% / 6px 3px repeat-x; opacity: .6; }
+.pc-dots > i { position: absolute; inset-block: 0; inset-inline-start: 0; background: var(--app); border-radius: var(--r-pill); }
+.pc-dots:has(> i) { opacity: 1; }
+.pc-fact { flex: none; max-width: 45%; overflow: hidden; color: var(--ink2); font-size: var(--fs-sm); white-space: nowrap; text-overflow: ellipsis; animation: pc-in var(--dur-enter) var(--ease); }
+@keyframes pc-in { from { opacity: 0; } }
+.pc-more { flex: none; display: grid; place-items: center; width: var(--hit); height: var(--hit); padding: 0; border: 0; border-radius: var(--r-sm); background: none; color: var(--muted); opacity: 0; transition: opacity var(--dur-fast) var(--ease); }
+.pc-line:is(:hover, :focus-within) .pc-more { opacity: 1; }
+.pc-more:hover { background: var(--press); color: var(--ink); }
+@media (hover: none) { .pc-more { opacity: 1; } }
+
+.pc-none { margin: 0; color: var(--ink2); }
+.pc-empty { display: grid; gap: var(--sp-3); color: var(--ink2); }
+.pc-empty p { margin: 0; }
+.pc-begin { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+
+/* In a narrow pane the name has the line, and the fact goes under it. */
+@container (max-width: 380px) {
+  .pc-open { flex-wrap: wrap; row-gap: 0; }
+  .pc-title { flex: 1 1 calc(100% - var(--pc-in)); }
+  .pc-dots:not(:has(> i)) { display: none; }
+  .pc-dots { order: 3; margin-inline-start: var(--pc-in); align-self: center; }
+  .pc-fact { order: 2; max-width: 100%; margin-inline-start: var(--pc-in); }
+  .pc-dots:has(> i) ~ .pc-fact { margin-inline-start: 0; order: 4; }
+  .pc-filter { flex-basis: 100%; max-width: none; }
+}
+@media (forced-colors: active) { .pc-dots { background: none; border-bottom: 1px dotted CanvasText; } .pc-dots > i { background: Highlight; } }
+:root[data-motion="reduced"] .pc-fact { animation: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .pc-fact { animation: none; } }

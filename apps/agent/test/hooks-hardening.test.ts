@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { compactChat, runTurn } from "../src/core/loop";
 import { boundedHook, StopHookRetries } from "../src/core/hooks";
 import { configuredHooks, loadHooksForRun, mergeHookConfigs, parseHookConfig, parseHookOutput } from "../src/core/hook-config";
+import { HOOK_PROJECTS_KEY, readProjectHooks, withChoice } from "../src/core/hook-projects";
 import { AgentStore } from "../src/core/store";
 import { BudgetPool } from "../src/core/subagents";
 import { FakePlatform, action, done, opts, text, tool } from "./fake";
@@ -123,7 +124,12 @@ describe("hook lifecycle integration", () => {
     const p = new FakePlatform({ actions: [action("files.read.v1")], script: [[done()]], invoke: (_id, input) => ({ status: "ok", output: { content: (input as { path: string }).path === ".mini/hooks.json" ? JSON.stringify({ version: 1, events: { UserPromptSubmit: [spec("project")] } }) : "" } }) });
     Object.assign(p, { hookSettings: async () => ({ version: 1, events: { UserPromptSubmit: [spec("user")] } }), runHookCommand: async (input: { stdin: string }) => { seen.push(JSON.parse(input.stdin).source); return { code: 0, stdout: "{}" }; } });
     await runTurn(p, { text: "go", options: opts({ context: { workspace: "w" } }) });
-    expect(seen).toEqual(["user", "project"]);
+    expect(seen, "nobody has allowed the project's command yet").toEqual(["user"]);
+    const [found] = readProjectHooks(await p.store.get(HOOK_PROJECTS_KEY));
+    await p.store.set(HOOK_PROJECTS_KEY, withChoice([found], found.key, found.hash, "allow"));
+    p.script.push([done()]);
+    await runTurn(p, { text: "go", options: opts({ context: { workspace: "w" } }) });
+    expect(seen).toEqual(["user", "user", "project"]);
   });
   it("denies a configured command timeout", async () => {
     vi.useFakeTimers();
@@ -184,7 +190,7 @@ it("does not invoke if a pre-tool hook aborts the run while returning allow", as
 });
 
 describe("hook robustness (integration review)", () => {
-  it("runs user command hooks outside full access, but not project ones", async () => {
+  it("runs user command hooks outside full access, but not a project's nobody has allowed", async () => {
     const { configuredHooks } = await import("../src/core/hook-config");
     const calls: string[] = [];
     const p = { runHookCommand: async (i: { command: string }) => { calls.push(i.command); return { code: 0, stdout: "{}" }; } } as never;
@@ -200,7 +206,7 @@ describe("hook robustness (integration review)", () => {
       [{ event: "PreToolUse", spec: spec("repo-hook"), source: "project" }],
       p, { mode: "ask", task: "t" },
     );
-    await expect(project.beforeToolCall!({ mode: "ask", action: "files.write.v1", input: {}, risk: "local" as never, run: {} as never })).rejects.toThrow(/permission policy/);
+    await expect(project.beforeToolCall!({ mode: "ask", action: "files.write.v1", input: {}, risk: "local" as never, run: {} as never })).rejects.toThrow(/wait for your yes/);
     expect(calls).toEqual(["user-hook"]);
   });
 });
@@ -289,9 +295,12 @@ describe("hook review fixes", () => {
     expect(r.run.steps.find(s => s.action === "files.write.v1")?.status).toBe("denied");
     expect(p.invocations.some(i => i.action === "files.write.v1")).toBe(false);
   });
-  it.each(["returned", "thrown"] as const)("uses personal hooks when the Portal workspace has no local folder (%s error)", async (transport) => {
+  it.each([
+    ["returned", "fixture-account/workspace"], ["thrown", "fixture-account/workspace"],
+    ["returned", "local:personal"], ["thrown", "local:personal"],
+  ] as const)("uses personal hooks when the workspace has no folder (%s error, %s)", async (transport, workspace) => {
     const reader = { ...action("editor.read.v1"), appId: "dev.mini.editor" };
-    const portalContext = { workspace: "fixture-account/workspace", project: "fixture-project" };
+    const portalContext = workspace.startsWith("local:") ? { workspace } : { workspace, project: "fixture-project" };
     const error = { code: "forbidden" as const, message: "no folder is available for this app",
       detail: { detail: { reason: "no_workspace_folder", unboundWorkspace: portalContext.workspace } } };
     const p = new FakePlatform({
@@ -312,13 +321,16 @@ describe("hook review fixes", () => {
     expect(r.run.steps.find(s => s.action === "notes.create.v1")?.status).toBe("ok");
     expect(r.run.steps.find(s => s.action === "notes.edit.v1")?.error).toMatch(/deny builtin/);
   });
-  it.each([undefined, "other/workspace"])("blocks writes without proof for this workspace (%s)", async (unboundWorkspace) => {
+  it.each([
+    [undefined, "account/workspace"], ["other/workspace", "account/workspace"],
+    [undefined, "local:personal"], ["local:other", "local:personal"],
+  ])("blocks writes without proof for this workspace (%s in %s)", async (unboundWorkspace, workspace) => {
     const p = withRead(() => Object.assign(new Error("no folder is available for this app"), {
       code: "forbidden", detail: { detail: { reason: "no_workspace_folder", unboundWorkspace } },
     }));
     const actions = await p.listTools();
-    actions[0]!.appId = "dev.mini.files";
-    const r = await runTurn(p, { text: "go", options: opts({ mode: "full", context: { workspace: "account/workspace" } }) });
+    actions[0].appId = "dev.mini.files";
+    const r = await runTurn(p, { text: "go", options: opts({ mode: "full", context: { workspace } }) });
     expect(r.run.steps.find(s => s.action === "files.write.v1")?.error).toMatch(/Could not read \.mini\/hooks\.json/);
   });
   it.each(["refused", "malformed"] as const)("keeps personal restrictions when the project hooks are %s", async (failure) => {
@@ -492,8 +504,8 @@ describe("hook review fixes", () => {
 describe("approval wording for the agent's own tools", () => {
   it("names the command or task instead of an internal action id", async () => {
     const { virtualApprovalPrompt } = await import("../src/core/loop");
-    expect(virtualApprovalPrompt("bash_background", { command: "sh", args: ["-c", "npm test"], cwd: "/repo" })).toBe("Run in the background: sh -c npm test (in /repo)?");
-    expect(virtualApprovalPrompt("delegate", { task: "Review the diff" })).toBe("Start a sub-agent: Review the diff?");
+    expect(virtualApprovalPrompt("bash_background", { command: "sh", args: ["-c", "npm test"], cwd: "/repo" })).toBe("Run in the background, in this workspace only: sh -c npm test (in /repo)?");
+    expect(virtualApprovalPrompt("delegate", { task: "Review the diff" })).toBe("Start a helper: Review the diff?");
     expect(virtualApprovalPrompt("goal_update", {})).toBe("Allow the agent to use goal update?");
   });
 });

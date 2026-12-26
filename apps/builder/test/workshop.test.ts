@@ -18,6 +18,9 @@ import {
   type Fixture,
 } from "../src/core/workshop";
 
+// The word a host path starts with, as the manifest and the calls write it.
+const WS = "${workspace}";
+
 const TEAM = { asha: "member", ben: "maintainer", cy: "member", dee: "viewer" } as const;
 
 /** Synthetic tickets: the fixture the author runs and teammates try. */
@@ -68,8 +71,8 @@ describe("the author: template → fixture run → frozen draft", () => {
   it("runs the triage app on fixture data in the preview", async () => {
     const run = await runOnFixture(triageApp(), TICKETS);
     expect(run.passed).toBe(true);
-    expect((run.steps[0]!.output as any).ranked.map((t: any) => t.title)).toEqual(["Login loops on Safari", "Typo on pricing page", "Export times out"]);
-    expect(run.steps[1]!.output).toEqual({ path: "triage.md", count: 1 });
+    expect((run.steps[0].output as any).ranked.map((t: any) => t.title)).toEqual(["Login loops on Safari", "Typo on pricing page", "Export times out"]);
+    expect(run.steps[1].output).toEqual({ path: "triage.md", count: 1 });
   });
 
   it("will not freeze a draft whose fixture run failed", async () => {
@@ -110,7 +113,7 @@ describe("review shows the version, package contents and capabilities; only appr
     expect(v.contents.map((c) => c.path)).toEqual(Object.keys(unzipStored(sub.frozen.bytes)).sort());
     expect(v.contents.map((c) => c.path)).toEqual(expect.arrayContaining(["manifest.json", "worker.js", "ui/index.html"]));
     expect(v.capabilities.map((c) => [c.id, c.change])).toEqual([["storage.kv", "new"], ["host.fs", "new"]]);
-    expect(v.capabilities[1]!.sentence).toMatch(/workspace/i);
+    expect(v.capabilities[1].sentence).toMatch(/workspace/i);
     expect(v.mustAcknowledge).toEqual(["storage.kv", "host.fs"]);
     expect(v.fixtureRun.passed).toBe(true);
     expect(() => cat.reviewView(sub.id, "cy")).toThrow(/maintainer/);
@@ -167,9 +170,9 @@ describe("a teammate tries the app without installing an unapproved draft", () =
   it("boots the pending draft in the sandboxed preview with fixture data and installs nothing", async () => {
     const sub = await submitted(cat, triageApp());
     const api = cat.tryOut(sub.id, "cy");
-    const out: any = await api.run("triage.score.v1", TICKETS.steps[0]!.input);
+    const out: any = await api.run("triage.score.v1", TICKETS.steps[0].input);
     expect(out.ranked[0].title).toBe("Login loops on Safari");
-    await api.run("triage.save.v1", TICKETS.steps[1]!.input);
+    await api.run("triage.save.v1", TICKETS.steps[1].input);
     expect(api.state.fs.get("triage.md")).toContain("Login loops on Safari");
     expect(cat.installed("cy")).toEqual({});
     expect(cat.listing("cy")).toEqual([]);
@@ -235,15 +238,15 @@ describe("maintaining the app: v2", () => {
     expect(v.mustAcknowledge).toEqual(["net.fetch"]);
     // v1's approval does not carry over: re-acknowledging only v1's permissions is refused.
     await rejects(cat.decide(s.id, "ben", { decision: "approve", acknowledged: ["storage.kv", "host.fs"] }), "acknowledge_required");
-    expect(cat.listing("cy")[0]!.version).toBe("1.0.0");
+    expect(cat.listing("cy")[0].version).toBe("1.0.0");
     expect((await cat.install("com.support.triage", "cy")).version).toBe("1.0.0");
     await cat.decide(s.id, "ben", { decision: "approve", acknowledged: ["net.fetch"] });
     expect((await cat.install("com.support.triage", "cy")).version).toBe("2.0.0");
   });
 
   it("a widened permission counts as changed (read-only folder → read and change)", () => {
-    const { lines } = diffCapabilities([{ id: "host.fs", reason: "", roots: ["${workspace}"], mode: "rw" }], [{ id: "host.fs", reason: "", roots: ["${workspace}"], mode: "r" }]);
-    expect(lines[0]!.change).toBe("changed");
+    const { lines } = diffCapabilities([{ id: "host.fs", reason: "", roots: [WS], mode: "rw" }], [{ id: "host.fs", reason: "", roots: [WS], mode: "r" }]);
+    expect(lines[0].change).toBe("changed");
   });
 
   it("a failed review leaves v1 intact and tells the author why", async () => {

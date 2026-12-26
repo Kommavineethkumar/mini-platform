@@ -1,0 +1,163 @@
+// An invoice as it is kept, how a stored one is read back, and where it stands. Pure.
+import { isCurrency } from "@mini/types/currencies";
+import { addDays, isDay } from "./days";
+import { type Discount, type Line, type Sums, sumsOf, type Tax } from "./sums";
+
+export const LINES_MAX = 200;
+export const TAXES_MAX = 2;
+export const NAME_MAX = 120;
+export const WHAT_MAX = 500;
+export const TEXT_MAX = 1000;
+export const DUE_DAYS_MAX = 365;
+export const CLIENTS_MAX = 500;
+
+/** Whom an invoice is for. A copy stays on each invoice, so a client who moves changes none that went out. */
+export interface Party { name: string; address: string; taxNumber: string }
+/** Who it is from, how to pay, and what the paper is called. */
+export interface Details { title: string; name: string; address: string; /** What the country calls it: VAT number, GSTIN, ABN. */ taxLabel: string; taxNumber: string; howToPay: string; /** The key of the logo that is kept. */ logo: string | null }
+export interface Payment { id: string; date: string; /** Smallest parts, above 0. */ amount: number }
+export interface Link { id: string; number: string }
+
+export interface Invoice {
+  v: 1;
+  id: string;
+  number: string;
+  client: Party;
+  currency: string;
+  lines: Line[];
+  discount?: Discount;
+  taxes: Tax[];
+  inclusive: boolean;
+  date: string;
+  due: string;
+  note: string;
+  payments: Payment[];
+  /** The day the person said it went out. From then on `from` is what was on it, once it has a name: one that went out without takes the name when there is one. */
+  sent?: string;
+  from?: Details;
+  /** It was printed or copied, so its number may be known outside. */
+  out?: true;
+  /** It counts no longer: called off, or a corrected one took its place. */
+  over?: { on: string; by?: Link };
+  /** The one this takes the place of, once it is sent. */
+  corrects?: Link;
+  /** Goes up with every change, so a change is only taken back while nothing came after it. */
+  rev: number;
+}
+
+/** What the list, the totals and the widget need of an invoice, kept in one record for each year. */
+export interface Row {
+  id: string; number: string; client: string; currency: string; date: string; due: string;
+  beforeTax: number; taxes: { name: string; rate: number; amount: number }[]; total: number;
+  payments: { date: string; amount: number }[];
+  sent?: string; over?: { on: string; by?: Link };
+}
+
+export type State = "draft" | "waiting" | "partly" | "overdue" | "paid" | "cancelled" | "replaced";
+
+/** What a client had last, for the next invoice. */
+export interface Client extends Party { id: string; currency: string; taxes: Tax[]; inclusive: boolean }
+
+export const NO_DETAILS: Details = { title: "Invoice", name: "", address: "", taxLabel: "Tax number", taxNumber: "", howToPay: "", logo: null };
+
+export const rowOf = (inv: Invoice, sums: Sums = sumsOf(inv)): Row => ({
+  id: inv.id, number: inv.number, client: inv.client.name, currency: inv.currency, date: inv.date, due: inv.due,
+  beforeTax: sums.beforeTax, taxes: sums.taxes, total: sums.total, payments: inv.payments.map(({ date, amount }) => ({ date, amount })),
+  ...(inv.sent ? { sent: inv.sent } : {}), ...(inv.over ? { over: inv.over } : {}),
+});
+
+export const paidOf = (r: Pick<Row, "payments">): number => r.payments.reduce((n, p) => n + p.amount, 0);
+export const leftOf = (r: Pick<Row, "payments" | "total">): number => Math.max(0, r.total - paidOf(r));
+
+export function stateOf(r: Row, today: string): State {
+  if (r.over) return r.over.by ? "replaced" : "cancelled";
+  if (!r.sent) return "draft";
+  if (leftOf(r) === 0) return "paid";
+  if (r.due < today) return "overdue";
+  return r.payments.length ? "partly" : "waiting";
+}
+/** Money is still to come for it. */
+export const isOpen = (s: State): boolean => s === "waiting" || s === "partly" || s === "overdue";
+/** The day the last of it was paid, or the last part so far. */
+export const lastPaid = (r: Pick<Row, "payments">): string => r.payments.map((p) => p.date).sort().pop() ?? "";
+
+export const byNumber = (a: Row, b: Row): number => a.number.localeCompare(b.number, undefined, { numeric: true });
+const RANK: Record<State, number> = { overdue: 0, waiting: 1, partly: 1, draft: 2, paid: 3, cancelled: 3, replaced: 3 };
+/** What waits first: the latest overdue on top, then by the day it is due, then drafts and the rest, newest first. */
+export const byUrgency = (today: string) => (a: Row, b: Row): number => {
+  const sa = stateOf(a, today), sb = stateOf(b, today);
+  return RANK[sa] - RANK[sb] || (isOpen(sa) ? a.due.localeCompare(b.due) || byNumber(a, b) : b.date.localeCompare(a.date) || byNumber(b, a));
+};
+
+export interface Waiting { currency: string; total: number; count: number; overdue: number; overdueCount: number }
+/** What is still to be paid, for each currency by itself: nothing is converted. The currency with the most invoices first. */
+export function waitingOf(rows: readonly Row[], today: string): Waiting[] {
+  const all = new Map<string, Waiting>();
+  for (const r of rows) {
+    const s = stateOf(r, today);
+    if (!isOpen(s)) continue;
+    const w = all.get(r.currency) ?? { currency: r.currency, total: 0, count: 0, overdue: 0, overdueCount: 0 }, left = leftOf(r);
+    w.total += left; w.count++;
+    if (s === "overdue") { w.overdue += left; w.overdueCount++; }
+    all.set(r.currency, w);
+  }
+  return [...all.values()].sort((a, b) => b.count - a.count || a.currency.localeCompare(b.currency));
+}
+
+/** Finds by the words of the client and the number: every word has to be in one of them. */
+export function matcher(query: string): (r: Row) => boolean {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  return (r) => { const text = `${r.number} ${r.client}`.toLowerCase(); return words.every((w) => text.includes(w)); };
+}
+
+// ------------------------------------------------------------------ reading what is stored
+
+export type Obj = Record<string, unknown>;
+export const isObj = (v: unknown): v is Obj => typeof v === "object" && v !== null && !Array.isArray(v);
+const text = (v: unknown): string => (typeof v === "string" ? v : "");
+const whole = (v: unknown): number => (typeof v === "number" && Number.isSafeInteger(v) && v >= 0 ? v : 0);
+export const listOf = (v: unknown): Obj[] => (Array.isArray(v) ? v.filter(isObj) : []);
+const linkOf = (v: unknown): Link | undefined => (isObj(v) && text(v.id) ? { id: text(v.id), number: text(v.number) } : undefined);
+const overOf = (v: unknown): Pick<Invoice, "over"> => { if (!isObj(v) || !isDay(v.on)) return {}; const by = linkOf(v.by); return { over: { on: v.on, ...(by ? { by } : {}) } }; };
+
+export const readTaxes = (v: unknown): Tax[] => listOf(v).map((t) => ({ name: text(t.name), rate: whole(t.rate) })).filter((t) => t.name).slice(0, TAXES_MAX);
+const readParty = (v: unknown): Party => (isObj(v) ? { name: text(v.name), address: text(v.address), taxNumber: text(v.taxNumber) } : { name: "", address: "", taxNumber: "" });
+
+export function readDetails(v: unknown): Details {
+  if (!isObj(v)) return NO_DETAILS;
+  return { title: text(v.title) || NO_DETAILS.title, name: text(v.name), address: text(v.address), taxLabel: text(v.taxLabel) || NO_DETAILS.taxLabel, taxNumber: text(v.taxNumber), howToPay: text(v.howToPay), logo: text(v.logo) || null };
+}
+
+/** A stored invoice, or null for something that is none. Unknown parts are left out rather than guessed. */
+export function readInvoice(v: unknown): Invoice | null {
+  if (!isObj(v) || !text(v.id) || !text(v.number) || !isCurrency(v.currency) || !isDay(v.date)) return null;
+  const d = v.discount, discount = !isObj(d) ? undefined : whole(d.percent) ? { percent: whole(d.percent) } : whole(d.amount) ? { amount: whole(d.amount) } : undefined, corrects = linkOf(v.corrects);
+  return {
+    v: 1, id: text(v.id), number: text(v.number), client: readParty(v.client), currency: v.currency,
+    lines: listOf(v.lines).map((l) => ({ what: text(l.what), quantity: whole(l.quantity), price: whole(l.price) })),
+    ...(discount ? { discount } : {}), taxes: readTaxes(v.taxes), inclusive: v.inclusive === true,
+    date: v.date, due: isDay(v.due) ? v.due : v.date, note: text(v.note),
+    payments: listOf(v.payments).flatMap((p) => (text(p.id) && isDay(p.date) && whole(p.amount) ? [{ id: text(p.id), date: p.date, amount: whole(p.amount) }] : [])),
+    ...(isDay(v.sent) ? { sent: v.sent } : {}), ...(isObj(v.from) ? { from: readDetails(v.from) } : {}), ...(v.out === true ? { out: true as const } : {}),
+    ...overOf(v.over), ...(corrects ? { corrects } : {}), rev: whole(v.rev),
+  };
+}
+
+export function readRows(v: unknown): Row[] {
+  return listOf(isObj(v) ? v.rows : undefined).flatMap((r) => {
+    if (!text(r.id) || !text(r.number) || !isCurrency(r.currency) || !isDay(r.date)) return [];
+    return [{
+      id: text(r.id), number: text(r.number), client: text(r.client), currency: r.currency, date: r.date, due: isDay(r.due) ? r.due : r.date,
+      beforeTax: whole(r.beforeTax), taxes: listOf(r.taxes).map((t) => ({ name: text(t.name), rate: whole(t.rate), amount: whole(t.amount) })), total: whole(r.total),
+      payments: listOf(r.payments).flatMap((p) => (isDay(p.date) ? [{ date: p.date, amount: whole(p.amount) }] : [])),
+      ...(isDay(r.sent) ? { sent: r.sent } : {}), ...overOf(r.over),
+    }];
+  });
+}
+
+export const readClients = (v: unknown): Client[] => listOf(isObj(v) ? v.list : undefined).flatMap((c) => {
+  const party = readParty(c);
+  return text(c.id) && party.name ? [{ ...party, id: text(c.id), currency: isCurrency(c.currency) ? c.currency : "", taxes: readTaxes(c.taxes), inclusive: c.inclusive === true }] : [];
+});
+
+export const dueAfter = (date: string, days: number): string => addDays(date, days);

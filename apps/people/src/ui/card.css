@@ -1,0 +1,11 @@
+/* A card as a code to scan (CardCode.tsx). The code keeps its own black on white in every theme; the sentence that takes its
+   place is as tall, so the boxes under it stay where they are when one is ticked. */
+/* The boxes stand beside the code, so ticking one and seeing it change is one look; in a narrow window they go under it. */
+.pp-code-both { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: var(--sp-6); align-items: start; }
+@media (max-width: 620px) { .pp-code-both { grid-template-columns: minmax(0, 1fr); } }
+.pp-code { box-sizing: border-box; flex: none; justify-self: center; width: min(100%, 300px); min-width: 240px; aspect-ratio: 1; border-radius: var(--r-lg); forced-color-adjust: none; }
+.pp-code-none { display: grid; align-content: center; justify-items: center; gap: var(--sp-3); padding: var(--sp-6); background: var(--wash); color: var(--muted); line-height: var(--lh); text-align: center; text-wrap: balance; forced-color-adjust: auto; }
+.pp-code-none > p { color: var(--ink); }
+.pp-code-parts { display: grid; gap: var(--sp-25); min-width: 0; margin: 0; padding: 0; border: 0; overflow-wrap: anywhere; }
+.pp-code-parts > legend { padding: 0; margin-bottom: var(--sp-2); }
+.pp-you { display: inline-flex; vertical-align: middle; margin-inline-start: var(--sp-2); letter-spacing: 0; }

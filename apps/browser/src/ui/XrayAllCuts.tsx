@@ -3,8 +3,8 @@
 // whether its cuts are paused, then the every-site cuts this page doesn't list. Uncut all, Cut again and Uncut change
 // only that entry, on the person's own press, and the line that says so has Undo for that press. Opening the list is
 // never stored, nothing is fetched, and nothing reaches the Agent.
-import { useState } from "preact/hooks";
-import { Button } from "@mini/kit";
+import { useRef, useState } from "preact/hooks";
+import { Button, useListMotion } from "@mini/kit";
 import { ALL_CUTS_FIRST, ALL_CUTS_NOTE, ALL_CUTS_TITLE, allCutsButton, allCutsCount, allCutsDone, allCutsLead, CUT_AGAIN, cutAgainTitle, FROM_REGULAR, otherSiteDetail, UNCUT_ALL, uncutAllTitle, uncutEverywhereTitle, type AllCuts } from "../core/xrayAllCuts";
 
 export interface AllCutsActions {
@@ -27,8 +27,10 @@ export function XrayAllCuts({ data, isPrivate, actions }: { data: AllCuts; isPri
   const [open, setOpen] = useState(false);
   const [all, setAll] = useState(false);
   const [done, setDone] = useState<Done | null>(null);
-  if (!allCutsCount(data) && !done) return null;
   const sites = all ? data.sites : data.sites.slice(0, ALL_CUTS_FIRST);
+  const box = useRef<HTMLDivElement>(null);
+  useListMotion(box, open ? [...sites.map((r) => r.page), ...data.everywhere.map((e) => `every:${e.site}`)] : [], { ready: open, layout: done?.line });
+  if (!allCutsCount(data) && !done) return null;
   const uncut = (page: string, list: string[]) => {
     actions.onCuts(page, list, false);
     setDone({ line: allCutsDone("uncut", page, list.length), undo: () => actions.onCuts(page, list, true) });
@@ -42,7 +44,7 @@ export function XrayAllCuts({ data, isPrivate, actions }: { data: AllCuts; isPri
     setDone({ line: allCutsDone("everywhere", site, 1), undo });
   };
   return (
-    <div class="xray-allcuts" style={{ paddingTop: "var(--sp-1)" }}>
+    <div ref={box} class="xray-allcuts" style={{ paddingTop: "var(--sp-1)" }}>
       {allCutsCount(data) > 0 && <Button size="sm" kind="ghost" expanded={open} title={ALL_CUTS_TITLE} onClick={() => setOpen(!open)}>{allCutsButton(data)}</Button>}
       {done && (
         <div class="xray-allcuts-done" style={{ ...rowStyle, paddingTop: "var(--sp-05)" }}>
@@ -56,7 +58,7 @@ export function XrayAllCuts({ data, isPrivate, actions }: { data: AllCuts; isPri
           {sites.length > 0 && (
             <ul aria-label="Cuts on other sites" class="xray-allcuts-sites" style={listStyle}>
               {sites.map((r) => (
-                <li key={r.page} style={rowStyle}>
+                <li key={r.page} data-flip-key={r.page} style={rowStyle}>
                   <span style={nameStyle}>{r.page} <span class="muted">· {otherSiteDetail(r)}</span></span>
                   <span style={{ display: "flex", alignItems: "center", gap: "var(--sp-1)" }}>
                     {r.cut.length > 0 && <Button size="sm" kind="ghost" title={uncutAllTitle(r.page, r.cut)} onClick={() => uncut(r.page, r.cut)}>{UNCUT_ALL}</Button>}
@@ -73,7 +75,7 @@ export function XrayAllCuts({ data, isPrivate, actions }: { data: AllCuts; isPri
               <div class="muted" style={{ ...metaStyle, paddingTop: "var(--sp-05)" }}>Also cut on every site</div>
               <ul aria-label="Also cut on every site" class="xray-allcuts-everywhere" style={listStyle}>
                 {data.everywhere.map((e) => (
-                  <li key={e.site} style={rowStyle}>
+                  <li key={e.site} data-flip-key={`every:${e.site}`} style={rowStyle}>
                     <span style={nameStyle}>{e.site}</span>
                     {e.outside
                       ? <span class="muted" style={metaStyle}>{FROM_REGULAR}</span>

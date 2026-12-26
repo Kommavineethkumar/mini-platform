@@ -53,31 +53,31 @@ export function PacketHistory({ account, project, lineage, opened, onOpen, onRev
     if (event.detail === 0 && document.activeElement === event.currentTarget) heading.current?.focus();
   };
   return (
-    <Section title={<span ref={heading} tabIndex={-1}>Packet version history</span>} sub={`Viewing revision ${lineage.revision}`} gap={8}>
+    <Section title={<span ref={heading} tabIndex={-1}>Packet version history</span>} sub={`Viewing version ${lineage.revision}`} gap={8}>
       {res.error ? <ErrorState error={res.error} onRetry={res.reload} />
         : res.loading || !page ? <LoadingRows rows={2} />
         : page.revisions.length ? (
-          <ul class="portal-list" aria-label="Packet revisions">
+          <ul class="portal-list" aria-label="Packet versions">
             {page.revisions.map((revision, index) => {
               const current = revision.snapshotId === opened;
               return (
                 <li class="portal-row" key={revision.snapshotId} style={{ padding: "var(--sp-1) 0" }}>
                   <div style={{ flex: 1 }}>
-                    <b aria-current={current && revision.readable ? "true" : undefined}>Revision {revision.revision}</b>
+                    <b aria-current={current && revision.readable ? "true" : undefined}>Version {revision.revision}</b>
                     <div class="muted">{[before === undefined && index === 0 ? "Most recent" : "", fmtTime(revision.publishedAt)].filter(Boolean).join(" · ")}</div>
                   </div>
                   {!revision.readable ? <span class="muted">Unavailable</span>
                     : current ? <span class="muted">Viewing</span>
                     : <>
-                      <Button size="sm" onClick={() => onOpen(revision.snapshotId)}>Open revision {revision.revision}</Button>
+                      <Button size="sm" onClick={() => onOpen(revision.snapshotId)}>Open version {revision.revision}</Button>
                       {revision.revision !== lineage.revision && <Button size="sm" kind="ghost"
-                        onClick={event => openComparison(revision, event)}>Compare with revision {revision.revision}</Button>}
+                        onClick={event => openComparison(revision, event)}>Compare with version {revision.revision}</Button>}
                     </>}
                 </li>
               );
             })}
           </ul>
-        ) : <p class="muted">No more revisions.</p>}
+        ) : <p class="muted">No more versions.</p>}
       {compare && <PacketComparison key={JSON.stringify([account, project, lineage.packetId, lineage.revision, opened, compare.snapshotId])}
         account={account} project={project} packetId={lineage.packetId}
         first={{ snapshotId: opened, revision: lineage.revision }} second={compare} heading={comparisonHeading} onClose={closeComparison} />}
@@ -85,9 +85,9 @@ export function PacketHistory({ account, project, lineage, opened, onOpen, onRev
         {onRevise && before === undefined && !res.loading && !res.error
           && page?.revisions[0]?.snapshotId === opened && page.revisions[0].readable
           && <Button onClick={onRevise}>Revise this packet</Button>}
-        {pages.length > 1 && <Button disabled={res.loading} onClick={event => { focusHistory(event); setPages((p) => p.at(-1) === before ? p.slice(0, -1) : p); }}>Newer revisions</Button>}
+        {pages.length > 1 && <Button disabled={res.loading} onClick={event => { focusHistory(event); setPages((p) => p.at(-1) === before ? p.slice(0, -1) : p); }}>Newer versions</Button>}
         {!res.error && !res.loading && next != null && (
-          <Button onClick={event => { focusHistory(event); setPages((p) => p.at(-1) === before ? [...p, next] : p); }}>Older revisions</Button>
+          <Button onClick={event => { focusHistory(event); setPages((p) => p.at(-1) === before ? [...p, next] : p); }}>Older versions</Button>
         )}
       </div>
     </Section>
@@ -97,7 +97,7 @@ export function PacketHistory({ account, project, lineage, opened, onOpen, onRev
 type Exact = Pick<PacketRevision, "snapshotId" | "revision">;
 
 async function loadExact(account: string, project: string, packetId: string, exact: Exact) {
-  const fail = () => new Error(`Revision ${exact.revision} is unavailable or could not be confirmed. No comparison was shown.`);
+  const fail = () => new Error(`Version ${exact.revision} is unavailable or could not be confirmed. No comparison was shown.`);
   const snapshot = await api.snapshot(exact.snapshotId, account).catch(() => { throw fail(); });
   const packet = packetOf(snapshot.body);
   const expiresAt = typeof snapshot.expiresAt === "number" && Number.isFinite(snapshot.expiresAt) ? snapshot.expiresAt : null;
@@ -167,12 +167,12 @@ function PacketComparison({ account, project, packetId, first, second, heading, 
   }, [expiry, res.reload]);
   const expired = expiry && expiry.at <= Date.now() ? expiry.revision : undefined;
   const result = res.loading || res.error || expired !== undefined ? undefined : res.data;
-  return <section aria-label="Packet revision comparison" style={{ padding: "var(--sp-2) 0" }}>
-    <h3 ref={heading} tabIndex={-1}>Revision {before.revision} compared with revision {after.revision}</h3>
+  return <section aria-label="Packet version comparison" style={{ padding: "var(--sp-2) 0" }}>
+    <h3 ref={heading} tabIndex={-1}>Version {before.revision} compared with version {after.revision}</h3>
     <Button size="sm" kind="ghost" onClick={event => onClose(event, result !== undefined)}>Close comparison</Button>
     <Button size="sm" kind="ghost" disabled={res.loading} onClick={() => void res.reload()}>Recheck access</Button>
     {res.error ? <ErrorState error={res.error} onRetry={res.reload} />
-      : expired !== undefined ? <ErrorState error={`Revision ${expired} expired. No comparison is shown.`} />
+      : expired !== undefined ? <ErrorState error={`Version ${expired} expired. No comparison is shown.`} />
       : !result ? <LoadingRows rows={2} /> : <>
       {result.oldTitle !== result.newTitle && <p>Packet title: {result.oldTitle} → {result.newTitle}</p>}
       {!result.added.length && !result.removed.length && !result.changed.length && <p>No entry changes.</p>}
@@ -192,7 +192,7 @@ function PacketComparison({ account, project, packetId, first, second, heading, 
           </div>)}
         </li>)}
       </ul>}
-      <p class="muted">Review notes stay with the revision they were written on. No live pages were opened.</p>
+      <p class="muted">Review notes stay with the version they were written on. No live pages were opened.</p>
     </>}
   </section>;
 }
@@ -214,7 +214,7 @@ function ChangedEntries({ label, revision, rows }: {
       <div class="muted" style={{ overflowWrap: "anywhere" }}>{entry.url}</div>
       {ambiguous && <p>Same address appears more than once. Mini did not assume a match.</p>}
       {available.length > 0 && <details>
-        <summary>Show saved evidence from revision {revision}, entry {position}</summary>
+        <summary>Show saved evidence from version {revision}, entry {position}</summary>
         <dl style={{ margin: "var(--sp-1) 0", overflowWrap: "anywhere", whiteSpace: "pre-wrap" }}>
           {available.map((key) => <div key={key}><dt><b>{fieldLabel[key]}</b></dt><dd>{entryValue(entry, key)}</dd></div>)}
         </dl>

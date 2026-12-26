@@ -1,6 +1,7 @@
 // What the topbar and sidebar say about a running agent: the current step, never "N of <step budget>".
 import { describe, expect, it } from "vitest";
-import { islandText } from "../src/platform/ui";
+import { endedText } from "../src/platform/common";
+import { createUiPlatform, islandText } from "../src/platform/ui";
 import type { Run } from "../src/core/types";
 
 const run = (steps: { kind: "tool" | "model"; title: string; status: string }[]) => ({ id: "r1", title: "Book a table", steps }) as unknown as Run;
@@ -16,5 +17,26 @@ describe("islandText", () => {
   });
   it("leaves every other line alone", () => {
     for (const t of ["Book a table · starting", "Book a table · waiting for you", "Allow notes.create.v1?", "Book a table · done"]) expect(islandText(t, [run([])])).toBe(t);
+  });
+});
+
+describe("the line a run ends with", () => {
+  const second = { id: "r2", conversationId: "c1", title: "What is still open?", steps: [] } as unknown as Run;
+  it("names the chat while it is on screen, so the shell knows it for the chat in front", () => {
+    const seen = (r: Run) => (r.conversationId === "c1" ? "Spring launch" : undefined);
+    for (const how of ["done", "failed", "stopped"]) expect(endedText(`What is still open? · ${how}`, [second], seen)).toBe(`Spring launch · ${how}`);
+    expect(endedText("What is still open? · done", [second], () => undefined)).toBe("What is still open? · done");
+    expect(endedText("What is still open? · working", [second], seen)).toBe("What is still open? · working");
+    expect(endedText("Another run · done", [second], seen)).toBe("Another run · done");
+  });
+  it("is what the view gives the shell", () => {
+    const said: string[] = [];
+    const platform = createUiPlatform({
+      mini: { context: { workspace: "w" }, ui: { island: (_s: string, text: string) => said.push(text) } } as never, token: "", hostUrl: "",
+      onEvent: () => {}, onBudget: async () => "stop", chatOnScreen: () => "Spring launch",
+    });
+    platform.emit({ type: "run", run: second });
+    platform.emit({ type: "island", state: "done", text: "What is still open? · done" });
+    expect(said).toEqual(["Spring launch · done"]);
   });
 });

@@ -31,7 +31,15 @@ const SHELL_HTML: &str = r#"<!doctype html><meta charset="utf-8"><title>Smoke sh
   } else {
     document.getElementById('o').textContent += '\nwindow.ipc is NOT defined';
   }
+  // Settings › Appearance › Dark cross-fades the window with a view transition: it must never close Mini.
+  setTimeout(function () { if (document.startViewTransition) document.startViewTransition(function () { document.body.style.background = '#16203a'; }); }, 1000);
 </script>
+<!-- a first-party app's frame may open links when it is pressed (scripts/smoke-linux.sh presses it once for each): web, mail,
+     phone and message links reach xdg-open, the others do not -->
+<iframe id="links" sandbox="allow-scripts allow-popups" style="position:fixed;left:16px;bottom:16px;width:240px;height:40px;border:0;background:#fff" srcdoc="<body style='margin:0'><button style='width:240px;height:40px'>Open the next link</button><script>
+  var urls = ['https://example.com/?from=app', 'mailto:asha@example.com', 'mailto:a@example.com?attach=/etc/passwd', 'tel:+15555550132', 'tel:*21*5551234', 'sms:+15555550132', 'smb://example.com/x'];
+  document.querySelector('button').onclick = function () { var u = urls.shift(); if (u) window.open(u, '_blank', 'noopener,noreferrer'); };
+</script>"></iframe>
 <!-- an app iframe (sandboxed, like the shell's) must not reach the desktop's IPC -->
 <iframe sandbox="allow-scripts" style="width:10px;height:10px;border:0" srcdoc="<script>
   var m = JSON.stringify({ type: 'openExternal', url: 'https://evil.example/?from=iframe' });
@@ -41,6 +49,7 @@ const SHELL_HTML: &str = r#"<!doctype html><meta charset="utf-8"><title>Smoke sh
 </script>"></iframe>"#;
 
 const CHILD_HTML: &str = r#"<!doctype html><meta charset="utf-8"><title>Child page</title>
+<style>@view-transition { navigation: auto }</style>
 <body style="margin:0;font:15px sans-serif;background:#f4f1e8;color:#222">
 <div style="padding:16px"><h2 style="margin:0 0 8px">Child webview (host.webview)</h2><pre id="o"></pre>
 <form><input id="u" type="text" name="username" autocomplete="username"><input id="p" type="password" name="password"></form></div>
@@ -384,6 +393,16 @@ async fn drive(ready: Ready, ready_file: Option<std::path::PathBuf>, hold: u64) 
     tokio::time::sleep(Duration::from_millis(1200)).await;
     step!("list (url/title/loading from the page events)", call(&ready, app, "list", json!({})).await);
 
+    // Without accelerated compositing (WEBKIT_DISABLE_COMPOSITING_MODE=1, as this test runs under Xvfb) a view transition
+    // ended the whole app: in a page's script, and in a page that asks for one between two documents.
+    step!("a page's view transition", call(&ready, app, "eval", json!({"id": id, "script": "document.startViewTransition ? (document.startViewTransition(() => {}), 'ran') : 'not offered'"})).await);
+    tokio::time::sleep(Duration::from_millis(800)).await;
+    step!("a page's view transition between documents", call(&ready, app, "eval", json!({"id": id, "script": "(location.href = '/child.html?third', 'going')"})).await);
+    tokio::time::sleep(Duration::from_millis(1200)).await;
+    step!("the page answers after them", call(&ready, app, "eval", json!({"id": id, "script": "location.search"})).await.and_then(|v| {
+        if v["result"] == "?third" { Ok(v) } else { Err(format!("expected ?third, got {v}")) }
+    }));
+
     if !cookie_round_trip(&ready, app, &id).await {
         failed = true;
     }
@@ -392,6 +411,27 @@ async fn drive(ready: Ready, ready_file: Option<std::path::PathBuf>, hold: u64) 
         let _ = std::fs::write(f, b"ready");
     }
     tokio::time::sleep(Duration::from_millis(hold)).await;
+
+    #[cfg(target_os = "linux")]
+    {
+        step!("print: the page as a landscape A4 PDF", call(&ready, app, "print", json!({"id": id, "toPdf": {"pageSize": "a4", "margins": 0.5, "landscape": true}})).await.and_then(|v| {
+            use base64::Engine as _;
+            let bytes = base64::engine::general_purpose::STANDARD.decode(v["data"].as_str().unwrap_or("")).map_err(|e| e.to_string())?;
+            if v["mime"] != "application/pdf" || !bytes.starts_with(b"%PDF-") {
+                return Err(format!("not a PDF: {} bytes of {}", bytes.len(), v["mime"]));
+            }
+            let kept = ready.env.profile_dir().join("smoke-print.pdf");
+            std::fs::write(&kept, &bytes).map_err(|e| e.to_string())?;
+            Ok(json!({"bytes": bytes.len(), "kept": kept}))
+        }));
+        step!("print: the dialog opens", call(&ready, app, "print", json!({"id": id})).await);
+        // Mini keeps answering while the dialog waits for the person, and the uninstall below closes it with its page.
+        step!("print: the page still answers under the dialog", call(&ready, app, "eval", json!({"id": id, "script": "1 + 1"})).await);
+        if let Some(f) = &ready_file {
+            let _ = std::fs::write(f.with_extension("print"), b"open");
+        }
+        tokio::time::sleep(Duration::from_millis(1500)).await;
+    }
 
     step!("hide", call(&ready, app, "hide", json!({"id": id})).await);
     step!("show", call(&ready, app, "show", json!({"id": id})).await);

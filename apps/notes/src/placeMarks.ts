@@ -8,20 +8,23 @@
 // else Notes' id for another place in the note) and how far down the note the spot's line is, as a share in twentieths. Never
 // the note's words, its heading, the line number or how long the note is. Once, with nothing, when the lab goes off. Memory only
 // on both sides; nothing is stored or published in the sidebar entry, and a press does what it did.
+import {
+  GRAVITY_SPOTS,
+  MARK_STEPS,
+  MAX_PLACE_MARKS,
+  marksTeller,
+  type GravityWord,
+  type MarksTeller,
+  type PlaceMark,
+  type PostMarks,
+} from "@mini/sdk/gravity";
 import { useEffect, useRef } from "preact/hooks";
 import { isTrashed } from "./core";
 import { isSpot, morePlacesIn, placesKey, resolveSpot, spotKey, type NoteSpot } from "./place";
 
-/** The message the shell reads (ui/shell/src/state/gravitySpotsMsg.ts `GRAVITY_SPOTS`). */
-export const GRAVITY_SPOTS = "gravity.spots";
+export { GRAVITY_SPOTS, MARK_STEPS, MAX_PLACE_MARKS, marksTeller, type GravityWord, type MarksTeller, type PlaceMark };
+export type Post = PostMarks;
 
-/** One kept spot: the note's row id, which of its places (null for the first), and how far down the note (0 to 1). */
-export interface PlaceMark { row: string; place: string | null; at: number }
-
-/** How fine the share is: never finer than a twentieth of the note. */
-export const MARK_STEPS = 20;
-/** At most this many marks in one message (the shell reads no more). */
-export const MAX_PLACE_MARKS = 200;
 /** The pinned notes the sidebar lists (core.ts `sidebarEntries`): only these have a row to draw a mark on. */
 export const MARKED_NOTES = 50;
 /** How long typing rests before the open note's marks are worked out again (gravityFront.ts waits as long). */
@@ -73,40 +76,6 @@ export function noteMarks(notes: readonly MarkNote[], spotOf: (id: string) => un
     }
   }
   return out;
-}
-
-/** What the shell said of Gravity: on or off, and a way to hear it change (gravityFront.ts `gravityLab`). */
-export interface GravityWord { readonly on: boolean; subscribe(fn: (on: boolean) => void): () => void }
-
-export type Post = (msg: { type: string; marks: PlaceMark[] }) => void;
-const postToShell: Post = (msg) => { try { window.parent?.postMessage({ mini: 1, ...msg }, "*"); } catch { /* the shell is gone */ } };
-
-export interface MarksTeller {
-  /** The newest marks Notes worked out. Told at once while the lab is on. */
-  set(marks: readonly PlaceMark[]): void;
-  /** Stop hearing the lab. */
-  stop(): void;
-}
-
-/**
- * Keep the shell told where the kept spots are while the lab is on: nothing said while it is off; when it goes on, the marks
- * known then; after that, only a change; once, with nothing, when it goes off.
- */
-export function marksTeller(lab: GravityWord, post: Post = postToShell): MarksTeller {
-  let marks: PlaceMark[] = [];
-  let last: string | null = null;
-  const tell = () => {
-    const now = lab.on ? marks : [];
-    const sig = JSON.stringify(now);
-    if (last === null ? !lab.on : sig === last) return;
-    last = sig;
-    post({ type: GRAVITY_SPOTS, marks: now });
-  };
-  const off = lab.subscribe(tell);
-  return {
-    set(next) { marks = next.slice(0, MAX_PLACE_MARKS); tell(); },
-    stop() { off(); },
-  };
 }
 
 export interface GravityMarksInput {

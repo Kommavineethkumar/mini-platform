@@ -157,6 +157,47 @@ describe("card stacks", () => {
     expect(said()).toBe("Took 2 cards out of the stack");
   });
 
+  it("puts a moved stack back whole with Undo, and a card moved out of a stack back in it", async () => {
+    const list = [...entries(), link("c2", "c1")];
+    const room = await open({ labsStacks: true }, [], list);
+    // Writes land in the list, as in a real room.
+    Object.assign(room, {
+      patch: async (id: string, change: object) => {
+        const e = list.find(x => x.id === id);
+        if (e) e.value = { ...(e.value as object), ...change };
+        room.change();
+      },
+      batch: async (ops: { op: string; id: string; value?: unknown }[]) => {
+        for (const o of ops) {
+          const i = list.findIndex(x => x.id === o.id);
+          if (i >= 0) list.splice(i, 1);
+          if (o.op === "set") list.push({ id: o.id, value: o.value });
+        }
+        room.change();
+      },
+    });
+    const laneNow = (id: string) => (list.find(e => e.id === id)?.value as { lane: string } | undefined)?.lane;
+    const wait = () => act(async () => { await new Promise(r => setTimeout(r, 5)); });
+    const undo = async () => { await click([...root.querySelectorAll("button")].find(b => b.textContent === "Undo")); await wait(); };
+
+    await click(named("More for Hack week"));
+    await click(row("Move to Decided"));
+    await wait();
+    expect([laneNow("c1"), laneNow("c2")]).toEqual(["decided", "decided"]);
+    await undo();
+    expect([laneNow("c1"), laneNow("c2")]).toEqual(["ideas", "ideas"]);
+    expect(card("Hack week")?.querySelector(".stack-more")?.textContent).toBe("1 more like this");
+
+    await click(card("Hack week")?.querySelector(".stack-more"));
+    await click(named("More for Hackathon in spring"));
+    await click(row("Move to Decided"));
+    await wait();
+    expect(list.some(e => e.id === stackId("c2"))).toBe(false);
+    await undo();
+    expect(laneNow("c2")).toBe("ideas");
+    expect(card("Hack week")?.querySelector(".stack-more")?.textContent).toBe("1 more like this");
+  });
+
   it("stacks a card dropped on the middle of another, with the words Stack here while it is over it", async () => {
     const room = await open({ labsStacks: true });
     const book = card("Book club");

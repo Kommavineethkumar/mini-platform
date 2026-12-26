@@ -5,9 +5,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks"
 import { mini } from "@mini/sdk";
 import type { Excerpt } from "./model";
 import {
-  EMPTY_RECALL, dueNow, nextDue, nextWords, rate, readRecall, recallKey, strength, waitWords, writeRecall,
+  EMPTY_RECALL, dueNow, nextDue, nextWords, rate, readRecall, recallKey, strength, waitWords, writeRecallOver,
   type Grade, type Recall, type Strength,
 } from "./recall";
+import { isUnread, UNREAD } from "../stored";
 import type { StudyApi } from "./useStudy";
 import type { ScrollerStudy } from "../view/PageScroller";
 
@@ -78,7 +79,7 @@ export function recallMarks(base: ScrollerStudy | null, r: Recall, now: number, 
   };
 }
 
-export function useRecall(study: StudyApi, s: { path: string; generation: number; status: string }, deps: { tell(text: string): void; say(text: string): void }): RecallApi {
+export function useRecall(study: StudyApi, s: { path: string; generation: number; status: string }, deps: { tell(text: string): void; say(text: string): void }, moves = 0): RecallApi {
   const lab = useRecallLab();
   const workspace = workspaceNow();
   const key = lab && study.on && study.keeps && s.status === "ready" && s.path && workspace ? recallKey(workspace, s.path) : null;
@@ -104,7 +105,7 @@ export function useRecall(study: StudyApi, s: { path: string; generation: number
     void k.get(key, workspace).then((raw) => { if (live && keyRef.current === key) setLoaded({ key, recall: readRecall(raw) }); })
       .catch(() => { if (live) depsRef.current.tell("Couldn't read when this PDF's excerpts are due. Try opening it again."); });
     return () => { live = false; };
-  }, [key, workspace, s.generation]);
+  }, [key, workspace, s.generation, moves]);
   // A new PDF, or the lab turned off, ends a review.
   useEffect(() => { setRound(null); }, [key, s.generation]);
   // The count of due excerpts follows the clock while the lab is on.
@@ -119,11 +120,11 @@ export function useRecall(study: StudyApi, s: { path: string; generation: number
     if (!k || !where || !ws) return;
     setLoaded((l) => (l && l.key === where ? { key: where, recall: { ...l.recall, [id]: rate(l.recall[id], g, at) } } : l));
     writes.current = writes.current.then(async () => {
-      const stored = readRecall(await k.get(where, ws));
+      const raw = await k.get(where, ws), stored = readRecall(raw);
       const next = { ...stored, [id]: rate(stored[id], g, at) };
-      await k.set(where, writeRecall(next), ws);
+      await k.set(where, writeRecallOver(raw, next), ws);
       if (keyRef.current === where) setLoaded({ key: where, recall: next });
-    }).catch(() => { depsRef.current.tell("Couldn't save that review. It will come back next time."); });
+    }).catch((e: unknown) => { depsRef.current.tell(isUnread(e) ? UNREAD : "Couldn't save that review. It will come back next time."); });
   }, []);
 
   const due = useMemo(() => (key ? dueNow(study.study, recall, now).length : 0), [key, study.study, recall, now]);

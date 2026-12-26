@@ -15,7 +15,7 @@ import { mini } from "./mini";
 import { capturePageRect, evalIn, pageContainerRect, pages, type PageInfo } from "./pages";
 import { tabs } from "./state";
 
-type PageVisit = Pick<PageInfo, "wvId" | "loadStart" | "loadCompletion">;
+export type PageVisit = Pick<PageInfo, "wvId" | "loadStart" | "loadCompletion">;
 interface Base { tabId: string; url: string; bounds: Rect; visit: PageVisit }
 export type RegionState =
   | ({ phase: "starting" } & Base)
@@ -38,7 +38,7 @@ export interface RegionDeps {
   fail(text: string): void;
 }
 
-async function copyPng(p: RegionPicture): Promise<boolean> {
+export async function copyPng(p: RegionPicture): Promise<boolean> {
   try {
     const C = (globalThis as { ClipboardItem?: new (items: Record<string, Blob>) => ClipboardItem }).ClipboardItem;
     if (!C || !navigator.clipboard?.write) return false;
@@ -86,12 +86,12 @@ const live: RegionDeps = {
 };
 
 const tabOf = (id: string) => tabs.peek().tabs.find((t) => t.id === id);
-const visitOf = (tabId: string): PageVisit => {
+export const visitOf = (tabId: string): PageVisit => {
   const page = pages.peek()[tabId];
   return { wvId: page?.wvId, loadStart: page?.loadStart, loadCompletion: page?.loadCompletion };
 };
 /** A reload can replace what was pictured without changing the address or view. */
-const still = (s: Base) => {
+export const still = (s: Pick<Base, "tabId" | "url" | "visit">) => {
   const t = tabOf(s.tabId);
   if (!t || t.url !== s.url || !canLassoRegion(t)) return;
   const current = visitOf(s.tabId);
@@ -102,7 +102,7 @@ const still = (s: Base) => {
 /** Start Lasso on `tabId`'s page: picture the page area as it is now, then let the person drag. False when it cannot start. */
 export async function startRegionLasso(tabId: string, d: RegionDeps = live): Promise<boolean> {
   const t = tabOf(tabId);
-  if (!t || !canLassoRegion(t)) { d.note("Lasso works on web pages in your own tabs, not in private or agent tabs."); return false; }
+  if (!t || !canLassoRegion(t)) { d.note("Selecting part of a page works on web pages in your own tabs, not in private or agent tabs."); return false; }
   const bounds = d.bounds();
   if (!bounds) return false;
   const s = { tabId, url: t.url, bounds, visit: visitOf(tabId) };

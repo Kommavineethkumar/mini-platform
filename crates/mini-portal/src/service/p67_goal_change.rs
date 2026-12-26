@@ -63,7 +63,7 @@ struct Scope {
     in_portfolio: BTreeSet<String>,
 }
 
-fn scope(tx: &mut dyn Tx, user: &User, portfolio: &str, requester_id: &str) -> MiniResult<Scope> {
+fn scope(tx: &mut Tx<'_>, user: &User, portfolio: &str, requester_id: &str) -> MiniResult<Scope> {
     let p = find_portfolio(tx, portfolio)?;
     if p.lead_user_id != user.id
         || !perm::can(tx, user, Perm::ReadOrg, &Target::Org(p.org_id.clone()))?
@@ -131,7 +131,7 @@ pub struct OrderOption {
 }
 
 pub fn options(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     user: &User,
     portfolio: &str,
     query: OptionsQuery,
@@ -163,13 +163,13 @@ pub fn options(
     )
 }
 
-pub fn preview(tx: &mut dyn Tx, user: &User, portfolio: &str, body: Draft) -> MiniResult<Value> {
+pub fn preview(tx: &mut Tx<'_>, user: &User, portfolio: &str, body: Draft) -> MiniResult<Value> {
     let scope = scope(tx, user, portfolio, &body.requesting_workspace_id)?;
     review(tx, user, &scope, &body, None)
 }
 
 fn review(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     user: &User,
     scope: &Scope,
     body: &Draft,
@@ -282,7 +282,7 @@ fn view(proposal: &Proposal) -> Value {
         "state":"proposed","preview":proposal.body})
 }
 
-pub fn submit(tx: &mut dyn Tx, user: &User, portfolio: &str, body: Submit) -> MiniResult<Value> {
+pub fn submit(tx: &mut Tx<'_>, user: &User, portfolio: &str, body: Submit) -> MiniResult<Value> {
     let s = scope(tx, user, portfolio, &body.draft.requesting_workspace_id)?;
     request_id(&body.request_id)?;
     let (proposed, ids) = selected(&body.draft)?;
@@ -340,7 +340,7 @@ pub fn submit(tx: &mut dyn Tx, user: &User, portfolio: &str, body: Submit) -> Mi
 }
 
 pub fn read(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     user: &User,
     portfolio: &str,
     workspace: &str,
@@ -354,7 +354,7 @@ pub fn read(
     Ok(view(&saved))
 }
 
-pub fn latest(tx: &mut dyn Tx, user: &User, portfolio: &str, workspace: &str) -> MiniResult<Value> {
+pub fn latest(tx: &mut Tx<'_>, user: &User, portfolio: &str, workspace: &str) -> MiniResult<Value> {
     let s = scope(tx, user, portfolio, workspace)?;
     let revision = tx.latest_goal_proposal_revision(&s.portfolio.id, &s.requester.id)?;
     if revision == 0 {
@@ -368,7 +368,7 @@ pub fn latest(tx: &mut dyn Tx, user: &User, portfolio: &str, workspace: &str) ->
 }
 
 pub fn receipt(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     user: &User,
     portfolio: &str,
     workspace: &str,

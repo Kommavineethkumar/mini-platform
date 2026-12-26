@@ -2,10 +2,12 @@
 // bounds are worked out from their boxes as drawn, in canvas coordinates. So a moved, resized or turned shape carries
 // its connectors with no write, and a connector whose shape is gone (deleted by a teammate, or not here yet) resolves
 // to nothing: it is not drawn and cannot be hit, and comes back when the shape does.
+import { codeWay, viaOf } from "./codemap/way";
+import type { Label } from "@mini/boardkit";
 import {
   SIDES, attached, isBox, isPlaceholderBox, type BoxShape, type Connector, type Doc, type End, type ParentId, type Rect, type Route, type ShapeId, type Side, type Tree,
 } from "./model";
-import { TEXT_SIZE } from "./textLayout";
+import { LINE, textPx } from "./textLayout";
 import { IDENTITY, apply, applyLinear, invert, type Mat, type Pt } from "./transform";
 
 /** A resolved end: the canvas point, the side it leaves by (null for a free point) and that side's outward direction along an axis. */
@@ -14,10 +16,14 @@ export interface ConnectorPath {
   /** The line's corners in canvas coordinates, from the `from` end to the `to` end. */
   points: Pt[];
   from: Anchor; to: Anchor;
-  /** Halfway along the line: where the label sits. */
+  /** Where the label sits: halfway along the line, or where it was put (`labelAt`). */
   mid: Pt;
   /** The box around the line, with room for arrowheads and the label. */
   bounds: Rect;
+  /** On a cable between two cards (cards.ts): the same line as an SVG path, with its round corners. */
+  d?: string;
+  /** The few words on such a cable, where they hide nothing. */
+  label?: Label;
 }
 /** A box shape as drawn: what an attached end needs to know about its shape. */
 export type BoxAt = (id: ShapeId) => { shape: BoxShape; m: Mat } | undefined;
@@ -97,6 +103,8 @@ export function elbow(from: Anchor, to: Anchor): Pt[] {
   const ahead = (p: Pt, d: Pt, q: Pt) => (q.x - p.x) * d.x + (q.y - p.y) * d.y > 0;
   let mid: Pt[];
   if (!!d1.x === !!e.x) {
+    // Sides that face each other within a unit of level: one straight line, not two with a kink of a pixel between them.
+    if (d1.x === -e.x && d1.y === -e.y && ahead(a, d1, b) && Math.abs(d1.x ? b.y - a.y : b.x - a.x) <= 1) return tidy([a, d1.x ? { x: b.x, y: a.y } : { x: a.x, y: b.y }]);
     // Both along one axis. Written for horizontal ends; vertical ones are the same with x and y swapped.
     const flip = (p: Pt): Pt => (d1.x ? p : { x: p.y, y: p.x });
     const A = flip(a), B = flip(b), S1 = flip(s1), S2 = flip(s2), D1 = flip(d1).x, D2 = flip(e).x;
@@ -125,16 +133,59 @@ export const routeBetween = (from: Anchor, to: Anchor, route: Route): Pt[] => (r
 /** A line's points as its segments, in order. */
 const segments = (points: Pt[]): [Pt, Pt][] => points.slice(1).flatMap((q, i) => { const p = points[i]; return p ? [[p, q] as [Pt, Pt]] : []; });
 
-/** The point halfway along a line, by length. */
-export function midpoint(points: Pt[]): Pt {
+/** The point `t` of the way along a line, by length: halfway when it is not said. */
+export function pointAlong(points: Pt[], t = 0.5): Pt {
   const segs = segments(points).map(([p, q]) => ({ p, q, l: Math.hypot(q.x - p.x, q.y - p.y) }));
-  let left = segs.reduce((n, s) => n + s.l, 0) / 2;
+  let left = segs.reduce((n, s) => n + s.l, 0) * t;
   for (const { p, q, l } of segs) {
     if (left <= l && l > 0) return { x: p.x + ((q.x - p.x) * left) / l, y: p.y + ((q.y - p.y) * left) / l };
     left -= l;
   }
-  return points[0] ?? { x: 0, y: 0 };
+  return points[t > 0.5 ? points.length - 1 : 0] ?? { x: 0, y: 0 };
 }
+
+/** A label put this near the middle of its line, in canvas units, goes to the middle, and none comes nearer an end. */
+export const LABEL_MIDDLE = 14, LABEL_END = 24;
+
+/** Where a label put at canvas point `p` stands on its line (`Connector.labelAt`); undefined for the middle, which is not stored. */
+export function labelSpot(points: Pt[], p: Pt): number | undefined {
+  const segs = segments(points).map(([a, b]) => ({ a, b, l: Math.hypot(b.x - a.x, b.y - a.y) })), whole = segs.reduce((n, s) => n + s.l, 0);
+  let gone = 0, best = Infinity, at = whole / 2;
+  for (const { a, b, l } of segs) {
+    const k = l ? Math.max(0, Math.min(1, ((p.x - a.x) * (b.x - a.x) + (p.y - a.y) * (b.y - a.y)) / (l * l))) : 0;
+    const off = Math.hypot(p.x - a.x - (b.x - a.x) * k, p.y - a.y - (b.y - a.y) * k);
+    if (off < best) { best = off; at = gone + k * l; }
+    gone += l;
+  }
+  if (whole <= 2 * LABEL_END || Math.abs(at - whole / 2) <= LABEL_MIDDLE) return undefined;
+  return Math.round((Math.min(whole - LABEL_END, Math.max(LABEL_END, at)) / whole) * 1000) / 1000;
+}
+
+/**
+ * Where a label at `t` stands after an arrow key moved it by `d`: that far along its line, the way the arrow points there, or
+ * on a stretch that runs across the arrow, the way it points from one end of the line to the other. It keeps clear of the ends,
+ * and the middle itself is undefined, as `labelSpot` has it. Null when the arrow has nowhere to take it.
+ */
+export function labelNudged(points: Pt[], t: number | undefined, d: Pt): number | undefined | null {
+  const segs = segments(points).map(([a, b]) => ({ a, b, l: Math.hypot(b.x - a.x, b.y - a.y) })), whole = segs.reduce((n, s) => n + s.l, 0), first = points[0], last = points[points.length - 1];
+  if (whole <= 2 * LABEL_END || !first || !last) return null;
+  const was = whole * (t ?? 0.5);
+  let gone = 0, seg = segs[segs.length - 1];
+  for (const s of segs) { if (was <= gone + s.l) { seg = s; break; } gone += s.l; }
+  const by = seg?.l ? (d.x * (seg.b.x - seg.a.x) + d.y * (seg.b.y - seg.a.y)) / seg.l : 0;
+  const way = Math.sign(Math.round(by * 1000)) || Math.sign(d.x * (last.x - first.x) + d.y * (last.y - first.y));
+  const step = Math.hypot(d.x, d.y), at = Math.min(whole - LABEL_END, Math.max(LABEL_END, was + way * step));
+  if (!way || Math.abs(at - was) < 0.01) return null;
+  return Math.abs(at - whole / 2) < step / 2 ? undefined : Math.round((at / whole) * 1e5) / 1e5;
+}
+
+/** The label an arrow key moves: that of a line held at both ends, which the arrows could not move anyway, and not of a cable, which places its own. */
+export const nudgesLabel = (c: Connector): boolean => !!c.text?.trim() && attached(c.from) && attached(c.to) && c.cable === undefined;
+
+let aimed: { id: ShapeId; at: number } | null = null;
+/** The label about to be typed on line `id` goes there (`labelSpot`), until its typing ends. */
+export const aimLabel = (id: ShapeId, at: number | undefined): void => { aimed = at === undefined ? null : { id, at }; };
+export const labelAim = (id: ShapeId): number | undefined => (aimed?.id === id ? aimed.at : undefined);
 
 /** How far a point is from a line of segments. */
 export function distanceTo(points: Pt[], p: Pt): number {
@@ -163,13 +214,15 @@ export function arrowhead(points: Pt[], end: "from" | "to", size = ARROW): [Pt, 
 export function connectorPath(c: Connector, boxAt: BoxAt, space: Mat = IDENTITY): ConnectorPath | null {
   const ends = resolveEnds(c, boxAt, space);
   if (!ends) return null;
-  const points = routeBetween(ends.from, ends.to, c.route);
+  const via = viaOf(c.via), way = via && ends.from.side && codeWay(ends.from.p, ends.to.p, ends.from.side !== "top", via, space);
+  const points = way || routeBetween(ends.from, ends.to, c.route);
   if (points.length < 2 || points.some((p) => !Number.isFinite(p.x) || !Number.isFinite(p.y))) return null;
   const xs = points.map((p) => p.x), ys = points.map((p) => p.y), x0 = Math.min(...xs), y0 = Math.min(...ys);
   // Index the full label. Its visible tail can be on screen even when every segment of the connector is offscreen.
-  const mid = midpoint(points), label = c.text ? c.text.length * (TEXT_SIZE / 2) : 0, pad = ARROW;
+  const mid = pointAlong(points, c.labelAt), px = textPx(c), label = c.text ? c.text.length * (px / 2) : 0, pad = ARROW, tall = c.text ? (px * LINE) / 2 : 0;
   const lx0 = Math.min(x0, mid.x - label), lx1 = Math.max(Math.max(...xs), mid.x + label);
-  return { points, ...ends, mid, bounds: { x: lx0 - pad, y: y0 - pad, w: lx1 - lx0 + pad * 2, h: Math.max(...ys) - y0 + pad * 2 } };
+  const top = Math.min(y0 - pad, mid.y - tall), bottom = Math.max(Math.max(...ys) + pad, mid.y + tall);
+  return { points, ...ends, mid, bounds: { x: lx0 - pad, y: top, w: lx1 - lx0 + pad * 2, h: bottom - top } };
 }
 
 /**

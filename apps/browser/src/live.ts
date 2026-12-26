@@ -1,14 +1,16 @@
 // Small bits of live UI state that pages.ts feeds and the views draw: downloads, page prompts, quiet toasts.
 import { signal } from "@preact/signals";
-import { MAX_DOWNLOADS, applyDownload, canOpenInReader, canRetry, downloadOpenData, retainDownloads, storable, type Download, type DownloadEvent } from "./core/downloads";
+import { MAX_DOWNLOADS, applyDownload, canOpenInReader, canRetry, cleanName, downloadOpenData, retainDownloads, storable, type Download, type DownloadEvent } from "./core/downloads";
 import { addPrompt, dropExpired, dropForTab, dropPrompt, forgetOne, remember, remembered, type Prompt, type SitePerms, type Waiting } from "./core/prompts";
 import { grantPermit, hasPermit, permitKey, type Permits } from "./core/agentPrompts";
 import { noteForAgent } from "./agentNotes";
+import { readKeepId, readKept, type Kept } from "./core/keepDownload";
 import { KV } from "./core/types";
 import { readAskFrom, type AskFrom } from "./core/askAnchor";
 import { mini } from "./mini";
 import { wv } from "./webview";
 import { blockFor } from "./orgPolicy";
+import { overPage, sayOverPage } from "./pageNotice";
 
 // ---------------------------------------------------------------- downloads
 
@@ -59,9 +61,16 @@ const rid = () => `d_${Date.now().toString(36)}${Math.random().toString(36).slic
 /** Told of every change a live download event makes to this view's list (not of the saved list being read back). Downloads land uses it. */
 export const downloadChanges = new Set<(before: Download[], after: Download[]) => void>();
 
+/** Set while files are saved together (pageFiles.ts): says whether a download that just started is one of them. */
+export const batchClaim: { take?: (row: Download) => boolean } = {};
+
 export function noteDownload(e: DownloadEvent, ctx: { private?: boolean; tabId?: string; wvId?: string; now?: number; blocked?: boolean; pageUrl?: string }) {
   const before = downloads.value;
-  const next = applyDownload(before, e, { now: ctx.now ?? Date.now(), id: rid, private: ctx.private, tabId: ctx.tabId, wvId: ctx.wvId, blocked: ctx.blocked, pageUrl: ctx.pageUrl });
+  let next = applyDownload(before, e, { now: ctx.now ?? Date.now(), id: rid, private: ctx.private, tabId: ctx.tabId, wvId: ctx.wvId, blocked: ctx.blocked, pageUrl: ctx.pageUrl });
+  if (batchClaim.take) {
+    const mine = next.find((d) => !before.some((b) => b.id === d.id));
+    if (mine && batchClaim.take(mine)) next = next.map((d) => (d === mine ? { ...d, batch: true } : d));
+  }
   downloads.value = next;
   for (const fn of downloadChanges) { try { fn(before, next); } catch { /* a listener never breaks the list */ } }
   const previousRows = new Set(before);
@@ -163,6 +172,22 @@ const dismissDownload = (id: string) => {
   // Removing a session-only item must not rewrite or invalidate the saved Downloads list.
   if (!item.private) saveDismissedHistory();
 };
+/**
+ * Undo of Remove or Clear: the rows taken away go back to their places in `order`, the list as it was before. Downloads that
+ * arrived since stay on top, and a row that is still here keeps its newer state. Only the list changes, never a file.
+ */
+export function restoreDownloads(gone: readonly Download[], order: readonly Download[]) {
+  const current = downloads.peek();
+  const here = new Map(current.map(d => [d.id, d]));
+  const back = new Set(gone.filter(d => !here.has(d.id)).map(d => d.id));
+  if (!back.size) return;
+  const known = new Set(order.map(d => d.id));
+  downloads.value = retainDownloads([
+    ...current.filter(d => !known.has(d.id)),
+    ...order.flatMap(d => here.get(d.id) ?? (back.has(d.id) ? [d] : [])),
+  ]);
+  if (gone.some(d => back.has(d.id) && !d.private)) saveDismissedHistory();
+}
 export const openingDownloads = signal<string[]>([]);
 
 /** A download action must still match the completed file shown when its control was rendered. */
@@ -238,7 +263,7 @@ function isSavedDownload(value: unknown): value is SavedDownload {
     Number.isFinite(d.startedAt) &&
     [d.endedAt, d.receivedBytes, d.totalBytes].every(v => v === undefined || Number.isFinite(v)) &&
     [d.url, d.path, d.downloadId, d.wvId, d.tabId, d.suggestedFilename].every(v => v === undefined || typeof v === "string") &&
-    [d.private, d.blocked].every(v => v === undefined || typeof v === "boolean");
+    [d.private, d.blocked, d.nameCleaned].every(v => v === undefined || typeof v === "boolean");
 }
 
 function readSavedDownloadRows(raw: unknown): SavedDownload[] | undefined {
@@ -248,7 +273,24 @@ function readSavedDownloadRows(raw: unknown): SavedDownload[] | undefined {
 
 function missingSavedDownloads(saved: readonly SavedDownload[], live: readonly Download[]): Download[] {
   return saved.filter(d => !live.some(row => row.id === d.id || !!d.downloadId && row.downloadId === d.downloadId))
-    .map(d => ({ ...d, url: d.url ?? "" }));
+    .map(({ keepId, kept, ...d }) => {
+      const id = readKeepId(keepId), copy = readKept(kept);
+      return { ...d, url: d.url ?? "", name: cleanName(d.name) || "Download", ...(id ? { keepId: id } : {}), ...(copy ? { kept: copy } : {}) };
+    });
+}
+
+/** Remember the copy that was made of a download, with its row. A row taken off the list meanwhile keeps nothing. */
+export function noteKept(id: string, kept: Kept): void {
+  if (!downloads.peek().some(d => d.id === id && !d.private)) return;
+  downloads.value = downloads.peek().map(d => d.id === id ? { ...d, kept } : d);
+  void saveDownloadHistory();
+}
+
+/** Mini no longer has the id it gave this download (it was started again since), so a copy is not offered for it any more. */
+export function dropKeepId(id: string): void {
+  if (!downloads.peek().some(d => d.id === id && d.keepId)) return;
+  downloads.value = downloads.peek().map(({ keepId, ...d }) => d.id === id || !keepId ? d : { ...d, keepId });
+  void saveDownloadHistory();
 }
 
 export async function loadDownloads(): Promise<boolean> {
@@ -394,13 +436,14 @@ export async function loadSitePerms() {
   } catch { /* none */ }
 }
 
-// ---------------------------------------------------------------- quiet toasts (inside the Browser, not the shell's)
+// ---------------------------------------------------------------- quiet toasts (inside the Browser; over a native page, the shell's)
 
 export interface QuietToast { id: number; text: string; action?: { label: string; run(): void } }
 export const toasts = signal<QuietToast[]>([]);
 let toastN = 0;
 export function quietToast(text: string, action?: QuietToast["action"], ms = 4200) {
   const id = ++toastN;
+  if (overPage()) { sayOverPage(text, action); return id; }
   toasts.value = [...toasts.value.slice(-2), { id, text, action }];
   setTimeout(() => dismissToast(id), ms);
   return id;

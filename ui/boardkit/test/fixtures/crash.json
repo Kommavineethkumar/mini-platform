@@ -1,0 +1,279 @@
+{
+ "board": {
+  "title": "Order map crash on Android",
+  "goal": "People can open the order map on any Android phone, and the app closes in under 0.5% of opens.",
+  "decision": {
+   "title": "Load small photos only when in view",
+   "note": "All photos at full size need more memory than a small phone gives the app.",
+   "object": {
+    "is": "signpost"
+   }
+  },
+  "picture": {
+   "title": "Why the app closes, and what I ruled out",
+   "parts": [
+    {
+     "id": "map",
+     "kind": "part",
+     "title": "Someone opens the order map",
+     "note": "The crash started with version 5.2, released on Monday.",
+     "object": {
+      "is": "phone",
+      "shows": "pin"
+     }
+    },
+    {
+     "id": "photos",
+     "kind": "problem",
+     "tag": "Likely cause",
+     "title": "All photos load at full size",
+     "value": "60 photos take about 480 MB",
+     "note": "The app seems to load every restaurant photo at once.",
+     "object": {
+      "is": "boxes",
+      "looking": true
+     }
+    },
+    {
+     "id": "memory",
+     "kind": "limit",
+     "title": "Memory on a small phone",
+     "value": "About 256 MB for the app",
+     "note": "The photos need about 480 MB, so they do not fit.",
+     "object": {
+      "is": "dial",
+      "value": 480,
+      "limit": 256,
+      "max": 600,
+      "unit": "MB"
+     }
+    },
+    {
+     "id": "crash",
+     "kind": "problem",
+     "tag": "Crash",
+     "title": "The app closes by itself",
+     "value": "3.8% of map opens",
+     "note": "It was 0.2% before version 5.2.",
+     "object": {
+      "is": "bug"
+     }
+    },
+    {
+     "id": "small",
+     "kind": "change",
+     "tag": "The fix",
+     "title": "Small photos, loaded in view",
+     "note": "I am building this now. It should need far less memory.",
+     "object": {
+      "is": "belt",
+      "size": "small",
+      "moving": false
+     }
+    },
+    {
+     "id": "library",
+     "kind": "out",
+     "tag": "Ruled out",
+     "title": "New map library",
+     "note": "I put the old library back and the app still crashed.",
+     "object": {
+      "is": "wrench"
+     }
+    },
+    {
+     "id": "network",
+     "kind": "out",
+     "tag": "Ruled out",
+     "title": "Network",
+     "note": "I checked it, and it is not the cause.",
+     "object": {
+      "is": "globe"
+     }
+    }
+   ],
+   "links": [
+    [
+     "map",
+     "photos"
+    ],
+    [
+     "photos",
+     "memory"
+    ],
+    [
+     "memory",
+     "crash"
+    ],
+    [
+     "small",
+     "memory",
+     "new"
+    ]
+   ]
+  },
+  "checks": {
+   "title": "What must be true",
+   "items": [
+    {
+     "id": "phones",
+     "title": "No crash on 5 cheap phones",
+     "note": "I test this as soon as the new version is built.",
+     "state": "todo",
+     "object": {
+      "is": "dots",
+      "done": 0
+     }
+    },
+    {
+     "id": "rate",
+     "title": "Few crashes for real users",
+     "value": "Under 0.5% of map opens",
+     "note": "Now 3.8%. We can only measure this after the release.",
+     "state": "todo",
+     "object": {
+      "is": "dial",
+      "value": 3.8,
+      "limit": 0.5,
+      "max": 5,
+      "unit": "%"
+     }
+    }
+   ]
+  },
+  "steps": [
+   {
+    "id": "s1",
+    "title": "Read the crash reports",
+    "note": "120 reports",
+    "state": "done"
+   },
+   {
+    "id": "s2",
+    "title": "Try the old map library",
+    "note": "It changed nothing",
+    "state": "done"
+   },
+   {
+    "id": "s3",
+    "title": "Check the network",
+    "note": "Not the cause",
+    "state": "done"
+   },
+   {
+    "id": "s4",
+    "title": "Build the version with small photos",
+    "state": "doing"
+   },
+   {
+    "id": "s5",
+    "title": "Test it on 5 cheap phones",
+    "state": "todo"
+   },
+   {
+    "id": "s6",
+    "title": "Send it to the store",
+    "note": "I ask you first",
+    "state": "todo"
+   }
+  ],
+  "thinking": [
+   {
+    "id": "n1",
+    "kind": "noticed",
+    "title": "Only small phones crash",
+    "note": "All 120 reports come from phones with 4 GB of memory or less. That pointed me to memory."
+   },
+   {
+    "id": "n2",
+    "kind": "thought",
+    "title": "My first guess was wrong",
+    "note": "I suspected the new map library, but the crash stayed when I put the old one back."
+   },
+   {
+    "id": "n3",
+    "kind": "thought",
+    "title": "The photos are not proven yet",
+    "note": "The numbers fit, but only the test on real phones can show that this is the cause."
+   },
+   {
+    "id": "n4",
+    "kind": "noticed",
+    "title": "Courier location is sent twice",
+    "note": "This happens every time. It is a separate matter, so I left it alone."
+   }
+  ]
+ },
+ "change": {
+  "picture": {
+   "parts": [
+    {
+     "id": "photos",
+     "kind": "out",
+     "tag": "Replaced",
+     "why": "The new version no longer loads all photos at once"
+    },
+    {
+     "id": "memory",
+     "note": "The new version needs about 70 MB, so it fits.",
+     "object": {
+      "value": 70
+     },
+     "why": "Measured with the new version"
+    },
+    {
+     "id": "crash",
+     "value": "0 of 200 test opens",
+     "note": "Version 5.2 in the store still closes in 3.8% of map opens.",
+     "why": "The new version did not crash in the test"
+    },
+    {
+     "id": "small",
+     "note": "It is ready and tested. It waits for your yes.",
+     "object": {
+      "moving": true
+     },
+     "why": "The fix is ready"
+    }
+   ]
+  },
+  "checks": {
+   "items": [
+    {
+     "id": "phones",
+     "value": "0 crashes in 200 map opens",
+     "note": "Tested on 5 phones.",
+     "state": "pass",
+     "object": {
+      "done": 100,
+      "bad": 0
+     }
+    }
+   ]
+  },
+  "steps": [
+   {
+    "id": "s4",
+    "note": "Memory is now about 70 MB",
+    "state": "done"
+   },
+   {
+    "id": "s5",
+    "note": "No crash in 200 map opens",
+    "state": "done"
+   },
+   {
+    "id": "s6",
+    "note": "May I send it to the store? I need your yes.",
+    "state": "wait"
+   }
+  ],
+  "thinking": [
+   {
+    "id": "n3",
+    "title": "The test supports the photo cause",
+    "note": "The crash is gone in the test. Only real use can show that we stay under 0.5%."
+   }
+  ]
+ }
+}

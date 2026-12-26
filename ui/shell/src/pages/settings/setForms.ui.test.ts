@@ -90,8 +90,8 @@ describe("Your packs (SET-11)", () => {
 });
 
 describe("Typed fields in an app's settings (SET-34)", () => {
-  const json = { key: "templates", type: "json", title: "Templates" } as unknown as SettingDef;
-  const num = { key: "autosave", type: "number", title: "Autosave seconds", min: 2, max: 60 } as unknown as SettingDef;
+  const json: SettingDef = { key: "templates", type: "json", title: "Templates" };
+  const num: SettingDef = { key: "autosave", type: "number", title: "Autosave seconds", min: 2, max: 60 };
 
   it("with the lab on, a JSON setting is a JSON box that says what is wrong as you type", () => {
     act(() => render(h(SettingField, { def: json, value: '{"weekly":true,}', typed: true, onChange: () => {} }), root));
@@ -108,6 +108,19 @@ describe("Typed fields in an app's settings (SET-34)", () => {
     expect(root.textContent).not.toContain("2 to 60");
     act(() => render(h(SettingField, { def: json, value: "{}", onChange: () => {} }), root));
     expect(root.querySelector("textarea")).toBeNull();
+    expect(root.querySelector("input")).toBeNull();
+    expect(root.querySelector('[data-testid="json-lab-off"]')?.textContent).toContain("Settings › Advanced › Labs");
+  });
+
+  it("every box and list says which setting it is, and a refused choice is read out", () => {
+    const show = (def: SettingDef, value: string, error?: string) => act(() => render(h(SettingField, { key: def.key, def, value, error, onChange: () => {} }), root));
+    show(num, "10");
+    expect(root.querySelector("input")?.getAttribute("aria-label")).toBe("Autosave seconds");
+    show({ key: "pass", type: "secret", title: "Mail password" }, "");
+    expect(root.querySelector("input")?.getAttribute("aria-label")).toBe("Mail password");
+    show({ key: "sort", type: "enum", title: "Sort notes by", options: ["recent", "name"] }, "recent", "Choose one from the list.");
+    expect(root.querySelector("select")?.getAttribute("aria-label")).toBe("Sort notes by");
+    expect(root.querySelector('[role="alert"]')?.textContent).toBe("Choose one from the list.");
   });
 });
 
@@ -162,10 +175,11 @@ describe("Settings at phone width (SET-37)", () => {
     expect(drill()).toBe("page");
   });
 
-  it("drills into a section from the list, and ‹ Settings goes back to it", () => {
+  it("drills into a section from the list, and the back button (arrow and Settings) goes back to it", () => {
     mount(undefined);
     const back = must(root.querySelector<HTMLButtonElement>(".set-back"), ".set-back");
-    expect(back.textContent).toBe("‹ Settings");
+    expect(back.textContent).toBe("Settings");
+    expect(back.querySelector("svg")).toBeTruthy();
     expect(back.getAttribute("aria-label")).toBe("Back to Settings");
     const row = [...root.querySelectorAll<HTMLButtonElement>(".set-layout nav button.row")].find((b) => b.textContent === "Notifications");
     act(() => must(row, "Notifications row").click());
@@ -278,13 +292,17 @@ describe("Typed Fields focused synthetic form", () => {
     expect(forbidden).not.toHaveBeenCalled();
   });
 
-  it("keeps the ordinary text fields when the Lab is off without writing", async () => {
+  it("keeps the ordinary number field when the Lab is off, and names the JSON setting without a field that could save text over it", async () => {
     await mount(false);
-    expect(jsonRow().querySelector("input")).not.toBeNull();
-    expect(jsonRow().querySelector("textarea")).toBeNull();
+    await vi.waitFor(() => expect(number().value).toBe("15"));
+    expect(jsonRow().textContent).toContain("Templates");
+    expect(jsonRow().querySelector("input, textarea")).toBeNull();
     expect(numRow().textContent).not.toContain("2 to 60");
     expect(number().type).toBe("text");
     expect(mockedSave).not.toHaveBeenCalled();
+    input(number(), "20");
+    await pressSave();
+    expect(mockedSave).toHaveBeenCalledExactlyOnceWith(id, { autosave: 20 });
     expect(forbidden).not.toHaveBeenCalled();
   });
 });

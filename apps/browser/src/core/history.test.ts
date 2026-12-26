@@ -1,8 +1,29 @@
 import { describe, expect, it } from "vitest";
-import { groupByDay, recordVisit, searchHistory, updateTitle } from "./history";
+import { groupByDay, lastTitle, recordVisit, searchHistory, updateTitle } from "./history";
 import { HISTORY_CAP, type HistoryEntry } from "./types";
 
 const T0 = Date.parse("2026-11-07T10:00:00Z");
+
+describe("a page that has not said its title yet", () => {
+  const url = "https://food.example/soup";
+  const DAY = 24 * 3600_000;
+  it("keeps the last good name for its address, not the bare site name", () => {
+    const first = recordVisit([], { url, title: "Lentil soup", at: T0 });
+    for (const title of [undefined, "", "food.example", url]) {
+      expect(recordVisit(first, { url, title, at: T0 + DAY }).map((h) => h.title)).toEqual(["Lentil soup", "Lentil soup"]);
+      expect(recordVisit(first, { url, title, at: T0 + 5000 }).map((h) => h.title)).toEqual(["Lentil soup"]);
+    }
+    const again = recordVisit(first, { url, at: T0 + DAY });
+    expect(updateTitle(again, url, "food.example")).toBe(again);
+    expect(updateTitle(again, url, "Lentil soup, updated").at(-1)?.title).toBe("Lentil soup, updated");
+  });
+  it("takes no name from another page, another profile or the agent", () => {
+    const list = recordVisit(recordVisit(recordVisit([], { url: "https://food.example/bread", title: "Bread", at: T0 }),
+      { url, title: "Work soup", at: T0 + 1 }, { profile: "project-work" }), { url, title: "Agent soup", at: T0 + 2 }, { by: "agent" });
+    expect(lastTitle(list, url, { by: "you" })).toBe("");
+    expect(recordVisit(list, { url, title: "food.example", at: T0 + DAY }).at(-1)?.title).toBe("food.example");
+  });
+});
 
 describe("recordVisit", () => {
   it("records web pages", () => {
@@ -22,7 +43,7 @@ describe("recordVisit", () => {
   });
 
   it("marks agent visits", () => {
-    expect(recordVisit([], { url: "https://example.com/", at: T0 }, { by: "agent" })[0]!.by).toBe("agent");
+    expect(recordVisit([], { url: "https://example.com/", at: T0 }, { by: "agent" })[0].by).toBe("agent");
   });
 
   it("merges a quick re-visit of the same page into one entry", () => {
@@ -52,8 +73,8 @@ describe("recordVisit", () => {
     let l: HistoryEntry[] = [];
     for (let i = 0; i < HISTORY_CAP + 25; i++) l = recordVisit(l, { url: `https://example.com/p${i}`, title: `P${i}`, at: T0 + i * 1000 });
     expect(l).toHaveLength(HISTORY_CAP);
-    expect(l[0]!.url).toBe("https://example.com/p25");
-    expect(l[l.length - 1]!.url).toBe(`https://example.com/p${HISTORY_CAP + 24}`);
+    expect(l[0].url).toBe("https://example.com/p25");
+    expect(l[l.length - 1].url).toBe(`https://example.com/p${HISTORY_CAP + 24}`);
   });
 
   it("honours a smaller cap and does not mutate its input", () => {
@@ -88,7 +109,7 @@ describe("search and titles", () => {
 
   it("fills in a late title", () => {
     const l = recordVisit([], { url: "https://a.com/", at: 1 });
-    expect(updateTitle(l, "https://a.com/", "Late")[0]!.title).toBe("Late");
+    expect(updateTitle(l, "https://a.com/", "Late")[0].title).toBe("Late");
   });
   it("groups by day", () => {
     const now = Date.parse("2026-11-07T12:00:00");

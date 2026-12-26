@@ -82,3 +82,20 @@ it("a blank report is not downgraded by a later one that was not", async () => {
   expect(root.querySelector(".frame-note")).not.toBeNull();
   expect(root.querySelector(".frame-fault")).toBeNull();
 });
+
+it("an app made before 1.8.0 that could not save: Mini says so each time, and a page that could not read offers Reload", async () => {
+  const frame = await open();
+  const old = (reading: boolean) => act(async () => { await frame.handler({ type: "old.unsaved", reading } as never); });
+  await old(false);
+  expect(root.querySelector(".frame-fault")?.textContent).toBe("Your latest change in Notes may not be savedKeep it open, copy what you need, then make the change again.");
+  await act(async () => { (root.querySelector(".frame-fault button[aria-label=Dismiss]") as HTMLButtonElement).click(); });
+  expect(root.querySelector(".frame-fault")).toBeNull();
+  await old(false);
+  expect(root.querySelectorAll(".frame-fault")).toHaveLength(1);
+  await send(frame, false); // one notice at a time, and this one matters more
+  expect(root.querySelector(".frame-fault")?.textContent).toContain("may not be saved");
+  await old(true);
+  expect(root.querySelector(".frame-fault")?.textContent).toContain("Notes couldn't open what you saved");
+  await act(async () => { ([...root.querySelectorAll(".frame-fault button")].find((b) => b.textContent === "Reload") as HTMLButtonElement).click(); });
+  expect(root.querySelector(".frame-fault")).toBeNull();
+});

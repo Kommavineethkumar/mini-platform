@@ -1,9 +1,9 @@
 // Kept in Notes (`kept.items` v1, provider side): the PDFs a person has been reading in the Reader, for Notes, through
-// `reader.kept.list.v1` and `reader.kept.about.v1` (worker.ts). Notes shows the rows and opens each one here, in the
+// `reader.kept.list.v1`, `reader.kept.about.v1` and `reader.kept.item.v1` (worker.ts). Notes shows the rows and opens each one here, in the
 // Reader's own view at the page the person stopped on.
 //
 // What the Reader keeps of its own: the library (the recent PDFs of this workspace, each with its title, the page reached and
-// when), on this device. That is what is listed. Not listed: the PDFs the person pinned and the spots kept in them (place.ts:
+// when), on this device. That is what is listed, and with Labs' Study on, the excerpts too (keptExcerpts.ts). Not listed: the PDFs the person pinned and the spots kept in them (place.ts:
 // only the view reads or writes them, never an action), reading preferences, and anything of a document review (the notes and
 // replies live in the Portal, which the Reader only reads). A document's text is never read here: the worker has no PDF engine.
 //
@@ -15,26 +15,35 @@
 // what these actions keep to Notes alone.
 //
 // Pure: no SDK, no DOM.
+import {
+  isNotesActor,
+  keptInvalid as invalid,
+  keptLimit as limitOf,
+  keptPlain as plain,
+  keptUtf8Length as utf8Length,
+  NOTES_APP_ID as NOTES_APP,
+  type KeptDetail,
+  type KeptItem,
+  type KeptSection,
+  type KeptSource,
+} from "@mini/sdk/kept";
+import { KEPT_LIMITS } from "./keptLimits";
+import { EXCERPT_SOURCE, excerptDetail, excerptRows, excerptSection } from "./keptExcerpts";
 import { isBlockedPath, isPdfPath } from "./policy";
+import type { PdfExcerpts } from "./study/library";
+
+export { KEPT_LIMITS, NOTES_APP, plain, type KeptItem, type KeptSection, type KeptSource };
 
 export const KEPT_LIST = "reader.kept.list.v1";
 export const KEPT_ABOUT = "reader.kept.about.v1";
-export const NOTES_APP = "dev.mini.notes";
 export const READER_APP = "dev.mini.reader";
 
-export const KEPT_LIMITS = { id: 128, title: 200, snippet: 300, badge: 24, scope: 60, list: 100, about: 50, params: 1024 } as const;
 const LIST_DEFAULT = 50;
 const ABOUT_DEFAULT = 10;
 const MAX_QUERY = 200;
 const MAX_WORDS = 8;
 
-export interface KeptSource { id: string; label: string; icon?: string; count?: number; private?: boolean }
-export interface KeptItem {
-  id: string; source: string; title: string; snippet?: string; badge?: string; scope?: string; updatedAt?: number; pinned?: boolean;
-  open: { view: string; params?: Record<string, unknown> };
-}
 export interface KeptList { sources: KeptSource[]; items: KeptItem[]; total: number; nextCursor?: string }
-export interface KeptSection { id: string; label: string; total: number; items: KeptItem[] }
 
 export const RECENT_SOURCE: KeptSource = { id: "recent", label: "Recent PDFs", icon: "reader", private: true };
 export const EMPTY_LIST: KeptList = { sources: [], items: [], total: 0 };
@@ -52,35 +61,9 @@ export function listsLibrary(actor: Actor, task: unknown): boolean {
 }
 
 /** May this caller read the library? Only the Notes app itself, as the host verified its token, with no run behind the call. */
-export function readsLibrary(actor: Actor, task: unknown): boolean {
-  return actor?.kind === "app" && actor.appId === NOTES_APP && !(typeof task === "string" && task);
-}
+export const readsLibrary = (actor: Actor, task: unknown): boolean => isNotesActor(actor, task);
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
-const invalid = (message: string) => Object.assign(new Error(message), { code: "invalid_input" });
-
-/** One line of plain text within `max`: control and direction characters out, white space folded, a cut ends in "…". */
-export function plain(v: unknown, max: number): string {
-  if (typeof v !== "string") return "";
-  // biome-ignore lint/suspicious/noControlCharactersInRegex: the rule is about control characters
-  const t = v.replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]/g, " ").replace(/\s+/g, " ").trim();
-  if (t.length <= max) return t;
-  let cut = t.slice(0, max - 1);
-  if (/[\ud800-\udbff]$/.test(cut)) cut = cut.slice(0, -1);
-  return `${cut.trimEnd()}…`;
-}
-
-function utf8Length(s: string): number {
-  let n = 0;
-  for (let i = 0; i < s.length; i++) {
-    const c = s.charCodeAt(i);
-    if (c < 0x80) n += 1;
-    else if (c < 0x800) n += 2;
-    else if (c >= 0xd800 && c <= 0xdbff) { n += 4; i++; }
-    else n += 3;
-  }
-  return n;
-}
 
 /** A library path as the Reader stores it: workspace-relative, a PDF, no `..`, not in a blocked folder. Else null. */
 function libraryPath(v: unknown): string | null {
@@ -116,15 +99,13 @@ export function recordRow(r: unknown, id: (path: string) => string): KeptItem | 
 
 const byNewest = (a: KeptItem, b: KeptItem) => (b.updatedAt ?? -Infinity) - (a.updatedAt ?? -Infinity) || a.title.localeCompare(b.title);
 
-function limitOf(v: unknown, max: number, dflt: number): number {
-  if (v === undefined || v === null) return dflt;
-  if (typeof v !== "number" || !Number.isInteger(v) || v < 1 || v > max) throw invalid(`limit must be a whole number from 1 to ${max}.`);
-  return v;
-}
 const CURSOR = /^[1-9][0-9]{0,5}$/;
 
-/** `reader.kept.list.v1` for Notes: the recent PDFs, newest first; `query` words over title and path. */
-export function keptList(input: unknown, records: unknown[], id: (path: string) => string): KeptList {
+/**
+ * `reader.kept.list.v1` for Notes: the recent PDFs and, when `studies` is given, the excerpts, newest first; `query` words over
+ * title and path, or over all of an excerpt's words.
+ */
+export function keptList(input: unknown, records: unknown[], id: (path: string) => string, studies?: readonly PdfExcerpts[]): KeptList {
   const p = isRecord(input) ? input : {};
   if (p.source !== undefined && p.source !== null && typeof p.source !== "string") throw invalid("source must be text.");
   if (p.query !== undefined && p.query !== null && typeof p.query !== "string") throw invalid("query must be text.");
@@ -139,22 +120,35 @@ export function keptList(input: unknown, records: unknown[], id: (path: string) 
   }
   rows.sort(byNewest);
   const source = typeof p.source === "string" && p.source ? p.source : undefined;
-  const hits = rows.filter((r) => (source === undefined || r.source === source) && words.every((w) => `${r.title} ${r.snippet ?? ""}`.toLowerCase().includes(w)));
-  const items = hits.slice(offset, offset + limit);
+  const excerpts = studies ? excerptRows(studies, id) : [];
+  const hay = new Map(excerpts.map((r) => [r.row, r]));
+  const all = excerpts.length ? [...rows, ...excerpts.map((r) => r.row)].sort(byNewest) : rows;
+  const hits = all.filter((r) => (source === undefined || r.source === source) && words.every((w) => (hay.get(r)?.hay ?? `${r.title} ${r.snippet ?? ""}`).toLowerCase().includes(w)));
+  const items = hits.slice(offset, offset + limit).map((r) => (words.length ? hay.get(r)?.found(words) ?? r : r));
   const next = offset + limit;
-  return { sources: [{ ...RECENT_SOURCE, count: rows.length }], items, total: hits.length, ...(next < hits.length ? { nextCursor: String(next) } : {}) };
+  const sources = [{ ...RECENT_SOURCE, count: rows.length }, ...(excerpts.length ? [{ ...EXCERPT_SOURCE, count: excerpts.length }] : [])];
+  return { sources, items, total: hits.length, ...(next < hits.length ? { nextCursor: String(next) } : {}) };
 }
 
 /**
  * `reader.kept.about.v1` for Notes: a document is where the person stopped reading it, when it is in the library. The path
  * is compared as the Reader stores it (workspace-relative); a leading `./` or the workspace prefix is not guessed at.
+ * `study` is what the person excerpted from that document, when it may be shown.
  */
-export function keptAbout(input: unknown, subject: { kind: string; path?: string } | null, records: unknown[], id: (path: string) => string): { sections: KeptSection[] } {
+export function keptAbout(input: unknown, subject: { kind: string; path?: string } | null, records: unknown[], id: (path: string) => string, study?: PdfExcerpts): { sections: KeptSection[] } {
   const p = isRecord(input) ? input : {};
   const limit = limitOf(p.limit, KEPT_LIMITS.about, ABOUT_DEFAULT);
   if (subject?.kind !== "document") return { sections: [] };
   const path = libraryPath(subject.path);
   if (!path) return { sections: [] };
   const rows = records.filter((r) => isRecord(r) && r.path === path).map((r) => recordRow(r, id)).filter((r): r is KeptItem => !!r).slice(0, 1);
-  return rows.length ? { sections: [{ id: "reading", label: "Where you stopped reading", total: rows.length, items: rows.slice(0, limit) }] } : { sections: [] };
+  const reading: KeptSection[] = rows.length ? [{ id: "reading", label: "Where you stopped reading", total: rows.length, items: rows.slice(0, limit) }] : [];
+  return { sections: [...reading, ...excerptSection(study?.path === path ? study : undefined, limit, id)] };
+}
+
+/** `reader.kept.item.v1` for Notes: a row of the list again, and an excerpt's whole words. */
+export function keptItem(asked: { source: string; id: string } | null, records: unknown[], id: (path: string) => string, studies: readonly PdfExcerpts[] = []): KeptDetail {
+  if (asked?.source === EXCERPT_SOURCE.id) return excerptDetail(studies, asked.id, id) ?? { item: null };
+  if (asked?.source !== RECENT_SOURCE.id) return { item: null };
+  return { item: records.map((r) => recordRow(r, id)).find((r) => r?.id === asked.id) ?? null };
 }

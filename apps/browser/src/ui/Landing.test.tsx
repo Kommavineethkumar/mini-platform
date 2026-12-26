@@ -64,9 +64,9 @@ describe("Downloads land", () => {
     await act(() => { live.noteDownload({ downloadId: "a", state: "completed", path: "/Users/me/Downloads/invoice-0412.pdf", totalBytes: 212_000 }, { wvId: "w1" }); });
     expect(strip()?.getAttribute("aria-label")).toBe("Downloads that landed");
     expect(cards()).toHaveLength(1);
-    expect(cards()[0]!.textContent).toContain("invoice-0412.pdf");
-    expect(cards()[0]!.textContent).toContain("Landed");
-    expect(cards()[0]!.textContent).toContain("212 KB");
+    expect(cards()[0].textContent).toContain("invoice-0412.pdf");
+    expect(cards()[0].textContent).toContain("Saved");
+    expect(cards()[0].textContent).toContain("212 KB");
     expect(mini.intents.send).not.toHaveBeenCalled();
   });
 
@@ -83,7 +83,7 @@ describe("Downloads land", () => {
     on(true); await show();
     await finish("a", "report.pdf");
     await act(async () => { btn("Open report.pdf in Reader")!.click(); });
-    expect(mini.intents.send).toHaveBeenCalledWith({ intent: "open.file", data: { path: "/Users/me/Downloads/report.pdf", mime: "application/pdf" } });
+    expect(mini.intents.send).toHaveBeenCalledWith({ intent: "open.file", data: { path: "/Users/me/Downloads/report.pdf", mime: "application/pdf", source: { kind: "page", url: "https://files.example/report.pdf" } } });
   });
 
   it("offers no Open for a file Reader cannot take, only copy and drag", async () => {
@@ -100,7 +100,7 @@ describe("Downloads land", () => {
     await finish("a", "crossings 2026.csv");
     const data = new Map<string, string>();
     const dt = { effectAllowed: "", dropEffect: "none", setData: (k: string, v: string) => data.set(k, v) };
-    const card = cards()[0]!;
+    const card = cards()[0];
     expect(card.getAttribute("draggable")).toBe("true");
     const ev = (n: string) => ("ondragstart" in card ? n : n === "dragstart" ? "DragStart" : "DragEnd");
     const start = new Event(ev("dragstart"), { bubbles: true }); Object.defineProperty(start, "dataTransfer", { value: dt });
@@ -133,7 +133,7 @@ describe("Downloads land", () => {
   it("a card without a saved path cannot be dragged", async () => {
     on(true); await show();
     await act(() => { live.noteDownload({ downloadId: "a", state: "completed", suggestedFilename: "a.txt" }, {}); });
-    expect(cards()[0]!.getAttribute("draggable")).not.toBe("true");
+    expect(cards()[0].getAttribute("draggable")).not.toBe("true");
     expect(btn("Copy the location of a.txt")).toBeUndefined();
   });
 
@@ -169,7 +169,7 @@ describe("Downloads land", () => {
     expect(L.shelf.value).toHaveLength(1);
   });
 
-  it("lets a fresh download settle after its focused shelf neighbor is removed", async () => {
+  it("lets a fresh download settle once focus has left the strip, after its focused shelf neighbor is removed", async () => {
     vi.useFakeTimers();
     on(true); await show();
     await finish("a", "a.pdf");
@@ -183,9 +183,13 @@ describe("Downloads land", () => {
     await act(() => { vi.advanceTimersByTime(SETTLE_MS + 10); });
     expect(btn("Put b.pdf on the shelf")).toBeDefined();
 
+    // The kit moves the keyboard on a moment after the card has gone, once what is inside has had its turn (kit focusPlace.ts).
     await act(() => { remove.click(); });
     expect(remove.isConnected).toBe(false);
-    expect(strip()?.contains(document.activeElement)).toBe(false);
+    await act(() => { vi.advanceTimersByTime(1); });
+    // The keyboard goes on to the card beside it, which holds like any focus on the strip, until it leaves.
+    expect(document.activeElement?.closest("[data-download]")?.textContent).toContain("b.pdf");
+    await act(() => { (document.activeElement as HTMLElement).blur(); });
     expect(btn("Hide shelf")).toBeDefined();
     await act(() => { vi.advanceTimersByTime(SETTLE_MS + 10); });
     expect(btn("Put b.pdf on the shelf")).toBeUndefined();
@@ -212,7 +216,7 @@ describe("Downloads land", () => {
     expect(cards()).toHaveLength(0);
     expect(root.textContent).toContain("The shelf is empty");
     expect(live.downloads.value).toHaveLength(1);
-    const id = live.downloads.value[0]!.id;
+    const id = live.downloads.value[0].id;
     await vi.waitFor(() => expect(storage.get("browser.downloadShelf")).toEqual([id]));
   });
 

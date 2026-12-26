@@ -1,4 +1,5 @@
 // Versions in pictures (Labs): a row of small pictures of each version of the app, above the chat. See core/versions.ts.
+import { drawFrame } from "./repaint";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { pictureDoc } from "../core/pictures";
 import { earlierLine, rowKey, type VersionRow, versionLabel } from "../core/versions";
@@ -45,7 +46,7 @@ export function Versions({ row, onGoTo, busy = false }: VersionsProps) {
               onKeyDown={(e) => onKey(e, i)} onFocus={() => { setFocusAt(i); setLooking(i); }} onBlur={() => setLooking(null)}
               onMouseEnter={() => setLooking(i)}>
               {v.html
-                ? <iframe title={versionLabel(v)} aria-hidden="true" tabIndex={-1} sandbox="" srcDoc={pictureDoc(v.html)} loading="lazy" referrerpolicy="no-referrer" />
+                ? <iframe title={versionLabel(v)} aria-hidden="true" tabIndex={-1} sandbox="" srcDoc={pictureDoc(v.html)} onLoad={(e) => drawFrame(e.currentTarget)} loading="lazy" referrerpolicy="no-referrer" />
                 : <span class="bd-versions-gone">Not kept</span>}
               <span class="bd-versions-n" aria-hidden="true">{v.number}</span>
             </button>

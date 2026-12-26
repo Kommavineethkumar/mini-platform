@@ -53,6 +53,7 @@ export const SAY = {
   unconfirmed: "I sent it, but the agent has not started yet.",
   /** Talk and point: the words went with the person's marks. */
   marked: "Okay, asking the agent with your marks.",
+  left: (who: string) => `Message left for ${who}.`,
 };
 
 /** `look` comes from `agent.bots.list.v1`; a bot without it (an older Agent) is drawn from its id. `picture: true` says it has its own picture. */

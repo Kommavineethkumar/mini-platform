@@ -6,6 +6,7 @@ import type { JSX } from "preact";
 import { useState } from "preact/hooks";
 import type { ShellApp } from "../../api/client";
 import { arrangeApp, openApp } from "../../state/launcher";
+import { appRuns } from "../../state/sidebar";
 import { badges, islands } from "../../state/store";
 import { AppSurfaceMenu } from "../AppSurfaceMenu";
 import { prefetchAppOpen } from "../settingsPush";
@@ -14,7 +15,9 @@ import { pairTarget } from "../../state/pair";
 import { beginPaneDrag, dropOnAppButton, leaveAppButton, overAppButton } from "./dnd";
 
 /** The app asks for attention: an island entry that is not at rest, or a badge. */
-export const attention = (id: string): boolean => (!!islands.value[id] && islands.value[id]?.kind !== "rest") || !!badges.value[id];
+export const attention = (id: string): boolean => (!!islands.value[id] && islands.value[id]?.kind !== "rest") || !!badges.value[id] || asks(id);
+/** The app waits for the person's answer: it says so itself, or a run of its rows does. */
+export const asks = (id: string): boolean => islands.value[id]?.kind === "needs" || appRuns.value.get(id) === "needs";
 
 export interface AppButtonHandlers {
   /** The Pair lab finds the button under a drag by this, and lights the one a drop would pair with. */

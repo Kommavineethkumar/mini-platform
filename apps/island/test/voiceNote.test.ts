@@ -24,6 +24,12 @@ describe("what the main view says about Voice", () => {
     }
     expect(noteFor(down("incompatible")).text).toBe("This version of Voice is not compatible with the Island.");
   });
+  it("does not claim Voice stopped or is retrying while disconnected", () => {
+    expect(noteFor(down("stopped")).text).toBe("Voice isn’t connected to the Island.");
+  });
+  it("describes a lost connection without promising to retry", () => {
+    expect(noteFor(down("crashed")).text).toBe("The Island lost its connection to Voice.");
+  });
   it("falls back for an unknown or absent reason without assuming no provider", () => {
     expect(noteFor({ link: VOICE_SESSION_LINK, state: "down" }).text).toBe("Voice is not available.");
     expect(noteFor(down("something_new"))).toEqual({ tone: "warn", icon: "warn", text: "Voice is not available." });

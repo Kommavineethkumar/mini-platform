@@ -9,6 +9,7 @@
 import { botAddress } from "@mini/types";
 import { MAX_COMMENT, MAX_NAME, newReply, noteId, type Author, type Note, type Reply, type ThreadId } from "./feedback";
 import { kindName } from "./kinds";
+import { leftOut } from "./stored";
 import { FILLS, isConnector, textOf, type BoxKind, type Fill, type OpaqueKind, type Rect, type Shape, type ShapeId, type Tree } from "./model";
 
 /** The Canvas app's own Labs switch (manifest setting `labsTagBots`, off by default). */
@@ -117,10 +118,12 @@ export function addBoardBot(list: readonly BoardBot[], bot: MyBot, purpose: stri
 /**
  * The board's bots tagged in a comment: `@` and the bot's label, at the start or after a space, and not run into a word.
  * Longer labels win, so `@Reviewer (copy)` is that entry and not plain `@Reviewer`; each entry counts once.
+ * `people` are the names teammates are asked under (asks.ts): "@Ben Okafor" is that person, never a bot called Ben.
  */
-export function taggedBots(text: string, bots: readonly BoardBot[]): BoardBot[] {
+export function taggedBots(text: string, bots: readonly BoardBot[], people: readonly string[] = []): BoardBot[] {
   const lower = text.toLowerCase();
   const taken: [number, number][] = [];
+  const names = people.map((p) => p.toLowerCase());
   const out: BoardBot[] = [];
   for (const b of [...bots].sort((x, y) => botLabel(y).length - botLabel(x).length)) {
     const needle = `@${botLabel(b).toLowerCase()}`;
@@ -130,6 +133,7 @@ export function taggedBots(text: string, bots: readonly BoardBot[]): BoardBot[] 
       const after = end >= lower.length ? " " : lower.charAt(end);
       if (!/\s/.test(before) || /[\p{L}\p{N}_]/u.test(after)) continue;
       if (taken.some(([s, e]) => at < e && end > s)) continue;
+      if (names.some((n) => n.length + 1 > needle.length && lower.startsWith(n, at + 1))) continue;
       taken.push([at, end]);
       if (!out.includes(b)) out.push(b);
       break;
@@ -370,11 +374,15 @@ export interface BoardBotsDeps {
  */
 export class BoardBotsEngine {
   bots: BoardBot[] = [];
+  /** The names teammates are asked under here (asks.ts), which are never a bot's tag. */
+  people: readonly string[] = [];
   /** Per thread, one line per tagged bot, in the order they were tagged. */
   readonly status = new Map<ThreadId, TagStatus[]>();
   private fired = new Set<string>();
   private replyWrites = new Map<string, { note: Reply; label: string; at: (s: NewStatus) => void }>();
   private loaded = false;
+  /** The roster as it was stored when loaded, or false when it could not be loaded: nothing may be written over it then. */
+  private stored: unknown;
   private listeners = new Set<() => void>();
   private closed = false;
 
@@ -387,7 +395,8 @@ export class BoardBotsEngine {
   async load(): Promise<void> {
     const kv = this.deps.kv;
     if (kv) {
-      const [b, f] = await Promise.all([kv.get(this.keys.bots).catch(() => null), kv.get(this.keys.fired).catch(() => null)]);
+      const [b, f] = await Promise.all([kv.get(this.keys.bots).catch(() => false), kv.get(this.keys.fired).catch(() => null)]);
+      this.stored = b;
       this.bots = readBoardBots(b);
       if (Array.isArray(f)) for (const k of f) if (typeof k === "string") this.fired.add(k);
     }
@@ -396,9 +405,10 @@ export class BoardBotsEngine {
   }
 
   async setBots(next: BoardBot[]): Promise<void> {
-    const saved = readBoardBots(next);
+    const saved = readBoardBots(next), kv = this.deps.kv;
+    const odd = kv ? leftOut(this.stored, (row) => readBoardBots([row]).length > 0, "The bots on this board") : [];
     // Keep the saved roster, including mention choices, until the device accepts the change.
-    await this.deps.kv?.set(this.keys.bots, saved);
+    await kv?.set(this.keys.bots, [...saved, ...odd]);
     if (this.closed) return;
     this.bots = saved;
     this.changed();
@@ -412,7 +422,7 @@ export class BoardBotsEngine {
       const v = e.value;
       if (e.pending === true || v.author?.id !== this.me.id || v.created < this.since) continue;
       const thread = (v.kind === "thread" ? e.id : v.thread) as ThreadId;
-      for (const bot of taggedBots(v.text, this.bots)) if (!this.fired.has(idempotencyKey(e.id, bot))) out.push({ entry: e, thread, bot });
+      for (const bot of taggedBots(v.text, this.bots, this.people)) if (!this.fired.has(idempotencyKey(e.id, bot))) out.push({ entry: e, thread, bot });
     }
     return out;
   }

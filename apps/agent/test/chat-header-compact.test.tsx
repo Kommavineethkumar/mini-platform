@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Chat, HEADER_COMPACT_MAX } from "../src/ui/Chat";
 import { Controller } from "../src/ui/controller";
 import { filterCommands, paletteCommands } from "../src/ui/CommandPalette";
-import { moreOn, pickMore } from "./headerMore";
+import { moreOn, pickMore, placeRow } from "./headerMore";
 
 function stub() {
   const data = new Map<string, unknown>();
@@ -77,18 +77,41 @@ describe("the chat's header", () => {
     const n = names();
     expect(n[0]).toMatch(/chats$/);
     expect(n.indexOf("More")).toBeGreaterThan(0);
-    expect(n.at(-1)).toBe("New chat");
+    // The open chat list starts a chat, and has the row for Bots; the bar has both while the list is closed (below).
+    expect(n).not.toContain("New chat");
     for (const gone of ["Tasks", "Playbooks", "Bots", "Bot mail", "Bot work", "Appearance", "Memory", "Side question", "Replay"]) expect(n).not.toContain(gone);
     expect(header().classList.contains("ag-topbar-compact")).toBe(false);
     const more = [...header().querySelectorAll<HTMLButtonElement>("button")].find((b) => b.getAttribute("aria-label") === "More");
     await act(() => { more?.click(); });
     const labels = () => menuItems().map((b) => b.textContent?.trim());
     // The daily rows first, the rarer ones behind "More…", which shows them in place.
-    expect(labels()).toEqual(expect.arrayContaining(["Playbooks", "Bots", "Memory", "Side question", "More…"]));
-    for (const rare of ["Bot mail", "Bot work", "Appearance"]) expect(labels()).not.toContain(rare);
+    expect(labels()).toEqual(expect.arrayContaining(["Memory", "Side question", "More…"]));
+    // Playbooks need a project, and this chat has none: they wait there too.
+    for (const rare of ["Playbooks", "Bot mail", "Bot work", "Appearance"]) expect(labels()).not.toContain(rare);
     await act(() => { menuItems().find((b) => b.textContent?.trim() === "More…")?.click(); });
-    expect(labels()).toEqual(expect.arrayContaining(["Playbooks", "Bots", "Memory", "Side question", "Bot mail", "Bot work", "Appearance"]));
+    expect(labels()).toEqual(expect.arrayContaining(["Playbooks", "Memory", "Side question", "Bot mail", "Bot work", "Appearance"]));
     expect(labels()).not.toContain("More…");
+  });
+
+  it("shows Side question or Appearance, never both, and another chat starts with neither", async () => {
+    setWidth(1280);
+    const c = await setup();
+    await act(() => render(<Chat c={c} />, root));
+    const pick = async (...rows: string[]) => {
+      await act(() => { [...header().querySelectorAll<HTMLButtonElement>("button")].find((b) => b.getAttribute("aria-label") === "More")?.click(); });
+      for (const row of rows) await act(() => { menuItems().find((b) => b.textContent?.trim() === row)?.click(); });
+    };
+    const open = () => ["Side question", "Appearance"].filter((x) => root.querySelector(`[role="dialog"][aria-label="${x}"]`));
+    await pick("Side question");
+    expect(open()).toEqual(["Side question"]);
+    await pick("More…", "Appearance");
+    expect(open()).toEqual(["Appearance"]);
+    await pick("Side question");
+    expect(open()).toEqual(["Side question"]);
+    const conv = c.state.conv;
+    if (!conv) throw new Error("no chat");
+    await act(() => { c.set({ conv: { ...conv, id: "another" } }); });
+    expect(open()).toEqual([]);
   });
 
   it("names the search and details buttons in plain words, and they still open the palette and the inspector", async () => {
@@ -97,12 +120,16 @@ describe("the chat's header", () => {
     await act(() => render(<Chat c={c} />, root));
     const n = names();
     expect(n).toEqual(expect.arrayContaining(["Search", "Details"]));
-    for (const old of ["Command palette", "Inspector", "Following", "Follow"]) expect(n).not.toContain(old);
+    for (const old of ["Command bar", "Inspector", "Following", "Follow"]) expect(n).not.toContain(old);
     const button = (name: string) => [...header().querySelectorAll<HTMLButtonElement>("button")].find((b) => b.getAttribute("aria-label") === name);
     await act(() => { button("Search")?.click(); });
     expect(c.state.paletteOpen).toBe(true);
     await act(() => { button("Details")?.click(); });
     expect(c.state.inspectorOpen).toBe(true);
+    // The details stand beside a chat: another page has no button that would show nothing.
+    await act(() => { c.toggleInspector(false); });
+    await act(() => { placeRow("Bots")?.click(); });
+    expect(button("Details")).toBeUndefined();
   });
 
   it("lets the palette find Details by its old name, Inspector, and by its shortcut", async () => {
@@ -113,7 +140,7 @@ describe("the chat's header", () => {
   });
 
   describe("Following chats started from another device", () => {
-    const ROW = "Switch to chats started from another device";
+    const ROW = "Chats from other devices";
     afterEach(() => localStorage.removeItem("mini.agent.followRemote"));
 
     it("is a checked row of More, not a button of the bar, and the row flips the setting", async () => {
@@ -215,11 +242,12 @@ describe("the chat's header", () => {
     await act(() => render(<Chat c={c} />, root));
     expect(header().classList.contains("ag-topbar-compact")).toBe(true);
     const n = names();
-    // In the bar: the list toggle, Stop (a square button still named Stop), More and New chat, in that order.
+    // In the bar: the list toggle, Stop (a square button still named Stop) and More, in that order.
     expect(n[0]).toMatch(/chats$/);
     expect(n.indexOf("Stop")).toBeGreaterThan(0);
     expect(n.indexOf("More")).toBeGreaterThan(n.indexOf("Stop"));
-    expect(n.at(-1)).toBe("New chat");
+    // The open chat list starts a chat, and has the row for Bots; the bar has both while the list is closed (below).
+    expect(n).not.toContain("New chat");
     for (const gone of ["Playbooks", "Bots", "Bot mail", "Bot work", "Appearance", "Memory", "Side question"]) expect(n).not.toContain(gone);
     const more = [...header().querySelectorAll<HTMLButtonElement>("button")].find((b) => b.getAttribute("aria-label") === "More");
     expect(more?.getAttribute("aria-haspopup")).toBe("menu");
@@ -227,12 +255,36 @@ describe("the chat's header", () => {
     await act(() => { more?.click(); });
     expect(more?.getAttribute("aria-expanded")).toBe("true");
     const labels = menuItems().map((b) => b.textContent?.trim());
-    expect(labels).toEqual(expect.arrayContaining(["Playbooks", "Bots", "Side question", "Memory", "More…"]));
-    // A row does what the wide bar's button did: Bots opens the Bots page, and the menu closes.
-    await act(() => { menuItems().find((b) => b.textContent?.trim() === "Bots")?.click(); });
+    expect(labels).toEqual(expect.arrayContaining(["Side question", "Memory", "More…"]));
+    // A row does what the wide bar's button did, and the menu closes.
+    await act(() => { menuItems().find((b) => b.textContent?.trim() === "Side question")?.click(); });
     expect(menu()).toBeNull();
-    await act(() => { more?.click(); });
-    expect(menuItems().find((b) => b.textContent?.trim() === "Bots")?.getAttribute("aria-current")).toBe("true");
+    // Bots is a row of the open chat list, not of More.
+    expect(labels).not.toContain("Bots");
+    await act(() => { placeRow("Bots")?.click(); });
+    expect(document.querySelector('[aria-label="Bots"], .ag-bots-page, h1')).not.toBeNull();
+  });
+
+  it("puts Playbooks in front once the chat works in a project", async () => {
+    setWidth(1280);
+    const c = await setup();
+    Object.assign(c.mini, { context: { ...c.mini.context, project: "p1" } });
+    await act(() => render(<Chat c={c} />, root));
+    await act(() => { [...header().querySelectorAll<HTMLButtonElement>("button")].find((b) => b.getAttribute("aria-label") === "More")?.click(); });
+    expect(menuItems().map((b) => b.textContent?.trim())).toEqual(expect.arrayContaining(["Playbooks", "More…"]));
+  });
+
+  it("outside a project, Playbooks says what a playbook is and leads back to the chat", async () => {
+    const c = await setup();
+    await act(() => render(<Chat c={c} />, root));
+    await act(() => { [...header().querySelectorAll<HTMLButtonElement>("button")].find((b) => b.getAttribute("aria-label") === "More")?.click(); });
+    await act(() => { menuItems().find((b) => b.textContent?.trim() === "More…")?.click(); });
+    await act(() => { menuItems().find((b) => b.textContent?.trim() === "Playbooks")?.click(); });
+    const back = () => [...document.querySelectorAll("button")].find((b) => b.textContent === "Back to chat");
+    await vi.waitFor(() => expect(back()).toBeDefined(), 5000);
+    expect(root.textContent).toContain("A playbook is a way of working saved from a finished chat");
+    await act(() => { back()?.click(); });
+    expect(root.textContent).not.toContain("Playbooks are for projects");
   });
 
   it("carries Tasks and the count of running tasks while the chat list is closed", async () => {
@@ -248,6 +300,8 @@ describe("the chat's header", () => {
     expect(header().querySelector(".ag-more-dot")).not.toBeNull();
     await act(() => { more?.click(); });
     expect(menuItems()[0]?.textContent?.trim()).toBe("Tasks");
+    expect(menuItems().map((b) => b.textContent?.trim())).toContain("Bots");
+    expect(names().at(-1)).toBe("New chat");
   });
 
   it("opens More from the keyboard and closes it with Escape", async () => {
@@ -261,7 +315,7 @@ describe("the chat's header", () => {
     await act(() => { more.click(); });
     await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
     expect(menu()).not.toBeNull();
-    expect(menuItems().length).toBeGreaterThan(4);
+    expect(menuItems().length).toBeGreaterThan(3);
     await act(() => { document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
     await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
     expect(menu()).toBeNull();

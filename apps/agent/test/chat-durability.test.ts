@@ -5,7 +5,7 @@
 // Every interleaving below is forced deterministically by holding one storage write until another instance is done.
 import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { AgentStore, ConversationDeletedError, ConversationFencedError, ConversationIndexError, ConversationWriteUncertainError, FENCE, K, MemoryKv, REPAIR_GRACE_MS, RUN_TOMBSTONE, WRITE_ID, sha256Hex, tombstoneKey } from "../src/core/store";
+import { AgentStore, ConversationDeletedError, ConversationFencedError, ConversationWriteUncertainError, FENCE, K, MemoryKv, REPAIR_GRACE_MS, RUN_TOMBSTONE, WRITE_ID, sha256Hex, tombstoneKey } from "../src/core/store";
 import type { Conversation, Run } from "../src/core/types";
 
 /** Storage shared by every instance, whose compare-and-swap writes can be held or failed per key. */
@@ -124,7 +124,7 @@ describe("deletion tombstone across instances", () => {
     await a.saveConversation(conv("d1"));
     // A run in instance `a` saves again; it is held right after its record write, at its list write.
     const g = gate();
-    kv.hold = (key) => (key === K.convIndex && !g.done ? (g.done = true, g.wait()) : undefined);
+    kv.hold = (key) => { if (key !== K.convIndex || g.done) return undefined; g.done = true; return g.wait(); };
     const saving = a.saveConversation(conv("d1", 5)).catch((e: unknown) => e);
     await g.reached;
     kv.hold = undefined;
@@ -155,7 +155,7 @@ describe("deletion tombstone across instances", () => {
     // Instance `r` reconciles on load: it read the record and is held at its list write.
     const r = new AgentStore(kv);
     const g = gate();
-    kv.hold = (key) => (key === K.convIndex && !g.done ? (g.done = true, g.wait()) : undefined);
+    kv.hold = (key) => { if (key !== K.convIndex || g.done) return undefined; g.done = true; return g.wait(); };
     const repairing = r.reindexConversation("d3");
     await g.reached;
     kv.hold = undefined;
@@ -191,7 +191,7 @@ describe("a record write racing a deletion, whose list write fails (P1)", () => 
     const b = new AgentStore(kv);
     // A new chat's first save in `a`: marker written, tombstone checked, its record swap held in flight.
     const g = gate();
-    kv.hold = (key) => (key === K.conv("p1") && !g.done ? (g.done = true, g.wait()) : undefined);
+    kv.hold = (key) => { if (key !== K.conv("p1") || g.done) return undefined; g.done = true; return g.wait(); };
     const saving = a.saveConversation(conv("p1")).catch((e: unknown) => e);
     await g.reached;
     // `b` deletes it; its own marker settling fails (storage refuses the record key), so it cannot fence `a`: the deletion
@@ -220,7 +220,7 @@ describe("a record write racing a deletion, whose list write fails (P1)", () => 
     const kv = new SharedKv();
     const a = new AgentStore(kv);
     const g = gate();
-    kv.hold = (key) => (key === K.conv("p2") && !g.done ? (g.done = true, g.wait()) : undefined);
+    kv.hold = (key) => { if (key !== K.conv("p2") || g.done) return undefined; g.done = true; return g.wait(); };
     const saving = a.saveConversation(conv("p2")).catch((e: unknown) => e);
     await g.reached;
     kv.fail = isWriteOf(K.conv("p2"));
@@ -247,7 +247,7 @@ describe("a record write racing a deletion, whose list write fails (P1)", () => 
     const a = new AgentStore(kv);
     await a.saveConversation(conv("p3"));
     const g = gate();
-    kv.hold = (key) => (key === K.conv("p3") && !g.done ? (g.done = true, g.wait()) : undefined);
+    kv.hold = (key) => { if (key !== K.conv("p3") || g.done) return undefined; g.done = true; return g.wait(); };
     kv.fail = undefined;
     const saving = a.saveConversation(conv("p3", 7)).catch((e: unknown) => e);
     await g.reached;
@@ -267,14 +267,14 @@ describe("repair markers are fenced, never removed under a live writer (P1)", ()
     const a = new AgentStore(kv);
     const b = new AgentStore(kv);
     const g = gate();
-    kv.hold = (key) => (key === K.conv("m1") && !g.done ? (g.done = true, g.wait()) : undefined);
+    kv.hold = (key) => { if (key !== K.conv("m1") || g.done) return undefined; g.done = true; return g.wait(); };
     const aSaving = a.saveConversation(conv("m1", 1)).catch((e: unknown) => e);
     await g.reached;
     await b.saveConversation(conv("m1", 2));
     // `a`'s marker is still there, under `a`'s own attempt.
     const left = await b.pendingRepairs();
     expect(left).toHaveLength(1);
-    expect(left[0]!.attempt).toEqual(expect.any(String));
+    expect(left[0].attempt).toEqual(expect.any(String));
     // `a` lands its record (after re-reading `b`'s) and its list write fails: its marker stays for repair.
     kv.fail = isWriteOf(K.convIndex);
     g.open();
@@ -290,7 +290,7 @@ describe("repair markers are fenced, never removed under a live writer (P1)", ()
     let now = 1_000;
     const a = new AgentStore(kv, { now: () => now });
     const g = gate();
-    kv.hold = (key) => (key === K.conv("m2") && !g.done ? (g.done = true, g.wait()) : undefined);
+    kv.hold = (key) => { if (key !== K.conv("m2") || g.done) return undefined; g.done = true; return g.wait(); };
     const saving = a.saveConversation(conv("m2")).catch((e: unknown) => e);
     await g.reached;
     const r = new AgentStore(kv, { now: () => now });
@@ -319,7 +319,7 @@ describe("repair markers are fenced, never removed under a live writer (P1)", ()
     const kv = new SharedKv();
     const a = new AgentStore(kv);
     const g = gate();
-    kv.hold = (key) => (key === K.conv("m3") && !g.done ? (g.done = true, g.wait()) : undefined);
+    kv.hold = (key) => { if (key !== K.conv("m3") || g.done) return undefined; g.done = true; return g.wait(); };
     const saving = a.saveConversation(conv("m3")).catch((e: unknown) => e);
     await g.reached;
     await new AgentStore(kv).deleteConversation("m3");
@@ -412,7 +412,7 @@ describe("a deletion that stops part way keeps its manifest and route until it i
     const a = new AgentStore(kv);
     await chatWithOrphanRun(a, "d2");
     const g = gate();
-    kv.hold = (key) => (key === K.run("r_d2") && !g.done ? (g.done = true, g.wait()) : undefined);
+    kv.hold = (key) => { if (key !== K.run("r_d2") || g.done) return undefined; g.done = true; return g.wait(); };
     const deleting = a.deleteConversation("d2");
     await g.reached;
     const b = new AgentStore(kv);

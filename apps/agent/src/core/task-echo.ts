@@ -13,7 +13,7 @@ const MIN_WORDS = 4;
 
 function words(text: string): Set<string> {
   const out = new Set<string>();
-  for (const w of text.toLowerCase().match(/[\p{L}\p{N}_./-]+/gu) ?? []) {
+  for (const w of text.toLowerCase().match(/[\p{L}\p{M}\p{N}_./-]+/gu) ?? []) {
     const bare = w.replace(/^[./-]+|[./-]+$/g, "");
     if (bare.length > 1 && !FILLER.has(bare)) out.add(bare);
   }

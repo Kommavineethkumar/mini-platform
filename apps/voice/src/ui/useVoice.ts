@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import type { LinkConsumer, LinkStatus } from "@mini/sdk/link";
+import type { OwnCall } from "../core/ownCalls";
 import { emptyVoiceSession, parseVoiceSession, VOICE_SESSION_LINK, type VoiceCall, type VoiceSessionState } from "@mini/sdk/voice-session";
 
 export interface VoiceView {
@@ -9,7 +10,7 @@ export interface VoiceView {
   status: LinkStatus;
   /** Newest input level 0..1, updated without re-rendering (read it in an animation frame). */
   level: { current: number };
-  call(name: VoiceCall, args?: unknown): Promise<unknown>;
+  call(name: VoiceCall | OwnCall, args?: unknown): Promise<unknown>;
 }
 
 export function useVoice(): VoiceView {
@@ -26,7 +27,7 @@ export function useVoice(): VoiceView {
       c.on("state", (d) => { const p = parseVoiceSession(d); if (p) setState(p); }),
       c.on("signal", (v) => { level.current = v[0] ?? 0; }),
     ];
-    return () => { offs.forEach((f) => f()); c.close(); ref.current = null; };
+    return () => { for (const f of offs) f(); c.close(); ref.current = null; };
   }, []);
   return { state, status, level, call: (name, args) => (ref.current ? ref.current.call(name, args).catch(() => undefined) : Promise.resolve(undefined)) };
 }

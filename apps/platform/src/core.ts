@@ -1,4 +1,6 @@
 // Pure rules for the Platform tools worker: what an agent may ask for, and how answers are cut to size. No I/O.
+import { dayKept, readDays, readRepeats, wallAt, type InZone, type Repeats } from "@mini/types/reminderDays";
+import { canonicalZone } from "@mini/types/zones";
 
 export const COMMANDS = ["git", "node", "npm", "pnpm", "python3", "cargo", "make", "ls", "cat", "grep", "rg", "wc", "head", "tail", "date", "uname", "which"] as const;
 /** Longest text one shorten call takes, as the host's condense capability sets it. */
@@ -13,7 +15,7 @@ export const STORE_PREFIX = "agent:";
 export const REMINDER_PREFIX = "reminder:";
 export const REMINDER_ACTION = "platform.reminder.fire.v1";
 
-export type Coded = Error & { code: "invalid_input" | "not_found" };
+export type Coded = Error & { code: "invalid_input" | "not_found" | "forbidden" | "conflict" };
 export const coded = (code: Coded["code"], message: string): Coded => Object.assign(new Error(message), { code });
 const invalid = (message: string) => coded("invalid_input", message);
 
@@ -74,6 +76,62 @@ export function commandRun(input: { command?: unknown; args?: unknown; cwd?: unk
   return out;
 }
 
+// ---- An app as a project folder (docs/design/advanced-apps.md)
+
+/** Programs a project may run, held to its folder with no network (`host.process` `confined`). `mini` checks and packs. */
+export const PROJECT_COMMANDS = ["node", "npm", "python3", "mini"] as const;
+export const STACKS = ["react-python", "react-node", "react-web"] as const;
+const PROJECT = /^[a-z][a-z0-9-]{1,38}[a-z0-9]$/;
+/** npm's own rule for a name, with an optional version: never an address, a path or an option. */
+const PACKAGE = /^(@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*(@[\^~]?[0-9a-z][0-9a-z.+-]*)?$/;
+
+const projectFolder = (v: unknown): string => {
+  if (typeof v !== "string" || !PROJECT.test(v)) throw invalid("The project is one folder in the workspace: 3 to 40 lowercase letters, digits and dashes.");
+  return v;
+};
+
+export function newProject(input: { name?: unknown; title?: unknown; stack?: unknown }): { name: string; title: string; stack: string } {
+  const name = projectFolder(input.name);
+  if (!(STACKS as readonly unknown[]).includes(input.stack)) throw invalid(`The stack must be one of: ${STACKS.join(", ")}.`);
+  const title = typeof input.title === "string" && input.title.trim() ? input.title.trim().slice(0, 40) : name;
+  return { name, title, stack: input.stack as string };
+}
+
+export function projectRun(input: { folder?: unknown; command?: unknown; args?: unknown; timeoutMs?: unknown }) {
+  const cwd = projectFolder(input.folder);
+  if (!(PROJECT_COMMANDS as readonly unknown[]).includes(input.command)) throw invalid(`Use one of: ${PROJECT_COMMANDS.join(", ")}. There is no shell: pass arguments one by one.`);
+  const args = input.args ?? [];
+  if (!Array.isArray(args) || args.some((a) => typeof a !== "string")) throw invalid("Arguments must be a list of text values.");
+  const t = Number(input.timeoutMs ?? 120_000);
+  if (!Number.isFinite(t) || t < 1) throw invalid("The timeout must be a positive number of milliseconds.");
+  return { command: input.command as string, args: args as string[], cwd, timeoutMs: Math.min(Math.floor(t), MAX_TIMEOUT_MS) };
+}
+
+/** A trial: the built app in a throwaway Mini that holds nothing else, held to the project's folder with no network. */
+export function projectTry(input: { folder?: unknown; keep?: unknown }) {
+  return { command: "mini", args: ["app", "try", ".", ...(input.keep === true ? ["--keep"] : [])], cwd: projectFolder(input.folder), timeoutMs: 7_200_000 };
+}
+/** What `mini app try` says once the app can be opened; null while it starts. */
+export function trialReady(output: string): { url: string; version: string } | null {
+  for (const line of output.split("\n")) {
+    const at = line.indexOf('{"');
+    if (at < 0 || !line.includes('"ready":true')) continue;
+    try {
+      const r = JSON.parse(line.slice(at)) as { url?: unknown; version?: unknown };
+      if (typeof r.url === "string" && /^http:\/\/127\.0\.0\.1:\d+\//.test(r.url)) return { url: r.url, version: String(r.version ?? "") };
+    } catch { /* a line cut in the middle: the next read has the rest */ }
+  }
+  return null;
+}
+
+/** npm install with the network on. Packages' own install scripts never run. */
+export function projectPackages(input: { folder?: unknown; packages?: unknown }) {
+  const cwd = projectFolder(input.folder);
+  const packages = input.packages ?? [];
+  if (!Array.isArray(packages) || packages.length > 20 || packages.some((p) => typeof p !== "string" || !PACKAGE.test(p))) throw invalid("Packages are at most 20 npm names, such as react or react@19.");
+  return { command: "npm", args: ["install", "--ignore-scripts", "--git=git", "--no-audit", "--no-fund", "--", ...(packages as string[])], cwd, network: true, timeoutMs: 300_000 };
+}
+
 /** The storage key behind an agent's key: always under `agent:`, so it cannot reach this app's own records. */
 export function storeKey(key: unknown): string {
   if (typeof key !== "string" || !key.trim() || key.length > 200) throw invalid("The key must be 1 to 200 characters of text.");
@@ -98,15 +156,15 @@ export function bounded(value: unknown, fallback: number, min: number, max: numb
 const ID_RE = /^[A-Za-z0-9._-]{1,40}$/;
 /** A reminder id: the one given, or a new one from the clock. */
 export function reminderId(id: unknown, now: number): string {
-  if (id == null || id === "") return `r${now.toString(36)}`;
+  if (id == null || id === "") return `r${now.toString(36)}${Math.random().toString(36).slice(2, 6)}`; // two may be set in the same moment
   if (typeof id !== "string" || !ID_RE.test(id)) throw invalid("A reminder id is 1 to 40 letters, digits, dots, dashes or underscores.");
   return id;
 }
 
-/** The schedule a reminder asks for: exactly one of `every` ("15m", "2h", "1d") or `daily` ("HH:MM"). */
-export function reminderWhen(input: { every?: unknown; daily?: unknown; tzOffsetMinutes?: unknown }): { every?: string; daily?: string; tzOffsetMinutes?: number } {
+/** The schedule a reminder asks for: exactly one of `every` ("15m", "2h", "1d") or `daily` ("HH:MM"), which `days` may narrow. */
+export function reminderWhen(input: { every?: unknown; daily?: unknown; days?: unknown; tzOffsetMinutes?: unknown }): { every?: string; daily?: string; days?: number[]; tzOffsetMinutes?: number } {
   const hasEvery = input.every != null && input.every !== "", hasDaily = input.daily != null && input.daily !== "";
-  if (hasEvery === hasDaily) throw invalid('Say when: either every (like "30m" or "2h") or daily (a time like "09:00"), not both.');
+  if (hasEvery === hasDaily) throw invalid('Say when: every (like "30m" or "2h"), daily (a time like "09:00") or at (a date and time), only one of them.');
   const out: ReturnType<typeof reminderWhen> = {};
   if (hasEvery) {
     if (typeof input.every !== "string" || !/^\d{1,4}[mhd]$/.test(input.every)) throw invalid('every is a number and a unit: "15m", "2h" or "1d".');
@@ -115,6 +173,12 @@ export function reminderWhen(input: { every?: unknown; daily?: unknown; tzOffset
     if (typeof input.daily !== "string" || !/^([01]\d|2[0-3]):[0-5]\d$/.test(input.daily)) throw invalid('daily is a 24-hour time such as "09:00".');
     out.daily = input.daily;
   }
+  if (input.days != null) {
+    if (!Array.isArray(input.days) || !input.days.length || !input.days.every((d) => Number.isInteger(d) && d >= 0 && d <= 6)) throw invalid("days are whole numbers from 0 (Sunday) to 6 (Saturday), such as [1, 4] for Monday and Thursday.");
+    if (!hasDaily) throw invalid("days go with daily, the time on those days.");
+    const days = readDays(input.days);
+    if (days) out.days = days;
+  }
   if (input.tzOffsetMinutes != null) {
     const tz = Number(input.tzOffsetMinutes);
     if (!Number.isInteger(tz) || Math.abs(tz) > 14 * 60) throw invalid("tzOffsetMinutes is the minutes ahead of UTC, between -840 and 840.");
@@ -122,6 +186,53 @@ export function reminderWhen(input: { every?: unknown; daily?: unknown; tzOffset
   }
   return out;
 }
+
+/** The host's timer wakes a worker every so many minutes and has no "once", so a one-time reminder is an entry that is taken off when it has
+ *  shown. A day further than the host's longest wait is reached in steps. */
+const ONCE_MAX_MINUTES = 7 * 24 * 60;
+const MINUTE_MS = 60_000;
+const DAY_MS = 24 * 60 * MINUTE_MS;
+const AT_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2})$/;
+/** The moment a one-time reminder is for (unix ms), or null when it repeats. It has to say its offset, so no time zone is guessed. */
+export function reminderAt(at: unknown, now: number): number | null {
+  if (at == null || at === "") return null;
+  const t = typeof at === "string" && AT_RE.test(at) ? Date.parse(at) : Number.NaN;
+  if (!Number.isFinite(t)) throw invalid('at is a date and time with its offset, such as "2026-03-14T17:00+05:30".');
+  if (t <= now - MINUTE_MS) throw invalid("That time has already passed. Pick a later one.");
+  if (t > now + 366 * 24 * 60 * MINUTE_MS) throw invalid("Pick a time within a year.");
+  return t;
+}
+/** How a reminder for a moment comes again: by the month or the year, on which day of the month, at which minute of the day, and where. */
+export interface Again { repeats: Repeats; day: number; minute: number; zone: InZone }
+export function reminderAgain(input: { at?: unknown; repeats?: unknown; day?: unknown; timeZone?: unknown }, at: number | null): Again | null {
+  if (input.repeats == null || input.repeats === "") return null;
+  const repeats = readRepeats(input.repeats);
+  if (!repeats) throw invalid('repeats is "month" or "year".');
+  if (at === null || typeof input.at !== "string") throw invalid("repeats goes with at, the first time it shows.");
+  if (input.day != null && !(Number.isInteger(input.day) && Number(input.day) >= 1 && Number(input.day) <= 31)) throw invalid("day is a day of the month, from 1 to 31.");
+  const named = input.timeZone == null || input.timeZone === "" ? undefined : typeof input.timeZone === "string" ? canonicalZone(input.timeZone) : null;
+  if (named === null) throw invalid('timeZone is a time zone such as "Asia/Kolkata".');
+  const [, sign, h, m] = /([+-])(\d{2}):(\d{2})$/.exec(input.at) ?? [];
+  const zone = named ?? (sign ? (Number(h) * 60 + Number(m)) * (sign === "-" ? -1 : 1) : 0), wall = wallAt(at, zone);
+  return { repeats, day: dayKept(wall, input.day == null ? undefined : Number(input.day)), minute: wall.minute, zone };
+}
+/** How many minutes the timer waits: to the moment itself, or as far towards it as one wait goes. The host counts from the start of this minute. */
+export const reminderWait = (at: number, now: number): number => Math.max(1, Math.min(ONCE_MAX_MINUTES, Math.ceil(at / MINUTE_MS) - Math.floor(now / MINUTE_MS)));
+/** Its time has come, as closely as a timer that looks once a minute can tell. */
+export const reminderDue = (at: number, now: number): boolean => at - now < MINUTE_MS;
+
+/** One time left out of a reminder that repeats: the moment that is not shown, and the one after it, which is (unix ms). */
+export interface Skip { at: number; next: number }
+const EVERY_MS: Record<string, number> = { m: MINUTE_MS, h: 60 * MINUTE_MS, d: DAY_MS };
+/** Leaves out `at`, the next time the host gave. The one after it is counted the way the host counts: by the clock, that many minutes ahead of UTC. */
+export function skipOf(when: { every?: string; daily?: string; days?: number[] }, at: number, ahead: number): Skip {
+  if (when.every) return { at, next: at + Number.parseInt(when.every, 10) * (EVERY_MS[when.every.slice(-1)] ?? MINUTE_MS) };
+  let next = at + DAY_MS;
+  while (when.days?.length && !when.days.includes(new Date(next + ahead * MINUTE_MS).getUTCDay())) next += DAY_MS;
+  return { at, next };
+}
+/** True until the one after the skipped one is due. The host counts "every" from the minute it woke in, so that one can come a little early. */
+export const stillSkipping = (skip: Skip | undefined, at: number): skip is Skip => !!skip && at < skip.next - Math.min(1.5 * MINUTE_MS, (skip.next - skip.at) / 2);
 
 /** The answer text from a worker model call: the chunks' text joined; an `error` chunk is thrown as written. */
 export function modelAnswer(chunks: unknown): string {

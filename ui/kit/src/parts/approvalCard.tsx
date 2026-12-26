@@ -18,7 +18,7 @@
 // Keyboard: the verbs are ordinary buttons in Tab order. There is no shortcut for a yes or a no; Escape is left to the
 // host (a dialog closes without deciding). Mod+Enter is Review, as in the thread card, when there is a Review action.
 // The `compact` variant is the thread form (5.11): no because line, sub lines or preview, and no decision verbs (only
-// Review and `actions`). Composition: Icon from the kit's components.tsx, modPressed/isApplePlatform from platform.ts.
+// Review, its primary button, and `actions`). Composition: Icon from the kit's components.tsx, modPressed/isApplePlatform from platform.ts.
 // CSS in approvalCard.css (.mini-approval*). A press dispatched by the remote hand (the paired phone's cursor) decides only
 // Don't allow: every other verb ignores it (`handPressing`).
 import type { ComponentChildren, JSX } from "preact";
@@ -45,6 +45,20 @@ const UNDO_ICON: Record<ApprovalUndoState, string> = { undoable: "history", part
 const UNDO_WORD: Record<ApprovalUndoState, string> = { undoable: "Can be undone", partly: "Partly undoable", no: "Cannot be undone", readonly: "Read only" };
 /** Click-through guard (TRUST-SPEC 5.10): how long the granting verbs stay inert after mount or a content change. */
 export const GUARD_MS = 500;
+
+/**
+ * The guard for a button that grants outside the card: false for GUARD_MS after it appears and whenever `key` changes (another
+ * request under the pointer, the same one in another place, or one that now asks for something else), then true. Disable the
+ * button while it is false; saying no never waits.
+ */
+export function useGrantReady(key: string): boolean {
+  const [ready, setReady] = useState<string>();
+  useEffect(() => {
+    const t = setTimeout(() => setReady(key), GUARD_MS);
+    return () => clearTimeout(t);
+  }, [key]);
+  return ready === key;
+}
 /** When the expiry is announced, once (TRUST-SPEC 5.10). */
 const LAST_MINUTE_MS = 60_000;
 
@@ -283,7 +297,7 @@ export function ApprovalCard(props: ApprovalCardProps) {
             <ApprovalVerb key={d} d={d} label={decisionLabel(d, scope)} primary={d === primary} busy={busy === d} inert={inert(d)} onClick={() => decide(d)} />
           ))}
           {onReview && (
-            <button type="button" class="btn ghost sm" data-action="review" aria-keyshortcuts={isApplePlatform() ? "Meta+Enter" : "Control+Enter"} onClick={() => onReview()}>
+            <button type="button" class={`btn ${compact ? "primary" : "ghost"} sm`} data-action="review" aria-keyshortcuts={isApplePlatform() ? "Meta+Enter" : "Control+Enter"} onClick={() => onReview()}>
               <Icon name="eye" size={14} />
               {reviewLabel}
             </button>

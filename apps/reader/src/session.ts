@@ -4,14 +4,18 @@ import { mini } from "@mini/sdk";
 import type { Context } from "@mini/types";
 import { activeContext, api, explain, sameWorkspace } from "./api";
 import { cleanRotation, type Rotation } from "./core";
+import { FilePlaces, fingerprint, pathId, type PlaceKv } from "./filePlace";
 import { openPdf, PdfPasswordError, type PageItems, type PdfDocument } from "./pdf";
-import { copyHeld, refusedAccess, type TakenBy } from "./accessTaken";
+import { copyHeld, heldOpenLine, refusedAccess, type TakenBy } from "./accessTaken";
 import { FolderGate } from "./folderGate";
 import { hostRead, openWorkspaceBytes, SLICE_BYTES, type RangeSource } from "./ranged";
 import { extractModel, loadInfo, loadOutline } from "./reading/extract";
 import type { ReadingModel } from "./reading/model";
 import { buildOutline, guessTitle, usableTitle, type OutlineItem } from "./reading/queries";
+import { keptRecord } from "./shelf/keep";
+import { notOpened } from "./notOpened";
 import { basename, hostPath, requirePdfPath } from "./policy";
+import { readPrint } from "./home/home";
 import { docProperties, type DocProperties } from "./view/docinfo";
 import { findInItems, type FindOptions } from "./view/find";
 
@@ -42,6 +46,8 @@ export interface DocState {
   outlineRead?: "pending" | "unavailable";
   error: string;
   passwordRetry: boolean;
+  /** The document that comes with the Reader (sample/): no file of the person's, so no path. */
+  sample?: boolean;
   /** Bumps on every new document so views can drop stale work. */
   generation: number;
 }
@@ -71,9 +77,13 @@ const NO_MATCHES: PageScan = { count: 0, hits: [] };
 /** What earlier calls with the same question already know, so a page is scanned once per document, query and options. */
 interface FindMemo { generation: number; query: string; matchCase: boolean; wholeWord: boolean; pages: Map<number, PageScan> }
 
+const whyNot = (name: string, input: Uint8Array | RangeSource | null): string => {
+  const bytes = input instanceof Uint8Array ? input : input?.initial ?? new Uint8Array();
+  return notOpened(name, input?.length ?? 0, bytes);
+};
 /** The longest a new document waits for an old one to close (or an old load to end) before going ahead and saying so. */
 const CLOSE_WAIT_MS = 4000;
-const EMPTY: DocState = { status: "idle", path: "", name: "", title: "", author: "", pages: 0, page: 1, rotation: 0, model: null, preview: null, transfer: "whole", extracted: 0, textless: false, textFailed: false, outline: [], error: "", passwordRetry: false, generation: 0 };
+const EMPTY: DocState = { sample: false, status: "idle", path: "", name: "", title: "", author: "", pages: 0, page: 1, rotation: 0, model: null, preview: null, transfer: "whole", extracted: 0, textless: false, textFailed: false, outline: [], error: "", passwordRetry: false, generation: 0 };
 
 const openPage = (page: number | undefined): number | undefined =>
   typeof page === "number" && Number.isFinite(page) && page >= 1 ? Math.floor(page) : undefined;
@@ -96,12 +106,20 @@ export class ReaderSession {
   /** The workspace PDF opened while the folder was taken: nothing was read for it. Cleared once the folder is back. */
   heldOpen: HeldOpen | null = null;
   doc: PdfDocument | null = null;
+  /** What opened a protected PDF, held in memory while it is open so a filled copy can be locked the same way (fill/save.ts). */
+  password = "";
   private whole: Uint8Array | null = null;
   /** Every document being destroyed, and the load before the current one: pdf.js refuses a new document while a worker is being destroyed. */
   private closing: Promise<void> = Promise.resolve();
   private lastLoad: Promise<void> = Promise.resolve();
   private requestedPage: number | undefined;
-  private failedWorkspaceRead?: { generation: number; correctable: boolean };
+  /** Where a workspace PDF is now that is not at the path asked for any more (home/useHome.ts); undefined when that is not known. */
+  renamedTo?: (path: string) => Promise<string | undefined>;
+  /** The path the open PDF was asked for by, when it was found at another one (`renamedTo`). "" otherwise. */
+  askedFor = "";
+  /** Why the open PDF opened at its page: one was asked for, the library had one, or it was never read before. */
+  startedAt: "asked" | "saved" | "first" = "first";
+  private failedWorkspaceRead?: { generation: number; correctable: boolean; missing: boolean };
   private source: RangeSource | null = null;
   private listeners = new Set<() => void>();
   private modelWaiters: ((m: ReadingModel | null) => void)[] = [];
@@ -114,6 +132,10 @@ export class ReaderSession {
    * while it was being read.
    */
   private saveTo: { context?: Context } | null = null;
+  /** The same for a PDF opened from the computer (filePlace.ts); null for every other document. */
+  private filePlace: FilePlaces | null = null;
+  /** A fingerprint of the bytes of a PDF opened from the computer. */
+  private bytesId: Promise<string> | null = null;
   /** Saves leave one after another in the order they were taken, so one still on its way cannot land after a later one. */
   private saving: Promise<void> = Promise.resolve();
   private pendingPositions = new Map<string, PendingPosition>();
@@ -172,7 +194,7 @@ export class ReaderSession {
     const path = requirePdfPath(input);
     const context = activeContext();
     const target = openPage(page);
-    if (this.state.path === path && this.saveTo && sameWorkspace(this.saveTo.context, context)
+    if ((this.state.path === path || this.askedFor === path) && this.saveTo && sameWorkspace(this.saveTo.context, context)
         && (this.state.status === "ready" || this.state.status === "loading")) {
       if (target !== undefined) {
         if (this.state.status === "loading") this.requestedPage = target;
@@ -188,34 +210,66 @@ export class ReaderSession {
     const generation = this.state.generation;
     const seq = this.folder.seq;
     try {
-      const st = await mini.fs.stat(hostPath(path));
+      await this.readWorkspace(path, generation, context);
+    } catch (first) {
       if (this.state.generation !== generation) return this.state;
-      const size = st.size;
-      this.stamp = { size, mtime: Number.isFinite(st.mtime) ? Math.max(0, Math.floor(st.mtime)) : 0 };
-      // Every slice passes the folder's gate; one that waited for a PDF no longer open reads nothing.
-      const read = this.folder.hold(hostRead(hostPath(path)), () => this.state.generation === generation);
-      const opened = await openWorkspaceBytes(hostPath(path), size, read);
-      if (this.state.generation !== generation) return this.state; // another document was opened while this one was being read
-      // The host resolves the path when it is read: after a change of workspace these bytes may be either one's, so no position is kept.
-      if (!sameWorkspace(context, activeContext())) this.saveTo = null;
-      if (opened.kind === "whole") this.whole = opened.bytes; else { this.source = opened.source; this.set({ transfer: "ranged" }); }
-    } catch (e) {
+      let e: unknown = first;
+      // Not there any more: it may have been renamed or moved, and still be known by its new path.
+      const to = (e as { code?: unknown } | null)?.code === "not_found" ? await this.renamedTo?.(path).catch(() => undefined) : undefined;
       if (this.state.generation !== generation) return this.state;
+      if (to && to !== path) {
+        this.askedFor = path;
+        this.set({ path: to, name: basename(to), title: basename(to).replace(/\.pdf$/i, "") });
+        try { await this.readWorkspace(to, generation, context); return this.state.generation === generation ? this.load() : this.state; }
+        catch (again) {
+          e = again;
+          if (this.state.generation !== generation) return this.state;
+          // The PDF asked for is the one that could not be opened.
+          this.askedFor = "";
+          this.set({ path, name: basename(path), title: basename(path).replace(/\.pdf$/i, "") });
+        }
+      }
       // Refused for want of a grant (taken back with no word, or never allowed): said calmly in the banner, not as an error.
       if (refusedAccess(e)) {
         this.folder.refused(seq);
         if (this.folder.closed) { this.holdOpen(path); return this.state; }
       }
       const code = (e as { code?: unknown } | null)?.code;
-      this.failedWorkspaceRead = { generation, correctable: code === "not_found" || code === "timeout" };
+      this.failedWorkspaceRead = { generation, correctable: code === "not_found" || code === "timeout", missing: code === "not_found" };
       return this.fail(e);
     }
+    if (this.state.generation !== generation) return this.state;
     return this.load();
+  }
+
+  /** The bytes of the workspace PDF at `path`, for the open named by `generation`; nothing is kept once another PDF was opened. */
+  private async readWorkspace(path: string, generation: number, context: Context | undefined): Promise<void> {
+    const st = await mini.fs.stat(hostPath(path));
+    if (this.state.generation !== generation) return;
+    const size = st.size;
+    this.stamp = { size, mtime: Number.isFinite(st.mtime) ? Math.max(0, Math.floor(st.mtime)) : 0 };
+    // Every slice passes the folder's gate; one that waited for a PDF no longer open reads nothing.
+    const read = this.folder.hold(hostRead(hostPath(path)), () => this.state.generation === generation);
+    const opened = await openWorkspaceBytes(hostPath(path), size, read);
+    if (this.state.generation !== generation) return; // another document was opened while this one was being read
+    // The host resolves the path when it is read: after a change of workspace these bytes may be either one's, so no position is kept.
+    if (!sameWorkspace(context, activeContext())) this.saveTo = null;
+    if (opened.kind === "whole") this.whole = opened.bytes; else { this.source = opened.source; this.set({ transfer: "ranged" }); }
   }
 
   canRetryWorkspaceRead(generation: number): boolean {
     return this.state.status === "error" && this.state.generation === generation && this.failedWorkspaceRead?.generation === generation &&
       !!this.saveTo && sameWorkspace(this.saveTo.context, activeContext());
+  }
+
+  /** The PDF asked for is not in the folder any more, so there is nothing to come back to (useOpenPdfs.ts). */
+  fileMissing(): boolean {
+    return this.canRetryWorkspaceRead(this.state.generation) && this.failedWorkspaceRead?.missing === true;
+  }
+
+  /** The document is a file of the workspace the person is in now: not one from the computer, a review, or another workspace's. */
+  inThisWorkspace(): boolean {
+    return !!this.state.path && !!this.saveTo && sameWorkspace(this.saveTo.context, activeContext());
   }
 
   /** Offer to correct the typed path after a missing file or timeout, not a refusal or parser/password failure. */
@@ -228,14 +282,17 @@ export class ReaderSession {
     if (this.canRetryWorkspaceRead(generation)) return this.openPath(this.state.path, this.requestedPage);
   }
 
-  /** Open a PDF the person picked from their computer (no size limit but memory). It has no path, so no saved position. */
+  /** Open a PDF the person picked from their computer (no size limit but memory). It has no path: its place is kept by its bytes. */
   async openFile(file: File): Promise<DocState> {
     this.begin("", file.name);
-    const generation = this.state.generation;
+    const generation = this.state.generation, workspace = activeContext()?.workspace;
     try {
       const bytes = await file.arrayBuffer();
       if (this.state.generation !== generation) return this.state;
       this.whole = new Uint8Array(bytes);
+      // Taken before pdf.js has the bytes: it may move them to its worker.
+      this.bytesId = fingerprint(this.whole);
+      if (workspace) this.filePlace = new FilePlaces((mini as { kv?: PlaceKv }).kv ?? null, workspace, this.bytesId);
     } catch (e) { return this.state.generation === generation ? this.fail(e) : this.state; }
     return this.load();
   }
@@ -250,14 +307,45 @@ export class ReaderSession {
     return this.load();
   }
 
+  /** Open the document that comes with the Reader, as any PDF with no path of its own. */
+  async openSample(bytes: Uint8Array, name: string): Promise<DocState> {
+    this.begin("", name);
+    this.set({ sample: true });
+    this.whole = bytes;
+    return this.load();
+  }
+
   /**
    * The open workspace file as it was when it was read (its size and modified time, 0 when the host gives none), for a pinned
    * PDF's place (place.ts) to tell a changed document. Null for a file from the computer or a review, which are not places,
    * and when the workspace changed while it was being read.
    */
   fileStamp(): FileStamp | null {
-    return this.state.status === "ready" && this.state.path && this.saveTo && sameWorkspace(this.saveTo.context, activeContext())
-      ? this.stamp : null;
+    return this.state.status === "ready" && this.inThisWorkspace() ? this.stamp : null;
+  }
+
+  /** For a PDF from the computer: the page it opens at when it is opened again, or 0 when that is the first. No list can show it, as it has no path. */
+  comesBackAt(): number {
+    return this.filePlace && this.state.status === "ready" && this.state.page > 1 ? this.state.page : 0;
+  }
+
+  /** What the open PDF is known by in this device's storage, without its name: its place in this workspace, or for one from the
+   *  computer its bytes. "" for a review, another workspace's PDF, or where the browser cannot say. */
+  fileId(): Promise<string> {
+    if (this.bytesId) return this.bytesId;
+    return this.inThisWorkspace() ? pathId(this.state.path) : Promise.resolve("");
+  }
+
+  /** The open workspace file's fingerprint (home/home.ts), or null when it has none to give: its two ends are read, never a big file whole. */
+  async fingerprint(): Promise<string | null> {
+    const { generation } = this.state, whole = this.whole, source = this.source;
+    if (this.state.status !== "ready" || !this.inThisWorkspace()) return null;
+    const size = whole?.length ?? source?.length ?? 0;
+    if (!size) return null;
+    try {
+      const print = await readPrint(size, whole ? async (a, b) => whole.subarray(a, b) : (a, b) => source?.read(a, b) ?? Promise.reject(new Error("closed")));
+      return this.state.generation === generation ? print : null;
+    } catch { return null; }
   }
 
   /** The open document's bytes when it was read whole (what sharing for review sends); null for a big file read in slices. */
@@ -361,16 +449,19 @@ export class ReaderSession {
   async submitPassword(password: string): Promise<DocState> {
     if (this.state.status !== "password" || (!this.whole && !this.source)) return this.state;
     this.set({ status: "loading", error: "" });
+    this.password = password;
     return this.load(password);
   }
 
   private begin(path: string, name: string, page?: number) {
     this.flushSave(); // first: the state is still the document being left
     this.heldOpen = null;
+    this.askedFor = "";
     this.requestedPage = page;
     this.saveTo = null;
+    this.filePlace = null; this.bytesId = null;
     this.release(this.doc);
-    this.doc = null; this.whole = null; this.source = null;
+    this.doc = null; this.whole = null; this.source = null; this.password = "";
     this.pageItems = new Map(); this.findMemo = null; this.stamp = null;
     this.flushModelWaiters(null);
     this.set({ ...EMPTY, status: "loading", path, name, title: name.replace(/\.pdf$/i, ""), generation: this.state.generation + 1 });
@@ -422,7 +513,9 @@ export class ReaderSession {
     catch (e) {
       if (stale()) return this.state;
       if (e instanceof PdfPasswordError) { this.set({ status: "password", passwordRetry: e.retry }); return this.state; }
-      return this.fail(new Error("This file could not be opened as a PDF. It may be damaged or not a PDF."));
+      // Once a better copy is in its place, the same file can be tried again.
+      if (this.saveTo) this.failedWorkspaceRead = { generation, correctable: false, missing: false };
+      return this.fail(new Error(whyNot(this.state.name, this.source ?? this.whole)));
     }
     if (stale()) { this.release(doc); return this.state; }
     this.doc = doc;
@@ -430,14 +523,16 @@ export class ReaderSession {
     if (stale()) return this.state;
     let savedPage = 1;
     let rotation: Rotation = 0;
-    let positionKnown = false;
+    let positionKnown = false, read = false;
     this.rotationKnown = false;
     const saveTo = this.saveTo;
     if (this.state.path && saveTo) {
       // Capture before reading storage: this write may finish while an older library response is still on its way.
       const pending = this.pendingPositions.get(positionKey(this.state.path, saveTo.context));
       try {
-        const rec = (await api.library(30, saveTo.context)).documents.find((d) => d.path === this.state.path);
+        const path = this.state.path;
+        // One of a project's PDFs keeps its place after it has left the recents (shelf/keep.ts).
+        const rec = (await api.library(30, saveTo.context)).documents.find((d) => d.path === path) ?? await keptRecord(path, saveTo.context?.workspace);
         if (stale()) return this.state;
         // A malformed position is not evidence that beginning at page one is a new reading place.
         const readablePosition = !rec || (Number.isSafeInteger(rec.page) && Number.isSafeInteger(rec.pages) &&
@@ -445,6 +540,7 @@ export class ReaderSession {
         if (readablePosition) {
           positionKnown = true;
           this.rotationKnown = true;
+          read = !!rec;
           if (rec && rec.pages === doc.numPages) { savedPage = rec.page; rotation = cleanRotation(rec.rotation); }
         }
       } catch { /* no library: use defaults unless this session still has the same file's pending position */ }
@@ -456,22 +552,28 @@ export class ReaderSession {
         if (pending.rotation !== undefined) { rotation = pending.rotation; this.rotationKnown = true; }
       }
     }
+    if (this.filePlace) {
+      const kept = await this.filePlace.read(doc.numPages);
+      if (kept) { savedPage = kept.page; rotation = kept.rotation; }
+    }
     if (stale()) return this.state;
     // A page requested while the parse or library lookup was pending wins over the saved position.
     const requested = this.requestedPage;
     const start = requested ?? savedPage;
+    this.startedAt = requested !== undefined ? "asked" : read || !positionKnown ? "saved" : "first";
     this.requestedPage = undefined;
     // Opening a document is a new scroll placement even if the reader stayed in the same view.
     this.gotoSeq++;
-    this.set({ status: "ready", outlineRead: "pending", pages: doc.numPages, page: Math.min(Math.max(1, start), doc.numPages), rotation, title: usableTitle(info.title) || this.state.title, author: info.author, passwordRetry: false });
+    const named = usableTitle(info.title);
+    this.set({ status: "ready", outlineRead: "pending", pages: doc.numPages, page: Math.min(Math.max(1, start), doc.numPages), rotation, title: named || this.state.title, author: info.author, passwordRetry: false });
     // A fallback page after a failed read is not a new reading position.
     if (this.state.path && (positionKnown || requested !== undefined)) this.scheduleSave(0);
-    void this.extract(doc, generation, this.state.page);
+    void this.extract(doc, generation, this.state.page, !!named);
     return this.state;
   }
 
   /** Text, outline and structure: built in the background so the first page is on screen at once. */
-  private async extract(doc: PdfDocument, generation: number, startPage: number) {
+  private async extract(doc: PdfDocument, generation: number, startPage: number, named: boolean) {
     const stale = () => this.state.generation !== generation;
     // Tell the view about the first page, every `step` pages after it and the last one; the final `set` below always carries the exact count.
     const step = Math.max(1, Math.ceil(doc.numPages / PROGRESS_STEPS));
@@ -492,8 +594,8 @@ export class ReaderSession {
       const model = await extractModel(doc, { isCancelled: stale, startPage, onPreview: (preview) => { if (!stale()) this.set({ preview }); }, onItems: (page, items) => { if (!stale()) this.pageItems.set(page, items); }, onProgress });
       if (stale() || !model) return;
       const textless = model.textLength < 20;
-      // Metadata gave no usable title (it is still the file name): use the first heading.
-      const title = this.state.title === this.state.name.replace(/\.pdf$/i, "") ? guessTitle(model, this.state.title) : this.state.title;
+      // Metadata gave no usable title and it is still the file name: use the first heading. A title of its own can read just like the file name.
+      const title = !named && this.state.title === this.state.name.replace(/\.pdf$/i, "") ? guessTitle(model, this.state.title) : this.state.title;
       this.set({ model: textless ? null : model, preview: null, textless, extracted: doc.numPages, outline: buildOutline(textless ? null : model, pdfOutline), title });
       this.flushModelWaiters(textless ? null : model);
     } catch (e) {
@@ -508,6 +610,56 @@ export class ReaderSession {
     if (this.state.status !== "ready" || this.state.textless) return Promise.resolve(null);
     return new Promise((resolve) => this.modelWaiters.push(resolve));
   }
+  /**
+   * Compare with another version (Labs): the reading model of another PDF, read beside the open one and closed again. It has its
+   * own pdf.js document, never becomes the open one, and keeps no position. Null when it has no text. It takes its turn in the
+   * same line as opening does, because pdf.js refuses a new document while one that shares its worker is being closed; opening
+   * another PDF meanwhile ends it (an AbortError), as do `isCancelled` and, for a path, a change of workspace: the host resolves
+   * the path at each read, so the same one would then be another file.
+   */
+  async readAside(from: { path: string } | { file: File }, opts: { isCancelled?: () => boolean; onProgress?: (done: number, total: number) => void } = {}): Promise<ReadingModel | null> {
+    const model = await this.aside(from, (doc, stale) => extractModel(doc, { isCancelled: stale, onProgress: opts.onProgress }), opts.isCancelled);
+    return model && model.textLength >= 20 ? model : null;
+  }
+  /** What `use` makes of another PDF, opened and closed again as `readAside` says. `use` stops when `stale` says so; what it made then is not given. */
+  async aside<T>(from: { path: string } | { file: File }, use: (doc: PdfDocument, stale: () => boolean) => Promise<T>, isCancelled?: () => boolean): Promise<T> {
+    const ask = this.askedOf(), context = activeContext();
+    const stale = () => { try { ask.check(); } catch { return true; } return ("path" in from && !sameWorkspace(context, activeContext())) || isCancelled?.() === true; };
+    const check = () => { if (stale()) throw Object.assign(new Error("The PDF was put away."), { name: "AbortError" }); };
+    let input: Uint8Array | RangeSource;
+    if ("file" in from) input = new Uint8Array(await from.file.arrayBuffer());
+    else {
+      if (this.folder.closed) throw new Error(heldOpenLine(basename(from.path)));
+      const path = hostPath(requirePdfPath(from.path));
+      const { size } = await mini.fs.stat(path);
+      check();
+      const opened = await openWorkspaceBytes(path, size, this.folder.hold(hostRead(path), () => !stale()));
+      input = opened.kind === "whole" ? opened.bytes : opened.source;
+    }
+    check();
+    const before = this.lastLoad;
+    const run = (async () => {
+      await this.within(before, "finish loading");
+      check();
+      if (await this.within(this.closing, "close")) this.closing = Promise.resolve();
+      check();
+      let doc: PdfDocument;
+      try { doc = await openPdf(input); }
+      catch (e) { throw e instanceof PdfPasswordError ? e : new Error(whyNot("path" in from ? basename(from.path) : from.file.name, input)); }
+      try {
+        check();
+        const made = await use(doc, stale);
+        check();
+        return made;
+      } finally {
+        this.release(doc);
+        await this.within(this.closing, "close");
+      }
+    })();
+    this.lastLoad = run.then(() => undefined, () => undefined);
+    return run;
+  }
+
   /**
    * Find `query` in the pages read so far. `hits` are in page order, then in each page's order, at most
    * `MAX_PAGE_HITS`; `truncated` is true exactly when the recorded pages hold more matches than that. `searched` is how
@@ -553,6 +705,9 @@ export class ReaderSession {
     }
   }
 
+  /** Page `n`'s text items once they have been read, for looking for a quoted passage (passageSeek.ts). */
+  itemsOf(n: number): PageItems | undefined { return this.pageItems.get(n); }
+
   private flushModelWaiters(m: ReadingModel | null) { const w = this.modelWaiters; this.modelWaiters = []; for (const fn of w) fn(m); }
 
   goto(page: number) {
@@ -560,7 +715,7 @@ export class ReaderSession {
     if (p === this.state.page) { this.bumpGoto(); return; }
     this.set({ page: p });
     this.bumpGoto();
-    if (this.state.path) this.scheduleSave();
+    if (this.state.path || this.filePlace) this.scheduleSave();
   }
   /** Turn the pages; saved with the position, so it comes back with the document. */
   setRotation(r: Rotation) {
@@ -568,13 +723,13 @@ export class ReaderSession {
     if (rotation === this.state.rotation) return;
     this.rotationKnown = true;
     this.set({ rotation });
-    if (this.state.path) this.scheduleSave();
+    if (this.state.path || this.filePlace) this.scheduleSave();
   }
   /** Where the view is scrolled to now (does not ask the view to scroll). */
   observe(page: number) {
     if (page === this.state.page || page < 1 || page > this.state.pages) return;
     this.set({ page });
-    if (this.state.path) this.scheduleSave();
+    if (this.state.path || this.filePlace) this.scheduleSave();
   }
   /** The view listens to this to scroll: `goto` counts, `observe` does not. */
   gotoSeq = 0;
@@ -597,6 +752,7 @@ export class ReaderSession {
     if (!this.unsaved) return;
     this.unsaved = false;
     const { status, path, page, pages, title } = this.state;
+    if (status === "ready" && this.filePlace) { void this.filePlace.save({ page, pages, rotation: this.state.rotation }); return; }
     const saveTo = this.saveTo;
     if (status !== "ready" || !path || !saveTo) return;
     const rotation = this.rotationKnown ? this.state.rotation : undefined;

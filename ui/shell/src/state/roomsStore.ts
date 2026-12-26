@@ -3,14 +3,15 @@
 // The pure model is state/rooms.ts.
 //
 // Storage: `localStorage["mini.rooms.v1." + workspace]`, written 600 ms after the last change (like the workspace
-// layout), followed across windows with the `storage` event. The room this window is in lives in memory and in
+// layout) or at once when the window is hidden or goes away, followed across windows with the `storage` event. The room this window is in lives in memory and in
 // `sessionStorage["mini.rooms.cur"]`, so two windows can sit in different rooms.
 import { batch, computed, effect, signal } from "@preact/signals";
+import { callFrame, frameById } from "../frame/bridge";
 import { announce } from "./announce";
 import { MIN_PANE, applyWidths, columns, dockOf, resizePair, weights, type Mode, type ShellLayout } from "./layout";
 import {
   MAX_ROOMS, addMember, addRoom, arrangementSig, creditArrangement, deleteRoom, dismissSuggestion, emptyRooms, isRoomOnScreen, moveRoom, newRoomId, noteArrangement, orderedRooms, placeExactly,
-  isPrivate, kinEntries, kinGraph, kinAnnouncement, kinThreadListed, panesShowing, parseRooms, putRoom, removeMember, renameRoom, restoreRoom, roomFromArrangement, roomLayout, serializeRooms, shouldSuggest, suggestionText, syncRoom, unpinRoom, viewAt, visitRoom,
+  PANE_KEYS, isPrivate, kinEntries, kinGraph, kinAnnouncement, kinThreadListed, mergeRooms, panesShowing, parseRooms, refKey, roomRefs, roomsRead, putRoom, removeMember, renameRoom, restoreRoom, roomFromArrangement, roomLayout, serializeRooms, shouldSuggest, suggestionText, syncRoom, tabsToRestore, unpinRoom, viewAt, visitRoom,
   snapWeight, zoomRoom, type KinRelative, type PaneKey, type Room, type RoomOrigin, type RoomsState,
 } from "./rooms";
 import { bundleEnv, suggestName } from "./savedLayouts";
@@ -19,10 +20,13 @@ import { audienceContext } from "./audience";
 import { glanceAudience } from "./glanceSafeStore";
 import { noteSeenTitles } from "./kinSeen";
 import { labKin } from "./labs";
+import { restoreRoomTabs } from "./roomTabs";
 import { appName, entries, sidebarLayoutEntries } from "./sidebar";
+import { keepDamaged } from "./keepDamaged";
 import { keyOf, type SbEntry } from "./sidebarModel";
 import { activeWorkspaceId, apps, focusView, focusedId, itemTitle, layout, maxPanes, recordLayout, replaceLayout, setLayout, tabletMode, toast } from "./store";
 import { paneCountWords } from "./tabletRooms";
+import { toolbarStates } from "./toolbar";
 
 export const ROOMS_KEY = "mini.rooms.v1";
 export const CURRENT_KEY = "mini.rooms.cur";
@@ -35,8 +39,28 @@ const local = typeof localStorage === "undefined" ? undefined : localStorage;
 const session = typeof sessionStorage === "undefined" ? undefined : sessionStorage;
 export const roomsKey = (ws: string) => `${ROOMS_KEY}.${ws || "default"}`;
 
-function read(ws: string): RoomsState {
-  try { return parseRooms(local?.getItem(roomsKey(ws)) ?? null); } catch { return emptyRooms(); }
+/** Rooms that do not read are copied aside before a save goes over them. Throws when there is no room for the copy. */
+const keepUnread = (ws: string) => keepDamaged(roomsKey(ws), roomsRead, "your saved rooms");
+/** What was stored when this window last read or wrote it, and those words: another window's change is measured from it. */
+let stored: { raw: string | null; state: RoomsState } = { raw: null, state: emptyRooms() };
+function look(ws: string): { raw: string | null; state: RoomsState } {
+  try { keepUnread(ws); } catch { /* storage is off, or no room for the copy: `flushRooms` does not write over it */ }
+  try {
+    const raw = local?.getItem(roomsKey(ws)) ?? null;
+    return { raw, state: parseRooms(raw) };
+  } catch { return { raw: null, state: emptyRooms() }; }
+}
+/** The rooms of the workspace that is open, or opening. */
+function read(ws: string): RoomsState { stored = look(ws); return stored.state; }
+/** What another window saved since this one last looked, laid under the change made here that is not written yet. */
+function takeInOther(ws: string): void {
+  try {
+    const raw = local?.getItem(roomsKey(ws)) ?? null;
+    // Taken off this device, or not read whole: nothing in it says what the other window meant to leave out.
+    if (raw === stored.raw || raw === null || !roomsRead(JSON.parse(raw))) return;
+  } catch { return; }
+  const was = stored.state, theirs = read(ws);
+  roomsState.value = mergeRooms(was, roomsState.peek(), theirs);
 }
 function readCurrent(ws: string): string | null {
   try {
@@ -109,6 +133,8 @@ export const kinSeenNames = computed<ReadonlyMap<string, string> | undefined>(()
 export const suggestion = signal<string | null>(null);
 /** Set while `enterRoom` applies a room, so the transition is not autosaved into it (E5). */
 let applying = false;
+/** Panes of the current room still being put back to the tab they had (state/roomTabs.ts): autosave keeps what the room knows. */
+let restoring: Set<PaneKey> = new Set();
 /** Set while a miniature grip is dragged: autosave waits for the release (E4). */
 export const roomResizing = signal(false);
 
@@ -116,12 +142,39 @@ export const roomResizing = signal(false);
 
 let writeTimer: ReturnType<typeof setTimeout> | undefined;
 let writeWs = loadedWs;
+let saidFull = false;
 /** Write the pending change now. */
 export function flushRooms() {
   if (!writeTimer) return;
   clearTimeout(writeTimer);
   writeTimer = undefined;
-  try { local?.setItem(roomsKey(writeWs), serializeRooms(roomsState.peek())); } catch { /* private mode or full: rooms keep working in memory */ }
+  try {
+    keepUnread(writeWs);
+    takeInOther(writeWs);
+    const raw = serializeRooms(roomsState.peek());
+    local?.setItem(roomsKey(writeWs), raw);
+    stored = { raw, state: roomsState.peek() };
+    saidFull = false;
+  } catch { // private mode or full: rooms keep working in memory
+    if (!saidFull) toast("This change to your rooms is not saved, because Mini's storage on this device is full.", { icon: "warn" });
+    saidFull = true;
+  }
+}
+/** The rooms of a workspace, also of one that is not open. */
+export const roomsIn = (ws: string): readonly Room[] => (roomsKey(ws) === roomsKey(loadedWs) ? roomsState.peek() : look(ws).state).rooms;
+/**
+ * Puts rooms from a kept copy (state/keptCopies.ts) after the ones here. What a room of now holds stays its own: a tab or a note is
+ * in one room. Throws, with nothing changed, when they cannot be saved.
+ */
+export function addRooms(ws: string, back: readonly Room[]): void {
+  const open = roomsKey(ws) === roomsKey(loadedWs);
+  if (open) flushRooms();
+  const now = open ? roomsState.peek() : look(ws).state, held = new Set(now.rooms.flatMap(roomRefs).map(refKey));
+  const next = { ...now, rooms: [...now.rooms, ...back.map((r) => ({ ...r, members: r.members.filter((m) => !held.has(refKey(m))) }))] };
+  keepUnread(ws);
+  const raw = serializeRooms(next);
+  localStorage.setItem(roomsKey(ws), raw);
+  if (open) { stored = { raw, state: next }; roomsState.value = next; }
 }
 function commit(next: RoomsState) {
   if (next === roomsState.peek()) return;
@@ -137,13 +190,21 @@ function setCurrent(id: string | null) {
 }
 
 if (typeof window !== "undefined") {
-  // Another window saved: follow it (our own pending change, if any, is written first and the other window's read wins).
+  // Another window saved: follow it. A change made here that is not written yet is laid together with it, and written in its time.
   window.addEventListener("storage", (e) => {
     if (e.key !== roomsKey(loadedWs)) return;
-    roomsState.value = read(loadedWs);
+    if (writeTimer) takeInOther(loadedWs); else roomsState.value = read(loadedWs);
     if (currentRoomId.peek() && !roomsState.peek().rooms.some((r) => r.id === currentRoomId.peek())) setCurrent(null); // deleted elsewhere (E9)
   });
-  window.addEventListener("pagehide", flushRooms);
+  window.addEventListener("pagehide", saveRoomsNow);
+  // A window that is hidden may never say pagehide (a desktop window closed while hidden, a tab the system drops).
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") saveRoomsNow(); });
+}
+/** The window is going away: what is on screen goes into the room it is in when its autosave was still waiting, then everything is written. */
+function saveRoomsNow() {
+  // As the autosave does (`settle`): only the window with the focus writes layout changes, and never in the middle of a drag.
+  if (autoTimer && !roomResizing.peek() && document.hasFocus()) saveCurrentRoom();
+  flushRooms();
 }
 
 // A workspace switch loads that workspace's rooms. It never enters a room: the current room is the one the restored
@@ -153,12 +214,18 @@ effect(() => {
   if (ws === loadedWs) return;
   flushRooms();
   loadedWs = ws;
+  restoring = new Set();
   batch(() => { roomsState.value = read(ws); currentRoomId.value = null; suggestion.value = null; });
 });
 
 // ---------------------------------------------------------------- autosave and the detector
 
-const live = () => ({ maxCols: maxPanes.peek() as Mode, now: Date.now() });
+/** The tab a view's own toolbar says it shows (null: none, or a private one), or undefined when it has no toolbar. */
+const activeTabOf = (viewId: string): string | null | undefined => {
+  const bar = toolbarStates.peek()[viewId];
+  return bar ? (bar.private ? null : bar.tabId) : undefined;
+};
+const live = () => ({ maxCols: maxPanes.peek() as Mode, now: Date.now(), activeTab: activeTabOf, restoring });
 let autoTimer: ReturnType<typeof setTimeout> | undefined;
 let lastSig = "";
 let lastSigAt = 0;
@@ -230,6 +297,32 @@ if (typeof window !== "undefined" && (roomsState.peek().rooms.length || currentR
 const NAME_OF = (r: Room) => `“${r.name}”`;
 
 /**
+ * The room's arrangement is on screen: bring back the tab each pane was on. A later visit (or leaving) ends this one: its
+ * set is replaced, so whatever is still running finds it is no longer current and stops.
+ */
+function bringTabsBack(room: Room) {
+  const maxCols = maxPanes.peek() as Mode;
+  const list = tabsToRestore(room, layout.peek(), maxCols);
+  const mine = new Set(list.map((t) => t.key));
+  restoring = mine;
+  if (!list.length) return;
+  const wanted = focusedId.peek();
+  void restoreRoomTabs(list, {
+    entries: () => roomEntries.peek(),
+    onScreen: () => new Set(PANE_KEYS.flatMap((k) => viewAt(layout.peek(), k, maxPanes.peek() as Mode)?.id ?? [])),
+    activeTab: activeTabOf,
+    ready: (viewId) => !!frameById(viewId)?.ready,
+    ask: async (viewId, tab) => {
+      const frame = frameById(viewId);
+      return !!frame && !(await callFrame(frame, "sidebar.activate", { id: tab }, 3_000)).error;
+    },
+    current: () => restoring === mine && currentRoomId.peek() === room.id,
+    settled: (key) => { mine.delete(key); },
+    refocus: (tookIt) => { if (wanted && tookIt !== wanted && focusedId.peek() === tookIt) focusView(wanted); },
+  });
+}
+
+/**
  * Enter a room (4.5): save the room being left, then put this room's arrangement on screen in one undo step. The views
  * the old arrangement had are parked, not closed (`[]` goes to `replaceLayout`), so going back is instant.
  */
@@ -249,6 +342,7 @@ export function enterRoom(id: string): boolean {
   try {
     replaceLayout(out.layout, [], out.focus);
     batch(() => { setCurrent(id); commit(visitRoom(roomsState.peek(), id, Date.now())); suggestion.value = null; });
+    bringTabsBack(room);
   } finally {
     // Let the transition settle before autosave may write again.
     setTimeout(() => { applying = false; }, SAVE_DELAY + 50);
@@ -266,6 +360,7 @@ export function enterRoom(id: string): boolean {
 /** Leave the room: the arrangement stays on screen, Loose (no room is current). */
 export function leaveRoom() {
   saveCurrentRoom();
+  restoring = new Set();
   setCurrent(null);
 }
 
@@ -341,6 +436,7 @@ export function toggleZoom(key: PaneKey) {
   try {
     const out = roomLayout(room, layout.peek(), bundleEnv());
     replaceLayout(out.layout, [], out.focus);
+    bringTabsBack(room);
   } finally { setTimeout(() => { applying = false; }, SAVE_DELAY + 50); }
   announce(zoom ? `Showing one pane of ${room.name}` : `Showing all of ${room.name}`);
 }
@@ -360,13 +456,13 @@ export function resizeRoomPanes(i: number, df: number, o: { free?: boolean; stag
   let next = resizePair(px, i, df * stage, MIN_PANE);
   if (!o.free) {
     // Snap the seam to a detent of the pair (1/4, 1/3, 1/2, 2/3, 3/4), still keeping both sides wide enough.
-    const pair = next[i]! + next[i + 1]!;
-    const f = snapWeight(next[i]! / pair, 0.03);
-    next = resizePair(next, i, f * pair - next[i]!, MIN_PANE);
+    const pair = next[i] + next[i + 1];
+    const f = snapWeight(next[i] / pair, 0.03);
+    next = resizePair(next, i, f * pair - next[i], MIN_PANE);
   }
   setLayout(applyWidths(l, next));
-  const pair = next[i]! + next[i + 1]!;
-  const a = Math.round((next[i]! / pair) * 100);
+  const pair = next[i] + next[i + 1];
+  const a = Math.round((next[i] / pair) * 100);
   return [a, 100 - a];
 }
 /** A grip drag starts: one undo step for the whole drag, autosave waits for the release. */
@@ -438,6 +534,7 @@ export function openNewRoom(room: Room, next: { layout: ShellLayout; focus: stri
   try {
     replaceLayout(next.layout, [], next.focus);
     batch(() => { commit(addRoom(roomsState.peek(), room)); setCurrent(room.id); suggestion.value = null; });
+    restoring = new Set();
   } finally { setTimeout(() => { applying = false; }, SAVE_DELAY + 50); }
   const n = columns(next.layout).length;
   announce(`Entered ${room.name}, ${n} ${n === 1 ? "pane" : "panes"}`);
@@ -520,7 +617,7 @@ export function __resetRoomsForTests(ws = activeWorkspaceId.peek()) {
   armRooms();
   clearTimeout(writeTimer); writeTimer = undefined;
   clearTimeout(autoTimer); autoTimer = undefined;
-  applying = false; lastSig = ""; lastSigAt = 0; loadedWs = ws;
+  applying = false; restoring = new Set(); lastSig = ""; lastSigAt = 0; loadedWs = ws;
   kinSeenWs = activeWorkspaceId.peek();
   batch(() => { roomsState.value = read(ws); currentRoomId.value = readCurrent(ws); suggestion.value = null; roomResizing.value = false; kinShown.value = null; kinAllFor.value = null; roomsFlat.value = false; kinSeen.value = new Map(); });
 }

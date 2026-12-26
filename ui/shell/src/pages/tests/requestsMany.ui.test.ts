@@ -127,11 +127,11 @@ for (const n of [200, 500]) {
       await until(() => rows().length === n);
       const denied = n / 4;
       rowsDrawn = 0;
-      act(() => { chip("Status: Denied")?.click(); });
+      act(() => { chip("Status: Not allowed")?.click(); });
       expect(rows()).toHaveLength(denied);
       // The first row kept is now the one shown on the right, so it alone is drawn again.
       expect(rowsDrawn).toBeLessThanOrEqual(1);
-      act(() => { chip("Status: Denied")?.click(); });
+      act(() => { chip("Status: Not allowed")?.click(); });
       expect(rows()).toHaveLength(Math.max(FIRST_ROWS, denied));
       expect(titles()).toEqual(decidedOrder().slice(0, Math.max(FIRST_ROWS, denied)));
       await until(() => rows().length === n);
@@ -156,7 +156,7 @@ describe("the Requests list's rows", () => {
     const first = decidedGroups(data)[0]?.items[0];
     expect(first).toBeDefined();
     if (!first) return;
-    const hhmm = (ms: number) => new Date(ms).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", hour12: false });
+    const hhmm = (ms: number) => new Date(ms).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
     const decided = hhmm(first.decidedAt ?? first.createdAt), asked = hhmm(first.createdAt);
     // Drawn again, the list and the detail write their times from kept formatters: no new one, no toLocaleTimeString.
     const make = vi.spyOn(Intl, "DateTimeFormat");

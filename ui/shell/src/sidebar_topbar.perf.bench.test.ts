@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { parseToolbarState, placeItems, type ToolbarState } from "@mini/types/toolbar";
-import { buildArc, buildDay, buildSites, pilesOf, tree, type SbEntry } from "./state/sidebarModel";
+import { buildArc, buildDay, pilesOf, tree, type SbEntry } from "./state/sidebarModel";
 import { buildLensStacks, buildLensTabs, buildThread, NO_CONTEXT } from "./state/threadModel";
 
 function makeEntries(n: number, now: number): SbEntry[] {
@@ -60,7 +60,7 @@ function makeRawToolbarState(i: number): Record<string, unknown> {
 }
 
 describe("shell sidebar & topbar perf benchmark", () => {
-  it("benchmarks sidebar models (buildArc, buildThread, buildLensTabs, buildLensStacks, buildDay, buildSites, tree) at 500 entries", () => {
+  it("benchmarks sidebar models (buildArc, buildThread, buildLensTabs, buildLensStacks, buildDay, tree) at 500 entries", () => {
     const now = 1_734_020_000_000;
     const entries = makeEntries(500, now);
     const appName = (a: string) => (a === "dev.mini.browser" ? "Browser" : "Agent");
@@ -88,10 +88,6 @@ describe("shell sidebar & topbar perf benchmark", () => {
     for (let i = 0; i < iters; i++) buildDay(entries, now);
     const dayMs = performance.now() - tDay0;
 
-    const tSites0 = performance.now();
-    for (let i = 0; i < iters; i++) buildSites(entries, now);
-    const sitesMs = performance.now() - tSites0;
-
     const tTree0 = performance.now();
     for (let i = 0; i < iters; i++) tree(entries);
     const treeMs = performance.now() - tTree0;
@@ -111,11 +107,10 @@ describe("shell sidebar & topbar perf benchmark", () => {
       lensTabsMs: +lensTabsMs.toFixed(2),
       arcMs: +arcMs.toFixed(2),
       dayMs: +dayMs.toFixed(2),
-      sitesMs: +sitesMs.toFixed(2),
       treeMs: +treeMs.toFixed(2),
       stacksMs: +stacksMs.toFixed(2),
       pilesMs: +pilesMs.toFixed(2),
-      totalMs: +(threadMs + lensTabsMs + arcMs + dayMs + sitesMs + treeMs + stacksMs).toFixed(2),
+      totalMs: +(threadMs + lensTabsMs + arcMs + dayMs + treeMs + stacksMs).toFixed(2),
       beadsTotal,
       rowsTotal,
       pinsTotal,

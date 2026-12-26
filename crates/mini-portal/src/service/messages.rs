@@ -33,6 +33,8 @@ pub const CHAIN_WINDOW_MS: i64 = 10 * 60 * 1000;
 pub const INLINE_EVENT_BYTES: usize = 8 * 1024;
 pub const DEFAULT_PAGE: usize = 50;
 pub const MAX_PAGE: usize = 200;
+/// The most `conversations_for_owner` answers with.
+const CONVERSATIONS_LISTED: usize = 500;
 const MAX_CLIENT_ID_BYTES: usize = 128;
 pub(crate) const MAX_VIA_CHARS: usize = 60;
 /// How much of a message a mention notification keeps.
@@ -145,7 +147,7 @@ pub fn is_too_large(e: &MiniError) -> bool {
     e.detail.as_ref().and_then(|d| d["code"].as_str()) == Some(TOO_LARGE)
 }
 
-fn not_a_member(what: impl Into<String>) -> MiniError {
+pub(super) fn not_a_member(what: impl Into<String>) -> MiniError {
     coded(MiniError::forbidden(what), "not_a_member", json!({}))
 }
 
@@ -163,28 +165,28 @@ fn scope_target(org_id: &str, s: &ConversationScope) -> (Perm, Target) {
     }
 }
 
-fn sees_scope(tx: &mut dyn Tx, user: &User, org_id: &str, s: &ConversationScope) -> MiniResult<bool> {
+fn sees_scope(tx: &mut Tx<'_>, user: &User, org_id: &str, s: &ConversationScope) -> MiniResult<bool> {
     let (p, target) = scope_target(org_id, s);
     perm::can(tx, user, p, &target)
 }
 
-fn answers_for(user: &User, members: &[ConversationMember]) -> bool {
+pub(super) fn answers_for(user: &User, members: &[ConversationMember]) -> bool {
     members.iter().any(|m| m.address.owner() == user.id)
 }
 
 /// `user` reads the messages after this seq: the earliest that any address they answer for joined at. Someone added to
 /// mail later reads from then on, not what was said before.
-fn floor(user: &User, members: &[ConversationMember]) -> i64 {
+pub(super) fn floor(user: &User, members: &[ConversationMember]) -> i64 {
     members.iter().filter(|m| m.address.owner() == user.id).map(|m| m.from_seq).min().unwrap_or(0)
 }
 
 /// May `user` read the conversation right now? Used for every event delivery and every inbox read.
-pub fn can_read(tx: &mut dyn Tx, user: &User, conversation_id: &str) -> MiniResult<bool> {
+pub fn can_read(tx: &mut Tx<'_>, user: &User, conversation_id: &str) -> MiniResult<bool> {
     can_read_seq(tx, user, conversation_id, None)
 }
 
 /// [`can_read`], and when `seq` is given, that message too (it is after the reader joined).
-pub fn can_read_seq(tx: &mut dyn Tx, user: &User, conversation_id: &str, seq: Option<i64>) -> MiniResult<bool> {
+pub fn can_read_seq(tx: &mut Tx<'_>, user: &User, conversation_id: &str, seq: Option<i64>) -> MiniResult<bool> {
     let Some(c) = tx.conversation_by_id(conversation_id)? else {
         return Ok(false);
     };
@@ -192,14 +194,14 @@ pub fn can_read_seq(tx: &mut dyn Tx, user: &User, conversation_id: &str, seq: Op
     Ok(answers_for(user, &members) && seq.is_none_or(|s| s > floor(user, &members)) && sees_scope(tx, user, &c.org_id, &c.scope)?)
 }
 
-struct Open {
-    conv: ConversationRow,
-    members: Vec<ConversationMember>,
+pub(super) struct Open {
+    pub(super) conv: ConversationRow,
+    pub(super) members: Vec<ConversationMember>,
 }
 
 /// The conversation, when the caller may read it: `404` when they cannot see it at all, `403 not_a_member` when they can
 /// see its scope but answer for none of its members.
-fn open(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str) -> MiniResult<Open> {
+pub(super) fn open(tx: &mut Tx<'_>, user: &User, org_key: &str, id: &str) -> MiniResult<Open> {
     let org = find_org(tx, org_key)?;
     perm::require(tx, user, Perm::ReadOrg, &Target::Org(org.id.clone()))?;
     let conv = tx.conversation_by_id(id)?.filter(|c| c.org_id == org.id).ok_or_else(not_found)?;
@@ -214,7 +216,7 @@ fn open(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str) -> MiniResult<Ope
 }
 
 /// Guests, and viewers of a workspace or project, read the conversations they are in but do not start or write in them.
-fn require_write(tx: &mut dyn Tx, user: &User, org_id: &str, s: &ConversationScope) -> MiniResult<()> {
+pub(super) fn require_write(tx: &mut Tx<'_>, user: &User, org_id: &str, s: &ConversationScope) -> MiniResult<()> {
     let (_, target) = scope_target(org_id, s);
     if perm::can(tx, user, Perm::WriteMessages, &target)? {
         return Ok(());
@@ -239,7 +241,7 @@ fn own_address(user: &User, wanted: Option<Address>, fed: &FedCtx) -> MiniResult
 }
 
 /// Every member answers to an active member of the org who can see the scope.
-fn check_member(tx: &mut dyn Tx, org_id: &str, scope: &ConversationScope, a: &Address) -> MiniResult<()> {
+fn check_member(tx: &mut Tx<'_>, org_id: &str, scope: &ConversationScope, a: &Address) -> MiniResult<()> {
     let active = tx.org_member(org_id, &a.owner())?.is_some_and(|m| m.status == MemberStatus::Active);
     let owner = if active { tx.user_by_id(&a.owner())? } else { None };
     let ok = match owner {
@@ -255,9 +257,9 @@ fn check_member(tx: &mut dyn Tx, org_id: &str, scope: &ConversationScope, a: &Ad
 
 /// Someone else's bot while the org does not share bots is theirs alone: nobody else writes to it or adds it to a conversation
 /// (the same refusal a task gets, `bot_not_shared`).
-fn check_bot_shared(tx: &mut dyn Tx, user: &User, org_id: &str, a: &Address) -> MiniResult<()> {
+fn check_bot_shared(tx: &mut Tx<'_>, user: &User, org_id: &str, a: &Address) -> MiniResult<()> {
     if crate::service::bots::hidden_from(tx, &user.id, org_id, a)? {
-        return Err(MiniError::invalid("Bots are not shared in this organization: only their owner writes to them.").with_detail(json!({"code": "bot_not_shared"})));
+        return Err(MiniError::invalid("Bots are not shared in this organisation: only their owner writes to them.").with_detail(json!({"code": "bot_not_shared"})));
     }
     Ok(())
 }
@@ -267,7 +269,7 @@ fn check_bot_shared(tx: &mut dyn Tx, user: &User, org_id: &str, a: &Address) -> 
 /// allow their portal (or, here, their org). A local address outside the org counts only when `local` holds it (a person
 /// named to start a conversation, or recorded as outside it); any other is left to `check_member`, as before federation.
 fn outside_members<'a>(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     org: &Org,
     conv: (ConversationKind, &ConversationScope, Option<&FedId>),
     addresses: impl IntoIterator<Item = &'a Address>,
@@ -294,7 +296,7 @@ fn outside_members<'a>(
         }
         if matches!(peer, Peer::Remote(_)) && fed.host.is_none() {
             return Err(federation::coded(
-                MiniError::invalid("This portal has no public HTTPS address, so it reaches only the other organizations on it."),
+                MiniError::invalid("This portal has no public HTTPS address, so it reaches only the other organisations on it."),
                 "federation_unavailable",
                 json!({"address": a}),
             ));
@@ -307,14 +309,14 @@ fn outside_members<'a>(
     let any = out.values().flatten().next().cloned();
     if kind == ConversationKind::Channel {
         return Err(federation::coded(
-            MiniError::invalid("A channel is for this organization: write to people outside it by mail or direct message."),
+            MiniError::invalid("A channel is for this organisation: write to people outside it by mail or direct message."),
             "federation_kind",
             json!({"address": any}),
         ));
     }
     if *scope != ConversationScope::Org {
         return Err(federation::coded(
-            MiniError::invalid("Mail with people outside this organization is org-wide, not in a workspace or project."),
+            MiniError::invalid("Mail with people outside this organisation is org-wide, not in a workspace or project."),
             "federation_scope",
             json!({"address": any}),
         ));
@@ -341,7 +343,7 @@ fn outside_members<'a>(
 }
 
 fn unknown_member(a: &Address) -> MiniError {
-    coded(MiniError::invalid(format!("{a} cannot join: nobody in this organization who can see it answers for that address.")), "unknown_member", json!({"address": a}))
+    coded(MiniError::invalid(format!("{a} cannot join: nobody in this organisation who can see it answers for that address.")), "unknown_member", json!({"address": a}))
 }
 
 // ---------------------------------------------------------------- clean input
@@ -391,7 +393,7 @@ pub(crate) fn check_body(body: &str) -> MiniResult<()> {
     Ok(())
 }
 
-fn resolve_scope(tx: &mut dyn Tx, org_id: &str, s: Option<ScopeIn>) -> MiniResult<ConversationScope> {
+fn resolve_scope(tx: &mut Tx<'_>, org_id: &str, s: Option<ScopeIn>) -> MiniResult<ConversationScope> {
     match s.unwrap_or(ScopeIn::Org { id: None }) {
         ScopeIn::Org { .. } => Ok(ConversationScope::Org),
         ScopeIn::Workspace { id } => {
@@ -426,7 +428,7 @@ fn bot_mentions(body: &str) -> Vec<Address> {
 /// message is 0 and ends the run. A bot's is one more than the conversation's latest message when a bot wrote that too,
 /// else 1. A conversation's first message carries on from the latest message any other bot sent this bot within
 /// [`CHAIN_WINDOW_MS`], so bots that answer each other with fresh mail stop as well, in pairs or in a ring.
-pub(crate) fn hops_for(tx: &mut dyn Tx, conv: &ConversationRow, from: &Address, now: i64) -> MiniResult<i64> {
+pub(crate) fn hops_for(tx: &mut Tx<'_>, conv: &ConversationRow, from: &Address, now: i64) -> MiniResult<i64> {
     if !from.is_bot() {
         return Ok(0);
     }
@@ -487,6 +489,11 @@ pub fn message_json(m: &MessageRow) -> Value {
             v[k] = json!(x);
         }
     }
+    for (k, x) in [("edited", m.edited_at), ("removed", m.removed_at)] {
+        if let Some(x) = x {
+            v[k] = json!(x);
+        }
+    }
     v
 }
 
@@ -517,7 +524,7 @@ fn member_origins_from_active(
 }
 
 fn prefetch_active_members<'a>(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     org_id: &str,
     member_lists: impl Iterator<Item = &'a [ConversationMember]>,
 ) -> MiniResult<std::collections::HashSet<String>> {
@@ -538,7 +545,7 @@ fn prefetch_active_members<'a>(
 
 /// One conversation, with `names`: what to call each member (a person's name, a bot's id), so a reader can show who wrote
 /// and whom to mention without the org's member list.
-fn answer(tx: &mut dyn Tx, user: &User, c: &ConversationRow) -> MiniResult<Value> {
+fn answer(tx: &mut Tx<'_>, user: &User, c: &ConversationRow) -> MiniResult<Value> {
     let members = tx.conversation_members(&c.id)?;
     let mut v = conversation_json(user, c, &members, None);
     let active_users = prefetch_active_members(tx, &c.org_id, std::iter::once(members.as_slice()))?;
@@ -575,14 +582,17 @@ fn answer(tx: &mut dyn Tx, user: &User, c: &ConversationRow) -> MiniResult<Value
 
 // ---------------------------------------------------------------- operations
 
-/// `GET /orgs/{org}/conversations?kind=`: the caller's conversations, most recent first.
-pub fn list(tx: &mut dyn Tx, user: &User, org_key: &str, q: ListQ) -> MiniResult<Value> {
+/// The conversations of the org the caller is in and may read now, most recent first, and whether the store gave all it gives
+/// at once, so that older ones may be left out.
+pub(super) fn readable(tx: &mut Tx<'_>, user: &User, org_key: &str, kind: Option<ConversationKind>) -> MiniResult<(Org, Vec<ConversationRow>, bool)> {
     let org = find_org(tx, org_key)?;
     perm::require(tx, user, Perm::ReadOrg, &Target::Org(org.id.clone()))?;
-    // Each scope is checked once, and the members of every listed conversation come in one read.
+    // Each scope is checked once.
     let mut sees: HashMap<String, bool> = HashMap::new();
     let mut listed = Vec::new();
-    for c in tx.conversations_for_owner(&org.id, &user.id, q.kind)? {
+    let all = tx.conversations_for_owner(&org.id, &user.id, kind)?;
+    let capped = all.len() >= CONVERSATIONS_LISTED;
+    for c in all {
         let key = match &c.scope {
             ConversationScope::Org => String::new(),
             ConversationScope::Workspace(w) => format!("w:{w}"),
@@ -600,6 +610,13 @@ pub fn list(tx: &mut dyn Tx, user: &User, org_key: &str, q: ListQ) -> MiniResult
             listed.push(c);
         }
     }
+    Ok((org, listed, capped))
+}
+
+/// `GET /orgs/{org}/conversations?kind=`: the caller's conversations, most recent first.
+pub fn list(tx: &mut Tx<'_>, user: &User, org_key: &str, q: ListQ) -> MiniResult<Value> {
+    let (org, listed, _) = readable(tx, user, org_key, q.kind)?;
+    // The members of every listed conversation come in one read.
     let ids: Vec<&str> = listed.iter().map(|c| c.id.as_str()).collect();
     let mut members: HashMap<String, Vec<ConversationMember>> = HashMap::new();
     for (id, m) in tx.conversation_members_of(&ids)? {
@@ -625,7 +642,7 @@ pub fn list(tx: &mut dyn Tx, user: &User, org_key: &str, q: ListQ) -> MiniResult
 /// request is `409 client_id_reused`. Asking for an open channel whose title is taken in that scope joins it: the
 /// caller's own address becomes a member, and the members they name are only for a channel they start. With federation on,
 /// mail and direct messages may name people outside the org, on this portal or another (`outside_members`).
-pub fn create(tx: &mut dyn Tx, user: &User, org_key: &str, input: ConversationIn, fed: &FedCtx) -> MiniResult<Value> {
+pub fn create(tx: &mut Tx<'_>, user: &User, org_key: &str, input: ConversationIn, fed: &FedCtx) -> MiniResult<Value> {
     let org = find_org(tx, org_key)?;
     perm::require(tx, user, Perm::ReadOrg, &Target::Org(org.id.clone()))?;
     let client_id = clean_client_id(input.client_id)?;
@@ -731,7 +748,7 @@ pub fn create(tx: &mut dyn Tx, user: &User, org_key: &str, input: ConversationIn
 }
 
 /// `GET /orgs/{org}/conversations/{id}`.
-pub fn get(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str) -> MiniResult<Value> {
+pub fn get(tx: &mut Tx<'_>, user: &User, org_key: &str, id: &str) -> MiniResult<Value> {
     let o = open(tx, user, org_key, id)?;
     answer(tx, user, &o.conv)
 }
@@ -740,7 +757,7 @@ pub fn get(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str) -> MiniResult<
 /// scope) or an org admin adds and removes members; a member takes their own addresses out (once out, they are an outsider
 /// here too: `403 not_a_member`). Adding a member who is there, or removing one who is not, changes nothing. A direct
 /// message keeps its two members.
-pub fn members(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str, input: MembersIn, fed: &FedCtx) -> MiniResult<Value> {
+pub fn members(tx: &mut Tx<'_>, user: &User, org_key: &str, id: &str, input: MembersIn, fed: &FedCtx) -> MiniResult<Value> {
     let input = MembersIn { add: input.add.into_iter().map(|a| fed.localize(a)).collect(), remove: input.remove.into_iter().map(|a| fed.localize(a)).collect() };
     let org = find_org(tx, org_key)?;
     perm::require(tx, user, Perm::ReadOrg, &Target::Org(org.id.clone()))?;
@@ -775,7 +792,7 @@ pub fn members(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str, input: Mem
     // Who is in a conversation is decided where it started; another org's or portal's inbox refuses anyone else.
     if !input.add.is_empty() && tx.fed_copy_origin(&conv.id)?.is_some() {
         return Err(coded(
-            MiniError::forbidden("This conversation started outside this organization: only the people there can add someone to it."),
+            MiniError::forbidden("This conversation started outside this organisation: only the people there can add someone to it."),
             "not_origin",
             json!({}),
         ));
@@ -811,9 +828,57 @@ pub fn members(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str, input: Mem
     answer(tx, user, &conv)
 }
 
+#[derive(Debug, Deserialize)]
+pub struct RenameIn {
+    pub title: String,
+}
+
+/// `PATCH …/{id} {title}`: another name for a channel, from whoever may change who is in it. The event is there when the
+/// name changed. An open channel keeps its own: apps and people join one by asking for its title, so with another it would
+/// be started again beside this one.
+pub fn rename(tx: &mut Tx<'_>, user: &User, org_key: &str, id: &str, input: RenameIn) -> MiniResult<(Value, Option<MessageDraft>)> {
+    let org = find_org(tx, org_key)?;
+    perm::require(tx, user, Perm::ReadOrg, &Target::Org(org.id.clone()))?;
+    let mut conv = tx.conversation_by_id(id)?.filter(|c| c.org_id == org.id).ok_or_else(not_found)?;
+    if !sees_scope(tx, user, &org.id, &conv.scope)? {
+        return Err(not_found());
+    }
+    let (_, scope_target) = scope_target(&org.id, &conv.scope);
+    let admin = perm::can(tx, user, Perm::ManageMembers, &Target::Org(org.id.clone()))?;
+    // Also for whoever started it: taken out, they do not read it any more, so its name is not theirs to change.
+    if !admin && !answers_for(user, &tx.conversation_members(&conv.id)?) {
+        return Err(not_a_member("You are not in this conversation."));
+    }
+    if !admin && !(conv.created_by == user.id && perm::can(tx, user, Perm::WriteMessages, &scope_target)?) {
+        let error = MiniError::forbidden("Only the person who started this channel or an org admin can rename it.");
+        return Err(coded(error, "not_allowed", json!({})));
+    }
+    if conv.kind != ConversationKind::Channel {
+        return Err(MiniError::invalid("Only a channel can be renamed."));
+    }
+    if conv.open {
+        return Err(MiniError::invalid("This channel is found by its name, so the name stays."));
+    }
+    // The people where it started would go on reading the old name.
+    if tx.fed_copy_origin(&conv.id)?.is_some() {
+        let error = MiniError::forbidden("This conversation started outside this organisation: only the people there can rename it.");
+        return Err(coded(error, "not_origin", json!({})));
+    }
+    let title = clean_title(Some(input.title))?.ok_or_else(|| MiniError::invalid("Give the channel a title."))?;
+    if conv.title.as_deref() == Some(title.as_str()) {
+        return Ok((answer(tx, user, &conv)?, None));
+    }
+    tx.conversation_rename(&conv.id, &title)?;
+    conv.title = Some(title);
+    audit(tx, Some(&org.id), Some(user), "conversation.renamed", "conversation", &conv.id, json!({}))?;
+    // Everyone in a channel reads it from its start, so its first message stands for all of them, also before there is one.
+    let event = draft_of(&conv, &user.id, conv.head.max(1), json!({"conversation": conv.id}));
+    Ok((answer(tx, user, &conv)?, Some(event)))
+}
+
 /// One received federation message in a DM, read as the caller's human address, not a bot they own.
 pub(crate) fn received_partner_message(
-    tx: &mut dyn Tx, user: &User, org: &str, conversation: &str, message: &str,
+    tx: &mut Tx<'_>, user: &User, org: &str, conversation: &str, message: &str,
 ) -> MiniResult<FedId> {
     let Open { conv, members } = open(tx, user, org, conversation)?;
     let person = Address::user(&user.id).ok_or_else(not_found)?;
@@ -831,7 +896,7 @@ pub(crate) fn received_partner_message(
 
 /// `GET …/{id}/messages?since=&limit=`: with `since`, the first `limit` messages after it and `more` when there are
 /// others after those; without, the last `limit` and `more` when older ones exist.
-pub fn history(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str, q: HistoryQ) -> MiniResult<Value> {
+pub fn history(tx: &mut Tx<'_>, user: &User, org_key: &str, id: &str, q: HistoryQ) -> MiniResult<Value> {
     let Open { conv, members } = open(tx, user, org_key, id)?;
     let floor = floor(user, &members);
     let limit = q.limit.unwrap_or(DEFAULT_PAGE).clamp(1, MAX_PAGE);
@@ -864,6 +929,15 @@ pub fn history(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str, q: History
     Ok(json!({"conversation": conv.id, "head": conv.head, "messages": messages, "more": more}))
 }
 
+/// `GET …/{id}/messages/{message}`: one message as it reads now, for whoever may read it there: a link to it shows its words.
+/// One from before they joined is not found, as one that never was.
+pub fn one(tx: &mut Tx<'_>, user: &User, org_key: &str, id: &str, message: &str) -> MiniResult<Value> {
+    let Open { conv, members } = open(tx, user, org_key, id)?;
+    let floor = floor(user, &members);
+    let m = tx.message_by_id(message)?.filter(|m| m.conversation_id == conv.id && m.seq > floor).ok_or_else(not_found)?;
+    Ok(json!({"message": message_json(&m)}))
+}
+
 /// Zero-allocation byte counter that short-circuits as soon as serialized JSON exceeds `limit`.
 struct LimitCounter {
     bytes: usize,
@@ -894,18 +968,23 @@ pub(crate) fn draft(conv: &ConversationRow, actor_id: &str, message: Value) -> M
     if exceeds_inline_bytes(&data, INLINE_EVENT_BYTES) {
         data = json!({"conversation": conv.id, "seq": seq, "kind": conv.kind});
     }
+    let seq = seq.as_i64().unwrap_or(0);
+    draft_of(conv, actor_id, seq, data)
+}
+
+/// An event about message `seq` of `conv`, for whoever may read that message.
+pub(super) fn draft_of(conv: &ConversationRow, actor_id: &str, seq: i64, data: Value) -> MessageDraft {
     let (workspace_id, project_id) = match &conv.scope {
         ConversationScope::Org => (None, None),
         ConversationScope::Workspace(w) => (Some(w.clone()), None),
         ConversationScope::Project { workspace, project } => (Some(workspace.clone()), Some(project.clone())),
     };
-    let seq = seq.as_i64().unwrap_or(0);
     MessageDraft { org_id: conv.org_id.clone(), actor_id: actor_id.to_string(), conversation_id: conv.id.clone(), seq, workspace_id, project_id, data }
 }
 
 /// Read only the caller's own committed chat receipt. It is not a send attempt or disclosure of the body,
 /// and absence does not prove a client-side attempt will never arrive.
-pub fn read_send_receipt(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str, client_id: &str) -> MiniResult<Value> {
+pub fn read_send_receipt(tx: &mut Tx<'_>, user: &User, org_key: &str, id: &str, client_id: &str) -> MiniResult<Value> {
     let Open { conv, members } = open(tx, user, org_key, id)?;
     if !(1..=MAX_CLIENT_ID_BYTES).contains(&client_id.len())
         || !client_id.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_')) {
@@ -926,7 +1005,7 @@ pub fn read_send_receipt(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str, 
 /// `POST …/{id}/messages`. Returns the answer and, for a new message, the `message.created` event to publish once the
 /// transaction has committed. A retry with the same `clientId` returns the stored message and announces nothing. A message
 /// for members outside the org is queued for them in the same transaction (`federation::outbox`).
-pub fn send(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str, input: MessageIn, fed: &FedCtx) -> MiniResult<(Value, Option<MessageDraft>)> {
+pub fn send(tx: &mut Tx<'_>, user: &User, org_key: &str, id: &str, input: MessageIn, fed: &FedCtx) -> MiniResult<(Value, Option<MessageDraft>)> {
     let Open { conv, mut members } = open(tx, user, org_key, id)?;
     let from = own_address(user, input.from, fed)?;
     if !members.iter().any(|m| m.address == from) {
@@ -936,7 +1015,9 @@ pub fn send(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str, input: Messag
     let client_id = clean_client_id(input.client_id)?;
     if let Some(key) = &client_id {
         if let Some(m) = tx.message_by_client_id(&conv.id, &user.id, key)? {
-            if m.from != from || m.body != input.body || m.subject != subject || m.reply_to != input.reply_to {
+            // Corrected or taken back since, its words say nothing about which send this was.
+            let changed = m.edited_at.is_some() || m.removed_at.is_some();
+            if m.from != from || m.reply_to != input.reply_to || (!changed && (m.body != input.body || m.subject != subject)) {
                 return Err(coded(MiniError::new(ErrorCode::Conflict, "This clientId was already used for another message."), "client_id_reused", json!({"messageId": m.id})));
             }
             return Ok((json!({"message": message_json(&m)}), None));
@@ -967,12 +1048,17 @@ pub fn send(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str, input: Messag
             other => other.map(String::from),
         },
     };
-    if let Some(parent) = &input.reply_to {
-        let joined = members.iter().find(|m| m.address == from).map_or(0, |m| m.from_seq);
-        tx.message_by_id(parent)?
-            .filter(|p| p.conversation_id == conv.id && p.seq > joined)
-            .ok_or_else(|| MiniError::not_found("The message you reply to is not in this conversation."))?;
-    }
+    let answers = match &input.reply_to {
+        Some(parent) => {
+            let joined = members.iter().find(|m| m.address == from).map_or(0, |m| m.from_seq);
+            let parent = tx
+                .message_by_id(parent)?
+                .filter(|p| p.conversation_id == conv.id && p.seq > joined)
+                .ok_or_else(|| MiniError::not_found("The message you reply to is not in this conversation."))?;
+            Some(parent.from)
+        }
+        None => None,
+    };
     let now = now_ms();
     let hops = hops_for(tx, &conv, &from, now)?;
     if hops > MAX_HOPS {
@@ -988,13 +1074,7 @@ pub fn send(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str, input: Messag
         Address::User { id, .. } => id.as_str(),
         Address::Bot { .. } | Address::System(_) => "",
     };
-    let people = crate::mentions::mentioned_members(tx, &conv.org_id, &input.body, author)?;
-    let mut mentions: BTreeSet<Address> = people.iter().filter_map(|p| Address::user(&p.id)).collect();
-    for b in bot_mentions(&input.body) {
-        if tx.org_member(&conv.org_id, &b.owner())?.is_some_and(|m| m.status == MemberStatus::Active) {
-            mentions.insert(b);
-        }
-    }
+    let (people, mentions) = named_in(tx, &conv.org_id, &input.body, author)?;
 
     let m = MessageRow {
         id: new_id("msg"),
@@ -1006,13 +1086,18 @@ pub fn send(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str, input: Messag
         client_id,
         subject,
         body: input.body,
-        mentions: mentions.into_iter().collect(),
+        mentions,
         reply_to: input.reply_to,
         hops,
         at: now,
+        edited_at: None,
+        removed_at: None,
     };
     tx.message_insert(&m)?;
-    tx.conversation_mark_read(&conv.id, &from, m.seq)?;
+    // What a rule of the team wrote for them is not a sign that they were here: what they had not read stays unread.
+    if m.via.as_deref() != Some(crate::tasks::BY_RULE) || members.iter().any(|x| x.address == from && x.read_seq >= conv.head) {
+        tx.conversation_mark_read(&conv.id, &from, m.seq)?;
+    }
     if !outside.is_empty() {
         let org = match org_opt {
             Some(o) => o,
@@ -1021,16 +1106,21 @@ pub fn send(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str, input: Messag
         federation::outbox::enqueue(tx, &org, &conv, &m, outside, fed.max_pending)?;
     }
     for person in &people {
-        // Anyone who can see an open channel's scope may join it, so a mention brings them in to read it.
-        if conv.open && members.len() < MAX_MEMBERS && !answers_for(person, &members) && sees_scope(tx, person, &conv.org_id, &conv.scope)? {
-            if let Some(a) = Address::user(&person.id) {
-                tx.conversation_add_member(&conv.id, &a, now, 0)?;
-                members.push(ConversationMember { address: a, read_seq: 0, from_seq: 0 });
-            }
+        bring_in(tx, &conv, &mut members, person, now)?;
+    }
+    let told = people.into_iter().chain(also_told(tx, &conv, &members, &from, answers.as_ref())?);
+    let mut heard: BTreeSet<String> = BTreeSet::new();
+    for person in told {
+        if !heard.insert(person.id.clone()) {
+            continue;
         }
-        if answers_for(person, &members) && sees_scope(tx, person, &conv.org_id, &conv.scope)? {
+        if answers_for(&person, &members) && sees_scope(tx, &person, &conv.org_id, &conv.scope)? {
+            if conv.kind == ConversationKind::Dm {
+                // A direct message is one row, its latest, so a long talk never pushes other work out of the inbox.
+                tx.notifications_drop_conversation(&conv.id, &person.id)?;
+            }
             let about = NotificationAbout::Message { conversation: &conv.id, message: &m.id };
-            tx.notification_put(&conv.org_id, about, &person.id, &user.id, &chars(&m.body, NOTIFICATION_CHARS))?;
+            tx.notification_put(&conv.org_id, about, &person.id, &user.id, &excerpt_of(&m.body))?;
         }
     }
 
@@ -1039,8 +1129,62 @@ pub fn send(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str, input: Messag
     Ok((json!({"message": message}), Some(event)))
 }
 
+/// Who a body names: the people (never `author` themselves) and every address, bots included.
+pub(super) fn named_in(tx: &mut Tx<'_>, org_id: &str, body: &str, author: &str) -> MiniResult<(Vec<User>, Vec<Address>)> {
+    let people = crate::mentions::mentioned_members(tx, org_id, body, author)?;
+    let mut all: BTreeSet<Address> = people.iter().filter_map(|p| Address::user(&p.id)).collect();
+    for b in bot_mentions(body) {
+        if tx.org_member(org_id, &b.owner())?.is_some_and(|m| m.status == MemberStatus::Active) {
+            all.insert(b);
+        }
+    }
+    Ok((people, all.into_iter().collect()))
+}
+
+/// Anyone who can see an open channel's scope may join it, so a mention brings them in to read it.
+pub(super) fn bring_in(tx: &mut Tx<'_>, conv: &ConversationRow, members: &mut Vec<ConversationMember>, person: &User, now: i64) -> MiniResult<()> {
+    if conv.open && members.len() < MAX_MEMBERS && !answers_for(person, members) && sees_scope(tx, person, &conv.org_id, &conv.scope)? {
+        if let Some(a) = Address::user(&person.id) {
+            tx.conversation_add_member(&conv.id, &a, now, 0)?;
+            members.push(ConversationMember { address: a, read_seq: 0, from_seq: 0 });
+        }
+    }
+    Ok(())
+}
+
+/// Tells `person` of a message that names them, when they may read it.
+pub(super) fn tell_named(tx: &mut Tx<'_>, conv: &ConversationRow, members: &[ConversationMember], person: &User, m: &MessageRow) -> MiniResult<()> {
+    if answers_for(person, members) && sees_scope(tx, person, &conv.org_id, &conv.scope)? {
+        let about = NotificationAbout::Message { conversation: &conv.id, message: &m.id };
+        tx.notification_put(&conv.org_id, about, &person.id, &m.sender_id, &excerpt_of(&m.body))?;
+    }
+    Ok(())
+}
+
+/// What the inbox shows of a message.
+pub(super) fn excerpt_of(body: &str) -> String {
+    chars(body, NOTIFICATION_CHARS)
+}
+
+/// Who hears of a message without being named in it: the person it answers and, in a direct message, the other person. Only
+/// for what a person wrote themselves: a bot tells someone something by naming them.
+fn also_told(tx: &mut Tx<'_>, conv: &ConversationRow, members: &[ConversationMember], from: &Address, answers: Option<&Address>) -> MiniResult<Vec<User>> {
+    if !matches!(from, Address::User { .. }) {
+        return Ok(Vec::new());
+    }
+    let across = members.iter().map(|m| &m.address).filter(|_| conv.kind == ConversationKind::Dm);
+    let mut out = Vec::new();
+    for a in answers.into_iter().chain(across).filter(|a| *a != from) {
+        if let Address::User { id, host: None } = a {
+            out.extend(tx.user_by_id(id)?);
+        }
+    }
+    Ok(out)
+}
+
 /// `POST …/{id}/read {seq?, as?}`: moves the read mark of one of the caller's addresses forward (to the head by default).
-pub fn mark_read(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str, input: ReadIn, fed: &FedCtx) -> MiniResult<Value> {
+/// What a person has read there is read in their inbox too.
+pub fn mark_read(tx: &mut Tx<'_>, user: &User, org_key: &str, id: &str, input: ReadIn, fed: &FedCtx) -> MiniResult<Value> {
     let Open { conv, members } = open(tx, user, org_key, id)?;
     let who = own_address(user, input.as_address, fed)?;
     let Some(member) = members.iter().find(|m| m.address == who) else {
@@ -1054,7 +1198,7 @@ pub fn mark_read(tx: &mut dyn Tx, user: &User, org_key: &str, id: &str, input: R
 
 /// `GET /orgs/{org}/mailbox?as=`: mail where an address the caller answers for (only `as`, when given) is a member,
 /// unread first, then the most recent.
-pub fn mailbox(tx: &mut dyn Tx, user: &User, org_key: &str, q: MailboxQ, fed: &FedCtx) -> MiniResult<Value> {
+pub fn mailbox(tx: &mut Tx<'_>, user: &User, org_key: &str, q: MailboxQ, fed: &FedCtx) -> MiniResult<Value> {
     let org = find_org(tx, org_key)?;
     perm::require(tx, user, Perm::ReadOrg, &Target::Org(org.id.clone()))?;
     let q = MailboxQ { as_address: q.as_address.map(|a| own_address(user, Some(a), fed)).transpose()? };

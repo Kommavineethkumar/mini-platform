@@ -82,10 +82,13 @@ function nouns(words: readonly string[]): string[] {
 /** `<noun>_id` and `<noun>Id`. */
 const refKeys = (noun: string): string[] => [`${noun}_id`, `${noun}Id`, `${noun}_uuid`, `${noun}Uuid`];
 
-/** The result's JSON: `structuredContent` when the host passes it, else `text` read as JSON. `undefined` when neither. */
+/** The keys a result's JSON stands under: `structured` as the host passes it on (`wrap_result`), `structuredContent` as a server names it. */
+const STRUCTURED = ["structured", "structuredContent"] as const;
+
+/** The result's JSON: what the host passes on beside the text, else `text` read as JSON. `undefined` when neither. */
 export function mcpResultJson(output: unknown): unknown {
   if (!plain(output)) return undefined;
-  if (plain(output.structuredContent) || Array.isArray(output.structuredContent)) return output.structuredContent;
+  for (const k of STRUCTURED) if (plain(output[k]) || Array.isArray(output[k])) return output[k];
   return parseJson(output.text);
 }
 
@@ -240,6 +243,6 @@ export function wallMcpResult(finder: IdFinder, output: unknown): McpWalled {
       })
       .filter((b) => b !== undefined);
   }
-  if (output.structuredContent !== undefined) next.structuredContent = wallJson(output.structuredContent);
+  for (const k of STRUCTURED) if (output[k] !== undefined) next[k] = wallJson(output[k]);
   return { output: found.size ? next : output, found };
 }

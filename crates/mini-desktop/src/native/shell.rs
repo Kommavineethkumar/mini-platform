@@ -25,6 +25,10 @@ impl Native {
         vbox.pack_start(&overlay, true, true, 0);
         overlay.show();
         let view = builder.build_gtk(&overlay)?;
+        crate::gtk_compositing::guard(&view);
+        crate::gtk_window::free_when_closed(&view);
+        crate::gtk_window::enable_spell_checking(&view);
+        crate::tips_gtk::install(&view.webview());
         // Diagnostics: MINI_WEBVIEW_CONSOLE=1 prints the shell's and app frames' console to stdout.
         if std::env::var("MINI_WEBVIEW_CONSOLE").is_ok_and(|v| v == "1") {
             use webkit2gtk::SettingsExt as _;
@@ -49,9 +53,12 @@ pub(super) fn build_shell(contexts: &mut Contexts, window: &Window, spec: ShellS
     let remote = env.is_some();
     setup.engine_clipboard_off |= !desktop_services;
     let steps = setup.build_steps();
+    // Linux: the palette and the tray popover draw their own rounded card, so nothing is painted behind its corners.
+    #[cfg(target_os = "linux")]
+    let vibrant = vibrant || ([PALETTE_WINDOW, MENUBAR_WINDOW].contains(&window_id.as_str()) && crate::gtk_window::see_through());
     #[cfg(not(target_os = "macos"))]
     let _ = env;
-    let size = window.inner_size().to_logical::<f64>(window.scale_factor());
+    let size = Current::content_size(window);
     let full = Bounds { x: 0.0, y: 0.0, w: size.width, h: size.height };
 
     let nav_host = host_url.clone();
@@ -87,6 +94,13 @@ pub(super) fn build_shell(contexts: &mut Contexts, window: &Window, spec: ShellS
         b
     };
     // `with_initialization_script_for_main_only(_, true)` is what `with_initialization_script` does.
+    #[cfg(target_os = "linux")]
+    let builder = if window_id == MENUBAR_WINDOW {
+        let notify = reload_note.clone();
+        builder.with_drag_drop_handler(crate::menubar_files::drops(std::sync::Arc::new(move |a| notify(NativeNote::MenubarDrop(a)))))
+    } else {
+        builder
+    };
     let builder = setup
         .wry_scripts()
         .into_iter()
@@ -133,7 +147,7 @@ pub(super) fn build_shell(contexts: &mut Contexts, window: &Window, spec: ShellS
         }
     })
     .with_new_window_req_handler(move |url, _features| {
-        // `target="_blank"` links in the shell open in the system browser.
+        // `target="_blank"` links in the shell open outside: the system browser, or the mail, phone or messages app.
         if !desktop_services || url.starts_with(&ext_host) {
             return NewWindowResponse::Deny;
         }
@@ -141,7 +155,7 @@ pub(super) fn build_shell(contexts: &mut Contexts, window: &Window, spec: ShellS
             tracing::debug!("a remote environment's shell asked to open a link it may not");
             return NewWindowResponse::Deny;
         }
-        if let Err(e) = crate::ipc::open_external(&url) {
+        if let Err(e) = crate::ipc::open_pressed_link(&url) {
             tracing::debug!("not opening a link from the shell: {}", e.message);
         }
         NewWindowResponse::Deny
@@ -161,9 +175,9 @@ pub(super) fn build_shell(contexts: &mut Contexts, window: &Window, spec: ShellS
     // with no page left to ask for anything, so native is told and loads the shell again ([`NativeNote::ShellGone`]).
     #[cfg(target_os = "macos")]
     let builder = builder.with_on_web_content_process_terminate_handler(move || gone_note(NativeNote::ShellGone { win: gone_win.clone() }));
-    // An app frame saves a file with a Blob and `<a download>`. With no handler, WebKit cancels the download while the
-    // app believes it saved, so it goes to Downloads under a name no file there has yet (as pages' downloads do).
-    #[cfg(target_os = "macos")]
+    // An app frame saves a file with a Blob and `<a download>`. With no handler, WebKit (macOS and Linux) saves nothing while
+    // the app believes it did, so it goes to Downloads under a name no file there has yet (as pages' downloads do).
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
     let builder = if desktop_services {
         builder
             .with_download_started_handler(|_url, path| match downloads_dir() {

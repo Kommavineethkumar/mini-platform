@@ -1,0 +1,274 @@
+{
+ "board": {
+  "title": "Iced tea launch",
+  "goal": "Launch the new iced tea on March 14 with a crowd ready to buy, for $6,000 or less.",
+  "decision": {
+   "title": "Launch through people, not ads",
+   "note": "Creators, cafes and past customers bring buyers. The last ads cost more per sale than the tea earns.",
+   "object": {
+    "is": "signpost"
+   }
+  },
+  "picture": {
+   "title": "What brings people to launch day",
+   "parts": [
+    {
+     "id": "page",
+     "kind": "part",
+     "tag": "sign-ups",
+     "title": "Landing page",
+     "note": "It is live and collects email sign-ups.",
+     "state": "doing",
+     "object": {
+      "is": "screen",
+      "shows": "heart"
+     }
+    },
+    {
+     "id": "creators",
+     "kind": "part",
+     "tag": "videos",
+     "title": "4 local food creators",
+     "value": "$2,400",
+     "note": "All four are signed. Each makes short videos.",
+     "state": "doing",
+     "object": {
+      "is": "people",
+      "count": 4
+     }
+    },
+    {
+     "id": "letter",
+     "kind": "part",
+     "tag": "letter",
+     "title": "Letter to past customers",
+     "value": "9,200 customers",
+     "note": "It goes out a week before the launch. I am writing it now.",
+     "state": "doing",
+     "object": {
+      "is": "letter"
+     }
+    },
+    {
+     "id": "cafes",
+     "kind": "part",
+     "tag": "tasting",
+     "title": "Tasting day at 3 cafes",
+     "value": "$1,800",
+     "note": "People try the tea at our partner cafes.",
+     "state": "todo",
+     "object": {
+      "is": "storefront"
+     }
+    },
+    {
+     "id": "launch",
+     "kind": "choice",
+     "tag": "launch day",
+     "title": "The iced tea goes on sale",
+     "value": "March 14",
+     "note": "Everything else leads here.",
+     "state": "todo",
+     "object": {
+      "is": "calendar",
+      "day": "14"
+     }
+    },
+    {
+     "id": "ads",
+     "kind": "out",
+     "tag": "dropped",
+     "title": "Online ads",
+     "value": "$11 for each $9 sale",
+     "note": "The last ads lost money on every sale.",
+     "object": {
+      "is": "megaphone"
+     }
+    }
+   ],
+   "links": [
+    [
+     "page",
+     "launch"
+    ],
+    [
+     "creators",
+     "launch"
+    ],
+    [
+     "letter",
+     "launch"
+    ],
+    [
+     "cafes",
+     "launch"
+    ]
+   ]
+  },
+  "checks": {
+   "title": "What must be true by March 14",
+   "items": [
+    {
+     "id": "signups",
+     "title": "Enough people sign up",
+     "value": "At least 1,500 sign-ups",
+     "note": "640 so far.",
+     "state": "run",
+     "object": {
+      "is": "dial",
+      "value": 640,
+      "target": 1500,
+      "max": 2000
+     }
+    },
+    {
+     "id": "budget",
+     "title": "We stay inside the budget",
+     "value": "At most $6,000",
+     "note": "$4,200 is committed, so $1,800 is left.",
+     "state": "pass",
+     "object": {
+      "is": "dial",
+      "value": 4200,
+      "limit": 6000,
+      "max": 8000,
+      "unit": "$"
+     }
+    },
+    {
+     "id": "ontime",
+     "title": "The letter goes out on time",
+     "value": "By March 7",
+     "note": "That is one week before the launch.",
+     "state": "todo",
+     "object": {
+      "is": "calendar",
+      "day": "7"
+     }
+    }
+   ]
+  },
+  "steps": [
+   {
+    "id": "s1",
+    "title": "Put the landing page live",
+    "note": "It has 640 sign-ups so far.",
+    "state": "done"
+   },
+   {
+    "id": "s2",
+    "title": "Sign the creators",
+    "note": "Four creators for $2,400.",
+    "state": "done"
+   },
+   {
+    "id": "s3",
+    "title": "Write the customer letter",
+    "note": "I am on this now.",
+    "state": "doing"
+   },
+   {
+    "id": "s4",
+    "title": "Print the cafe signs",
+    "note": "For 3 cafes.",
+    "state": "todo"
+   },
+   {
+    "id": "s5",
+    "title": "Send the letter",
+    "note": "It goes to 9,200 customers, so I will ask you first.",
+    "state": "todo",
+    "asks": true
+   },
+   {
+    "id": "s6",
+    "title": "Hold the tasting day and launch",
+    "note": "March 14 is launch day.",
+    "state": "todo"
+   }
+  ],
+  "thinking": [
+   {
+    "id": "n1",
+    "kind": "thought",
+    "title": "Why no ads?",
+    "note": "The last ads cost $11 for each sale, and the tea sells for $9. More ads would mean more loss."
+   },
+   {
+    "id": "n2",
+    "kind": "noticed",
+    "title": "The old shop page has the winter price",
+    "note": "People could see the wrong price. It is outside this plan, so I left it alone."
+   }
+  ]
+ },
+ "change": {
+  "picture": {
+   "parts": [
+    {
+     "id": "letter",
+     "note": "It is written and goes out a week before the launch, once you say yes.",
+     "state": "wait",
+     "why": "The letter is finished"
+    },
+    {
+     "id": "cafes",
+     "title": "Tasting day at 2 cafes",
+     "value": "$1,200",
+     "why": "One cafe canceled, so the day costs $600 less"
+    }
+   ]
+  },
+  "checks": {
+   "items": [
+    {
+     "id": "signups",
+     "note": "910 so far, up from 640.",
+     "object": {
+      "value": 910,
+      "was": 640
+     },
+     "why": "270 more people signed up"
+    },
+    {
+     "id": "budget",
+     "note": "$3,600 is committed, so $2,400 is left.",
+     "object": {
+      "value": 3600,
+      "was": 4200
+     },
+     "why": "One cafe canceled, which frees $600"
+    }
+   ]
+  },
+  "steps": [
+   {
+    "id": "s1",
+    "note": "It has 910 sign-ups so far."
+   },
+   {
+    "id": "s3",
+    "note": "It is ready for you to read.",
+    "state": "done"
+   },
+   {
+    "id": "s4",
+    "note": "For 2 cafes.",
+    "why": "One cafe canceled"
+   },
+   {
+    "id": "s5",
+    "note": "It goes to 9,200 customers. I need your yes to send it.",
+    "state": "wait"
+   }
+  ],
+  "thinking": [
+   {
+    "id": "n3",
+    "kind": "question",
+    "title": "May I send the letter?",
+    "note": "It is written and goes to 9,200 customers. I need your yes by March 7."
+   }
+  ]
+ }
+}

@@ -23,6 +23,34 @@ use windows::Win32::System::Com::{CoTaskMemFree, IStream, STREAM_SEEK_SET};
 use windows::Win32::UI::Shell::{SHCreateMemStream, SHGetKnownFolderPath, ShellExecuteW, FOLDERID_Downloads, KF_FLAG_DEFAULT};
 use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 
+/// "Animation effects" in Windows' accessibility settings.
+pub fn animation_effects() -> bool {
+    use windows::Win32::UI::WindowsAndMessaging::{SystemParametersInfoW, SPI_GETCLIENTAREAANIMATION, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS};
+    let mut on = windows::core::BOOL(1);
+    // SAFETY: this setting writes one BOOL, and `on` is one. Refused, it keeps the default.
+    let _ = unsafe { SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, Some((&raw mut on).cast()), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0)) };
+    on.as_bool()
+}
+
+/// Battery saver is on.
+pub fn battery_saver() -> bool {
+    use windows::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
+    let mut now = SYSTEM_POWER_STATUS::default();
+    // SAFETY: the call fills the struct it is given.
+    unsafe { GetSystemPowerStatus(&mut now) }.is_ok() && now.SystemStatusFlag == 1
+}
+
+/// The part of the screen at this physical point that windows may use (without the taskbar), physical `(x, y, w, h)`.
+pub fn work_area_at(x: f64, y: f64) -> Option<(f64, f64, f64, f64)> {
+    use windows::Win32::Foundation::POINT;
+    use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MonitorFromPoint, MONITORINFO, MONITOR_DEFAULTTONEAREST};
+    let mut info = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
+    // SAFETY: a plain query; `info` is a live struct of the size it says it is.
+    let ok = unsafe { GetMonitorInfoW(MonitorFromPoint(POINT { x: x as i32, y: y as i32 }, MONITOR_DEFAULTTONEAREST), &mut info) };
+    let r = info.rcWork;
+    (ok.as_bool() && r.right > r.left && r.bottom > r.top).then(|| (f64::from(r.left), f64::from(r.top), f64::from(r.right - r.left), f64::from(r.bottom - r.top)))
+}
+
 /// What sits behind the window's content (the saved choice and its override live in `window_state`, which every
 /// platform builds and tests).
 pub use crate::window_state::Backdrop;
@@ -77,6 +105,19 @@ pub fn is_visible(controller: &webview2_com::Microsoft::Web::WebView2::Win32::IC
     unsafe { controller.IsVisible(&mut v) }.is_ok() && v.as_bool()
 }
 
+/// Put a page above the window's other pages. Each page is a child window of its own; none takes the keyboard by it.
+pub fn to_front(controller: &webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Controller) {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::UI::WindowsAndMessaging::{SetWindowPos, HWND_TOP, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE};
+    let mut holder = HWND::default();
+    // SAFETY: a getter on a live interface, then a call on the window it named; a window already gone answers with an error.
+    unsafe {
+        if controller.ParentWindow(&mut holder).is_ok() {
+            let _ = SetWindowPos(holder, Some(HWND_TOP), 0, 0, 0, 0, SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE);
+        }
+    }
+}
+
 /// Mini shows a window and nothing else: when it was started by double click (it is the only process on its
 /// console) the console window is not wanted. A shell session keeps its console, so logs still print there.
 pub fn detach_console_if_alone() {
@@ -97,11 +138,7 @@ pub fn require_webview2() -> anyhow::Result<()> {
             tracing::debug!(version = %v, "WebView2 runtime found");
             Ok(())
         }
-        Err(_) => anyhow::bail!(
-            "Mini needs the Microsoft Edge WebView2 Runtime, which is not installed on this PC. \
-             Install it from https://developer.microsoft.com/microsoft-edge/webview2/ (the Evergreen Runtime) and start Mini again. \
-             Or run `mini serve` and open the address it prints in a browser."
-        ),
+        Err(_) => Err(crate::start_message::NeedsWebView2.into()),
     }
 }
 

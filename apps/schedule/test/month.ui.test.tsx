@@ -122,7 +122,7 @@ it("month view shows each day's events and opens a day", async () => {
 
   await act(() => need(cell("2024-02-14").querySelector<HTMLButtonElement>(".month-more"), "more").click());
   expect(root.querySelector(".month")).toBeNull();
-  expect(root.querySelector("h1.range")?.textContent).toBe(new Date(2024, 1, 14).toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric", year: "numeric" }));
+  expect(root.querySelector("h1.range")?.textContent).toBe(new Date(2024, 1, 14).toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" }));
   for (const title of ["One", "Two", "Three", "Four", "Five"]) expect(root.textContent).toContain(title);
 });
 
@@ -150,4 +150,22 @@ it("opens an event from its day in the month", async () => {
   await act(() => need(button("Month"), "Month").click());
   await act(() => need(root.querySelector<HTMLButtonElement>('[data-day="2024-02-05"] .month-ev'), "event").click());
   await vi.waitFor(() => expect(document.querySelector<HTMLInputElement>('input[placeholder="What is it?"]')?.value).toBe("Planning"));
+});
+
+it("starts a new event on the day whose open room is pressed, and not where nothing can be added", async () => {
+  const retro = { id: "c", seq: 1, value: ev({ title: "Retro", start: new Date(2024, 1, 20, 15).getTime(), end: new Date(2024, 1, 20, 16).getTime() }) };
+  mock.shared = [retro];
+  const plain = mock.room.getMockImplementation();
+  mock.room.mockImplementation(async (name: string) => ({ ...await plain?.(name), get: (id: string) => (id === "c" ? retro : undefined) }));
+  await start();
+  await act(() => need(button("Month"), "Month").click());
+  const cell = (key: string) => need(root.querySelector<HTMLElement>(`[data-day="${key}"]`), key);
+  // An event in the day opens itself.
+  await act(() => need(cell("2024-02-20").querySelector<HTMLElement>(".month-ev"), "event").click());
+  expect(document.querySelector('[role="dialog"]')?.textContent).toContain("Edit event");
+  await act(() => need(button("Cancel"), "Cancel").click());
+  await act(() => cell("2024-02-20").click());
+  expect(document.querySelector('[role="dialog"]')?.textContent).toContain("New event");
+  expect(document.querySelector<HTMLInputElement>('[role="dialog"] input[type="date"]')?.value).toBe("2024-02-20");
+  expect(document.querySelector<HTMLInputElement>('[role="dialog"] input[type="time"]')?.value).toBe("09:00");
 });

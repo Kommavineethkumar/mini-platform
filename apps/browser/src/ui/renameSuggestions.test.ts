@@ -16,3 +16,16 @@ it("drops repeats and keeps at most three", () => {
   expect(renameSuggestions("A - a - B - C - D")).toEqual(["A", "B", "C"]);
   expect(renameSuggestions("Docs - Docs - Home")).toEqual(["Docs", "Home"]);
 });
+
+it("offers the site's name last, unless the title already says it", () => {
+  expect(renameSuggestions("Pull requests", "https://github.com/pulls")).toEqual(["Github"]);
+  expect(renameSuggestions("Pull requests · GitHub", "https://github.com/pulls")).toEqual(["Pull requests", "GitHub"]);
+  expect(renameSuggestions("A - B - C - D", "https://news.bbc.co.uk/x")).toEqual(["A", "B", "Bbc"]);
+  expect(renameSuggestions("", "https://en.wikipedia.org/wiki/Tea")).toEqual(["Wikipedia"]);
+});
+
+it("offers no site for an address, this computer or one of Mini's own pages", () => {
+  for (const url of ["http://192.168.1.4:8080/", "http://localhost:3000/", "http://[::1]/", "mini://history", ""]) {
+    expect(renameSuggestions("Dashboard", url)).toEqual([]);
+  }
+});

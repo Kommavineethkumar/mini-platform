@@ -3,21 +3,32 @@
 // Presence comes from the host's `portal.collab.presence` events. All the rules live in `inboxLogic.ts`.
 
 import { computed, effect, signal } from "@preact/signals";
-import type { MiniEvent, OrgNotification } from "@mini/types";
+import type { AppNotification, MiniEvent } from "@mini/types";
 import { api, explain } from "../api/client";
 import { announce } from "./announce";
-import { arrivalSentence, arrivals, applyPresence, markRead, mergeOrg, onlineIn, pruneBook, sameWork, targetOf, toItems, unreadCount, type InboxItem, type PresenceBook, type PresenceEvent } from "./inboxLogic";
+import { arrivalSentence, arrivals, applyPresence, hush, leadsTo, markRead, mergeOrg, onlineIn, pruneBook, isDiscussion, noteTitle, sameWork, targetOf, toItems, unreadCount, waiting, workKey, type InboxItem, type InboxNote, type PresenceBook, type PresenceEvent } from "./inboxLogic";
+import { bellWaiting, wireBell } from "./inboxBell";
+import { inSight, keepBack, muteInSight } from "./inboxMuteLogic";
+import { mutes, wireMutes } from "./inboxMutes";
+import { backWords, beyond, putAway } from "./inboxSnoozeLogic";
+import { snoozeNow, snoozes, unsnooze, wireSnoozes } from "./inboxSnoozes";
+import { noteWords, openDiscussed } from "./itemDiscussions";
+import { openShared } from "./sharedItems";
 import { resolveContext, sameContext } from "./contextSwitch";
-import { contexts, eventTaps, openView, failToast, toast } from "./store";
+import { appById, contexts, eventTaps, openView, failToast, toast, windowAttended } from "./store";
 import { visibleInterval } from "./visibleInterval";
 import { focusDimActive } from "./focusDimSignals";
 
 export const inboxOpen = signal(false);
+/** Someone's request to share an app, open in front of the person who may let it through (frame/AppReview.tsx). */
+export const appReview = signal<{ account: string; org: string; note: AppNotification } | null>(null);
 export const inboxItems = signal<InboxItem[]>([]);
 export const inboxLoading = signal(false);
 export const inboxError = signal<string | null>(null);
 const now = signal(Date.now());
 const book = signal<PresenceBook>(new Map());
+
+const bareId = (id: string): string => id.slice(id.lastIndexOf("/") + 1);
 
 /** The organisation the inbox reads: the active team context, or `null` when the person is not connected to one. */
 export const inboxTeam = computed(() => {
@@ -29,10 +40,29 @@ export const inboxTeam = computed(() => {
   return acct && org ? { account: acct.id, org: org.id, orgName: org.name } : null;
 });
 
-export const inboxUnread = computed(() => unreadCount(inboxItems.value));
+/** What is snoozed, taken out first: what the person set aside themselves is not kept back by a mute when it is due. */
+const awake = computed(() => putAway(inboxItems.value, snoozes.value, snoozeNow.value));
+export const inboxSnoozed = computed(() => awake.value.away);
+/** The work (`workKey`) that is back from a snooze and not looked at yet. */
+export const inboxBack = computed(() => awake.value.back);
+/** This organisation's mutes, and the rows they leave and keep back. What rings, counts or shows outside the Snoozed and Muted groups reads `inboxHeard`. */
+export const inboxMutes = computed(() => { const t = inboxTeam.value; return t ? mutes.value.filter((m) => m.account === t.account && bareId(m.org) === bareId(t.org) && muteInSight(contexts.value, m)) : []; });
+const sorted = computed(() => {
+  const { here, back } = awake.value, due = back.size ? here.filter((i) => back.has(workKey(i))) : [];
+  const { heard, held } = keepBack(due.length ? here.filter((i) => !back.has(workKey(i))) : here, inboxMutes.value, (account) => noteWords.me?.(account));
+  return { heard: [...due, ...heard], held };
+});
+export const inboxHeard = computed(() => sorted.value.heard);
+export const inboxHeld = computed(() => sorted.value.held);
+/** Of `items`, what the bell counts and Mini brings up: all of it, or only what waits on the person and what they snoozed until now (state/inboxBell.ts). */
+export function counted(items: readonly InboxItem[]): readonly InboxItem[] {
+  if (!bellWaiting.value) return items;
+  const due = inboxBack.value, waits = new Set(waiting(items, noteWords).map((i) => i.key));
+  return items.filter((i) => waits.has(i.key) || due.has(workKey(i)));
+}
+export const inboxUnread = computed(() => unreadCount(counted(inboxHeard.value)));
 export const teammatesOnline = computed(() => onlineIn(book.value, contexts.value?.active, now.value));
 
-const bareId = (id: string): string => id.slice(id.lastIndexOf("/") + 1);
 let known: Set<string> | null = null;
 let teamKey = "";
 const locallyRead = new Set<string>();
@@ -45,16 +75,19 @@ export async function refreshInbox(): Promise<void> {
   const seq = ++reading;
   inboxLoading.value = true;
   try {
-    const r = await api.portal<{ notifications?: OrgNotification[] }>(team.account, "GET", `orgs/${encodeURIComponent(team.org)}/notifications`);
+    const r = await api.portal<{ notifications?: InboxNote[] }>(team.account, "GET", `orgs/${encodeURIComponent(team.org)}/notifications?apps=1`);
     if (seq !== reading || inboxTeam.peek()?.org !== team.org) return;
-    const incoming = toItems(team.account, team.org, team.orgName, Array.isArray(r.notifications) ? r.notifications : []);
+    const incoming = hush(toItems(team.account, team.org, team.orgName, Array.isArray(r.notifications) ? r.notifications : []), noteWords.me?.(team.account));
     const merged = mergeOrg(inboxItems.peek(), team.account, team.org, incoming, locallyRead);
     const fresh = arrivals(known, incoming.filter((i) => !locallyRead.has(i.key)));
     known = new Set(merged.map((i) => i.key));
+    merged.push(...beyond(incoming, snoozes.peek(), team.account, team.org).filter((i) => inSight(contexts.peek(), i)));
     inboxItems.value = merged;
     inboxError.value = null;
+    const heard = new Set(inboxHeard.peek().map((i) => i.key)), aloud = counted(fresh.filter((i) => heard.has(i.key)));
+    // With no window in front it waits for the one catch-up (inboxCatchUp.ts).
     // During a focus block (labs.focusdim) new rows are not read out: mentions and reviews show as the band chip's soft dot.
-    if (fresh.length && !inboxOpen.peek() && !focusDimActive.peek()) announce(arrivalSentence(contexts.peek(), fresh, Date.now()), { key: "inbox", coalesceMs: 6000 });
+    if (aloud.length && windowAttended() && !inboxOpen.peek() && !focusDimActive.peek()) announce(arrivalSentence(contexts.peek(), aloud, Date.now(), noteWords), { key: "inbox", coalesceMs: 6000 });
   } catch (e) {
     if (seq === reading) inboxError.value = explain(e);
   } finally {
@@ -65,10 +98,12 @@ export async function refreshInbox(): Promise<void> {
 /**
  * `POST /orgs/{org}/notifications/{id}/read` for every unread notification about the same work as `key` (one row of the
  * inbox). They are marked read at once; any the portal refuses are put back. Read state lives on the portal, so it holds
- * across reopen, reconnect and other devices.
+ * across reopen, reconnect and other devices. `which`: only these of them.
  */
-export async function markInboxRead(key: string): Promise<void> {
-  const unread = sameWork(inboxItems.peek(), key).filter((i) => i.note.readAt === null);
+export async function markInboxRead(key: string, upTo = Number.POSITIVE_INFINITY, which: (n: InboxNote) => boolean = () => true): Promise<void> {
+  const it = inboxItems.peek().find((i) => i.key === key);
+  if (it) void unsnooze(workKey(it));
+  const unread = sameWork(inboxItems.peek(), key).filter((i) => i.note.readAt === null && i.note.createdAt <= upTo && which(i.note));
   if (!unread.length) return;
   const at = Date.now();
   let next = inboxItems.peek();
@@ -88,10 +123,48 @@ export async function markInboxRead(key: string): Promise<void> {
  * Open what a row is about through `openView` (Team Board's task sheet, Canvas's chat, or Portal's Messages), and mark
  * the row's work read. A row in another workspace switches there first (`openView` returns no id for that).
  */
-export function openInboxItem(key: string): void {
+export function openInboxItem(key: string, how: { conversation?: boolean } = {}): void {
   const it = inboxItems.peek().find((i) => i.key === key);
-  if (!it) return;
+  if (it) openItem(it, how);
+}
+/** The same for something that is no notification, such as a question the reader asked. */
+export function openItem(it: InboxItem, { conversation = false }: { conversation?: boolean } = {}): void {
+  const { key } = it;
+  // Letting someone share an app is one yes or no, asked where the person is.
+  if (it.note.kind === "app_review") { inboxOpen.value = false; appReview.value = { account: it.account, org: it.org, note: it.note }; void markInboxRead(key); return; }
+  // Already added since: open it.
+  if (it.note.kind === "app_shared") {
+    const own = appById.peek().get(it.note.packageId);
+    if (own?.enabled) { inboxOpen.value = false; void markInboxRead(key); openView({ appId: own.id }); return; }
+  }
   const t = targetOf(it);
+  // A mention in an item's discussion: the item, with the discussion beside it. One that leads to no item is read in Portal.
+  if (isDiscussion(it.note)) {
+    const { workspaceId, projectId } = it.note, bare = bareId(workspaceId ?? "");
+    const at = bare ? resolveContext(contexts.peek(), { account: it.account, org: bareId(it.org), workspace: `${it.account}/${bare}`, ...(projectId ? { project: bareId(projectId) } : {}) }) : null;
+    // A project this person no longer sees would read as its workspace, which has other discussions.
+    if (at && (!projectId || at.project)) {
+      inboxOpen.value = false;
+      void openDiscussed(it.note.title ?? "", at).then((opened) => {
+        if (opened || openView({ appId: t.appId, viewId: t.viewId, params: t.params }) !== null) void markInboxRead(key);
+      });
+      return;
+    }
+  }
+  // A message about a place in an item: that place. The conversation is a line under More, and what opens when the item is not to be had here.
+  const link = conversation ? null : leadsTo(it.note, noteWords), own = link && appById.peek().get(link.app);
+  if (link?.workspace && own?.enabled) {
+    const at = resolveContext(contexts.peek(), { account: it.account, org: bareId(it.org), workspace: `${it.account}/${link.workspace}`, ...(link.project ? { project: link.project } : {}) });
+    if (at && (!link.project || at.project)) {
+      const switching = !sameContext(at, contexts.peek()?.active);
+      if (openShared(link.app, link.key, link.view, at) !== null || switching) {
+        inboxOpen.value = false;
+        // Only this place was seen: what the same conversation says of others stays unread.
+        void markInboxRead(key, undefined, (n) => { const l = leadsTo(n, noteWords); return l?.app === link.app && l.key === link.key && l.workspace === link.workspace; });
+        return;
+      }
+    }
+  }
   // a workspace the person no longer has resolves to nothing: that is not a switch, and the row stays as it is
   const there = t.context ? resolveContext(contexts.peek(), t.context) : null;
   const switching = there !== null && !sameContext(there, contexts.peek()?.active);
@@ -113,13 +186,20 @@ let readTimer: ReturnType<typeof setTimeout> | undefined;
 export function wireInbox(): void {
   if (wired) return;
   wired = true;
+  wireMutes();
+  wireSnoozes();
+  wireBell();
+  const soon = (): void => { clearTimeout(readTimer); readTimer = setTimeout(() => { void refreshInbox(); }, 400); };
   eventTaps.add((ev: MiniEvent) => {
     if (ev.type === "portal.event") {
       const team = inboxTeam.peek();
-      if (team && ev.account === team.account && typeof ev.orgId === "string" && bareId(ev.orgId) === bareId(team.org)) {
-        clearTimeout(readTimer);
-        readTimer = setTimeout(() => { void refreshInbox(); }, 400);
-      }
+      if (team && ev.account === team.account && typeof ev.orgId === "string" && bareId(ev.orgId) === bareId(team.org)) soon();
+    } else if (ev.type === "portal.resync" || ev.type === "events.lagged" || ev.type === "contexts.changed") {
+      // News was missed, or what this person can see is not what it was: the list may hold what is no longer theirs.
+      if (!ev.account || inboxTeam.peek()?.account === ev.account) soon();
+    } else if (ev.type === "inbox.read") {
+      // A conversation was read in an app, and its rows with it.
+      if (inboxTeam.peek()?.account === ev.account) soon();
     } else if (ev.type === "portal.collab.presence") {
       book.value = applyPresence(book.peek(), ev as unknown as PresenceEvent, Date.now());
     }
@@ -136,6 +216,15 @@ export function wireInbox(): void {
     inboxError.value = null;
     if (!team) inboxOpen.value = false;
     if (team) void refreshInbox();
+  });
+  // A row whose time has come is said once, in the window that is in front. One that came back because something new arrived is that news.
+  let away = new Set<string>();
+  effect(() => {
+    const now = new Set(inboxSnoozed.value.map((a) => a.snooze.item.key)), was = away;
+    away = now;
+    const due = snoozes.peek().filter((s) => was.has(s.item.key) && !now.has(s.item.key) && s.until <= snoozeNow.peek() && snoozeNow.peek() - s.until < 60_000); // later than that, the person was away: inboxCatchUp.ts says it
+    if (!due.length || inboxOpen.peek() || !windowAttended() || focusDimActive.peek()) return;
+    toast(backWords(noteTitle(due[0].item, noteWords), due.length - 1), { icon: "clock", private: true, ttl: 12_000, action: due.length > 1 ? "Open inbox" : "Open", onAction: () => { if (due.length > 1) openInbox(); else openInboxItem(due[0].item.key); } });
   });
   // Presence ages out only for someone looking at it: paused while the window is hidden, caught up when it is shown.
   visibleInterval(() => {

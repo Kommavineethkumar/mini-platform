@@ -22,6 +22,7 @@ const BROWSER_TAB_ACTIONS: NonNullable<SbEntry["actions"]> = [
   { id: "group:new", label: "Add to new group" },
   { id: "copyLink", label: "Copy link" },
   { id: "copyMarkdownLink", label: "Copy as Markdown link" },
+  { id: "bookmarkTabs:window", label: "Bookmark all tabs" },
   { id: "splitTab", label: "Open in Split Pane" },
   { id: "windowTab", label: "Open in New Window" },
   { id: "mute", label: "Mute Tab" },
@@ -46,7 +47,7 @@ describe("a Browser tab's row menu", () => {
   it("keeps the rows at rest within the budget: what to do, how to organise, More…, then Close", () => {
     open(tab());
     expect(rows().length).toBeLessThanOrEqual(MENU_BUDGET);
-    expect(words()).toEqual(["Open", "Make a stack…", "Snooze…", MORE_LABEL, "Close"]);
+    expect(words()).toEqual(["Open", "Make a group…", "Snooze…", MORE_LABEL, "Close"]);
   });
 
   it("More… shows every one of the app's rows in place, and the menu stays open", () => {
@@ -55,8 +56,20 @@ describe("a Browser tab's row menu", () => {
     expect(menu()).not.toBeNull();
     expect(row(MORE_LABEL)).toBeUndefined();
     const shown = words();
-    for (const a of BROWSER_TAB_ACTIONS.filter((x) => !x.id.startsWith("snooze:") && x.id !== "close")) expect(shown, a.label).toContain(a.label);
+    for (const a of BROWSER_TAB_ACTIONS.filter((x) => !x.id.startsWith("snooze:") && x.id !== "close" && x.id !== "group:new")) expect(shown, a.label).toContain(a.label);
     expect(shown.at(-1)).toBe("Close");
+  });
+
+  it("offers a new group once: the shell's own row, or the app's on a tab the shell's row does not take", () => {
+    open(tab());
+    act(() => row(MORE_LABEL)?.click());
+    expect(words()).toContain("Make a group…");
+    expect(words()).not.toContain("Add to new group");
+    act(() => render(null, root));
+    open(tab({ group: { id: "g1", title: "Trip" } }));
+    act(() => row(MORE_LABEL)?.click());
+    expect(words()).not.toContain("Make a group…");
+    expect(words()).toContain("Add to new group");
   });
 
   it("after More…, the keyboard lands on the first row it showed, not on the page", () => {
@@ -77,7 +90,7 @@ describe("a Browser tab's row menu", () => {
 
   it("an app row that is the menu's only extra is not folded, and a destructive app row stays last at rest", () => {
     open(tab({ actions: [{ id: "pin", label: "Pin tab" }, { id: "closeGroup", label: "Close group", destructive: true }] }));
-    expect(words()).toEqual(["Open", "Make a stack…", "Snooze…", "Pin tab", "Close", "Close group"]);
+    expect(words()).toEqual(["Open", "Make a group…", "Snooze…", "Pin tab", "Close", "Close group"]);
   });
 
   it("a row the app publishes still runs from behind More…", () => {
@@ -103,7 +116,7 @@ describe("a row's marks", () => {
 
   it("draws only the most important mark at rest and lists the others in the tooltip", () => {
     draw(session({ loading: true, audible: true, badge: 3 }));
-    expect(root.querySelector('.sb-right .mini-spin[aria-label="Working"]')).not.toBeNull();
+    expect(root.querySelector(".sb-right .sb-run[data-run=working]")).not.toBeNull();
     expect(root.querySelector(".sb-dot")).toBeNull();
     expect(root.querySelector('[title="Playing audio"]')).toBeNull();
     expect(root.querySelector(".sb-right .sb-meta.num")).toBeNull();
@@ -131,5 +144,14 @@ describe("a row's marks", () => {
     const item = root.querySelector(".sb-item");
     expect(item?.hasAttribute("data-rest-scope")).toBe(true);
     expect([...root.querySelectorAll(".sb-hov .sb-x")].map((b) => [b.getAttribute("aria-label"), b.getAttribute("data-rest")])).toEqual([["Snooze Design doc", "hover"], ["Close Design doc", "hover"]]);
+  });
+});
+
+describe("a key hint on an app's own row", () => {
+  it("draws the key the app sent beside its row, and nothing beside a row without one", () => {
+    open(tab({ actions: [{ id: "pin", label: "Pin tab", hint: "⌘D" }, { id: "copyLink", label: "Copy link" }] }));
+    act(() => { (row(MORE_LABEL) as HTMLElement | undefined)?.click(); });
+    expect(row("Pin tab")?.textContent).toContain("⌘D");
+    expect(row("Copy link")?.textContent).not.toContain("⌘");
   });
 });

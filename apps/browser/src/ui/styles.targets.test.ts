@@ -27,6 +27,11 @@ describe("toolbar hit targets and narrow bar", () => {
     expect(narrow).toMatch(/\.br-bar \.id-chip \.id-name \{ display: none; \}/);
     expect(narrow).toMatch(/\.br-bar \.eng-chip \{[^}]*min-width: 28px/);
   });
+  it("on a narrow bar Not secure is its warning mark alone, and the file has no selector left without its rule", () => {
+    const narrow = css.slice(css.indexOf("@media (max-width: 520px)"));
+    expect(narrow).toMatch(/^ {2}\.omni-warn \{ display: none; \}/m);
+    expect(css).not.toMatch(/,[ \t]*\/\*/);
+  });
 });
 
 describe("list row controls rest hidden", () => {
@@ -46,9 +51,15 @@ describe("list row controls rest hidden", () => {
 describe("Bookmarks in a narrow pane", () => {
   it("gives the results the full pane and lets the folder toolbar wrap without hiding controls", () => {
     expect(css).toMatch(/^\.bm-manager \{[^}]*container: bookmark-manager \/ inline-size/m);
-    const narrow = present(/@container bookmark-manager \(max-width: 640px\) \{([\s\S]*?)^\}/m.exec(css))[1];
+    const narrow = present(/@container bookmark-manager \(max-width: 49\.25em\) \{([\s\S]*?)^\}/m.exec(css))[1];
     expect(narrow).toMatch(/\.bm-layout \{[^}]*flex-direction: column/);
     expect(narrow).toMatch(/\.bm-tools \{[^}]*flex-wrap: wrap/);
     expect(narrow).not.toMatch(/display: none|visibility: hidden/);
   });
+});
+
+it("a narrow find bar gives why it found nothing a line of its own, not three words of it", () => {
+  const rule = present(/^ {2}\.find-bar > \.find-msg \{[^}]*\}/m.exec(css))[0];
+  expect(rule).toMatch(/flex: 1 0 100%/);
+  expect(rule).toMatch(/white-space: normal/);
 });

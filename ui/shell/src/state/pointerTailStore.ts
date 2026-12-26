@@ -12,7 +12,9 @@
 //   Open    an entry lands in the pane that owns it, or splits beside the focused pane (the island card's rule, `landThen`), and
 //           is opened there; the actions an entry declared are routed exactly as the island routes them (state/islandActivities.ts)
 //   Review  an approval is only a mark: it opens the shell's approval card (or Requests); the tail never answers one
-// While the window is not focused, and on touch, the tail is not shown and the island is the status, as before.
+// While the window is not focused, and on touch, the tail is not shown and the island is the status, as before. Mini's own menu bar
+// window takes the keyboard too, but the person is still in Mini: the tail keeps its place while it is open. With nothing to say the
+// island keeps out of the bar either way (`islandTailed`), so what stands there does not change with the focus.
 import { computed, signal } from "@preact/signals";
 import type { InvokeResponse } from "@mini/types";
 import { readCaret } from "@mini/sdk/tail";
@@ -26,6 +28,8 @@ import { audienceContext } from "./audience";
 import { activityNow, activityState, routeAct } from "./islandActivities";
 import { landThen } from "./islandControlsStore";
 import { presented } from "./islandPresented";
+import { menubarHasPerson } from "./desktopBridge";
+import { islandSettled } from "./tideSettledIsland";
 import { labPointerTail } from "./labSignals";
 import {
   AGENT_APP, EDGE, HOLD_MS, PARK_MS, SLOP, caretAt as placeAtCaret, followAt, paneFor, parkAt, reaching, runsFrom, tailItems,
@@ -45,6 +49,9 @@ export const OUT_GRACE_MS = 200;
 export const FRAME_MIN_MS = 16;
 /** A frame's Shift+Esc opens the menu at most this often. */
 export const FRAME_UNFURL_MS = 300;
+/** How long the window may be without the keyboard before the tail gives the status back: the desktop says a moment after the blur
+ *  that it was Mini's own menu bar window that took it. */
+export const BLUR_GRACE_MS = 150;
 
 export interface TailDeps {
   /** The panes on screen, in the window's coordinates. */
@@ -124,6 +131,9 @@ export const tailSize = signal<Size>({ w: 150, h: 28 });
 export const tailWatched = computed(() => labPointerTail.value && !coarsePointer.value && !tabletMode.value);
 /** The tail takes the island's place: it can be the status here (`tailWatched`) and the window is focused. */
 export const tailShown = computed(() => tailWatched.value && tailFocused.value);
+/** The island's pill keeps out of the top bar, which then has Voice alone (frame/Island.tsx, frame/voice/IslandHost.tsx): the tail is
+ *  the status, or there is none to give. */
+export const islandTailed = computed(() => tailShown.value || (tailWatched.value && presented().length === 0 && islandSettled().length === 0));
 /** What it shows: the island's own list, the Agent's runs named. */
 export const tailList = computed<TailItem[]>(() => tailItems(presented(), runsFrom(entries.value), activityNow.value));
 
@@ -135,6 +145,7 @@ let caretPointer: Pt | null = null;
 let parkTimer: ReturnType<typeof setTimeout> | null = null;
 let holdTimer: ReturnType<typeof setTimeout> | null = null;
 let outTimer: ReturnType<typeof setTimeout> | null = null;
+let blurTimer: ReturnType<typeof setTimeout> | null = null;
 let holdFrom: Pt | null = null;
 /** When each frame last got a report of each kind through (`item:kind`), against a hostile frame's flood. */
 const frameSeen = new Map<string, number>();
@@ -352,13 +363,23 @@ export function actItem(item: TailItem, action: string): void {
 // ---------------------------------------------------------------- wiring
 
 function syncFocus(): void {
+  blurTimer = clear(blurTimer);
   const on = deps.focused();
-  tailFocused.value = on;
   if (!on) { cancelHold(); closeTail(); }
+  // Mini's own menu bar window has the keyboard: as it was, whether the person came from this window or from another app.
+  if (!on && menubarHasPerson.peek()) return;
+  tailFocused.value = on;
+}
+/** The keyboard may have gone: the menu folds at once, and the status is given back when it is gone for good. */
+function lostFocus(): void {
+  if (deps.focused()) return;
+  cancelHold(); closeTail();
+  blurTimer = clear(blurTimer);
+  blurTimer = setTimeout(syncFocus, BLUR_GRACE_MS);
 }
 
 function resetState(): void {
-  parkTimer = clear(parkTimer); holdTimer = clear(holdTimer); outTimer = clear(outTimer);
+  parkTimer = clear(parkTimer); holdTimer = clear(holdTimer); outTimer = clear(outTimer); blurTimer = clear(blurTimer);
   pointer = null; lastMove = null; caret = null; caretPointer = null; holdFrom = null; frameSeen.clear();
   tailOpen.value = false; tailSteer.value = null; tailHolding.value = false; tailParked.value = true;
 }
@@ -378,7 +399,7 @@ function listen(win: Window): () => void {
     e.preventDefault();
     toggleTail();
   };
-  const blur = () => { setTimeout(syncFocus, 0); };
+  const blur = () => { setTimeout(lostFocus, 0); };
   const resize = () => place();
   win.addEventListener("pointermove", move, { capture: true, passive: true });
   win.addEventListener("pointerout", out, { capture: true, passive: true });
@@ -389,7 +410,11 @@ function listen(win: Window): () => void {
   win.addEventListener("blur", blur);
   win.document.addEventListener("visibilitychange", syncFocus);
   win.addEventListener("resize", resize);
+  // Mini's own menu bar window closed: the keyboard is back here in a moment, or the person went elsewhere.
+  let was = menubarHasPerson.peek();
+  const unsubPopover = menubarHasPerson.subscribe((open) => { if (was && !open) lostFocus(); was = open; });
   return () => {
+    unsubPopover();
     win.removeEventListener("pointermove", move, { capture: true });
     win.removeEventListener("pointerout", out, { capture: true });
     win.removeEventListener("input", typed, true);

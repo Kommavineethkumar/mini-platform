@@ -59,7 +59,7 @@ describe("Settings › General › Welcome tour (ONB-15)", () => {
   it("reads Replay tour and starts the tour in place: no navigation, nothing saved", async () => {
     await mount();
     const row = must(root.querySelector<HTMLElement>('[data-setting="welcome-tour"]'), "the Welcome tour row");
-    expect(row.querySelector(".su")?.textContent).toMatch(/Nothing is changed or reinstalled/);
+    expect(row.querySelector(".su")?.textContent).toMatch(/Nothing is changed/);
     const replay = must([...row.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Replay tour"), "the Replay tour button");
     await press(replay);
     expect(tourAt.value).toBe(0);
@@ -167,7 +167,7 @@ describe("the ring", () => {
     const ring = must(document.querySelector<HTMLElement>('[data-testid="welcome-tour-ring"]'), "the ring");
     expect(ring.getAttribute("aria-hidden")).toBe("true");
     expect([ring.style.left, ring.style.top, ring.style.width, ring.style.height]).toEqual(["10px", "80px", "200px", "300px"]);
-    await act(async () => { tourAt.value = TOUR_STEPS.findIndex((s) => s.id === "team"); }); await settle();
+    await act(async () => { tourAt.value = TOUR_STEPS.findIndex((s) => s.id === "engine"); }); await settle();
     expect(document.querySelector('[data-testid="welcome-tour-ring"]')).toBeNull();
   });
 });

@@ -13,33 +13,24 @@
 // person did on the map (or what the host's refusal says): it never asks for access, never grants it, never changes a grant
 // and stores nothing. The one thing it offers is a way to the Agent's page in the Library.
 
+import { capBack, capLost, libraryTargetFor, refusedAccess, type AccessWord } from "@mini/sdk/access-taken";
+
+export { refusedAccess, type AccessWord };
+
 /** The Agent's reach into the workspace folder (manifest: read only, rooted at the workspace). */
 export const FOLDER_CAP = "host.fs";
 
-export interface AccessWord { lost: readonly string[]; back: readonly string[] }
-
 /** True when `change` takes the folder away (and does not give it back in the same word). */
-export const folderLost = (change: AccessWord): boolean =>
-  change.lost.includes(FOLDER_CAP) && !change.back.includes(FOLDER_CAP);
+export const folderLost = (change: AccessWord): boolean => capLost(change, FOLDER_CAP);
 
 /** True when `change` gives the folder back (and does not take it away in the same word). */
-export const folderBack = (change: AccessWord): boolean =>
-  change.back.includes(FOLDER_CAP) && !change.lost.includes(FOLDER_CAP);
-
-/**
- * True when the host refused a call because the grant is gone. `capability_not_declared` is left out: that is an older copy of
- * the app, which only an update fixes.
- */
-export const refusedAccess = (e: unknown): boolean => (e as { code?: unknown } | null)?.code === "capability_not_granted";
+export const folderBack = (change: AccessWord): boolean => capBack(change, FOLDER_CAP);
 
 /** The one line a view shows in place of the folder's content while it is taken. */
 export const TAKEN_LINE = "Mini no longer has access to Files for the Agent. Put it back in Library.";
 
 /** Where "Open in Library" goes: the Agent's own page in the Library, at what it can reach. It only opens the page. */
-export function libraryTarget(now = Date.now()) {
-  // `n` makes each press a new opening, so pressing again after closing the page opens it again.
-  return { app: "core", view: "library", params: { appId: "dev.mini.agent", section: "granted", n: now } };
-}
+export const libraryTarget = (now = Date.now()) => libraryTargetFor("dev.mini.agent", now);
 
 /**
  * What a listener is told. `moved` (round one hundred and fifty-one): the workspace in view changed, so whatever a view read of

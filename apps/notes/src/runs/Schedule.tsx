@@ -2,6 +2,7 @@
 // note's text as it was when the person pressed Schedule (or Update schedule); that copy is what runs, unattended, so an
 // edit to the note (the person's, or someone else's in a team space) never runs until they schedule it again. The form says
 // what will run, when and how before anything is scheduled; nothing here schedules without the person's press.
+import { sayDate, SHORT_MONTHS } from "@mini/sdk/days";
 import { Button, Checkbox, Field, Icon, Select } from "@mini/kit";
 import { useState } from "preact/hooks";
 import { clockWords, scheduleWords, type NoteScheduleForm, type NoteScheduleKind, type NoteScheduleView, type RecipeNoteDraft } from "@mini/sdk/runs";
@@ -13,12 +14,12 @@ const WEEK = [1, 2, 3, 4, 5, 6, 0];
 const HOURS = [1, 2, 3, 4, 6, 8, 12, 24];
 
 const MODE_WORDS: Record<RecipeNoteDraft["mode"], { name: string; what: string }> = {
-  read: { name: "Read", what: "only steps that read run; anything that changes something is skipped." },
-  ask: { name: "Ask", what: "changes inside Mini go ahead; steps that send data out or delete are skipped, since nobody is there to say OK." },
-  full: { name: "Full", what: "every step it lists runs, within your rules. A rule that asks first still waits for your OK." },
+  read: { name: "Look only", what: "only steps that read run; anything that changes something is skipped." },
+  ask: { name: "Make changes in Mini", what: "changes inside Mini go ahead; steps that send data out or delete are skipped, since nobody is there to say OK." },
+  full: { name: "Run every step", what: "every step it lists runs, within your rules. A rule that asks first still waits for your OK." },
 };
 
-/** When the next run is, in words: "today at 8:00", "tomorrow at 8:00", "Tuesday at 8:00", "21 Dec at 8:00". */
+/** When the next run is, in words: "today at 8:00", "tomorrow at 8:00", "Tuesday at 8:00", "21 Dec at 8:00", "Dec 21 at 8:00". */
 export function nextWords(at: number, now = Date.now()): string {
   const d = new Date(at);
   const clock = clockWords(`${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`);
@@ -27,7 +28,7 @@ export function nextWords(at: number, now = Date.now()): string {
   if (days === 0) return `today at ${clock}`;
   if (days === 1) return `tomorrow at ${clock}`;
   if (days > 1 && days < 7) return `${DAY_LONG[d.getDay()]} at ${clock}`;
-  return `${d.getDate()} ${d.toLocaleString("en", { month: "short" })} at ${clock}`;
+  return `${sayDate(d.getDate(), SHORT_MONTHS[d.getMonth()] ?? "")} at ${clock}`;
 }
 
 /** "Runs every weekday at 8:00 · next tomorrow at 8:00", or why it does not run. */
@@ -44,6 +45,7 @@ export function ScheduleLine({ schedule, changed, busy, onChange, onStop, onOpen
     <section class={`run-sched${schedule.enabled ? "" : " paused"}`} aria-label="Schedule">
       <div class="run-sched-row">
         <Icon name="clock" size={13} />
+        <div class="run-sched-main">
         <span class="run-sched-what">{scheduleLine(schedule)}</span>
         <span class="run-sched-acts">
           {/* Off (not turned on yet, or paused): it is turned on where it runs, in Recipes */}
@@ -51,8 +53,9 @@ export function ScheduleLine({ schedule, changed, busy, onChange, onStop, onOpen
           <Button size="sm" kind="ghost" onClick={onChange} disabled={busy}>{changed ? "Update schedule…" : "Change"}</Button>
           <Button size="sm" kind="ghost" onClick={onStop} disabled={busy}>Stop schedule</Button>
         </span>
+        {changed && <p class="run-sched-changed">The note changed since you scheduled it. The schedule still runs the copy you scheduled; update it to run the note as it is now.</p>}
+        </div>
       </div>
-      {changed && <p class="run-sched-changed">The note changed since you scheduled it. The schedule still runs the copy you scheduled; update it to run the note as it is now.</p>}
     </section>
   );
 }
@@ -86,9 +89,11 @@ export function ScheduleForm({ recipe, inputs, current, shared, busy, onSave, on
   const steps = recipe.steps.length;
   const given = recipe.inputs.filter((i) => inputs[i.name]);
   const parts = [steps === 0 ? "" : steps === 1 ? "the step" : `the ${steps} steps`, recipe.prompt ? "the part for the Agent" : ""].filter(Boolean).join(" and ");
+  const title = current ? "Change when this note runs" : "Run this note on its own";
   return (
     <fieldset class="run-sched-form">
-      <legend>{current ? "Change when this note runs" : "Run this note on its own"}</legend>
+      <legend class="sr-only">{title}</legend>
+      <div class="run-card-title" aria-hidden="true">{title}</div>
       <div class="run-sched-when">
         <Select label="How often" value={kind} disabled={busy} onChange={setKind} options={[
           { value: "daily", label: "Every day" }, { value: "weekdays", label: "Every weekday" }, { value: "days", label: "On some days" }, { value: "hours", label: "Every few hours" },
@@ -111,7 +116,7 @@ export function ScheduleForm({ recipe, inputs, current, shared, busy, onSave, on
         <summary>More about this schedule</summary>
         <ul class="run-sched-facts">
           <li>{`What runs: a copy of ${parts} as the note is now. Editing the note changes nothing until you update the schedule.`}</li>
-          <li>{`${mode.name} mode: ${mode.what}`}</li>
+          <li>{`${mode.name}: ${mode.what}`}</li>
           {asking.length > 0 && <li>{asking.length === 1 ? `Step ${asking[0]} asks you first, so it is skipped when the note runs on its own.` : `Steps ${asking.join(", ")} ask you first, so they are skipped when the note runs on its own.`}</li>}
           {recipe.prompt && <li>The Agent part runs in the background; its answer shows under Recent runs.</li>}
           {given.length > 0 && <li>{`With ${given.map((i) => `${i.label}: ${inputs[i.name]}`).join(", ")}.`}</li>}

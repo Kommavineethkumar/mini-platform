@@ -1,5 +1,7 @@
 import { describe, it, expect, vi } from "vitest";
+import { checkWidgetData } from "@mini/sdk";
 import type { WorkerCtx } from "@mini/sdk/worker";
+import manifest from "../manifest.json";
 import worker from "../src/worker";
 
 function fake() {
@@ -43,10 +45,10 @@ async function finishBlock(f: ReturnType<typeof fake>, minutes: number, extra: R
 }
 
 describe("start validation", () => {
-  it.each([14, 181, 25.5, "25", null, NaN])("rejects minutes=%s", async (m) => {
-    await expect(fake().call("focus.session.start.v1", { minutes: m })).rejects.toThrow(/between 15 and 180/);
+  it.each([9, 181, 25.5, "25", null, NaN])("rejects minutes=%s", async (m) => {
+    await expect(fake().call("focus.session.start.v1", { minutes: m })).rejects.toThrow(/between 10 and 180/);
   });
-  it.each([15, 180])("accepts the boundary %i", async (m) => {
+  it.each([10, 180])("accepts the boundary %i", async (m) => {
     const { session } = await fake().call("focus.session.start.v1", { minutes: m });
     expect(session).toMatchObject({ status: "active", durationMin: m });
   });
@@ -92,7 +94,7 @@ describe("workspace guard", () => {
 describe("presets", () => {
   it.each([
     [{ presets: "nope" }],
-    [{ presets: [{ title: "x", minutes: 14 }] }],
+    [{ presets: [{ title: "x", minutes: 9 }] }],
     [{ presets: [{ title: "x", minutes: 181 }] }],
     [{ presets: [{ title: "x", minutes: 20.5 }] }],
     [{ presets: [{ title: 5, minutes: 30 }] }],
@@ -195,12 +197,38 @@ describe("widget", () => {
   it("shows idle, then minutes left for an active block", async () => {
     await withTime(async () => {
       const f = fake();
-      expect((await f.call("focus.widget.active.v1")).markdown).toBe("Focus · Idle");
+      const idle = await f.call("focus.widget.active.v1");
+      expect(checkWidgetData(idle)).toBeNull();
+      expect(idle).toMatchObject({ kind: "empty", private: true, markdown: "Focus · Idle", empty: { text: "No focus block is running." } });
       await f.call("focus.session.start.v1", { minutes: 25 });
       vi.advanceTimersByTime(60000);
       const w = await f.call("focus.widget.active.v1");
       expect(w.markdown).toBe("Focus · 24m left");
       expect(w.private).toBe(true);
     });
+  });
+
+  it("says how long is left in its glance, and that it is paused, without the block's title", async () => {
+    await withTime(async () => {
+      const f = fake();
+      await f.call("focus.session.start.v1", { minutes: 180, title: "Secret plan" });
+      vi.advanceTimersByTime(60000);
+      const running = await f.call("focus.widget.active.v1");
+      expect(running.glance).toEqual({ text: "179 min left", icon: "clock" });
+      await f.call("focus.session.pause.v1");
+      const paused = await f.call("focus.widget.active.v1");
+      expect(paused.glance.text).toBe("Paused, 179 min left");
+      expect(paused.glance.text.length).toBeLessThanOrEqual(24);
+      expect(checkWidgetData(paused)).toBeNull();
+      expect(JSON.stringify([running, paused])).not.toContain("Secret");
+      await f.call("focus.session.cancel.v1");
+      expect((await f.call("focus.widget.active.v1")).kind).toBe("empty");
+    });
+  });
+
+  it("can be placed in the menu bar, with a preview that says so", () => {
+    const [w] = manifest.widgets;
+    expect(w).toMatchObject({ id: "active", privacy: "private", placements: ["sidebar", "menubar", "dashboard"], preview: { glance: { text: "50 min today" }, days: { text: "4 h 40 min in 7 days, usually about 3 h 30 min" } } });
+    expect(checkWidgetData(w?.preview)).toBeNull();
   });
 });

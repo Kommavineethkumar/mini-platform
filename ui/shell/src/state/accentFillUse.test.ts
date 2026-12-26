@@ -2,16 +2,17 @@
 // light (#007aff is 4.02:1). A rule that sets --on-accent text over the raw accent brings that back, so none may, in the kit
 // or the shell's shared styles. Theme frames (frame/frames/**) and pages (pages/**) are kept by their owners and listed in
 // the release notes until they move over.
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { walkFiles } from "../testCss";
 import { must } from "../testSupport";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const roots = [join(here, "../../../kit/src"), join(here, "..")];
 const SKIP = [/frame\/frames\//, /pages\//, /node_modules/];
-const walk = (d: string): string[] => readdirSync(d).flatMap((n) => { const f = join(d, n); return statSync(f).isDirectory() ? walk(f) : f.endsWith(".css") ? [f] : []; });
+const walk = (d: string): string[] => walkFiles(d, (n) => n.endsWith(".css"));
 
 describe("text on the accent uses the text fill", () => {
   it("no rule draws --on-accent text on the raw accent", () => {

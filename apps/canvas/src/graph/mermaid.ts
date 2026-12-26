@@ -473,7 +473,7 @@ class FlowParser {
       if (from === undefined || to === undefined) dropped++;
       else edges.push(from === e.from && to === e.to ? e : { ...e, from, to });
     }
-    if (dropped) this.warn(`${dropped} edge(s) to an empty subgraph left out`);
+    if (dropped) this.warn(`${dropped === 1 ? "1 connector" : `${dropped} connectors`} to an empty subgraph left out`);
 
     const graph: Graph = { nodes: [...this.nodes.values()], edges };
     if (this.direction) graph.direction = this.direction;

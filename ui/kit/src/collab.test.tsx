@@ -41,7 +41,19 @@ describe("CollabStatusPill", () => {
     expect(pill().dataset.compact).toBe("true");
     expect(pill().title).toBe("Design review · Can edit");
     act(() => pill().click());
-    expect(pop()?.textContent).toContain("Your role is member");
+    expect(pop()?.textContent).toContain("You are a member here");
+  });
+
+  it("is drawn in its place at once, so the keyboard goes into it and Tab stays, also with nothing to press inside", () => {
+    // A panel that is `visibility: hidden` for its first draw takes no focus in a browser (happy-dom gives it all the same).
+    let hiddenAtFirst = false;
+    const watch = vi.spyOn(HTMLElement.prototype, "focus").mockImplementationOnce(function (this: HTMLElement) { hiddenAtFirst = this.style.visibility === "hidden"; });
+    mount(<CollabStatusPill scope={personal} />);
+    act(() => pill().click());
+    expect(pop()?.style.visibility).toBe("");
+    expect(hiddenAtFirst).toBe(false);
+    expect(watch.mock.instances[0]).toBe(pop());
+    watch.mockRestore();
   });
 
   it("keeps exceptional states and project names visible when the workspace is already named", () => {
@@ -78,7 +90,7 @@ describe("CollabStatusPill", () => {
     expect(pill().querySelector(".collab-pill-badge svg")).not.toBeNull(); // the lock badge
 
     mount(<CollabStatusPill scope={team} personalCopy />);
-    expect(pill().getAttribute("aria-label")).toBe("Team workspace Design review, working in my personal copy, no one else here");
+    expect(pill().getAttribute("aria-label")).toBe("Team workspace Design review, working in my personal copy, no one else has this open");
     expect(pill().textContent).toBe("Design review · My copy");
     expect(pill().dataset.copy).toBe("true");
     expect(pill().querySelector(".collab-pill-badge")).toBeNull();
@@ -88,6 +100,24 @@ describe("CollabStatusPill", () => {
     expect(pill().textContent).toBe("Design review · Can edit · Offline");
     expect(pill().dataset.offline).toBe("true");
     expect(pill().dataset.state).toBe("edit"); // offline is appended; the state under it is unchanged
+  });
+
+  it("says how many changes wait to be sent, in words, in the label and in the popover, and says nothing at 0", () => {
+    mount(<CollabStatusPill scope={team} status="offline" waiting={3} />);
+    expect(pill().textContent).toBe("Design review · Can edit · Offline· 3 to send");
+    expect(pill().getAttribute("aria-label")).toBe("Team workspace Design review, you can edit as member, no one else has this open, offline, 3 changes waiting to send");
+    act(() => pill().click());
+    expect(document.querySelector(".collab-pop")!.textContent).toContain("You are offline. 3 changes are kept here and sent when the connection is back.");
+    // Online again, still sending: the count stays until the last one is out, on the quiet icon form too.
+    mount(<CollabStatusPill scope={team} status="live" workspaceLabel="icon" waiting={1} />);
+    expect(pill().dataset.waiting).toBe("true");
+    expect(pill().dataset.compact).toBe("true");
+    expect(pill().querySelector(".collab-pill-waiting")!.textContent).toBe("· 1 to send");
+    expect(document.querySelector(".collab-pop")!.textContent).toContain("1 change is kept here for now. Mini keeps trying to send it.");
+    mount(<CollabStatusPill scope={team} status="live" workspaceLabel="icon" waiting={0} />);
+    expect(pill().hasAttribute("data-waiting")).toBe(false);
+    expect(pill().querySelector(".collab-pill-waiting")).toBeNull();
+    expect(document.querySelector(".collab-pop")!.textContent).not.toContain("kept here");
   });
 
   it("uses a different icon shape for each state", () => {
@@ -128,12 +158,20 @@ describe("CollabStatusPill", () => {
     expect(pill().getAttribute("aria-controls")).toBe(d.id);
     expect(d.getAttribute("role")).toBe("dialog");
     expect(document.getElementById(d.getAttribute("aria-labelledby")!)!.textContent).toBe("Team workspace Design review");
-    expect(d.textContent).toContain("Your role is guest.");
+    expect(d.textContent).toContain("You are a guest here.");
     expect(d.textContent).toContain("You can view. You can't edit shared items or change the shared arrangement.");
     expect(d.querySelector(".collab-pop-ask")!.textContent).toBe("Ask a workspace admin for edit access.");
     const people = [...d.querySelectorAll(".collab-pop-people > li")].map((li) => li.lastElementChild!.textContent);
     expect(people).toEqual(["Asha, manager, editing Card 7", "Ben Okri, member", "Chen, member"]);
     expect(d.querySelector(".collab-pop-actions")).toBeNull(); // no callbacks given, no buttons drawn
+  });
+
+  it("says that somebody is editing when what they edit has no name here, and never its id", () => {
+    mount(<CollabStatusPill scope={team} peers={three} />);
+    act(() => { pill().click(); });
+    const people = [...pop()!.querySelectorAll(".collab-pop-people > li")].map((li) => li.lastElementChild!.textContent);
+    expect(people[0]).toBe("Asha, manager, editing");
+    expect(pop()!.textContent).not.toContain("card-7");
   });
 
   it("traps focus, closes on Escape and gives focus back to the pill", () => {
@@ -142,9 +180,9 @@ describe("CollabStatusPill", () => {
     act(() => { pill().click(); });
     const d = pop()!;
     const buttons = [...d.querySelectorAll<HTMLButtonElement>("button")];
-    expect(buttons.map((b) => b.textContent)).toEqual(["Switch to my personal copy", "Fork to Personal"]);
+    expect(buttons.map((b) => b.textContent)).toEqual(["Switch to my personal copy", "Start a new personal copy"]);
     expect(document.activeElement).toBe(buttons[0]);
-    buttons[1]!.focus();
+    buttons[1].focus();
     key("Tab");
     expect(document.activeElement).toBe(buttons[0]);
     key("Tab", { shiftKey: true });
@@ -173,19 +211,19 @@ describe("CollabStatusPill", () => {
     const fork = vi.fn();
     mount(<CollabStatusPill scope={team} onPersonalCopy={copy} onFork={fork} />);
     act(() => { pill().click(); });
-    act(() => { pop()!.querySelectorAll("button")[0]!.click(); });
+    act(() => { pop()!.querySelectorAll("button")[0].click(); });
     expect(copy).toHaveBeenLastCalledWith(true);
     expect(pop()).toBeNull();
 
     mount(<CollabStatusPill scope={team} personalCopy onPersonalCopy={copy} onFork={fork} />);
     act(() => { pill().click(); });
     const [back, forkBtn] = [...pop()!.querySelectorAll("button")];
-    expect(back!.textContent).toBe("Back to team");
-    act(() => { back!.click(); });
+    expect(back.textContent).toBe("Back to team");
+    act(() => { back.click(); });
     expect(copy).toHaveBeenLastCalledWith(false);
 
     act(() => { pill().click(); });
-    act(() => { [...pop()!.querySelectorAll("button")].find((b) => b.textContent === forkBtn!.textContent)!.click(); });
+    act(() => { [...pop()!.querySelectorAll("button")].find((b) => b.textContent === forkBtn.textContent)!.click(); });
     expect(fork).toHaveBeenCalledTimes(1);
     expect(pop()).toBeNull();
   });
@@ -239,11 +277,11 @@ describe("PresenceStack", () => {
 
 describe("PeerSelection and PeerCursor", () => {
   it("describes the selected item with hidden text, and keeps what already described it", () => {
-    mount(<PeerSelection peer={peer("Asha", 0)}><button id="card" aria-describedby="hint">Card 7</button></PeerSelection>);
+    mount(<PeerSelection peer={peer("Asha", 0)}><button type="button" id="card" aria-describedby="hint">Card 7</button></PeerSelection>);
     const card = root.querySelector("#card")!;
     const ids = card.getAttribute("aria-describedby")!.split(" ");
     expect(ids[0]).toBe("hint");
-    const desc = document.getElementById(ids[1]!)!;
+    const desc = document.getElementById(ids[1])!;
     expect(desc.textContent).toBe("Selected by Asha");
     expect(desc.classList.contains("sr-only")).toBe(true);
     const outline = root.querySelector<HTMLElement>(".peer-outline")!;
@@ -273,10 +311,10 @@ describe("PeerSelection and PeerCursor", () => {
     const rect = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect");
     const at = (top: number) => ({ left: 10, top, right: 110, bottom: top + 30, width: 100, height: 30, x: 10, y: top, toJSON: () => ({}) }) as DOMRect;
     rect.mockReturnValue(at(4));
-    mount(<PeerSelection peer={peer("Asha", 0)}><button>Card</button></PeerSelection>);
+    mount(<PeerSelection peer={peer("Asha", 0)}><button type="button">Card</button></PeerSelection>);
     expect(root.querySelector<HTMLElement>(".peer-tag")!.dataset.place).toBe("bottom");
     rect.mockReturnValue(at(200));
-    mount(<PeerSelection peer={peer("Asha", 1)}><button>Card</button></PeerSelection>);
+    mount(<PeerSelection peer={peer("Asha", 1)}><button type="button">Card</button></PeerSelection>);
     expect(root.querySelector<HTMLElement>(".peer-tag")!.dataset.place).toBe("top");
     rect.mockRestore();
   });
@@ -284,7 +322,7 @@ describe("PeerSelection and PeerCursor", () => {
   it("hangs the tag from the right edge when it would leave the window", () => {
     const rect = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({ left: window.innerWidth - 20, top: 200, right: window.innerWidth - 4, bottom: 230, width: 16, height: 30, x: 0, y: 200, toJSON: () => ({}) } as DOMRect);
     const width = vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(60);
-    mount(<PeerSelection peer={peer("Asha", 0)}><button>Card</button></PeerSelection>);
+    mount(<PeerSelection peer={peer("Asha", 0)}><button type="button">Card</button></PeerSelection>);
     expect(root.querySelector<HTMLElement>(".peer-tag")!.dataset.align).toBe("end");
     rect.mockRestore();
     width.mockRestore();

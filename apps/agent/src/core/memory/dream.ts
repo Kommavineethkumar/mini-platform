@@ -8,6 +8,7 @@ import { MAX_TEXT, cleanAbout, cleanAliases, cleanText, retentionScore, searchTe
 import { screen } from "./safety";
 import { contentSet, isNegated, overlap, tokenEstimate } from "./text";
 import type { Author, DreamOp, DreamPlan, MemoryItem, PageScope } from "./types";
+import { pageTask } from "./upkeep";
 
 /** Share of a merged note's words that must come from the notes it replaces. */
 export const MERGE_OVERLAP = 0.5;
@@ -47,7 +48,7 @@ function row(i: MemoryItem): string {
     ...(i.pinned ? ["pinned"] : []),
     ...(i.conflictWith?.length ? [`disagrees with ${i.conflictWith.join(", ")}`] : []),
   ].join(" · ");
-  const body = i.type === "episode" && i.detail ? `${i.text} → ${i.detail}` : i.text;
+  const body = i.type === "episode" && i.detail && !pageTask(i) ? `${i.text} → ${i.detail}` : i.text;
   const extra = [i.aliases?.length ? `also: ${i.aliases.join(", ")}` : "", i.about ? `about ${i.about.kind} ${i.about.name}` : ""].filter(Boolean).join("; ");
   return `${i.id} [${marks}] ${fence(body)}${extra ? ` (${fence(extra)})` : ""}`;
 }
@@ -167,7 +168,7 @@ export function vetDream(plan: DreamPlan, items: MemoryItem[], cfg: MemoryConfig
     return i;
   };
   const mine = (i: MemoryItem): string | undefined =>
-    i.digest ? "a digest is rebuilt from its tasks, not reworded" : !REWRITABLE.includes(i.author) ? "the person wrote or confirmed that note" : taken.has(i.id) ? "the note is already changed in this pass" : undefined;
+    i.digest ? "a digest is rebuilt from its tasks, not reworded" : !REWRITABLE.includes(i.author) || i.checkedAt ? "the person wrote or confirmed that note" : taken.has(i.id) ? "the note is already changed in this pass" : undefined;
   const clean = (text: string): string | { why: string } => {
     let t: string;
     try {

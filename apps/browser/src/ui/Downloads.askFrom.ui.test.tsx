@@ -103,7 +103,7 @@ describe("a from line in the Downloads list", () => {
     expect(W.downloadOrigins.value).toEqual([]);
   });
 
-  it("shows nothing for a private download or with the switch off, and never stores where it came from", async () => {
+  it("shows nothing for a private download, only the plain host with the switch off, and never stores where it came from", async () => {
     await startDownload("secret.pdf", "Download", { private: true });
     await mount();
     expect(fromLines()).toEqual([]);
@@ -112,7 +112,8 @@ describe("a from line in the Downloads list", () => {
     await startDownload("report.pdf", "Download");
     settings.value = { ...DEFAULT_SETTINGS, labsAskWhere: false };
     await mount();
-    expect(fromLines()).toEqual([]);
+    // The Lab's wording is gone; the plain host of the page stays, as for every download.
+    expect(fromLines()).toEqual(["From files.example"]);
     // Kept beside the list, never on the row the list stores.
     for (const d of live.downloads.value) expect(JSON.stringify(d)).not.toMatch(/from|Download”/i);
     expect(JSON.stringify(kvSet.mock.calls)).not.toMatch(/Mini couldn't tell|Download”/);
@@ -135,7 +136,7 @@ describe("canRetry", () => {
     for (const state of ["started", "completed", "cancelled"] as const) expect(canRetry(failedRow("a.zip", { state }), onTab, onPage)).toBe(false);
   });
 
-  it("gives no retry when the organization blocked the download", () => {
+  it("gives no retry when the organisation blocked the download", () => {
     expect(canRetry(failedRow("a.zip", { blocked: true }), onTab, onPage)).toBe(false);
   });
 
@@ -217,7 +218,7 @@ describe("the page a download came from", () => {
   // given the page it started from. Without it no row ever has a pageUrl and Try again never shows.
   it("is given by the download event in pages.ts, from the tab's address", () => {
     const source = readFileSync(resolve(__dirname, "../pages.ts"), "utf8");
-    const at = source.indexOf('case "download":');
+    const at = source.indexOf("function onDownload(");
     expect(at).toBeGreaterThan(-1);
     const call = /noteDownload\(e, \{[^}]*\}\)/.exec(source.slice(at, at + 1500))?.[0] ?? "";
     expect(call).toMatch(/\bpageUrl: tab\.url\b/);
@@ -300,7 +301,7 @@ describe("Try again on a failed download", () => {
     expect(navigate).not.toHaveBeenCalled();
   });
 
-  it("offers nothing and sends nothing for an address the organization blocks or only allows over https", async () => {
+  it("offers nothing and sends nothing for an address the organisation blocks or only allows over https", async () => {
     const cases: [typeof NO_POLICY, Partial<Download>][] = [
       [{ ...NO_POLICY, blockedDomains: ["files.example"] }, {}],
       [{ ...NO_POLICY, httpsOnly: true }, { url: "http://files.example/a.zip" }],
@@ -343,7 +344,7 @@ describe("Try again on a failed download", () => {
     await mount();
     const [aRetry, bRetry] = buttons();
     try {
-      await act(() => { aRetry!.click(); bRetry!.click(); });
+      await act(() => { aRetry.click(); bRetry.click(); });
       expect(navigate).toHaveBeenCalledExactlyOnceWith("w1", a.url);
       expect(live.downloads.peek()).toEqual([a, b]);
       expect((buttons()[1] as HTMLButtonElement).disabled).toBe(true);

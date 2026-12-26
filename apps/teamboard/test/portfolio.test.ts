@@ -609,3 +609,9 @@ it("waits for goal text composition before requesting the proposal impact", asyn
     proposedGoal: "Pilot 確認", requestingWorkspaceId: "ws_1", workOrderIds: [workOrderId],
   }]]);
 });
+
+// Commitments due on the same day used to sit on top of each other on the timeline, so only the last could be seen or pressed.
+it("puts commitments due on the same day on rows of their own", async () => {
+  const { markerRows } = await import("../src/Portfolio");
+  expect(markerRows([{ offset: 3 }, { offset: 10 }, { offset: 3 }, { offset: 4 }, { offset: 3 }])).toEqual([0, 0, 1, 0, 2]);
+});

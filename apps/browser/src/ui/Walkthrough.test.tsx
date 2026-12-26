@@ -50,7 +50,7 @@ const readExactWalkthrough = vi.fn();
 let fixtureScope: CollabScope | undefined;
 let fixtureRoomName: string | undefined;
 
-let presenter: Presenter & { shared: unknown[]; people: WalkthroughPerson[]; waitingList: WalkthroughPerson[]; views: FollowerView[] };
+let presenter: Presenter & { shared: unknown[]; people: WalkthroughPerson[]; waitingList: WalkthroughPerson[]; views: FollowerView[]; changed(): void };
 let follower: Follower & { apply(a: FollowAction): void };
 const follow = vi.fn((_room?: unknown, _presenter?: string, options?: { paused?: boolean }): Follower => {
   if (options?.paused) follower.explore();
@@ -88,7 +88,7 @@ const changeContext = (next: typeof originalContext) => act(async () => {
   mini.context = next;
   for (const fn of [...contextListeners]) fn();
 });
-vi.mock("../mini", () => ({ mini }));
+vi.mock("../mini", () => ({ mini, standalone: true }));
 vi.mock("../pages", () => ({ pages, evalIn, navigate, waitLoaded, findIn, webviewIdOf }));
 vi.mock("../webview", () => ({ wv: { network } }));
 vi.mock("../state", () => ({ activeTab, tabs }));
@@ -100,12 +100,22 @@ vi.mock("../walkthroughRoom", async (actual) => ({
   present: presentRoom,
   follow,
 }));
-const { WalkthroughBar, WalkthroughDialog, walkthroughOn } = await import("./Walkthrough");
+// What the team is told (walkthroughCall.test.ts) stands in: here only who asked for it, and when.
+const team = { can: true, open: signal<{ id: string; title: string; room: string; at: number; by: WalkthroughPerson }[]>([]), called: signal<string | null>(null) };
+const callTeam = vi.fn(async (invite: { room: string }): Promise<string | null> => { team.called.value = invite.room; return null; });
+const hangUp = vi.fn(() => { team.called.value = null; });
+const forgetCall = vi.fn(() => { team.called.value = null; });
+const inviteTeammate = vi.fn(async () => {});
+vi.mock("../walkthroughCall", () => ({ calledRoom: team.called, callTeam, hangUp, forgetCall, inviteTeammate, canCall: () => team.can, walksNow: team.open, watchCalls: () => () => {} }));
+// What is kept of it for the team (teamGroups.test.ts) stands in too.
+const kept = signal<{ title: string; pages: number } | null>(null), askKeepWalk = vi.fn(), showedPage = vi.fn(), walkOver = vi.fn();
+vi.mock("../walkthroughShown", () => ({ KEEP_WALK: "Keep for the team…", walkToKeep: kept, askKeepWalk, showedPage, walkOver }));
+const { WalkthroughBar, WalkthroughDialog, walkthroughOn, join } = await import("./Walkthrough");
 
 function fakePresenter(): typeof presenter {
   const subs = new Set<() => void>();
   const p: typeof presenter = {
-    self: { id: "u-asha", name: "Asha" }, shared: [], people: [], waitingList: [], views: [],
+    self: { id: "u-asha", name: "Asha" }, shared: [], people: [], waitingList: [], views: [], changed: () => { for (const cb of subs) cb(); },
     invite: vi.fn(async (people: WalkthroughPerson[]) => { p.people.push(...people); }),
     revoke: vi.fn(async () => undefined),
     guests: () => p.people,
@@ -143,6 +153,13 @@ let root: HTMLDivElement;
 const flush = () => act(async () => { for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0)); });
 const button = (name: string) => [...root.querySelectorAll("button")].find((b) => b.textContent?.trim() === name || b.getAttribute("aria-label") === name);
 const press = (name: string) => { const b = button(name); if (!b) throw new Error(`no ${name} button`); b.click(); };
+const item = (name: string) => [...document.querySelectorAll<HTMLElement>("[role^=menuitem]")].find((b) => b.textContent?.includes(name));
+/** A row of the bar's Invite menu, where the code is too. */
+async function choose(name: string) {
+  await act(async () => press("Invite"));
+  await act(async () => need(item(name), name).click());
+}
+const copyCode = () => choose("Copy invite code");
 async function type(label: string, value: string) {
   const id = need(need([...root.querySelectorAll("label")].find((l) => l.textContent === label), "[...root.querySelectorAll('label')].find((l) => l.").getAttribute("for"), "need([...root.querySelectorAll('label')].find((l) ");
   const input = need(root.querySelector<HTMLInputElement>(`#${CSS.escape(id)}`), "root.querySelector<HTMLInputElement>('#$ {CSS.escap");
@@ -163,6 +180,7 @@ beforeEach(() => {
   tabs.value = { tabs: [activeTab.value] }; pages.value = {};
   vi.clearAllMocks();
   savedWalkthroughs.clear();
+  team.can = true; team.open.value = []; team.called.value = null;
   room.get.mockReset();
   checkWalkthrough.mockReset();
   readExactWalkthrough.mockReset();
@@ -661,7 +679,7 @@ describe("presenter", () => {
       { expectedEpoch: 42, expectedHead: 3, started: 12, url: "https://example.test/guide?ok=yes", title: "Guide",
         highlight: "Exact selection", operationId: expect.any(String) },
     ]]);
-    const operationId = writes()[0]![2].operationId;
+    const operationId = writes()[0][2].operationId;
     expect(JSON.stringify([...savedWalkthroughs.values()])).not.toMatch(/https?:|Guide|Exact selection|opaque/);
     expect(button("Confirm share current page")).toBeUndefined();
     expect(button("Check recorded share")).toBeDefined();
@@ -720,9 +738,9 @@ describe("presenter", () => {
       await act(async () => { press("Check saved presentation"); });
       await vi.waitFor(() => expect(button("Manage invited guests")).toBeDefined());
       await act(async () => { press("Manage invited guests"); });
-      expect(button("Review removing Sam (u-two)")).toBeDefined();
-      await act(async () => { press("Review removing Sam (u-one)"); });
-      expect(root.textContent).toContain("Remove Sam (u-one) from this walkthrough?");
+      expect(button("Review removing Sam (2)")).toBeDefined();
+      await act(async () => { press("Review removing Sam (1)"); });
+      expect(root.textContent).toContain("Remove Sam (1) from this walkthrough?");
     };
     await choose(3);
     checkWalkthrough.mockResolvedValueOnce(doc(4));
@@ -732,7 +750,7 @@ describe("presenter", () => {
     await choose(4);
     checkWalkthrough.mockResolvedValueOnce(doc(4)).mockRejectedValueOnce(new Error("Fixture lost removal reply")).mockResolvedValueOnce(doc(5, [two]));
     await act(async () => { press("Confirm remove guest"); });
-    await vi.waitFor(() => expect(root.textContent).toContain("Sam (u-one) is no longer listed as an invited guest."));
+    await vi.waitFor(() => expect(root.textContent).toContain("Sam (1) is no longer listed as an invited guest."));
     expect(checkWalkthrough.mock.calls.filter(([method]) => method !== "GET")).toEqual([[
       "POST", "/api/v1/collab/project/project-a/walkthrough-abc/walkthrough-remove-guest?account=acct-a&org=org-a",
       { expectedEpoch: 42, expectedHead: 4, started: 12, guestId: "u-one" },
@@ -774,23 +792,23 @@ describe("presenter", () => {
     checkWalkthrough.mockResolvedValueOnce({ candidates: [one, two], moreMatches: false });
     await act(async () => { edit("Sam"); press("Find teammate"); });
     await vi.waitFor(() => expect(checkWalkthrough.mock.calls.at(-1)?.[2]).toMatchObject({ query: "Sam" }));
-    await vi.waitFor(() => expect(button("Review inviting Sam (u-two)")).toBeDefined());
-    expect(button("Review inviting Sam (u-one)")).toBeDefined();
-    const retiredResult = need(button("Review inviting Sam (u-two)"), "previous reviewed result");
+    await vi.waitFor(() => expect(button("Review inviting Sam (2)")).toBeDefined());
+    expect(button("Review inviting Sam (1)")).toBeDefined();
+    const retiredResult = need(button("Review inviting Sam (2)"), "previous reviewed result");
     await act(() => { edit("Jordan"); retiredResult.click(); });
     expect(button("Confirm invite guest")).toBeUndefined();
-    expect(button("Review inviting Sam (u-one)")).toBeUndefined();
+    expect(button("Review inviting Sam (1)")).toBeUndefined();
     expect(field.value).toBe("Jordan");
 
     await type("Find project teammate", "Sam");
     checkWalkthrough.mockResolvedValueOnce({ candidates: [one, two], moreMatches: false });
     await act(async () => { press("Find teammate"); });
-    await vi.waitFor(() => expect(button("Review inviting Sam (u-two)")).toBeDefined());
-    await act(async () => { press("Review inviting Sam (u-two)"); });
-    expect(root.textContent).toContain("Invite Sam (u-two) to this walkthrough?");
+    await vi.waitFor(() => expect(button("Review inviting Sam (2)")).toBeDefined());
+    await act(async () => { press("Review inviting Sam (2)"); });
+    expect(root.textContent).toContain("Invite Sam (2) to this walkthrough?");
     checkWalkthrough.mockResolvedValueOnce(snapshot()).mockRejectedValueOnce(new Error("Fixture lost the invite reply")).mockResolvedValueOnce(snapshot(2, [two]));
     await act(async () => { press("Confirm invite guest"); });
-    await vi.waitFor(() => expect(root.textContent).toContain("Sam (u-two) is listed as an invited guest."));
+    await vi.waitFor(() => expect(root.textContent).toContain("Sam (2) is listed as an invited guest."));
     expect(checkWalkthrough.mock.calls.filter(([method]) => method !== "GET")).toEqual([
       ["POST", "/api/v1/collab/project/project-a/walkthrough-abc/walkthrough-invite-candidates?account=acct-a&org=org-a",
         { expectedEpoch: 42, expectedHead: 1, started: 12, query: "Sam" }],
@@ -871,7 +889,7 @@ describe("presenter", () => {
     expect(walkthroughOn()).toBe(false);
     expect(presenter.close).toHaveBeenCalledTimes(1);
     expect(presenter.end).not.toHaveBeenCalled();
-    expect(button("Copy invite code")).toBeUndefined();
+    expect(button("Invite")).toBeUndefined();
   });
 
   it("closes a delayed room connection after Mini switches workspace, even if the user switches back", async () => {
@@ -930,7 +948,7 @@ describe("presenter", () => {
     await flush();
     expect(presenter.share).toHaveBeenCalledWith({ url: "https://docs.example/guide", title: "Guide", private: false }, "Step two");
     expect(need(root.querySelector('[data-layout="bleed"] [aria-live="polite"]'), "root.querySelector('[role='status']')").textContent).toContain("Shared docs.example and the selected text.");
-    await act(async () => { press("Copy invite code"); });
+    await copyCode();
     expect(copyText.mock.lastCall?.[0]).toBe("walkthrough:walkthrough-abc/u-asha");
     expect(toast).toHaveBeenCalledWith("Invite code copied");
   });
@@ -949,7 +967,7 @@ describe("presenter", () => {
     Object.defineProperty(document, "execCommand", { value: fallback, configurable: true });
     copyText.mockImplementationOnce(copy);
     try {
-      await act(() => { press("Copy invite code"); });
+      await copyCode();
       expect(writeText).toHaveBeenCalledExactlyOnceWith("walkthrough:walkthrough-abc/u-asha");
       if (scope === "left project") await changeContext({ ...originalContext, project: "project-replacement" });
       await act(async () => { refuse(new Error("Fixture clipboard unavailable")); await pending.catch(() => {}); });
@@ -962,6 +980,61 @@ describe("presenter", () => {
       if (command) Object.defineProperty(document, "execCommand", command); else Reflect.deleteProperty(document, "execCommand");
       if (clipboard) Object.defineProperty(navigator, "clipboard", clipboard); else Reflect.deleteProperty(navigator, "clipboard");
     }
+  });
+
+  it("invites a teammate by name only when asked, and never where the team cannot be told", async () => {
+    await start();
+    expect(inviteTeammate).not.toHaveBeenCalled();
+    await choose("Invite a teammate…");
+    expect(inviteTeammate).toHaveBeenCalledExactlyOnceWith({ room: "walkthrough-abc", presenter: "u-asha" }, "Onboarding");
+    team.can = false;
+    await act(async () => press("Invite"));
+    expect(item("Invite a teammate…")).toBeUndefined();
+    expect(item("Open to the whole team")).toBeUndefined();
+    expect(item("Copy invite code")).toBeDefined();
+  });
+
+  it("lets in whoever comes while it is open to the team, once, and nobody the presenter took off", async () => {
+    presenter.waitingList = [guest];
+    await start();
+    expect(presenter.invite).not.toHaveBeenCalled();
+    await choose("Open to the whole team");
+    await flush();
+    expect(callTeam).toHaveBeenCalledExactlyOnceWith({ room: "walkthrough-abc", presenter: "u-asha" }, "Onboarding");
+    expect(root.textContent).toContain("open to the team");
+    expect(presenter.invite).toHaveBeenCalledExactlyOnceWith([guest]);
+
+    presenter.views = [{ ...guest, signal: null }]; presenter.waitingList = [];
+    await act(async () => presenter.changed());
+    await act(async () => press("Remove Ben"));
+    presenter.views = []; presenter.waitingList = [guest];
+    await act(async () => presenter.changed()); await flush();
+    expect(presenter.invite).toHaveBeenCalledTimes(1);
+    expect(root.textContent).toContain("Ben wants to join");
+
+    await choose("Open to the whole team");
+    expect(hangUp).toHaveBeenCalledTimes(1);
+    presenter.waitingList = [guest, { id: "u-cy", name: "Cy" }];
+    await act(async () => presenter.changed()); await flush();
+    expect(presenter.invite).toHaveBeenCalledTimes(1);
+  });
+
+  it("says why the team was not told, and tells nobody any more once it ended", async () => {
+    await start();
+    callTeam.mockResolvedValueOnce("The team was not told. You can read this project, not change it.");
+    await choose("Open to the whole team");
+    expect(root.textContent).toContain("The team was not told.");
+    expect(root.textContent).not.toContain("open to the team");
+    await act(async () => press("End"));
+    await flush();
+    expect(walkthroughOn()).toBe(false);
+    expect(forgetCall).toHaveBeenCalled();
+  });
+
+  it("does not offer a private tab's title as the walkthrough's", async () => {
+    activeTab.value = { id: "p1", url: "https://private.example/", title: "Private thing", private: true };
+    await open();
+    expect([...root.querySelectorAll("input")].map((i) => i.value).join()).not.toContain("Private thing");
   });
 
   it("does not announce a live walkthrough page as shared when the room only queued it", async () => {
@@ -1016,7 +1089,7 @@ describe("presenter", () => {
     const pending = new Promise<boolean>(resolve => { finish = resolve; });
     copyText.mockReturnValueOnce(pending);
     try {
-      await act(async () => { press("Copy invite code"); });
+      await copyCode();
       expect(copyText.mock.calls.map(([code]) => code)).toEqual(["walkthrough:walkthrough-abc/u-asha"]);
       await changeContext({ ...originalContext, project: "project-other" });
       expect(walkthroughOn()).toBe(false);
@@ -1077,6 +1150,31 @@ describe("presenter", () => {
     await flush();
     expect(evalIn).not.toHaveBeenCalled();
     expect(need(root.querySelector('[data-layout="bleed"] [aria-live="polite"]'), "root.querySelector('[role='status']')").textContent).toContain("Private tabs are never shared");
+  });
+
+  it("hands over each page that went out, and says the walkthrough is over only once it is", async () => {
+    await start();
+    room.get.mockReturnValue({ value: { seq: 3, url: "https://old.example/", title: "Old", at: 1 } });
+    await act(async () => { press("Share this page"); }); await flush();
+    expect(showedPage).not.toHaveBeenCalled();
+    vi.mocked(presenter.share).mockImplementationOnce(async () => { room.get.mockReturnValue({ value: { seq: 4, url: "https://new.example/", title: "New", at: 2 } }); return null; });
+    await act(async () => { press("Share this page"); }); await flush();
+    expect(showedPage).toHaveBeenCalledExactlyOnceWith({ room: "walkthrough-abc", title: expect.any(String), scopeKey: "fixture-project" }, expect.objectContaining({ seq: 4 }));
+    vi.mocked(presenter.end).mockRejectedValueOnce(new Error("Fixture connection failed"));
+    await act(async () => { press("End"); }); await flush();
+    expect(walkOver).not.toHaveBeenCalled();
+    await act(async () => { press("End"); }); await flush();
+    expect(walkOver).toHaveBeenCalledExactlyOnceWith("walkthrough-abc");
+    room.get.mockReset();
+  });
+
+  it("offers the pages of the last walkthrough in the dialog", async () => {
+    kept.value = { title: "Harbour tour", pages: 2 };
+    await open();
+    expect(root.textContent).toContain("Harbour tour is over. You showed 2 pages.");
+    await act(async () => { press("Keep for the team…"); });
+    expect(askKeepWalk).toHaveBeenCalledOnce();
+    kept.value = null;
   });
 
   it("keeps the presenter bar open when End fails so End can be attempted again", async () => {
@@ -1195,6 +1293,40 @@ describe("presenter", () => {
     expect(presenter.end).toHaveBeenCalled();
     expect(presenter.close).toHaveBeenCalled();
     expect(walkthroughOn()).toBe(false);
+  });
+});
+
+describe("joining with one press", () => {
+  const invite = { room: "walkthrough-abc", presenter: "u-asha" };
+  it("follows the presenter, and stays with them when it is pressed again", async () => {
+    await act(async () => { await Promise.all([join(invite), join(invite)]); });
+    expect(openRoom).toHaveBeenCalledExactlyOnceWith(mini.collab, "walkthrough-abc");
+    expect(follow.mock.lastCall?.[1]).toBe("u-asha");
+    expect(walkthroughOn()).toBe(true);
+    await join(invite);
+    expect(toast).toHaveBeenLastCalledWith("You are in this walkthrough.");
+    await join({ ...invite, room: "walkthrough-xyz" });
+    expect(toast.mock.lastCall?.[0]).toContain("another walkthrough");
+    expect(openRoom).toHaveBeenCalledTimes(1);
+    await rerender();
+  });
+  it("does not join one's own, and says when the room could not be opened", async () => {
+    await join({ ...invite, presenter: "u-me" });
+    expect(openRoom).not.toHaveBeenCalled();
+    openRoom.mockRejectedValueOnce(new Error("gone"));
+    await join(invite);
+    expect(toastError).toHaveBeenCalledTimes(1);
+    expect(walkthroughOn()).toBe(false);
+  });
+  it("lists what teammates have open in the dialog, and joins from there", async () => {
+    team.open.value = [{ id: "w:u-asha", title: "Tour", room: invite.room, at: Date.now(), by: { id: "u-asha", name: "Asha" } }];
+    await open();
+    expect(need(root.querySelector(".wt-now"), "the list").textContent).toContain("AshaTour");
+    await act(async () => press("Join Asha"));
+    await flush();
+    expect(walkthroughOn()).toBe(true);
+    expect(follow.mock.lastCall?.[1]).toBe("u-asha");
+    await rerender();
   });
 });
 

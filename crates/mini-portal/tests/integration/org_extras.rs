@@ -56,7 +56,7 @@ fn provider_keys_are_masked_everywhere_and_survive_a_partial_update() {
     let p = start();
     let c = crew(&p);
     let path = format!("/orgs/{}/gateway", c.w.org);
-    let put = enable_gateway(&p, &c, json!({"defaultModel": "claude-sonnet-5-5", "allowedModels": ["claude-sonnet-5-5", "claude-haiku-5-5"]}));
+    let put = enable_gateway(&p, &c, json!({"defaultModel": "claude-sonnet-4-6", "allowedModels": ["claude-sonnet-4-6", "claude-haiku-5-5"]}));
     let prov = &put["gateway"]["providers"][0];
     assert_eq!((prov["kind"].as_str(), prov["keySet"].as_bool(), prov["keyHint"].as_str()), (Some("anthropic"), Some(true), Some("…WXYZ")));
     assert!(prov.get("secret").is_none());
@@ -100,24 +100,24 @@ fn metering_enforces_models_and_the_monthly_budget() {
     let r = meter(&p, &c, &c.rahul, json!({"model": "m", "costMicros": 1}));
     assert_eq!((r.0, r.1["error"]["code"].as_str(), r.1["error"]["detail"]["reason"].as_str()), (403, Some("denied_by_rule"), Some("gateway_disabled")));
 
-    enable_gateway(&p, &c, json!({"allowedModels": ["claude-sonnet-5-5"], "monthlyBudgetMicros": 1_000_000}));
+    enable_gateway(&p, &c, json!({"allowedModels": ["claude-sonnet-4-6"], "monthlyBudgetMicros": 1_000_000}));
     let r = meter(&p, &c, &c.rahul, json!({"model": "gpt-x", "costMicros": 1}));
     assert_eq!((r.0, r.1["error"]["detail"]["reason"].as_str()), (403, Some("model_not_allowed")));
-    assert_eq!(meter(&p, &c, &c.lena, json!({"model": "claude-sonnet-5-5", "costMicros": 1})).0, 403, "guests do not spend");
-    assert_eq!(meter(&p, &c, &c.rahul, json!({"model": "claude-sonnet-5-5", "costMicros": -5})).0, 400);
+    assert_eq!(meter(&p, &c, &c.lena, json!({"model": "claude-sonnet-4-6", "costMicros": 1})).0, 403, "guests do not spend");
+    assert_eq!(meter(&p, &c, &c.rahul, json!({"model": "claude-sonnet-4-6", "costMicros": -5})).0, 400);
     assert_eq!(meter(&p, &c, &c.rahul, json!({"costMicros": 5})).0, 400, "model is required");
 
-    let ok = p.ok(meter(&p, &c, &c.rahul, json!({"model": "claude-sonnet-5-5", "workspaceId": c.w.eng, "inputTokens": 1000, "outputTokens": 200, "costMicros": 600_000})));
+    let ok = p.ok(meter(&p, &c, &c.rahul, json!({"model": "claude-sonnet-4-6", "workspaceId": c.w.eng, "inputTokens": 1000, "outputTokens": 200, "costMicros": 600_000})));
     assert_eq!((ok["allowed"].as_bool(), ok["spentMicros"].as_i64(), ok["remainingMicros"].as_i64()), (Some(true), Some(600_000), Some(400_000)));
 
     // over budget: refused with the numbers, and the refused request is not recorded
-    let r = meter(&p, &c, &c.priya, json!({"model": "claude-sonnet-5-5", "costMicros": 500_000}));
+    let r = meter(&p, &c, &c.priya, json!({"model": "claude-sonnet-4-6", "costMicros": 500_000}));
     assert_eq!(r.0, 403, "{}", r.1);
     let d = &r.1["error"]["detail"];
     assert_eq!((d["reason"].as_str(), d["scope"].as_str(), d["limitMicros"].as_i64(), d["spentMicros"].as_i64()), (Some("budget_exceeded"), Some("org"), Some(1_000_000), Some(600_000)));
     // exactly up to the limit is fine
-    p.ok(meter(&p, &c, &c.priya, json!({"model": "claude-sonnet-5-5", "costMicros": 400_000})));
-    assert_eq!(meter(&p, &c, &c.priya, json!({"model": "claude-sonnet-5-5", "costMicros": 1})).0, 403);
+    p.ok(meter(&p, &c, &c.priya, json!({"model": "claude-sonnet-4-6", "costMicros": 400_000})));
+    assert_eq!(meter(&p, &c, &c.priya, json!({"model": "claude-sonnet-4-6", "costMicros": 1})).0, 403);
 
     let g = p.ok(p.get(&path, &c.rahul));
     let u = &g["usage"];
@@ -129,9 +129,9 @@ fn metering_enforces_models_and_the_monthly_budget() {
 
     // raising the budget lets requests through again; 0 is unlimited
     p.ok(p.put(&path, &c.w.op, json!({"monthlyBudgetMicros": 2_000_000})));
-    p.ok(meter(&p, &c, &c.priya, json!({"model": "claude-sonnet-5-5", "costMicros": 1})));
+    p.ok(meter(&p, &c, &c.priya, json!({"model": "claude-sonnet-4-6", "costMicros": 1})));
     p.ok(p.put(&path, &c.w.op, json!({"monthlyBudgetMicros": 0})));
-    let ok = p.ok(meter(&p, &c, &c.priya, json!({"model": "claude-sonnet-5-5", "costMicros": 5_000_000})));
+    let ok = p.ok(meter(&p, &c, &c.priya, json!({"model": "claude-sonnet-4-6", "costMicros": 5_000_000})));
     assert!(ok["remainingMicros"].is_null());
 }
 
@@ -215,7 +215,7 @@ fn gateway_updates_are_announced_without_secrets() {
 
 fn bot_body(name: &str) -> Value {
     json!({"name": name, "role": "Release manager", "instructions": "Check the board every morning and post a summary.", "defaultMode": "read",
-           "recommendedModel": "claude-sonnet-5-5", "scheduleHint": "Every weekday at 9:00", "allowedActions": ["notes.*", "teamboard.*", "notes.*"]})
+           "recommendedModel": "claude-sonnet-4-6", "scheduleHint": "Every weekday at 9:00", "allowedActions": ["notes.*", "teamboard.*", "notes.*"]})
 }
 
 #[test]

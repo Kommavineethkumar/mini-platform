@@ -10,7 +10,7 @@
 //! mini requests [--json] | requests wait <id> [--timeout SECS] [--json] [--as-agent NAME]  [--profile DIR]
 //! mini approve <id> | deny <id>  [--note TEXT] [--json] [--profile DIR]      (the person's; refused with --as-agent)
 //! mini skills [list] [--builtin] | get <name|id> | stub <name> | stub --dir DIR [--force]  [--json] [--profile DIR]
-//! mini backup --out FILE.minibackup [--no-vault] [secret flags] | mini restore FILE.minibackup [secret flags]
+//! mini backup --out FILE.minibackup [--no-vault] [--no-pictures] [secret flags] | mini restore FILE.minibackup [--look] [--app ID]... [--newer] [--own-workspace] [secret flags] | mini restore --undo
 //! mini app install <file.minipkg> [--scope user|workspace|project] [--yes] [--profile DIR]
 //! mini app new <name> [--kind app|plugin|service|pack|extension] [--for HOST] [--surfaces widget,status] [--script] [--id ID] [--title T] [--publisher ID:NAME] [--dir DIR]
 //! mini app check [<folder>|<file.minipkg>] [--json]
@@ -35,16 +35,20 @@
 mod accounts;
 mod agentcmd;
 mod appdev;
+mod appdev_advice;
 mod appdev_build;
+mod appdev_source;
 mod appdev_watch;
 mod apppublish;
 mod appsign;
 mod apptest;
+mod apptry;
 mod completions;
 mod datacmd;
 mod doctor;
 mod guides;
 mod relay;
+mod setup;
 mod shortcuts;
 
 use anyhow::{anyhow, bail, Context as _, Result};
@@ -58,6 +62,7 @@ use std::time::Duration;
 const USAGE: &str = "Usage:
   mini doctor [--json] [--egress] [--profile DIR]     check runtime.json, the host, model providers and MCP servers
                                                      (contacts no provider); --egress adds the network targets
+  mini setup [<https-address>] [--no-wait] [--profile DIR]  open the Mini on this server in a browser, step by step
   mini relay status|start|stop|test|sessions [--json] [--profile DIR]
   mini relay pair [--scope full|read-only] [--json] [--profile DIR]
   mini relay revoke <id> [--json] [--profile DIR]    manage remote access through the local host
@@ -95,18 +100,26 @@ const USAGE: &str = "Usage:
                                                      retry key, up to 200 characters), repeating the command after a
                                                      lost answer does not run an action that changes something twice
   mini export --out FILE [--profile DIR]            save your own data, decrypted by the running host after you approve it in Mini
-  mini backup --out FILE.minibackup [--no-vault] [--passphrase-stdin|--passphrase-file F|--recovery-key-stdin|--recovery-key-file F] [--force] [--profile DIR]
+  mini backup --out FILE.minibackup [--no-vault] [--no-pictures] [--passphrase-stdin|--passphrase-file F|--recovery-key-stdin|--recovery-key-file F] [--force] [--profile DIR]
                                                      save an encrypted backup of your data (approve it in Mini; asks for a passphrase)
-  mini restore FILE.minibackup [--passphrase-stdin|--passphrase-file F|--recovery-key-stdin|--recovery-key-file F] [--profile DIR]
-                                                     add a backup's data to this computer (approve it in Mini)
-  mini app install <file.minipkg> [--scope user|workspace|project] [--yes]
-  mini app new <name> [--kind app|plugin|service|pack|extension] [--for HOST-APP-ID] [--point ID] [--surfaces widget,status] [--script]
-                      [--pack-type language|theme|skills] [--id ID] [--title T] [--publisher ID:NAME] [--dir DIR]
-                                                     scaffold a new app, add-on (plugin), service, pack or browser extension
+  mini backup --status [--profile DIR]              how the automatic backups are doing (set them up in Mini's Settings)
+  mini restore FILE.minibackup [--look] [--app ID]... [--newer] [--own-workspace] [--without-undo] [--passphrase-stdin|--passphrase-file F|--recovery-key-stdin|--recovery-key-file F] [--profile DIR]
+                                                     add a backup's data to this computer (approve it in Mini). What is here
+                                                     stays; with --newer, the newer copy wins where the two differ. --look
+                                                     only shows what is inside, --app takes one app's data (more than one is
+                                                     fine), --without-undo goes on when the restore is too large to take back
+  mini restore --undo [--profile DIR]                take back the last restore (within 30 days; later changes stay)
+  mini app install <file.minipkg> [--scope user|workspace|project] [--yes] [--sha256 HASH]
+  mini app new <name> [--kind app|plugin|service|pack|extension] [--start list] [--for HOST-APP-ID] [--point ID] [--surfaces widget,status] [--script]
+                      [--pack-type language|theme|skills] [--id ID] [--title T] [--publisher ID:NAME] [--dir DIR] [--sdk DIR]
+                                                     scaffold a new app, add-on (plugin), service, pack or browser extension.
+                                                     --start list: a list to add to, search, edit and tick off, with a widget
+                                                     and launcher commands, to change into your own app
   mini app check [<folder>|<file.minipkg>] [--json] check a package the way an install would (same errors); exit 1 on error
   mini app schema [--out FILE|-]                     write the manifest JSON Schema (default manifest.schema.json) for editors
   mini app pack <built-folder> [--out FILE]          zip a built app into a .minipkg
-  mini app dev [<folder>] [--json] [--profile DIR]   link a folder into a host started with --dev and relink on every save
+  mini app dev [<folder>] [--git URL] [--ref BRANCH-OR-TAG] [--build CMD] [--patch FILE-OR-SHA256] [--dev-key PEM] [--json] [--profile DIR]
+                                                     clone into a new folder or watch an existing build on a --dev host
   mini app test [<folder>] [--run COMMAND]           run that check, then the app's own tests (the test script in its
                                                      package.json, or COMMAND); exit 1 when either fails
   mini app sign <file.minipkg> --key FILE [--key-id ID] [--out FILE]
@@ -167,15 +180,19 @@ fn register_assets() {
             })
         },
         shell_build_id: mini_assets::SHELL_BUILD_ID,
-        local_packages: &mini_assets::LOCAL_PACKAGES,
-        local_catalog: mini_assets::LOCAL_CATALOG,
+        local_package_ids: || mini_assets::LOCAL_PACKAGES.iter().map(|p| p.id).collect(),
+        local_package: |id| mini_assets::local_package(id).map(|p| p.bytes()),
+        local_catalog_gz: mini_assets::LOCAL_CATALOG_GZ,
         third_party_licenses_gz: mini_assets::THIRD_PARTY_LICENSES_GZ,
     });
 }
 
 fn main() {
+    mini_host::linux_desktop::leave_appimage();
     register_assets();
     if let Err(e) = run() {
+        // Also in the log file: opened from a dock or a menu, Mini has no terminal to say why it does not start.
+        tracing::error!("Mini ended: {e:#}");
         eprintln!("mini: {e:#}");
         std::process::exit(1);
     }
@@ -266,6 +283,7 @@ fn run() -> Result<()> {
             // reads the link itself (mini_desktop::second_launch::link_argument); whatever follows it is not read.
             link if mini_host::links::is_link_argument(link) => desktop(None, false),
             "doctor" => doctor::run(p),
+            "setup" => setup::run(p),
             "relay" => relay::run(p),
             "accounts" => accounts::run(p),
             "repl" => shortcuts::repl(p),
@@ -344,12 +362,12 @@ const CHROMIUM_NOTICE: &str = "downloaded by you from Google, never shipped by M
 // ---------------------------------------------------------------- serve
 
 fn serve(mut p: lexopt::Parser) -> Result<()> {
-    let mut port = mini_host::DEFAULT_PORT;
+    let mut port: Option<u16> = None;
     let mut profile: Option<PathBuf> = None;
     let mut dev = false;
     while let Some(arg) = p.next()? {
         match arg {
-            Long("port") => port = p.value()?.parse()?,
+            Long("port") => port = Some(p.value()?.parse()?),
             Long("profile") => profile = Some(p.value()?.into()),
             Long("dev") => dev = true,
             Long("help") => {
@@ -365,7 +383,11 @@ fn serve(mut p: lexopt::Parser) -> Result<()> {
         // Register before starting the host so signals received during startup stay pending until shutdown.
         let mut signals = StopSignals::listen()?;
         let worker: Arc<dyn mini_contract::WorkerExecutor> = Arc::new(mini_runtime::QuickJsExecutor::default());
-        let host = host_builder(&profile, worker).port(port).dev(dev).role("server").build()?;
+        let mut builder = host_builder(&profile, worker).dev(dev).role("server");
+        if let Some(port) = port {
+            builder = builder.port(port);
+        }
+        let host = builder.build()?;
         let running = host.serve().await?;
         println!("Mini host running at {}  (profile {})", running.url(), profile.display());
         if dev {
@@ -615,11 +637,7 @@ fn portal(mut p: lexopt::Parser) -> Result<()> {
     }
     // The apps bundled with this binary seed the demo catalog, so a fresh portal has real packages.
     let seed_packages: Vec<Vec<u8>> = if seed_demo {
-        mini_assets::LOCAL_PACKAGES
-            .files()
-            .filter(|f| f.path().extension().is_some_and(|e| e == "minipkg"))
-            .map(|f| f.contents().to_vec())
-            .collect()
+        mini_assets::LOCAL_PACKAGES.iter().map(|p| p.bytes()).collect()
     } else {
         Vec::new()
     };
@@ -779,6 +797,9 @@ impl Client {
             }
             _ => {
                 let mut r = self.agent.post(&url).header("Authorization", &auth).header("Content-Type", "application/json");
+                if std::env::var_os("MINI_RUN_BY_AGENT").is_some() {
+                    r = r.header("x-mini-run-by-agent", "1");
+                }
                 if let Some(a) = &self.as_agent {
                     r = r.header("x-mini-as-agent", a);
                 }
@@ -900,7 +921,7 @@ fn export(mut p: lexopt::Parser) -> Result<()> {
     let (status, r) = client.send("POST", "/api/v1/data/export", Some(&json!({ "waitMs": 10 * 60 * 1000 })))?;
     match status {
         200 => {
-            std::fs::write(&out, serde_json::to_vec_pretty(&r)?).with_context(|| format!("cannot write {}", out.display()))?;
+            datacmd::write_private(&out, &serde_json::to_vec_pretty(&r)?, true)?;
             #[cfg(unix)]
             {
                 use std::os::unix::fs::PermissionsExt;
@@ -922,7 +943,7 @@ fn export(mut p: lexopt::Parser) -> Result<()> {
 fn app(mut p: lexopt::Parser) -> Result<()> {
     let sub = match p.next()? {
         Some(Value(v)) => v.string()?,
-        _ => bail!("usage: mini app install <file.minipkg> [--scope user|workspace|project] | new <name> | check [<folder>] | test [<folder>] | schema | pack <folder> | sign <file.minipkg> --key FILE | publish <file.minipkg> --scope SCOPE | dev [<folder>]"),
+        _ => bail!("usage: mini app install <file.minipkg> [--scope user|workspace|project] | new <name> | check [<folder>] | test [<folder>] | try [<folder>] | call [<folder>] <action> | schema | pack <folder> | sign <file.minipkg> --key FILE | publish <file.minipkg> --scope SCOPE | dev [<folder>]"),
     };
     match sub.as_str() {
         "install" => app_install(p),
@@ -932,6 +953,8 @@ fn app(mut p: lexopt::Parser) -> Result<()> {
         "pack" => app_pack(p),
         "dev" => app_dev(p),
         "test" => apptest::run(p),
+        "try" => apptry::run_try(p),
+        "call" => apptry::run_call(p),
         "sign" => appsign::run(p),
         "publish" => apppublish::run(p),
         other => bail!("unknown app command `{other}`\n\n{USAGE}"),
@@ -985,11 +1008,13 @@ fn publisher_name(p: &Value) -> &str {
 fn app_install(mut p: lexopt::Parser) -> Result<()> {
     let mut file: Option<PathBuf> = None;
     let mut scope = "user".to_string();
+    let mut expected = None;
     let mut profile = None;
     let mut yes = false;
     while let Some(arg) = p.next()? {
         match arg {
             Long("scope") => scope = p.value()?.string()?,
+            Long("sha256") => expected = Some(p.value()?.string()?),
             Long("profile") => profile = Some(p.value()?.into()),
             Long("yes") | Short('y') => yes = true,
             Value(v) if file.is_none() => file = Some(v.into()),
@@ -999,13 +1024,16 @@ fn app_install(mut p: lexopt::Parser) -> Result<()> {
     if !matches!(scope.as_str(), "user" | "workspace" | "project") {
         bail!("--scope must be user, workspace or project");
     }
+    if expected.as_ref().is_some_and(|s| s.len() != 64 || !s.bytes().all(|b| b.is_ascii_hexdigit())) {
+        bail!("--sha256 needs a 64-digit hex checksum");
+    }
     let file = file.ok_or_else(|| anyhow!("missing <file.minipkg>"))?;
     let file = std::fs::canonicalize(&file).with_context(|| format!("cannot open {}", file.display()))?;
     let client = Client::from_profile(profile)?;
     let (status, r) = client.send(
         "POST",
         "/api/v1/apps/install",
-        Some(&json!({ "source": { "kind": "file", "path": file }, "scope": { "kind": scope } })),
+        Some(&json!({ "source": { "kind": "file", "path": file, "sha256": expected }, "scope": { "kind": scope } })),
     )?;
     if status != 200 {
         bail!("{}", error_text(&r));
@@ -1021,6 +1049,10 @@ fn app_install(mut p: lexopt::Parser) -> Result<()> {
             let reason = c["reason"].as_str().filter(|r| !r.is_empty()).map(|r| format!(" — {r}")).unwrap_or_default();
             println!("  • {}{reason}", c["label"].as_str().unwrap_or(c["id"].as_str().unwrap_or("?")));
             asked.push(c["id"].clone());
+        }
+        let less: Vec<&str> = review["asksLess"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+        if !less.is_empty() {
+            println!("Your agent may run these without asking you first, which the version you have does not allow: {}", less.join(", "));
         }
         if !yes {
             if !std::io::stdin().is_terminal() {
@@ -1066,6 +1098,9 @@ fn app_new(mut p: lexopt::Parser) -> Result<()> {
             Long("surfaces") => spec.surfaces.extend(p.value()?.string()?.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty())),
             Long("pack-type") => spec.pack_type = Some(p.value()?.string()?),
             Long("script") => spec.script = true,
+            Long("stack") => spec.stack = Some(p.value()?.string()?),
+            Long("start") => spec.start = Some(p.value()?.string()?),
+            Long("sdk") => spec.sdk = Some(p.value()?.into()),
             Value(v) if !named => {
                 spec.name = v.string()?;
                 named = true;
@@ -1074,12 +1109,13 @@ fn app_new(mut p: lexopt::Parser) -> Result<()> {
         }
     }
     if !named {
-        bail!("missing <name>\n\nusage: mini app new <name> [--kind app|plugin|service|pack|extension] [--for HOST-APP-ID] [--surfaces widget,status] [--script] [--id ID] [--title T] [--publisher ID:NAME] [--dir DIR]");
+        bail!("missing <name>\n\nusage: mini app new <name> [--kind app|plugin|service|pack|extension] [--start list] [--for HOST-APP-ID] [--surfaces widget,status] [--script] [--id ID] [--title T] [--publisher ID:NAME] [--dir DIR] [--sdk DIR]");
     }
     let kind = spec.kind.unwrap_or(mini_contract::AppKind::App);
     let (target, files) = appdev::scaffold(&spec, &dir)?;
     let next = match kind {
         _ if spec.script => "Next: edit worker.js, then `mini app check <folder>` and `mini app pack <folder>`. There is nothing to install or build.",
+        _ if spec.sdk.is_some() => "Next, in that folder: `npm install`, `npm test`, `npm run build`, `mini app check .`, then `mini app pack dist` and `mini app install <file>`.",
         mini_contract::AppKind::Pack | mini_contract::AppKind::Extension => "Next: `mini app check <folder>`, build it (`pnpm build` inside a Mini checkout) and `mini app pack <folder holding manifest.json>`.",
         _ => "Next: `mini app check <folder>`, build it, then `mini app pack <folder holding manifest.json>` and `mini app install <file>`.",
     };
@@ -1157,20 +1193,37 @@ fn app_dev(mut p: lexopt::Parser) -> Result<()> {
     let mut profile = None;
     let mut json_out = false;
     let mut build: Option<String> = None;
+    let mut git = None;
+    let mut reference = None;
+    let mut patch = None;
+    let mut key = None;
     while let Some(arg) = p.next()? {
         match arg {
             Long("json") => json_out = true,
             Long("build") => build = Some(p.value()?.string()?),
+            Long("git") => git = Some(p.value()?.string()?),
+            Long("ref") => reference = Some(p.value()?.string()?),
+            Long("patch") => patch = Some(PathBuf::from(p.value()?)),
+            Long("dev-key") => key = Some(PathBuf::from(p.value()?)),
             Long("profile") => profile = Some(p.value()?.into()),
             Value(v) if folder.is_none() => folder = Some(v.into()),
             other => return Err(other.unexpected().into()),
         }
     }
+    let patch = appdev_source::Patch::load(patch, key)?;
+    if let Some(url) = git {
+        appdev_source::clone_into(&url, reference.as_deref(), folder.as_deref().context("give --git a new destination folder")?)?;
+    } else if reference.is_some() {
+        bail!("--ref requires --git");
+    }
     let folder = folder.unwrap_or_else(|| PathBuf::from("."));
     let folder = std::fs::canonicalize(&folder).with_context(|| format!("cannot open {}", folder.display()))?;
     let client = Client::from_profile(profile)?;
     let link = |root: &std::path::Path| -> Result<()> {
-        let (status, r) = client.send("POST", "/api/v1/dev/link", Some(&json!({ "path": root })))?;
+        let (status, r) = match &patch {
+            Some(patch) => patch.send(root, &client)?,
+            None => client.send("POST", "/api/v1/dev/link", Some(&json!({ "path": root })))?,
+        };
         if status != 200 {
             bail!("{}", error_text(&r));
         }
@@ -1182,17 +1235,22 @@ fn app_dev(mut p: lexopt::Parser) -> Result<()> {
         let mut out = std::io::stdout().lock();
         writeln!(out, "{line}").and_then(|()| out.flush()).is_ok()
     });
+    // The build runs in a process group of its own, so a Ctrl+C aimed at Mini does not reach it: stop its tree on the signal. The
+    // signals are listened for before the build starts, or one that comes right after would end Mini and leave the build running.
+    let on_signal = build.is_some().then(stop_on_signal);
     // Held until the watch ends: dropping it stops the build command.
     let running = build.map(|command| appdev_build::Build::start(&folder, &command, Arc::clone(&emit))).transpose()?;
-    // The build runs in a process group of its own, so a Ctrl+C aimed at Mini does not reach it: stop its tree on the signal.
-    if let Some(build) = &running {
-        stop_build_on_signal(build.stopper());
+    if let (Some(on_signal), Some(build)) = (on_signal, &running) {
+        let _ = on_signal.send(build.stopper());
     }
     appdev_watch::watch(&folder, Duration::from_millis(400), link, |event| emit(event), || false)
 }
 
-/// Stops the build's process tree and exits when Mini gets SIGINT or SIGTERM (Ctrl-C where there are no Unix signals).
-fn stop_build_on_signal(stopper: appdev_build::Stopper) {
+/// Stops the build's process tree and exits when Mini gets SIGINT or SIGTERM (Ctrl-C where there are no Unix signals). Returns
+/// once the signals are listened for; the build to stop is sent when it has started, and a signal that came first waits for it.
+fn stop_on_signal() -> std::sync::mpsc::Sender<appdev_build::Stopper> {
+    let (build_tx, build_rx) = std::sync::mpsc::channel::<appdev_build::Stopper>();
+    let (ready_tx, ready_rx) = std::sync::mpsc::channel::<()>();
     std::thread::spawn(move || {
         let Ok(runtime) = tokio::runtime::Builder::new_current_thread().enable_all().build() else {
             return;
@@ -1201,11 +1259,17 @@ fn stop_build_on_signal(stopper: appdev_build::Stopper) {
             let Ok(mut signals) = StopSignals::listen() else {
                 return;
             };
+            let _ = ready_tx.send(());
             signals.recv().await;
-            stopper.stop();
+            if let Ok(build) = build_rx.recv() {
+                build.stop();
+            }
             std::process::exit(130);
         });
     });
+    // An error means the thread could not listen; the build runs without it, as it did before.
+    let _ = ready_rx.recv();
+    build_tx
 }
 
 fn app_pack(mut p: lexopt::Parser) -> Result<()> {
@@ -1239,7 +1303,7 @@ mod tests {
         };
         APP_SKILL
             .lines()
-            .filter(|l| !l.contains("pnpm"))
+            .filter(|l| !l.contains("pnpm") && !l.contains("node tools/")) // other programs, with flags of their own
             .flat_map(flags)
             .collect()
     }
@@ -1356,6 +1420,7 @@ mod tests {
 
     #[test]
     fn licenses_print_licence_notice_components_and_texts() {
+        register_assets();
         let mut out = Vec::new();
         print_licenses(&mut out).unwrap();
         let s = String::from_utf8(out).unwrap();

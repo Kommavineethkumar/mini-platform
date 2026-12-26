@@ -26,6 +26,9 @@ describe("Your apps search", () => {
     await act(async () => { render(h(StartScreen, { model: null, onSend: vi.fn(), onContinue: vi.fn(), apps: APPS }), root); });
     const field = search();
     expect(field).toBeTruthy();
+    // A screen reader hears the count: the line is there from the start, and only its words change.
+    const said = field!.closest(".bd-apps-head")!.querySelector('.sr-only[role="status"]')!;
+    expect(said.textContent).toBe("");
     expect(field!.placeholder).toBe("Search 4 apps");
     // "/" from the describe box is a character, not the shortcut.
     (document.activeElement as HTMLElement | null)?.blur();
@@ -33,8 +36,10 @@ describe("Your apps search", () => {
     expect(document.activeElement).toBe(field);
     await act(async () => { field!.value = "habit"; field!.dispatchEvent(new Event("input", { bubbles: true })); });
     expect(names()).toEqual(["Habit tracker", "Habit coach"]);
+    expect(said.textContent).toBe("2 of 4 apps");
     await act(async () => { field!.value = "zzz"; field!.dispatchEvent(new Event("input", { bubbles: true })); });
     expect(root.textContent).toContain("No apps match “zzz”.");
+    expect(said.isConnected && said.textContent).toBe("No apps match “zzz”.");
     await act(async () => { field!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
     expect(names()).toHaveLength(4);
   });
@@ -46,16 +51,14 @@ describe("Your apps search", () => {
 });
 
 describe("Your apps order", () => {
-  it("sorts by name or by last change, and remembers the pick", async () => {
+  it("sorts by name or by last change", async () => {
     const { orderApps } = await import("../src/ui/StartScreen");
     expect(orderApps(APPS, "name").map((a) => a.name)).toEqual(["Budget planner", "Habit coach", "Habit tracker", "Recipe box"]);
     expect(orderApps(APPS, "recent").map((a) => a.id)).toEqual(["a", "b", "c", "d"]);
-    localStorage.removeItem("builder:apps-order");
     await act(async () => { render(h(StartScreen, { model: null, onSend: vi.fn(), onContinue: vi.fn(), apps: APPS }), root); });
-    const az = [...root.querySelectorAll<HTMLButtonElement>('[aria-label="Sort apps"] button')].find((b) => b.textContent === "A–Z")!;
+    const az = [...root.querySelectorAll<HTMLButtonElement>('[role="radiogroup"][aria-label="Sort apps"] [role="radio"]')].find((b) => b.textContent === "A–Z")!;
     await act(async () => { az.click(); });
     expect(names()).toEqual(["Budget planner", "Habit coach", "Habit tracker", "Recipe box"]);
-    expect(localStorage.getItem("builder:apps-order")).toBe("name");
   });
 });
 
@@ -85,7 +88,7 @@ describe("New apps", () => {
 
 describe("Duplicate an app", () => {
   it("names the copy so it never clashes", async () => {
-    const { duplicateName } = await import("../src/ui/StartScreen");
+    const { duplicateName } = await import("../src/core/duplicateName");
     expect(duplicateName("Tally")).toBe("Tally copy");
     expect(duplicateName("Tally", ["Tally copy"])).toBe("Tally copy 2");
     expect(duplicateName("Tally copy", ["Tally copy", "tally copy 2"])).toBe("Tally copy 3");
@@ -107,7 +110,7 @@ describe("Duplicate an app", () => {
 describe("Surprise me and Clear", () => {
   it("fills a fresh idea, and Clear empties the box", async () => {
     const { SURPRISES, surprise } = await import("../src/core/examples");
-    expect(surprise(SURPRISES[0]!, 0)).not.toBe(SURPRISES[0]);
+    expect(surprise(SURPRISES[0], 0)).not.toBe(SURPRISES[0]);
     expect(SURPRISES).toContain(surprise("", 0.999));
     const onSend = vi.fn();
     await act(async () => { render(h(StartScreen, { model: null, onSend, onContinue: vi.fn() }), root); });
@@ -167,18 +170,15 @@ describe("Edited time", () => {
 });
 
 describe("Pin to top", () => {
-  it("keeps pinned apps first, and remembers them", async () => {
+  it("keeps pinned apps first", async () => {
     const { pinnedFirst } = await import("../src/ui/StartScreen");
     expect(pinnedFirst(APPS, ["c"]).map((a) => a.id)).toEqual(["c", "a", "b", "d"]);
-    localStorage.removeItem("builder:pinned-apps");
     await act(async () => { render(h(StartScreen, { model: null, onSend: vi.fn(), onContinue: vi.fn(), apps: APPS, onDeleteApp: vi.fn() }), root); });
     await act(async () => { root.querySelector<HTMLButtonElement>('[aria-label="More for Recipe box"]')!.click(); });
     const pin = [...document.querySelectorAll<HTMLElement>("button, [role=menuitem]")].find((b) => b.textContent?.trim() === "Pin to top");
     await act(async () => { pin!.click(); });
     expect(names()[0]).toBe("Recipe box");
     expect(root.querySelectorAll(".bd-app-pin")).toHaveLength(1);
-    expect(JSON.parse(localStorage.getItem("builder:pinned-apps")!)).toEqual(["b"]);
-    localStorage.removeItem("builder:pinned-apps");
   });
 });
 
@@ -217,23 +217,35 @@ describe("Describe hint", () => {
     expect(startHint("")).toMatch(/^Enter to make it/);
     expect(startHint("timer")).toMatch(/^A few more words help/);
     expect(startHint("a timer for my tea")).toMatch(/^Enter to make it/);
-    const { wordCount } = await import("../src/ui/StartScreen");
-    expect(wordCount("a timer")).toBe("");
-    expect(wordCount(" a timer for my tea ")).toBe("5 words");
+    expect(startHint("", [], true)).toBe("Tap Make it when you are ready");
+    expect(startHint("timer", [], true)).toMatch(/^A few more words help/);
+    const { WORK_STARTERS } = await import("../src/core/examples");
+    expect(WORK_STARTERS.map((x) => startHint(x.text))).toContain("Change any of it first, or make it as it is");
   });
 });
 
 describe("Arrow keys in Your apps", () => {
-  it("move between apps, and back up to the search from the first", async () => {
+  it("move the way the cards stand on screen, and Up from the top row goes to the search", async () => {
     await act(async () => { render(h(StartScreen, { model: null, onSend: vi.fn(), onContinue: vi.fn(), apps: APPS }), root); });
+    // Two cards a row: 0 1 / 2 3.
+    [...root.querySelectorAll<HTMLElement>(".bd-app")].forEach((card, i) => { card.getBoundingClientRect = () => new DOMRect((i % 2) * 260, Math.floor(i / 2) * 60, 250, 52); });
     const opens = [...root.querySelectorAll<HTMLButtonElement>(".bd-app-open")];
-    opens[0]!.focus();
-    await act(async () => { opens[0]!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true })); });
-    expect(document.activeElement).toBe(opens[1]);
-    await act(async () => { opens[1]!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true, cancelable: true })); });
-    expect(document.activeElement).toBe(opens[0]);
-    await act(async () => { opens[0]!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true, cancelable: true })); });
-    expect(document.activeElement).toBe(search());
+    const press = async (key: string) => {
+      const e = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true });
+      await act(async () => { document.activeElement?.dispatchEvent(e); });
+      const at = opens.indexOf(document.activeElement as HTMLButtonElement);
+      return at < 0 ? document.activeElement : at;
+    };
+    opens[0]?.focus();
+    expect(await press("ArrowRight")).toBe(1);
+    expect(await press("ArrowDown")).toBe(3);
+    expect(await press("ArrowDown")).toBe(3);
+    expect(await press("ArrowLeft")).toBe(2);
+    expect(await press("ArrowLeft")).toBe(1);
+    expect(await press("ArrowUp")).toBe(search());
+    opens[2]?.focus();
+    expect(await press("ArrowUp")).toBe(0);
+    expect(await press("ArrowLeft")).toBe(search());
   });
 });
 

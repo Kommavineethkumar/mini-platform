@@ -81,7 +81,7 @@ export interface Pond {
   basis: string | null;
 }
 
-const PLURAL_KINDS: ReadonlySet<MetricsGroupKind> = new Set(["webview", "terminal", "other"]);
+export const PLURAL_KINDS: ReadonlySet<MetricsGroupKind> = new Set(["webview", "terminal", "other"]);
 const verb = (k: MetricsGroupKind, one: string, many: string) => (PLURAL_KINDS.has(k) ? many : one);
 
 /** How Mini names the kind in "more than Mini expects for …". */
@@ -97,7 +97,7 @@ const KIND_NOUN: Record<MetricsGroupKind, string> = {
 /** What each kind of part is, and what tends to make it heavy. */
 export const ABOUT: Record<MetricsGroupKind, string> = {
   host: "This is Mini itself: its windows, panes and sidebar, and the apps it hosts. More open panes and apps hold more memory.",
-  webview: "These are the pages Mini shows in its own web views. Many open pages, or busy ones such as video, maps or large documents, use the most.",
+  webview: "These are the apps and pages you have open in Mini, counted together. Many at once, or a busy one such as a video, a map or a large document, use the most.",
   engine: "A browser engine runs the tabs you open with it. Every open tab adds memory, and a busy page keeps the processor working.",
   service: "This is a helper program an app started to work in the background for it. It gets heavy when that app has a lot to do.",
   terminal: "What you run in Mini's terminals is counted here. A build, a test run or a server can be heavy for a while.",

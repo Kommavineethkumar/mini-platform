@@ -57,7 +57,7 @@ fn hidden() -> MiniError {
     MiniError::not_found("Progress checkpoint not found.")
 }
 
-fn role(tx: &mut dyn Tx, project: &Project, user: &str) -> MiniResult<Option<ProjectRole>> {
+fn role(tx: &mut Tx<'_>, project: &Project, user: &str) -> MiniResult<Option<ProjectRole>> {
     if !tx
         .org_member(&project.org_id, user)?
         .is_some_and(|m| m.status == MemberStatus::Active)
@@ -69,7 +69,7 @@ fn role(tx: &mut dyn Tx, project: &Project, user: &str) -> MiniResult<Option<Pro
         .and_then(|r| ProjectRole::parse(&r).ok()))
 }
 
-fn project(tx: &mut dyn Tx, id: &str) -> MiniResult<Project> {
+fn project(tx: &mut Tx<'_>, id: &str) -> MiniResult<Project> {
     tx.project_by_id(id)?.ok_or_else(hidden)
 }
 
@@ -77,7 +77,7 @@ fn expired(row: &Checkpoint, now: i64) -> bool {
     row.shared_at <= now - RETENTION_MS
 }
 
-fn visible(tx: &mut dyn Tx, row: &Checkpoint, project: &Project, user: &User) -> MiniResult<()> {
+fn visible(tx: &mut Tx<'_>, row: &Checkpoint, project: &Project, user: &User) -> MiniResult<()> {
     if expired(row, now_ms())
         || row.revoked_at.is_some()
         || (row.to_user_id != user.id && row.from_user_id != user.id)
@@ -94,7 +94,7 @@ fn view(row: &Checkpoint) -> Value {
         "toUserId":row.to_user_id,"status":row.status,"observedAt":row.observed_at,"sharedAt":row.shared_at,"expiresAt":row.shared_at + RETENTION_MS}})
 }
 
-pub fn share(tx: &mut dyn Tx, user: &User, pid: &str, input: ShareIn) -> MiniResult<Value> {
+pub fn share(tx: &mut Tx<'_>, user: &User, pid: &str, input: ShareIn) -> MiniResult<Value> {
     let project = project(tx, pid)?;
     if !matches!(
         role(tx, &project, &user.id)?,
@@ -166,14 +166,14 @@ pub fn share(tx: &mut dyn Tx, user: &User, pid: &str, input: ShareIn) -> MiniRes
     Ok(view(&row))
 }
 
-pub fn read(tx: &mut dyn Tx, user: &User, pid: &str, id: &str) -> MiniResult<Value> {
+pub fn read(tx: &mut Tx<'_>, user: &User, pid: &str, id: &str) -> MiniResult<Value> {
     let project = project(tx, pid)?;
     let row = tx.agent_progress_by_id(pid, id)?.ok_or_else(hidden)?;
     visible(tx, &row, &project, user)?;
     Ok(view(&row))
 }
 
-pub fn receipt(tx: &mut dyn Tx, user: &User, pid: &str, key: &str) -> MiniResult<Value> {
+pub fn receipt(tx: &mut Tx<'_>, user: &User, pid: &str, key: &str) -> MiniResult<Value> {
     let project = project(tx, pid)?;
     let row = tx
         .agent_progress_receipt(pid, &user.id, key)?
@@ -184,7 +184,7 @@ pub fn receipt(tx: &mut dyn Tx, user: &User, pid: &str, key: &str) -> MiniResult
 
 /// Terminal evidence for the original sender who only retained the send key and witness.
 /// No current access, unknown or swept rows, and temporary access loss are not terminal evidence.
-pub fn terminal_receipt(tx: &mut dyn Tx, user: &User, pid: &str, key: &str) -> MiniResult<Value> {
+pub fn terminal_receipt(tx: &mut Tx<'_>, user: &User, pid: &str, key: &str) -> MiniResult<Value> {
     let project = project(tx, pid)?;
     if role(tx, &project, &user.id)?.is_none() {
         return Err(hidden());
@@ -204,7 +204,7 @@ pub fn terminal_receipt(tx: &mut dyn Tx, user: &User, pid: &str, key: &str) -> M
 }
 
 fn revocable_checkpoint(
-    tx: &mut dyn Tx,
+    tx: &mut Tx<'_>,
     user: &User,
     pid: &str,
     id: &str,
@@ -221,12 +221,12 @@ fn revocable_checkpoint(
 }
 
 /// Answer only whether Portal recorded revocation, not whether the recipient still has access.
-pub fn revocation(tx: &mut dyn Tx, user: &User, pid: &str, id: &str) -> MiniResult<Value> {
+pub fn revocation(tx: &mut Tx<'_>, user: &User, pid: &str, id: &str) -> MiniResult<Value> {
     let row = revocable_checkpoint(tx, user, pid, id)?;
     Ok(json!({"revoked":row.revoked_at.is_some(),"checkpointId":id,"projectId":pid}))
 }
 
-pub fn revoke(tx: &mut dyn Tx, user: &User, pid: &str, id: &str) -> MiniResult<Value> {
+pub fn revoke(tx: &mut Tx<'_>, user: &User, pid: &str, id: &str) -> MiniResult<Value> {
     if revocable_checkpoint(tx, user, pid, id)?
         .revoked_at
         .is_none()
