@@ -4,7 +4,7 @@ import { readPartRef } from "../../core/pagePart";
 import { cellText } from "../../core/pageTables";
 import { readTableRef } from "../../watch/table/ref";
 import { hostOf, mayAsk } from "./address";
-import { DATA_LIMITS as L, FEED_PARTS, FIELD_KINDS, leastEvery, type Block, type Field, type Input, type Look, type Path, type Source, type Version, type Way } from "./types";
+import { DATA_LIMITS as L, FEED_PARTS, FIELD_KINDS, leastEvery, type Block, type Field, type Input, type Live, type Look, type Path, type Source, type Version, type Way } from "./types";
 
 type Rec = Record<string, unknown>;
 const rec = (v: unknown): Rec | null => (v && typeof v === "object" && !Array.isArray(v) ? (v as Rec) : null);
@@ -89,7 +89,11 @@ export function readSource(v: unknown): Source | null {
   const kind = o?.kind === "agent" || o?.kind === "app" ? o.kind : "person", appId = typeof o?.appId === "string" ? o.appId.slice(0, 100) : undefined;
   if (kind === "app" && !appId) return null;
   const past = Array.isArray(s.past) ? s.past.slice(0, L.past).map((p) => readVersion(p, r.inputs)).filter((p): p is Version => !!p) : [];
-  return { v: 1, id: s.id, ...r, agent: s.agent !== false, owner: { kind, ...(appId ? { appId } : {}) }, past, createdAt: count(s.createdAt, 8.64e15), changedAt: count(s.changedAt, 8.64e15), ...(s.shy === true ? { shy: true } : {}) };
+  return { v: 1, id: s.id, ...r, agent: s.agent !== false, owner: { kind, ...(appId ? { appId } : {}) }, past, createdAt: count(s.createdAt, 8.64e15), changedAt: count(s.changedAt, 8.64e15), ...(typeof s.mendedAt === "number" ? { mendedAt: count(s.mendedAt, 8.64e15) } : {}), ...(live(s.live, r.fields) ?? {}), ...(s.shy === true ? { shy: true } : {}) };
+}
+function live(v: unknown, fields: readonly Field[]): { live: Live } | null {
+  const l = rec(v);
+  return l && fields.some((f) => f.id === l.field) ? { live: { field: l.field as string, ...(typeof l.key === "string" && l.key ? { key: l.key.slice(0, 200) } : {}) } } : null;
 }
 export const siteOf = (s: Pick<Source, "page">): string => hostOf(s.page);
 /** All sites a source asks: the page's own and those its data comes from. */

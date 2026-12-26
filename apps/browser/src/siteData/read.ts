@@ -18,6 +18,7 @@ export type Read =
   | { ok: true; rows: Row[]; way: WayKind; at: number; more?: true; etag?: string; modified?: string; /** It says what it said before. */ same: boolean; /** The data was found in a new place: the source from now on. */ mended?: { ways: Way[]; look: Look }; bytes: number; ms: number }
   | { ok: false; problem: DataProblem; retryAt?: number; retryAfter?: number; bytes: number; ms: number };
 
+const PATIENCE = 3;
 const asOf = (w: Way): "json" | "feed" | "page" => (w.from === "json" || w.from === "feed" ? w.from : "page");
 const blamed = (v: Extract<Verdict, { ok: false }>): DataProblem => (v.why === "money" ? "other_money" : "site_changed");
 
@@ -33,6 +34,8 @@ export function judge(s: Pick<Subject, "fields" | "look" | "one">, w: Way, a: An
 
 /** `kept`: what was read last with these inputs; `like`: rows of any inputs, to know the data by. */
 export async function readNow(site: Site, s: Subject, input: Readonly<Record<string, string>>, kept: Kept | undefined, like: readonly Row[] = kept?.rows ?? []): Promise<Read> {
+  // A list that has been far shorter for some reads in a row is a shorter list by now, and not half a page.
+  if ((kept?.problem?.n ?? 0) >= PATIENCE) s = { ...s, look: { ...s.look, few: 0 } };
   const from = Date.now(), pages = new Map<string, Got>(), brought: Brought = {};
   let bytes = 0, why: DataProblem | undefined, retry: { retryAt?: number; retryAfter?: number } = {};
   const no = (problem: DataProblem): Read => ({ ok: false, problem, ...retry, bytes, ms: Date.now() - from });
@@ -128,6 +131,6 @@ export function keptAfter(s: Subject, was: Kept | undefined, r: Read, now: numbe
   const code = r.problem, n = (was?.problem?.n ?? 0) + 1, own = code === "held" || code === "only_you" || code === "too_many" || code === "no_window" || code === "blocked";
   const wait = own ? MINUTE : code === "slow_down" ? 60 * MINUTE * 2 ** Math.min(n - 1, 4) : code === "site_changed" || code === "other_money" || lasting(code as ProblemCode) ? Math.min(60 * MINUTE * 2 ** Math.min(n - 1, 5), DAY) : Math.min(2 * MINUTE * 2 ** Math.min(n - 1, 7), 180 * MINUTE);
   const next = Math.max(now + Math.max(wait, least(s, was) * MINUTE, Math.min(r.retryAfter ?? 0, 7 * DAY)), r.retryAt ?? 0);
-  const problem = { code, since: was?.problem?.since ?? now, n, next };
+  const problem = { code, since: was?.problem?.since ?? now, n, tried: now, next };
   return was ? { ...was, problem } : { rows: [], at: 0, changedAt: 0, way: (s.ways[0] as Way).from, problem };
 }

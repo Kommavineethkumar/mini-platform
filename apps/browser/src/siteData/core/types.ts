@@ -73,6 +73,9 @@ export interface Look {
   keys: string[];
 }
 
+/** What the top bar shows of a source: one row, by what names it, and one of its values. */
+export interface Live { field: string; key?: string }
+
 export interface Version { at: number; ways: Way[]; fields: Field[]; look: Look; why: "made" | "changed" | "mended" }
 
 export interface Source {
@@ -96,6 +99,10 @@ export interface Source {
   past: Version[];
   createdAt: number;
   changedAt: number;
+  /** When Mini last found the data in a new place by itself: said to the person, who can go back. */
+  mendedAt?: number;
+  /** Shown in the top bar while it changes (../live.ts). */
+  live?: Live;
   /** The site's rules for programs (robots.txt) ask them to stay away from the page: read only when the person presses. */
   shy?: true;
 }
@@ -123,8 +130,8 @@ export interface Kept {
   more?: true;
   /** For asking "anything new?" without the whole answer. */
   etag?: string; modified?: string;
-  /** The last read brought nothing: why, since when, how many times in a row, and when the site may be asked again. */
-  problem?: { code: DataProblem; since: number; n: number; next: number };
+  /** The last read brought nothing: why, since when, how many times in a row, when it was tried, and when the site may be asked again. */
+  problem?: { code: DataProblem; since: number; n: number; tried: number; next: number };
 }
 
 export const DATA_LIMITS = {
