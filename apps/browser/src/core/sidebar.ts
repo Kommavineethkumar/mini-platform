@@ -1184,7 +1184,6 @@ export interface SentEntry { body: string; order?: number; thumb?: string; icon?
 export type SentEntries = ReadonlyMap<string, SentEntry>;
 /** A row whose place in the list is all that changed. The host keeps the rest of the row it holds (CONTRACT § 3.4). */
 export interface EntryPlace { id: string; order: number }
-export const isEntryPlace = (e: SidebarEntry | EntryPlace): e is EntryPlace => !("kind" in e);
 
 function sentEntryOf(e: SidebarEntry): SentEntry {
   let sent = entrySentCache.get(e);
@@ -1204,16 +1203,21 @@ function sentEntryOf(e: SidebarEntry): SentEntry {
 /** The host keeps a row's `badge` when an update leaves it out, so a tab back in the usual engine says an empty one. */
 const withoutOldBadge = (e: SidebarEntry, was: SentEntry | undefined): SidebarEntry => (was?.badge && !e.badge ? { ...e, badge: "" } : e);
 
-/** What the host must be told of a row it was last sent as `was`; undefined when it holds the row as it is. */
-function changeOf(e: SidebarEntry, was: SentEntry | undefined, sent: SentEntry): SidebarEntry | EntryPlace | undefined {
-  if (was === sent) return undefined;
-  if (!was || was.body !== sent.body || was.thumb !== sent.thumb || was.icon !== sent.icon || was.motion !== sent.motion) return withoutOldBadge(e, was);
-  if (was.order === sent.order) return undefined;
-  return sent.order === undefined ? e : { id: e.id, order: sent.order };
+/** Adds to `out` what the host must be told of a row it was last sent as `was`; nothing when it holds the row as it is. */
+function noteChange(e: SidebarEntry, was: SentEntry | undefined, sent: SentEntry, out: Pick<EntryChanges, "upsert" | "places">): void {
+  if (was === sent) return;
+  if (!was || was.body !== sent.body || was.thumb !== sent.thumb || was.icon !== sent.icon || was.motion !== sent.motion) out.upsert.push(withoutOldBadge(e, was));
+  else if (was.order === sent.order) return;
+  else if (sent.order === undefined) out.upsert.push(e);
+  else out.places.push({ id: e.id, order: sent.order });
 }
 
+/** `upsert`: rows that are new or say something new. `places`: rows that only moved. `remove`: the ids that went. */
+export interface EntryChanges { upsert: SidebarEntry[]; places: EntryPlace[]; remove: string[]; json: Map<string, SentEntry> }
+
 /** What to send to move the host's copy of our entries from `prev` (what we sent, by id) to `next`. */
-export function diffEntries(prev: SentEntries, next: SidebarEntry[]): { upsert: (SidebarEntry | EntryPlace)[]; remove: string[]; json: Map<string, SentEntry> } {
+export function diffEntries(prev: SentEntries, next: SidebarEntry[]): EntryChanges {
+  const upsert: SidebarEntry[] = [], places: EntryPlace[] = [], out = { upsert, places };
   // Fast-path for <=4-entry updates/switches on 500-entry capped lists (skips ~496–499 WeakMap/Map lookups and key scans).
   const delta = lastSmallDelta && lastSmallDelta.next === next ? lastSmallDelta : null;
   if (delta && sentEntriesSource.get(prev) === delta.prev && prev.size === next.length) {
@@ -1223,32 +1227,28 @@ export function diffEntries(prev: SentEntries, next: SidebarEntry[]): { upsert: 
       const rid = at(delta.removedIds, i);
       if (json.delete(rid)) remove.push(rid);
     }
-    const upsert: (SidebarEntry | EntryPlace)[] = [];
     for (let i = 0; i < delta.changed.length; i++) {
       const e = at(delta.changed, i);
       const sent = sentEntryOf(e);
       json.set(e.id, sent);
-      const change = changeOf(e, prev.get(e.id), sent);
-      if (change) upsert.push(change);
+      noteChange(e, prev.get(e.id), sent, out);
     }
     sentEntriesSource.set(json, next);
-    return { upsert, remove, json };
+    return { upsert, places, remove, json };
   }
   const json = new Map<string, SentEntry>();
-  const upsert: (SidebarEntry | EntryPlace)[] = [];
   for (let i = 0; i < next.length; i++) {
     const e = at(next, i);
     const sent = sentEntryOf(e);
     json.set(e.id, sent);
-    const change = changeOf(e, prev.get(e.id), sent);
-    if (change) upsert.push(change);
+    noteChange(e, prev.get(e.id), sent, out);
   }
   const remove: string[] = [];
   if (prev.size > json.size || upsert.length > 0 || prev.size !== json.size) {
     for (const id of prev.keys()) if (!json.has(id)) remove.push(id);
   }
   sentEntriesSource.set(json, next);
-  return { upsert, remove, json };
+  return { upsert, places, remove, json };
 }
 
 // ---------------------------------------------------------------- commands

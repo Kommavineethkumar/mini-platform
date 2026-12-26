@@ -642,9 +642,21 @@ impl SidebarBucket {
     }
 }
 
+/// A change is on the disk this long after it at the latest, with all that came meanwhile (and at once when Mini quits). The whole list
+/// is written each time, about 2 MB for 500 tabs with their icons and previews, and a page that keeps changing its title changes it all
+/// day. What a crash in between loses, the app publishes again when it opens.
+const FLUSH_AFTER: std::time::Duration = std::time::Duration::from_secs(3);
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct StoredRow<'a> {
+    entries: &'a [Value],
+    updated_at: i64,
+}
+
 /// Persist one `(app, workspace)` sidebar bucket to SQLite if still dirty.
 fn flush_one(state: &HostState, app: &str, workspace: &str) {
-    let snapshot = {
+    let row = {
         let mut cache = state.caches.sidebar.lock().unwrap();
         let key = (app.to_string(), workspace.to_string());
         let Some(bucket) = cache.get_mut(&key) else { return };
@@ -653,15 +665,14 @@ fn flush_one(state: &HostState, app: &str, workspace: &str) {
             return;
         }
         bucket.dirty = false;
-        (bucket.entries.clone(), bucket.updated_at)
+        // Written out as it stands: a copy of hundreds of rows only to read it once takes longer than the writing.
+        if bucket.entries.is_empty() { None } else { serde_json::to_string(&StoredRow { entries: &bucket.entries, updated_at: bucket.updated_at }).ok() }
     };
     let key = row_key(app, workspace);
-    if snapshot.0.is_empty() {
-        let _ = state.store.kv_delete(NAMESPACE, &key);
-    } else {
-        let row = json!({ "entries": snapshot.0, "updatedAt": snapshot.1 });
-        let _ = state.store.kv_set(NAMESPACE, &key, &row);
-    }
+    let _ = match row {
+        None => state.store.kv_delete(NAMESPACE, &key).map(|_| ()),
+        Some(row) => state.store.kv_set_raw_json(NAMESPACE, &key, &row),
+    };
 }
 
 /// Flush all dirty sidebar buckets synchronously (called on clean HostState drop).
@@ -694,7 +705,7 @@ fn schedule_flush(state: &HostState, app: &str, workspace: &str) {
         let app = app.to_string();
         let ws = workspace.to_string();
         rt.spawn(async move {
-            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+            tokio::time::sleep(FLUSH_AFTER).await;
             let Some(st) = weak.upgrade() else { return };
             let _ = tokio::task::spawn_blocking(move || flush_one(&st, &app, &ws)).await;
         });
@@ -1284,10 +1295,7 @@ mod kin_tests {
         assert_eq!(check_entry_kin(&private).unwrap(), None);
     }
 
-    #[test]
-    fn sidebar_upsert_500_emits_inline_delta_and_is_fast() {
-        let dir = tempfile::tempdir().unwrap();
-        let state = crate::HostBuilder::new(dir.path()).memory_keystore().port(0).ui_dir(None).build().unwrap().state;
+    fn install_browser(state: &HostState, dir: &std::path::Path) {
         let manifest: mini_contract::Manifest = serde_json::from_value(json!({
             "schema": "mini.app/1",
             "id": "dev.mini.browser",
@@ -1299,7 +1307,7 @@ mod kin_tests {
         let app = InstalledApp {
             id: "dev.mini.browser".into(),
             version: "0.1.0".into(),
-            dir: dir.path().to_path_buf(),
+            dir: dir.to_path_buf(),
             manifest: manifest.into(),
             scope: mini_contract::Scope { kind: mini_contract::ScopeKind::User, id: None },
             enabled: true,
@@ -1309,6 +1317,31 @@ mod kin_tests {
             installed_at: 1,
         };
         state.store.app_upsert(&app).unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_change_just_before_mini_stops_is_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let running = crate::HostBuilder::new(dir.path()).memory_keystore().port(0).build().unwrap().serve().await.unwrap();
+        let state = running.state.clone();
+        install_browser(&state, dir.path());
+        let tab = |title: &str| json!({ "entries": [{ "id": "t_1", "kind": "tab", "title": title, "order": 0 }] });
+        handle(&state, "dev.mini.browser", &Context::default(), "set", &tab("First")).unwrap();
+        handle(&state, "dev.mini.browser", &Context::default(), "upsert", &tab("Last")).unwrap();
+        let key = row_key("dev.mini.browser", &Context::default().workspace);
+        assert!(state.store.kv_get(NAMESPACE, &key).unwrap().is_none(), "written later, not with each change");
+        // `state` is still held here, as a request that hangs would hold it: the stop writes, not only the drop.
+        running.stop().await.unwrap();
+        let row = state.store.kv_get(NAMESPACE, &key).unwrap().unwrap();
+        assert_eq!(row["entries"][0]["title"], "Last");
+        assert!(row["updatedAt"].is_i64());
+    }
+
+    #[test]
+    fn sidebar_upsert_500_emits_inline_delta_and_is_fast() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = crate::HostBuilder::new(dir.path()).memory_keystore().port(0).ui_dir(None).build().unwrap().state;
+        install_browser(&state, dir.path());
         let ctx = Context::default();
         let initial: Vec<Value> = (0..500)
             .map(|i| json!({

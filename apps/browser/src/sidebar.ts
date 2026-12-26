@@ -6,7 +6,7 @@
 // by a remote shell paired through the relay, so closed tabs' titles and addresses go out only once the person turned it on.
 import { computed, effect } from "@preact/signals";
 import { MiniApiError } from "@mini/sdk";
-import { buildEntries, CLOSE_GROUP_ACTION, closedEntries, COMPARE_ACTION, CommandError, GROUP_BACK_ACTION, groupNameLine, isEntryPlace, MAX_ENTRIES, PIN_GROUP_NOTICE, UPDATE_SEEN_ACTION, UPDATES_ALL_SEEN_ACTION, updateEntries, updateOfRow, REOPEN_ACTION, SNOOZE_UNDO, diffEntries, KIN_KEPT_ACTION, KIN_REOPEN_ACTION, OPEN_PAGES_ACTION, planCommand, type Effect, type ReopenGroupOffer, type SentEntry, type SidebarEntry } from "./core/sidebar";
+import { buildEntries, CLOSE_GROUP_ACTION, closedEntries, COMPARE_ACTION, CommandError, GROUP_BACK_ACTION, groupNameLine, MAX_ENTRIES, PIN_GROUP_NOTICE, UPDATE_SEEN_ACTION, UPDATES_ALL_SEEN_ACTION, updateEntries, updateOfRow, REOPEN_ACTION, SNOOZE_UNDO, diffEntries, KIN_KEPT_ACTION, KIN_REOPEN_ACTION, OPEN_PAGES_ACTION, planCommand, type Effect, type EntryChanges, type ReopenGroupOffer, type SentEntry, type SidebarEntry } from "./core/sidebar";
 import { KV } from "./core/types";
 import { defaultFolderName, planTabBookmarks, undoTabBookmarks, type TabBookmarkPlan } from "./core/bookmarks";
 import { shareableTabs } from "./core/tabLinks";
@@ -235,13 +235,13 @@ const publishAll = async (entries: SidebarEntry[]) => {
   publishStats.sets++;
 };
 /** New, changed and moved rows, and the ones that went, in one step: no window draws the list between the two. */
-const publishChange = async (d: Pick<ReturnType<typeof diffEntries>, "upsert" | "remove">, all: SidebarEntry[]) => {
-  const entries = d.upsert, started = generation;
+const publishChange = async (d: EntryChanges, all: SidebarEntry[]) => {
+  const entries = [...d.upsert, ...d.places], started = generation;
   let answer: { removed?: number } | undefined;
   try { answer = await sidebarCap<{ removed?: number }>("upsert", d.remove.length ? { entries, remove: d.remove } : { entries }); } catch (e) {
     // The host may lack a row that only moved (another view of the Browser took it out), or be full because it is from before
     // `remove` here: the full list settles both.
-    if (generation !== started || (!d.remove.length && !entries.some(isEntryPlace))) throw e;
+    if (generation !== started || (!d.remove.length && !d.places.length)) throw e;
     return publishAll(all);
   }
   publishStats.upserts++;
@@ -267,9 +267,9 @@ export async function publishNow(): Promise<void> {
       const next = currentEntries();
       const d = diffEntries(sent ?? new Map(), next);
       // Rows that only moved go as their new place. When many are new and others went, one full list is less than both.
-      const many = d.remove.length > 0 && d.upsert.filter((e) => !isEntryPlace(e)).length > MANY_ROWS;
+      const many = d.remove.length > 0 && d.upsert.length > MANY_ROWS;
       if (sent === null || many) await publishAll(next);
-      else if (d.upsert.length) await publishChange(d, next);
+      else if (d.upsert.length || d.places.length) await publishChange(d, next);
       else if (d.remove.length) {
         await sidebarCap("remove", { ids: d.remove });
         publishStats.removes++;
