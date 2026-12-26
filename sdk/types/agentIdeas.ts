@@ -39,6 +39,8 @@ const app = (...names: string[]) => names.map((n) => `dev.mini.${n}`);
 export const AGENT_IDEAS: readonly AgentIdea[] = [
   { id: "plan-day", title: "Plan my day", sub: "What you want to do, set around your events.", icon: "sun", topic: "calendar", group: "day",
     prompt: "Plan my day around what is on my calendar", apps: app("schedule") },
+  { id: "usual-day", title: "Plan my usual day", sub: "The hours you keep for a normal day, on the days you name.", icon: "refresh", group: "day",
+    prompt: "Plan my usual day in Capital on ", apps: app("capital") },
   { id: "coming-up", title: "See what is coming up", sub: "Events, bills, birthdays and tasks of the next seven days.", icon: "cal", group: "day",
     prompt: "What is coming up in the next seven days?", apps: app("schedule", "teamboard", "bills", "trips", "chores", "keepintouch"), any: true },
   { id: "next-meeting", title: "Get ready for my next meeting", sub: "Who is coming, what was said last time and what to bring up.", icon: "users", group: "day",

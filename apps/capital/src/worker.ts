@@ -4,13 +4,14 @@ import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import { categories, parseBackup, weeklyAnalytics, type Row } from "./core";
 import { dayOf } from "./todayGlanceModel";
 import { nextHourWidget, weekWidget } from "./widgets";
-import { addPart, lastImport, undoImport, type Store } from "./backupImport";
+import { addPart, count, lastImport, LISTS, none, undoImport, type Store } from "./backupImport";
+import { usualActions } from "./usual/act";
 import { asExpected, CHANGED_SINCE, putBack, restorable, shown, undoChanged, undoDeleted, undoMade } from "./undo";
 
 type Input = Record<string, unknown>;
 type Action = { input: Input; output: unknown };
-type Actions = Record<"capital.hour.plan.v1" | "capital.hour.update.v1" | "capital.hour.close.v1" | "capital.hour.done.v1" | "capital.hour.reopen.v1" | "capital.hour.list.v1" | "capital.hour.delete.v1" | "capital.hour.restore.v1" | "capital.backlog.add.v1" | "capital.backlog.list.v1" | "capital.backlog.complete.v1" | "capital.backlog.update.v1" | "capital.backlog.delete.v1" | "capital.backlog.restore.v1" | "capital.task.queue.v1" | "capital.task.list.v1" | "capital.task.update.v1" | "capital.analytics.weekly.v1" | "capital.widget.next.v1" | "capital.widget.weekly.v1" | "capital.backup.export.v1" | "capital.backup.import.v1" | "capital.backup.last.v1" | "capital.backup.undo.v1" | "capital.promote.teamboard.v1", Action>;
-type Collection = "hours" | "backlog" | "tasks";
+type Actions = Record<"capital.hour.plan.v1" | "capital.hour.update.v1" | "capital.hour.close.v1" | "capital.hour.done.v1" | "capital.hour.reopen.v1" | "capital.hour.list.v1" | "capital.hour.delete.v1" | "capital.hour.restore.v1" | "capital.backlog.add.v1" | "capital.backlog.list.v1" | "capital.backlog.complete.v1" | "capital.backlog.update.v1" | "capital.backlog.delete.v1" | "capital.backlog.restore.v1" | "capital.task.queue.v1" | "capital.task.list.v1" | "capital.task.update.v1" | "capital.analytics.weekly.v1" | "capital.widget.next.v1" | "capital.widget.weekly.v1" | "capital.backup.export.v1" | "capital.backup.import.v1" | "capital.backup.last.v1" | "capital.backup.undo.v1" | "capital.promote.teamboard.v1" | keyof ReturnType<typeof usualActions>, Action>;
+type Collection = "hours" | "backlog" | "tasks" | "usualdays" | "repeats";
 const key = (collection: Collection, id: string) => `capital.${collection}.${id}`;
 function guard(input: Input, ctx: WorkerCtx) {
   if (input.expectedWorkspace !== undefined && input.expectedWorkspace !== ctx.context.workspace) throw Object.assign(new Error("Workspace changed; return to the original workspace to save."), { code: "conflict" });
@@ -181,7 +182,16 @@ async function stats(ctx: WorkerCtx, input: Input) { return weeklyAnalytics(awai
 function checkWhen(date: string, startTime: string) {
   if (!isDay(date) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(startTime)) throw Object.assign(new Error("Give the day as YYYY-MM-DD and the start as HH:MM on a 24-hour clock, such as 2026-03-14 and 09:00."), { code: "invalid_input" });
 }
+/** Usual days and repeating hours (usual/act.ts), over the same storage. */
+const usual = usualActions({
+  all, get, set, guard, newId, stamp, assists,
+  drop: async (c, list, id, ws) => { await kv(c, "delete", { key: key(list, id) }, ws); },
+  read: async (c, k, ws) => (await kv<{ value?: unknown }>(c, "get", { key: k }, ws))?.value ?? null,
+  write: async (c, k, value, ws) => { await kv(c, "set", { key: k, value }, ws); },
+  forget: async (c, k, ws) => { await kv(c, "delete", { key: k }, ws); },
+});
 export default defineWorker<Actions>({
+  ...usual,
   async "capital.hour.plan.v1"(i, c) {
     const date = required(i, "date"), startTime = required(i, "startTime");
     checkWhen(date, startTime);
@@ -263,18 +273,20 @@ export default defineWorker<Actions>({
   async "capital.widget.next.v1"(_i,c) { const [hours, backlog] = await Promise.all([all(c,"hours"), all(c,"backlog")]); return nextHourWidget(hours, backlog, Date.now()); },
   async "capital.widget.weekly.v1"(_i,c) { return weekWidget(await all(c,"hours"), Date.now()); },
   async "capital.backup.export.v1"(_i, c) {
-    const [meta, hours, backlog, tasks] = await Promise.all([
+    const [meta, hours, backlog, tasks, usualdays, repeats] = await Promise.all([
       c.cap<{ value?: Input }>("storage.kv", "get", { key: "capital.backup.metadata" }),
       all(c, "hours"),
       all(c, "backlog"),
       all(c, "tasks"),
+      all(c, "usualdays"),
+      all(c, "repeats"),
     ]);
-    return { ...(meta?.value ?? {}), version: 1, exportedAt: now(), hours: hours.map(shown), backlog: backlog.map(shown), tasks };
+    return { ...(meta?.value ?? {}), version: 1, exportedAt: now(), hours: hours.map(shown), backlog: backlog.map(shown), tasks, ...(usualdays.length ? { usualdays: usualdays.map(shown) } : {}), ...(repeats.length ? { repeats: repeats.map(shown) } : {}) };
   },
   async "capital.backup.import.v1"(i,c) { guard(i,c); const backup = parseBackup(i.backup);
     // The person's own import: it can be taken back. A call without it (an agent, a recipe) works as it always has.
     if (i.batch !== undefined) return addPart(backupStore(c, i.expectedWorkspace), backup, { batch: required(i, "batch").slice(0, 100), name: typeof i.name === "string" ? i.name : "", now: Date.now(), workspace: i.expectedWorkspace });
-    const {hours: _hours, backlog: _backlog, tasks: _tasks, ...metadata} = backup; await kv(c, "set", {key:"capital.backup.metadata", value:metadata}, i.expectedWorkspace); const imported = {hours:0, backlog:0, tasks:0}; const skipped = {hours:0, backlog:0, tasks:0}; for (const collection of ["hours","backlog","tasks"] as const) for (const row of backup[collection]) { if (!await inPlace(c,collection,row.id,i.expectedWorkspace)) { await set(c,collection,row,i.expectedWorkspace); imported[collection]++; } else { skipped[collection]++; } } return {imported, skipped}; },
+    const {hours: _hours, backlog: _backlog, tasks: _tasks, usualdays: _usualdays, repeats: _repeats, ...metadata} = backup; await kv(c, "set", {key:"capital.backup.metadata", value:metadata}, i.expectedWorkspace); const imported = none(), skipped = none(); for (const collection of LISTS) for (const row of backup[collection] ?? []) { if (!await inPlace(c,collection,row.id,i.expectedWorkspace)) { await set(c,collection,row,i.expectedWorkspace); count(imported, collection); } else { count(skipped, collection); } } return {imported, skipped}; },
   async "capital.backup.last.v1"(i,c) { guard(i,c); return { last: await lastImport(backupStore(c, i.expectedWorkspace)) }; },
   async "capital.backup.undo.v1"(i,c) { guard(i,c); return undoImport(backupStore(c, i.expectedWorkspace), required(i, "id")); },
   async "capital.promote.teamboard.v1"(i,c) {
