@@ -312,7 +312,7 @@ export function App() {
       )}
       {menu && (
         <Popover label="More" x={menu.x} y={menu.y} width={220} onClose={() => setMenu(null)}>
-          {place === "month" && <MenuItem icon="chart" onClick={pick(() => { goTo(month < thisMonth ? thisMonth : month); setPlace("budgets"); setAskWhole(true); })}>Monthly budget</MenuItem>}
+          {place === "month" && <MenuItem icon="chart" onClick={pick(() => { if (month < thisMonth) goTo(thisMonth); setPlace("budgets"); setAskWhole(true); })}>Monthly budget</MenuItem>}
           <MenuItem icon="tag" onClick={pick(() => setPanel("categories"))}>Categories</MenuItem>
           <MenuItem icon="globe" sub={currencyOf(setup.currency.code).code} onClick={pick(() => setPanel("currency"))}>Currency</MenuItem>
           <MenuSep />
