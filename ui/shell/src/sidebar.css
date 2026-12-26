@@ -169,6 +169,8 @@ span.team-mark { outline: 1px solid var(--ns-glass-border, rgba(0, 0, 0, .09)); 
 
 /* the list */
 .sb-scroll { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: var(--sp-05) 0 var(--sp-2); contain: layout style; }
+/* A row on its way over others covers their words with the sidebar's own colour (kit listMotion.ts). */
+:is(.sb-scroll, .sb-openapps, .sb-pins) { --list-ground: var(--sb-ring); }
 /* The list and its "Current tab" chip: the chip sits beside the scroller, because the scroller's fade mask would fade it. */
 .sb-listwrap { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .sb-curtab { position: absolute; left: 50%; z-index: 2; display: inline-flex; align-items: center; gap: var(--sp-15); max-width: calc(100% - var(--sp-4)); min-height: var(--hit, 28px); padding: 0 var(--sp-25) 0 var(--sp-2); border: 0; border-radius: var(--r-pill); background: var(--mat-regular); backdrop-filter: var(--mat-regular-filter); box-shadow: var(--mat-rim), var(--pop-shadow); color: var(--sb-label); transform: translateX(-50%); animation: sb-curtab-in var(--dur-fast) var(--ease); } /* style-ok: one step above the list inside its own wrapper; no token is needed for a local stack of two */
@@ -178,7 +180,10 @@ span.team-mark { outline: 1px solid var(--ns-glass-border, rgba(0, 0, 0, .09)); 
 .sb-curtab .sb-fw { flex: none; }
 .sb-curtab .t { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-meta); }
 .sb-curtab.rail { padding: 0 var(--sp-2); }
-@keyframes sb-curtab-in { from { opacity: 0; } to { opacity: 1; } }
+/* It comes from the edge it stands at, the way the tab went, and goes back over it (motion.css). */
+.sb-curtab { --sb-edge: var(--motion-shift); }
+.sb-curtab.above { --sb-edge: calc(var(--motion-shift) * -1); }
+@keyframes sb-curtab-in { from { opacity: 0; transform: translate(-50%, var(--sb-edge)); } to { opacity: 1; transform: translateX(-50%); } }
 :root[data-motion="reduced"] .sb-curtab { animation: none; }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .sb-curtab { animation: none; } }
 .sb-item { --l: 0; position: relative; display: flex; align-items: center; min-height: max(36px, var(--row, 28px)); margin: 0 var(--sp-2) var(--sp-05); border-radius: var(--c-row-r, var(--r-lg)); color: var(--sb-label); white-space: nowrap; flex: none; contain: layout style; transition: background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
@@ -218,6 +223,7 @@ span.team-mark { outline: 1px solid var(--ns-glass-border, rgba(0, 0, 0, .09)); 
 .sb-meta { color: var(--sb-label3); font-size: var(--fs-meta); flex: none; font-weight: var(--fw-regular); font-variant-numeric: tabular-nums; }
 .sb-gly { color: var(--sb-label3); display: flex; flex: none; }
 .sb-gly.acc { color: var(--sb-accent); }
+.sb-news { display: flex; flex: none; }
 .sb-dot { width: 7px; height: 7px; border-radius: var(--r-round); background: var(--sb-accent); flex: none; }
 /* The engine's dot, only while open tabs use two engines (state/rowFacts.ts). Hollow, so it is never taken for the solid unread dot
    even without colour; the row's tooltip and spoken name say which engine. An engine we have no colour for stays grey. */
@@ -270,12 +276,13 @@ span.team-mark { outline: 1px solid var(--ns-glass-border, rgba(0, 0, 0, .09)); 
 /* A section can be headed by an app's name: a long one is cut, not run on over four lines or out of the sidebar. */
 .sb-sechead > .grow { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sb-sechead > svg { flex: none; }
-.sb-sechead > svg:not(:first-child) { opacity: 0; transition: opacity var(--dur-fast) var(--ease); }
+.sb-sechead > svg:not(:first-child) { opacity: 0; transition: opacity var(--dur-fast) var(--ease), transform var(--dur-base) var(--ease); }
 .sb-sechead:hover > svg, .sb-sechead:focus-visible > svg { opacity: 1; }
 .sb-sechead[aria-expanded="false"] > svg:last-of-type { opacity: 1; }
 .sb-sechead.static { cursor: default; }
 .sb-sechead.static > svg { opacity: 1; }
 .sb-mh { min-height: 22px; padding: 0 var(--sp-2); display: flex; align-items: center; font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--muted); gap: var(--sp-15); }
+.sb-menu-room { --motion-shift: 0px; } /* rows fade in where they stand: one on its way down would pass under the resting pointer and light up */
 .sb-mh.say { font-weight: var(--fw-regular); }
 
 /* Day (06) */
@@ -760,6 +767,8 @@ html.mini-inactive .sidebar :is(.sb-ib, .acct-btn, .sb-gly) { opacity: var(--ina
 /* Reduced motion (docs/design/design-system/motion.md § 2): no travel and no scale; colour and opacity still ease. Both forms: Mini's own setting, and the system's unless the person picked Full. */
 /* biome-ignore lint/style/noDescendingSpecificity: a reduced-motion form sits after the rule it reduces; an earlier state rule of higher specificity does not set transition */
 :root[data-motion="reduced"] .sb-disc svg, :root[data-motion="reduced"] .sb-th { transition: none; }
+:root[data-motion="reduced"] .sb-sechead > svg:not(:first-child) { transition: opacity var(--dur-fast) var(--ease); }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .sb-sechead > svg:not(:first-child) { transition: opacity var(--dur-fast) var(--ease); } }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .sb-disc svg, :root:not([data-motion="full"]) .sb-th { transition: none; } }
 :root[data-motion="reduced"] .sb-pin { transition: background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .sb-pin { transition: background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); } }

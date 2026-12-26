@@ -16,7 +16,7 @@ import { wireUpdates } from "../state/updates";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { AppIcon, Avatar, Icon, IconButton, MenuItem, MenuSep, Popover, RollingNumber, Spinner, formatShortcut, shortcutTitle, useBump, useExit, useFocusScope, useRovingGrid, useScrollEdges, useTooltip } from "@mini/kit";
 import { api, type ShellApp } from "../api/client";
-import { sidePanelOf } from "../state/layout";
+import { CORE, sidePanelOf } from "../state/layout";
 import { toolsPlace } from "../state/toolsPanel";
 import {
   activeLabel, activeWorkspaceId, badges, sidebarFocused, closeRuntimeWindow, contexts, isRuntimeWindow, dragging, focused, hideSidebarOnCollapse, islands, layout, openCore,
@@ -62,6 +62,7 @@ import { OpenAppsAbove } from "./sidebar/OpenApps";
 import { openRows, wireOpenApps } from "../state/openApps";
 import { railApps } from "../state/openAppsModel";
 import { useFrontReveal } from "./sidebar/useFrontReveal";
+import { useFoldsMotion, useRowsMotion, useSettledPress, useTilesMotion } from "./sidebar/sidebarMotion";
 import { useNewTabReveal } from "./sidebar/useNewTabReveal";
 import { EntryIcon, onListKey, tileLabel } from "./sidebar/rows";
 import { sidebarCommand } from "./sidebar/commands";
@@ -77,6 +78,7 @@ import { attention, useAppButton } from "./sidebar/appButton";
 import { PHASE_WORDS, RunMark } from "./sidebar/RunMark";
 import { AccountMenu } from "./sidebar/AccountMenu";
 import { Grip, type GripProps } from "./sidebar/Grip";
+import { MenuRoom } from "./sidebar/MenuRoom";
 import { sidebarDetent } from "../state/sidebarDetents";
 import { ProjectHead, ProjectList, projectRowKey, ProjectsRail, ProjectsShelf } from "./sidebar/Projects";
 import { PinnedLayouts } from "./sidebar/PinnedLayouts";
@@ -140,7 +142,7 @@ function LayoutMenu({ x, y, onClose, scope }: { x: number; y: number; onClose: (
   }, [moreOpen]);
   return (
     <Popover x={x} y={y} width={268} onClose={onClose} label="Sidebar">
-      {layouts ? (
+      <MenuRoom shows={layouts}>{layouts ? (
         <>
           <span ref={mark} hidden />
           <div class="sb-mh">Sidebar layout</div>
@@ -149,7 +151,7 @@ function LayoutMenu({ x, y, onClose, scope }: { x: number; y: number; onClose: (
           {labs.map((l) => <MenuItem key={l.id} icon={ICON[l.id]} check={cur === l.id} sub={l.hint} onClick={pick(l.id)}>{l.label}</MenuItem>)}
           <MenuSep />
         </>
-      ) : <MenuItem icon={ICON[current.id]} onClick={showLayouts}>{`Layout: ${current.label}…`}</MenuItem>}
+      ) : <MenuItem icon={ICON[current.id]} onClick={showLayouts}>{`Layout: ${current.label}…`}</MenuItem>}</MenuRoom>
       <MenuItem icon="plus" onClick={() => { onClose(); openCore("widgets"); }}>Add a widget…</MenuItem>
       {scope && (
         <MenuItem icon={scope.scoped ? "window" : "layers"} sub={scope.scoped ? "Choose to show everything" : "Choose to show this window's apps only"} onClick={() => { onClose(); scope.toggle(); }}>
@@ -159,7 +161,7 @@ function LayoutMenu({ x, y, onClose, scope }: { x: number; y: number; onClose: (
       {!strip && !filled && <MenuItem icon="sidebar" shortcut={formatShortcut(keyFor("toggleSidebar") ?? "") || undefined} onClick={() => { onClose(); setSidebarCollapsed(true); }}>{hideWords()}</MenuItem>}
       <MenuItem icon="gear" onClick={() => { onClose(); openCore("settings", "appearance", { row: "sidebar-layout" }); }}>Sidebar settings…</MenuItem>
       {/* The two ways the sidebar takes the window, and closing it, are rare: they wait behind More… unless one is on now. */}
-      {more ? (
+      <MenuRoom shows={moreOpen}>{more ? (
         <>
           <MenuSep />
           <span ref={afterMore} hidden />
@@ -168,7 +170,7 @@ function LayoutMenu({ x, y, onClose, scope }: { x: number; y: number; onClose: (
           <MenuSep />
           <MenuItem icon="x" onClick={() => { onClose(); if (isRuntimeWindow) closeRuntimeWindow(); else closeMainWindow(); }}>Close window</MenuItem>
         </>
-      ) : <MenuItem icon="more" onClick={showMore}>{MORE_LABEL}</MenuItem>}
+      ) : <MenuItem icon="more" onClick={showMore}>{MORE_LABEL}</MenuItem>}</MenuRoom>
     </Popover>
   );
 }
@@ -264,8 +266,9 @@ function AllAppsButton({ label, onClick, children, cls = "app-btn", tab }: { lab
  * wraps (kit grid.ts), and Alt or Shift with an arrow stays with the buttons' own keys (reordering a pin). `children` gets
  * each cell's tabIndex, in the order the cells are drawn. Its layout-edit region is passed as the plain data attributes.
  */
-function RovingStrip({ count, label, class: cls, pinDrop, children, ...region }: { count: number; label: string; class: string; /** A tab dropped on the strip, beside its tiles, is pinned last. */ pinDrop?: boolean; "data-mini-region"?: string; "data-mini-region-label"?: string; children: (tab: (i: number) => 0 | -1) => ComponentChildren }) {
-  const grid = useRovingGrid(count);
+function RovingStrip({ tiles, label, class: cls, pinDrop, children, ...region }: { /** The key of each tile, in the order they are drawn. */ tiles: readonly string[]; label: string; class: string; /** A tab dropped on the strip, beside its tiles, is pinned last. */ pinDrop?: boolean; "data-mini-region"?: string; "data-mini-region-label"?: string; children: (tab: (i: number) => 0 | -1) => ComponentChildren }) {
+  const grid = useRovingGrid(tiles.length);
+  useTilesMotion(grid.props.ref, tiles);
   return (
     <div {...grid.props} class={cls} role="toolbar" aria-label={label} {...region} {...(pinDrop ? { onDragOver: overPinStrip, onDragLeave: (ev: DragEvent) => leave(PIN_STRIP, ev), onDrop: dropOnPinStrip, "data-drop": sbDrop.value?.key === PIN_STRIP ? "into" : undefined } : {})}>
       {children(grid.tabIndex)}
@@ -387,6 +390,15 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
   useScrollEdges(listRef, entries.value.length);
   // What needs you, first (lab): the order holds while the pointer, the focus or a drag is on the list, whichever layout draws it.
   useAttentionHold(listRef);
+  // What a press changes is followed by the eye: rows, folds, and another list as a whole (sidebar/sidebarMotion.ts). Between the full
+  // sidebar and the rail the glide is the motion.
+  const listView = [activeWorkspaceId.value, scopeKey, tabScope, project?.id, loose, lay, lay === "thread" ? lensFor(view && appId !== CORE ? appId : null) : ""].join("\n");
+  const wasRail = useRef(rail);
+  useLayoutEffect(() => { wasRail.current = rail; });
+  useRowsMotion(listRef, entries.value, openRows.value, listView, rail || wasRail.current);
+  useFoldsMotion(root, listView);
+  const place = useRef<HTMLButtonElement>(null);
+  useSettledPress(place, `${activeWorkspaceId.value}\n${label.project ?? ""}`);
   useEffect(() => {
     if (!peek || (!menu && !entryMenu)) return;
     const onMenuBlur = (event: FocusEvent) => {
@@ -470,7 +482,7 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
       <div class={`drag${TRAFFIC && !fullScreen.value ? " traffic" : ""}`} onMouseDown={windowDrag} data-mini-region="shell.sidebar.header" data-mini-region-label="Workspace header" data-rest-scope>
         {!rail && (
           <>
-            <button type="button" class="ctx-btn" aria-haspopup="menu" aria-expanded={menu?.kind === "ctx"} aria-label={label.project ? `Project: ${label.project} in ${workspaceName}. Switch workspace` : `Workspace: ${workspaceName}. Switch workspace`} onClick={(e) => setMenu({ kind: "ctx", ...at(e as any) })}>
+            <button ref={place} type="button" class="ctx-btn" aria-haspopup="menu" aria-expanded={menu?.kind === "ctx"} aria-label={label.project ? `Project: ${label.project} in ${workspaceName}. Switch workspace` : `Workspace: ${workspaceName}. Switch workspace`} onClick={(e) => setMenu({ kind: "ctx", ...at(e as any) })}>
               {team?.logoSvg || team?.color ? <TeamMark org={team} /> : <WorkspaceMosaic seed={t?.active?.workspace || label.workspace} />}<span class="t">{label.project ?? workspaceName}</span>{label.project && <span class="ctx-in">{workspaceName}</span>}<Icon name="down" size={12} color="var(--sb-label3)" />
             </button>
             <span class="grow window-drag-space" />
@@ -522,14 +534,14 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
           ) : <ThreadHeader />)}
           {/* Day, Stacks and Rooms list no pinned tab (they are not of an hour, a pile or a room), and their apps have a row of their own: only the pins. */}
           {!placed && (lay === "day" || lay === "stacks" || lay === "rooms") && pins.length > 0 && (
-            <RovingStrip count={pins.length} class="sb-pins" label="Pinned" pinDrop>
+            <RovingStrip tiles={pins.map(keyOf)} class="sb-pins" label="Pinned" pinDrop>
               {(tab) => pins.map((e, i) => <PinButton key={keyOf(e)} e={e} tab={tab(i)} onMenu={onMenu} />)}
             </RovingStrip>
           )}
           {!placed && pins.length === 0 && PINS_ABOVE.has(lay) && <PinFirst />}
           {/* One row: the pins, then "All apps" as its last tile (the other pins wait in the launcher's Pinned section). */}
           {!placed && (lay === "browser" || lay === "thread") && (favApps.length + pins.length + pending.length + apps_.length > 0) && (
-            <RovingStrip count={pins.length + favApps.length + pending.length + (apps_.length > 0 ? 1 : 0)} class="sb-pins" label="Favourites and apps" pinDrop data-mini-region="shell.sidebar.pins" data-mini-region-label="Favourites">
+            <RovingStrip tiles={[...pins.map(keyOf), ...favApps.map((a) => a.id), ...pending.map((a) => `pending/${a.id}`), ...(apps_.length > 0 ? ["all"] : [])]} class="sb-pins" label="Favourites and apps" pinDrop data-mini-region="shell.sidebar.pins" data-mini-region-label="Favourites">
               {(tab) => <>
                 {pins.map((e, i) => <PinButton key={`${e.appId}/${e.id}`} e={e} tab={tab(i)} onMenu={onMenu} />)}
                 {favApps.map((a, i) => <AppButton key={a.id} a={a} big tab={tab(pins.length + i)} />)}
@@ -569,7 +581,7 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
       {!rail && <SidePanel />}
 
       {!rail && lay !== "browser" && lay !== "thread" && apps_.length + pending.length > 0 && (
-        <RovingStrip count={row.shown.length + pending.length + 1} class="sb-apps" label="Apps" data-mini-region="shell.sidebar.apps" data-mini-region-label="Apps">
+        <RovingStrip tiles={[...row.shown.map((a) => a.id), ...pending.map((a) => `pending/${a.id}`), "all"]} class="sb-apps" label="Apps" data-mini-region="shell.sidebar.apps" data-mini-region-label="Apps">
           {(tab) => <>
             {row.shown.map((a, i) => <AppButton key={a.id} a={a} tab={tab(i)} />)}
             {pending.map((a, i) => <PendingAppButton key={`pending/${a.id}`} a={a} tab={tab(row.shown.length + i)} />)}

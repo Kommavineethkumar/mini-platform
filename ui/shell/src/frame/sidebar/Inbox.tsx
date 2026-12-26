@@ -8,6 +8,7 @@ import { AskMark, EntryIcon, Moon, MoreItems, PinMark, type MenuAt } from "./row
 import { askingAway, askingOf } from "../../state/askPulse";
 import { sidebarCommand } from "./commands";
 import { closeRow } from "./closeUndo";
+import { useSettledPress } from "./sidebarMotion";
 import { engineLine } from "../../state/rowFacts";
 import "./inbox-sites.css";
 
@@ -16,15 +17,19 @@ export function InboxList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
   const [tab, setTab] = useState<"open" | "later">("open");
   const model = buildInbox(sidebarLayoutEntries.value, now.value);
   const list = model[tab];
+  const box = useRef<HTMLDivElement>(null);
+  useSettledPress(box, tab);
   return <>
     <div class="sb-inbox-title">To do <span>{model.open.length + model.more.length}</span></div>
     <div class="sb-inbox-tabs" role="group" aria-label="To do list">
       <button type="button" aria-pressed={tab === "open"} onClick={() => setTab("open")}>Open</button>
       <button type="button" aria-pressed={tab === "later"} onClick={() => setTab("later")}>Later {model.later.length || ""}</button>
     </div>
+    <div ref={box}>
     {list.map((e) => <InboxRow key={keyOf(e)} e={e} later={tab === "later"} onMenu={onMenu} />)}
     {tab === "open" && <MoreItems count={model.more.length}>{() => model.more.map((e) => <InboxRow key={keyOf(e)} e={e} later={false} onMenu={onMenu} />)}</MoreItems>}
     {!list.length && <div class="sb-empty">{tab === "open" ? "No open items." : "No snoozed items."}</div>}
+    </div>
   </>;
 }
 
@@ -35,7 +40,7 @@ function InboxRowImpl({ e, later, onMenu }: InboxRowProps) {
   // As the other layouts' rows do (rows.tsx): the tab in front is in sight, after a restart too.
   useLayoutEffect(() => { if (e.selected) row.current?.scrollIntoView({ block: "nearest", inline: "nearest" }); }, [e.selected]);
   const detail = later && e.snoozeChange ? "When it changes" : later && e.snoozedUntil ? snoozeLabel(e.snoozedUntil, now.value) : rowSubtitle(e, now) || domainOf(e.url);
-  return <div ref={row} class={`sb-inbox-row${e.selected ? " sel" : ""}`} data-entry={keyOf(e)} data-redacted={e.redacted ? "true" : undefined}
+  return <div ref={row} class={`sb-inbox-row${e.selected ? " sel" : ""}`} data-entry={keyOf(e)} data-flip-key={keyOf(e)} data-redacted={e.redacted ? "true" : undefined}
     onContextMenu={(event) => { event.preventDefault(); onMenu({ e, x: event.clientX, y: event.clientY }); }}>
     <span class={`sb-inbox-dot${e.state?.unread ? " unread" : ""}`} aria-label={e.state?.unread ? "Unread" : undefined} />
     <button type="button" class="sb-inbox-open" title={[e.title, detail, engineLine(e)].filter(Boolean).join("\n")} aria-current={e.selected ? "true" : undefined} aria-label={[e.title, detail, pinnedRow(e) ? "pinned" : "", e.state?.unread ? "unread" : "", e.state?.audible ? "playing audio" : "", e.state?.loading ? "loading" : ""].filter(Boolean).join(", ")} onClick={() => void sidebarCommand(e, "activate")} onKeyDown={(event) => { if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) { event.preventDefault(); const r = event.currentTarget.getBoundingClientRect(); onMenu({ e, x: r.left, y: r.bottom }); } }}>

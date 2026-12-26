@@ -231,6 +231,27 @@ describe("useListMotion", () => {
     expect(of("a")[0]?.frames[0]).toEqual({ transform: "translate(-40px, 0px)" });
   });
 
+  it("a list that scrolls to the row it is about slides none of the others the way it scrolled", () => {
+    // 4 rows of 40 px in a box of 120: the new one at the end is brought into sight in the same frame.
+    const box = () => root.querySelector("ul") as HTMLElement;
+    let top = 0;
+    vi.mocked(HTMLElement.prototype.getBoundingClientRect).mockImplementation(function (this: HTMLElement) {
+      const y = Math.max(0, [...document.querySelectorAll("[data-flip-key]")].indexOf(this)) * ROW - (this.tagName === "LI" ? top : 0);
+      return { left: 0, top: y, right: 100, bottom: y + ROW, width: 100, height: ROW, x: 0, y, toJSON: () => ({}) } as DOMRect;
+    });
+    const scrolls = (to: () => number) => {
+      Object.defineProperty(box(), "scrollTop", { configurable: true, get: () => top });
+      Object.defineProperty(box(), "clientHeight", { configurable: true, value: 120 });
+      Object.defineProperty(box(), "scrollHeight", { configurable: true, get: () => box().querySelectorAll("li").length * ROW });
+      // Once the rows are drawn the box is somewhere else.
+      const add = box().insertBefore.bind(box());
+      box().insertBefore = ((n: Node, ref: Node | null) => { const r = add(n, ref); top = to(); return r; }) as never;
+    };
+    show(["a", "b", "c", "d"]); scrolls(() => 80); press(); show(["a", "b", "c", "d", "e"]);
+    for (const k of ["a", "b", "c", "d"]) expect(of(k)).toEqual([]);
+    expect(of("e")[0]?.frames[0]).toMatchObject({ opacity: 0 });
+  });
+
   it("reduced motion keeps the fades and slides nothing; off does nothing", () => {
     applyMotion("reduced");
     show(["a", "b", "c"]); press(); show(["a", "c", "d"]);

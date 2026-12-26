@@ -219,6 +219,10 @@ one press changed are worked out together, so a list inside something that is pu
 lost its overflow shows no scroll bar for rows still coming up from below (do not write this in an app), and `useScrollEdges`
 measures once the rows came to rest. A row held at its right edge that changes width does not drift sideways.
 
+A list that is its own scroll box can scroll to the row it is about in the same frame (a new tab at its end): the places read before
+go with the scroll, so the others do not slide the way it went. On a plane that is not a plain fill, set `--list-ground` on the list to
+the colour that stands for it: a row that travels over others covers their words with it.
+
 Two options keep it still: `ready: false` until the rows have been read (a page opens on a press, so its first rows would arrive as
 if they had been added), and `still` for one change that came by itself.
 
@@ -318,7 +322,12 @@ page gets neither the kit tooltip nor a visible system one (its name is still an
 | Recipes: a run | what the run gave settles in under the fields, a beat after they moved up; "Undo this run?" fades in where its button stood; a run opened in a list or a history drops in | none | the steps fold to one line and the fields slide up into the room, when the answer comes soon after the press (`useMakesRoom`) |
 | Schedule: the line for other apps' dates (tasks due, focus, to-dos from Notes) | asked for in More, its items settle in | put away, they fade where they stood | the hours slide down for the line and back up |
 | Sidebar sheet (narrow window, peek) | slides in from its edge | fades back toward it; scrim fades | the docked sidebar is in flow and does not exit |
-| Sidebar width, rail, groups | width transition, FLIP reorder | | unchanged |
+| Sidebar width, rail | width transition | | unchanged; between the full sidebar and the rail the glide is the only motion |
+| Rows of the sidebar, in every layout (tabs, chats, open apps, closed tabs, To do), the tiles over them, pinned layouts and widgets | settle in, after `--dur-fast` | a copy fades where the row or tile stood | the rest slide, and a row that changes group or order travels (`useRowsMotion`, `useTilesMotion` in `frame/sidebar/sidebarMotion.ts`). Only as the answer to a press: a tab a page opens by itself, or another window, moves nothing |
+| Folds of the sidebar (groups, sections, "Earlier", an app's items, a tab's own tabs, "Show more") | what opens drops in under its heading | none | what stands under it slides (`useFoldsMotion`: one listener on the sidebar, so a new fold needs nothing). A widget at the foot opens upwards as one card |
+| Another list in the sidebar (view, layout, workspace, tabs only) | settles, the small step | none | the light of Day, Groups, Tabs slides to the view that was picked (`useChoiceGlide`), and the workspace's name settles with its list |
+| Menus of the sidebar whose row gives way to more ("More…", "Layout: Classic…") | the rows fade in where the row stood | none | `MenuRoom`; the rows under them slide down and the ground grows |
+| The chip of the current tab | fades in from the edge the tab went over | fades back over it | pressing it scrolls the list there under the eye when it is within three heights; the keyboard is on the tab at once |
 | Selected segment, current tab | indicator slides | | unchanged |
 | A pane opening (split, open beside, another view in the slot) | settles from `--motion-settle`, fading in, its frame with it | none | not while the window starts |
 | Mini's own window: a view that takes another's place (a switch, a close, another workspace), an empty column, an app that starts, the inbox panel, the lock screen | a view that takes a place, or the home page behind the last one closed, starts half there (`TAKE_OPACITY`), so no blank stage shows between the two; an empty column settles as a pane does; the inbox's other tab settles, the small step | the note over a starting app (its icon and spinner, now one piece) fades off the app's first picture; a row declined or dismissed in the inbox fades; the lock screen fades off the window in `--dur-slow`, with its fields emptied | rows left in the inbox slide, one marked read travels to Earlier (`useRowMotion`), only as the answer to a press. Locking is instant: it hides things |
@@ -334,7 +343,7 @@ page gets neither the kit tooltip nor a visible system one (its name is still an
 | Toggle, segmented | knob and indicator slide | | unchanged |
 | Buttons, icon buttons | shrink to `--press-scale` on press | | rows, segments, tabs, boxes and switches change colour instead |
 | Tooltip (icon-only controls) | fades in by opacity, `--dur-fast`, after 500 ms rest or at once on keyboard focus | none | no fade under reduced and off; the system `title` over a native page |
-| Badges and counts | pop once when the number changes | | sidebar app badge, pinned-item badge, inbox badge |
+| Badges and counts | pop once when the number changes | | sidebar app badge, pinned-item badge, inbox badge, and on a sidebar row the dot, the count and a run that waits or stopped as they come. The number beside a sidebar heading rolls after a press |
 | The count on a filter chip or beside a page's title | the digits that changed roll in | none | only after a press, never while typing |
 | A skeleton that becomes the real thing (Notes, Recipes, Board, the Agent's chat, the Dashboard, the Portal, the shell's pages) | the content fades in where it stands, `--dur-enter` | none | only after a wait of 200 ms or more, never on a refresh (`Waiting`) |
 | An error note in a form or a page (`ErrorNote`) | rises in 3 px, `--dur-enter` | none | as a Banner; reduced keeps the fade |

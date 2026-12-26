@@ -3,7 +3,7 @@
 import type { RefObject } from "preact";
 import { useComputed } from "@preact/signals";
 import { useLayoutEffect, useState } from "preact/hooks";
-import { Icon } from "@mini/kit";
+import { Icon, motionLevel, useLeaving } from "@mini/kit";
 import { openRows } from "../../state/openApps";
 import { entries, folded } from "../../state/sidebar";
 import { glanceAudience } from "../../state/glanceSafeStore";
@@ -50,18 +50,21 @@ export function CurrentTabChip({ list, rail }: { list: RefObject<HTMLElement>; r
   const sel = rows.find((e) => e.kind === "tab" && e.selected);
   const key = sel ? keyOf(sel) : undefined;
   const edge = useCurrentTabEdge(list, key, rail, rows, places);
+  const leaving = useLeaving<HTMLButtonElement>();
   if (!sel || !key || !edge) return null;
   const words = currentTabWords(sel, glanceAudience.value);
   const show = () => {
     const nav = list.current;
     const el = nav ? selectedElement(nav, key) : null;
-    if (!el) return;
-    el.scrollIntoView({ block: "center", inline: "nearest" });
+    if (!nav || !el) return;
+    // The keyboard is on the tab at once; the list goes there under the eye when it is near enough to be followed.
+    const near = Math.abs(el.getBoundingClientRect().top - nav.getBoundingClientRect().top) < 3 * nav.clientHeight;
+    el.scrollIntoView({ block: "center", inline: "nearest", behavior: near && motionLevel() === "full" ? "smooth" : "instant" });
     // The chip goes away as the tab comes into view; keep the keyboard where the person is looking.
     el.focus({ preventScroll: true });
   };
   return (
-    <button type="button" class={`sb-curtab ${edge}${rail ? " rail" : ""}`} aria-label={words.label} title={words.label} onClick={show}>
+    <button ref={leaving} type="button" class={`sb-curtab ${edge}${rail ? " rail" : ""}`} aria-label={words.label} title={words.label} onClick={show}>
       {words.generic ? <Icon name="globe" size={14} /> : <EntryIcon e={sel} size={14} />}
       {!rail && <span class="t">{words.text}</span>}
     </button>
