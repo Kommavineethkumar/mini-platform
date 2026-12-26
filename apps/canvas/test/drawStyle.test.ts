@@ -97,7 +97,7 @@ describe("a selection of several", () => {
     expect(stylable(doc, [...doc.keys()])).toEqual({ lines: [id(3), id(4)], boxes: [id(1), id(2)] });
   });
   it("leaves a table's own look alone, from the picker and from Copy look", () => {
-    const table = box({ kind: "table", table: { cols: [{ w: 100 }], rows: [{ h: 40, cells: [{ text: "Plan" }] }] } }), styled = box({ shadow: true, sheer: "light", corners: "round" }), doc = docOf(table, styled), look = lookOf(styled);
+    const table = box({ kind: "table", table: { cols: [{ w: 100 }], rows: [{ h: 40, cells: [{ text: "Plan" }] }] } }), styled = box({ shadow: true, sheer: true, corners: "round" }), doc = docOf(table, styled), look = lookOf(styled);
     expect(stylable(doc, [id(1), id(2)])).toEqual({ lines: [], boxes: [id(2)] });
     expect(look && transact(doc, borrowOps(doc, [id(1)], look)).doc.get(id(1))).toEqual(table);
   });
