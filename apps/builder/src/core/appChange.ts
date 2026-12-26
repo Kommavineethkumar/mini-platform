@@ -62,7 +62,7 @@ export async function listApps(kv: KvLike, input: { find?: unknown } | null | un
 }
 
 /** The app `wanted` names: its draft id, its id in Mini, or its name when only one app has it. */
-async function find(kv: KvLike, wanted: string): Promise<{ row: ProjectRow; draft: Kept }> {
+export async function findApp(kv: KvLike, wanted: string): Promise<{ row: ProjectRow; draft: Kept }> {
   const rows = projectRows(await kv.get(PROJECTS_KEY));
   const read = async (row: ProjectRow) => ({ row, draft: keptOf(await kv.get(projectKey(row.id))) });
   const byId = rows.find((r) => r.id === wanted);
@@ -84,7 +84,7 @@ export async function keepChange(kv: KvLike, input: { app?: unknown; change?: un
   const change = asWritten(input?.change);
   if (!wanted) throw invalid("Say which app to change.");
   if (!change) throw invalid("Say what to change.");
-  const { row, draft } = await find(kv, wanted);
+  const { row, draft } = await findApp(kv, wanted);
   if (!draft.app) throw invalid(`"${row.name}" is not made yet: it waits in Builder for the person to press Make it. Put everything in one sentence with builder.draft.create.v1 instead.`);
   const before = waitingOf(await kv.get(changeKey(row.id)));
   const text = before && before !== change ? `${before}\n\n${change}` : change;

@@ -14,6 +14,20 @@ export const messageOf = (e: unknown): string => (e as { message?: string } | nu
 export const isGone = (e: unknown): boolean => (e as { code?: string } | null)?.code === "not_found";
 export const lastMap = (last: readonly LastOut[]): Map<string, Last> => new Map(last.map((l) => [l.exercise, l]));
 
+/** Exercises asked about after one workout, and the most named. */
+const ASK_MAX = 12, NAME_MOST = 3;
+/** What was the best ever in a workout just written down: "Bench press 62.5 kg × 8". Nothing for an exercise done for the first time,
+ *  nor for as good as before. Empty when it cannot be read: the workout is saved either way. */
+export async function newBests(w: WorkoutOut): Promise<string> {
+  const ids = [...new Set(w.exercises.map((e) => e.id))].slice(0, ASK_MAX);
+  const found = await Promise.all(ids.map(async (id) => {
+    const h = await call("workouts.exercise.history.v1", { id, limit: 1 }), best = h.count > 1 ? h.best.find((b) => b.workout === w.id) : undefined;
+    return best ? [`${h.exercise.name} ${best.text}`] : [];
+  })).catch(() => []);
+  const all = found.flat();
+  return all.length ? ` New best: ${all.length > NAME_MOST ? `${all.slice(0, NAME_MOST).join(", ")} and ${all.length - NAME_MOST} more` : all.join(", ")}.` : "";
+}
+
 /** Where a workout begins: a plan, one of the starters, a workout done before, or nothing. */
 export interface StartFrom { plan?: string; starter?: string; workout?: string }
 export type TakeBack = Undo | (() => unknown);
@@ -31,6 +45,8 @@ export interface Desk {
   tell: (message: string, undo?: TakeBack) => void;
   /** The same for a screen reader alone, where the page shows it already. */
   say: (message: string) => void;
+  /** What stands beside the app's name in the title of its pane, or null for how things are. */
+  band: (text: string | null) => void;
   /** Says what went wrong. */
   fail: (e: unknown) => void;
   refresh: () => Promise<void>;

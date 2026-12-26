@@ -136,6 +136,7 @@ pub mod wag; // Labs "Agent IDs": Workload Authorization Grants for MCP servers
 pub mod usage; // AK10: local usage counters for widget suggestions
 #[cfg(feature = "caps")]
 mod vaultkeys;
+pub mod vibe; // the vibe check of an app that is shared (docs/design/builder-styles.md)
 pub mod widgetrt;
 pub mod widgets;
 mod ws;

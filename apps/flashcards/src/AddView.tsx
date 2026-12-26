@@ -244,7 +244,10 @@ const Lines = ({ title, ask, rows }: { title: string; ask?: boolean; rows: reado
 function PasteList({ d, set, cards: now, busy, ask, onAdd }: { ask?: Ask; d: Draft; set: SetDraft; cards: CardRow[]; busy: boolean; onAdd: (pairs: Pair[], left: string[]) => void }) {
   const [mark, setMark] = useState<Mark | "auto">("auto");
   const wanted = d.list.trim() !== "";
-  const list: List = useMemo(() => parseList(d.list, mark === "auto" ? undefined : mark), [d.list, mark]);
+  /** The list has the answer first. */
+  const [swapped, setSwapped] = useState(false);
+  const read: List = useMemo(() => parseList(d.list, mark === "auto" ? undefined : mark), [d.list, mark]);
+  const list: List = useMemo(() => (swapped ? { ...read, rows: read.rows.map((r) => ({ ...r, front: r.back, back: r.front })) } : read), [read, swapped]);
   // While a long list is being added it comes to the deck in parts, and those are not cards that were there before.
   const held = useRef(now);
   if (!busy) held.current = now;
@@ -286,6 +289,7 @@ function PasteList({ d, set, cards: now, busy, ask, onAdd }: { ask?: Ask; d: Dra
           {list.marks.length > 1 && <Select label="Front and back are split at" value={mark} onChange={setMark} width="min(100%, 260px)"
             options={[{ value: "auto", label: list.mark && mark === "auto" ? `Found by itself: ${MARK_WORDS[list.mark]}` : "Find it by itself" }, ...list.marks.map((m) => ({ value: m, label: `At ${MARK_WORDS[m]}` }))]} />}
           <BothWays on={d.both} set={set} />
+          {list.rows.length > 0 && !d.both && <Checkbox checked={swapped} onChange={setSwapped} label="Swap front and back" sub="For a list that has the answer first." />}
           {twins.size > 0 && <Checkbox checked={without} onChange={setWithout} label={twins.size === 1 ? "Leave out the card that is there with another answer" : `Leave out the ${twins.size} cards that are there with another answer`} sub={`${twins.size === 1 ? "It is" : "They are"} marked below, with the answer that the deck has.`} />}
           <p role="status">{counts}</p>
           <Lines title="Without an answer" ask rows={halves} />
@@ -305,7 +309,7 @@ function PasteList({ d, set, cards: now, busy, ask, onAdd }: { ask?: Ask; d: Dra
           <div class="do sticky">
             {(plan.add.length > 0 || !halves.length) && <BusyButton kind="primary" busy={busy} busyLabel="Adding…" disabled={!plan.add.length} onClick={() => onAdd(lines, list.bad.map((b) => b.text))}>{plan.add.length ? `Add ${counted(plan.add.length, "card")}` : "Add cards"}</BusyButton>}
             {ask && halves.length > 0 && <BusyButton kind={plan.add.length ? undefined : "primary"} busy={asking} busyLabel="Asking…" onClick={leave}>{`Ask ${ask.place} for ${counted(halves.length, "answer")}`}</BusyButton>}
-            <Button onClick={() => set({ list: "" })}>Clear list</Button>
+            <Button onClick={() => { set({ list: "" }); setSwapped(false); }}>Clear list</Button>
           </div>
         </>
       )}
