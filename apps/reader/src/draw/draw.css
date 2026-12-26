@@ -22,7 +22,8 @@
 .draw-paper { fill: color-mix(in srgb, var(--draw-paper) var(--draw-tint), var(--page-bg)); stroke: var(--draw-paper); stroke-width: .8; }
 .draw-words { fill: var(--ink-read); }
 .draw-words text { white-space: pre; }
-.draw-catch { position: absolute; inset: 0; pointer-events: auto; touch-action: none; user-select: none; -webkit-user-select: none; cursor: crosshair; }
+.draw-catch { position: absolute; inset: 0; pointer-events: auto; touch-action: none; user-select: none; -webkit-user-select: none; }
+.draw-page[data-on] .draw-catch { cursor: crosshair; }
 .draw-page:is([data-tool="pen"], [data-tool="marker"], [data-tool="eraser"]) .draw-catch { cursor: none; }
 .draw-page[data-tool="note"] .draw-catch { cursor: text; }
 .draw-page[data-tool="select"] .draw-catch { cursor: default; }

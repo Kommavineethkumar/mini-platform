@@ -93,7 +93,8 @@ export function DrawUi({ desk, session, labels, refocus, onClose }: { desk: Draw
   const pick = (go: () => void) => () => { close(); go(); };
   return (
     <>
-      <div ref={bar} class="draw-bar" role="toolbar" aria-label="Draw on the pages" data-mini-region="draw-bar" data-mini-region-label="Draw on the pages">
+      <div ref={bar} class="draw-bar" role="toolbar" aria-label="Draw on the pages" data-mini-region="draw-bar" data-mini-region-label="Draw on the pages"
+        onMouseDown={(e) => { if (desk.typing) e.preventDefault(); /* the note keeps the keyboard, so its colour and size can be changed */ }}>
         {status && <span class="draw-status" role="status">{status}</span>}
         <div class="draw-tools">
           {[...FIRST, ...(extra ? [extra] : [])].map(button)}

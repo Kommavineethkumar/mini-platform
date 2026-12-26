@@ -217,7 +217,12 @@ export class DrawDesk {
     this.tell();
   }
   undo(): void {
-    if (this.typing) { this.typing = null; this.tell(); return; }
+    if (this.typing) {
+      // The words being written are the last thing done: they go, and Redo brings them back.
+      const { past } = this;
+      this.commit();
+      if (this.past === past) return;
+    }
     this.go(undone(this.past), "Undone.", "There is nothing to undo.");
   }
   redo(): void { this.commit(); this.go(redone(this.past), "Done again.", "There is nothing to do again."); }

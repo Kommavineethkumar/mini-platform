@@ -242,6 +242,9 @@ describe("a PDF being drawn on", () => {
     d.edit(n?.id as string); d.type("Look there"); d.commit(); expect(d.marks).toMatchObject([{ id: n?.id, text: "Look there" }]);
     d.edit(n?.id as string); d.type("  "); d.commit(); expect(d.marks).toEqual([]);
     d.undo(); expect(d.marks).toMatchObject([{ text: "Look there" }]);
+    // Undo while writing takes the words, and Redo brings them back.
+    d.write(1, { x: 100, y: 300 }); d.type("Half a thou"); d.undo(); expect([d.marks.length, d.typing]).toEqual([1, null]);
+    d.redo(); expect(d.marks).toMatchObject([{}, { text: "Half a thou" }]);
   });
   it("without a pointer: puts a shape on the page, moves it and changes its size", () => {
     const { d, told } = desk();
