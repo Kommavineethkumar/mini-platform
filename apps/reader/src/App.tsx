@@ -5,7 +5,7 @@ import { askForCards, MAKE_CARDS_LABEL } from "@mini/sdk/makeCards";
 import { onBroughtFiles, type BroughtFile } from "@mini/sdk/broughtFile";
 import { kinSourceOf } from "@mini/types";
 import { progressLine, readFraction, timeLeft, wordsLeftByPage } from "./readingProgress";
-import { Button, Dialog, EmptyState, Icon, inProjectFirst, inShell, Kbd, LinkButton, Sheet, Spinner, Toggle, useMakeApp, useProjectHere, ADD_TO_PROJECT, addToProject, useCanAddToProject } from "@mini/kit";
+import { Button, Dialog, EmptyState, Icon, inProjectFirst, inShell, Kbd, LinkButton, Sheet, Spinner, Toggle, useMakeApp, useProjectHere, ADD_TO_PROJECT, addToProject, useCanAddToProject, useLeaving, Waiting } from "@mini/kit";
 import { activeContext, api, explain, sameWorkspace } from "./api";
 import { BarDryRunView, useBarDryRun } from "./BarDryRun";
 import { Appearance, Bar, Menu, Sidebar } from "./Chrome";
@@ -109,6 +109,7 @@ import { useCutOutLab, withCut, type CutApi } from "./cutout/seam";
 import { forgetToastActions, offerAction, toastPressed } from "./toastActions";
 import { slipSelected, useEchoesLab, withEchoes, type EchoesApi } from "./echoes/switch";
 import { useSaveCopy } from "./view/useSaveCopy";
+import { dragLeft, useStageShown } from "./motion";
 import { orderNotices } from "./notices";
 import { usePrint } from "./view/usePrint";
 import type { DocProperties } from "./view/docinfo";
@@ -773,6 +774,7 @@ export function App() {
     pagesHandle.current?.scrollToPage(s.page);
   }, [ready, view, seq, s.page, s.generation]);
   const reflowOn = ready && view === "reflow" && !!reflowModel;
+  useStageShown(scroller, s.status === "idle" ? "start" : !ready || (view === "reflow" && !reflowOn) ? "" : `${view} ${s.generation}`);
   useReflowScroll(scroller, reflowOn, seq, s.page, blockTarget);
   useHoldPlace(scroller, reflowOn, seq, reflowModel, `${prefs.fontPx}/${prefs.lineHeight}`);
   // The last jump the reading view has placed. Declared after `useReflowScroll`, so in each flush this runs after the hook
@@ -1944,6 +1946,7 @@ export function App() {
   // The "N more" link goes away once pressed, so focus moves on to the first notice it brought back.
   const noticesRef = useRef<HTMLDivElement>(null);
   const focusMoreNotices = useRef(false);
+  const noticesBox = useLeaving(noticesRef), findBar = useLeaving<HTMLDivElement>(), dropCard = useLeaving<HTMLDivElement>();
   const showAllNotices = () => { focusMoreNotices.current = true; setAllNoticesFor(waitingKey); };
   useEffect(() => {
     if (!focusMoreNotices.current || allNoticesFor !== waitingKey) return;
@@ -1974,7 +1977,7 @@ export function App() {
         marked={{ open: marksOpen, toggle: () => { allExcerpts.setScope(marksOpen ? "this" : "project"); study.setOpen(!marksOpen); } }}
         reviews={labs.on.reviewMarks && isTeamWorkspace(mini.context) && client ? <ReviewsHere client={client} onOpen={(r) => void openReview(r)} /> : undefined} />;
     }
-    if (s.status === "loading") return <div class="center" role="status"><Spinner size={18} /><p>Opening {s.name}…</p></div>;
+    if (s.status === "loading") return <Waiting class="center" role="status"><Spinner size={18} /><p>Opening {s.name}…</p></Waiting>;
     if (s.status === "error") {
       // The first sentence says what happened, and the rest what to do about it.
       const [, what = s.error, then] = /^(.+?[.!?])\s+(.+)$/s.exec(s.error) ?? [];
@@ -2001,7 +2004,7 @@ export function App() {
       </>;
       if (s.textFailed) return <div class="center"><Icon name="doc" size={22} /><p role="status">Reader couldn't prepare the text for this PDF.</p><Button onClick={() => change({ view: "page" })}>Show the pages</Button></div>;
       if (s.textless) return <div class="center"><Icon name="doc" size={22} /><p><b>No text to show.</b> This PDF looks like a scan: each page is a picture.</p><Button onClick={() => change({ view: "page" })}>Show the pages</Button></div>;
-      return <div class="center" role="status"><Spinner size={18} /><p>{progress || "Preparing readable text…"}</p></div>;
+      return <Waiting class="center" role="status"><Spinner size={18} /><p>{progress || "Preparing readable text…"}</p></Waiting>;
     }
     if (s.status !== "ready" || !session.doc) return null;
     const pageView = viewOf(readable(fill.on || cover.on, width, prefs), { page: s.page, pages: s.pages, rotation: s.rotation }, { w: width, h: height }, presenting);
@@ -2030,7 +2033,7 @@ export function App() {
   return (
     <div ref={rootRef} class="reader" data-status={s.status} data-reading={reading} data-view={view} data-hdr={prefs.hdr ? "on" : "off"} data-chrome={barHidden ? "away" : "shown"}
       onPointerMove={(e) => { if (ready && e.clientY - (rootRef.current?.getBoundingClientRect().top ?? 0) < 90) reveal(); }}
-      onDragOver={onDragOver} onDragLeave={() => setDragging(false)} onDrop={onDrop}>
+      onDragOver={onDragOver} onDragLeave={(e) => { if (dragLeft(e, e.currentTarget)) setDragging(false); }} onDrop={onDrop}>
       <input ref={fileInput} type="file" accept="application/pdf,.pdf,.bib,.ris" class="sr" tabIndex={-1} aria-hidden="true" onChange={(e) => { const i = e.currentTarget as HTMLInputElement; void openFromInput(i.files?.[0]); i.value = ""; }} />
       {ready && !presenting && <div class="reveal" onPointerEnter={() => reveal()} aria-hidden="true" />}
       {ready && !presenting && (
@@ -2042,7 +2045,7 @@ export function App() {
           onLeavePageField={() => scroller.current?.focus({ preventScroll: true })} />
       )}
       {ready && !presenting && findOpen && (
-        <div class="lg findbar" role="search" data-mini-region="find-bar" data-mini-region-label="Find bar"><span class="lg-filter" aria-hidden="true" /><span class="lg-overlay" aria-hidden="true" /><span class="lg-specular" aria-hidden="true" />
+        <div ref={findBar} class="lg findbar" role="search" data-mini-region="find-bar" data-mini-region-label="Find bar"><span class="lg-filter" aria-hidden="true" /><span class="lg-overlay" aria-hidden="true" /><span class="lg-specular" aria-hidden="true" />
           <div class="lg-body">
             <Icon name="search" size={14} />
             <input ref={findRef} spellcheck={false} value={findText} placeholder={model || view === "page" ? "Find in PDF" : progress || "Preparing text…"} aria-label="Find in PDF" disabled={view !== "page" && !model && !s.textless}
@@ -2314,7 +2317,7 @@ export function App() {
       {ready && progress && view === "page" && (findOpen || (sidebar && tab === "results")) && <div class="extract" role="status" data-mini-region="progress-note" data-mini-region-label="Progress note"><Spinner size={10} />{progress}</div>}
       {/* The first waiting notice; the partial-text one draws over the reading view itself (stageBody). */}
       {waiting.some((k) => k !== "partial") && (
-        <div class="notices" ref={noticesRef}>
+        <div class="notices" ref={noticesBox}>
           {shownNotices.includes("alert") && <div class="notice" role="alert">{notice}{retryReview && <Button size="sm" onClick={retryReview}>Retry opening review</Button>}<button type="button" class="tool plain" aria-label="Dismiss" title="Dismiss" onClick={() => setNotice("")}><Icon name="x" size={12} /></button></div>}
           {shownNotices.includes("taken") && <TakenNote taken={session.folder.taken} heldName={session.heldOpen?.name}
             shown={s.status === "ready" && s.path ? (s.transfer === "ranged" ? "slices" : "whole") : "none"}
@@ -2330,7 +2333,7 @@ export function App() {
       )}
       {webCard && s.status !== "idle" && !presenting && !waiting.some((k) => k !== "partial") && <div class="notices">{webCard}</div>}
       {dryRun && !presenting && <BarDryRunView run={dryRun} />}
-      {dragging && <div class="drop" aria-hidden="true">Drop a PDF to open it</div>}
+      {dragging && <div ref={dropCard} class="drop" aria-hidden="true">Drop a PDF to open it</div>}
       <div class="sr" role="status" aria-live="polite">{spoken}</div>
       {activeReview && <div class="sr" role="status" aria-live="polite">{arrived}</div>}
     </div>

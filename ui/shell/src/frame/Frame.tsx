@@ -290,7 +290,7 @@ function useGlobalKeys() {
       // The person's own keys and the Hyper layer (Settings › Shortcuts, state/shortcuts.ts): a moved key or a Hyper chord
       // runs here; a default key whose action moved away is left to the page. Not while the layout editor has the keyboard.
       if (layoutEditPhase.peek() === "off") {
-        const own = shortcutKey(e);
+        const own = shortcutKey(e, undefined, focused.peek()?.appId === "dev.mini.browser");
         if (own !== "default") return;
       }
       // The layout editor (⌘⇧E always; Esc, Enter, ⌘Z, ⇧⌘Z and Delete only while editing). First, so nothing else takes its keys.

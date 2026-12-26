@@ -15,8 +15,8 @@ import { RUN_KEYS, type RunChord, type RunKey } from "@mini/types/shellKeys";
 import { f11IsFullScreen, fullScreen, fullScreenAvailable } from "../state/fullScreen";
 import { launcherOpen } from "../state/launcher";
 import { phase as layoutEditPhase } from "../state/layoutEdit";
-import { activeBindings, recordingChord, shortcutOs, tapKeyRun } from "../state/shortcuts";
-import { LAST_APP, NEXT_APP, PREV_APP, SIDEBAR_GO, TOAST_GO, WIDGET_GLANCE, WORKSPACE_JUMPS, canonical, dispatchFor, platformKeys, runChordOf, workspaceGoCommand } from "../state/shortcutsModel";
+import { activeBindings, isReopenKey, recordingChord, shortcutOs, tapKeyRun } from "../state/shortcuts";
+import { LAST_APP, NEXT_APP, PREV_APP, REOPEN_PANE, SIDEBAR_GO, TOAST_GO, WIDGET_GLANCE, WORKSPACE_JUMPS, canonical, dispatchFor, platformKeys, runChordOf, workspaceGoCommand } from "../state/shortcutsModel";
 import { shellStageMode } from "../state/stageMode";
 import { visibleFrames } from "../state/frames";
 import { postDesktop } from "../state/occlusion";
@@ -66,7 +66,7 @@ export const runKeysOn = computed<RunKey[]>(() => {
  * Moving between the open apps and into the sidebar, to a notification, and Widgets at a glance: to an app frame they always travel as a chord, on their default key too. An app built with an
  * older SDK knows no name for them, and a chord needs none.
  */
-const CHORD_COMMANDS: readonly string[] = [LAST_APP, NEXT_APP, PREV_APP, SIDEBAR_GO, TOAST_GO, WIDGET_GLANCE];
+const CHORD_COMMANDS: readonly string[] = [LAST_APP, NEXT_APP, PREV_APP, SIDEBAR_GO, TOAST_GO, WIDGET_GLANCE, REOPEN_PANE];
 
 /** The commands a run key may run: the jumps to workspace 1..9, Make a stack, the open apps, the sidebar, a notification and Widgets at a glance (F11 is not a binding). */
 const RUN_COMMANDS: ReadonlySet<string> = new Set(["makeStack", ...CHORD_COMMANDS, ...Array.from({ length: WORKSPACE_JUMPS }, (_, i) => workspaceGoCommand(i + 1))]);
@@ -104,7 +104,11 @@ const frameChordsOn = computed<RunChord[]>(() => (isRuntimeWindow ? plain(boundC
  * a terminal the first is only another way to type Ctrl+Space and the second is nothing, and a Terminal you could not leave by key would
  * be a dead end. Ctrl+Shift+, (to a notification) is nothing to a terminal either.
  */
+/** Reopen on its own key: a tab's in the apps that have tabs, and in a web page. */
+const reopensTab = (c: RunChord): boolean => isReopenKey(c.key);
 export const RUN_CHORDS_KEEP: Readonly<Record<string, (c: RunChord) => boolean>> = {
+  "dev.mini.browser": reopensTab,
+  "dev.mini.editor": reopensTab,
   "dev.mini.terminal": (c) => !(c.code === "Backquote" && c.ctrl && !c.alt && !c.meta) && !(c.code === "Comma" && c.shift && !c.alt),
   "dev.mini.capital": (c) => c.alt && !c.ctrl && !c.meta && !c.shift && /^Digit[1-9]$/.test(c.code),
 };
@@ -181,7 +185,7 @@ export function runPageRunKey(key: string): boolean {
 /** The names a native web page gives a run key by itself (mini-desktop's page script); every other chord has to be told to it. */
 const PAGE_KNOWS: ReadonlySet<string | null> = new Set([...(shortcutOs === "mac" ? [...MAC_KEYS, "Ctrl+Mod+N"] : OTHER_KEYS), "F11", ...Object.keys(PAGE_NAMES)].map((k) => canonical(k, shortcutOs)));
 /** The run keys the person moved, for this window's native web pages to listen for: the desktop hands them on (`{type:"pageKeys"}`). */
-export const pageKeysOn = computed<RunChord[]>(() => runChordsOn.value.filter((c) => !PAGE_KNOWS.has(c.key)));
+export const pageKeysOn = computed<RunChord[]>(() => runChordsOn.value.filter((c) => !PAGE_KNOWS.has(c.key) && !reopensTab(c)));
 
 /** Every name a frame of `appId` was told: its default keys and the chords it was sent. */
 const namesFor = (appId: string): string[] => [...runKeysFor(appId), ...runChordsFor(appId).map((c) => c.key)];
