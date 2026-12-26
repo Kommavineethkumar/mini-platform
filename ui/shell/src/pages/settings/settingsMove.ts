@@ -106,7 +106,7 @@ export function lastBrought(): Brought | undefined {
 }
 /** Moves when what can be undone does, so every row that offers it says the same. */
 export const broughtRev = signal(0);
-const keepBrought = (b: Brought | undefined): boolean => { broughtRev.value++; try { if (b) localStorage.setItem(KEY, JSON.stringify(b)); else localStorage.removeItem(KEY); return true; } catch { return false; } };
+const keepBrought = (b: Brought | undefined): boolean => { try { if (b) localStorage.setItem(KEY, JSON.stringify(b)); else localStorage.removeItem(KEY); return true; } catch { return false; } finally { broughtRev.value++; } };
 
 export interface Done { done: number; failed: { title: string; why: string }[] }
 async function setAll(here: ReadonlyMap<string, HereSetting>, list: readonly { id: string; title: string; to: Kept }[], step?: (n: number) => void): Promise<Done & { ids: Set<string> }> {
