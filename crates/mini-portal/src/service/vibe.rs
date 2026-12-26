@@ -64,7 +64,7 @@ pub fn schema() -> Vec<OrgSettingDef> {
             CHECK,
             "json",
             "Before an app is shared",
-            "The vibe check: {\"mode\": \"off\" | \"maker\" | \"admin\" | \"bot\", \"bot\": \"bot:<you>/<botId>\", \"then\": \"publish\" | \"wait\"}.",
+            r#"The vibe check: {"mode": "off" | "maker" | "admin" | "bot", "bot": "bot:<you>/<botId>", "whenClear": "publish" | "wait", "mustPass": true}. With mustPass, only an app that passes is shared, whoever shares it."#,
             json!({"mode": "off"}),
         ),
     ]
