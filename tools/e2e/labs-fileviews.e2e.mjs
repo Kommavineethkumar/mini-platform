@@ -70,9 +70,10 @@ try {
     await row(frame, "main.ts").waitFor();
     await frame.locator(".file-list").focus();
     await page.keyboard.press("Home"); await page.keyboard.press("End"); await page.keyboard.press("Space");
-    await frame.locator('[role="dialog"]').waitFor();
+    // By its own name: the window that asked for the new name may still be on its way out.
+    await frame.locator(".look-win:not([inert])").waitFor();
     await page.keyboard.press("Escape");
-    await frame.locator('[role="dialog"]').waitFor({ state: "detached" });
+    await frame.locator(".look-win:not([inert])").waitFor({ state: "detached" });
     await row(frame, "data.csv").dragTo(row(frame, "Sub"));
     await row(frame, "data.csv").waitFor({ state: "detached" });
     assert.ok(existsSync(at("Studio/Mix/Sub/data.csv")));
