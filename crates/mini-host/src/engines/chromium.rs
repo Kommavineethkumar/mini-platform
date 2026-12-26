@@ -1888,6 +1888,12 @@ impl Chromium {
         issued.wait().await
     }
 
+    /// Reload the page. Pressed just as Chrome puts another document up (its error page for a link that led nowhere, say), it is
+    /// asked again; each ask checks the caller's view afresh.
+    pub async fn reload(&self, id: &str, app: &str, instance: Option<&str>) -> MiniResult<()> {
+        while_swapping(|| self.view_command(id, app, instance, "Page.reload", json!({}))).await.map(drop)
+    }
+
     pub async fn close(&self, id: &str, app: &str, instance: Option<&str>) -> MiniResult<()> {
         self.close_page(id, app, instance, false).await
     }

@@ -1312,7 +1312,8 @@ async fn a_followed_link_that_does_not_open_is_told_and_a_page_that_opens_or_is_
     assert_eq!((&there["url"],&there["opened"]),(&json!(gone),&json!(false)));
 
     // Reload says it again; Back opens the page before it and says nothing.
-    assert_eq!(t.wv(&tok,"reload",json!({"id":id})).await.status,200);
+    let r=t.wv(&tok,"reload",json!({"id":id})).await;
+    assert_eq!(r.status,200,"{}",r.body);
     assert_eq!(wait_for(&mut events,"the reload's failure",10,failed).await["url"],gone);
     assert_eq!(t.wv(&tok,"back",json!({"id":id})).await.status,200);
     let back=wait_for(&mut events,"the page before it",10,|e|failed(e)||(e["event"]=="navigated"&&e["url"]==t.page("/").as_str())).await;
