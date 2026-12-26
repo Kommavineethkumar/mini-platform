@@ -51,6 +51,8 @@ export interface SbEntry {
   group?: { id: string; title: string; color?: string };
   parentId?: string;
   pinned?: boolean;
+  /** Its app put it away (CONTRACT § 3.4 `archived`): see `isPutAway`. */
+  archived?: boolean;
   openedAt?: number;
   lastActiveAt?: number;
   snoozedUntil?: number;
@@ -85,7 +87,10 @@ export interface SbEntry {
 /** A stable key across apps. */
 export const keyOf = (e: Pick<SbEntry, "appId" | "id">) => `${e.appId}\u001f${e.id}`;
 export const timeOf = (e: SbEntry) => e.lastActiveAt ?? e.openedAt;
-export const isSnoozed = (e: SbEntry, now: number) => (e.snoozedUntil ?? 0) > now;
+/** Its app put it away (`archived`), and it is not open: no list draws it, and the search finds it (state/liveSessions.ts). */
+export const isPutAway = (e: SbEntry): boolean => e.archived === true && !e.selected && !e.state?.active;
+/** Out of sight for now: snoozed, or put away by its app. */
+export const isSnoozed = (e: SbEntry, now: number) => (e.snoozedUntil ?? 0) > now || isPutAway(e);
 
 // Never cache full URLs here. Closed tabs can carry large query strings and private fragments.
 // Plain lowercase DNS names are already canonical. Leave ports, numeric hosts, IDNs and userinfo to URL.
@@ -208,7 +213,7 @@ export function present(entries: readonly SbEntry[], now: number): SbEntry[] {
   let prevOrder = -Infinity;
   let hasWaiting = false;
   for (const e of entries) {
-    if ((e.snoozedUntil ?? 0) > now) continue;
+    if (isSnoozed(e, now)) continue;
     out.push(e);
     const o = e.order;
     if (o !== undefined) {
@@ -877,7 +882,7 @@ export function tidyPrompt(loose: readonly SbEntry[], piles: readonly Pile[]): s
 
 export function buildInbox(entries: readonly SbEntry[], now: number) {
   const { shown, more } = splitMixed(presentFlat(entries, now));
-  return { open: shown, more, later: entries.filter((e) => isSnoozed(e, now)).sort((a, b) => eTime(a) - eTime(b)) };
+  return { open: shown, more, later: entries.filter((e) => isSnoozed(e, now) && !isPutAway(e)).sort((a, b) => eTime(a) - eTime(b)) };
 }
 const eTime = (e: SbEntry) => e.snoozedUntil ?? 0;
 
