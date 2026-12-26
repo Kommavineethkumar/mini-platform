@@ -21,6 +21,8 @@ export interface TakeBackHost extends HistoryHost {
   /** What an item holds now, as one short text (worker.ts). */
   state(ctx: WorkerCtx, path: string): Promise<string | undefined>;
   itemPath(input: unknown): string;
+  /** What comes back there is not new to the folder's rules (rules/). */
+  known(ctx: WorkerCtx, path: string): Promise<void>;
 }
 
 const coded = (code: "not_found" | "invalid_input" | "conflict" | "forbidden", message: string) => Object.assign(new Error(message), { code });
@@ -107,6 +109,7 @@ export function takeBackActions(host: TakeBackHost, run: AnyActions, inLine: <T>
       if (stop) { left.push({ path, why: stop }); continue; }
       if (input.check) { back++; continue; }
       try {
+        if (item.from !== undefined && item.undo?.action !== "files.trash.v1") await host.known(ctx, item.from).catch(() => undefined);
         const out = await run[item.undo?.action ?? ""]?.(item.undo?.input, ctx) as { path?: string } | undefined, to: string | undefined = item.undo?.action === "files.trash.v1" ? undefined : out?.path;
         back++;
         moved.push({ from: item.to ?? item.from ?? "", ...(to === undefined ? {} : { to }) });

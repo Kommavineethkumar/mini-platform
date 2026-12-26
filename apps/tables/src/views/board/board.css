@@ -1,0 +1,47 @@
+/* The board of a table: columns side by side that scroll by themselves, a card for each row (../cards.css). `--h` is the hue of a column's
+   value, which always stands on top of it in words. */
+.bd { flex: 1 1 0; display: flex; flex-direction: column; min-width: 0; min-height: 0; color: var(--ink); }
+.bd-lanes { flex: 1 1 0; display: flex; align-items: stretch; gap: var(--sp-25); min-width: 0; min-height: 0; padding: var(--sp-05) var(--sp-35) var(--sp-35); overflow-x: auto; overflow-y: hidden; overscroll-behavior: contain; }
+.bd-lane { --h: var(--faint); flex: 0 0 auto; display: flex; flex-direction: column; width: calc(272px * var(--text-scale)); max-width: 100%; min-height: 0; box-sizing: border-box; border-radius: var(--r-lg); border-top: 3px solid var(--h); background: color-mix(in srgb, var(--h) 6%, var(--wash)); }
+.bd-h { flex: none; display: flex; align-items: center; gap: var(--sp-1); min-width: 0; padding: var(--sp-15) var(--sp-15) var(--sp-1) var(--sp-2); }
+.bd-grab { flex: 1 1 0; display: flex; align-items: center; gap: var(--sp-2); min-width: 0; min-height: var(--hit-sm); border-radius: var(--r-sm); }
+.bd-grab[data-row] { cursor: grab; touch-action: manipulation; user-select: none; -webkit-user-select: none; }
+.bd-name { display: flex; min-width: 0; margin: 0; font: inherit; }
+.bd-none { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink2); font-size: var(--fs-sm); font-weight: var(--fw-medium); }
+.bd-n { flex: none; color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.bd-btn { flex: none; display: grid; place-items: center; width: var(--hit-sm); height: var(--hit-sm); padding: 0; border: 0; border-radius: var(--r-sm); background: none; color: var(--muted); }
+.bd-btn:hover { background: var(--hover); color: var(--ink); }
+.bd-sum { flex: none; display: flex; align-items: baseline; gap: var(--sp-15); min-width: 0; margin: 0; padding: 0 var(--sp-25) var(--sp-15); color: var(--muted); font-size: var(--fs-sm); }
+.bd-sum > b { flex: none; max-width: 75%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); font-family: var(--font-display); font-size: var(--fs-lead); font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; }
+.bd-sum > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bd-list { flex: 0 1 auto; display: flex; flex-direction: column; gap: var(--sp-2); min-height: 0; padding: var(--sp-05) var(--sp-2) var(--sp-2); overflow-y: auto; overscroll-behavior-y: contain; scrollbar-width: thin; }
+.bd-empty { margin: 0; padding: var(--sp-3) var(--sp-1); color: var(--muted); font-size: var(--fs-sm); text-align: center; }
+.bd-more { flex: none; min-height: var(--hit); border: 0; border-radius: var(--r-md); background: none; color: var(--ink2); font: inherit; font-size: var(--fs-sm); font-weight: var(--fw-medium); }
+.bd-add { flex: none; display: flex; align-items: center; gap: var(--sp-15); min-height: var(--hit); margin: 0 var(--sp-15) var(--sp-15); padding: 0 var(--sp-15); border: 0; border-radius: var(--r-md); background: none; color: var(--ink2); font: inherit; font-size: var(--fs-sm); font-weight: var(--fw-medium); text-align: start; white-space: nowrap; }
+.bd-add > svg { flex: none; }
+.bd-more:hover, .bd-add:hover { background: var(--hover); color: var(--ink); }
+.bd-new { flex: none; width: calc(160px * var(--text-scale)); }
+.bd-new > .bd-add { width: 100%; min-height: calc(40px * var(--text-scale)); margin: 0; padding: 0 var(--sp-3); border: 1px dashed var(--hair3); border-radius: var(--r-lg); }
+.bd :is(.bd-more, .bd-add, .bd-btn, .bd-strip):focus-visible { outline: var(--bw-strong) solid var(--focus-ring); outline-offset: -1px; }
+.bd-make > .btn { align-self: flex-end; }
+
+/* ---- folded away ---- */
+.bd-lane[data-shut] { width: calc(40px * var(--text-scale)); }
+.bd-strip { flex: 1 1 0; display: flex; flex-direction: column; align-items: center; gap: var(--sp-2); width: 100%; min-height: 0; padding: var(--sp-25) 0; border: 0; border-radius: inherit; background: none; color: var(--ink2); font: inherit; }
+.bd-strip:hover { background: var(--hover); color: var(--ink); }
+.bd-strip-name { min-height: 0; overflow: hidden; writing-mode: vertical-rl; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-sm); font-weight: var(--fw-medium); }
+.bd-strip-name > i { display: inline-block; width: 6px; height: 6px; margin-block: 0; margin-inline-end: var(--sp-15); border-radius: var(--r-round); background: var(--h); }
+
+/* ---- carrying one ---- */
+.bd [data-drop][data-over] { background: var(--a-drop); outline: 1px dashed var(--a-drop-edge); outline-offset: -2px; }
+.cal-ghost.bd-grab { padding: var(--sp-1) var(--sp-2); box-sizing: border-box; background: var(--raised); }
+
+/* ---- a narrow view: one column at a time, with a little of the next ---- */
+@media (max-width: 559px) {
+  .bd-lanes { scroll-snap-type: x mandatory; scroll-padding-inline: var(--sp-25); padding-inline: var(--sp-25); }
+  .bd-lane:not([data-shut]) { width: calc(100% - 28px); scroll-snap-align: start; }
+  .bd-new { scroll-snap-align: end; }
+  .bd-lanes[data-lifted] { scroll-snap-type: none; }
+  .vb { padding-inline: var(--sp-15); }
+}
+@media (forced-colors: active) { .bd-lane { border: 1px solid CanvasText; } .bd [data-drop][data-over] { outline: var(--bw-strong) solid Highlight; } }

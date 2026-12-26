@@ -30,6 +30,7 @@ import { thingMarkup, type ThingsNow } from "./thingDraw";
 import { thingKey, thingOf } from "./things";
 import { TABLE_ROUND, tableInk, tableParts } from "./tableDraw";
 import { exportMarks, HAIR_ALPHA, QUIET, WASH_ALPHA } from "./timelineDraw";
+import { inkMarkup } from "./ink/paint";
 import { isTranslation } from "./transform";
 
 export interface SvgOptions {
@@ -302,7 +303,7 @@ const table: ShapeWriter = (s, box, cx, id) => {
 
 export const SHAPE_WRITERS: Record<BoxKind, ShapeWriter> = {
   text, frame, rect: outlined(rect), ellipse: outlined(ellipse), diamond: outlined(diamond), pill: outlined(pill), hexagon: outlined(hexagon),
-  cylinder: outlined(cylinder), sticky: outlined(rect), table,
+  cylinder: outlined(cylinder), sticky: outlined(rect), table, drawing: (s, r, cx) => inkMarkup(s, r, cx.palette),
 };
 
 const writerOf = (kind: string): ShapeWriter | undefined => (Object.hasOwn(SHAPE_WRITERS, kind) ? SHAPE_WRITERS[kind as BoxKind] : undefined);

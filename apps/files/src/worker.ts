@@ -7,9 +7,10 @@ import { MAX_PDF_BYTES, isPdfHead, pdfName } from "./keepPdf";
 import { MAX_PICTURE_BYTES, PICTURES_FOLDER, type PictureType, bytesOf, firstBytes, isPictureType, kindWord, pictureName, pictureSource, pictureTypeOf } from "./pictures/keep";
 import { joinPath, parentPath, pathSafety, requireLeafName, requireSafePath, WORKSPACE } from "./policy";
 import { PINS_KEY, readPins } from "./start/pins";
+import { movedViews, VIEWS_KEY } from "./views/keep";
 import { type FilesWidget, type RecentFile, ROOT_CHOICE, checkpointable, checkpointsWidget, folderChoices, folderFilesWidget, needsCheckpoint, recentFilesWidget } from "./widgets";
 import { type HandleActions, handles } from "./handle/handles";
-import { type AnyActions, recorder } from "./history/record";
+import { type AnyActions, byRule, recorder } from "./history/record";
 import { type HistoryActions, takeBackActions } from "./history/takeBack";
 import { LAUNCHER_FILES, filesScreen, type FoundFile } from "./launcherScreen";
 import type { LauncherAnswer } from "@mini/types";
@@ -19,6 +20,7 @@ import { PUT_BACK_PREFIX } from "./keepfolder/putBack";
 import { KEPT_PREFIX as SAVED_COPY_PREFIX, MINE_PREFIX } from "./shelf/shelf";
 import { folderFor, nameFor } from "./moveTo";
 import { tidyActions, type TidyActions } from "./tidyActions";
+import { rulesActions, type RulesActions } from "./rules/engine";
 import { inside, keeper, originStore } from "./story/origins";
 import { collectionActions, type CollectionActions } from "./collections/actions";
 import { followCollection, followCollections } from "./collections/follow";
@@ -30,7 +32,7 @@ import { type WordsActions, wordsActions } from "./words/readWords";
 import { type InsideActions, insideActions } from "./words/searchWords";
 import { pruneMany, writeManyActions, type WriteManyActions } from "./writeMany";
 
-export type FilesActions = TidyActions & WriteManyActions & KeepActions & PageFileActions & HandleActions & WordsActions & InsideActions & ArriveActions & MadeActions & CollectionActions & HistoryActions & {
+export type FilesActions = TidyActions & WriteManyActions & KeepActions & PageFileActions & HandleActions & WordsActions & InsideActions & ArriveActions & MadeActions & CollectionActions & RulesActions & HistoryActions & {
   "files.list.v1": { input: { path?: string; includeHidden?: boolean; includeGit?: boolean } | undefined; output: { path: string; name: string; entries: FileEntry[] } };
   "files.search.v1": { input: { query: string; path?: string; maxDepth?: number; byteBudget?: number; includeHidden?: boolean; since?: number; until?: number; /** Folders whose name matches too. */ folders?: boolean; /** Names only: no file is opened. */ namesOnly?: boolean }; output: { results: SearchHit[]; bytesScanned: number; truncated: boolean; /** Files looked at by name only: a PDF, an Office file or a large one. `truncated` is true for them too. */ nameOnly: number; /** Something was not looked at at all. */ stopped: boolean } };
   "files.read.v1": { input: { path: string; maxBytes?: number; trackRecent?: boolean; /** Answer the text as it was read too, in `preview.source`, for a table file as for any other. */ source?: boolean }; output: { path: string; size: number; preview: ReturnType<typeof previewOf>; revision?: string } };
@@ -294,12 +296,16 @@ async function retrackAll(ctx: WorkerCtx, moved: (path: string) => string, to?: 
       if (typeof row?.path === "string" && row.path && moved(row.path) !== row.path) writes.push(kv.set(ctx, key, { ...row, path: moved(row.path), ...(row.made ? { made: row.made.map(moved) } : {}) }));
     }
     writes.push(...await handle.moved(ctx, moved));
+    writes.push(rules.follow(ctx, moved)); // Folder rules (Labs: rules/)
     if (readBookmarks(bookmarks).some((p) => moved(p) !== p)) {
       writes.push(kv.set(ctx, BOOKMARK_KEY, (bookmarks as unknown[]).map((p) => typeof p === "string" ? moved(p) : p)));
     }
     // The order of the bookmarks, and the files among them (start/).
     const pins = await kv.get<{ items?: unknown }>(ctx, PINS_KEY), ordered = readPins(pins);
     if (ordered.some((p) => moved(p.path) !== p.path)) writes.push(kv.set(ctx, PINS_KEY, { v: 1, items: ordered.map((p) => ({ ...p, path: moved(p.path) })) }));
+    // How each folder is shown (views/).
+    const views = movedViews(await kv.get<unknown>(ctx, VIEWS_KEY), moved);
+    if (views) writes.push(kv.set(ctx, VIEWS_KEY, { v: 1, ...views }));
     if (recent?.some((r) => moved(r.path) !== r.path)) {
       writes.push(kv.set(ctx, RECENT_KEY, recent.map((r) => ({ ...r, path: moved(r.path) }))));
     }
@@ -466,6 +472,10 @@ const pageFiles = pageFileActions({ stat, list: listWire, read: readWire, state:
 const arrive = arriveActions({ stat, list: listWire, state: stateOf, hostPath, outsideTrash: requireOutsideTrash, kv });
 const keep = keepActions({ stat, list: listWire, hostPath, outsideTrash: requireOutsideTrash, slot: newSlot, kv });
 const tidy = tidyActions({ list: listWire, hostPath, folder: requireFolder, renameToFreeName, retrack: retrackMany, isConflict, kv, skipped: SKIPPED_FOLDERS });
+const rules = rulesActions({
+  list: listWire, stat, hostPath, retrack: retrackMany, isConflict, kv, move: (ctx, input) => Promise.resolve(noted["files.move.v1"](input, byRule(ctx))),
+  copy: (ctx, input) => Promise.resolve(noted["files.copy.v1"](input, byRule(ctx))), trash: (ctx, input) => Promise.resolve(noted["files.trash.v1"](input, byRule(ctx))),
+});
 const handle = handles({ itemPath: (input) => requireItemPath(input, "The workspace folder itself has no link."), stat, inTrash: async (ctx, id) => await kv.get(ctx, TRASH_PREFIX + id) !== null, kv });
 const made = madeActions({ stat, list: listWire, hostPath, outsideTrash: requireOutsideTrash, recent: noteRecent, state: stateOf, isConflict });
 
@@ -473,11 +483,12 @@ const collections = collectionActions({ stat, list: listWire, itemPath: (input) 
 const words = wordsActions({ stat, hostPath, outsideTrash: requireOutsideTrash });
 const searchInside = insideActions({ list: listWire, outsideTrash: requireOutsideTrash, leftOut: (path) => pathSafety(path).blocked || inTrash(path), fold: foldSearchCase, read: words.read });
 
-const actions = defineWorker<Omit<FilesActions, keyof HistoryActions>>({
+const files = defineWorker<Omit<FilesActions, keyof HistoryActions>>({
   ...handle.actions,
   ...words.actions,
   ...searchInside,
   ...tidy,
+  ...rules.actions,
   ...writeMany,
   ...pageFiles,
   ...arrive,
@@ -1074,5 +1085,6 @@ const actions = defineWorker<Omit<FilesActions, keyof HistoryActions>>({
 });
 
 // History (Labs: history/): what is done is noted as it is done, and can be taken back by the same actions.
-const historyHost = { stat, list: listWire, kv, read: readWire, state: stateOf, itemPath: (input: unknown) => requireItemPath(input, "Leave out \"path\" for the history of the whole workspace.") }, history = recorder(historyHost);
-export default defineWorker<FilesActions>({ ...history.wrap(actions), ...takeBackActions(historyHost, actions as unknown as AnyActions, history.inLine) });
+const historyHost = { stat, list: listWire, kv, read: readWire, state: stateOf, itemPath: (input: unknown) => requireItemPath(input, "Leave out \"path\" for the history of the whole workspace."), known: rules.known }, history = recorder(historyHost);
+const noted = history.wrap(files);
+export default defineWorker<FilesActions>({ ...noted, ...takeBackActions(historyHost, files as unknown as AnyActions, history.inLine) });

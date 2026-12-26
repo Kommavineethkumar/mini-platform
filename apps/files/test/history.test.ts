@@ -1,6 +1,8 @@
 // History (Labs): what the worker notes, and taking it back, above all when something changed since.
 import { describe, expect, it, vi } from "vitest";
 import { historyOf, HISTORY_KEY, readRow, ROWS, said, sortRows, whereNow, type Row } from "../src/history/model";
+import { SETTLE_MS } from "../src/rules/engine";
+import { RULES_KEY } from "../src/rules/model";
 import worker from "../src/worker";
 import { fakeCtx } from "./fake-ctx";
 
@@ -159,4 +161,15 @@ it("one file's own history follows its names, and knows where it is now", async 
   const list = await call("files.history.list.v1", { path: "Travel/B.md", words: "trips" }); expect(list.total).toBe(2);
   await back(all[0]); const made = rows()[0] as Row; expect(whereNow(rows(), made, made.items[0] as Row["items"][0])).toBe("trash");
   expect((await call("files.history.list.v1", { by: "agent" })).total).toBe(0);
+});
+
+it("what a folder rule did is noted as its doing, and taken back without the rule doing it again", async () => {
+  const { call, rows, back, fake, has } = start({ "In/old.png": "old", "Pics/a.png": "a" });
+  (fake.ctx as { settings: unknown }).settings = { [HISTORY_KEY]: true, labsRules: true };
+  fake.store.set(RULES_KEY, { v: 1, rules: [{ id: "r1", folder: "In", on: true, at: 1, when: {}, act: { do: "move", to: "Pics" } }] });
+  await call("files.rules.run.v1", {}); fake.files.set("In/new.png", { content: "new", kind: "file", mtime: Date.now() - 60_000 });
+  const settle = () => call("files.rules.run.v1", {}).then(() => later(SETTLE_MS * 2, async () => { await call("files.rules.run.v1", {}); }));
+  await settle(); expect(has("Pics/new.png")).toBe(true);
+  expect((await call("files.history.list.v1", { by: "others" })).entries[0]).toMatchObject({ by: "A folder rule", what: "Moved “new.png” to “Pics”" });
+  expect((await back(rows()[0])).back).toBe(1); await settle(); expect(has("In/new.png") && !has("Pics/new.png")).toBe(true);
 });

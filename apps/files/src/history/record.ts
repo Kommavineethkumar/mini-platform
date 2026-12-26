@@ -25,8 +25,11 @@ const RUN_MS = 4000;
 const GO_ON_MS = 10 * 60 * 1000;
 const LOOK_BACK = 12, SAMPLE = 12;
 
+/** The same context, for what a folder rule does by itself (rules/). */
+export const byRule = (ctx: WorkerCtx): WorkerCtx => Object.create(ctx, { historyBy: { value: "rule" } });
 /** Who asked for it, as far as the host says. */
 export function whoAsked(ctx: WorkerCtx): string {
+  if ((ctx as { historyBy?: unknown }).historyBy === "rule") return "rule";
   const actor = ctx.actor as { kind?: string; appId?: string; name?: string } | undefined;
   if (ctx.task || actor?.kind === "agent") return "agent";
   if (actor?.kind === "external") return `x:${(actor.name ?? "").slice(0, 60)}`;
@@ -135,6 +138,14 @@ async function keep(ctx: WorkerCtx, host: HistoryHost, action: string, input: Re
     if (row && !row.back && !more) await save({ ...row, ...(left && action === "files.tidy.undo.v1" ? {} : { back: { at: now, by } }), ...(left ? { said: str(out.text) } : {}) });
     return;
   }
+  if (action === "files.rules.undo.v1") {
+    const moved = (Array.isArray(out.moved) ? out.moved : []) as { from: string; to: string }[];
+    for (const row of moved.length ? await allRows(ctx, host) : []) {
+      const items = row.by !== "rule" ? row.items : row.items.map((i) => !i.back && moved.some((m) => m.from === i.to && m.to === i.from) ? { ...i, back: { at: now, by } } : i);
+      if (items.some((i, n) => i !== row.items[n])) await save({ ...row, items });
+    }
+    return;
+  }
   if (action === "files.trash.restore.v1") {
     // However long ago it went to Trash, it is not there any more.
     const hit = (r: Row) => r.items.some((i) => i.trash === input.id && !i.back && r.kind === "trashed");
@@ -189,7 +200,7 @@ export function recorder(host: HistoryHost) {
   const inLine = <T>(work: () => Promise<T>): Promise<T> => { const next = line.then(work, work); line = next.catch(() => undefined); return next; };
   const wrap = <A extends object>(actions: A): A => {
     const all = actions as unknown as AnyActions, noted: AnyActions = {};
-    for (const action of [...Object.keys(READERS), ...JOB_UNDOS]) {
+    for (const action of [...Object.keys(READERS), ...JOB_UNDOS, "files.rules.undo.v1"]) {
       const run = all[action];
       if (run) noted[action] = async (input, ctx) => {
         const out = await run(input, ctx);

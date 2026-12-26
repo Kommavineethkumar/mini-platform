@@ -26,7 +26,7 @@ export interface Row {
   /** The last of several that were done one after another. */
   end?: number;
   kind: Kind;
-  /** "" the person, "agent", or whoever else asked: an app's id, "x:" and an outside agent's name, "mini". */
+  /** "" the person, "agent", or whoever else asked: an app's id, "x:" and an outside agent's name, "mini", "rule" for a folder rule. */
   by: string;
   items: Item[];
   /** How many it was, when that is more than are listed. */
@@ -77,6 +77,7 @@ export function whoWords(by: string): string {
   if (!by) return "You";
   if (by === "agent") return "Agent";
   if (by === "mini") return "Mini";
+  if (by === "rule") return "A folder rule";
   if (by.startsWith("x:")) return by.slice(2) || "Another agent";
   const name = (by.split(".").at(-1) ?? by).replace(/[-_]+/g, " ").trim();
   return name ? name[0]?.toUpperCase() + name.slice(1) : by;

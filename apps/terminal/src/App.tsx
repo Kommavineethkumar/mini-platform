@@ -75,10 +75,11 @@ import { EndedHere, EndedRun, putBack } from "./endedRun";
 import { endedName, keepRuns, type LastRun, readRuns } from "./keptRun";
 import { useAgentChanges, type AgentChanges } from "./agentChangesBar";
 import { followPackGround } from "./theme";
-import { isThemeId } from "./themes/registry";
+import { isThemeId, shownTheme, xtermTheme } from "./themes/registry";
 import { NAMED, yours as yourSample } from "./themes/sample";
 import { useThemes } from "./themes/useThemes";
 import { type Insights, useInsights } from "./insights/useInsights";
+import { type Highlights, useHighlights } from "./highlights/useHighlights";
 import { pictureOf } from "./atwork/picture";
 import { maskedText } from "./secretCover";
 import { SEAM_UNDO, SEAM_UPDATE, createTermLandings, placeSeams, reportPaste, seamSession, termSeamUndo, termSeamUpdate, type ShellNow, type TermSeamDeps } from "./seams";
@@ -373,6 +374,7 @@ export function App() {
   const schemes = useRef<Record<string, string>>({});
   const themesRef = useRef<{ refresh: () => void; open: () => void } | null>(null);
   const insightsRef = useRef<Insights | null>(null);
+  const highlightsRef = useRef<Highlights | null>(null);
   const profilesRef = useRef<Profile[]>([DEFAULT_PROFILE]);
   profilesRef.current = profiles;
   const lookingRef = useRef(mini.visible !== false);
@@ -438,6 +440,7 @@ export function App() {
     agentWatch.current = r.watch;
     // The host decides whether each one shows (Do Not Disturb, mute and limits apply), as for a session that ended.
     for (const a of r.alerts) void mini.activities.trigger(a.name, a.data, a.fallback).catch(() => {});
+    highlightsRef.current?.looked();
     const ids = unseenIds(r.watch);
     setUnseen((cur) => (cur.size === ids.length && ids.every((id) => cur.has(id)) ? cur : new Set(ids)));
   }, []);
@@ -526,7 +529,7 @@ export function App() {
       if (!t?.broadcast) return;
       for (const p of panes(t.layout)) if (p !== id) live.current.get(p)?.type(data);
     },
-    onActivity: (id) => { activityRefresh(); lastRuns.current?.printed(id); servers.current?.printed(id); atWork.current.printed(id); },
+    onActivity: (id) => { activityRefresh(); highlightsRef.current?.touch(id); lastRuns.current?.printed(id); servers.current?.printed(id); atWork.current.printed(id); },
     onLogChange: (id) => { commandLabs.current?.changed(); if (id) atWork.current.changed(id); },
     onRunAgain: (id) => { void runAgain(id); },
     openedFor: (id, command) => madeFor(sessionsRef.current.find((s) => s.id === id)?.customName, command),
@@ -840,6 +843,7 @@ export function App() {
       if (ptyTaken()) s.hold(true);
       live.current.set(id, s);
       if (prof.scheme) schemes.current[id] = prof.scheme;
+      highlightsRef.current?.started(id, prof.id);
       let next = closePane(tabsRef.current, id);
       let active = activeTabRef.current;
       const cur = next.find((t) => t.key === active);
@@ -2266,6 +2270,18 @@ export function App() {
     },
   });
   insightsRef.current = insights;
+  const highlights = useHighlights({
+    live: () => live.current, focus: () => activeLive()?.focus(), profiles,
+    looking: (id) => { const t = tabsRef.current.find((x) => x.key === activeTabRef.current); return lookingRef.current && ((!!t && panes(t.layout).includes(id)) || !!everywhere.current?.watches(id)); },
+    titleOf: (id) => atWork.current.titleOf(id) ?? sessionsRef.current.find((x) => x.id === id)?.title ?? "Terminal",
+    yourLines: () => { const s = activeLive(), text = s?.text?.(12); return text?.trim() ? maskedText(text).split("\n") : null; },
+    theme: () => activeLive()?.colours ?? xtermTheme(shownTheme(undefined, mini.theme === "dark"), mini.theme === "dark"),
+    save: (file, text) => {
+      if (download(file, text)) { mini.ui.toast(`Saved ${file}`); return; }
+      void copyToClipboard(text).then((ok) => (ok ? mini.ui.toast("Downloads are blocked here: copied the highlights instead") : mini.ui.toastError("Could not save the highlights")));
+    },
+  });
+  highlightsRef.current = highlights;
   const hasSelection = !!(moreMenu || menu) && !!activeLive()?.term.getSelection().trim();
   const hasLastOutput = !!activeId && cmdRuns[activeId]?.took !== undefined;
   // Only for a command whose text is known: one with a secret in it is not kept.
@@ -2427,6 +2443,7 @@ export function App() {
 
       {themes.ui}
       {insights.ui}
+      {highlights.ui}
       {setupsLab.dialog}
       {work.overview(placeOf, activeId)}
       {timing.dialog}
@@ -2483,6 +2500,7 @@ export function App() {
           <Rare n={profilesState === "unavailable" ? 0 : 15}><MenuItem icon="gear" onClick={() => { setMoreMenu(null); setProfilesOpen(true); }}
             sub={profilesState === "loading" ? "Loading saved Terminal profiles…" : profilesState === "unavailable" ? "Couldn’t load saved profiles. Open to retry." : undefined}>Terminal profiles…</MenuItem></Rare>
           <Rare n={17}><MenuItem icon="sunmoon" onClick={() => { setMoreMenu(null); themes.open(); }}>Themes…</MenuItem></Rare>
+          <Rare n={21}><MenuItem icon="edit" onClick={() => { setMoreMenu(null); highlights.open(); }}>Highlights…</MenuItem></Rare>
           <Rare n={14}><MenuItem icon="agent" onClick={() => { setMoreMenu(null); setAgentsOpen(true); }}>Agent commands…</MenuItem></Rare>
           <Rare n={16}><MenuItem icon="keyboard" onClick={() => { setMoreMenu(null); setKeysOpen(true); }}>Keyboard shortcuts</MenuItem></Rare>
           </FoldedRows>

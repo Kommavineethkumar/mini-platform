@@ -16,7 +16,7 @@ export const LAB_SHELVES: Readonly<Record<string, readonly Shelf[]>> = {
   [BUILDER_APP]: [
     ["Starting an app", ["setuptalk", "sentenceapp", "rapid", "fanout", "togetherbuilder", "appsends", "appopens", "appsources", "apprealpreview", "makeapp", "boardkits"]],
     ["Making a change", ["nocode", "pointat", "words", "look", "askabout", "lineup", "ideas", "pourbuilder"]],
-    ["Seeing what changed", ["watchwork", "plansteps", "wherechanged", "compare", "allsizes", "firstlook"]],
+    ["Seeing what changed", ["watchwork", "plansteps", "wherechanged", "compare", "firstlook"]],
     ["Versions and keeping track", ["versions", "another", "otherways", "carryapp", "apppics", "appnotes", "trailbuilder"]],
   ],
   [CANVAS_APP]: [
@@ -39,9 +39,9 @@ export const LAB_SHELVES: Readonly<Record<string, readonly Shelf[]>> = {
     ["A livelier board", ["play", "occasions", "doorwaycreative", "faces", "creativeprofile", "sessionlooks", "stickers", "kudos", "warmups", "games", "creativesound", "crmotion"]],
   ],
   [FILES_APP]: [
-    ["Looking at files", ["filestart", "filepreviews", "filetables", "morekinds", "filetree", "zipfiles"]],
+    ["Looking at files", ["filestart", "fileviews", "filepreviews", "filetables", "morekinds", "filetree", "zipfiles"]],
     ["Finding things out", ["quicklook", "filefinder", "askfolder", "filespace", "comparefiles", "filesgit", "newhere", "filestory", "filestable"]],
-    ["Keeping order", ["pickseveral", "filenames", "clearcopies", "foldercheckpoint", "fileflags", "filecollections", "filehistory", "foldersetup", "copyacross"]],
+    ["Keeping order", ["pickseveral", "filerules", "filenames", "clearcopies", "foldercheckpoint", "fileflags", "filecollections", "filehistory", "foldersetup", "copyacross"]],
     ["Pictures", ["editpicture", "picturesready", "cleanpapers", "lookphotos"]],
     ["PDFs", ["pdfpages", "smallpdf"]],
     ["With other apps", ["filedrag", "filemake"]],
