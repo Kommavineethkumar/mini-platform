@@ -5,8 +5,9 @@ import { Icon, Range } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 
 /** Pressing the star it stands at takes the rating away. */
-export function Rate({ n, label, onRate, field }: { n: number | null; label: string; onRate: (n: number | null) => void; field?: number }) {
+export function Rate({ n, label, onRate, field, auto }: { n: number | null; label: string; onRate: (n: number | null) => void; field?: number; /** The keyboard begins on it. */ auto?: boolean }) {
   const at = Math.ceil(n ?? 0), [over, setOver] = useState(0), box = useRef<HTMLSpanElement>(null), full = over || at;
+  useEffect(() => { if (!auto) return; const frame = requestAnimationFrame(() => box.current?.querySelector<HTMLElement>('[tabindex="0"]')?.focus()); return () => cancelAnimationFrame(frame); }, []);
   const to = (next: number) => { onRate(next || null); requestAnimationFrame(() => box.current?.querySelectorAll<HTMLElement>("button")[Math.max(0, next - 1)]?.focus()); };
   const key = (e: KeyboardEvent) => {
     if (e.altKey || e.metaKey || e.ctrlKey) return;

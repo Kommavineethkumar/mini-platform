@@ -43,10 +43,19 @@ export function Labelled({ column, id, long, why, icon, children }: { column: Co
   );
 }
 
+/** Makes fields as tall as their words: all of them are asked together, so a long form is laid out twice and not once for each. */
+export function grow(fields: Iterable<HTMLTextAreaElement>): void {
+  const all = [...fields];
+  for (const f of all) f.style.height = "0";
+  const tall = all.map((f) => f.scrollHeight);
+  all.forEach((f, i) => { f.style.height = tall[i] ? `${tall[i]}px` : ""; });
+}
 /** A field that is as tall as its words. */
 export function Words({ value, col, id, acts, lines, kind, placeholder = "Empty" }: { value: string; col: number; id: string; acts: FieldActs; /** Return begins a new line; otherwise it goes on to the next field. */ lines?: boolean; kind?: "decimal" | "email" | "tel" | "url"; placeholder?: string }) {
   const [draft, setDraft] = useState<string | null>(null), el = useRef<HTMLTextAreaElement>(null), shown = draft ?? value;
-  useLayoutEffect(() => { const t = el.current; if (!t) return; t.style.height = "0"; t.style.height = `${t.scrollHeight}px`; });
+  const drawn = useRef(false);
+  // The panel measures all of its fields when it opens (Panel.tsx); after that, each its own when its words change.
+  useLayoutEffect(() => { if (drawn.current && el.current) grow([el.current]); drawn.current = true; }, [shown]);
   const leave = () => { acts.keep(); setDraft(null); };
   return (
     <textarea ref={el} id={`${id}-f`} data-field={col} class={`rowf-in${kind === "decimal" ? " num" : ""}`} rows={1} aria-labelledby={`${id}-n`} value={shown} placeholder={placeholder} inputMode={kind} autoComplete="off" spellcheck={lines || !kind}

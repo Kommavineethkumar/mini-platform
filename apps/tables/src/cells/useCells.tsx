@@ -79,7 +79,7 @@ export function useCells(desk: Desk, file: OpenFile | null, view: SheetView | un
       : o.is === "choice" || o.is === "all" ? <PickChoice key={o.turn} desk={desk} sheet={sheet} col={o.col} at={o.at} canType={canType} {...(o.is === "choice" ? { value: sheet.text(o.row, o.col), onPick: put } : {})} query={o.key} onClose={close} />
         : o.is === "long" ? <LongText key={o.turn} name={name} at={o.at} text={o.key ?? sheet.text(o.row, o.col)} onKeep={put} onClose={close} />
           : <Popover key={o.turn} x={o.at.x} y={o.at.y} width={o.is === "rating" ? 172 : 260} role="dialog" label={name} onClose={close}>
-            <div class="over-in">{o.is === "rating" ? <Rate n={ratingOf(sheet, o.row, o.col)} label={name} onRate={(n) => { put(n === null ? "" : writeNumber(sheet, o.col, n)); }} />
+            <div class="over-in">{o.is === "rating" ? <Rate auto n={ratingOf(sheet, o.row, o.col)} label={name} onRate={(n) => { put(n === null ? "" : writeNumber(sheet, o.col, n)); }} />
               : <Slide p={progressOf(sheet, o.row, o.col)} label={name} says={(n) => writeProgress(sheet, o.col, n)} onSlide={(n) => put(writeProgress(sheet, o.col, n))} />}</div>
           </Popover>)}
     <span class="sr-only" role="status">{said}</span>
@@ -91,7 +91,7 @@ export function useCells(desk: Desk, file: OpenFile | null, view: SheetView | un
 function LongText({ name, at, text, onKeep, onClose }: { name: string; at: { x: number; y: number }; text: string; onKeep: (text: string) => void; onClose: () => void }) {
   const [draft, setDraft] = useState(text.replace(/\r\n/g, "\n")), drop = useRef(false), done = () => { const now = /\r\n/.test(text) ? draft.replace(/\n/g, "\r\n") : draft; if (!drop.current) onKeep(now); onClose(); };
   return (
-    <Popover x={at.x} y={at.y} width={400} role="dialog" label={name} onClose={done}>
+    <Popover x={at.x} y={at.y} width={Math.min(400, window.innerWidth - 16)} role="dialog" label={name} onClose={done}>
       <div class="over-in"><textarea class="inp over-long" aria-label={name} value={draft} rows={8} ref={(el) => { if (el && !el.dataset.met) { el.dataset.met = ""; requestAnimationFrame(() => { el.focus(); el.setSelectionRange(el.value.length, el.value.length); }); } }} onInput={(e) => setDraft(e.currentTarget.value)}
         onKeyDown={(e) => { if (e.key === "Escape") drop.current = true; else if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); e.stopPropagation(); done(); } }} /></div>
     </Popover>

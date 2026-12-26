@@ -8,7 +8,7 @@ import type { Kept } from "../cells/kinds";
 import { copyTable } from "../clipboard";
 import type { Desk, SheetView } from "../desk";
 import { guess } from "../views/calendar/months";
-import { type FieldActs, RowField } from "./Fields";
+import { type FieldActs, grow, RowField } from "./Fields";
 import { longOnes, rowAsText } from "./rowText";
 import type { OpenRow } from "./useOpenRow";
 import "./row.css";
@@ -69,6 +69,17 @@ export function RowPanel({ desk, view, at, row, onRow, onTable, onClose, kept, s
     });
     return () => cancelAnimationFrame(frame);
   }, [at.turn]);
+  // Another row, other columns or another width: how tall the fields are is asked again.
+  const tall = () => { if (body.current) grow(body.current.querySelectorAll("textarea")); };
+  useLayoutEffect(tall, [id, names, kept]);
+  useEffect(() => {
+    const el = body.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    let was = el.clientWidth;
+    const ro = new ResizeObserver(() => { if (el.clientWidth !== was) { was = el.clientWidth; tall(); } });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
   const shownId = useRef(id);
   useLayoutEffect(() => { if (shownId.current !== id) { shownId.current = id; if (body.current) body.current.scrollTop = 0; } }, [id]);
   const keys = (e: KeyboardEvent) => {
