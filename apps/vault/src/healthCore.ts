@@ -30,7 +30,7 @@ const isWhy = (why: unknown): why is Why => typeof why === "string" && Object.ha
 /** What Mini answered, or null when it is not such an answer or the vault is locked. */
 export function readHealth(answer: unknown): Health | null {
   const a = answer as { locked?: unknown; logins?: unknown; reused?: unknown } | null | undefined;
-  if (!a || a.locked !== false || !Array.isArray(a.logins) || !Array.isArray(a.reused)) return null;
+  if (a?.locked !== false || !Array.isArray(a.logins) || !Array.isArray(a.reused)) return null;
   const ratings = new Map<string, Rated>(), shared = new Map<string, string[]>();
   for (const login of a.logins as { id?: unknown; score?: unknown; why?: unknown }[]) {
     if (typeof login?.id !== "string" || ![0, 1, 2, 3, 4].includes(login.score as number)) continue;
