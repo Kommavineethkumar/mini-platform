@@ -2,16 +2,19 @@ import { sayDate } from "@mini/sdk/days";
 import { mini } from "@mini/sdk";
 import { mineKey } from "@mini/sdk/linked";
 import { Button, Chip, ChipGroup, Disclosure, EmptyPanel, ErrorNote, RollingFigures, RollingTally, Skeleton, ToastStack, useKeepFocus, useListMotion, type StackToast } from "@mini/kit";
+import { copyText } from "@mini/kit/src/copyText";
 import { BY_KEY, moveRows, useRowStops } from "@mini/kit/src/rowStops";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { farText, summary, TONES, type Fields, type Row } from "./core";
+import { allFields, farText, summary, TONES, type Fields, type Row } from "./core";
 import { CountdownForm } from "./CountdownForm";
+import { CountdownPage } from "./CountdownPage";
 import { localDay, plural } from "./days";
 import { PastedForm } from "./PastedForm";
 import type { Line } from "./pasted";
 import { sentLine } from "./sent";
 import { toSchedule } from "./toSchedule";
 import { counts, explain, useCountdowns } from "./useCountdowns";
+import { alongOf, nextStep } from "./way";
 import type { Undo } from "./worker";
 
 const TITLE = "Countdowns", TOAST_MS = 8000;
@@ -26,15 +29,16 @@ const asked = (params: unknown): string => { const id = (params as { countdown?:
 
 /** `folded`: the row is under Passed and not on screen, so nothing travels to it. */
 function CountRow({ row, folded, onOpen, onDelete }: { row: Row; folded?: boolean; onOpen: (row: Row) => void; onDelete: (row: Row) => void }) {
-  const far = farText(row, localDay(Date.now()));
+  const today = localDay(Date.now()), far = farText(row, today), along = row.group === "coming" ? alongOf(row, today, Date.now()) : null, next = nextStep(row, today);
   // The key in a Mac's corner says "delete" and is Backspace.
   const key = (e: KeyboardEvent) => { if ((e.key === "Delete" || e.key === "Backspace") && !e.repeat && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) { e.preventDefault(); onDelete(row); } };
   return (
     <li data-id={row.id} data-group={row.group} data-flip-key={folded ? undefined : row.id}>
-      <button type="button" class="cd-row" data-col="row" aria-haspopup="dialog" aria-keyshortcuts="Delete" onClick={() => onOpen(row)} onKeyDown={key}>
+      <button type="button" class="cd-row" data-col="row" aria-keyshortcuts="Delete" onClick={() => onOpen(row)} onKeyDown={key}>
         <span class="cd-num" data-peer-hue={TONES.find((t) => t.id === row.tone)?.hue} data-small={row.count.length > 4 ? "" : undefined}><b><RollingTally value={row.count} /></b>{row.unit && <span> {row.unit}</span>}</span>
         <span class="sr-only">, </span>
-        <span class="cd-what"><span class="cd-name">{row.name}</span><span class="sr-only">, </span><span class="cd-when">{far && `${far} · `}{row.when}</span>{row.note && <><span class="sr-only">, </span><span class="cd-note">{row.note}</span></>}</span>
+        <span class="cd-what"><span class="cd-name">{row.name}</span><span class="sr-only">, </span><span class="cd-when">{far && `${far} · `}{row.when}</span>{row.note && <><span class="sr-only">, </span><span class="cd-note">{row.note}</span></>}{next && <><span class="sr-only">, </span><span class="cd-next">{next}</span></>}
+          {along && <span class="cd-thin" aria-hidden="true" data-peer-hue={TONES.find((t) => t.id === row.tone)?.hue}><span style={{ width: `${Math.round(along.part * 100)}%` }} /></span>}</span>
       </button>
     </li>
   );
@@ -49,6 +53,8 @@ function useFolding(open: boolean): boolean {
 
 export function App() {
   const { rows, error, reload } = useCountdowns();
+  /** The countdown whose page is on screen. */
+  const [place, setPlace] = useState<string | null>(null), shown = place ? rows?.find((r) => r.id === place) : undefined, down = useRef(0), left = useRef<string | null>(null);
   const [open, setOpen] = useState<Open | null>(null), [toasts, setToasts] = useState<StackToast[]>([]), [want, setWant] = useState("");
   /** Words another app handed over, as a line for the form. They wait for the list, and for what is half written. */
   const [sent, setSent] = useState<string | null>(null);
@@ -68,7 +74,7 @@ export function App() {
     setSent(null);
     if (typed.current) failed(new Error(BUSY)); else setOpen({ line: sent, turn: ++toastId.current });
   }, [sent, rows]);
-  useEffect(() => { if (!want || !rows) return; const row = rows.find((r) => r.id === want); setWant(""); if (row && !open) setOpen({ row }); }, [want, rows]);
+  useEffect(() => { if (!want || !rows) return; const row = rows.find((r) => r.id === want); setWant(""); if (row && !open) show(row); }, [want, rows]);
   useEffect(() => mini.shared?.onOpen(setLinked), []);
   useEffect(() => {
     if (linked === null || !rows) return;
@@ -76,12 +82,22 @@ export function App() {
     setLinked(null);
     if (!row) failed(new Error("That countdown is not there any more."));
     else if (typed.current) failed(new Error(BUSY));
-    else setOpen({ row });
+    else { setOpen(null); show(row); }
   }, [linked, rows]);
-  useEffect(() => { mini.shared?.linkable?.(open?.row ? { key: mineKey(open.row.id), title: open.row.name } : null); }, [open?.row?.id, open?.row?.name]);
+  // One that was deleted somewhere else leaves its page.
+  useEffect(() => { if (place && rows && !shown) setPlace(null); }, [place, rows]);
+  // A page starts at its top, and the list is found again where it was left, with the keyboard on the row that was open.
+  useLayoutEffect(() => {
+    if (main.current) main.current.scrollTop = shown ? 0 : down.current;
+    const id = left.current;
+    if (!shown && id && rows) { left.current = null; column.current?.querySelector<HTMLElement>(`li[data-id="${id}"] .cd-row`)?.focus(); }
+    if (shown) left.current = shown.id;
+  }, [shown?.id]);
+  useEffect(() => { mini.shared?.linkable?.(shown ? { key: mineKey(shown.id), title: shown.name } : null); }, [shown?.id, shown?.name]);
   // The title can be seen by others, so it holds no name.
   useEffect(() => { if (rows) mini.ui.setTitle(TITLE, rows.length ? summary(rows) : undefined); }, [rows]);
 
+  function show(row: Row) { if (!place) down.current = main.current?.scrollTop ?? 0; setPlace(row.id); }
   const drop = (id: StackToast["id"]) => setToasts((all) => all.filter((t) => t.id !== id));
   const failed = (e: unknown) => setToasts((all) => [...all, { id: ++toastId.current, text: explain(e), kind: "warn", duration: TOAST_MS }]);
   function say(text: string, undo: readonly Undo[] = []) {
@@ -107,6 +123,13 @@ export function App() {
     const r = row ? await counts.call("countdowns.update.v1", { id: row.id, ...f }) : await counts.call("countdowns.add.v1", f);
     await done(`${row ? "Saved" : "Added"}: ${r.countdown.name}`, r.undo);
   }
+  /** Some of a countdown, from its page. */
+  async function some(row: Row, f: Fields, told?: string) {
+    try { const r = await counts.call("countdowns.update.v1", { id: row.id, ...f }); await reload(); if (told) say(told, [r.undo]); }
+    catch (e) { if (told) throw e; failed(e); await reload(); }
+  }
+  async function schedule(row: Row) { try { await toSchedule(row.id, allFields({ ...row, v: 1 })); } catch (e) { failed(e); } }
+  async function copy(row: Row) { if (await copyText(row.text)) say("Copied"); else failed(new Error("This window cannot copy.")); }
   async function remove(row: Row) { const r = await counts.call("countdowns.delete.v1", { id: row.id }); await done(`Deleted: ${row.name}`, r.undo); }
   /** With the key, from the list: the row that takes its place gets the keyboard, so that several can go one after another. */
   async function removeHere(row: Row) {
@@ -117,13 +140,14 @@ export function App() {
 
   const of = (g: Row["group"]) => (rows ?? []).filter((r) => r.group === g), coming = of("coming"), since = of("since"), passed = of("passed");
   // A countdown that is added, deleted or given another day: it comes, goes or travels to where it stands now, between the groups too.
-  useListMotion(column, [...coming, ...since, ...(old ? passed : [])].map((r) => r.id), { view: rows?.length ? "list" : "none", ready: !!rows, still: useFolding(old) });
-  const list = (all: Row[], folded = false) => <ul class="cd-card mini-home-list">{all.map((r) => <CountRow key={r.id} row={r} folded={folded} onOpen={(row) => setOpen({ row })} onDelete={(row) => void removeHere(row)} />)}</ul>;
+  useListMotion(column, [...coming, ...since, ...(old ? passed : [])].map((r) => r.id), { view: shown ? "page" : rows?.length ? "list" : "none", ready: !!rows, still: useFolding(old) });
+  const list = (all: Row[], folded = false) => <ul class="cd-card mini-home-list">{all.map((r) => <CountRow key={r.id} row={r} folded={folded} onOpen={show} onDelete={(row) => void removeHere(row)} />)}</ul>;
   return (
     <main ref={main} class="mini-root countdowns" data-page-scroll>
       <h1 class="sr-only">{TITLE}</h1>
       <div ref={column} class="cd-main" onKeyDown={moveRows}>
         {!rows ? (error ? <EmptyPanel fill kind="error" level={2} title="Your countdowns could not be opened" body={error} action={{ label: "Try again", onClick: () => void reload() }} /> : <div class="cd-wait" aria-hidden="true"><Skeleton height={28} width="55%" />{[0, 1, 2].map((n) => <Skeleton key={n} height={64} />)}</div>)
+          : shown ? <CountdownPage key={shown.id} row={shown} onBack={() => setPlace(null)} onEdit={() => setOpen({ row: shown })} onDelete={() => void remove(shown).catch(failed)} onCopy={() => void copy(shown)} onSave={(f, told) => some(shown, f, told)} {...(shown.group === "coming" ? { onSchedule: () => void schedule(shown) } : {})} />
           : rows.length === 0 ? (
             <EmptyPanel fill level={2} icon="clock" title="What are you counting to?" body="Write a day in one line and see how long until it comes, or how long it has been." action={{ label: "Add countdown", onClick: () => setOpen({}) }}>
               <ChipGroup label="Start with one of these" class="cd-starters">{STARTERS.map((s) => <Chip key={s.name} icon="plus" haspopup="dialog" onClick={() => setOpen({ line: s.line })}>{s.name}</Chip>)}</ChipGroup>

@@ -3,10 +3,12 @@
 import { homeWeek } from "@mini/types/region";
 import { folded, searchTerms } from "../accents";
 import { NOTE_KINDS, TASK_LINE, extractTags, isPictureLine, kindOf, noteOrder, titleSpan, withoutPictures, type NoteKind, type NoteView } from "../core";
+import { saidOrWritten } from "../rich/said";
 import { INLINE_RE, trimBareLinkTail } from "../inline";
 import { KIND_PLURAL } from "../kinds";
 import { isPictureCover, lookOf, type NoteLook } from "../look/model";
 import { picturesOf } from "../pictures/model";
+import type { DayStop } from "../timeline/model";
 
 // ---------------------------------------------------------------- the words of a card
 
@@ -44,6 +46,7 @@ export function pieces(raw: string): Piece[] {
       put(url.replace(/^https?:\/\/(?:www\.)?/, "").replace(/\/$/, ""), "link");
       put(m[10].slice(url.length));
     } else if (m[12] !== undefined) { put(m[11] ?? ""); put(`#${m[12]}`, "tag"); }
+    else if (m[16] !== undefined) put(saidOrWritten(m[16]));
     // A footnote's mark says nothing without the line it belongs to, which a card has no room for.
   }
   put(line.slice(at));
@@ -191,7 +194,7 @@ export const SIZES: readonly CardSize[] = ["s", "m", "l"];
 export const SIZE_LABEL: Record<CardSize, string> = { s: "Small", m: "Medium", l: "Large" };
 export const sizeOf = (v: unknown): CardSize => SIZES.find((s) => s === v) ?? "m";
 
-export interface Group { id: string; label: string; items: NoteView[]; /** The project whose notes these are: its colour. */ color?: string }
+export interface Group { id: string; label: string; items: NoteView[]; /** The project whose notes these are: its colour. */ color?: string; /** A day of the timeline. */ stop?: DayStop }
 
 const dayStart = (ms: number): number => { const d = new Date(ms); d.setHours(0, 0, 0, 0); return d.getTime(); };
 const shift = (day: number, by: number): number => { const d = new Date(day); d.setDate(d.getDate() + by); return d.getTime(); };
@@ -290,6 +293,8 @@ export const SIZE = {
   lines: 9, linesUnder: 4, picture: 104,
   /** How far the words go down for an icon that stands half on the cover. */
   perch: 12,
+  /** On the timeline, over a day: the name of its month, and the words for a stretch without notes. */
+  month: 42, quiet: 34,
 } as const;
 /** What a size changes: how wide a column is at least and at most, the most columns, the lines, and how tall a picture and a plain cover are. */
 export const BY_SIZE: Record<CardSize, { column: number; columns: number; widest: number; lines: number; linesUnder: number; picture: number; cover: number; clamp: number }> = {
@@ -304,7 +309,7 @@ export function topOf(card: Card, m: { pictures: boolean; covers?: boolean | und
   return card.picture && m.pictures ? { cover: card.picture, own: false, height: by.picture } : null;
 }
 
-export interface Metrics { width: number; /** The text size the person chose, 1 for the usual. */ scale: number; pictures: boolean; /** Left out, covers are drawn. */ covers?: boolean; /** "m" when left out. */ size?: CardSize }
+export interface Metrics { width: number; /** The text size the person chose, 1 for the usual. */ scale: number; pictures: boolean; /** Left out, covers are drawn. */ covers?: boolean; /** "m" when left out. */ size?: CardSize; /** The timeline's dates stand beside the cards, and take no line over them. */ beside?: boolean }
 
 const WIDE = /[\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe4f\uff00-\uff60\uffe0-\uffe6]/;
 const THIN = /[iljtfrI.,:;'|!()[\] ]/;
@@ -352,7 +357,7 @@ export function heightOf(note: NoteView, m: { inner: number; scale: number; pict
 }
 
 export interface Row { section: number; top: number; height: number; keys: string[]; notes: NoteView[]; /** How much taller the row is than each card asked for. */ spare: number[]; /** The place of the first in its group. */ from: number }
-export interface Section { id: string; label: string; color?: string; count: number; top: number; height: number; /** Only its name shows. */ closed?: true }
+export interface Section { id: string; label: string; color?: string; count: number; top: number; height: number; /** Only its name shows. */ closed?: true; stop?: DayStop }
 export interface Layout { sections: Section[]; rows: Row[]; columns: number; columnWidth: number; left: number; height: number; at: Map<string, { row: number; col: number }> }
 
 export const columnsFor = (width: number, scale = 1, size: CardSize = "m"): number => Math.max(1, Math.min(BY_SIZE[size].columns, Math.floor((width + SIZE.gap) / (BY_SIZE[size].column * Math.max(1, scale * .9) + SIZE.gap))));
@@ -367,12 +372,13 @@ export function layoutCards(groups: readonly Group[], m: Metrics, query = "", cl
   const columns = columnsFor(m.width, m.scale, m.size), room = Math.min(m.width, columns * BY_SIZE[m.size ?? "m"].widest * Math.max(1, m.scale) + (columns - 1) * SIZE.gap);
   const columnWidth = Math.floor((room - (columns - 1) * SIZE.gap) / columns), used = columns * columnWidth + (columns - 1) * SIZE.gap;
   const measure = { inner: columnWidth - 2 * SIZE.padX, scale: m.scale, pictures: m.pictures, ...(m.covers === undefined ? {} : { covers: m.covers }), ...(m.size ? { size: m.size } : {}) };
-  const out: Layout = { sections: [], rows: [], columns, columnWidth, left: Math.floor((m.width - used) / 2), height: 0, at: new Map() };
+  const out: Layout = { sections: [], rows: [], columns, columnWidth, left: groups[0]?.stop ? 0 : Math.floor((m.width - used) / 2), height: 0, at: new Map() };
   let top = 0;
   for (const g of groups) {
     if (!g.items.length) continue;
     const section = out.sections.length, start = top, shut = !!g.label && closed.has(g.id);
-    top += g.label ? Math.round(SIZE.head * m.scale) : SIZE.gap;
+    if (g.stop) top += Math.round(((g.stop.quiet ? SIZE.quiet : 0) + (g.stop.month ? SIZE.month : 0) + (m.beside ? 0 : SIZE.head)) * m.scale);
+    else top += g.label ? Math.round(SIZE.head * m.scale) : SIZE.gap;
     for (let i = 0; i < g.items.length && !shut; i += columns) {
       const notes = g.items.slice(i, i + columns), keys = notes.map((n) => keyOf(g.id, n.id));
       const asked = notes.map((n) => heightOf(n, measure, query)), height = Math.max(...asked);
@@ -380,7 +386,7 @@ export function layoutCards(groups: readonly Group[], m: Metrics, query = "", cl
       out.rows.push({ section, top, height, keys, notes, spare: asked.map((h) => height - h), from: i });
       top += height + SIZE.gap;
     }
-    out.sections.push({ id: g.id, label: g.label, count: g.items.length, top: start, height: top - start, ...(g.color ? { color: g.color } : {}), ...(shut ? { closed: true as const } : {}) });
+    out.sections.push({ id: g.id, label: g.label, count: g.items.length, top: start, height: top - start, ...(g.color ? { color: g.color } : {}), ...(shut ? { closed: true as const } : {}), ...(g.stop ? { stop: g.stop } : {}) });
     top += shut ? SIZE.gap - 4 : SIZE.group - SIZE.gap;
   }
   out.height = Math.max(0, top - (SIZE.group - SIZE.gap));

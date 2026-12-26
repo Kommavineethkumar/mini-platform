@@ -341,7 +341,7 @@ button.wv-foot:hover { color: var(--wv-ink); }
 
 /* Where a badge or a time would cut the title, they lead and end the second line, and a row's button stands at that line's end. */
 .wv-under { display: flex; align-items: baseline; gap: var(--sp-1); min-width: 0; min-height: calc(var(--fs-meta) * 1.4); color: var(--wv-ink-2); white-space: nowrap; }
-.wv-under > * + *::before { content: "·"; margin-inline-end: var(--sp-1); font-weight: var(--fw-regular); color: var(--wv-ink-2); }
+.wv-under > :where(.wv-mark, .wv-sub, .wv-when, .wv-with-days) + :where(.wv-sub, .wv-when, .wv-with-days, .wv-time)::before { content: "·"; margin-inline-end: var(--sp-1); font-weight: var(--fw-regular); color: var(--wv-ink-2); }
 .wv-under > :is(.wv-mark, .wv-time) { flex: none; max-width: 100%; overflow: hidden; text-overflow: ellipsis; font-size: var(--fs-meta); }
 .wv-under > :is(.wv-sub, .wv-when) { flex: 0 1 auto; min-width: 0; }
 .wv-mark { font-weight: var(--fw-semibold); }
@@ -410,10 +410,10 @@ button.wv-foot:hover { color: var(--wv-ink); }
 .wv-with-days > .wv-days { height: calc(15.55px * var(--text-scale, 1)); align-items: center; padding-inline: 1px; }
 .wv-main > .wv-days-line { margin-top: var(--sp-2); }
 /* A small card: what it says comes first, and a strip with no room under it leaves whole (past the edge, as in .wv-sum). */
-.wv-s > .wv-main:has(> .wv-days) { flex-flow: column wrap; column-gap: var(--sp-4); overflow: hidden; }
+.wv-s > .wv-main[data-strip] { flex-flow: column wrap; column-gap: var(--sp-4); overflow: hidden; }
 .wv-s > .wv-main > .wv-days { margin-top: var(--sp-1); }
 .wv-s > .wv-main > .wv-days[data-of="marks"] { padding: 1px; }
-.wv-s > .wv-main:has(> .wv-days) > :first-child { flex: 1 0 auto; width: 100%; }
+.wv-s > .wv-main[data-strip] > :first-child { flex: 1 0 auto; width: 100%; }
 .wv-s .wv-bar { height: var(--sp-35); }
 .wv-days-t { font-size: var(--fs-meta); color: var(--wv-ink-2); text-wrap: pretty; }
 .wv-beside { flex: 1; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15) var(--sp-4); min-width: 0; }
@@ -433,8 +433,8 @@ button.wv-foot:hover { color: var(--wv-ink); }
 .wv-s .wv-small:has(> .wv-mrow) { flex-flow: column wrap; overflow: hidden; }
 .wv-s .wv-small:has(> .wv-mrow) > :is(.wv-mrow, .wv-when, .wv-first) { flex: none; width: 100%; }
 .wv-s .wv-small > .wv-when { order: 1; }
-.wv-s .wv-first:has(> .wv-badge) > .wv-title { -webkit-line-clamp: 1; line-clamp: 1; }
-.wv-s .wv-first:has(> .wv-badge) > :first-child:not(.wv-title) { display: none; }
+.wv-s .wv-first[data-badged] > .wv-title { -webkit-line-clamp: 1; line-clamp: 1; }
+.wv-s .wv-first[data-badged] > :first-child:not(.wv-title) { display: none; }
 .wv-s .wv-say .wv-headline { font-size: min(var(--fs-lead), calc(var(--sp-4) * 1.05)); }
 .wv-s .wv-empty-t { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; line-clamp: 4; overflow: hidden; }
 .wv-s:has(.wv-acts) .wv-empty-t { -webkit-line-clamp: 3; line-clamp: 3; }
