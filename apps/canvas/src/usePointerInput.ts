@@ -2,8 +2,8 @@
 // machine (tools.ts), whose effects are applied here; the cursor and a drag in flight are sent to teammates.
 import { useEffect, useRef } from "preact/hooks";
 import { measure, measureWords } from "./measure";
-import { liveOf, type CanvasRoom, type LiveDrag } from "./collab";
-import { isBox, isConnector, isKnown, removeOps, sameEnd, textOf, topLevel, type BoxKind, type End, type ParentId, type Rect, type ShapeId, type Side } from "./model";
+import { liveOf, type CanvasRoom, type LiveCell, type LiveDrag } from "./collab";
+import { type BoxShape, isBox, isConnector, isKnown, removeOps, sameEnd, textOf, topLevel, type BoxKind, type End, type ParentId, type Rect, type ShapeId, type Side } from "./model";
 import { frameNameAt, frameNameOf } from "./frameLabel";
 import { groupHandleAt, groupNow, type GroupStart } from "./groupResize";
 import { isLocked } from "./layerFlags";
@@ -28,9 +28,11 @@ import type { Dir } from "./connectorOps";
 import { boxAtPoint, endAt, handleAt, hitTest, labelUnder, ownBox, within, type Layout } from "./spatial";
 import type { SnapKeys } from "./Tidy";
 import { DEFAULT_SIZE, handleCursor, step, type Effect, type Handle, type Input, type Mode, type Pt, type Tool, type Viewport } from "./tools";
-import { checkAt, finishedList, tickWords, toggled } from "./checklist";
+import { checkAt, finishedList, finishedWords, tickWords, toggled } from "./checklist";
 import { apply as through, invert, turnOf } from "./transform";
 import { pictureOf } from "./pictures";
+import { typedMarks } from "./wordDraft";
+import { wordLook } from "./wordStyle";
 import { aimCaret, fontOf, grownFor, grows, heightFor, measureFor, shapeHeightFor } from "./textFit";
 import type { EditHistoryApi } from "./useEditHistory";
 import { ZOOM_MAX, ZOOM_MIN, type ViewportApi } from "./useViewport";
@@ -127,7 +129,7 @@ export interface PointerHost {
   keepConflictingText?(text: string, reason: "changed" | "removed"): void;
   setComposeFor(id: ShapeId | null): void;
   commit: EditHistoryApi["commit"];
-  commitText?(id: ShapeId, patch: { text: string; y?: number; h?: number; labelAt?: number | undefined }, extend: boolean): void;
+  commitText?(id: ShapeId, patch: { text: string; textMarks?: BoxShape["textMarks"]; y?: number; h?: number; labelAt?: number | undefined }, extend: boolean): void;
   create(kind: BoxKind, rect: Rect): void;
   moveBy(ids: ShapeId[], dx: number, dy: number, final: boolean): void;
   /** A drag with Alt held is over: put a copy this far from the shapes (leaveCopy.ts), none for no distance. */
@@ -140,6 +142,8 @@ export interface PointerHost {
   mind: ReturnType<typeof useMindMap>;
   /** Side dots (Labs, ports.ts): a line's end aimed at a side's dot pins to that side. */
   portsRef?: { readonly current: boolean };
+  /** The table a person types in (useTables.tsx): it has no resize handles then. */
+  inTable?: { readonly current: ShapeId | null };
   /** Sprout (Labs, sprout.ts): a press on a "+" round the one selected shape grows a joined copy that way. */
   sproutRef?: { readonly current: boolean };
   sproutHot?: { current: Dir | null };
@@ -196,6 +200,8 @@ export interface PointerApi {
   vote(v: LiveVote | null): void;
   /** Dot vote (Labs): my dots in the running vote, or null to take them down. Sent at once. */
   ballot(b: LiveBallot | null): void;
+  /** The cell of a table I am in, for everyone on the board; null when I step out. */
+  cell(c: LiveCell | null): void;
   onPointerDown(e: PointerEvent): void;
   onPointerMove(e: PointerEvent): void;
   onPointerUp(e: PointerEvent): void;
@@ -229,7 +235,7 @@ export function usePointerInput(host: PointerHost): PointerApi {
     room: null, last: 0, timer: null, pending: null,
   });
   // Presence replaces `live` whole, so a drag in flight and a running presentation are always sent together.
-  const liveParts = useRef<{ drag: LiveDrag | null; present: PresentState | null; say: { text: string; done: boolean } | null; laser: LiveLaser | null; view: LiveView | null; spot: LiveSpot | null; cheer: LiveCheer | null; timer: LiveTimer | null; vote: LiveVote | null; ballot: LiveBallot | null }>({ drag: null, present: null, say: null, laser: null, view: null, spot: null, cheer: null, timer: null, vote: null, ballot: null });
+  const liveParts = useRef<{ drag: LiveDrag | null; cell: LiveCell | null; present: PresentState | null; say: { text: string; done: boolean } | null; laser: LiveLaser | null; view: LiveView | null; spot: LiveSpot | null; cheer: LiveCheer | null; timer: LiveTimer | null; vote: LiveVote | null; ballot: LiveBallot | null }>({ drag: null, cell: null, present: null, say: null, laser: null, view: null, spot: null, cheer: null, timer: null, vote: null, ballot: null });
   const liveThrottle = useRef<{ room: CanvasRoom | null; last: number; timer: ReturnType<typeof setTimeout> | null }>({
     room: null, last: 0, timer: null,
   });
@@ -243,7 +249,7 @@ export function usePointerInput(host: PointerHost): PointerApi {
       cancelLive();
       live.room = room;
       live.last = 0;
-      liveParts.current = { drag: null, present: null, say: null, laser: null, view: null, spot: null, cheer: null, timer: null, vote: null, ballot: null };
+      liveParts.current = { drag: null, cell: null, present: null, say: null, laser: null, view: null, spot: null, cheer: null, timer: null, vote: null, ballot: null };
     }
     return room;
   };
@@ -342,6 +348,13 @@ export function usePointerInput(host: PointerHost): PointerApi {
     const room = bindLive();
     liveParts.current.ballot = b;
     sendLiveNow(room);
+  };
+  /** The cell of a table I am in, for everyone on the board; null when I step out. */
+  const cell = (c: LiveCell | null) => {
+    const room = bindLive();
+    if (!c && !liveParts.current.cell) return;
+    liveParts.current.cell = c;
+    sendLiveThrottled(room);
   };
   const present = (state: PresentState | null) => {
     const room = bindLive();
@@ -504,34 +517,39 @@ export function usePointerInput(host: PointerHost): PointerApi {
     const s = store.current.doc.get(id);
     const latest = textOf(s) ?? "";
     // A frame's name is one line, whatever was pasted into it.
-    const text = typed === was ? typed : s?.kind === "frame" ? frameNameOf(typed) : s?.kind === "sticky" ? finishedList(typed) : typed;
+    const text = typed === was ? typed : s?.kind === "frame" ? frameNameOf(typed) : isBox(s) ? finishedWords(s.kind === "sticky" ? finishedList(typed) : typed) : typed;
+    // The looks chosen while typing go in with the words (wordDraft.ts).
+    const marks = isBox(s) ? typedMarks(id, typed, text, s) : null, look = isBox(s) ? wordLook({ ...s, ...marks } as BoxShape, text) : null;
     if (isKnown(s) && text !== was && latest !== was && latest !== text) { keepConflictingText?.(text, "changed"); return; }
+    // Only looks were changed here while a teammate changed the words: the looks go on theirs (wordStyle.ts `carryLooks`).
+    if (marks && text === was && latest !== was) { commit([{ op: "update", id, patch: marks as Partial<BoxShape> }]); return; }
     // With no local edit, preserve any teammate wording received while this editor was open.
     // A newly created, still-blank text shape is the exception: leaving it empty cleans it up.
     const blankNew = fresh.current === id && isKnown(s) && s.kind === "text" && !text.trim() && s.text === was;
-    if (text !== was || blankNew) {
+    if (text !== was || blankNew || marks) {
       // A mind map node makes room for its text, and its map is laid out again around it.
-      const mindOps = s && mind.text(id, text);
+      const mindOps = s && mind.text(id, text, marks as Pick<BoxShape, "textMarks"> | undefined ?? undefined);
       if (mindOps) { if (mindOps.length) commit(mindOps, fresh.current === id); }
       else if (isKnown(s)) {
         const px = isBox(s) ? textPx(s) : TEXT_SIZE;
         // A sticky or text box keeps the height it grew to while typed into (textFit.ts), and never gets shorter.
-        const tall = () => isBox(s) ? grownFor(id, text) ?? heightFor(s.kind, text, s.w, s.h, measureFor(fontOf(hostRef.current.canvasRef.current), px), px) : 0;
+        const tall = () => isBox(s) ? grownFor(id, text) ?? heightFor(s.kind, text, s.w, s.h, measureFor(fontOf(hostRef.current.canvasRef.current), px), px, look) : 0;
         // Only a text shape is its text: emptied it goes, and it grows to hold what was typed. Elsewhere text is a label.
-        const saveText = (patch: { text: string; y?: number; h?: number; labelAt?: number | undefined }, extend = false) => {
+        const saveText = (words: { text: string; y?: number; h?: number; labelAt?: number | undefined }, extend = false) => {
+          const patch = { ...words, ...marks } as typeof words;
           if (commitText) commitText(id, patch, extend);
           else commit([{ op: "update", id, patch }], extend);
         };
         if (s.kind !== "text") {
           const h = s.kind === "sticky" ? tall() : 0;
           // Any other shape makes room over and under alike, so what is joined to its middle stays straight.
-          const round = isBox(s) && !grows(s.kind) && s.kind !== "frame" && pictureOf(s) === null ? shapeHeightFor(s.kind, text, s.w, s.h, measureFor(fontOf(hostRef.current.canvasRef.current), px), px) : 0;
+          const round = isBox(s) && !grows(s.kind) && s.kind !== "frame" && s.kind !== "table" && pictureOf(s) === null ? shapeHeightFor(s.kind, text, s.w, s.h, measureFor(fontOf(hostRef.current.canvasRef.current), px), px, look) : 0;
           // A line's label stands where it was asked for; taken off the line, the next one starts in the middle again.
           const label = !isConnector(s) ? {} : !text.trim() ? (s.labelAt === undefined ? {} : { labelAt: undefined }) : labelAim(id) === undefined ? {} : { labelAt: labelAim(id) };
-          if (text !== (s.text ?? "")) saveText(isBox(s) && h > s.h ? { text, h } : isBox(s) && round > s.h ? { text, y: s.y - (round - s.h) / 2, h: round } : { text, ...label });
+          if (text !== (s.text ?? "") || marks) saveText(isBox(s) && h > s.h ? { text, h } : isBox(s) && round > s.h ? { text, y: s.y - (round - s.h) / 2, h: round } : { text, ...label });
         }
         else if (!text.trim()) commit(removeOps(store.current.doc, store.current.tree, [id]), fresh.current === id);
-        else if (text !== s.text) saveText({ text, h: Math.max(s.h, Math.ceil(text.split("\n").length * px * LINE) + 8, tall()) }, fresh.current === id);
+        else if (text !== s.text || marks) saveText({ text, h: Math.max(s.h, Math.ceil(text.split("\n").length * px * LINE) + 8, tall()) }, fresh.current === id);
       }
     }
   };
@@ -653,7 +671,7 @@ export function usePointerInput(host: PointerHost): PointerApi {
     const { store, selRef, roomRef, vpRef } = hostRef.current;
     const layout = store.current, sel = selRef.current;
     const id = sel.length === 1 ? sel[0] : undefined;
-    if (!roomRef.current || roomRef.current.readOnly) return null;
+    if (!roomRef.current || roomRef.current.readOnly || (id && hostRef.current.inTable?.current === id)) return null;
     // Several shapes: the corners and sides of the dashed box round them all.
     if (sel.length > 1) {
       const group = groupNow(layout, sel), z = vpRef.current.zoom, handle = group ? groupHandleAt(group.box, at, slop / z, z) : null;
@@ -755,7 +773,7 @@ export function usePointerInput(host: PointerHost): PointerApi {
       const { mode, canvasRef, vpRef, setViewport } = hostRef.current;
       const canvas = canvasRef.current;
       if (mode.current.kind !== "editingText" || !canvas) return;
-      const field = canvas.parentElement?.querySelector<HTMLElement>("textarea.text-edit");
+      const field = canvas.parentElement?.querySelector<HTMLElement>(".text-edit");
       if (!field) return;
       const r = field.getBoundingClientRect(), stage = canvas.getBoundingClientRect();
       const shown = editorRoom(stage, vv ? { left: vv.offsetLeft, top: vv.offsetTop, width: vv.width, height: vv.height } : { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight });
@@ -995,5 +1013,5 @@ export function usePointerInput(host: PointerHost): PointerApi {
     create("text", { x: at.x, y: at.y - (TEXT_SIZE * LINE) / 2, ...DEFAULT_SIZE.text });
   };
 
-  return { dispatch, finishText, rename, keepRemovedText, local, under, sendCursor, present, say, shareView, spotlight, cheer, timer, vote, ballot, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onDblClick };
+  return { dispatch, finishText, rename, keepRemovedText, local, under, sendCursor, present, say, shareView, spotlight, cheer, timer, vote, ballot, cell, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onDblClick };
 }

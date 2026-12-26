@@ -280,8 +280,8 @@ it("with the Relay chip hidden in Settings, keeps remote access in Controls whil
   } finally { topbarRelayChip.value = true; }
 });
 
-it("says whether the status slot's menu is open", async () => {
-  // A live Relay chip outranks app items for the one slot, so hide the chip here.
+it("says whether a status item's menu is open", async () => {
+  // A live Relay chip takes a place from the app items, so hide the chip here.
   topbarRelayChip.value = false;
   const ids = ["a1", "a2", "a3"];
   apps.value = ids.map((id) => ({ id, enabled: true, manifest: { id, name: id.toUpperCase(), views: [] } })) as never;
@@ -293,9 +293,9 @@ it("says whether the status slot's menu is open", async () => {
     await mount();
     const buttons = () => [...(root.querySelector<HTMLElement>('[role="group"][aria-label="Status"]')?.querySelectorAll<HTMLButtonElement>("button") ?? [])];
     const slot = () => must(buttons().find((b) => b.getAttribute("aria-label")?.startsWith("A1")), "the A1 status slot");
-    // One slot; the rest wait behind "N more" (which opens Controls, not a menu of its own).
-    expect(buttons().filter((b) => b.getAttribute("aria-label")?.match(/^A\d/))).toHaveLength(1);
-    expect(buttons().some((b) => b.getAttribute("aria-label") === "2 more status items")).toBe(true);
+    // Two at once; the rest wait behind Right now.
+    expect(buttons().filter((b) => b.getAttribute("aria-label")?.match(/^A\d/))).toHaveLength(2);
+    expect(buttons().some((b) => b.getAttribute("aria-label") === "Right now. 1 more")).toBe(true);
     expect(slot().getAttribute("aria-haspopup")).toBe("menu");
     expect(slot().getAttribute("aria-expanded")).toBe("false");
     await act(() => slot().click());

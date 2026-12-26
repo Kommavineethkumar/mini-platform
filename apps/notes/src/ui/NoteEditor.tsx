@@ -40,12 +40,15 @@ import { checklistOf, madeSaid } from "../insert/tickRules";
 import { useLabSwitch } from "../labSwitch";
 import { LiveMarks } from "../livemarks/LiveMarks";
 import { Markdown } from "../markdown";
+import { useChangeLine } from "../rich/useChangeLine";
 import { SharedVersion } from "../past/SharedVersion";
 import { OutlineButton, OutlineColumn } from "../outline/NoteOutline";
 import { useOutline } from "../outline/useOutline";
 import type { GoWay } from "../gothrough/useGoThrough";
 import type { LiveWindowState } from "../liveWindows";
 import { liveWindowBlock, LiveWindowsContext } from "./LiveWindowBlock";
+import { LiveParts, drawPart, startTrail, type PartsView } from "../liveparts/LivePart";
+import type { LivePartsUse } from "../liveparts/useLiveParts";
 import { useMoveWords } from "../movewords/useMoveWords";
 import { useFolds } from "../parts/useFolds";
 import { useParts } from "../parts/useParts";
@@ -72,6 +75,8 @@ import { hasBody, noteBoard, putNoteOnBoard } from "../sources/board";
 import { askAbout, fromGathered, fromListed } from "../askset/ask";
 import { useSourcesPanel } from "../sources/useSourcesPanel";
 import { useOpenTogether } from "../openTogether";
+import { useCalm } from "../calm/useCalm";
+import { usePresent } from "../present/usePresent";
 import { useGatherPanel } from "../gather/useGatherPanel";
 import { useSupportPanel } from "../support/useSupportPanel";
 import { TableBar } from "../tables/TableBar";
@@ -133,7 +138,7 @@ export interface NoteEditorProps {
   /** A new note with the same words (App.tsx `copyNote`). */
   onCopyNote: () => void;
   /** Export the open note or all of them; import notes (NoteFiles.tsx). */
-  files: Pick<NoteFiles, "exportAs" | "exportWord" | "copyOut" | "exportSlides" | "exportAll" | "print" | "pick">;
+  files: Pick<NoteFiles, "written" | "exportAs" | "exportWord" | "copyOut" | "exportSlides" | "exportAll" | "print" | "pick">;
   surface: Surface; baton: Baton; history: NoteHistory;
   /** The notes this one links with (labs): opens the Connections page around it. Absent while the switch is off. */
   onConnections?: (id: string) => void;
@@ -175,6 +180,8 @@ export interface NoteEditorProps {
   stainHere?: string; stainMarks?: readonly StainMark[];
   /** Live windows (Labs): each Creative session linked on a line of its own, as last seen. Absent while the lab is off. */
   liveWindows?: ReadonlyMap<string, LiveWindowState>;
+  /** Parts of other notes shown in this one (liveparts/). */
+  liveParts: LivePartsUse;
 }
 
 /** `ago` inside a sentence: "just now" and "yesterday" lose their capital, a date ("Dec 3") keeps it. */
@@ -228,7 +235,7 @@ export function NoteEditor({
   sel, compact, shell, inTrash, readOnly, team, personalCopy, notes, room, ctx, error, setError, trashError, loadTrash, trashed, purging, restoreNote, setConfirmPurge,
   whereKept, back, startNew, startFrom, startKind, current, draft, draftTitle, previewDraft, mode, setMode, peerEditing, look, togglePin, changeKind, setAgentAccess, deleting, onDelete, onShareBrief, onPublish, onAddToTask, copy, onCopyNote, files,
   surface, baton, history, actionItems, handOff, changeWithUndo, tickTodo, onConnections, taskTitleCopy, sharedChanges, dayStrip, onBringBack, going, conflict, conflictErr, settle, locked, composition, quoteCaret, onInput, setDraft, setFocused, flush,
-  toggleTask, followLink, pickTag, hasNote, openWebLink, openLinkInWrite, openCited, openFile, found, onFoundOver, jump, onJumped, reads, rewindLook, onHideRewind, stainHere, stainMarks, liveWindows, backlinks, openNote, openLinked, leftBy, goBack, refresh, upsert, failCard, announce, save, saveErr, checkSavedNote, wordsCount,
+  toggleTask, followLink, pickTag, hasNote, openWebLink, openLinkInWrite, openCited, openFile, found, onFoundOver, jump, onJumped, reads, rewindLook, onHideRewind, stainHere, stainMarks, liveWindows, liveParts, backlinks, openNote, openLinked, leftBy, goBack, refresh, upsert, failCard, announce, save, saveErr, checkSavedNote, wordsCount,
 }: NoteEditorProps) {
   const { selRef, taRef, previewRef, readOnlyRef, deletingRef, workspace, pending, timer } = refs;
   const { historyOpen, previewing, toggleHistory } = history;
@@ -311,7 +318,7 @@ export function NoteEditor({
   const boardSend = useBoardSend({ sel, note: current, draft, text: previewDraft, count: actionItems.length, readOnly, workspace, flush, tick: tickTodo });
   useTodosTyped({ sel, todos: actionItems.length, settled: previewDraft === draft, fixed: !writable || locked || readOnly || !!conflict || !!previewing });
   const noteTasks = useNoteTasks({ noteId: onAddToTask && sel.kind === "note" ? sel.id : null, createdAt: current?.createdAt, text: previewDraft, draft, mode, taRef, fixed: !writable || locked || readOnly || !!conflict, flush, tick: tickTodo, sheet: boardSend.start });
-  const pictures = useNotePictures({ on: useLabSwitch("labsPictures"), editor, taRef, previewRef, composition, draft, text: previewDraft, visit: shown.current.visit, mode, fixed: !writable || !!previewing || locked || readOnly || !!conflict, shared: team, onInput, announce });
+  const pictures = useNotePictures({ on: useLabSwitch("labsPictures"), editor, taRef, previewRef, composition, draft, text: previewDraft, visit: shown.current.visit, mode, fixed: !writable || !!previewing || locked || readOnly || !!conflict, shared: team, noteId: sel.kind === "note" ? sel.id : null, flush, onInput, announce });
   const noteParts = useLabSwitch("labsNoteParts") && writable && !previewing;
   const parts = useParts({ on: noteParts, sel, draft, text: previewDraft, mode, notes, fixed: locked || readOnly || !!conflict, refs, composition, onInput, flush, openNote, refresh, announce });
   const moveWords = useMoveWords({ on: useLabSwitch("labsMoveWords") && !previewing, sel, draft, text: previewDraft, mode, notes, room, shared: team && !personalCopy && room ? `Everyone in ${scopeName(room.scope)} can read these notes.` : null, fixed: locked || readOnly || !!conflict, refs, composition, onInput, flush, openNote, upsert, refresh, announce });
@@ -319,6 +326,10 @@ export function NoteEditor({
   const followUp = useFollowUp({ sel, draft, createdAt: current?.createdAt, readOnly, startFrom });
   const forSomeone = useForSomeone({ sel, draft, notes, readOnly, startFrom, pictures: pictures.draw });
   const code = useCodeCards({ noteId: sel.kind === "note" ? sel.id : null, text: previewDraft, draft, shown: writable && showPreview && !previewing, shared: team, fixed: locked || readOnly || !!conflict, taRef, change: changeWithUndo, openCited });
+  const openId = sel.kind === "note" ? sel.id : null;
+  const partsView = useMemo((): PartsView => ({ notes: liveParts.notes, openId, acts: liveParts.acts, trail: startTrail(openId),
+    words: { onWikiLink: followLink, onTag: pickTag, hasNote, onLink: openWebLink, onSource: code.open, onApp: openApp, onFile: openFile, pictures: pictures.draw } }),
+  [liveParts, openId, followLink, pickTag, hasNote, openWebLink, code.open, openFile, pictures.draw]);
   /** Ask about these: a note still being written is saved first, so the answer can come back to it. */
   const askFrom = async () => {
     const title = draftTitle, ws = workspace.current;
@@ -327,6 +338,7 @@ export function NoteEditor({
     return ws !== workspace.current ? null : { title, ...(now.kind === "note" && (sel.kind === "new" || (sel.kind === "note" && sel.id === now.id)) ? { id: now.id } : {}) };
   };
   const cited = useSourcesPanel({ sel, draft, text: previewDraft, taRef, previewRef, composition, fixed: locked || readOnly || !!conflict, shared: !!room || (team && !personalCopy), previewing: !!previewing, onInput, onOpen: code.open, onAsk: (list) => askAbout(askFrom, fromListed(list)), onTable: compares ? (list) => startReadingTable(mini, list.map((x) => x.open)) : undefined });
+  const changeLine = useChangeLine({ noteId: sel.kind === "note" ? sel.id : null, draft, taRef, change: changeWithUndo });
   const gather = useGatherPanel({ sel, notes, draft, text: previewDraft, mode, setMode, editor, taRef, previewRef, composition, fixed: locked || readOnly || !!conflict || !!previewing, shared: !!room || (team && !personalCopy), onOpen: openCited, onAsk: (rows) => askAbout(askFrom, fromGathered(rows)), onStart: () => support.stop() });
   const support = useSupportPanel({ sel, notes, draft, text: previewDraft, mode, editor, taRef, previewRef, composition, fixed: locked || readOnly || !!conflict || !!previewing, shared: !!room || (team && !personalCopy), onOpen: openCited, openNote, onStart: gather.stop });
   // With other buttons for the chosen words it is the last of them. It brings up no bar of its own, and takes no place from the format bar's letters: More has it, and a key.
@@ -335,6 +347,8 @@ export function NoteEditor({
   const outlineShown = (gather.column || support.column) && outline.shown ? { ...outline, shown: "button" as const } : outline;
   const templates = useTemplates({ refs: { selRef, taRef, workspace }, sel, current, draft, text: previewDraft, notes, personal: !room && !team, readOnly, blocked: locked || readOnly || !!conflict || !!previewing, writing: writable && showWrite && !previewing, visit: shown.current.visit, startFrom, onInput, menu: { startKind, onImport: files.pick } });
   const openTogether = useOpenTogether(previewing ? undefined : current, draftTitle, previewDraft);
+  const calm = useCalm({ can: writable && !readOnly && !locked && !conflict && !previewing, note: sel.kind === "note" ? sel.id : key, mode, setMode, words: wordsCount, failed: save === "error", editor, taRef, announce });
+  const present = usePresent({ can: writable && !previewing && !calm.on && !!previewDraft.trim(), note: sel.kind === "note" ? sel.id : key, text: previewDraft.includes("![[") ? files.written() : previewDraft, pictures: !!pictures.draw, hasNote, onLink: openWebLink });
   const again = useAgainWeekly({ noteId: sel.kind === "note" && current && writable && !conflict && !previewing ? sel.id : null, draft, shared: !!room || (team && !personalCopy), taRef });
   const runRecipe = useRecipeThis(current, draftTitle, !!room || (team && !personalCopy));
   const workThrough = useStepsThis(current, !!room || (team && !personalCopy));
@@ -370,7 +384,7 @@ export function NoteEditor({
   // Where the list is not beside the note, what went wrong is said here.
   const failed = compact && error && <div class="pad"><ErrorNote error={error} /><Button size="sm" onClick={() => setError(null)}>Dismiss</Button></div>;
   return (
-    <section ref={editor} class="editor" aria-label={sel.kind === "trash" ? "Deleted note" : "Note editor"} data-mini-region="editor" data-mini-region-label="Note editor">
+    <section ref={editor} class={`editor${calm.class}`} style={calm.style} aria-label={sel.kind === "trash" ? "Deleted note" : "Note editor"} data-mini-region="editor" data-mini-region-label="Note editor">
       {sel.kind === "trash" ? (
         <>
           <div class="bar" data-mini-region="editor/toolbar" data-mini-region-label="Editor toolbar">
@@ -427,8 +441,8 @@ export function NoteEditor({
                 <Icon name="history" size={14} /><span class="hist-label">History</span>
               </button>}
               <EditorMore sel={sel} current={current} draft={draft} readOnly={readOnly} team={team} personalCopy={personalCopy} deleting={deleting} board={actionItems.length > 0 || !!ctx?.account}
-                surface={surface} copy={copy} onCopyNote={readOnly ? undefined : onCopyNote} onChecklist={checklist} files={files} find={find?.start} comments={comments ? () => comments.show(null, "panel") : undefined} onAskRead={reads?.canAsk && sel.kind === "note" ? () => setReadsOpen("ask") : undefined} onShareBrief={onShareBrief} onPublish={onPublish} onAddToTask={mayWriteHere(mini) ? onAddToTask : undefined} onDelete={onDelete} changeKind={changeKind} onLook={current && look.start ? () => look.start?.(current, document.querySelector<HTMLElement>('.editor .editor-actions button[aria-label="More"]')) : undefined} setAgentAccess={setAgentAccess} onFollowUp={followUp.start} onForSomeone={forSomeone.start} onBoard={boardSend.start} boardWords={boardSend.words} onRunRecipe={runRecipe} onSteps={workThrough} onMakeApp={makeApp} onMakeCards={makeCards} onSources={cited.start} openTogether={openTogether} onGather={gather.start} support={support} onTemplate={previewing ? undefined : templates.make} onConnections={onConnections && current ? () => onConnections(current.id) : undefined} layOut={layOutRow(ownNote, onBoards, hasBody(draft), flush, () => selRef.current.kind === "note" && selRef.current.id === ownNote)} onStickies={hasBody(draft) ? () => void putNoteOnBoard(noteBoard(draft, draftTitle, !room && !(team && !personalCopy) && sel.kind === "note" ? sel.id : undefined)) : undefined}
-                onSession={canSession && current ? () => void startSession(aboutNote({ id: current.id, text: draft })) : undefined} onArrange={parts.start} onBringBack={onBringBack} onMoveWords={moveWords.start} going={previewing ? undefined : going} selected={selected} sendTo={(words) => void sendTo(words)} />
+                surface={surface} copy={copy} onCopyNote={readOnly ? undefined : onCopyNote} onChecklist={checklist} files={files} find={find?.start} comments={comments ? () => comments.show(null, "panel") : undefined} onAskRead={reads?.canAsk && sel.kind === "note" ? () => setReadsOpen("ask") : undefined} onShareBrief={onShareBrief} onPublish={onPublish} onAddToTask={mayWriteHere(mini) ? onAddToTask : undefined} onDelete={onDelete} changeKind={changeKind} onLook={current && look.start ? () => look.start?.(current, document.querySelector<HTMLElement>('.editor .editor-actions button[aria-label="More"]')) : undefined} setAgentAccess={setAgentAccess} onFollowUp={followUp.start} onForSomeone={forSomeone.start} onBoard={boardSend.start} boardWords={boardSend.words} onRunRecipe={runRecipe} onSteps={workThrough} onMakeApp={makeApp} onMakeCards={makeCards} onSources={cited.start} openTogether={openTogether} onGather={gather.start} onDraw={pictures.startDrawing} support={support} onTemplate={previewing ? undefined : templates.make} onConnections={onConnections && current ? () => onConnections(current.id) : undefined} layOut={layOutRow(ownNote, onBoards, hasBody(draft), flush, () => selRef.current.kind === "note" && selRef.current.id === ownNote)} onStickies={hasBody(draft) ? () => void putNoteOnBoard(noteBoard(draft, draftTitle, !room && !(team && !personalCopy) && sel.kind === "note" ? sel.id : undefined)) : undefined}
+                onSession={canSession && current ? () => void startSession(aboutNote({ id: current.id, text: draft })) : undefined} onArrange={parts.start} onBringBack={onBringBack} onMoveWords={moveWords.start} going={previewing ? undefined : going} onCalm={calm.start} onPresent={present.start} selected={selected} sendTo={(words) => void sendTo(words)} />
               {followUp.sheet}
               {forSomeone.sheet}
               {boardSend.sheet}
@@ -495,8 +509,8 @@ export function NoteEditor({
                 }}
                 onInput={e => { if (!readOnlyRef.current) { baton.batonTyped(); onInput(e.currentTarget.value); } }} onFocus={() => setFocused(true)} onBlur={(e) => { const t = e.target as HTMLTextAreaElement; const o = selRef.current; quoteCaret.current = o.kind === "note" ? { noteId: o.id, at: t.selectionEnd, text: t.value } : null; setFocused(false); void flush(); }} />}
               {showWrite && <LineRoom taRef={taRef} blocked={locked || readOnly || !!conflict} />}
-              {showWrite && liveMarks && <LiveMarks key={shown.current.visit} taRef={taRef} notes={notes} hasNote={hasNote} />}
-              {showWrite && <QuickInsert adds={quickInsert} mates={who?.mates} taRef={taRef} notes={notes} noteId={sel.kind === "note" ? sel.id : null} blocked={locked || readOnly || !!conflict} onSource={gather.start} />}
+              {showWrite && liveMarks && <LiveMarks key={`${shown.current.visit} ${calm.type}`} taRef={taRef} notes={notes} hasNote={hasNote} />}
+              {showWrite && <QuickInsert adds={quickInsert} mates={who?.mates} taRef={taRef} notes={notes} noteId={sel.kind === "note" ? sel.id : null} blocked={locked || readOnly || !!conflict} onSource={gather.start} onDraw={pictures.startDrawing} />}
               {showWrite && who?.given && <GivingEar taRef={taRef} given={who.given} mates={who.mates} noteId={sel.kind === "note" ? sel.id : null} draft={draft} />}
               {showWrite && <ListKeys taRef={taRef} blocked={locked || readOnly || !!conflict} />}
               {showWrite && <TickKeys taRef={taRef} blocked={locked || readOnly || !!conflict} />}
@@ -509,10 +523,13 @@ export function NoteEditor({
               {showPreview && (
                 <div ref={previewRef} class={`preview${showWrite ? "" : " solo"}`} role="document" aria-label="Note preview" tabIndex={0}>
                   <LiveWindowsContext.Provider value={liveWindows ?? NO_WINDOWS}>
-                    <Markdown note text={previewDraft} onToggleTask={writable && !locked && !readOnly && previewDraft === draft ? toggleTask : undefined} onWikiLink={followLink} onTag={pickTag} hasNote={hasNote} onLink={openWebLink} onSource={code.open} code={code.cards} onFile={openFile} onApp={openApp} readOnly={locked || readOnly} lineEnd={noteTasks.lineEnd} stain={stainMarks?.length ? stainMarks : undefined} table={readingTable} pictures={pictures.draw} folds={folds.view} block={liveWindows ? liveWindowBlock : undefined} names={who?.mates.length ? faces : undefined} />
+                  <LiveParts.Provider value={partsView}>
+                    <Markdown note text={previewDraft} onToggleTask={writable && !locked && !readOnly && previewDraft === draft ? toggleTask : undefined} onWikiLink={followLink} onTag={pickTag} hasNote={hasNote} onLink={openWebLink} onSource={code.open} code={code.cards} onFile={openFile} onApp={openApp} readOnly={locked || readOnly} lineEnd={noteTasks.lineEnd} stain={stainMarks?.length ? stainMarks : undefined} table={readingTable} pictures={pictures.draw} folds={folds.view} part={drawPart} block={liveWindows ? liveWindowBlock : undefined} names={who?.mates.length ? faces : undefined} onChangeLine={writable && !locked && !readOnly && !conflict ? changeLine : undefined} />
+                  </LiveParts.Provider>
                   </LiveWindowsContext.Provider>
                 </div>
               )}
+              {calm.view}
               {templates.line}
               <OutlineColumn outline={outlineShown} />
               {gather.column}
@@ -575,6 +592,7 @@ export function NoteEditor({
       {reads && readsOpen === "who" && <WhoRead reads={reads} announce={announce} onAsk={() => setReadsOpen("ask")} onClose={() => setReadsOpen(null)} />}
       {reads && readsOpen === "ask" && <AskSheet reads={reads} title={draftTitle || "Untitled"} announce={announce} onClose={() => { setReadsOpen(null); setTimeout(focusMore, 0); }} />}
       {templates.sheets}
+      {present.view}
       {pictures.large}
     </section>
   );

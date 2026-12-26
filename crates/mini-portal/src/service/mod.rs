@@ -25,6 +25,7 @@ pub mod message_search;
 pub mod message_changes;
 pub mod message_marks;
 pub mod message_pins;
+pub mod message_polls;
 pub mod messages;
 pub mod network;
 pub mod idp;
@@ -58,6 +59,7 @@ pub mod shared_action_fixture;
 pub mod work_orders;
 pub mod p107_fixture_dispatch;
 pub mod workspace_access;
+pub mod profiles;
 pub mod project_access_request;
 pub mod vibe;
 

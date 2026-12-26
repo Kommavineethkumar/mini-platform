@@ -10,6 +10,7 @@ import { CardView, type NoteRowPeer, type TickTask } from "./CardView";
 import { SIZE, cardOf, groupFrom, idOf, isMove, layoutCards, moveFrom, nextTask, rowsIn, type CardSize, type Group, type Layout, type Metrics, type Row } from "./model";
 import { growFrom, type Spot } from "./useCards";
 import type { Older } from "./useOlder";
+import { DayHead, STRIP, Strip } from "../timeline/Strip";
 
 export interface CardGridProps {
   groups: readonly Group[];
@@ -22,6 +23,8 @@ export interface CardGridProps {
   closed: ReadonlySet<string>; fold: (id: string) => void;
   /** A size smaller or larger. */
   resize: (by: 1 | -1) => void;
+  /** The groups are the days of the timeline (timeline/): their dates stand along a line, under the strip. */
+  timeline?: boolean;
   spot: Ref<Spot>; scroller: Ref<HTMLDivElement | null>;
   /** Remember where the person is, before a note takes the cards' place. */
   place: (key: string, from: { x: number; y: number } | undefined, top: number) => void;
@@ -38,6 +41,8 @@ const AROUND = 700;
 const AHEAD = 3;
 /** Beside and under the cards, as cards.css has it. */
 const PAD = 16;
+/** The start of the timeline, for its line: with the dates beside the cards from a page this wide, or with the line alone. */
+const BESIDE_FROM = 600, RAIL = { wide: 86, narrow: 24 };
 /** Where nothing is laid out (a test), a pane of a usual size. */
 const USUAL = { width: 960, height: 800 };
 
@@ -67,7 +72,9 @@ type Size = Pick<Metrics, "width" | "scale">;
 function Placed(p: CardGridProps & { room: Size }) {
   const { groups, look, query, scroller, spot, room, size, closed } = p;
   const page = useRef<HTMLDivElement>(null);
-  const metrics = useMemo(() => ({ ...room, pictures: p.pictures, covers: p.covers, size }), [room, p.pictures, p.covers, size]);
+  // The timeline's line and dates take the start of the page, and its strip covers the top of what is scrolled.
+  const timeline = !!p.timeline, beside = timeline && room.width >= BESIDE_FROM * room.scale, rail = !timeline ? 0 : Math.round((beside ? RAIL.wide : RAIL.narrow) * room.scale), over = timeline ? Math.round(STRIP * room.scale) : 0;
+  const metrics = useMemo(() => ({ ...room, width: room.width - rail, beside, pictures: p.pictures, covers: p.covers, size }), [room, rail, beside, p.pictures, p.covers, size]);
   const layout = useMemo(() => layoutCards(groups, metrics, query, closed), [groups, metrics, query, closed]);
   const [stop, setStop] = useState(spot.current.key);
   const top = () => scroller.current?.scrollTop ?? 0;
@@ -80,10 +87,10 @@ function Placed(p: CardGridProps & { room: Size }) {
   const show = useCallback((l: Layout, key: string) => {
     const el = scroller.current, row = l.rows[l.at.get(key)?.row ?? -1];
     if (!el || !row) return;
-    const head = Math.round(SIZE.head * metrics.scale), y = row.top, from = el.scrollTop, room = tall();
+    const head = Math.round(SIZE.head * metrics.scale), y = row.top, from = el.scrollTop, room = tall() - over;
     if (y - head < from) el.scrollTop = row === l.rows[0] ? 0 : y - head - 4;
     else if (y + row.height + PAD > from + room) el.scrollTop = Math.min(y - head - 4, y + row.height + PAD - room);
-  }, [metrics.scale]);
+  }, [metrics.scale, over]);
 
   // ---- coming back from a note: the same place, and the keyboard on the same card
   useLayoutEffect(() => {
@@ -96,7 +103,7 @@ function Placed(p: CardGridProps & { room: Size }) {
     if (!key) return;
     // Left as it was, unless the card is somewhere else now.
     const row = layout.rows[layout.at.get(key)?.row ?? -1];
-    if (!row || row.top + row.height < el.scrollTop + SIZE.head || row.top > el.scrollTop + tall() - SIZE.head) show(layout, key);
+    if (!row || row.top + row.height < el.scrollTop + SIZE.head || row.top > el.scrollTop + tall() - over - SIZE.head) show(layout, key);
     setStop(key); setSeen(range(layout));
     const at = document.activeElement;
     if (!at || at === document.body || !at.isConnected || at.closest(".editor")) focusNext.current = key;
@@ -184,7 +191,7 @@ function Placed(p: CardGridProps & { room: Size }) {
       return;
     }
     if (!isMove(e.key)) return;
-    const to = moveFrom(layout, key, e.key, tall());
+    const to = moveFrom(layout, key, e.key, tall() - over);
     e.preventDefault();
     if (e.key === "End") p.wantMore();
     if (to === null) return;
@@ -220,16 +227,18 @@ function Placed(p: CardGridProps & { room: Size }) {
   for (const r of rows) sections.set(r.section, [...(sections.get(r.section) ?? []), r]);
   return (
     // biome-ignore lint/a11y/useSemanticElements: a labelled group of cards; a fieldset would bring a form's box
-    <div ref={page} class="cards" data-size={size} role="group" aria-label="Notes as cards" data-stale={p.stale ? "" : undefined} onKeyDown={onKeyDown} onKeyUp={onKeyUp}
+    <div ref={page} class="cards" data-size={size} data-timeline={timeline ? "" : undefined} style={timeline ? { "--tl-rail": `${rail}px` } : undefined} role="group" aria-label={timeline ? "Timeline of notes" : "Notes as cards"} data-stale={p.stale ? "" : undefined} onKeyDown={onKeyDown} onKeyUp={onKeyUp}
       onFocusIn={(e) => { const key = cardAt(e)?.dataset.card; if (key !== undefined && key !== stop) setStop(key); }}>
+      {timeline && layout.rows.length > 0 && <Strip layout={layout} scroller={scroller} width={room.width} over={over} />}
       <div class="cards-page" style={{ height: layout.height }}>
+        {timeline && layout.rows.length > 0 && <span class="tl-line" aria-hidden="true" />}
         {[...sections].sort((a, b) => a[0] - b[0]).map(([i, own]) => {
           const s = layout.sections[i];
           if (!s) return null;
           const name = `cards-${i}`;
           return (
-            <section key={s.id} class="cards-group" aria-labelledby={s.label ? name : undefined} style={{ top: s.top, height: s.height, left: layout.left, right: layout.left }}>
-              {s.label && <h2 class="cards-head">
+            <section key={s.id} class="cards-group" aria-labelledby={s.label ? name : undefined} style={{ top: s.top, height: s.height, left: layout.left + rail, right: layout.left }}>
+              {s.stop ? <DayHead id={name} label={s.label} count={s.count} stop={s.stop} beside={beside} /> : s.label && <h2 class="cards-head">
                 <button type="button" class="cards-fold" aria-expanded={!s.closed} aria-describedby={`${name}-n`} title={s.closed ? "Show this group" : "Show only its name"} onClick={() => p.fold(s.id)}>
                   <Icon name="down" size={12} />{s.color && <i class="mini-project-dot" style={{ background: s.color }} aria-hidden="true" />}<span id={name} class="cards-name" dir="auto">{s.label}</span>
                 </button>

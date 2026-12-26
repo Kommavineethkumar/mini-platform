@@ -96,7 +96,7 @@ export function useTypeView(host: TypeViewHost): void {
   }, [editing]);
   useEffect(() => {
     if (!editing) return;
-    const press = (e: Event) => { if (!(e.target as HTMLElement | null)?.closest?.("textarea.text-edit")) from.current = null; };
+    const press = (e: Event) => { if (!(e.target as HTMLElement | null)?.closest?.(".text-edit")) from.current = null; };
     // Words that grow past the edge: the browser brings the caret into sight by scrolling the board's box, which would
     // carry the picture off and leave bare ground under it. The view goes there instead, as it does for everything else.
     const stage = live.current.stageRef.current;
