@@ -22,7 +22,9 @@ const LIMITS = { items: 200_000, depth: 40, ms: 180_000, at: 6 };
 
 export interface CountIo { list(folder: string): Promise<{ entries: readonly FileEntry[] }>; stopped(): boolean; progress?(now: Counted): void; now?(): number }
 
-export async function countUp(items: readonly LookItem[], io: CountIo): Promise<Counted> {
+export async function countUp(asked: readonly LookItem[], io: CountIo): Promise<Counted> {
+  // In a list of every folder, a folder and something in it can both be picked: that one is counted with its folder.
+  const roots = asked.filter((one) => one.kind === "dir").map((one) => (one.path ? `${one.path}/` : "")), items = asked.filter((one) => !roots.some((root) => one.path.startsWith(root) && one.path !== root.slice(0, -1)));
   const groups = new Map<Group, Part>(), sum = { files: 0, folders: 0, bytes: 0 }, walks: Walked[] = [];
   let newest: Dated | undefined, oldest: Dated | undefined, biggest: Counted["biggest"];
   const file = (path: string, size: number, at: number | null | undefined) => {

@@ -80,6 +80,8 @@ export function useLook(host: LookHost): Look {
     if (row?.gone) return;
     const several = picks.length > 1 && picks.some((one) => one.path === path), rows = several ? picks : row ? shown.filter((one) => !one.gone) : [];
     const items = rows.length ? rows.map(itemOf) : [{ path, kind, size: 0 }], list = now.current.list(), active = document.activeElement;
+    // What plays in the preview stops, so the same song is not heard twice.
+    for (const media of document.querySelectorAll<HTMLMediaElement>("audio, video")) media.pause();
     const show = (paths: LookItem[]) => setOpen({ paths, at: Math.max(0, paths.findIndex((one) => one.path === path)), several, workspace, fromList: !!list && (list === active || list.contains(active)) });
     // A file that is open while the list shows another folder: how large it is has to be asked first.
     if (rows.length || kind === "dir") show(items); else void import("./facts").then((m) => m.freshItem(items[0] as LookItem)).then((item) => show([item]));
