@@ -850,7 +850,7 @@ function Routines({ bar, fresh, onFresh, onRecipe, onCopy, away, rows, error, re
         const expanded = open === r.id;
         const lastStatus = (last && howItWent(last)) ?? r.host?.lastStatus;
         // Files that arrive together are one start for the host and a run each here.
-        const kept = r.history.filter((h) => !h.missed).length, runs = r.when || r.triggerOnEvent ? Math.max(r.host?.runs ?? 0, kept) : r.host?.runs ?? kept;
+        const kept = r.history.filter((h) => !h.missed).length, runs = Math.max(r.host?.runs ?? 0, kept);
         const createdBy = r.createdBy === "agent" ? "Created by the agent" : r.createdBy?.startsWith("app:") ? `Created by ${appInfo(r.createdBy.slice(4)).name}` : "";
         const asks = waitingIn(r.history, Date.now());
         // it ran by itself with nobody there, so its row says why it stopped and offers the one step that puts it right
@@ -923,6 +923,7 @@ function Routines({ bar, fresh, onFresh, onRecipe, onCopy, away, rows, error, re
                 <div class="rc-fail-t">{failed.step ? `Step ${failed.step} ${failed.denied ? "was not allowed" : "failed"}: ${failed.label}` : "The run did not finish"}</div>
                 <div class="rc-fail-why">{why}</div>
                 <OwnWords words={failed.fail && last ? ownWords(last) : ""} action={failed.action !== failed.label ? failed.action : undefined} />
+                {last?.retry && !last.retriedBy && recipe && !waits && <Retry key={last.id} run={last} recipe={recipe} disabled={busy === r.id} onRan={() => refresh()} />}
                 {failed.fail ? (fix || (!waits && !stuck)) && <div class="rc-fail-acts">{fix
                   ? <Button size="sm" icon={FIX_ICON[fix.kind]} onClick={doFix}>{fix.label}</Button>
                   : <Button size="sm" icon="refresh" class="rc-again" onClick={() => void runNow(r, on)} disabled={busy === r.id}>{busy === r.id ? "Running…" : on ? againLabel(on) : "Run again"}</Button>}</div>
@@ -931,7 +932,6 @@ function Routines({ bar, fresh, onFresh, onRecipe, onCopy, away, rows, error, re
                   {!waits && <Button size="sm" icon="refresh" class="rc-again" onClick={() => void runNow(r, on)} disabled={busy === r.id}>{busy === r.id ? "Running…" : on ? againLabel(on) : "Run again"}</Button>}
                   <Button size="sm" icon={note ? "note" : "edit"} onClick={() => onEdit(r)} disabled={!editable}>{hb ? "Edit" : note ? "Open the note" : fix?.kind === "edit" ? fix.label : recipe?.inputs.length ? "Edit inputs" : "Edit"}</Button>
                 </div>}
-                {last?.retry && !last.retriedBy && recipe && !waits && <Retry key={last.id} run={last} recipe={recipe} disabled={busy === r.id} onRan={() => refresh()} />}
               </section>
             )}
             {expanded && (
@@ -958,7 +958,7 @@ function Routines({ bar, fresh, onFresh, onRecipe, onCopy, away, rows, error, re
       {skipFor && <SkipRuns routine={skipFor} onClose={() => setSkipFor(null)} onSkipped={() => void refresh()} />}
       {asking && (
         <Dialog title={`Delete “${asking.label}”?`} width={420} onClose={() => { if (!deleting.current) setAsking(null); }}
-          sub={["It stops running and its history is removed. Its recipe stays.", goneWords(followersOf(rows, { routineId: asking.id })), "You can undo this from the message that follows."].filter(Boolean).join(" ")}
+          sub={[asking.recipeId && !asking.note ? "It stops running. Its recipe stays, with its runs in Run history." : "It stops running and its history is removed.", goneWords(followersOf(rows, { routineId: asking.id })), "You can undo this from the message that follows."].filter(Boolean).join(" ")}
           footer={<><Button onClick={() => setAsking(null)} disabled={busy === asking.id}>Cancel</Button><Button kind="danger" icon="trash" onClick={() => void remove(asking)} disabled={busy === asking.id || runningRows.has(asking.id) || togglePending.has(asking.id)}>{busy === asking.id ? "Deleting…" : "Delete routine"}</Button></>} />
       )}
     </div>

@@ -5,7 +5,7 @@ import { Button, Checkbox, Icon, LinkButton, SETTLE_SM, useSettle } from "@mini/
 import { mini } from "@mini/sdk";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { type Recipe, type Routine, type RunOutput, type RunRecord, KEY, stepName } from "../core";
-import { type RetryPlan, planRetry, readRetry, retryLabel } from "../retryRun";
+import { type RetryPlan, planRetry, readRetry, retryLabel, usedFrom } from "../retryRun";
 import { api, explain, handOff } from "./api";
 import { InputsForm } from "./Detail";
 
@@ -38,7 +38,8 @@ export function Retry({ run, recipe, disabled, onRan, onBusy }: { run: RunRecord
     } catch (e) { if (live.current) setError(explain(e)); }
     finally { going.current = false; onBusy?.(false); if (live.current) setBusy(false); }
   };
-  const press = async () => {
+  /** `look`: say what it will do first, to change an answer. */
+  const press = async (look = false) => {
     if (going.current) return;
     setBusy(true); setError(null);
     try {
@@ -47,7 +48,7 @@ export function Retry({ run, recipe, disabled, onRan, onBusy }: { run: RunRecord
       if (!live.current) return;
       if (p.refuse) { setError(p.refuse); return; }
       const stoppedBy = run.fail?.input !== undefined && p.open.some((i) => i.name === run.fail?.input);
-      if (!p.maybe && !p.needs.length && !p.asks.length && !p.changed && !stoppedBy) { setBusy(false); await go({}); return; }
+      if (!p.maybe && !p.needs.length && !p.asks.length && !p.changed && !stoppedBy && !look) { setBusy(false); await go({}); return; }
       setKept(was?.values ?? {}); setValues(was?.values ?? {}); setYes(new Set()); setSure(false); setPlan(p);
     } catch (e) { if (live.current) setError(explain(e)); }
     finally { if (live.current && !going.current) setBusy(false); }
@@ -61,6 +62,7 @@ export function Retry({ run, recipe, disabled, onRan, onBusy }: { run: RunRecord
         <div class="rt-row">
           <Button size="sm" kind="primary" icon="refresh" disabled={busy || disabled} onClick={() => void press()}>{busy ? "Running…" : label}</Button>
           <span class="rc-sub">{step > 0 ? `${numbers(Math.min(step, of))} not done again.` : "Uses the same answers."}</span>
+          {!busy && !run.event && usedFrom(recipe, step).only.length > 0 && <LinkButton onClick={() => void press(true)}>Change an answer first</LinkButton>}
         </div>
       ) : (
         <section ref={box} class="rc-group rt-ask" tabIndex={-1} aria-label={label}>

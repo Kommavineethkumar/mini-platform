@@ -19,16 +19,22 @@ export const RunStrip = ({ runs }: { runs: readonly HealthRun[] }) => (runs.leng
   </span>
 ));
 
-/** How each recipe goes, by its id, read once for all cards and again when `fresh` changes. */
+/** The cards that show how a recipe goes, told when a run here may have changed it. */
+const showing = new Set<() => void>();
+export const healthChanged = (): void => { for (const read of showing) read(); };
+
+/** How each recipe goes, by its id, read once for all cards and again when `fresh` changes or a run here ends. */
 export function useHealth(fresh: unknown): ReadonlyMap<string, Health> {
   const [all, setAll] = useState<ReadonlyMap<string, Health>>(new Map());
   useEffect(() => {
     let live = true;
     // Not readable: the cards are as they were without it.
-    void Promise.resolve().then(() => mini.kv.get<Record<string, HealthRun[]>>(KEY.runHealth)).then((v) => {
+    const read = () => void Promise.resolve().then(() => mini.kv.get<Record<string, HealthRun[]>>(KEY.runHealth)).then((v) => {
       if (live && v && typeof v === "object") setAll(new Map(Object.entries(v).flatMap(([id, runs]) => (Array.isArray(runs) && runs.length ? [[id, healthOfRuns(runs)] as const] : []))));
     }, () => undefined);
-    return () => { live = false; };
+    read();
+    showing.add(read);
+    return () => { live = false; showing.delete(read); };
   }, [fresh]);
   return all;
 }

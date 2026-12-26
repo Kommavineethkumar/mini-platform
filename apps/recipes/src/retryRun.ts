@@ -173,6 +173,14 @@ export interface RetryPlan {
 
 const uses = (name: string, paths: readonly string[]): boolean => paths.some((p) => p === "inputs" || p === name || p.startsWith(`${name}.`) || p === `inputs.${name}` || p.startsWith(`inputs.${name}.`));
 
+/** The inputs only the steps still to do use, or that one of them uses at all. */
+export function usedFrom(recipe: Pick<Recipe, "inputs" | "steps" | "prompt">, step: number): { after: RecipeInput[]; only: RecipeInput[] } {
+  const words = (steps: Recipe["steps"]) => steps.map((s) => [s.each, s.when?.value, s.input]);
+  const before = pathsIn(words(recipe.steps.slice(0, step))), later = pathsIn([words(recipe.steps.slice(step)), recipe.prompt]);
+  const after = recipe.inputs.filter((i) => uses(i.name, later));
+  return { after, only: after.filter((i) => !uses(i.name, before)) };
+}
+
 export function planRetry(kept: KeptRetry | null, recipe: Recipe | undefined, routine: Pick<Routine, "recipeId"> | null | undefined, now: number): RetryPlan {
   const step = kept?.step ?? 0;
   const no = (refuse: string): RetryPlan => ({ refuse, step, changed: false, maybe: false, asks: [], needs: [], open: [] });
@@ -183,11 +191,11 @@ export function planRetry(kept: KeptRetry | null, recipe: Recipe | undefined, ro
   if (changed && (recipe.steps.length < step || doingOf(recipe.steps.slice(0, step)) !== kept.did)) return no("You changed a step this run had already done, so it can only start over.");
   if (recipe.steps.length <= step && !recipe.prompt.trim()) return no("The recipe no longer has the step this run stopped at, so there is nothing left to do.");
   if (changed) { const used = usedLater(recipe, step); if (kept.cut.some((i) => used.has(i))) return no("The recipe now uses more of a finished step than Mini kept, so it can only start over."); }
-  const before = pathsIn(recipe.steps.slice(0, step).map((s) => [s.each, s.when?.value, s.input])), after = pathsIn([recipe.steps.slice(step).map((s) => [s.each, s.when?.value, s.input]), recipe.prompt]);
-  const needs = recipe.inputs.filter((i) => uses(i.name, after) && (kept.secrets.includes(i.name) || (i.required && !kept.values[i.name] && !i.default)));
+  const { after, only } = usedFrom(recipe, step);
+  const needs = after.filter((i) => (kept.secrets.includes(i.name) || (i.required && !kept.values[i.name] && !i.default)));
   // What teammates or an event answered is theirs: it is not typed over here.
   const theirs = new Set([...(kept.opts.fromTeam ?? []), ...(kept.opts.event ? recipe.inputs.map((i) => i.name) : [])]);
-  const open = recipe.inputs.filter((i) => uses(i.name, after) && !uses(i.name, before) && !needs.includes(i) && !theirs.has(i.name));
+  const open = only.filter((i) => !needs.includes(i) && !theirs.has(i.name));
   return { step, changed, maybe: kept.maybe === true, needs, open, asks: recipe.steps.flatMap((s, i) => (i >= step && s.ask && !kept.opts.event ? [i] : [])) };
 }
 

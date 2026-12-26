@@ -11,13 +11,13 @@ import { isLong, maskSecrets } from "../readable";
 import { retryable } from "../retryRun";
 import { keptOutput } from "../runDiff";
 import { type Went, healthOfRuns, healthRuns, wentOf } from "../runHealth";
-import { isBad, startedWords } from "../runHistory";
+import { startedWords } from "../runHistory";
 import { keptWords, logKey, runsOf } from "../runLog";
 import { dayOfRun, tookWords, usually } from "../runWords";
 import { saidAt } from "../saidClock";
 import { plainWhy } from "../whyFailed";
 import type { ActionInfo, RoutineRow } from "./api";
-import { HealthWord, RunStrip } from "./Health";
+import { HealthWord, RunStrip, healthChanged } from "./Health";
 import { copyText } from "./parts";
 import { Retry } from "./Retry";
 import { RunDid, changedOf } from "./RunDid";
@@ -36,6 +36,7 @@ export function useRuns(recipeId: string, routines: readonly RoutineRow[], place
     try {
       const [log, recent, again] = await Promise.all([mini.kv.get<unknown>(logKey(recipeId)), mini.kv.get<unknown>(KEY.recent), mini.kv.get<unknown>(KEY.retryRuns)]);
       if (mine === at.current) setKept({ log, recent, again });
+      healthChanged();
     } catch { /* not readable: the page is as it was before a first run, and running still works */ }
   }, [recipeId]);
   useEffect(() => { void reload(); }, [reload, place, fresh]);
@@ -64,7 +65,8 @@ const WENT: Record<Went, { word: string; icon: string }> = {
 };
 type Show = "all" | "bad" | "hand" | "self";
 const FIRST = 30;
-const isSelf = (r: RunRecord) => !!r.routineId;
+/** Its time came or something happened, so nobody pressed anything. */
+const isSelf = (r: RunRecord) => r.via === "schedule" || !!r.event;
 
 export function HistorySheet({ recipe, routines, list, actions = [], start, share, onRan, onClose }: {
   recipe: Recipe; routines: readonly RoutineRow[]; list: Runs; actions?: readonly ActionInfo[]; /** The run to open first. */ start?: string;
@@ -75,7 +77,7 @@ export function HistorySheet({ recipe, routines, list, actions = [], start, shar
   const h = useMemo(() => healthOfRuns(healthRuns(runs)), [runs]);
   /** The run opened by hand; undefined for the latest, null when it was closed. */
   const [chosen, setPicked] = useState<string | null | undefined>(start), picked = chosen === undefined ? runs[0]?.id : chosen;
-  const of: Record<Show, RunRecord[]> = useMemo(() => ({ all: runs, bad: runs.filter(isBad), hand: runs.filter((r) => !isSelf(r)), self: runs.filter(isSelf) }), [runs]);
+  const of: Record<Show, RunRecord[]> = useMemo(() => ({ all: runs, bad: runs.filter((r) => wentOf(r) === "error"), hand: runs.filter((r) => !isSelf(r)), self: runs.filter(isSelf) }), [runs]);
   // A choice that would show all of them, or none, is no choice.
   const tabs = ([["all", "All"], ["bad", "Did not finish"], ["hand", "By hand"], ["self", "By itself"]] as const).filter(([k]) => k === "all" || k === show || (of[k].length > 0 && of[k].length < runs.length));
   const shown = of[show].slice(0, most);
@@ -101,7 +103,7 @@ export function HistorySheet({ recipe, routines, list, actions = [], start, shar
           <section key={d.day} class="rh-day" aria-label={d.day}>
             <h3>{d.day}</h3>
             <ul class="rh-rows">
-              {d.runs.map((r) => <RunLine key={r.id} run={r} tz={tz} of={recipe.steps.length} open={picked === r.id} onOpen={(on) => setPicked(on ? r.id : null)} routine={r.routineId ? names.get(r.routineId) : undefined}
+              {d.runs.map((r) => <RunLine key={r.id} run={r} tz={tz} of={recipe.steps.length} open={picked === r.id} still={chosen === undefined} onOpen={(on) => setPicked(on ? r.id : null)} routine={r.routineId ? names.get(r.routineId) : undefined}
                 before={r.retryOf && runs.find((x) => x.id === r.retryOf?.id)} after={runs.find((x) => x.id === r.retriedBy)} onGo={(id) => { setShow("all"); setMost((n) => Math.max(n, runs.findIndex((x) => x.id === id) + 1)); setPicked(id); }} tzNow={now}
                 retry={r.retry && !r.retriedBy && list.again.has(r.id) && <Retry run={r} recipe={recipe} onRan={(out) => did(out.id)} />}
                 did={changedOf(r, actions) && <RunDid reads={false} run={r} actions={actions} onUndone={() => did()} />} share={share?.(r)} />)}
@@ -119,17 +121,19 @@ const clock = (at: number, tz: number) => { const p = localParts(at, tz), pad = 
 /** A run's one line: why it stopped, or what it did. */
 function lineOf(run: RunRecord): string {
   const bad = run.status === "ok" ? null : runFailure(run);
-  if (!bad) return maskSecrets(run.summary);
+  if (!bad) return maskSecrets(run.summary).replace(/^(\d+)\/(\d+) steps? done$/, (_, n: string, m: string) => (n === m ? (n === "1" ? "Its one step is done" : `All ${n} steps done`) : `${n} of ${m} steps done`));
   return bad.say ?? `${bad.step && bad.label ? `Step ${bad.step}, ${bad.label}: ` : ""}${plainWhy(maskSecrets(bad.reason))}`;
 }
 
-function RunLine({ run, tz, tzNow, of, open, onOpen, routine, before, after, onGo, retry, did, share }: {
-  run: RunRecord; tz: number; tzNow: number; /** How many steps the recipe has. */ of: number; open: boolean; onOpen: (on: boolean) => void; routine?: string;
+function RunLine({ run, tz, tzNow, of, open, still, onOpen, routine, before, after, onGo, retry, did, share }: {
+  run: RunRecord; tz: number; tzNow: number; /** How many steps the recipe has. */ of: number; open: boolean; /** It is open without a press. */ still: boolean; onOpen: (on: boolean) => void; routine?: string;
   /** The run it went on from, and the one that went on from it. */ before?: RunRecord; after?: RunRecord; onGo: (id: string) => void; retry?: ComponentChildren; did?: ComponentChildren; share?: ComponentChildren;
 }) {
   const went = wentOf(run), w = WENT[went], row = useRef<HTMLLIElement>(null);
   const pressed = useUnfold(row, open);
-  useEffect(() => { if (open) row.current?.scrollIntoView({ block: "nearest" }); }, [open]);
+  // The latest is open from the start, and how the recipe goes stays in view above it.
+  const first = useRef(still);
+  useEffect(() => { if (open && !first.current) row.current?.scrollIntoView({ block: "nearest" }); first.current = false; }, [open]);
   const by = run.retryOf ? `Went on from step ${Math.min(run.retryOf.step + 1, Math.max(1, of))}` : routine ? `${startedWords(run)}, ${routine}` : startedWords(run);
   return (
     <li ref={row} class="rh-run" data-went={went}>
@@ -137,7 +141,7 @@ function RunLine({ run, tz, tzNow, of, open, onOpen, routine, before, after, onG
         <span class="rh-mark"><Icon name={w.icon} size={12} /></span>
         <span class="rh-main">
           <span class="rh-word">{w.word}{after && <span class="rc-sub"> · tried again</span>}</span>
-          <span class="rh-sum">{lineOf(run)}</span>
+          {(!open || !run.steps.some((s) => s.error)) && <span class="rh-sum">{lineOf(run)}</span>}
           <span class="rc-sub">{by}</span>
         </span>
         <span class="rh-when"><time dateTime={new Date(run.at).toISOString()}>{clock(run.at, tz)}</time>{run.status !== "waiting" && <span class="rc-sub">{tookWords(run.durationMs)}</span>}</span>
@@ -166,6 +170,9 @@ const STEP: Record<Fate, { word: string; icon: string }> = {
 };
 const fateOf = (s: StepResult): Fate => (s.reused && s.status === "ok" ? "reused" : s.quiet ? "quiet" : s.status);
 
+/** Under this no step took long, and a bar for each would say nothing. */
+const SHOWS_TIME = 500;
+
 /** The steps of a run on a line of time: how each went, how long it took beside the others, why it stopped and what it gave. */
 export function StepLine({ run }: { run: RunRecord }) {
   const box = useRef<HTMLOListElement>(null), text = maskSecrets(run.text?.trim() ?? "");
@@ -185,7 +192,7 @@ export function StepLine({ run }: { run: RunRecord }) {
               <span class="rh-dot"><Icon name={STEP[fate].icon} size={12} /></span>
               <div class="rh-step">
                 <div class="rh-step-h"><span class="rh-step-n" title={s.action}>{maskSecrets(stepName(s))}</span><span class="rh-fate">{s.passedOver ? "Failed, went on" : STEP[fate].word}</span>{timed && <span class="rh-ms">{tookWords(s.ms)}</span>}</div>
-                {timed && run.steps.length > 1 && <span class="rh-bar" aria-hidden="true"><i style={{ width: `${Math.max(2, Math.round((s.ms / longest) * 100))}%` }} /></span>}
+                {timed && run.steps.length > 1 && longest >= SHOWS_TIME && <span class="rh-bar" aria-hidden="true"><i style={{ width: `${Math.max(2, Math.round((s.ms / longest) * 100))}%` }} /></span>}
                 {why && <div class="rh-why">{why}</div>}
                 {own && own !== why && <details class="rc-more"><summary>What it said</summary><div class="rc-sub rv-text">{own}</div></details>}
                 {s.note && <div class="rc-sub">{maskSecrets(s.note)}</div>}

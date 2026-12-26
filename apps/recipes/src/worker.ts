@@ -110,7 +110,6 @@ import {
   scheduleFromArgs,
   type ScheduleForm,
   summarizeRun,
-  slimOutput,
   type RoutineCreateInput,
   describeWhen,
   validateRecipe,
@@ -1346,6 +1345,8 @@ async function keepRecipe(ctx: WorkerCtx, k: Omit<KeptRecipe<Recipe>, "keptAt">)
     const versions = all.filter((o) => o.id === k.id && o.kind === "replaced").sort((a, b) => b.keptAt - a.keptAt);
     const drop = [...all.filter((o) => keptExpired(o, keptAt)), ...versions.slice(KEPT_VERSIONS)];
     for (const o of drop) await kv.del(ctx, keptRecipeKey(o.id, o.keptAt));
+    // One that was deleted and can't be put back any more has no page left to show its runs.
+    for (const o of drop) if (o.kind === "deleted" && o.id !== k.id && !(await findRecipe(ctx, o.id))) await kv.del(ctx, logKey(o.id));
   } catch {
     // tidying is best effort: a kept recipe past its time can't be put back anyway
   }

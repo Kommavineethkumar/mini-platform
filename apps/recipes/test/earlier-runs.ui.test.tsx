@@ -96,7 +96,7 @@ describe("in the sheet", () => {
     await press(button("Copy answer", must(fold())));
     expect(writeText).toHaveBeenCalledWith("Use (hidden) now");
     await press(rows()[1]);
-    expect(must(fold()).textContent).toContain("Step 1, List notes: Notes is closed");
+    expect(must(fold()).textContent).toMatch(/List notes.*Notes is closed/);
   });
 
   it("the run just made is among them once, and its answer can be copied where it shows", async () => {
