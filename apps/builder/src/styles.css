@@ -497,6 +497,8 @@ ul.bd-changes { display: flex; flex-direction: column; gap: var(--sp-1); margin:
 .bd-narrow .bd-work-head { gap: var(--sp-05); padding-right: var(--sp-2); }
 .bd-narrow .bd-work-head > .btn.ghost.sm { padding-inline: var(--sp-1); }
 /* At a phone's width Redo is there once there is something to redo; until then its place is the name's. */
+/* Before the app's name is squeezed, these two are their pictures; each keeps its name for a screen reader and in its tooltip. */
+@media (max-width: 900px) { .bd-work-vibe-word, .bd-work-share-word { display: none; } }
 @media (max-width: 480px) { .bd-narrow .bd-work-head > .btn[aria-label="Redo"]:disabled { display: none; } }
 /* The window is about a phone's width already, so there is no other size to try. */
 .bd-narrow .bd-stage-device { display: none; }

@@ -2027,15 +2027,24 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
     }
     // Mini's Share window, where only apps that pass the vibe check are shared: Fix it. The app opens, is checked, and what is
     // found is put right.
-    const fixed = fixVibeParam(params);
-    if (fixed) {
+    const fix = fixVibeParam(params), fixed = fix?.app;
+    if (fix && fixed) {
+      let seen: string[] = [];
+      try { seen = readSeen(await host.handoffsSeen?.get()); } catch { /* this view still remembers it */ }
+      const again = handedIn.current.has(fix.once) || seen.includes(fix.once);
       await catchUp.current();
       if (currentDraft.current?.id !== fixed || atStart || !working) {
-        if (runCtl.current && host.another) { host.another({ fixVibe: fixed }); return; }
+        if (runCtl.current && host.another) { host.another({ fixVibe: fixed, once: fix.once }); return; }
         const id = currentDraft.current?.id === fixed ? currentDraft.current.projectId : await host.store.projectOf(fixed).catch(() => null);
         if (id) await openApp(id);
       }
-      if (currentDraft.current?.id === fixed) { if (!runCtl.current) styles.check(currentDraft.current, { fix: true }); return; }
+      if (currentDraft.current?.id === fixed) {
+        if (again || runCtl.current) return;
+        handedIn.current.add(fix.once);
+        void host.handoffsSeen?.set(addSeen(seen, fix.once)).catch(() => {});
+        styles.check(currentDraft.current, { fix: true });
+        return;
+      }
       if (host.model) { setWorking(false); setAtStart(true); }
       setAppsNotice(NOT_HERE);
       return;

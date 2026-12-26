@@ -141,8 +141,8 @@ describe("the vibe check", () => {
   });
 
   it("only Mini's own window names the app to put right", () => {
-    expect(fixVibeParam({ fixVibe: "com.acme.stock-a1b2c3" })).toBe("com.acme.stock-a1b2c3");
-    for (const p of [null, {}, { fixVibe: 1 }, { fixVibe: "../x" }]) expect(fixVibeParam(p)).toBeNull();
+    expect(fixVibeParam({ fixVibe: "com.acme.stock-a1b2c3", once: "abcdef0123456789" })).toEqual({ app: "com.acme.stock-a1b2c3", once: "abcdef0123456789" });
+    for (const p of [null, {}, { fixVibe: 1 }, { fixVibe: "../x", once: "abcdef0123456789" }, { fixVibe: "com.acme.stock-a1b2c3" }]) expect(fixVibeParam(p)).toBeNull();
   });
 
   it("a fault that it cannot show in the app is not sure", () => {

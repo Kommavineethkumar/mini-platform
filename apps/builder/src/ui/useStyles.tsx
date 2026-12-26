@@ -56,24 +56,31 @@ export function useStyles(host: StylesHost, label: () => { org?: string; workspa
   const [last, setLast] = useState<{ of: string; result: VibeResult } | null>(null);
   const [quiet, setQuiet] = useState<string | null>(null);
   const [told, setTold] = useState<{ draft: Draft; result: VibeResult } | null>(null);
+  const here = useRef<PlaceNow>(ALONE);
   const seq = useRef(0), ctl = useRef<AbortController | null>(null);
   const load = useCallback(async () => {
     if (!host.styles) return;
     const n = ++seq.current, next = await readHere(host.styles).catch(() => ALONE);
-    if (seq.current === n) setNow(next);
+    if (seq.current !== n) return;
+    here.current = next;
+    setNow(next);
   }, [host.styles]);
-  useEffect(() => { void load(); }, [load]);
-  useEffect(() => host.onTeam?.(() => { setOpen(false); setPicked(undefined); void load(); }), [host.onTeam, load]);
+  // The first reading. A check waits for it: held against another place's style, it would say the wrong thing, and a fix would do it.
+  const first = useRef<Promise<void>>(Promise.resolve());
+  useEffect(() => { first.current = load(); }, [load]);
+  useEffect(() => host.onTeam?.(() => { setOpen(false); setPicked(undefined); first.current = load(); }), [host.onTeam, load]);
   // What an admin changed meanwhile, before the window shows it.
   useEffect(() => { if (open) void load(); }, [open]);
   useEffect(() => () => ctl.current?.abort(), []);
 
-  const of: StylesUi["of"] = (d) => chosenOf(now.place, (d?.app && readStyle(d.app.html)?.of) || d?.style || picked);
+  const of: StylesUi["of"] = (d) => chosenOf(here.current.place, (d?.app && readStyle(d.app.html)?.of) || d?.style || picked);
   const versionOf = (d: Draft) => JSON.stringify([d.projectId, d.app?.turns[d.app.head]?.sha, of(d)]);
-  const read = async (d: Draft, style: HouseStyle): Promise<VibeResult | null> => {
-    ctl.current?.abort();
-    const mine = new AbortController(), model = host.model, version = versionOf(d);
-    ctl.current = mine;
+  /** One at a time: a new check, and closing its window, end the one before. */
+  const begin = (): AbortController => { ctl.current?.abort(); ctl.current = new AbortController(); return ctl.current; };
+  const read = async (d: Draft, style: HouseStyle, mine: AbortController): Promise<VibeResult | null> => {
+    // Without the place's styles there is nothing to hold it against, and Mini's own would be the wrong ones.
+    const { stale, place } = here.current, model = host.model, version = versionOf(d);
+    if (stale && !place.styles.length) return mine.signal.aborted ? null : { verdict: "unchecked", style, items: [], reason: "The styles of this workspace can't be read now. Try again when its Portal can be reached." };
     const ask = async (system: string, user: string, maxTokens: number) => {
       if (!model) throw new Error("no model");
       return askModel(model, system, user, { maxTokens, temperature: 0, signal: mine.signal });
@@ -87,21 +94,26 @@ export function useStyles(host: StylesHost, label: () => { org?: string; workspa
   };
   const check: StylesUi["check"] = (d, how) => {
     if (!d.app) return;
-    const style = of(d);
     setTold(null); setQuiet(null);
-    setRun({ draft: d, style, result: null });
-    void load(); // what an admin asks for now, for the line under the answer
-    void read(d, style).then((result) => {
+    setRun({ draft: d, style: of(d), result: null });
+    const mine = begin();
+    void (async () => {
+      await first.current;
+      if (mine.signal.aborted) return;
+      const style = of(d);
+      setRun((r) => r && { ...r, style });
+      const result = await read(d, style, mine);
       if (!result) return;
       if (how?.fix && canFix(result)) { setRun(null); putRight.current(style, result); }
       else setRun((r) => r && { ...r, result });
-    });
+      if (!here.current.stale) void load(); // what an admin asks for now, for the line under the answer
+    })();
   };
   const again: StylesUi["again"] = (d) => {
     if (!d.app) return;
     const version = versionOf(d);
     setTold(null); setQuiet(version);
-    void read(d, of(d)).then((result) => {
+    void read(d, of(d), begin()).then((result) => {
       if (!result) return;
       setQuiet((q) => (q === version ? null : q));
       setTold({ draft: d, result });

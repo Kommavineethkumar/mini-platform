@@ -132,10 +132,10 @@ export function changeAppParam(params: unknown): string | null {
   return p && !(HANDOFF_KEY in p) && typeof p.changeApp === "string" && INSTALLED.test(p.changeApp) ? p.changeApp : null;
 }
 
-/** `{ fixVibe: "org.you.stock" }` in the view params: the app that the vibe check found something in, to put it right. */
-export function fixVibeParam(params: unknown): string | null {
+/** `{ fixVibe: "org.you.stock", once }` in the view params: the app that the vibe check found something in, to put it right one time. A view that is opened again brings the same `once`. */
+export function fixVibeParam(params: unknown): { app: string; once: string } | null {
   const p = rec(params);
-  return p && !(HANDOFF_KEY in p) && typeof p.fixVibe === "string" && INSTALLED.test(p.fixVibe) ? p.fixVibe : null;
+  return p && !(HANDOFF_KEY in p) && typeof p.fixVibe === "string" && INSTALLED.test(p.fixVibe) && typeof p.once === "string" && ID.test(p.once) ? { app: p.fixVibe, once: p.once } : null;
 }
 
 /** The intent that an app with shared records sends when the person wants something changed in it (sdk/js/src/teamBar.ts). */

@@ -68,11 +68,41 @@ it("a look that is off is put right without the model", async () => {
   await vi.waitFor(async () => { await act(async () => { await new Promise((r) => setTimeout(r, 5)); }); expect(readStyle(root.querySelector('iframe[title="Your app"]')?.getAttribute("srcdoc") ?? "")?.accent).toBe("blue"); });
 });
 
-it("Fix it in Mini's Share window opens the app here and does the same", async () => {
+it("Fix it in Mini's Share window opens the app here and does the same, one time: a view that is opened again brings the same words", async () => {
   const seen: string[] = [];
-  let params: (p: unknown) => void = () => {};
-  await open(html("Submit"), seen, { onViewParams: (f) => { params = (p) => { void f(p as never); }; return () => {}; } });
-  await act(async () => { params({ fixVibe: "com.acme.tally-a1b2c3" }); });
+  let params: (p: unknown) => void = () => {}, kept: string[] = [];
+  const over: Partial<Host> = { onViewParams: (f) => { params = (p) => { void f(p as never); }; return () => {}; }, handoffsSeen: { get: async () => kept, set: async (ids) => { kept = ids; } } };
+  await open(html("Submit"), seen, over);
+  const sent = { fixVibe: "com.acme.tally-a1b2c3", once: "abcdef0123456789" };
+  await act(async () => { params(sent); });
   await until("Vibe check, clear");
   expect(seen).toEqual(["check", "change", "check"]);
+  act(() => render(null, root));
+  await open(html("Submit"), seen, over);
+  await act(async () => { params(sent); });
+  await act(async () => { await new Promise((r) => setTimeout(r, 60)); });
+  expect(seen).toHaveLength(3); expect(root.querySelector(".bd-work-version")?.textContent).toBe("Version 1");
+});
+
+const HOUSE = { styles: { items: [{ id: "house", name: "House", look: { accent: "teal" }, rules: ["Say what it adds"] }] }, defaultStyle: "house" };
+const place = (answer: () => Promise<unknown>): NonNullable<Host["styles"]> => ({ where: () => ({ account: "a", org: "o", workspace: "w" }), request: async (_m, path) => { if (path.includes("org-config")) throw new Error("offline"); return answer(); }, kv: { get: async () => null, set: async () => {} } });
+
+it("waits for the styles of the place, so nothing is held against Mini's own by mistake", async () => {
+  const seen: string[] = [];
+  let answer: (v: unknown) => void = () => {};
+  await open(html("Add one"), seen, { styles: place(() => new Promise((r) => { answer = r; })) });
+  await press("Vibe check");
+  await act(async () => { await new Promise((r) => setTimeout(r, 30)); });
+  expect(seen).toEqual([]);
+  await act(async () => { answer({ values: HOUSE, layers: {}, can: {} }); });
+  await until("Fix it");
+  expect(document.body.textContent).toContain("checked against House");
+});
+
+it("says so when those styles can't be read, and offers no fix", async () => {
+  const seen: string[] = [];
+  await open(html("Submit"), seen, { styles: place(async () => { throw new Error("offline"); }) });
+  await press("Vibe check");
+  await vi.waitFor(async () => { await act(async () => { await new Promise((r) => setTimeout(r, 5)); }); expect(document.body.textContent).toContain("can't be read now"); });
+  expect(button("Fix it")).toBeUndefined(); expect(seen).toEqual([]);
 });
