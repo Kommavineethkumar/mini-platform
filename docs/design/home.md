@@ -53,7 +53,7 @@ right-click on an app, the command bar, and Settings › General, where search f
 * **Hiding a part takes nothing from another:** what "With your team" named is in "Pick up" again, and news that was not shown is not seen.
   "Keep on Home" brings its section back when it was hidden. Hiding from a section's own menu has an Undo.
 * **Cover.** None, or one of eight drawings in the theme's own tokens, so each has a light and a dark face; small or tall. The greeting stands
-  on it, over a wash of the page's ground. The least contrast behind the words is about 6 to 1. A picture of the person's own is not offered: the shell has no safe
+  on it, over a wash of the page's ground. The least contrast measured behind the words is 4.9 to 1 (a star at night, in the dark), and over 10 to 1 in light. A picture of the person's own is not offered: the shell has no safe
   place to keep one yet (a photo for a theme is read for its colours and dropped).
 * **Apps.** The first eight, one row, two rows or all, always with Library at the end, and which apps come first, in the person's order.
 * **Undo** goes back step by step while the window is open (Mod+Z in the panel). "Put back as it was" is Home as Mini sets it up, and one step.
