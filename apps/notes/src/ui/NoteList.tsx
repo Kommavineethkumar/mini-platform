@@ -12,6 +12,7 @@ import { BY_KEY } from "@mini/kit/src/rowStops";
 import type { NotesArrangement, NotesRoom } from "../collab";
 import type { Note, NoteKind, NoteView, SearchHit } from "../core";
 import { ALL_KINDS_LABEL, KIND_PLURAL, type KindFilter } from "../kinds";
+import { unquoted } from "../accents";
 import { nearQueries } from "../find/near";
 import { TAG_LIMIT, visibleTags } from "./tagChips";
 import { QUICK_LABEL, type QuickFilter } from "../quickFilters";
@@ -227,13 +228,15 @@ function NoMatches({ query, setQuery, notes, tag, tagsOn, setTag, kind, setKind,
     act();
     field?.focus({ preventScroll: true });
   };
-  const inside = quick ? `No note with ${tag || kind ? "these filters" : quick === "pinned" ? "a pin" : "open to-dos"} has “${asked}”.`
-    : kind ? `Nothing in your ${KIND_PLURAL[kind].toLowerCase()}${tag ? ` tagged ${tagged}` : ""} has “${asked}”.` : tag ? `Nothing tagged ${tagged} has “${asked}”.` : `Nothing in your notes has “${asked}”.`;
+  // Its own quotation marks are not said twice.
+  const said = unquoted(asked) || asked;
+  const inside = quick ? `No note with ${tag || kind ? "these filters" : quick === "pinned" ? "a pin" : "open to-dos"} has “${said}”.`
+    : kind ? `Nothing in your ${KIND_PLURAL[kind].toLowerCase()}${tag ? ` tagged ${tagged}` : ""} has “${said}”.` : tag ? `Nothing tagged ${tagged} has “${said}”.` : `Nothing in your notes has “${said}”.`;
   return (
     <Empty icon="search" title="No matches" sub={inside} action={<div class="no-match">
       {near.length > 0 && <p class="near"><span>Did you mean</span>{near.map((w) => <Chip key={w} icon="search" onClick={(e) => go(e, () => setQuery(w))}>{w}</Chip>)}</p>}
       {filtered ? <Button size="sm" onClick={(e) => go(e, () => { setTag(null); setKind(null); setQuick(null); })}>Search all notes</Button>
-        : ask?.offer ? ask.offer : !readOnly && <Button size="sm" kind="ghost" icon="plus" onClick={() => void startNamed(asked)}>New note “{asked.length > 24 ? `${asked.slice(0, 23)}…` : asked}”</Button>}
+        : ask?.offer ? ask.offer : !readOnly && <Button size="sm" kind="ghost" icon="plus" onClick={() => void startNamed(said)}>New note “{said.length > 24 ? `${said.slice(0, 23)}…` : said}”</Button>}
     </div>} />
   );
 }

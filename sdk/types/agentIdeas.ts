@@ -45,6 +45,8 @@ export const AGENT_IDEAS: readonly AgentIdea[] = [
     prompt: "Prepare me for my next meeting", apps: app("schedule") },
   { id: "triage-tasks", title: "Sort my tasks", sub: "What to do first, and why.", icon: "check", group: "day",
     prompt: "Review open tasks and suggest priorities", apps: app("teamboard") },
+  { id: "review-week", title: "Look back on my week", sub: "What you finished, what is still open, and words for your review.", icon: "chart", group: "day",
+    prompt: "Help me look back on my week in Capital: what I finished, what is still open and what to change", apps: app("capital") },
   { id: "weekly-chore", title: "Put my week in one note every Friday", sub: "It runs by itself each week, until you stop it.", icon: "sync", group: "day",
     prompt: "Every Friday, put my week in one note", apps: app("recipes", "notes") },
 
@@ -66,6 +68,8 @@ export const AGENT_IDEAS: readonly AgentIdea[] = [
     prompt: "Summarise what's in my notes", apps: app("notes") },
   { id: "summarize-page", title: "Sum up this web page", sub: "The page open in the Browser, in a few lines.", icon: "globe", group: "learn",
     prompt: "Summarise the page I'm viewing in Browser", apps: app("browser") },
+  { id: "page-data", title: "Keep an eye on numbers from a website", sub: "Rates, prices or a list, ready to ask about later with the page closed.", icon: "globe", group: "learn",
+    prompt: "Save the table on the page I'm viewing in Browser, so you can read it again later", apps: app("browser") },
   { id: "make-cards", title: "Make flashcards from a note", sub: "Short questions to learn from. You check them first.", icon: "copy", topic: "flashcards", group: "learn",
     prompt: "Make flashcards from my note about ", apps: app("flashcards", "notes") },
 

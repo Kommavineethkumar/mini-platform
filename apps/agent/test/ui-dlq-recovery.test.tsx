@@ -179,7 +179,7 @@ describe("Bot Studio: older version's dead letters", () => {
     // The bot's deletion started (either version writes this tombstone first and never removes it once started).
     data.set(K.outbox(id), { deleted: true, id: "del", started: true });
     await act(async () => { await c.loadDeadLetters(id); });
-    expect(rows("Undelivered runs")).toHaveLength(0);
+    expect(root.querySelector('section[aria-label="Undelivered runs"]')).toBeNull();
     await expect(c.retryDeadLetter("dlq_new")).rejects.toThrow("no longer kept");
   });
 });

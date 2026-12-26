@@ -33,6 +33,7 @@ import { agentWorkBootSource } from "./agentSetup";
 import { type SendAnswer, sendBootSource } from "./sends";
 import { showBootSource } from "./shows";
 import { watchBootSource } from "./watch";
+import { webReaderSource } from "./webData";
 import { type AppSurfaces, surfaceBootSource, WIDGET_KEY } from "./surfaces";
 import { RECORD_PREFIX, SEEDED_KEY, type RecordStore } from "./records";
 import { type CallHow, SAVE_LIMITS, type SaveError, saveNotice, saveQueue } from "./saving";
@@ -98,12 +99,12 @@ interface BootConfig {
 }
 
 /** The source the generated page runs before the model's script. `panel`: what draws the way into Mini's Records window, in an installed app (recordsPanel.ts). */
-export function appBootSource(surfaces?: Pick<AppSurfaces, "inbox" | "reminders" | "tables" | "links" | "sends" | "shows" | "watches">, html = "", panel = ""): string {
+export function appBootSource(surfaces?: Pick<AppSurfaces, "inbox" | "reminders" | "tables" | "links" | "sends" | "shows" | "watches" | "web">, html = "", panel = ""): string {
   const config: BootConfig = { prefix: KV_PREFIX, sources: SOURCES_PREFIX, records: RECORD_PREFIX, limit: PRELOAD_LIMIT, save: SAVE_LIMITS, valueMax: VALUE_MAX, quiet: [WIDGET_KEY, SEEDED_KEY], notes: PREVIEW_NOTES };
   // An app that keeps records in tables, uses `mini.inbox` or keeps reminders also gets their page side (surfaces.ts), through `__mb.plug`;
   // so does one with tools or scheduled jobs (tools.ts, jobs.ts, read from `html`), and one that uses `mini.open` (links.ts),
-  // `mini.send` (sends.ts), `mini.show` (shows.ts) or `mini.watch` (watch.ts).
-  return `(${bootRuntime.toString()})(window,${JSON.stringify(config)},(${saveQueue.toString()}),(${saveNotice.toString()}));\n${reachBootSource()}${surfaceBootSource(surfaces, html, panel)}${toolBootSource(html)}${jobBootSource(html)}${printBootSource(html)}${surfaces?.links ? linkBootSource() : ""}${surfaces?.sends ? sendBootSource() : ""}${surfaces?.shows ? showBootSource() : ""}${surfaces?.watches ? watchBootSource() : ""}${agentWorkBootSource(html)}`;
+  // `mini.send` (sends.ts), `mini.show` (shows.ts), `mini.watch` (watch.ts) or `mini.web` (webData.ts).
+  return `(${bootRuntime.toString()})(window,${JSON.stringify(config)},(${saveQueue.toString()}),(${saveNotice.toString()}));\n${reachBootSource()}${surfaceBootSource(surfaces, html, panel)}${toolBootSource(html)}${jobBootSource(html)}${printBootSource(html)}${surfaces?.links ? linkBootSource() : ""}${surfaces?.sends ? sendBootSource() : ""}${surfaces?.shows ? showBootSource() : ""}${surfaces?.watches || surfaces?.web ? watchBootSource(surfaces.web && webReaderSource(html)) : ""}${agentWorkBootSource(html)}`;
 }
 
 type Listener = EventListenerOrEventListenerObject;
@@ -374,6 +375,11 @@ function bootRuntime(win: Window & { __mb?: unknown }, config: BootConfig, makeQ
           const sample = await sampleUse?.(String(args.action), args.input);
           if (sample !== undefined) return { output: JSON.parse(sample) as unknown };
           throw new Error("Other apps' data shows once this app is installed in Mini.");
+        }
+        if (capability === "web.data") {
+          const sample = await sampleUse?.(String(args.source));
+          if (sample === undefined) throw new Error("Website data shows once this app is installed in Mini.");
+          return { ...(JSON.parse(sample) as object), at: Date.now(), changedAt: Date.now() };
         }
         if (capability !== "storage.kv" && Object.hasOwn(config.notes, capability)) throw new Error(config.notes[capability]);
         if (capability !== "storage.kv") return { ok: true };

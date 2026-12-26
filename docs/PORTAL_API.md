@@ -122,6 +122,24 @@ Opening `/invite/{token}` previews the invited organization and workspaces. The 
 
 Org join policy (`invite_only`, `domain_auto_join`, `domain_request`) and SSO provider metadata (OIDC/SAML configuration; full OAuth redirect handshake remains external) are managed at `GET/PUT /orgs/{o}/access` (§ Org access & SSO). First-time sign-up without an invite is `POST /auth/register` without `inviteToken` (open on a self-serve portal, refused when `MINI_PORTAL_CLOSED=1`; the first user becomes the operator).
 
+### Two people in one form
+
+A form that saves several values can send `base`: the values it showed for the fields it changes, under the same names. The Portal then checks each field named in `base` before it writes. When a field is no longer what `base` says, and the new value is not what is there already, it answers `409 conflict` with `detail: {reason: "field_conflict", field, current, conflicts: {field: current, …}}` and writes nothing. The form keeps what was typed, shows `current`, and saves again with `base` set to it. `null` and `""` count as the same, and so do `1` and `1.0`. Without `base` the write is made as before, and an older Portal ignores it.
+
+| Route | What `base` holds |
+| --- | --- |
+| `PATCH /tasks/{id}` | task fields (§ Team board) |
+| `PATCH /projects/{p}` | `name`, `description`, `status`, `targetDate`, `leadUserId`, `health` |
+| `PATCH /workspaces/{ws}` | `name`, `description`, `leadUserId` |
+| `PATCH /milestones/{id}` | `title`, `description`, `dueDate`, `status` |
+| `PUT /orgs/{o}/access` | `joinMode`, `allowedDomains`, `ssoProvider` |
+| `PUT …/apps/{appId}/config` | effective values of the keys in `values`, as shown at that level |
+| `PUT /workspaces/{ws}/board`, `PUT /projects/{p}/board` | `columns` |
+
+The description of a project or a workspace is joined line by line when two people changed different lines, as a task's notes are; only a line that both changed is refused.
+
+Settings that are saved whole take the time of the version that was shown, in the address: `PUT /orgs/{o}/policies/{area}?expectedUpdatedAt=`, `POST /orgs/{o}/policies/{area}/publish?expectedUpdatedAt=` (`publishedAt` of the draft, or of the published policy when there is no draft) and `PUT /orgs/{o}/federation?expectedUpdatedAt=` (`updatedAt`). `0` stands for none yet. A newer version answers the same `409`, with `field: "policy"` and that version in `current`.
+
 ## Data model
 
 ```

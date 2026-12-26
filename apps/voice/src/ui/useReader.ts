@@ -15,6 +15,8 @@ import type { VoiceView } from "./useVoice";
 export const READ_RATES = [0.8, 1, 1.2, 1.5, 2] as const;
 /** While it reads, the place is written this often at most. Pause, stop and leaving write it too. */
 const KEEP_EVERY_MS = 10_000;
+/** The speed picked under a text, for the next ones too. Outside `voice.read.`, whose keys go after three days. */
+export const READ_RATE_KEY = "voice.readRate";
 /** The breath between a text that ended and the one up next. */
 export const NEXT_AFTER_MS = 1200;
 
@@ -46,6 +48,9 @@ export interface Reader {
   /** Whether a drop is still to come: the order is shown, and kept once it is settled. */
   showOrder(id: string, to: number): void;
   removeNext(id: string): void;
+  /** The text just taken off one of the two lists, while it can still be put back. */
+  gone: { title: string; list: "kept" | "next" } | null;
+  putBack(): Promise<void>;
   /** Play or Pause, also while the next one is about to start. */
   toggle(): void;
   /** Somebody talks with Mini right now, so nothing is read. */
@@ -98,6 +103,7 @@ export function useReader(v: Pick<VoiceView, "state" | "call">, host: Host, cfg:
   const [next, setNext] = useState<NextUp[]>([]);
   const [note, setNote] = useState<Reader["note"]>(null);
   const [coming, setComing] = useState(false);
+  const [gone, setGone] = useState<{ title: string; list: "kept" | "next"; back: () => Promise<unknown> } | null>(null);
   const kept = useMemo(() => new Kept(mini.kv, () => Date.now()), []);
   const now = useRef({ cfg, speakers, text, rate, call: v.call, next });
   now.current = { ...now.current, cfg, speakers, text, rate, call: v.call };
@@ -126,6 +132,10 @@ export function useReader(v: Pick<VoiceView, "state" | "call">, host: Host, cfg:
   const showNext = (l: NextUp[]) => { now.current.next = l; setNext(l); return l; };
   const loadNext = () => kept.next().then(showNext);
   useEffect(() => { void loadPlaces(); void loadNext(); lookForVoice(); }, []);
+  // The speed picked last time, unless one was picked meanwhile.
+  const picked = useRef(false);
+  const speedTo = (r: number) => { now.current.rate = r; setRateState(r); now.current.text?.reading.setRate(r); };
+  useEffect(() => { void mini.kv.get<number>(READ_RATE_KEY).then((r) => { if (!picked.current && READ_RATES.some((x) => x === r)) speedTo(Number(r)); }, () => { /* the speed in Settings stands */ }); }, []);
 
   const savePlace = (t: OpenText) => kept.keep(t.what, t.name, t.reading.state.at, t.doc.sentences.length);
   /** Take a text off the screen. Pausing first keeps its place and gives the voice back (`follow`). */
@@ -153,7 +163,7 @@ export function useReader(v: Pick<VoiceView, "state" | "call">, host: Host, cfg:
     if (was?.id === id) { if (o.play && !was.reading.reading && !busyNow.current) was.reading.play(); return; }
     if (!o.follows) stay();
     drop(was);
-    setNote(null);
+    setNote(null); setGone(null);
     const place = places.find((p) => p.id === id), at = o.at ?? place?.at ?? 0;
     const reading = new Reading(doc.sentences, {
       tts: host.platform.tts, now: host.platform.now, after: host.platform.after,
@@ -246,6 +256,7 @@ export function useReader(v: Pick<VoiceView, "state" | "call">, host: Host, cfg:
   const add: Reader["add"] = async (what) => {
     const doc = readable(what.title, what.text), name = nameFor(what, doc), id = readId(what);
     if (!doc.sentences.length) return;
+    setGone(null);
     if (now.current.text?.id === id) { setNote({ said: `“${name}” is the one that is open.`, id: "" }); return; }
     const r = await kept.add(what, name, minutesLeft(doc.sentences, 0, 1));
     await loadNext();
@@ -259,7 +270,16 @@ export function useReader(v: Pick<VoiceView, "state" | "call">, host: Host, cfg:
     readNow: async (id) => { setNote(null); await readNow(id); },
     showOrder,
     moveNext(id, to) { showOrder(id, to); void kept.move(id, to); },
-    removeNext(id) { const row = now.current.next.find((x) => x.id === id); if (!row) return; setNote(null); showNext(now.current.next.filter((x) => x !== row)); void kept.over(pane(), id); void kept.take(row); },
+    removeNext(id) {
+      const at = now.current.next.findIndex((x) => x.id === id), row = now.current.next[at];
+      if (!row) return;
+      setNote(null); showNext(now.current.next.filter((x) => x !== row));
+      void kept.over(pane(), id);
+      const text = kept.take(row);
+      setGone({ title: row.title, list: "next", back: async () => { const what = await text; if (!what) return; void kept.notOver(pane(), id); await kept.add(what, row.title, row.min); await kept.move(id, at); await loadNext(); } });
+    },
+    gone,
+    async putBack() { const was = gone; setGone(null); await was?.back(); },
     toggle() { if (wait.current) stay(); else now.current.text?.reading.toggle(); },
     text, state, rate, busy, voice, sentTo, hasVoice, lookForVoice, draft, setDraft, open,
     kept: text ? places.filter((p) => p.id !== text.id) : places,
@@ -299,7 +319,12 @@ export function useReader(v: Pick<VoiceView, "state" | "call">, host: Host, cfg:
       return "open";
     },
     keepPlace() { const t = now.current.text; if (t) void savePlace(t); },
-    forget(p) { setPlaces((l) => l.filter((x) => x.id !== p.id)); void kept.drop(p.id); },
+    forget(p) {
+      setPlaces((l) => l.filter((x) => x.id !== p.id));
+      const text = kept.open(p);
+      void kept.drop(p.id);
+      setGone({ title: p.title, list: "kept", back: async () => { const what = await text; if (what) await kept.restore(p, what); await loadPlaces(); } });
+    },
     close() {
       stay();
       setNote(null);
@@ -308,6 +333,6 @@ export function useReader(v: Pick<VoiceView, "state" | "call">, host: Host, cfg:
       now.current.text = null;
       setText(null); setState(null); void loadPlaces();
     },
-    setRate(r) { setRateState(r); now.current.text?.reading.setRate(r); },
+    setRate(r) { picked.current = true; speedTo(r); void mini.kv.set(READ_RATE_KEY, r).catch(() => { /* it holds until Voice closes */ }); },
   };
 }
