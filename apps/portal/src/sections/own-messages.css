@@ -1,0 +1,31 @@
+/* What a person saved and what waits to go out (OwnMessages.tsx). Tokens only. */
+.own-strip { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; padding: var(--sp-1) var(--sp-2) var(--sp-1) var(--sp-35); border-top: 1px solid var(--hair); font-size: var(--fs-sm); color: var(--ink2); }
+.own-strip > .ell { flex: 1; min-width: 0; }
+.own-strip b { color: var(--ink); font-weight: var(--fw-semibold); }
+.own-strip[data-failed] > svg, .own-strip[data-failed] > .mi { color: var(--danger-ink); }
+.own-strip-words { margin-inline-start: var(--sp-1); }
+
+.msg-list-head > .own-open { flex: none; margin-inline-start: auto; }
+.msg-list-head > .own-open + .btn { margin-inline-start: 0; }
+.msg-saved { display: inline-flex; align-self: center; color: var(--progress-ink); }
+
+.own { display: flex; flex-direction: column; gap: var(--sp-35); }
+.own-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-2); }
+.own-row { display: flex; align-items: flex-start; gap: var(--sp-25); min-width: 0; padding: var(--sp-3); border-radius: var(--c-card-r, var(--r-xl)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); }
+.own-row-mark { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: var(--c-tile-r, var(--r-sm)); background: var(--progress-wash); color: var(--progress-ink); }
+.own-row[data-failed] .own-row-mark { background: var(--danger-wash); color: var(--danger-ink); }
+.own-row-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
+.own-row-main p { margin: 0; }
+.own-row-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 var(--sp-2); min-width: 0; font-size: var(--fs-meta); color: var(--ink2); }
+.own-row-head > b { font-size: var(--fs-body); font-weight: var(--fw-semibold); color: var(--ink); }
+.own-row-head > .ell { max-width: 100%; }
+.own-place { margin: 0; padding: 0; border: 0; background: transparent; color: var(--progress-ink); font: inherit; text-align: start; cursor: pointer; }
+.own-place:hover { text-decoration: underline; }
+.own-place:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: var(--r-xs); }
+.own-words { font-size: var(--fs-body); overflow-wrap: anywhere; unicode-bidi: plaintext; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; }
+.own-why { font-size: var(--fs-sm); color: var(--danger-ink); }
+.own-when { display: flex; align-items: center; gap: var(--sp-1); font-size: var(--fs-sm); color: var(--ink2); }
+.own-acts { display: flex; flex-wrap: wrap; gap: var(--sp-15); margin-top: var(--sp-1); }
+.own-edit { display: flex; flex-direction: column; gap: var(--sp-25); }
+
+@media (forced-colors: active) { .own-row { border: 1px solid CanvasText; } }
