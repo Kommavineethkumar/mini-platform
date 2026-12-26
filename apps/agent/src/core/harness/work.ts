@@ -33,6 +33,7 @@ export function readWork(x: unknown): WorkState | undefined {
     ...(isRecord(x.outcome) && typeof x.outcome.text === "string" && Array.isArray(x.outcome.met) && Array.isArray(x.outcome.left) ? { outcome: x.outcome as unknown as Outcome } : {}),
     ...(isRecord(x.feedback) && typeof x.feedback.value === "string" ? { feedback: x.feedback as unknown as Feedback } : {}),
     ...(typeof x.picked === "string" ? { picked: x.picked } : {}),
+    ...(x.closed === true ? { closed: true as const } : {}),
   };
 }
 
@@ -81,7 +82,7 @@ export function addIndicator(w: WorkState, spec: Pick<WorkSpec, "indicators">, x
 }
 
 /** The person picks another option of a choice, or says that a guess is wrong. The Agent is told once, at its next step. */
-export const changeNote = (w: WorkState, id: string, to: string, now: number): WorkState => ({ ...w, notes: w.notes.map((n) => (n.id === id && line(to) ? { ...n, changed: { to: line(to), at: now } } : n)) });
+export const changeNote = (w: WorkState, id: string, to: string, now: number, by?: string): WorkState => ({ ...w, notes: w.notes.map((n) => (n.id === id && line(to) ? { ...n, changed: { to: line(to), at: now, ...(by ? { by } : {}) } } : n)) });
 export const toldChanges = (w: WorkState): WorkState => (w.notes.some((n) => n.changed && !n.changed.told) ? { ...w, notes: w.notes.map((n) => (n.changed && !n.changed.told ? { ...n, changed: { ...n.changed, told: true as const } } : n)) } : w);
 
 /** What the person's answers did: each answer that a choice names, with the choice. This is the thanks they get, so it is only what is so. */

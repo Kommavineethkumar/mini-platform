@@ -136,8 +136,8 @@ export class HarnessRun {
       const was = this.work ?? (await openWork(p.kv, p.chat));
       return (this.work = f(was?.setup === p.setup.id ? was : newWork(p.setup.id, p.now())));
     }
-    const was = this.work;
-    this.work = await changeWork(p.kv, p.chat, p.setup.id, p.now(), f);
+    const was = this.work, closed = p.sealed();
+    this.work = await changeWork(p.kv, p.chat, p.setup.id, p.now(), (w) => { const next = f(w); return closed && !next.closed ? { ...next, closed: true } : next; });
     if (this.work !== was) p.emit({ type: "work", conversationId: p.chat, work: this.work });
     return this.work;
   }

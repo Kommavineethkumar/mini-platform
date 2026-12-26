@@ -66,7 +66,7 @@ export interface WorkNote {
   /** The step that shows it. */
   step?: string;
   /** The person's word on it since: they picked another option, or said that a guess is wrong. */
-  changed?: { to: string; at: number; told?: true };
+  changed?: { to: string; at: number; told?: true; /** The app whose page did it, and not the person here. */ by?: string };
 }
 
 export interface Sign { value: string; why?: string; basis: Basis; at: number }
@@ -112,6 +112,8 @@ export interface WorkState {
   feedback?: Feedback;
   /** Why this setup was picked, when Mini picked it. */
   picked?: string;
+  /** A task here read something private or something that gave orders: an app's screen gets none of the findings. */
+  closed?: true;
 }
 
 /** The panel of a chat that does not exist yet: it goes with the first message. */

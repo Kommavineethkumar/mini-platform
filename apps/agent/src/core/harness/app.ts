@@ -52,9 +52,11 @@ export async function chatOfApp(store: Chats, app: string): Promise<{ conv: Conv
 
 export function appView(spec: WorkSpec, w: WorkState, kept: Kept, running: boolean): AppWork {
   const of = (k: string) => w.notes.filter((n) => n.kind === k).slice(-12), opt = <T>(k: string, v: T | undefined) => (v === undefined || v === "" ? {} : { [k]: v });
+  const base = { running, ...(w.minutes === undefined ? {} : { minutes: w.minutes }), minutesUsed: Math.round(w.spentMs / 6000) / 10, fill: w.fill };
+  // What a private task found stays in Mini: an app may reach the network.
+  if (w.closed) return { ...base, hidden: true, targets: w.targets.map(({ id, text }) => ({ id, text, state: "none", measured: false })), signs: [], choices: [], guesses: [], found: [], varies: [], learned: [] };
   return {
-    running, ...(w.minutes === undefined ? {} : { minutes: w.minutes }), minutesUsed: Math.round(w.spentMs / 6000) / 10,
-    fill: w.fill,
+    ...base,
     targets: w.targets.map((t) => { const s = standOf(t); return { id: t.id, text: t.text, ...opt("unit", t.unit), ...opt("before", s.before), ...opt("now", s.now), ...opt("goal", s.goal), state: s.standing, measured: s.measured }; }),
     signs: [...spec.indicators, ...w.added].flatMap((raw) => { const s = w.signs[raw.id], v = s && valueIn(raw, s.value); return v ? [{ id: raw.id, label: indicatorOf(raw).label, value: v.label, tone: v.tone, ...opt("why", s.why), basis: s.basis }] : []; }),
     choices: of("choice").map((n) => ({ id: n.id, ...opt("about", n.about), text: n.changed?.to ?? n.text, ...opt("why", n.changed ? undefined : n.why), options: n.options ?? [] })),
@@ -88,7 +90,7 @@ export async function setForApp(store: Chats, app: string, input: unknown, now: 
     for (const [key, kind] of [["choose", "choice"], ["correct", "guess"]] as const) {
       const c = i[key], n = isRecord(c) ? w.notes.find((x) => x.id === c.id && x.kind === kind) : undefined, to = isRecord(c) ? line(c.to) : "";
       // Another way is one the Agent named: an app cannot write the Agent a new order as if the person had picked it.
-      if (n && to && (kind === "guess" || n.options?.some((o) => o.label === to))) w = changeNote(w, n.id, kind === "guess" ? `${to} (from the app ${name})` : to, now);
+      if (n && to && (kind === "guess" || n.options?.some((o) => o.label === to))) w = changeNote(w, n.id, to, now, name);
     }
     return w;
   });

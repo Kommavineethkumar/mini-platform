@@ -62,7 +62,7 @@ describe("the package", () => {
 
   it("asks the person once, in plain words", () => {
     const asked = addedUses(undefined, ALL, []);
-    expect(usesLine(asked)).toBe("This lets the app show what the Agent does when it works by this app's setup, and fill in its boxes there. It sees nothing of what you and the Agent say.");
+    expect(usesLine(asked)).toBe("This lets the app show the Agent's work panel when it works by this app's setup, with what you fill in and what came out, and fill in its boxes. It does not see the chat itself.");
     expect(addedUses(ALL, ALL, [])).toEqual([]);
   });
 

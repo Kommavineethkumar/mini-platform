@@ -249,7 +249,7 @@ export function useProblems(html: string, catalog: readonly CatalogAction[] | un
 export const INVOKE_REASON = "Read what you already keep in your other apps, to show it here. It cannot change anything there.";
 
 /** The same for an app that also has a setup for the Agent. */
-export const AGENT_REASON = "Show what the Agent does when it works by this app's setup, and fill in its boxes there.";
+export const AGENT_REASON = "Show the Agent's work panel when it works by this app's setup, and fill in its boxes there.";
 
 /**
  * The `actions.invoke` capability for an app's manifest: the exact ids its script names, and nothing when it names
@@ -298,7 +298,7 @@ export function usesLine(asked: readonly AskedUse[]): string {
   const reads = asked.filter((u) => !AGENT_WORK_IDS.includes(u.id)), agent = reads.length < asked.length;
   return [
     reads.length ? `This lets the app ${usesSentence(reads)}. It can only read, never change anything there.` : "",
-    agent ? `This lets the app show what the Agent does when it works by ${reads.length ? "the app's" : "this app's"} setup, and fill in its boxes there. It sees nothing of what you and the Agent say.` : "",
+    agent ? `This lets the app show the Agent's work panel when it works by ${reads.length ? "the app's" : "this app's"} setup, with what you fill in and what came out, and fill in its boxes. It does not see the chat itself.` : "",
   ].filter(Boolean).join(" ");
 }
 

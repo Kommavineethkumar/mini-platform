@@ -133,7 +133,7 @@ function Choice({ c, w, n, onSay }: { c: Controller; w: WorkState; n: WorkNote; 
   return (
     <li>
       {n.about && <div class="muted wp-small">{n.about}</div>}
-      <div class="wp-row"><b class="wp-grow">{now}</b>{n.changed ? <Pill>You chose this</Pill> : n.hard && <Pill kind="warn">Hard to undo</Pill>}</div>
+      <div class="wp-row"><b class="wp-grow">{now}</b>{n.changed ? <Pill>{n.changed.by ? `From ${n.changed.by}` : "You chose this"}</Pill> : n.hard && <Pill kind="warn">Hard to undo</Pill>}</div>
       {n.why && !n.changed && <div class="wp-small">{n.why}</div>}
       {from.length > 0 && !n.changed && <div class="muted wp-small">From your answer: “{from[0]!.said}”</div>}
       {others.length > 0 && (
@@ -158,7 +158,7 @@ function Guess({ c, n }: { c: Controller; n: WorkNote }) {
   return (
     <li>
       <div class="wp-row"><span class="wp-grow">{n.text}</span>{!n.changed && !fixing && <Button size="sm" kind="ghost" label={`Not so: ${n.text}`} onClick={() => setFixing(true)}>Not so</Button>}</div>
-      {n.changed ? <div class="wp-small">You said: {n.changed.to}</div> : n.other && <div class="muted wp-small">If not: {n.other}</div>}
+      {n.changed ? <div class="wp-small">{n.changed.by ? `From ${n.changed.by}` : "You said"}: {n.changed.to}</div> : n.other && <div class="muted wp-small">If not: {n.other}</div>}
       {fixing && !n.changed && (
         <form class="wp-form" onSubmit={(e) => { e.preventDefault(); if (text.trim()) void c.workPanel.instead(n.id, text); setFixing(false); }}>
           <Field label="What is right?" value={text} onInput={setText} />

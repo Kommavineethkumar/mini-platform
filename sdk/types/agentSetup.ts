@@ -148,5 +148,7 @@ export interface AppWork {
   found: { text: string; shown: boolean }[];
   varies: { text: string; pin?: string }[];
   learned: string[];
+  /** A task here read something private, so what it found, chose and learned is left out. */
+  hidden?: true;
   done?: { text: string; met: { what: string; state: string }[]; left: string[] };
 }
