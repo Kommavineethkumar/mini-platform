@@ -32,10 +32,12 @@ what the page had read before it was there (reads of its own site only). For eac
 * **A value that lets somebody in never leaves the page.** A token, key or session is recognised by its name and its look, and the recorder looks for **where the page
   keeps it**: a cookie, local or session storage, a meta tag, a hidden field, JSON or a script on the page, the answer of an earlier read, or made new each time (a
   request id). Only that place is noted. A value found nowhere makes the call one that "can't be used", and says so.
-* **A call with a password typed on the page is dropped whole.** So are ads, visitor counters and files.
+* **A call with a password typed on the page is dropped whole**, however it is written in the call, and also after "show" turned the box into one like any other. So
+  is one with a value that is named as a password, a PIN or a card number. So are ads, visitor counters and files.
 * **Calls that are the same but for their values are one call.** What differed, what the person typed, and ids become its blanks, with the label of the
   box it was typed in as its name.
-* **Read or change** comes from the method, the words in the address and, for GraphQL, the text of the query. When in doubt it is a change. The person can say
+* **Read or change** comes from the method, the words in the address and, for GraphQL, the text of the query, of all of them when several go at once. A GraphQL call known by a number only, or by
+  a name that is not plainly a look, is a change. When in doubt it is a change. The person can say
   that it only looks; the Agent can't.
 
 ## A call is data (`core/types.ts`, `core/define.ts`)
@@ -50,19 +52,23 @@ blocks can't be learned or called.
    script can read, go along as they always do, and the site sees its own page asking.
 2. Which page: `/robots.txt`, the smallest there is, when the call needs only cookies and storage; the page it was learned on when it needs a token off that page. A site
    whose smallest page may ask for nothing (its content security policy) gets the page.
-3. The page is held for 90 seconds, at most three at a time, so the next call costs one request. The host asks the Browser to close it (`held`, `sweep`).
+3. The page is held for a minute and a half after the last call (three at most, once nothing is at work in them), so the next call costs one request. The host asks the
+   Browser to close it (`held`, `sweep`), every 95 seconds. Calls that come at the same moment wait for one page.
 4. **A change is sent once.** If the site refused it because an old page's token had run out (401, 403, 419 or the value is gone), it is made once more from a new page, since
-   nothing was done. If no answer came, `done` is `unknown`, and it stays at that.
+   nothing was done. If no answer came, or the site led on to another page, or a sign-in page stands where the answer should, `done` is `unknown`, and it stays at that.
+   A page that does not take the call within 8 seconds doesn't begin it any more.
 5. The answer is read against what it looked like when it was learned. A sign-in page, a changed site, a refusal with the site's own words, "too many" and a lost answer are told
-   apart, in a sentence for the person. Tokens in an answer are covered.
+   apart, in a sentence for the person. Tokens in an answer are covered. An answer that a blocked site gave in the end goes to nobody.
 6. At most 60 calls a minute to one site, by everybody together.
 
 ## Who may call it
 
-* **An app** declares `web.api`. Reading with an API is asked about once for each app and API ("Read from shop.example as you"). A change is asked about **each time**, with what would be
-  sent on the card, and "Allow once" leads. "Always" is for that app and that call as it is: the grant holds a fingerprint of the call, so one that is learned anew or edited is asked about again. The
+* **An app** declares `web.api`. Reading with an API is asked about once for each app and API ("Read from shop.example as you"). A change is asked about **each time**, with all that would be
+  sent on the card: every value whole, between quotation marks, so that none can pass for the next one, and "Allow once" leads. "Always" is for that app and that call as it is: the grant holds a fingerprint of the call, so one that is learned anew or edited is asked about again. The
   Browser is given the same text back with the yes, so a call that changed while the question stood is not made.
-* **An app sees names**: which calls, what they take, what they answered. Never an address or how it is done. A name it may not know is "not found".
+* **An app sees names**: which calls, what they take, what they answered. Never an address or how it is done. Until the person let it use an API, a wrong site, a wrong call and a wrong
+  input all get the same "not found". (A call that fits does raise the question, and so shows that there is one.)
+* **A yes is for one API**, by a number of its own. The same site in another workspace or another profile, or learned again after it was removed, is asked about.
 * **An agent working through an app** reads what that app may read, changes nothing, and never raises a question.
 * **Mini's Agent** has the Browser's own actions. It uses only the APIs the person turned on for it, is asked about before each change as itself, and must say on the card exactly what is sent. It
   learns only in its own tabs, with their sign-in; the person's tabs are lent for one task, and an API outlives the task.

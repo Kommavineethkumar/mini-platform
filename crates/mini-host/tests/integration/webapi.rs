@@ -81,7 +81,7 @@ fn shop() -> Value {
     let call = |name: &str, title: &str, effect: &str, inputs: Value, send: Value| {
         json!({ "name": name, "title": title, "effect": effect, "inputs": inputs, "send": send, "at": {}, "before": [], "page": format!("{SITE}/orders"), "light": true, "answer": { "kind": "json" }, "madeAt": 1 })
     };
-    json!({ "v": 1, "id": "shop.example", "name": "Made-up shop", "origin": SITE, "as": { "who": "person" }, "agent": false, "createdAt": 1, "changedAt": 1, "calls": [
+    json!({ "v": 1, "id": "shop.example", "uid": "u_made_up_shop_1", "name": "Made-up shop", "origin": SITE, "as": { "who": "person" }, "agent": false, "createdAt": 1, "changedAt": 1, "calls": [
         call("orders", "Orders", "read", json!([]), send("GET", json!(["api", "orders"]), Value::Null)),
         call("cancel_order", "Cancel an order", "change", json!([{ "id": "order", "name": "Order", "kind": "text", "example": "7" }]), send("POST", json!(["api", "cancel"]), json!({ "order": { "$mini": "in", "id": "order" } }))),
     ] })
@@ -227,10 +227,13 @@ async fn reading_is_asked_about_once_for_each_app() {
     assert_eq!((st, r["error"]["code"].as_str()), (403, Some("capability_not_declared")), "{r}");
     // An app learns nothing of what the person made, and guessing tells it no more.
     assert_eq!(t.cap(&one, "list", json!({})).await, (200, json!({ "apis": [] })));
-    for guess in [json!({ "api": "bank.example", "call": "orders" }), json!({ "api": "shop.example", "call": "nothing" })] {
+    let mut told = Vec::new();
+    for guess in [json!({ "api": "bank.example", "call": "orders" }), json!({ "api": "shop.example", "call": "nothing" }), json!({ "api": "shop.example", "call": "orders", "input": { "zz": 1 } })] {
         let (st, r) = t.cap(&one, "call", guess).await;
-        assert_eq!((st, r["error"]["message"].as_str()), (404, Some("There is no such website API or call here.")), "{r}");
+        assert_eq!(st, 404, "{r}");
+        told.push(r["error"].clone());
     }
+    assert!(told.iter().all(|e| *e == told[0]) && !told[0].to_string().contains("shop.example"), "{told:?}");
 
     let (req, (st, r)) = t.answered(&one, read(), "deny").await;
     assert_eq!((st, r["error"]["code"].as_str()), (403, Some("request_denied")), "{r}");
@@ -254,9 +257,9 @@ async fn reading_is_asked_about_once_for_each_app() {
 
     // The person sees who may use it, and takes it back.
     let browser = t.token(BROWSER).await;
-    assert_eq!(t.cap(&browser, "users", json!({ "id": "shop.example" })).await.1, json!({ "users": [{ "appId": "dev.test.two", "name": "two", "changes": [] }] }));
-    assert_eq!(t.cap(&two, "users", json!({ "id": "shop.example" })).await.0, 404, "only the Browser asks that");
-    assert_eq!(t.cap(&browser, "stop", json!({ "id": "shop.example", "appId": "dev.test.two" })).await.1["stopped"], true);
+    assert_eq!(t.cap(&browser, "users", json!({ "uid": "u_made_up_shop_1" })).await.1, json!({ "users": [{ "appId": "dev.test.two", "name": "two", "changes": [] }] }));
+    assert_eq!(t.cap(&two, "users", json!({ "uid": "u_made_up_shop_1" })).await.0, 404, "only the Browser asks that");
+    assert_eq!(t.cap(&browser, "stop", json!({ "uid": "u_made_up_shop_1", "appId": "dev.test.two" })).await.1["stopped"], true);
     assert_eq!(t.cap(&two, "list", json!({})).await.1, json!({ "apis": [] }));
 }
 
@@ -280,6 +283,13 @@ async fn a_change_is_asked_about_each_time_and_goes_out_once() {
     // The next one is asked about too, and a no sends nothing.
     let (_, (st, _)) = t.answered(&app, cancel("8"), "deny").await;
     assert_eq!((st, t.sent().len()), (403, 0));
+    // All that is sent is on the card, whatever its length, and what looks like a secret hides only itself.
+    let long = format!("{} AND WIRE 5000", "all is well ".repeat(60));
+    let (req, _) = t.answered(&app, cancel(&long), "deny").await;
+    let card = &req["detail"]["card"];
+    assert!(card["preview"]["text"].as_str().is_some_and(|p| p.contains("AND WIRE 5000”")) && card["preview"]["more"].is_null(), "{card}");
+    assert!(!req["summary"].as_str().unwrap().contains("all is well"), "{req}");
+
     // No answer came: said as it is, and not sent a second time.
     *t.pages.said.lock().unwrap() = Some(json!({ "gone": true }));
     let (_, (_, r)) = t.answered(&app, cancel("9"), "allow_once").await;
@@ -298,6 +308,19 @@ async fn a_change_is_asked_about_each_time_and_goes_out_once() {
     let (st, r) = t.cap(&app, "call", cancel("7")).await;
     assert_eq!((st, t.sent().len()), (200, 1), "{r}");
 
+    // The same site learned anew, in another profile or after it was removed, is another one: neither yes is for it.
+    let mut anew = shop();
+    anew["uid"] = json!("u_made_up_shop_2");
+    t.keep(anew).await;
+    t.sent();
+    let (_, (st, _)) = t.answered(&app, read(), "deny").await;
+    assert_eq!((st, t.sent().len()), (403, 0));
+    let (_, (st, _)) = t.answered(&app, cancel("7"), "deny").await;
+    assert_eq!((st, t.sent().len()), (403, 0));
+    // And with no yes to it, the app is told nothing of what was wrong with a call.
+    assert_eq!(t.cap(&app, "call", json!({ "api": "shop.example", "call": "nothing" })).await.0, 404);
+    t.keep(shop()).await;
+
     // What can't be sent is refused before anybody is asked.
     for input in [json!({}), json!({ "order": "7", "more": 1 })] {
         assert_eq!(t.cap(&app, "call", json!({ "api": "shop.example", "call": "cancel_order", "input": input })).await.0, 400);
@@ -315,6 +338,9 @@ async fn an_agent_reads_through_an_app_only_what_that_app_may_and_changes_nothin
     };
     let r = agent(read()).await;
     assert_eq!(r["output"]["detail"]["reason"], "not_allowed_yet", "{r}");
+    // Whether there is such an API at all, an agent learns no more than the app does.
+    let none = agent(json!({ "api": "bank.example", "call": "orders" })).await;
+    assert_eq!(none["output"], r["output"]);
     t.answered(&app, read(), "allow_always").await;
     t.answered(&app, cancel("7"), "allow_always").await;
     t.sent();

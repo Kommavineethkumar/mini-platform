@@ -49,9 +49,8 @@ export async function startApi(tab: OpenTab): Promise<void> {
   stopListening = () => { over = true; clearTimeout(timer); hush(); };
   listening.value = { tabId, state: "listening", heard: null };
   const [{ Listener }, { trackerFor }] = await Promise.all([import("./siteApi/listen"), import("./pagecalls/live")]);
-  const ear = new Listener((script) => evalIn(tabId, script), trackerFor);
+  const never = await neverKept().catch(() => null), ear = new Listener((script) => evalIn(tabId, script), trackerFor, (url) => never !== null && !onNeverList(url, never) && !blockedByOrg(url));
   hush = () => void ear.stop();
-  const never = await neverKept().catch(() => null);
   const go = async (): Promise<void> => {
     if (over) return;
     const now = tabs.peek().tabs.find((t) => t.id === tabId);
@@ -135,8 +134,8 @@ export async function removeApi(api: string): Promise<string> {
 }
 export async function undoApi(api: string): Promise<void> { await call("undo", { api }); await loadApis(); }
 
-export async function usersOf(id: string): Promise<ApiUser[]> { const { users } = await mini.cap<{ users: ApiUser[] }>("web.api", "users", { id }); return Array.isArray(users) ? users : []; }
-export const stopUser = (id: string, appId: string): Promise<unknown> => mini.cap("web.api", "stop", { id, appId });
+export async function usersOf(uid: string): Promise<ApiUser[]> { const { users } = await mini.cap<{ users: ApiUser[] }>("web.api", "users", { uid }); return Array.isArray(users) ? users : []; }
+export const stopUser = (uid: string, appId: string): Promise<unknown> => mini.cap("web.api", "stop", { uid, appId });
 /** Builder, with the words for an app that uses this one in the box. Nothing is made until the person presses there. */
 export async function makeAppWithApi(a: Pick<ShownApi, "id" | "name" | "site" | "calls">): Promise<void> {
   const does = a.calls.slice(0, 6).map((c) => `“${c.title.replace(/[“”"]/g, "")}”`).join(", ");

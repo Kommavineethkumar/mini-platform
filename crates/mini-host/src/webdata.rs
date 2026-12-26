@@ -243,6 +243,7 @@ async fn allowed(state: &S, call: &CapCall, app: &InstalledApp, f: &Found) -> Mi
         summary: format!("{} wants to read “{}” from {from}", app.manifest.name, f.name),
         what: format!("Read “{}”", f.name),
         what_sub: None,
+        sends: Vec::new(),
         where_sub: if others.is_empty() { "Mini fetches it, signed in nowhere".into() } else { format!("Its rows come from {}. Signed in nowhere", others.join(", ")) },
         undo_sub: "You can take this back at any time",
         title: format!("Read “{}” from {from}", f.name),

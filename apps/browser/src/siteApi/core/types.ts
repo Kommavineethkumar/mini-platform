@@ -60,6 +60,7 @@ export interface ApiCall {
 export interface SiteApi {
   v: 1;
   /** `shop.example`, or `shop.example-2` for a second one. */ id: string;
+  /** This one and no other: a yes is given to it, not to whatever has its name in another workspace, another profile or later on. */ uid: string;
   name: string;
   /** The page's own origin: calls are made from there. */ origin: string;
   /** Whose sign-in it is: the person's (in one of their profiles) or that of the Agent's own tabs. */

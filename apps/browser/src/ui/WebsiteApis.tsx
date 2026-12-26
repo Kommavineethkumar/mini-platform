@@ -150,14 +150,14 @@ function Call({ a, c, onOpen }: { a: SavedApi; c: ShownCall; onOpen(url: string)
 /** Who may use it. Each is one press, and one to take it back. */
 function Uses({ a }: { a: SavedApi }) {
   const [users, setUsers] = useState<ApiUser[]>([]), [busy, setBusy] = useState("");
-  const load = () => usersOf(a.id).then(setUsers, () => {});
+  const load = () => usersOf(a.uid).then(setUsers, () => {});
   useEffect(() => { void load(); }, [a.id]);
   const does = async (what: string, run: () => Promise<unknown>) => { setBusy(what); try { await run(); } catch (e) { sorry(e, "That didn’t work. Try again."); } finally { setBusy(""); } };
   return (
     <section class="sd-uses" aria-label="Who can use it">
       <h2 class="sec-title">Who can use it</h2>
       <SettingRow first title="Mini’s Agent" sub="It asks you before it changes anything there." control={<Toggle on={a.agent} label="Mini’s Agent" onChange={(agent) => void does("agent", () => editApi(a.id, { agent }))} />} />
-      {users.map((u) => <SettingRow key={u.appId} title={u.name} sub={u.changes.length ? `You always allow it to do ${u.changes.map((c) => `“${c}”`).join(", ")}.` : "It can read, and asks you before it changes anything."} control={<Button size="sm" label={`Stop ${u.name} from using it`} busy={busy === u.appId} onClick={() => void does(u.appId, async () => { await stopUser(a.id, u.appId); await load(); })}>Stop</Button>} />)}
+      {users.map((u) => <SettingRow key={u.appId} title={u.name} sub={u.changes.length ? `You always allow it to do ${u.changes.map((c) => `“${c}”`).join(", ")}.` : "It can read, and asks you before it changes anything."} control={<Button size="sm" label={`Stop ${u.name} from using it`} busy={busy === u.appId} onClick={() => void does(u.appId, async () => { await stopUser(a.uid, u.appId); await load(); })}>Stop</Button>} />)}
       <SettingRow title="An app of your own" sub="Builder makes an app that uses it." control={<Button size="sm" busy={busy === "app"} onClick={() => void does("app", () => makeAppWithApi(a))}>Make an app</Button>} />
     </section>
   );

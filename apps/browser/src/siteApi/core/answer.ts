@@ -31,10 +31,12 @@ export function shapeLine(s: Shape | undefined, max = 400): string {
   return t.length > max ? `${t.slice(0, max)}…` : t;
 }
 
-const DOOR = /(?:access|refresh|id|auth|session|csrf|xsrf|api|bearer)[-_]?(?:token|key|secret)|^(?:token|jwt|password|secret|authorization|cookie|sid)$/i, JWT = /^[\w-]{16,}\.[\w-]{16,}\.[\w-]*$/;
+const DOOR = /(?:access|refresh|id|auth|session|api|bearer|private)[-_]?(?:token|key|secret)|csrf|xsrf|session[-_]?(?:id|key)|secret$|passw|passphrase|^(?:jwt|authorization|cookie|sid|jsessionid|phpsessid)$/i;
+/** Any token but the one that only says where the next page of a list begins. */
+const TOKEN = /token$/i, NEXT = /(?:page|next|prev(?:ious)?|cursor|continu\w*|sync|offset)[-_]?token$/i, JWT = /^[\w-]{16,}\.[\w-]{16,}\.[\w-]*$/;
 /** The answer without what would let its reader in as the person. */
 export function covered(v: unknown, name = ""): unknown {
-  if (typeof v === "string") return (DOOR.test(name) && v.length > 5) || JWT.test(v) ? "…" : v;
+  if (typeof v === "string") return ((DOOR.test(name) || (TOKEN.test(name) && !NEXT.test(name))) && v.length > 5) || JWT.test(v) ? "…" : v;
   if (Array.isArray(v)) return v.map((x) => covered(x, name));
   if (v && typeof v === "object") return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, covered(x, k)]));
   return v;
@@ -65,21 +67,24 @@ export function answered(r: RunSaid, look: AnswerLook, effect: Effect): Answered
     if (r.status) return { ok: false, problem: r.status === 401 || r.status === 403 ? "signed_out" : r.status === 429 ? "slow_down" : r.status >= 500 ? "site_error" : "site_changed", status: r.status, done: "no" };
     return { ok: false, problem: r.late ? "slow" : r.offline ? "offline" : "site_error", done: r.sent && effect === "change" ? "unknown" : "no" };
   }
-  const status = r.status ?? 0, text = r.text ?? "", json = /json/.test(r.type ?? "") || (/^\s*[[{)]/.test(text) && !/html/.test(r.type ?? "")) ? parse(text) : undefined, wait = Number(r.wait);
+  // Only the first answer to a change says what became of it. One that led on to another page may have done it before.
+  const undone: Done = effect === "change" && r.moved_on ? "unknown" : "no", status = r.status ?? 0, text = r.text ?? "", json = /json/.test(r.type ?? "") || (/^\s*[[{)]/.test(text) && !/html/.test(r.type ?? "")) ? parse(text) : undefined, wait = Number(r.wait);
   const no = (problem: ApiProblem, d: Done, says?: string): Answered => ({ ok: false, problem, status, done: d, ...(says ? { says } : {}), ...(json !== undefined ? { data: covered(json) } : {}), ...(Number.isFinite(wait) && wait > 0 ? { retryAfter: Math.min(wait, 86_400) } : {}) });
-  if (status === 429) return no("slow_down", "no");
-  if (status === 401 || status === 419) return no("signed_out", "no");
-  if (status === 404 || status === 410) return no(json !== undefined ? "refused" : "site_changed", "no", saidWhy(json));
+  if (status === 429) return no("slow_down", undone);
+  if (status === 401 || status === 419) return no("signed_out", undone);
+  if (status === 404 || status === 410) return no(json !== undefined ? "refused" : "site_changed", undone, saidWhy(json));
   if (status >= 500) return no("site_error", effect === "change" ? "unknown" : "no", saidWhy(json));
   const page = /html/.test(r.type ?? "") || (!r.type && /^\s*</.test(text));
-  const door = page && (SIGN_IN.test(r.url ?? "") || (/<input\b[^>]*\btype\s*=\s*["']?password\b/i.test(text) && look.kind !== "page"));
-  // Sent on to the sign-in in place of the answer: the site did nothing with the call.
-  if (door) return no("signed_out", "no");
-  if (status === 403) return no("refused", "no", saidWhy(json));
-  if (status >= 400) return no("refused", "no", saidWhy(json) ?? (page ? firstWords(text, r.url) : text.slice(0, 200).trim() || undefined));
+  // Where it was led to counts, not the name of the site it was sent to: `account.shop.example` answers from there when all is well.
+  const door = page && ((!!r.moved_on && SIGN_IN.test(r.url ?? "")) || (/<input\b[^>]*\btype\s*=\s*["']?password\b/i.test(text) && look.kind !== "page"));
+  // A sign-in in place of the answer. Most sites did nothing with the call then, but nobody can tell.
+  if (door) return no("signed_out", effect === "change" && status < 400 ? "unknown" : undone);
+  if (status === 403) return no("refused", undone, saidWhy(json));
+  if (status >= 400) return no("refused", undone, saidWhy(json) ?? (page ? firstWords(text, r.url) : text.slice(0, 200).trim() || undefined));
   // GraphQL says "200" and then what went wrong.
-  const errors = json && typeof json === "object" && !Array.isArray(json) ? (json as { errors?: unknown; data?: unknown }) : null;
-  if (errors && Array.isArray(errors.errors) && errors.errors.length && (errors.data === null || errors.data === undefined)) return no(/unauth|not logged|sign.?in|session/i.test(saidWhy(errors.errors) ?? "") ? "signed_out" : "refused", "no", saidWhy(errors.errors));
+  const bad = (Array.isArray(json) ? json : [json]).map((x) => (x && typeof x === "object" ? (x as { errors?: unknown; data?: unknown }) : {})).find((x) => Array.isArray(x.errors) && x.errors.length && nothing(x.data));
+  // Without `data` it was turned down before it began. With an empty one it had begun, and something in it failed.
+  if (bad) return no(/unauth|not logged|sign.?in|session/i.test(saidWhy(bad.errors) ?? "") ? "signed_out" : "refused", effect === "change" && (bad.data !== undefined || Array.isArray(json)) ? "unknown" : undone, saidWhy(bad.errors));
   if (r.big) return { ok: false, problem: "too_large", status, done: done(true) };
   if (look.kind === "json") {
     if (json === undefined) return text.trim() || effect === "read" ? { ok: false, problem: "site_changed", status, done: done(true) } : { ok: true, status, data: null };
@@ -88,7 +93,9 @@ export function answered(r: RunSaid, look: AnswerLook, effect: Effect): Answered
     return { ok: true, status, data: covered(json) };
   }
   if (json !== undefined) return { ok: true, status, data: covered(json) };
-  if (page) { const p = readHtml(text, r.url ?? ""); return { ok: true, status, data: { title: p.title, text: p.lines.join("\n").slice(0, 60_000), address: r.url } }; }
+  if (page) { const p = readHtml(text, r.url ?? ""); return { ok: true, status, data: { title: p.title, text: p.lines.join("\n").slice(0, 60_000) } }; }
   return { ok: true, status, data: text ? text.slice(0, 200_000) : null };
 }
+/** Of what was asked for, none came. */
+const nothing = (data: unknown): boolean => data === null || data === undefined || (typeof data === "object" && !Array.isArray(data) && Object.values(data).every((x) => x === null));
 const firstWords = (html: string, url = ""): string | undefined => readHtml(html, url).lines.slice(0, 3).join(" ").slice(0, 300) || undefined;

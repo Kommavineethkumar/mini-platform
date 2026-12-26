@@ -53,9 +53,15 @@ fn lock(w: &WebApi) -> MutexGuard<'_, Inner> {
 #[derive(Debug, Clone, Deserialize)]
 struct Api {
     id: String,
+    /// This one and no other: another workspace, another profile, or the same site learned after this was removed, has another. A yes is given
+    /// to this.
+    uid: String,
     name: String,
     site: String,
     sites: Vec<String>,
+    /// It is the sign-in of one of the person's other profiles.
+    #[serde(default)]
+    profile: bool,
 }
 #[derive(Debug, Clone, Deserialize)]
 struct Call {
@@ -64,12 +70,26 @@ struct Call {
     name: String,
     title: String,
     effect: String,
-    says: String,
+    /// What it would send: every input by its name, whole.
+    #[serde(default)]
+    sends: Vec<Sent>,
+}
+#[derive(Debug, Clone, Deserialize)]
+struct Sent {
+    name: String,
+    value: String,
+}
+#[derive(Debug, Deserialize)]
+struct Wrong {
+    code: String,
+    message: String,
 }
 #[derive(Debug, Deserialize)]
 struct Found {
     api: Api,
-    call: Call,
+    call: Option<Call>,
+    /// Why there is no `call`: it has no such name, or what was given does not fit it.
+    wrong: Option<Wrong>,
 }
 
 async fn browser(state: &S, ctx: &Context, ask: Value, within: Duration) -> MiniResult<Value> {
@@ -77,19 +97,23 @@ async fn browser(state: &S, ctx: &Context, ask: Value, within: Duration) -> Mini
 }
 
 fn covers(api: &Api, c: &Value) -> bool {
-    c["api"] == json!(api.id) && c["sites"].as_array().is_some_and(|had| api.sites.iter().all(|s| had.iter().any(|h| h == s)))
+    c["api"] == json!(api.id) && c["uid"] == json!(api.uid) && c["sites"].as_array().is_some_and(|had| api.sites.iter().all(|s| had.iter().any(|h| h == s)))
 }
 fn may_read(state: &S, app: &InstalledApp, api: &Api) -> MiniResult<bool> {
     Ok(net_ask::said_yes(state, app, API_READ, &|c| covers(api, c))?.is_some())
 }
+/// The person let this app use it in some way, so it may be told what is wrong with a call.
+fn uses(state: &S, app: &InstalledApp, api: &Api) -> MiniResult<bool> {
+    Ok(yeses(state, &api.uid)?.iter().any(|g| g.app_id == app.id))
+}
 /// The lasting yeses to one API, of every app.
-fn yeses(state: &S, id: &str) -> MiniResult<Vec<Grant>> {
-    Ok(state.store.grant_list(None)?.into_iter().filter(|g| matches!(g.capability.as_str(), API_READ | API_CHANGE) && g.decision == RuleDecision::Allow && !id.is_empty() && g.constraints["api"] == json!(id)).collect())
+fn yeses(state: &S, uid: &str) -> MiniResult<Vec<Grant>> {
+    Ok(state.store.grant_list(None)?.into_iter().filter(|g| matches!(g.capability.as_str(), API_READ | API_CHANGE) && g.decision == RuleDecision::Allow && !uid.is_empty() && g.constraints["uid"] == json!(uid)).collect())
 }
 
 /// Allowed before, or the person is asked now.
-async fn allowed(state: &S, call: &CapCall, app: &InstalledApp, f: &Found) -> MiniResult<()> {
-    let (api, what, name) = (&f.api, &f.call, &app.manifest.name);
+async fn allowed(state: &S, call: &CapCall, app: &InstalledApp, api: &Api, what: &Call) -> MiniResult<()> {
+    let name = &app.manifest.name;
     let change = what.effect != "read";
     let refused = |message: String, reason: &str| Err(MiniError::forbidden(message).with_detail(json!({ "reason": reason, "api": api.id, "call": what.name })));
     if call.actor.is_agentic() {
@@ -100,27 +124,28 @@ async fn allowed(state: &S, call: &CapCall, app: &InstalledApp, f: &Found) -> Mi
             return refused(format!("The person has not let {name} use {} yet. They are asked when they open the app themselves.", api.id), "not_allowed_yet");
         }
     }
-    let no_key = format!("{} {} {}", app.id, api.id, if change { what.name.as_str() } else { "" });
+    let no_key = format!("{} {} {}", app.id, api.uid, if change { what.name.as_str() } else { "" });
     // A change is refused one at a time: the next one may be another matter, and the person pressed for it.
     if !change && lock(&state.webapi).refused.get(&no_key).is_some_and(|at| now_ms() - at < NO_MS) {
         return refused(format!("You did not let {name} use {}.", api.id), "said_no");
     }
     let sites = { let mut s = api.sites.clone(); s.sort(); s };
     let others: Vec<&str> = api.sites.iter().filter(|s| **s != api.site).map(String::as_str).collect();
-    let as_you = "As you, if you are signed in there. The app never gets your sign-in";
-    let where_sub = if others.is_empty() { as_you.to_string() } else { format!("As you, if you are signed in there. It also asks {}", others.join(", ")) };
+    let as_you = if api.profile { "As you, with the sign-in of your other profile" } else { "As you, if you are signed in there" };
+    let where_sub = if others.is_empty() { format!("{as_you}. The app never gets your sign-in") } else { format!("{as_you}. It also asks {}", others.join(", ")) };
     let question = if change {
         Question {
             capability: API_CHANGE,
             kind: RequestKind::Capability,
-            constraints: json!({ "api": api.id, "call": what.name, "how": hex::encode(Sha256::digest(what.how.as_bytes())), "sites": sites, "site": api.site, "name": what.title }),
+            constraints: json!({ "api": api.id, "uid": api.uid, "call": what.name, "how": hex::encode(Sha256::digest(what.how.as_bytes())), "sites": sites, "site": api.site, "name": what.title }),
             // A call that was learned anew, or is made another way, is another thing to say yes to.
-            same: &["api", "call", "how"],
+            same: &["api", "uid", "call", "how"],
             host: api.site.clone(),
             place: api.site.clone(),
-            summary: format!("{name} wants to do “{}” on {}{}", what.title, api.site, if what.says.is_empty() { String::new() } else { format!(": {}", what.says) }),
+            summary: format!("{name} wants to do “{}” on {}", what.title, api.site),
             what: what.title.clone(),
-            what_sub: (!what.says.is_empty()).then(|| what.says.clone()),
+            what_sub: None,
+            sends: what.sends.iter().map(|s| (s.name.clone(), s.value.clone())).collect(),
             where_sub,
             undo_sub: "The site has it then",
             title: format!("“{}” on {}", what.title, api.site),
@@ -129,13 +154,14 @@ async fn allowed(state: &S, call: &CapCall, app: &InstalledApp, f: &Found) -> Mi
         Question {
             capability: API_READ,
             kind: RequestKind::Capability,
-            constraints: json!({ "api": api.id, "sites": sites, "site": api.site, "name": api.name }),
-            same: &["api", "sites"],
+            constraints: json!({ "api": api.id, "uid": api.uid, "sites": sites, "site": api.site, "name": api.name }),
+            same: &["api", "uid", "sites"],
             host: api.site.clone(),
             place: api.site.clone(),
             summary: format!("{name} wants to read from {} as you", api.site),
             what: format!("Read what you see on {}", api.site),
             what_sub: Some(format!("Now: “{}”. Anything it would change is asked about each time", what.title)),
+            sends: Vec::new(),
             where_sub,
             undo_sub: "You can take this back at any time",
             title: format!("Read from {} as you", api.site),
@@ -183,16 +209,30 @@ pub(crate) async fn call(state: &S, app: &InstalledApp, call: CapCall) -> MiniRe
             if !(input.is_object() || input.is_null()) || input.to_string().len() > MAX_INPUT {
                 return Err(MiniError::invalid("`input` is an object with a value for each of the call's inputs."));
             }
-            let found = browser(state, &call.context, json!({ "op": "find", "api": api, "call": name, "input": input }), FIND_TIMEOUT).await;
-            let known = |id: &str| -> MiniResult<bool> { Ok(!yeses(state, id)?.into_iter().any(|g| g.app_id == app.id)) };
-            let f: Found = match found {
-                Ok(v) => serde_json::from_value(v).map_err(|_| MiniError::internal("The Browser did not say what this call is."))?,
-                // What there is instead is said only to an app that may see it.
-                Err(e) if e.code == ErrorCode::NotFound && !apps::is_first_party(app) && known(api)? => return Err(MiniError::not_found("There is no such website API or call here.")),
+            let found: MiniResult<Found> = match browser(state, &call.context, json!({ "op": "find", "api": api, "call": name, "input": input }), FIND_TIMEOUT).await {
+                Ok(v) => serde_json::from_value(v).map_err(|_| MiniError::internal("The Browser did not say what this call is.")),
+                Err(e) => Err(e),
+            };
+            // An app that may not use an API is not told that it is there, what it can be asked, or what else the person has.
+            let trusted = apps::is_first_party(app) && !call.actor.is_agentic();
+            let unknown = || {
+                if call.actor.is_agentic() {
+                    let text = format!("The person has not let {} use a website API of that name. They are asked when they open the app themselves.", app.manifest.name);
+                    return MiniError::forbidden(text).with_detail(json!({ "reason": "not_allowed_yet" }));
+                }
+                MiniError::not_found("There is no such website API or call here, or the input does not fit it. The person decides what an app gets to know of the ones there are.")
+            };
+            let (api_of, what) = match found {
+                Ok(Found { api: a, call: Some(c), .. }) if trusted || !call.actor.is_agentic() || uses(state, app, &a)? => (a, c),
+                Ok(Found { api: a, wrong: Some(w), .. }) if trusted || uses(state, app, &a)? => {
+                    return Err(if w.code == "not_found" { MiniError::not_found(w.message) } else { MiniError::invalid(w.message) });
+                }
+                Ok(_) => return Err(unknown()),
+                Err(e) if e.code == ErrorCode::NotFound && !trusted => return Err(unknown()),
                 Err(e) => return Err(e),
             };
-            allowed(state, &call, app, &f).await?;
-            browser(state, &call.context, json!({ "op": "call", "appId": app.id, "api": api, "call": name, "input": input, "how": f.call.how }), CALL_TIMEOUT).await?
+            allowed(state, &call, app, &api_of, &what).await?;
+            browser(state, &call.context, json!({ "op": "call", "appId": app.id, "api": api, "uid": api_of.uid, "call": name, "input": input, "how": what.how }), CALL_TIMEOUT).await?
         }
         // The Browser holds a page open for the next call and has nobody to close it later.
         "held" if own => {
@@ -215,7 +255,7 @@ pub(crate) async fn call(state: &S, app: &InstalledApp, call: CapCall) -> MiniRe
         // Which apps may use one, for the Browser's page about it, and taking that back there. The same yeses stand in Settings.
         "users" if own => {
             let mut users: Vec<Value> = Vec::new();
-            for g in yeses(state, text(args, "id"))? {
+            for g in yeses(state, text(args, "uid"))? {
                 let change = (g.capability == API_CHANGE).then(|| g.constraints["name"].clone());
                 if let Some(u) = users.iter_mut().find(|u| u["appId"] == json!(g.app_id)) {
                     if let (Some(c), Some(l)) = (change, u["changes"].as_array_mut()) { l.push(c) }
@@ -233,7 +273,7 @@ pub(crate) async fn call(state: &S, app: &InstalledApp, call: CapCall) -> MiniRe
             }
             let from = text(args, "appId");
             let mut stopped = false;
-            for g in yeses(state, text(args, "id"))?.into_iter().filter(|g| g.app_id == from) {
+            for g in yeses(state, text(args, "uid"))?.into_iter().filter(|g| g.app_id == from) {
                 crate::trust::revoke(state, &format!("grant:{}", g.id))?;
                 stopped = true;
             }

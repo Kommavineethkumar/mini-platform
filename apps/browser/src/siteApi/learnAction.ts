@@ -6,7 +6,7 @@ import { scanAll, untrustedEnvelope } from "../core/injection";
 import { onNeverList } from "../core/neverList";
 import { trackerFor } from "../pagecalls/live";
 import { evalIn, onPageClosed } from "../pages";
-import { neverKept } from "../neverKept";
+import { blockedByOrg, neverKept } from "../neverKept";
 import { keepLearned, learnedCalls, whereOf } from "../websiteApi";
 import type { TabInput } from "../agentGuard";
 import { shapeLine } from "./core/answer";
@@ -32,10 +32,10 @@ export async function learnOn(tab: LearnTab, input: (TabInput & { do?: unknown }
   if (what === "stop") return { listening: false, stopped: stopLearning(tab.id) };
   // An API outlives the task. The person's own tabs are lent for one task, so what is learned there is for them to save.
   if (!tab.agent) throw new MiniApiError("forbidden", "Mini learns from your own tabs only. Open the site in a tab of yours, or tell the person that they can do it themselves: Turn this page into an API, in the More menu of the Browser.", undefined, { reason: "their_tab" });
-  if (onNeverList(tab.url, await neverKept())) throw new MiniApiError("forbidden", "Mini makes no API of mail, bank and sign-in sites, or of sites on the person's own list of sites it never keeps.", undefined, { reason: "blocked" });
+  if (onNeverList(tab.url, await neverKept()) || blockedByOrg(tab.url)) throw new MiniApiError("forbidden", "Mini makes no API of mail, bank and sign-in sites, or of sites on the person's own list of sites it never keeps.", undefined, { reason: "blocked" });
   if (what === "start") {
     stopLearning(tab.id);
-    const one: Ear = { ear: new Listener((script) => evalIn(tab.id, script), trackerFor), until: Date.now() + FOR_MS };
+    const one: Ear = { ear: new Listener((script) => evalIn(tab.id, script), trackerFor, async (url) => !onNeverList(url, await neverKept()) && !blockedByOrg(url)), until: Date.now() + FOR_MS };
     ears.set(tab.id, one);
     const go = async (): Promise<void> => {
       if (ears.get(tab.id) !== one) return;

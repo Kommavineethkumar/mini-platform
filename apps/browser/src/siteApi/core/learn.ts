@@ -30,29 +30,46 @@ const single = (w: string): string => (/ies$/i.test(w) ? w.replace(/ies$/i, "y")
 // ------------------------------------------------------------------ what a call is
 
 const NOISE = /(?:^|\/)(?:log|logs|logging|metrics?|telemetry|analytics|collect|beacon|events?\/track|track(?:ing)?|pixel|ping|heartbeat|health|keepalive|rum|vitals|sentry|csp-report|impressions?|config(?:uration)?|feature-?flags?|flags|experiments?|i18n|locales?|translations?)(?:\/|$)/i;
-const READS = /(?:^|\/|[-_])(?:search|query|queries|list|lookup|suggest(?:ions?)?|autocomplete|typeahead|filter|find|facets|preview|estimate|quote|check|validate|availability|calculate|count|graphql)(?:\/|$|[-_.])/i;
+const READS = /(?:^|\/|[-_])(?:search|query|queries|list|lookup|suggest(?:ions?)?|autocomplete|typeahead|filter|find|facets|preview|estimate|quote|check|validate|availability|calculate|count)(?:\/|$|[-_.])/i;
 /** A look at such an address is more than a look. */
 const ACTS = /(?:^|\/|[-_])(?:log-?out|sign-?out|delete|remove|cancel|unsubscribe|confirm|approve|accept|decline|pay|purchase|checkout|send|publish|disable|deactivate|reset|vote|like|follow|unfollow|add|create|update|save|submit)(?:\/|$|[-_.])/i;
 const words = (path: readonly Val[]): string[] => path.flatMap((p) => (typeof p === "string" && p && !isId(p) && !/^(?:api|v\d+(?:\.\d+)?|rest|ajax|rpc|json|internal|public|services?|gateway|bff|_next|data|web|site|en|en-us)$/i.test(p) ? [p.replace(/\.\w{2,5}$/, "")] : []));
 const isId = (s: string): boolean => /^\d+$/.test(s) || /^[\da-f]{8}-[\da-f]{4}-/i.test(s) || (/\d/.test(s) && s.length >= 6 && !/^[a-z]+-[a-z-]+$/i.test(s)) || /^[\da-f]{16,}$/i.test(s);
 
 interface Graph { name: string; query?: string; effect: Effect }
-/** A GraphQL call says in its text whether it looks or changes. */
+/** What a GraphQL text does: the first word of each of its definitions, with all that stands in braces, texts and remarks left out. Not plainly a look: a change. */
+export function graphEffect(q: string): Effect {
+  let t = q.replace(/"""[\s\S]*?"""|"(?:[^"\\\n]|\\.)*"/g, "0").replace(/#[^\n]*/g, "");
+  for (let was = ""; was !== t; ) { was = t; t = t.replace(/\([^(){}]*\)/g, " ").replace(/\{[^{}]*\}/g, ";"); }
+  const all = t.split(";"), rest = all.pop()?.trim(), kinds = all.map((d) => /^[\s,\uFEFF]*(\w*)/.exec(d)?.[1] ?? "?");
+  return !rest && !/[{}()]/.test(t) && kinds.some((k) => k === "" || k === "query") && kinds.every((k) => k === "" || k === "query" || k === "fragment") ? "read" : "change";
+}
+const LOOKS = /^(?:get|search|find|fetch|query)(?=[A-Z_]|$)|Query$/, plainLook = (name: string): boolean => LOOKS.test(name) && !ACTS.test(`/${human(name).replace(/ /g, "/")}/`);
+/** A GraphQL call says in its text whether it looks or changes. Several at once are a change when one of them is. */
 export function graphOf(body: Body | undefined): Graph | null {
-  if (body?.kind !== "json" || !body.value || typeof body.value !== "object" || Array.isArray(body.value) || isSlot(body.value)) return null;
+  if (body?.kind !== "json" || !body.value || typeof body.value !== "object" || isSlot(body.value)) return null;
+  if (Array.isArray(body.value)) {
+    const all = body.value.map((value) => graphOf({ kind: "json", value }));
+    return all.length && all.every((g) => g) ? { name: (all as Graph[]).map((g) => g.name).filter(Boolean).slice(0, 3).join(" "), effect: (all as Graph[]).some((g) => g.effect === "change") ? "change" : "read" } : null;
+  }
   const b = body.value as Record<string, Val>, q = typeof b.query === "string" ? b.query : undefined, op = typeof b.operationName === "string" ? b.operationName : "";
-  if (!q && !(op && ("variables" in b || "extensions" in b))) return null;
-  const m = q ? /^\s*(?:#[^\n]*\n\s*)*(?:fragment[\s\S]*?\}\s*)*(query|mutation|subscription)?\s*(\w+)?/.exec(q) : null, name = op || m?.[2] || "";
+  // A search box sends {query: "rope"} too: a text of GraphQL has braces.
+  if (q !== undefined && !op && !q.includes("{")) return null;
+  if (q === undefined && !(op && ("variables" in b || "extensions" in b)) && !("variables" in b && ["id", "doc_id", "docId", "documentId", "queryId", "hash", "extensions"].some((k) => k in b))) return null;
+  const m = q ? /(?:^|[}\s])(?:query|mutation|subscription)\s+(\w+)/.exec(q) : null, name = op || m?.[1] || "";
   // Without its text only its name can tell. One that is not plainly a look counts as a change.
-  const effect: Effect = q ? (/\bmutation\b/.test(q.replace(/"[^"]*"/g, "").slice(0, 4000).split("{")[0] ?? "") || m?.[1] === "mutation" ? "change" : "read") : /^(?:get|list|search|find|fetch|load|query)|(?:query|list|search|page|feed|details?)$/i.test(name) ? "read" : "change";
+  const effect: Effect = q ? graphEffect(q) : plainLook(name) ? "read" : "change";
   return { name, ...(q ? { query: q } : {}), effect };
 }
 export function effectOf(c: Pick<Noted, "method" | "path" | "body" | "query">): Effect {
   const g = graphOf(c.body);
   if (g) return g.effect;
   const path = `/${c.path.filter((p): p is string => typeof p === "string").join("/")}`, act = c.query.some(([k, v]) => /^(?:action|do|cmd|op)$/i.test(k) && typeof v === "string" && ACTS.test(`/${v}/`));
-  if (/^(?:GET|HEAD)$/.test(c.method)) return ACTS.test(path) || act ? "change" : "read";
-  return c.method === "POST" && READS.test(path) && !ACTS.test(path) ? "read" : "change";
+  const text = (k: string): string | undefined => { const v = c.query.find((x) => x[0] === k)?.[1]; return typeof v === "string" ? v : undefined; }, asked = text("query"), op = text("operationName");
+  if (/^(?:GET|HEAD)$/.test(c.method)) return ACTS.test(path) || act || (asked?.includes("{") && graphEffect(asked) === "change") || (op && ACTS.test(`/${human(op).replace(/ /g, "/")}/`)) ? "change" : "read";
+  // Sent, and still a look: only when that is what the address ends with. "check-in" is not a check.
+  const last = c.path.filter((p): p is string => typeof p === "string" && !!p && !isId(p)).pop() ?? "";
+  return c.method === "POST" && READS.test(`/${last}/`) && !/check-?(?:in|out)/i.test(last) && !ACTS.test(path) && !/graphql/i.test(path) ? "read" : "change";
 }
 
 /** Calls to one place are one call: the same method, address without its ids, and GraphQL name. */
@@ -224,7 +241,7 @@ function fromForm(f: SeenForm, h: Heard): Candidate | null {
   if (f.submit) rows.push(f.submit);
   const path = u.pathname.split("/").slice(1), send: Send = { method: get ? "GET" : "POST", origin: u.origin, path, query: get ? rows : [...u.searchParams], headers: [], ...(get ? {} : { body: { kind: f.multi ? "multipart" as const : "form" as const, value: rows } }), cookies: "same-origin" };
   const said = [f.button, f.label].find((t) => t && !/^(?:submit|go|ok|send|save)$/i.test(t)) ?? (words(path).length ? `${effect === "read" ? "Search" : "Send"} ${human(words(path).slice(-1)[0] as string).toLowerCase()}` : f.button || "Send the form");
-  const title = said.slice(0, API_LIMITS.title), cannot = f.odd === "file" ? "It sends a file, which Mini can’t fill in yet." : undefined;
+  const title = said.slice(0, API_LIMITS.title), cannot = f.odd === "file" ? "It sends a file, which Mini can’t fill in yet." : f.odd ? "Its address holds a sign-in, which Mini doesn’t keep." : undefined;
   return {
     key: `${send.method} ${u.origin}/${path.join("/")}`, on: inputs.map((i) => i.id), score: 20 + (/search/i.test(text) ? 5 : 0) - (cannot ? 80 : 0), at: 0, ...(cannot ? { cannot } : {}),
     call: { name: slug(title), title, effect, inputs, send, at: f.places, before: [], page: h.url, light: !Object.keys(f.places).length, answer: { kind: "page" }, madeAt: Date.now() },

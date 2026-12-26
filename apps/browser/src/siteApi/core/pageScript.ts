@@ -14,13 +14,14 @@ var store=function(k){try{return k==="local"?W.localStorage:W.sessionStorage}cat
 var jsons=function(){return [].slice.call(D.querySelectorAll('script[type="application/json"],script[type="application/ld+json"]'),0,20)};
 var texts=function(){return [].slice.call(D.querySelectorAll("script:not([src])")).filter(function(s){return !/json/i.test(s.type)&&s.textContent.length<600000}).slice(0,60)};
 var at=function(o,p){for(var i=0;i<p.length;i++){if(o===null||o===undefined)return undefined;try{o=o[p[i]]}catch(e){return undefined}}return o};
-var where=function(f){try{var u=new URL(f.getAttribute("action")||"",D.baseURI);return u.origin+u.pathname}catch(e){return ""}};
+var where=function(f){try{var u=new URL(f.getAttribute("action")||"",D.baseURI);return u.origin+u.pathname.replace(/;[^\/]*/g,"")}catch(e){return ""}};
 `;
 
 /** What `take` answers for one call. A value is itself, or a slot for a place in `places`. */
 const RECORDER = String.raw`
 var S=W[K];
-var SECRET=/token|csrf|xsrf|auth|secret|passw|session|(?:^|[-_.])(?:sid|key|jwt|sig|nonce)(?:$|[-_.])|api[-_]?key|signature|verification/i;
+var SECRET=/token|csrf|xsrf|auth|secret|passw|session|sessid|(?:^|[-_.])(?:sid|key|jwt|sig|nonce)(?:$|[-_.])|api[-_]?key|signature|verification/i;
+var PASS=/passw|passphrase|passcode|pwd|(?:^|[-_.\]\[])(?:pass|pin|otp|cvv|cvc|csc|card[-_\[]?(?:number|no))(?:$|[-_.\]\[])|[a-z](?:Pass|Pin|Otp|Cvv|Cvc|CardNumber)$|^cardNumber$/,PASSI=function(n){return PASS.test(n)||PASS.test(String(n).toLowerCase())};
 var JWT=/^[\w-]{8,}\.[\w-]{8,}\.[\w-]*$/,UUID=/^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i;
 var EACH=/request[-_]?id|trace|idempoten|correlation|client[-_]?mutation|nonce|timestamp|^_?ts$|^_$/i;
 var dense=function(v){return v.length>=20&&v.length<6000&&/[a-z]/i.test(v)&&/\d/.test(v)&&!/\s/.test(v)&&!UUID.test(v)&&!/^https?:/i.test(v)&&!/^\d{4}-\d\d-\d\d/.test(v)};
@@ -42,6 +43,7 @@ return null};
 var fresh=function(name,v){if(!EACH.test(name))return null;if(UUID.test(v))return {in:"new",as:"uuid"};if(/^1\d{12}$/.test(v))return {in:"new",as:"ms"};if(/^1\d{9}$/.test(v))return {in:"new",as:"s"};return null};
 var hide=function(r,name,v){
 if(typeof v!=="string"&&typeof v!=="number"||v==="")return v;
+if(PASSI(name)&&(typeof v==="string"||String(v).length>3)||pwd(String(v),1)){r.drop=1;return "\u2026"}
 var s=String(v),f=fresh(name,s),p;
 var put=function(place,b){var id="p"+(Object.keys(r.places).length+1);for(var k in r.places)if(JSON.stringify(r.places[k])===JSON.stringify(place))id=k;r.places[id]=place;var o={$mini:"at",id:id};if(b)o.before=b;return o};
 if(f)return put(f);
@@ -55,7 +57,11 @@ var pairs=function(it){var l=[];it.forEach(function(v,k){l.push([k,v])});return 
 var PRIVATE=/cc-|one-time-code|new-password|current-password/;
 var label=function(el){var t=el.getAttribute("aria-label")||el.labels&&el.labels[0]&&el.labels[0].innerText||el.placeholder||el.title||el.name||"";return String(t).replace(/\s+/g," ").trim().replace(/[*:]+$/,"").slice(0,60)};
 var said=function(el){return String(el.getAttribute("aria-label")||el.innerText||el.value||el.title||"").replace(/\s+/g," ").trim().slice(0,60)};
-var pwd=function(t){if(!t)return false;var i=D.querySelectorAll("input[type=password]");for(var n=0;n<i.length;n++)if(i[n].value.length>3&&(t.indexOf(i[n].value)>=0||t.indexOf(encodeURIComponent(i[n].value))>=0||t.indexOf(JSON.stringify(i[n].value).slice(1,-1))>=0))return true;return false};
+var forms=function(v){var l=[v,encodeURIComponent(v),encodeURI(v),String(new URLSearchParams([["",v]])).slice(1),JSON.stringify(v).slice(1,-1)];l.push(l[4].replace(/\//g,"\\/"));try{l.push(btoa(unescape(encodeURIComponent(v))).replace(/=+$/,""))}catch(e){}return l};
+// Every box that was ever one for a password, also while "show" makes it look like another, and what was last typed in each.
+var secrets=function(){if(!S)return [];[].slice.call(D.querySelectorAll("input[type=password]")).forEach(function(e){if(S.boxes.indexOf(e)<0)S.boxes.push(e)});return S.boxes.map(function(e){return e.value}).concat(S.pw).filter(function(v,i,a){return v&&v.length>3&&a.indexOf(v)===i})};
+var pwd=function(t,whole){if(!t)return false;return secrets().some(function(v){return whole&&v.length<6?t===v:forms(v).some(function(f){return t.indexOf(f)>=0})})};
+var clean=function(url){try{var u=new URL(url),cut=0,q=pairs(u.searchParams).filter(function(x){var no=SECRET.test(x[0])||PASSI(x[0])||secret(x[0],x[1])||pwd(x[1],1);if(no)cut=1;return !no});if(cut)u.search=String(new URLSearchParams(q));u.hash="";u.username="";u.password="";u.pathname=u.pathname.replace(/;[^\/]*/g,"");return u.href}catch(e){return ""}};
 var body=function(r,b,type){
 if(b===null||b===undefined||b==="")return undefined;
 if(typeof b==="string"){if(pwd(b)){r.drop=1;return undefined}var o=js(b);if(o!==undefined&&typeof o==="object"&&o)return {kind:"json",value:tree(r,"",o,0)};
@@ -85,7 +91,7 @@ var READABLE=/json|text\/(?!event-stream|css|javascript)|xml|graphql|^$/i;
 var mask=function(k,v){return typeof v==="string"&&secret(k,v)&&(SECRET.test(k)||JWT.test(v))?"\u2026":v};
 if(OP==="on"){
 if(S)return "on";
-S={n:0,calls:[],typed:[],press:null,hdr:{},fetch:W.fetch};Object.defineProperty(W,K,{value:S,configurable:true});
+S={n:0,calls:[],typed:[],boxes:[],pw:[],press:null,hdr:{},fetch:W.fetch};Object.defineProperty(W,K,{value:S,configurable:true});
 var F=W.fetch;
 W.fetch=function(i,o){var r=null,p;try{var q=W.Request&&i instanceof Request,m=o&&o.method||q&&i.method||"GET",hs=pairs(new Headers(o&&o.headers||q&&i.headers||{})),c=o&&o.credentials||q&&i.credentials||"same-origin",url=q?i.url:String(i);
 if(q&&!(o&&o.body)&&i.body&&!i.bodyUsed){var k=i.clone();k.text().then(function(t){r=open(m,url,hs,t,c,"act");if(k.res)fin(k.res)})}else r=open(m,url,hs,o&&o.body,c,"act");
@@ -97,7 +103,10 @@ var X=W.XMLHttpRequest&&W.XMLHttpRequest.prototype;if(X){var xo=X.open,xs=X.send
 X.open=function(m,u){try{Object.defineProperty(this,K,{value:{m:m,u:u,h:[]},configurable:true})}catch(e){}return xo.apply(this,arguments)};
 X.setRequestHeader=function(k,v){try{this[K].h.push([k,v])}catch(e){}return xh.apply(this,arguments)};
 X.send=function(b){try{var a=this[K],me=this,r=a&&open(a.m,a.u,a.h,b,me.withCredentials?"include":"same-origin","act");if(r)me.addEventListener("loadend",function(){try{var t=me.getResponseHeader("content-type")||"",x=me.responseType===""||me.responseType==="text"?me.responseText:me.responseType==="json"?JSON.stringify(me.response):undefined;close(r,me.status,t,me.responseURL,READABLE.test(t)?x:undefined)}catch(e){r.done=1}})}catch(e){}return xs.apply(this,arguments)}}
-var note=function(e){var el=e.target;if(!el||!el.matches||!el.matches("input,select,textarea")||/^(?:password|file|hidden)$/.test(el.type)||PRIVATE.test(el.autocomplete||""))return;var v=el.type==="checkbox"?String(el.checked):el.value;if(v===""||v.length>400)return;var l=label(el);S.typed=S.typed.filter(function(t){return t.label!==l});S.typed.push({label:l,value:v});if(S.typed.length>30)S.typed.shift()};
+secrets();
+var note=function(e){var el=e.composedPath&&e.composedPath()[0]||e.target;if(!el||!el.matches||!el.matches("input,select,textarea"))return;
+if(el.type==="password"||S.boxes.indexOf(el)>=0||/password/.test(el.autocomplete||"")){var b=S.boxes.indexOf(el);if(b<0)b=S.boxes.push(el)-1;if(el.value)S.pw[b]=el.value;return}
+if(/^(?:file|hidden)$/.test(el.type)||PRIVATE.test(el.autocomplete||"")||PASSI(el.name||""))return;var v=el.type==="checkbox"?String(el.checked):el.value;if(v===""||v.length>400)return;var l=label(el);S.typed=S.typed.filter(function(t){return t.label!==l});S.typed.push({label:l,value:v});if(S.typed.length>30)S.typed.shift()};
 W.addEventListener("input",note,true);W.addEventListener("change",note,true);
 W.addEventListener("click",function(e){var b=e.target&&e.target.closest&&e.target.closest("button,a,[role=button],[role=menuitem],[role=option],[role=tab],input[type=submit],input[type=button],summary,label");if(b)S.press={t:Date.now(),s:said(b)}},true);
 W.addEventListener("keydown",function(e){if(e.key==="Enter"&&e.target&&e.target.matches&&e.target.matches("input"))S.press={t:Date.now(),s:label(e.target)}},true);
@@ -107,7 +116,7 @@ if(OP==="take"){
 var words=function(t){try{var d=new DOMParser().parseFromString(t,"text/html");[].slice.call(d.querySelectorAll("script,style,noscript,template")).forEach(function(x){x.remove()});return ((d.title||"")+"\n"+(d.body?d.body.textContent:"")).replace(/[ \t]+/g," ").replace(/\s*\n\s*/g,"\n").slice(0,20000)}catch(e){return ""}};
 var out=S.calls.filter(function(r){return r.n>A.since&&(r.done||Date.now()-r.t>20000)&&!r.told}).slice(0,20);
 out.forEach(function(r){r.told=1});
-return {url:location.href,title:D.title,more:S.calls.some(function(r){return !r.told}),calls:out.map(function(r){var c={};for(var k in r)if(k!=="raw"&&k!=="parsed"&&k!=="told"&&k!=="done")c[k]=r[k];
+return {url:clean(location.href),title:D.title,more:S.calls.some(function(r){return !r.told}),calls:out.map(function(r){var c={};for(var k in r)if(k!=="raw"&&k!=="parsed"&&k!=="told"&&k!=="done")c[k]=k==="end"?clean(r[k]):r[k];
 if(r.parsed!==undefined){var t=JSON.stringify(r.parsed,mask);c.json=t.length<=300000?t:undefined;c.big=t.length>300000||undefined}else if(r.raw)c.text=/html/.test(r.type)?words(r.raw):SECRET.test(r.raw.slice(0,200))?"":r.raw.slice(0,20000);return c})}}
 if(OP==="again"){
 var tail=function(h){return h.replace(/:\d+$/,"").split(".").slice(-2).join(".")};
@@ -119,7 +128,7 @@ S.fetch.call(W,u,{headers:hs,credentials:same?"same-origin":"include"}).then(fun
 return list}
 if(OP==="forms"){
 return [].slice.call(D.forms,0,20).map(function(f){var r={places:{},hid:[]},odd="",els=[].slice.call(f.elements),fs=[],names={};
-if(els.some(function(e){return e.type==="password"}))return null;
+if(els.some(function(e){return e.type==="password"||S.boxes.indexOf(e)>=0||e.type!=="hidden"&&PASSI(e.name||"")}))return null;
 var u;try{u=new URL(f.getAttribute("action")||"",D.baseURI)}catch(e){return null}if(!/^https?:$/.test(u.protocol))return null;
 els.forEach(function(e){if(!e.name||e.disabled||/^(?:submit|button|image|reset)$/.test(e.type))return;if(e.type==="file"){odd="file";return}
 if(e.type==="hidden"){fs.push({name:e.name,hidden:true,value:secret(e.name,e.value)||e.value.length>40?(r.places[e.name]={in:"field",name:e.name,form:where(f)},{$mini:"at",id:e.name}):e.value});return}
@@ -127,7 +136,8 @@ if(e.type==="radio"){if(names[e.name]){names[e.name].choices.push(e.value);if(e.
 var o={name:e.name,label:label(e),type:e.tagName==="SELECT"?"select":e.type==="radio"?"radio":e.type,value:e.type==="checkbox"?(e.checked?e.value:""):PRIVATE.test(e.autocomplete||"")?"":e.value,must:e.required||undefined};
 if(e.type==="checkbox")o.on=e.value;if(o.type==="select")o.choices=[].slice.call(e.options,0,60).map(function(x){return x.value});if(o.type==="radio"){o.choices=[e.value];if(!e.checked)o.value=""}names[e.name]=o;fs.push(o)});
 var b=f.querySelector("button:not([type=button]):not([type=reset]),input[type=submit],input[type=image]");
-return {to:u.href,method:(f.getAttribute("method")||"get").toUpperCase(),multi:/multipart/i.test(f.enctype),fields:fs,places:r.places,odd:odd,button:b?said(b):"",submit:b&&b.name?[b.name,b.value]:undefined,label:String(f.getAttribute("aria-label")||(f.querySelector("legend,h1,h2,h3")||{}).innerText||"").replace(/\s+/g," ").trim().slice(0,60)}}).filter(Boolean)}
+if(clean(u.href)!==u.href.replace(/#.*$/,""))odd=odd||"address";
+return {to:clean(u.href),method:(f.getAttribute("method")||"get").toUpperCase(),multi:/multipart/i.test(f.enctype),fields:fs,places:r.places,odd:odd,button:b?said(b):"",submit:b&&b.name?[b.name,b.value]:undefined,label:String(f.getAttribute("aria-label")||(f.querySelector("legend,h1,h2,h3")||{}).innerText||"").replace(/\s+/g," ").trim().slice(0,60)}}).filter(Boolean)}
 if(OP==="off"){S.off=1;S.calls=[];if(W.fetch===S.mine)W.fetch=S.fetch;try{delete W[K]}catch(e){}return "off"}
 return null;
 `;
@@ -137,6 +147,8 @@ var uuid=function(){return W.crypto&&crypto.randomUUID?crypto.randomUUID():"xxxx
 if(OP==="result"){var had=W[K];if(!had)return {gone:true};if(!had.done)return {done:false,sent:had.sent};try{delete W[K]}catch(e){}return had}
 if(OP!=="run")return null;
 if(location.origin!==A.origin)return {moved:location.origin};
+// Whoever handed this in has stopped waiting for it, and may have said by now that nothing was sent.
+if(A.by&&Date.now()>A.by)return {stale:true};
 var R={done:false,sent:false,t:Date.now()};Object.defineProperty(W,K,{value:R,configurable:true});
 var given={},answers={};
 var lost=function(what){var e=new Error("lost");e.lost=what;throw e};
@@ -194,11 +206,12 @@ export const recorder = {
   off: (key: string): string => script(RECORDER, key, "off", null),
 };
 import type { Place, Send, Val } from "./types";
-export interface RunAsk { origin: string; page?: string; send: Send; at: Record<string, Place>; before: { id: string; send: Send }[]; input: Record<string, Val>; ms: number; max: number }
+export interface RunAsk { origin: string; page?: string; send: Send; at: Record<string, Place>; before: { id: string; send: Send }[]; input: Record<string, Val>; ms: number; max: number; /** Not begun after this moment. */ by?: number }
 /** What the runner says once it is done. `sent`: the call itself went out, so without an answer nobody knows what came of it. */
 export interface RunSaid {
-  gone?: true; moved?: string; started?: true; done?: boolean; sent?: boolean; ok?: boolean; status?: number; type?: string; url?: string; moved_on?: true; wait?: string; text?: string; big?: true; ms?: number;
+  gone?: true; moved?: string; stale?: true; started?: true; done?: boolean; sent?: boolean; ok?: boolean; status?: number; type?: string; url?: string; moved_on?: true; wait?: string; text?: string; big?: true; ms?: number;
   /** A value the page used to have is not there. */ lost?: string; late?: true; offline?: true;
+  /** The page did not say whether it took the call. */ unsure?: true;
   /** The page may send nothing there (its content security policy). Nothing was sent. */ barred?: true;
 }
 export const runner = {

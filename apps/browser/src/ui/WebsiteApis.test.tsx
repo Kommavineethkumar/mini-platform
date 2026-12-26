@@ -14,7 +14,7 @@ vi.mock("../live", () => ({ quietToast: toast }));
 vi.mock("../engines/registry", () => ({ engineById: (id: string) => ({ id, builtIn: id === "system" }) }));
 vi.mock("../pages", () => ({
   webviewIdOf: (id: string) => (id === "a" ? "wv_1" : undefined), answersScripts: () => true, engineOfTab: () => "dev.mini.engine.chromium",
-  evalIn: async (_: string, script: string) => { const op = /"(on|take|again|forms|off)",/.exec(script.slice(script.lastIndexOf("})(")))?.[1]; return op === "on" ? "on" : op === "take" ? { url: PAGE, title: "Your orders", more: false, calls: page.splice(0) } : op === "forms" ? [] : "off"; },
+  evalIn: async (_: string, script: string) => { if (script === "location.href") return PAGE; const op = /"(on|take|again|forms|off)",/.exec(script.slice(script.lastIndexOf("})(")))?.[1]; return op === "on" ? "on" : op === "take" ? { url: PAGE, title: "Your orders", more: false, calls: page.splice(0) } : op === "forms" ? [] : "off"; },
 }));
 vi.mock("../pagecalls/live", () => ({ trackerFor: () => () => false }));
 vi.mock("../neverKept", () => ({ blockedByOrg: () => false, neverKept: async () => never.hosts }));
@@ -38,7 +38,7 @@ const CALLS = [
   { name: "orders", title: "Orders", effect: "read", inputs: [{ id: "page", name: "Page", kind: "number", example: "1", optional: true }], answers: "{orders}", page: PAGE },
   { name: "cancel_order", title: "Cancel order", effect: "change", inputs: [{ id: "order_id", name: "Order ID", kind: "text", example: "1042" }], page: PAGE },
 ];
-const A = { id: "shop.example", name: "shop.example", site: "shop.example", page: PAGE, as: { who: "person" }, agent: false, calls: CALLS, createdAt: 1, changedAt: 1 };
+const A = { id: "shop.example", uid: "u_shop_example", name: "shop.example", site: "shop.example", page: PAGE, as: { who: "person" }, agent: false, calls: CALLS, createdAt: 1, changedAt: 1 };
 let list: any[] = [], root: HTMLElement;
 const text = () => document.body.textContent ?? "";
 const named = (name: string | RegExp) => [...document.querySelectorAll<HTMLElement>('button,[role="menuitem"],[role="switch"]')].find((b) => { const t = b.getAttribute("aria-label") ?? b.textContent ?? ""; return typeof name === "string" ? t === name : name.test(t); }) as HTMLButtonElement;
@@ -130,7 +130,7 @@ it("shows who may use it, stops one, and removes it with a way back", async () =
   await act(async () => { (document.querySelector("[data-api]") as HTMLElement).click(); }); await settle();
   expect(text()).toContain("You always allow it to do “Cancel order”.");
   await press("Stop My orders from using it");
-  expect(caps.find((c) => c.op === "web.api/stop")?.args).toEqual({ id: A.id, appId: "dev.x" });
+  expect(caps.find((c) => c.op === "web.api/stop")?.args).toEqual({ uid: A.uid, appId: "dev.x" });
   expect(text()).not.toContain("My orders");
   await press("Mini’s Agent");
   expect(of("edit")).toEqual([{ api: A.id, agent: true }]);

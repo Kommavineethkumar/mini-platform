@@ -62,6 +62,9 @@ catch (e) {
 | `no_window` | This Mini has no window to open the site in |
 | `blocked` | Mail, bank and sign-in sites, sites the person or their organization leaves out |
 
+Until the person let your app use an API, everything that does not fit (the site, the call, an input) is the same `not_found`, so that an app can't find out what
+the person has. While you build, answer the question once with "Always allow" and you get the exact reason.
+
 The full list is in [CONTRACT](../docs/CONTRACT.md) § 3.20.
 
 ## What your app can count on, and what it can't

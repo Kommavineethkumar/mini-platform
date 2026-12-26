@@ -19,14 +19,16 @@ export class Listener {
   private docs: Doc[] = [];
   private busy = false;
   private ticks = 0;
-  /** `tracker`: a host known for ads or for counting visitors, for the page of that host. */
-  constructor(private readonly run: RunIn, private readonly tracker: (pageHost: string) => (host: string) => boolean) {}
+  /** `tracker`: a host known for ads or for counting visitors, for the page of that host. `may`: whether Mini may listen at an address, asked before anything is put into it. */
+  constructor(private readonly run: RunIn, private readonly tracker: (pageHost: string) => (host: string) => boolean, private readonly may: (url: string) => Promise<boolean> | boolean = () => true) {}
 
   /** Ask the page once. Answers whether it could be asked. */
   async listen(): Promise<boolean> {
     if (this.busy) return true;
     this.busy = true;
     try {
+      const at = await this.run("location.href").catch(() => null);
+      if (typeof at !== "string" || !originOf(at) || !(await this.may(at))) return false;
       const on = await this.run(recorder.on(this.key)).catch(() => null);
       if (on !== "new" && on !== "on") return false;
       if (on === "new") await this.run(recorder.again(this.key, { hosts: [], skip: [], max: 20 })).catch(() => null);

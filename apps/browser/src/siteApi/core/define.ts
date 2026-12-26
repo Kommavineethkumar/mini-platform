@@ -94,11 +94,11 @@ export function readCall(v: unknown): ApiCall | null {
 }
 export function readApi(v: unknown): SiteApi | null {
   const a = rec(v), as = rec(a?.as);
-  if (!a || !str(a.id, 200) || !/^[a-z\d.-]+(?::\d+)?(?:-\d+)?$/.test(a.id) || !str(a.name, 80) || !a.name.trim() || !originOk(a.origin) || !as || !Array.isArray(a.calls)) return null;
+  if (!a || !str(a.id, 200) || !/^[a-z\d.-]+(?::\d+)?(?:-\d+)?$/.test(a.id) || !str(a.uid, 64) || !/^[\w-]{12,}$/.test(a.uid) || !str(a.name, 80) || !a.name.trim() || !originOk(a.origin) || !as || !Array.isArray(a.calls)) return null;
   const calls = a.calls.map(readCall).filter((c): c is ApiCall => !!c && c.page.startsWith(`${a.origin as string}/`)), num = (x: unknown): number => (typeof x === "number" && Number.isFinite(x) ? x : 0);
   if (as.who !== "person" && as.who !== "agent") return null;
   return {
-    v: 1, id: a.id, name: a.name, origin: a.origin, as: as.who === "agent" ? { who: "agent" } : { who: "person", ...(str(as.profile, 32) && /^[a-z\d-]+$/.test(as.profile) ? { profile: as.profile } : {}) },
+    v: 1, id: a.id, uid: a.uid, name: a.name, origin: a.origin, as: as.who === "agent" ? { who: "agent" } : { who: "person", ...(str(as.profile, 32) && /^[a-z\d-]+$/.test(as.profile) ? { profile: as.profile } : {}) },
     ...(str(a.engine, 80) && a.engine ? { engine: a.engine } : {}), agent: a.agent === true, calls: calls.filter((c, i) => calls.findIndex((x) => x.name === c.name) === i).slice(0, API_LIMITS.calls), createdAt: num(a.createdAt), changedAt: num(a.changedAt),
   };
 }
@@ -140,10 +140,12 @@ export function inputsOf(given: unknown, call: ApiCall): Record<string, Val> {
   }
   return out;
 }
-/** `Order number: 1042 · Reason: Too late`, for the question before something is changed. */
-export const inputLine = (call: ApiCall, input: Record<string, Val>, max = 300): string => {
-  const t = call.inputs.map((i) => `${i.name}: ${String(input[i.id] ?? "").replace(/\s+/g, " ").slice(0, 80) || "nothing"}`).join(" · ");
-  return t.length > max ? `${t.slice(0, max)}…` : t;
-};
+/**
+ * What is sent, for the question before something is changed: every input, whole, by its name. A value can't look like the next input: its own
+ * quotation marks are made plain, and it stands between “ and ”.
+ */
+export const inputLines = (call: ApiCall, input: Record<string, Val>): { name: string; value: string }[] => call.inputs.map((i) => ({ name: i.name, value: String(input[i.id] ?? "").replace(/\s+/g, " ").replace(/[“”„‟]/g, "\"") }));
+/** `Order number: “1042” · Reason: “Too late”`. */
+export const inputLine = (call: ApiCall, input: Record<string, Val>): string => inputLines(call, input).map((x) => `${x.name}: ${x.value.trim() ? `“${x.value}”` : "nothing"}`).join(" · ");
 /** Every site a call reaches, the page's own first. */
 export const hostsOf = (api: Pick<SiteApi, "origin" | "calls">): string[] => [...new Set([api.origin, ...api.calls.flatMap((c) => [c.send.origin, ...c.before.map((b) => b.send.origin)])])].map((o) => new URL(o).host);

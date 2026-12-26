@@ -15,7 +15,8 @@ export async function world() {
     const u = new URL(url, w.location.href);
     const { signal: _s, referrer: _r, cache: _c, credentials, ...rest } = o as RequestInit & { referrer?: string };
     const r = await fetch(u, { ...rest, redirect: "manual", headers: { ...(o.headers as Record<string, string>), ...(state.sid && credentials !== "omit" ? { cookie: `sid=${state.sid}` } : {}) } });
-    return r.status === 302 ? ask(w, r.headers.get("location") ?? "/", {}) : r;
+    if (r.status !== 302) return Object.defineProperty(r, "url", { value: u.href });
+    return Object.defineProperty(await ask(w, new URL(r.headers.get("location") ?? "/", u).href, {}), "redirected", { value: true });
   };
   const load = async (p: Page, url: string): Promise<void> => {
     opened.push(new URL(url).pathname);

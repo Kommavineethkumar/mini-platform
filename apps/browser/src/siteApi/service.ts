@@ -37,6 +37,8 @@ export async function leftAlone(ctx: DataCtx, api: Pick<SiteApi, "origin"> & { c
   return [api.origin, ...(api.calls ?? []).flatMap((c) => [c.send.origin, ...c.before.map((b) => b.send.origin)])].some((o) => onNeverList(`${o}/`, never) || blocked(`${o}/`));
 }
 
+const knownOrigin = (call: ApiCall, api: SiteApi, url: string): boolean => { try { return [api.origin, call.send.origin].includes(new URL(url).origin); } catch { return true; } };
+
 /** Everybody's calls to one site share a minute's allowance: an API is no way to run at a site. */
 async function room(ctx: StoreCtx, api: SiteApi): Promise<boolean> {
   const minute = Math.floor(Date.now() / MINUTE), had = await get<{ minute: number; n: number }>(ctx, API_KV.asked(hostOf(api))), n = had?.minute === minute ? had.n : 0;
@@ -64,13 +66,17 @@ export async function serveCall(ctx: DataCtx, api: SiteApi, call: ApiCall, given
     if ("none" in r) { a = { ok: false, problem: r.none, done: "no" }; break; }
     if (r.said.moved) { a = { ok: false, problem: "signed_out", done: "no" }; break; }
     a = answered(r.said, call.answer, call.effect);
+    // The answer came from a site that Mini leaves alone, or that the organisation blocks: it goes to nobody.
+    if (r.said.url && !knownOrigin(call, api, r.said.url) && (await leftAlone(ctx, { origin: new URL(r.said.url).origin }))) { a = { ok: false, problem: "blocked", done: call.effect === "change" ? "unknown" : "no" }; break; }
     if (a.ok || !r.again || a.done !== "no") {
       // The page led somewhere else than where it stood when this was learned, and what it kept is gone: most often to where one signs in.
       if (!a.ok && a.problem === "site_changed" && r.said.lost !== undefined && !call.light && elsewhere(r.at, call.page)) a = { ...a, problem: "signed_out" };
       break;
     }
     // Refused, or a value was gone, on a page that was open for a while: its token may be old. Nothing was done, so once more from a new one.
-    if (a.problem !== "signed_out" && a.status !== 403 && a.problem !== "site_changed") break;
+    // A change goes out again only when the site itself turned it down for that, or when it never went out.
+    const unsent = !r.said.sent && !r.said.status && r.said.lost !== undefined, old = !r.said.moved_on && [401, 403, 419].includes(r.said.status ?? 0);
+    if (call.effect === "change" ? !unsent && !old : a.problem !== "signed_out" && a.status !== 403 && a.problem !== "site_changed" && !r.said.unsure) break;
   }
   await waits(ctx);
   const how = a?.ok ? "ok" : a?.done === "unknown" ? "unknown" : "failed";

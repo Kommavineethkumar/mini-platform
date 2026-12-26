@@ -148,6 +148,8 @@ pub(crate) struct Question {
     pub what: String,
     /// What it is done with, in full: what a change would send.
     pub what_sub: Option<String>,
+    /// What would be sent, by name, whole: the card shows all of it, or says how much of it there is no room for.
+    pub sends: Vec<(String, String)>,
     pub where_sub: String,
     pub undo_sub: &'static str,
     pub title: String,
@@ -228,6 +230,10 @@ async fn ask(state: &S, actor: &Actor, app: &InstalledApp, action: &str, q: &Que
     }
 }
 
+/// What is sent stands in its cell of the card up to this many characters, and below the card from there on.
+const SENDS_SHORT: usize = 240;
+const SENDS_MAX: usize = 12_000;
+
 /// The host's card in the words of this question. Always is offered although sending a key is high risk: it names one item
 /// and one server, so its reach is bounded by what the person reads here.
 fn shape(c: &mut ApprovalCard, q: &Question) {
@@ -236,6 +242,17 @@ fn shape(c: &mut ApprovalCard, q: &Question) {
     c.title = cut(&q.title, 80);
     (c.what.text, c.what.sub, c.what.unknown, c.what.source) = (cut(&q.what, 60), q.what_sub.as_deref().map(|s| cut(s, 300)), None, CellSource::Mini);
     (c.r#where.text, c.r#where.sub, c.r#where.unknown) = (cut(&q.place, 60), Some(cut(&q.where_sub, 80)), None);
+    if !q.sends.is_empty() {
+        // Each value by itself: one that looks like a secret hides itself and nothing else, and none can pass for the next one.
+        let each: Vec<String> = q.sends.iter().map(|(name, v)| if v.trim().is_empty() { format!("{name}: nothing") } else { format!("{name}: “{}”", card::safe_text(v)) }).collect();
+        let line = each.join(" · ");
+        if line.chars().count() <= SENDS_SHORT {
+            c.what.sub = Some(card::words_up_to(&line, SENDS_SHORT).text);
+        } else {
+            c.what.sub = Some("All that is sent is below".into());
+            c.preview = Some(card::words_up_to(&each.join("\n"), SENDS_MAX));
+        }
+    }
     if card::is_mixed_script(&q.host) && !c.flags.contains(&CardFlag::MixedScript) {
         c.flags.push(CardFlag::MixedScript);
     }
@@ -288,6 +305,7 @@ pub(crate) async fn local_reach(state: &S, ask: LocalReach) -> MiniResult<()> {
         summary: format!("{name} wants to reach {place} on your own network"),
         what: "Send requests and read the answers".into(),
         what_sub: None,
+        sends: Vec::new(),
         where_sub: "On your own network".into(),
         undo_sub: "What was sent stays sent",
         title: format!("Reach {place} on your own network"),
@@ -328,6 +346,7 @@ pub(crate) async fn secret_for_request(state: &S, ask: SecretSend) -> MiniResult
         summary: format!("{} wants to send {named} to {server}", app.manifest.name),
         what: format!("Send {named}"),
         what_sub: None,
+        sends: Vec::new(),
         where_sub: match &item.site {
             Some(site) if !on_site(&ask_host, site) => format!("Saved for {site}. The app never sees it"),
             _ => "The app never sees it".into(),

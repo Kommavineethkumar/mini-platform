@@ -45,6 +45,8 @@ export function shop() {
     if (p === "/products") return html(page("Products", `<ul>${PRODUCTS.filter((x) => x.name.toLowerCase().includes((u.searchParams.get("q") ?? "").toLowerCase())).map((x) => `<li>${x.name}, €${x.price}</li>`).join("")}</ul>`));
     if (p === "/gateway/points") return me && req.headers.authorization === `Bearer ${me.bearer}` ? say(200, { points: 240, level: "Mate" }) : say(401, { error: "No token" });
     if (p === "/graphql") return safe(() => { const g = JSON.parse(body); state.basket += g.variables.quantity; return say(200, { data: { addToBasket: { count: state.basket, total: 61 * state.basket } } }); });
+    // Does it, and leads on to another page, as shops do.
+    if (p.startsWith("/done/then/")) return say(302, "", "text/plain", { location: `/${p.slice(11)}` });
     if (p === "/metrics/collect") return say(204, "");
     return say(404, page("Not here", "<p>There is no page at this address.</p>"), "text/html");
   });

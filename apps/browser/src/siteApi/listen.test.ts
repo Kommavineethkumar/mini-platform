@@ -8,6 +8,7 @@ function tab() {
   const t = { url: "https://shop.example/orders", on: false, calls: [] as object[], asked: [] as string[], gone: false };
   const run = async (script: string) => {
     if (t.gone) throw new Error("no page");
+    if (script === "location.href") return t.url;
     const op = /"(on|take|again|forms|off)",/.exec(script.slice(script.lastIndexOf("})(")))?.[1] ?? "";
     t.asked.push(op);
     if (op === "on") { const was = t.on; t.on = true; return was ? "on" : "new"; }
