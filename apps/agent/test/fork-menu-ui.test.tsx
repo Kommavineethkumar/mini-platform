@@ -112,7 +112,7 @@ describe("The ⋯ menu on a message and an answer", () => {
     expect(msgMenus[0]?.getAttribute("aria-haspopup")).toBe("menu");
     await click(msgMenus[0]);
     expect(msgMenus[0]?.getAttribute("aria-expanded")).toBe("true");
-    expect(menuItems()).toEqual(["Copy", "Quote in reply", "Save as a prompt", "Go back to before this…", "Fork from here"]);
+    expect(menuItems()).toEqual(["Copy", "Quote in reply", "Save as a prompt", "Pin to the top", "Go back to before this…", "Fork from here"]);
     expect(document.querySelector('[role="menu"]')?.textContent).not.toMatch(/delete/i);
     await key("Escape");
     expect(document.querySelector('[role="menu"]')).toBeNull();
@@ -144,6 +144,9 @@ describe("The ⋯ menu on a message and an answer", () => {
     expect(menuItems()).not.toContain("Save as slides");
     await key("Escape");
     await click(answers[1]);
+    // Eleven rows: what an answer can be turned into waits behind "More…".
+    expect(menuItems()).toHaveLength(9);
+    await click([...document.querySelectorAll('[role="menuitem"]')].find((b) => b.textContent === "More…"));
     expect(menuItems()).toEqual(["Copy as plain text", "Quote in reply", "Keep this answer", "Pin to the top", "Save to Notes", "Send to…", "Read aloud", "Save as slides", "Save as a picture or file…", "Save as a skill…", "Fork from here"]);
     await click([...document.querySelectorAll('[role="menuitem"]')].find((b) => b.querySelector(".l")?.textContent === "Save as slides"));
     await vi.waitFor(() => expect(saved).toEqual(["Q3 review.pptx"]));
