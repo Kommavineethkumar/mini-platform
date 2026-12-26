@@ -504,6 +504,7 @@ export function useTables(host: TablesHost): Tables {
     return (
       <>
         <div class="table-layer" data-readonly={can ? undefined : ""} style={{ transform: `matrix(${m[0]}, ${m[1]}, ${m[2]}, ${m[3]}, ${(m[4] - h.vp.x) * z}, ${(m[5] - h.vp.y) * z})` }}>
+          {/* biome-ignore lint/a11y/noStaticElementInteractions: the keyboard works the cells from the field over them, which names each one */}
           <div role="presentation" class="table-cells" style={box(0, 0, l.w, l.h)} onPointerDown={downOnCells} onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); if (cellUnder(e)) setMenu({ x: e.clientX, y: e.clientY, all: false }); }} />
           {many && <div class="table-range" style={box(l.xs[g.c0]!, l.ys[g.r0]!, l.xs[g.c1 + 1]!, l.ys[g.r1 + 1]!)} />}
           {!typing && <div class="table-cell-ring" style={box(l.xs[a.c]!, l.ys[a.r]!, l.xs[a.c + 1]!, l.ys[a.r + 1]!)} />}
