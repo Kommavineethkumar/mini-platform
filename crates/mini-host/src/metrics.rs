@@ -608,6 +608,78 @@ fn is_cache_dir(name: &str) -> bool {
     CACHE_DIRS.contains(&n.as_str())
 }
 
+/// What a cache folder holds, by its name: copies of pages, code prepared to run, or drawing work kept for the graphics card.
+fn cache_kind(dir: &str) -> &'static str {
+    match dir.to_ascii_lowercase().as_str() {
+        "code cache" => "scripts",
+        "gpucache" | "grshadercache" | "shadercache" | "dawncache" | "dawngraphitecache" | "dawnwebgpucache" => "graphics",
+        _ => "pages",
+    }
+}
+
+/// The kinds of cache `clearCache` can be narrowed to (`kinds`). A download that has not finished is a cache too, but never cleared.
+pub const CLEARABLE_KINDS: &[&str] = &["pages", "scripts", "graphics"];
+
+/// The plain kinds inside a category, with their labels: what the disk space map can open. Sizes and these kinds are all that
+/// leaves the host: never the name of a file, a folder, a site or a project. A category that is not here is one thing.
+fn kinds_of(c: Cat) -> &'static [(&'static str, &'static str)] {
+    match c {
+        Cat::Data => &[
+            ("saved", "Notes, chats and app data"),
+            ("files", "Files in Mini's own folders"),
+            ("copies", "Safety copies"),
+            ("voice", "Voice downloads"),
+            ("tools", "Tools for apps and projects"),
+            ("updates", "Updates of Mini"),
+            ("other", "Settings and the rest"),
+        ],
+        Cat::Browser => &[("profile", "Sign-ins and history"), ("sites", "Kept by websites"), ("addons", "Browser add-ons"), ("private", "Private windows")],
+        Cat::Caches => &[("pages", "Copies of pages"), ("scripts", "Prepared page code"), ("graphics", "Prepared graphics"), ("downloads", "Unfinished downloads")],
+        Cat::Logs => &[("mini", "Mini's own"), ("browser", "From browsers"), ("helpers", "From app helpers")],
+        Cat::Engines | Cat::Apps | Cat::Services => &[],
+    }
+}
+
+/// Folders a browser keeps for the sites themselves (Chromium, WebView2 and WebKit), in lower case.
+const SITE_DIRS: &[&str] = &["indexeddb", "local storage", "session storage", "service worker", "file system", "databases", "blob_storage", "websql", "localstorage", "sessionstorage", "storage", "serviceworkers", "cachestorage", "websitedata"];
+
+/// Which of its category's `kinds_of` one file is, from its place in the profile alone.
+fn kind_of(cat: Cat, parts: &[&str]) -> &'static str {
+    let first = parts.first().copied().unwrap_or("");
+    let dirs = &parts[..parts.len().saturating_sub(1)];
+    match cat {
+        Cat::Data => match first {
+            f if f.starts_with("mini.db") => "saved",
+            "workspaces" => "files",
+            "db-copies" | "service-copies" => "copies",
+            "speech" => "voice",
+            "runtimes" | "sandbox" | "mcp" | "pty-host" => "tools",
+            "updates" => "updates",
+            _ => "other",
+        },
+        Cat::Browser if first == "private" => "private",
+        Cat::Browser => {
+            let has = |f: &dyn Fn(&str) -> bool| dirs.iter().skip(1).any(|d| f(&d.to_ascii_lowercase()));
+            if has(&|d| SITE_DIRS.contains(&d)) {
+                "sites"
+            } else if has(&|d| d == "extensions") {
+                "addons"
+            } else {
+                "profile"
+            }
+        }
+        // The outermost cache folder says it, as it is the one `clear_caches` removes whole.
+        Cat::Caches if parts.get(2) == Some(&".download") => "downloads",
+        Cat::Caches => dirs.iter().skip(if first == "engines" { 4 } else { 1 }).find(|d| is_cache_dir(d)).map_or("pages", |d| cache_kind(d)),
+        Cat::Logs => match first {
+            "engines" => "browser",
+            "services" => "helpers",
+            _ => "mini",
+        },
+        Cat::Engines | Cat::Apps | Cat::Services => "",
+    }
+}
+
 /// Where one file of the profile counts. `parts` is the path below the profile, split into components. The second value is
 /// the engine pack whose cache it is when Mini can clear it (a Chromium pack's own disk cache; never while that pack runs).
 pub fn categorize(parts: &[&str]) -> (Cat, Option<String>) {
@@ -659,6 +731,10 @@ pub struct DiskResult {
     pub files: BTreeMap<Cat, u64>,
     /// Bytes of clearable cache per engine pack.
     pub clearable: BTreeMap<String, u64>,
+    /// Bytes and files by kind inside a category (`kinds_of`).
+    pub kinds: BTreeMap<(Cat, &'static str), (u64, u64)>,
+    /// `clearable` by pack and kind of cache.
+    pub clearable_kinds: BTreeMap<(String, &'static str), u64>,
 }
 
 /// Walks `profile` once, adding up file sizes by category. Symlinks are never followed. Stops at the budget and says so.
@@ -688,7 +764,14 @@ pub fn scan(profile: &Path, budget: Duration, max_entries: usize) -> DiskResult 
                 let (cat, pack) = categorize(&parts);
                 *res.bytes.entry(cat).or_default() += len;
                 *res.files.entry(cat).or_default() += 1;
+                let kind = kind_of(cat, &parts);
+                if !kind.is_empty() {
+                    let k = res.kinds.entry((cat, kind)).or_default();
+                    k.0 += len;
+                    k.1 += 1;
+                }
                 if let Some(p) = pack {
+                    *res.clearable_kinds.entry((p.clone(), kind)).or_default() += len;
                     *res.clearable.entry(p).or_default() += len;
                 }
             }
@@ -697,8 +780,10 @@ pub fn scan(profile: &Path, budget: Duration, max_entries: usize) -> DiskResult 
     res
 }
 
-/// Deletes the rebuildable caches of engine packs that are not running. Returns bytes freed, folders removed and the packs skipped.
-pub fn clear_caches(profile: &Path, running: &HashSet<String>) -> (u64, usize, Vec<String>) {
+/// Deletes the rebuildable caches of engine packs that are not running: all of them, or only the `kinds` named (`CLEARABLE_KINDS`).
+/// Returns bytes freed, folders removed and the packs skipped. What was freed is measured: a folder that could not be removed whole
+/// counts only for what is gone from it.
+pub fn clear_caches(profile: &Path, running: &HashSet<String>, kinds: Option<&HashSet<String>>) -> (u64, usize, Vec<String>) {
     let (mut freed, mut removed, mut skipped) = (0u64, 0usize, Vec::new());
     let engines = profile.join("engines");
     let Ok(packs) = std::fs::read_dir(&engines) else { return (0, 0, skipped) };
@@ -727,9 +812,15 @@ pub fn clear_caches(profile: &Path, running: &HashSet<String>) -> (u64, usize, V
                 }
                 let name = e.file_name().to_string_lossy().into_owned();
                 if depth >= 1 && is_cache_dir(&name) {
-                    freed += dir_size(&e.path());
+                    if kinds.is_some_and(|k| !k.contains(cache_kind(&name))) {
+                        continue;
+                    }
+                    let before = dir_size(&e.path());
                     if std::fs::remove_dir_all(e.path()).is_ok() {
                         removed += 1;
+                        freed += before;
+                    } else {
+                        freed += before.saturating_sub(dir_size(&e.path()));
                     }
                 } else if depth < 7 {
                     stack.push((e.path(), depth + 1));
@@ -756,11 +847,66 @@ fn dir_size(p: &Path) -> u64 {
     total
 }
 
+/// The `disk` object of an answer. `parts` are the plain kinds inside a category that have anything in them. `beforeAt` and `beforeBytes`
+/// are there when an earlier whole count of this run can be compared with a whole count now: half a count would show as a change.
+fn disk_result_json(r: &DiskResult, first: Option<&DiskResult>, scanning: bool, running: &HashSet<String>) -> Value {
+    let before = first.filter(|f| !r.partial && f.at_ms < r.at_ms);
+    let clearable: u64 = r.clearable.iter().filter(|(p, _)| !running.contains(*p)).map(|(_, b)| *b).sum();
+    let clearable_kind = |kind: &str| -> u64 { r.clearable_kinds.iter().filter(|((p, k), _)| *k == kind && !running.contains(p)).map(|(_, b)| *b).sum() };
+    let cats: Vec<Value> = CATS
+        .iter()
+        .map(|c| {
+            let caches = *c == Cat::Caches;
+            let mut v = json!({
+                "id": c.id(), "label": c.label(),
+                "bytes": r.bytes.get(c).copied().unwrap_or(0), "files": r.files.get(c).copied().unwrap_or(0),
+                "clearable": caches,
+                "clearableBytes": if caches { clearable } else { 0 },
+            });
+            if let Some(f) = before {
+                v["beforeBytes"] = json!(f.bytes.get(c).copied().unwrap_or(0));
+            }
+            let parts: Vec<Value> = kinds_of(*c)
+                .iter()
+                .filter_map(|(id, label)| {
+                    let (bytes, files) = r.kinds.get(&(*c, *id)).copied()?;
+                    let mut p = json!({ "id": id, "label": label, "bytes": bytes, "files": files, "clearableBytes": if caches { clearable_kind(id) } else { 0 } });
+                    if let Some(f) = before {
+                        p["beforeBytes"] = json!(f.kinds.get(&(*c, *id)).map_or(0, |k| k.0));
+                    }
+                    Some(p)
+                })
+                .collect();
+            if !kinds_of(*c).is_empty() {
+                v["parts"] = json!(parts);
+            }
+            v
+        })
+        .collect();
+    let mut out = json!({ "scanning": scanning, "scannedAt": r.at_ms, "partial": r.partial, "totalBytes": r.bytes.values().sum::<u64>(), "categories": cats });
+    if let Some(f) = before {
+        out["beforeAt"] = json!(f.at_ms);
+    }
+    out
+}
+
+/// The `kinds` of a `clearCache` call: none given means every kind that can be cleared; anything unknown, or an empty list, is refused.
+fn asked_kinds(args: &Value) -> MiniResult<Option<HashSet<String>>> {
+    let Some(v) = args.get("kinds").filter(|v| !v.is_null()) else { return Ok(None) };
+    let wrong = || MiniError::invalid(format!("kinds must be a list of one or more of {}.", CLEARABLE_KINDS.join(", ")));
+    let list = v.as_array().filter(|l| !l.is_empty()).ok_or_else(wrong)?;
+    list.iter().map(|k| k.as_str().filter(|k| CLEARABLE_KINDS.contains(k)).map(str::to_string).ok_or_else(wrong)).collect::<MiniResult<HashSet<_>>>().map(Some)
+}
+
 #[derive(Default)]
 struct DiskCache {
     result: Option<(Instant, DiskResult)>,
     scanning: bool,
     last_started: Option<Instant>,
+    /// The first whole count since Mini started, to say what grew since. Kept in memory only.
+    first: Option<DiskResult>,
+    /// How many times caches were cleared, so a count that was running then is not taken for the sizes after it.
+    cleared: usize,
 }
 
 // ---------------------------------------------------------------- rate limit
@@ -965,8 +1111,18 @@ impl Inner {
         let cache = self.disk.clone();
         let profile = self.profile.clone();
         std::thread::spawn(move || {
-            let res = scan(&profile, DISK_BUDGET, DISK_MAX_ENTRIES);
-            let mut d = cache.lock().unwrap();
+            // Caches cleared while it counted: what it counted is gone, so it counts again rather than answer with old sizes.
+            let (res, mut d) = loop {
+                let cleared = cache.lock().unwrap().cleared;
+                let res = scan(&profile, DISK_BUDGET, DISK_MAX_ENTRIES);
+                let d = cache.lock().unwrap();
+                if d.cleared == cleared {
+                    break (res, d);
+                }
+            };
+            if d.first.is_none() && !res.partial {
+                d.first = Some(res.clone());
+            }
             d.result = Some((Instant::now(), res));
             d.scanning = false;
         });
@@ -977,19 +1133,7 @@ impl Inner {
         let Some((_, r)) = &d.result else {
             return json!({ "scanning": d.scanning, "scannedAt": null, "partial": false, "totalBytes": 0, "categories": [] });
         };
-        let clearable: u64 = r.clearable.iter().filter(|(p, _)| !running.contains(*p)).map(|(_, b)| *b).sum();
-        let cats: Vec<Value> = CATS
-            .iter()
-            .map(|c| {
-                json!({
-                    "id": c.id(), "label": c.label(),
-                    "bytes": r.bytes.get(c).copied().unwrap_or(0), "files": r.files.get(c).copied().unwrap_or(0),
-                    "clearable": *c == Cat::Caches,
-                    "clearableBytes": if *c == Cat::Caches { clearable } else { 0 },
-                })
-            })
-            .collect();
-        json!({ "scanning": d.scanning, "scannedAt": r.at_ms, "partial": r.partial, "totalBytes": r.bytes.values().sum::<u64>(), "categories": cats })
+        disk_result_json(r, d.first.as_ref(), d.scanning, running)
     }
 
     async fn wait_disk(&self, max: Duration) {
@@ -1112,14 +1256,16 @@ impl Capability for MetricsCap {
                         (me.opener)(&dir)?;
                         json!({ "opened": true })
                     } else {
+                        let kinds = asked_kinds(&call.args)?;
                         let running = me.running_packs(&engine_packs(&state));
                         let profile = me.profile.clone();
-                        let (freed, removed, skipped) = tokio::task::spawn_blocking(move || clear_caches(&profile, &running)).await.map_err(|_| MiniError::internal("clearing stopped"))?;
+                        let (freed, removed, skipped) = tokio::task::spawn_blocking(move || clear_caches(&profile, &running, kinds.as_ref())).await.map_err(|_| MiniError::internal("clearing stopped"))?;
                         // The next look must walk again.
                         {
                             let mut d = me.disk.lock().unwrap();
                             d.last_started = None;
                             d.result = None;
+                            d.cleared += 1;
                         }
                         me.kick_disk(true);
                         json!({ "freedBytes": freed, "folders": removed, "skippedRunning": skipped })
@@ -1440,6 +1586,71 @@ mod tests {
     }
 
     #[test]
+    fn the_kinds_inside_a_category_add_up_and_name_no_file() {
+        let d = fixture();
+        write(d.path(), "workspaces/personal/secret plan.txt", 40);
+        write(d.path(), "db-copies/x.db", 30);
+        write(d.path(), "engines/p/profiles/personal/Default/IndexedDB/https_bank.example_0/1", 70);
+        write(d.path(), "engines/p/profiles/personal/Default/Extensions/abc/1.js", 5);
+        write(d.path(), "engines/p/profiles/personal/Default/GPUCache/data_1", 25);
+        write(d.path(), "webdata/personal/view.log", 2);
+        let r = scan(d.path(), Duration::from_secs(5), 10_000);
+        for c in CATS.iter().filter(|c| !kinds_of(**c).is_empty()) {
+            let sum: u64 = r.kinds.iter().filter(|((k, _), _)| k == c).map(|(_, v)| v.0).sum();
+            assert_eq!(sum, r.bytes.get(c).copied().unwrap_or(0), "{c:?}");
+        }
+        assert!(r.kinds.keys().all(|(c, k)| kinds_of(*c).iter().any(|(id, _)| id == k)), "every kind has a label");
+        let v = disk_result_json(&r, None, false, &["q".to_string()].into());
+        let cat = |id: &str| v["categories"].as_array().unwrap().iter().find(|c| c["id"] == id).unwrap().clone();
+        let part = |c: &str, id: &str| cat(c)["parts"].as_array().unwrap().iter().find(|p| p["id"] == id).cloned().unwrap_or(Value::Null);
+        assert_eq!(part("caches", "pages")["bytes"], 500 + 11 + 3);
+        assert_eq!(part("caches", "pages")["clearableBytes"], 500, "not Mini's own window, and not a browser that runs");
+        assert_eq!((part("caches", "scripts")["clearableBytes"].clone(), part("caches", "graphics")["clearableBytes"].clone()), (json!(100), json!(25)));
+        assert_eq!(part("caches", "downloads")["clearableBytes"], 0);
+        assert_eq!((part("browser", "sites")["bytes"].clone(), part("browser", "addons")["bytes"].clone(), part("browser", "profile")["bytes"].clone()), (json!(70), json!(5), json!(71)));
+        assert_eq!((part("data", "files")["bytes"].clone(), part("data", "copies")["bytes"].clone(), part("data", "saved")["bytes"].clone()), (json!(40), json!(30), json!(1000)));
+        assert_eq!(part("data", "voice"), Value::Null, "nothing of a kind, no line for it");
+        assert!(cat("engines").get("parts").is_none());
+        assert!(v.get("beforeAt").is_none());
+        let text = v.to_string();
+        for name in ["secret", "personal", "bank", "abc", "data_1", "dev.x", "Default"] {
+            assert!(!text.contains(name), "{name} left the host");
+        }
+    }
+
+    #[test]
+    fn growth_is_told_only_between_two_whole_counts() {
+        let d = fixture();
+        let mut first = scan(d.path(), Duration::from_secs(5), 10_000);
+        first.at_ms -= 60_000;
+        write(d.path(), "engines/p/profiles/personal/Default/Cache/data_2", 200);
+        let now = scan(d.path(), Duration::from_secs(5), 10_000);
+        let none = HashSet::new();
+        let v = disk_result_json(&now, Some(&first), false, &none);
+        assert_eq!(v["beforeAt"], first.at_ms);
+        let caches = v["categories"].as_array().unwrap().iter().find(|c| c["id"] == "caches").unwrap();
+        assert_eq!(caches["bytes"].as_u64().unwrap() - caches["beforeBytes"].as_u64().unwrap(), 200);
+        assert_eq!(caches["parts"][0]["bytes"].as_u64().unwrap() - caches["parts"][0]["beforeBytes"].as_u64().unwrap(), 200);
+        assert!(disk_result_json(&now, Some(&now), false, &none).get("beforeAt").is_none(), "nothing to compare a count with itself");
+        let half = DiskResult { partial: true, ..now };
+        assert!(disk_result_json(&half, Some(&first), false, &none).get("beforeAt").is_none());
+    }
+
+    #[test]
+    fn clearing_some_kinds_leaves_the_others() {
+        let d = fixture();
+        write(d.path(), "engines/p/profiles/personal/Default/GPUCache/data_1", 25);
+        let only = asked_kinds(&json!({ "kinds": ["scripts"] })).unwrap();
+        assert_eq!(clear_caches(d.path(), &HashSet::new(), only.as_ref()), (100, 1, vec![]));
+        let r = d.path().join("engines/p/profiles/personal/Default");
+        assert!(r.join("Cache/data_1").exists() && r.join("GPUCache/data_1").exists() && !r.join("Code Cache").exists());
+        assert_eq!(asked_kinds(&json!({})).unwrap(), None);
+        for bad in [json!([]), json!(["downloads"]), json!(["pages", "cookies"]), json!("pages"), json!([1])] {
+            assert_eq!(asked_kinds(&json!({ "kinds": bad })).unwrap_err().code, ErrorCode::InvalidInput, "{bad}");
+        }
+    }
+
+    #[test]
     fn scan_stops_at_its_budget_and_says_so() {
         let d = fixture();
         let r = scan(d.path(), Duration::from_secs(5), 3);
@@ -1450,7 +1661,7 @@ mod tests {
     fn clearing_removes_only_rebuildable_caches_of_engines_that_are_not_running() {
         let d = fixture();
         let running: HashSet<String> = ["q".to_string()].into();
-        let (freed, folders, skipped) = clear_caches(d.path(), &running);
+        let (freed, folders, skipped) = clear_caches(d.path(), &running, None);
         assert_eq!(freed, 600);
         assert_eq!(folders, 2, "Cache and Code Cache of pack p");
         assert_eq!(skipped, vec!["q".to_string()]);
@@ -1472,7 +1683,7 @@ mod tests {
         std::os::unix::fs::symlink(outside.path(), d.path().join("engines/p/profiles/personal/Default/GPUCache")).unwrap();
         let r = scan(d.path(), Duration::from_secs(5), 10_000);
         assert!(r.bytes.values().sum::<u64>() < 5000 + 6000, "the link target is not counted");
-        clear_caches(d.path(), &HashSet::new());
+        clear_caches(d.path(), &HashSet::new(), None);
         assert!(outside.path().join("precious.txt").exists(), "nothing outside the profile is touched");
     }
 

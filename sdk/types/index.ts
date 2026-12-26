@@ -1514,8 +1514,12 @@ export interface MetricsGroup {
   id: string; kind: MetricsGroupKind; label: string; appId: string | null;
   processes: number; cpu: number; rssBytes: number; procs: MetricsProcess[];
 }
-export interface MetricsDiskCategory { id: "data" | "browser" | "caches" | "engines" | "apps" | "services" | "logs"; label: string; bytes: number; files: number; clearable: boolean; clearableBytes: number }
-export interface MetricsDisk { scanning: boolean; scannedAt: number | null; partial: boolean; totalBytes: number; categories: MetricsDiskCategory[] }
+export interface MetricsDiskCategory { id: "data" | "browser" | "caches" | "engines" | "apps" | "services" | "logs"; label: string; bytes: number; files: number; clearable: boolean; clearableBytes: number;
+  /** The plain kinds inside it that hold anything, for a category that has kinds. Not from an older host. */ parts?: MetricsDiskPart[];
+  /** Its size at `MetricsDisk.beforeAt`. */ beforeBytes?: number }
+/** One plain kind of thing inside a category: a size, never a name of a file. `id` is told apart within its category only. */
+export interface MetricsDiskPart { id: string; label: string; bytes: number; files: number; clearableBytes: number; beforeBytes?: number }
+export interface MetricsDisk { scanning: boolean; scannedAt: number | null; partial: boolean; totalBytes: number; /** When the first whole count since Mini started was made, once a later one can be compared with it. */ beforeAt?: number; categories: MetricsDiskCategory[] }
 export interface MetricsSnapshot {
   t: number; cached: boolean; intervalMs: number; minIntervalMs: number; uptimeMs: number;
   totals: { cpu: number; rssBytes: number; processes: number };

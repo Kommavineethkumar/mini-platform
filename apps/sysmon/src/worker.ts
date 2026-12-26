@@ -12,7 +12,7 @@ export type Actions = {
   "sysmon.report.v1": { input: Record<string, never>; output: { report: string } };
   "sysmon.check.v1": { input: CheckInput | undefined; output: CheckResult };
   "sysmon.cache.open.v1": { input: Record<string, never>; output: { opened: boolean } };
-  "sysmon.cache.clear.v1": { input: Record<string, never>; output: { freedBytes: number; folders: number; skippedRunning: string[] } };
+  "sysmon.cache.clear.v1": { input: { kinds?: string[] } | undefined; output: { freedBytes: number; folders: number; skippedRunning: string[] } };
   "sysmon.widget.summary.v1": { input: Record<string, never>; output: WidgetData };
   "sysmon.widget.groups.v1": { input: Record<string, never>; output: WidgetData };
 };
@@ -44,8 +44,8 @@ export default defineWorker<Actions>({
     return { opened: true };
   },
 
-  async "sysmon.cache.clear.v1"(_input, ctx) {
-    const r = await ctx.cap<{ freedBytes: number; folders: number; skippedRunning: string[] }>("host.metrics", "clearCache", { category: "caches" });
+  async "sysmon.cache.clear.v1"(input, ctx) {
+    const r = await ctx.cap<{ freedBytes: number; folders: number; skippedRunning: string[] }>("host.metrics", "clearCache", { category: "caches", ...(input?.kinds ? { kinds: input.kinds } : {}) });
     ctx.log("caches cleared", r.folders);
     return { freedBytes: r.freedBytes, folders: r.folders, skippedRunning: r.skippedRunning };
   },
