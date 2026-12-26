@@ -49,13 +49,14 @@ async function run<T extends { id: string }>(steps: readonly T[], board: DateBoa
   return { changed, notes };
 }
 
-/** Gives each of `seen` (the tasks as they were on screen) the due date `to`, or none. */
-export const moveDates = (seen: readonly Task[], to: string | null, board: DateBoard): Promise<DateRun> => run(seen, board, (t, now) => {
-  const cur = now.tasks.find((x) => x.id === t.id), what: Change = { kind: "due", to }, why = whyNot(t, cur, what, now.board);
+/** Gives each of `seen` (the tasks as they were on screen) the due date `to` names for it, or none. */
+export const moveEach = (seen: readonly Task[], to: (t: Task) => string | null, board: DateBoard): Promise<DateRun> => run(seen, board, (t, now) => {
+  const cur = now.tasks.find((x) => x.id === t.id), what: Change = { kind: "due", to: to(t) }, why = whyNot(t, cur, what, now.board);
   return why === "same" ? null : why ?? (cur ? { t: cur, what } : null);
 });
+export const moveDates = (seen: readonly Task[], to: string | null, board: DateBoard): Promise<DateRun> => moveEach(seen, () => to, board);
 
-/** Puts back the dates one run changed (`to` is what it had set), only where nobody has changed the task since. */
+/** Puts back the dates one run changed (`to` is what it had set, null when it set several), only where nobody has changed the task since. */
 export const putBack = (changed: readonly Changed[], to: string | null, board: DateBoard): Promise<DateRun> => run(changed, board, (c, now) => {
   const cur = now.tasks.find((x) => x.id === c.id), why = whyNotBack(c, cur, { kind: "due", to });
   return why === "same" ? null : why ?? (cur ? { t: cur, what: { kind: "due", to: c.due } } : null);
