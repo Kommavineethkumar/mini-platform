@@ -3,6 +3,7 @@ import { folded, searchTerms, unaccent } from "./accents";
 import { NOTE_LINE } from "./facts/footnotes";
 import type { LauncherAnswer } from "@mini/types";
 import { markOf } from "./mark";
+import type { LookPatch, NoteLook } from "./look/model";
 import type { DatedTodo } from "./todos/model";
 import type { TickedTodo } from "./todos/ticked";
 
@@ -60,6 +61,8 @@ export interface Note {
    * from Notes (`mayGuard`); the worker checks it on every change, by the actor the host stamped.
    */
   agentAccess?: "read";
+  /** Its icon and its cover (look/model.ts, which reads and checks them). Absent for a note that has neither. */
+  look?: NoteLook;
 }
 
 /**
@@ -84,7 +87,7 @@ export const LISTED = 200;
 export const LISTED_MOST = 2000;
 
 export type NotesActions = {
-  "notes.create.v1": { input: { text: string; pinned?: boolean; kind?: NoteKind; expectedWorkspace?: string; url?: string; sourceTitle?: string; app?: string; kinFrom?: string; kinPage?: string; back?: { view: string; params: Record<string, unknown> }; forkOf?: string; kinSource?: NoteSource }; output: { id: string; note: NoteView; /** This chat had made it already, so nothing was added. */ already?: true; undo?: UndoHint | null; /** Where it went, when a team’s place is open. */ message?: string } };
+  "notes.create.v1": { input: { text: string; pinned?: boolean; kind?: NoteKind; expectedWorkspace?: string; url?: string; sourceTitle?: string; app?: string; kinFrom?: string; kinPage?: string; back?: { view: string; params: Record<string, unknown> }; forkOf?: string; kinSource?: NoteSource; look?: LookPatch }; output: { id: string; note: NoteView; /** This chat had made it already, so nothing was added. */ already?: true; undo?: UndoHint | null; /** Where it went, when a team’s place is open. */ message?: string } };
   "notes.list.v1": { input: { pinned?: boolean; kind?: NoteKind; limit?: number; total?: boolean } | undefined; output: { notes: NoteView[]; total?: number } };
   "notes.search.v1": { input: { query: string; kind?: NoteKind; limit?: number }; output: { notes: SearchHit[] } };
   "notes.get.v1": { input: { id: string; expectedWorkspace?: string }; output: { note: NoteView } };
@@ -105,7 +108,7 @@ export type NotesActions = {
   "notes.beside.undo.v1": { input: { id: string }; output: { removed: boolean } };
   "notes.append.v1": { input: import("./append").AppendInput; output: { id: string; created: boolean; note: NoteView; undo?: UndoHint } };
   "notes.append.undo.v1": { input: import("./appendUndo").AppendUndoInput; output: { note: NoteView; removed: boolean; undo?: UndoHint } };
-  "notes.update.v1": { input: { id: string; text?: string; pinned?: boolean; kind?: NoteKind; agentAccess?: AgentAccess; expectedWorkspace?: string; expectedUpdatedAt?: number; /** Notes' own: keep the text before this change however recently one was kept. */ keepVersion?: boolean }; output: { note: NoteView; undo?: UndoHint } };
+  "notes.update.v1": { input: { id: string; text?: string; pinned?: boolean; kind?: NoteKind; agentAccess?: AgentAccess; /** Its icon and cover: only what is named changes. */ look?: LookPatch; expectedWorkspace?: string; expectedUpdatedAt?: number; /** Notes' own: keep the text before this change however recently one was kept. */ keepVersion?: boolean }; output: { note: NoteView; undo?: UndoHint } };
   "notes.delete.v1": { input: { id: string; permanent?: boolean; expectedWorkspace?: string; expectedTrashedAt?: number; expectedUpdatedAt?: number; expectedMark?: string }; output: { deleted: boolean; undo?: UndoHint } };
   "notes.restore.v1": { input: { id: string; expectedWorkspace?: string; expectedTrashedAt?: number }; output: { note: NoteView; restored: boolean; undo?: UndoHint } };
   "notes.trash.list.v1": { input: { kind?: NoteKind; limit?: number } | undefined; output: { notes: NoteView[] } };
