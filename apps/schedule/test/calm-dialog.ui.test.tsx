@@ -62,7 +62,7 @@ it("has every other button in the More menu, once, and each does what it did", a
   await start();
   await openEvent("Review");
   let items = await menu();
-  expect(names(items)).toEqual(["Duplicate", "Send to…", "Add to a task…", "Open 1 link in a new group", "Open its board", "Run a recipe on this…"]);
+  expect(names(items)).toEqual(["Duplicate", "Keep as a template", "Send to…", "Add to a task…", "Open 1 link in a new group", "Open its board", "Run a recipe on this…"]);
   await click(item(items, "Open its board"), "Open its board");
   expect(lab.openView).toHaveBeenLastCalledWith(expect.objectContaining({ app: "dev.mini.canvas" }));
   items = await menu();

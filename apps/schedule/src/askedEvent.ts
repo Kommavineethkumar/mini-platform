@@ -2,7 +2,8 @@
 // press that arrives before the screen is ready is answered. The room write needs the open screen (its collab room keeps
 // the sequence numbers and the sync right), so App.tsx binds the creator, like Join; the decisions here are plain functions.
 //
-// What it can do is narrow on purpose: one Only me event, no people, no repeat, no live session. Moving one or taking it off is
+// What it can do is narrow on purpose: one Only me event, no people, no repeat but that of a template of the person's own
+// (`template`, templateAsk.ts), no live session. Moving one or taking it off is
 // askedChange.ts. `until` makes it whole days (a trip), and `from` says which thing in another app it is there for: the same way
 // back an event keeps when that app sent it (origin.ts), so whoever changes that thing finds its event again (originEvents.ts).
 //
@@ -17,6 +18,7 @@ import { planTarget } from "./river";
 import { clean } from "./reminders";
 import { TypedLine, eventFromLine } from "./typedAsk";
 import { projectIn, type Asker } from "./about";
+import { TemplateAsk, filledAsk, fromTemplate } from "./templateAsk";
 import { CollabConflictError, type CollabRoom } from "@mini/sdk";
 import { undoIs, undoOffered } from "./whoseUndo";
 import { idsFor } from "./weekdays";
@@ -164,7 +166,12 @@ export function eventFromAsk(input: unknown, now: number, me: Person): { value: 
 
 /** The event of an ask from Chat (fields) or of a line the person typed. */
 const askedEvent = (input: unknown, now: number, me: Person): { value: ScheduleEvent; others?: ScheduleEvent[] } | { message: string } =>
-  input instanceof TypedLine ? eventFromLine(input, now, me) : eventFromAsk(input, now, me);
+  input instanceof TypedLine ? eventFromLine(input, now, me) : input instanceof TemplateAsk ? eventOfTemplate(input, now, me) : eventFromAsk(input, now, me);
+/** What the ask says, and its template for the rest. */
+function eventOfTemplate(ask: TemplateAsk, now: number, me: Person): ReturnType<typeof fromTemplate> {
+  const read = eventFromAsk(filledAsk(ask), now, me);
+  return "message" in read ? read : fromTemplate(read.value, ask.template, me);
+}
 
 /** The part of a collab room the write needs, so a test can stand in for it. */
 export type AskRoom = Pick<CollabRoom<ScheduleEvent, never>, "entries" | "update"> & Partial<Pick<CollabRoom<ScheduleEvent, never>, "remove">>;

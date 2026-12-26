@@ -50,6 +50,8 @@ import { AFTER_SHOWN_MS, afterCard, asksAfter, justEnded, meetingOf, notesAction
 import { countReady, opensReady, readyActionId, readyKey, readyLabel, scheduleKey } from "./readyCard";
 import { FOCUS_ACTION, START_LABEL, focusActionId } from "./focusCard";
 import { findNotes, type MeetingId, type NotesFound } from "./meetingNotes";
+import { APPS_NOT, TEMPLATES_ACTION, listTemplates, mayAskTemplates, type TemplatesAnswer } from "./templateAsk";
+import { TEMPLATES_KEY } from "./templates";
 import { asksForOwnTimes, hoursFor, hoursOf, mayReadHours, type HoursList } from "./workHours";
 import { mayAskNext, nextMeetings, sharedAhead, type NextMeeting } from "./nextMeetings";
 import { outcomeDays, outcomesOf, sharedIn, type MeetingOutcome } from "./outcomes";
@@ -57,6 +59,7 @@ import { askedIds, everyonesRoom, lastChange, mayAskTaskEvents, taskEvents, type
 import { collabScopeKey, type LauncherAnswer, type WidgetChoice, type WidgetData } from "@mini/types";
 
 export type ScheduleActions = {
+  [TEMPLATES_ACTION]: { input: { unattended?: boolean } | undefined; output: TemplatesAnswer };
   "schedule.widget.next.v1": { input: NextChosen | undefined; output: ScheduleWidget };
   "schedule.widget.days.v1": { input: { event?: string } | undefined; output: WidgetData };
   "schedule.widget.days.events.v1": { input: { event?: string } | undefined; output: { choices: WidgetChoice[] } };
@@ -477,6 +480,12 @@ export default defineWorker<ScheduleActions>({
   // Creative to show before they start. Only titles, kinds, times, the host and who is asked (ids) leave: no notes, no links.
   async "schedule.live.upcoming.v1"(_input, ctx) {
     return liveAhead((await readEvents(ctx)).events, Date.now());
+  },
+
+  // The person's event templates (templateAsk.ts): theirs alone, so no other app is told of them.
+  async [TEMPLATES_ACTION](input, ctx) {
+    if (!mayAskTemplates(ctx.actor, ctx.task)) throw Object.assign(new Error(APPS_NOT), { code: "forbidden" });
+    return listTemplates(await readKv(ctx, TEMPLATES_KEY), mayReadPrivate(ctx, input));
   },
 
   // Chat reads the schedule (agentEvents.ts). Events only the person can see are busy blocks unless they chose otherwise.
