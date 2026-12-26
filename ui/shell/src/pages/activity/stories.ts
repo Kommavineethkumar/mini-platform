@@ -2,6 +2,7 @@
 // else happened in between; what a person or an app did without a run is one job while it goes on without a long break.
 // A job keeps every one of its events, so nothing is hidden: it is the same list, told in another order.
 import type { ActivityEvent } from "@mini/types";
+import { numbersMasked } from "../../state/stainNumber";
 
 /** Two things done by the same one in the same app with a longer break than this between them are two occasions. */
 export const BREAK_MS = 15 * 60_000;
@@ -121,14 +122,14 @@ export const standing = (s: Story, runs: ReadonlyMap<string, RunMark>): RunMark[
 export interface RunMark { title?: string; state?: "going" | "waits" | "stopped" | "done" }
 const TITLE_MAX = 160;
 
-/** The Agent's answer, never trusted: only the ids, a line of title and the state are taken from it. */
+/** The Agent's answer, never trusted: only the ids, a line of title (a card number in it masked) and the state are taken from it. */
 export function runMarks(out: unknown): ReadonlyMap<string, RunMark> {
   const runs = out && typeof out === "object" ? (out as { runs?: unknown }).runs : undefined;
   if (!Array.isArray(runs)) return new Map();
   const marks = new Map<string, RunMark>();
   for (const r of runs as Record<string, unknown>[]) {
     if (!r || typeof r !== "object" || typeof r.id !== "string") continue;
-    const title = typeof r.title === "string" ? r.title.replace(/\s+/g, " ").trim().slice(0, TITLE_MAX) : "";
+    const title = typeof r.title === "string" ? numbersMasked(r.title.replace(/\s+/g, " ").trim()).slice(0, TITLE_MAX) : "";
     const state = r.status === "running" ? "going" as const : r.status === "waiting" ? "waits" as const : r.status === "error" || r.status === "interrupted" || r.status === "stopped" ? "stopped" as const : r.status === "done" ? "done" as const : undefined;
     marks.set(r.id, { ...(title ? { title } : {}), ...(state ? { state } : {}) });
   }

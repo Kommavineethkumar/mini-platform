@@ -2793,6 +2793,10 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
                       html: draft.app.html, pages: () => Object.values((currentDraft.current ?? draft).app?.snapshots ?? {}), live: livePage(draft), open: fieldsOpen,
                       onKeep: keepFields, onAsk: (ask: string) => { setSide("chat"); fillBox(ask); }, busy: Boolean(running),
                     } } : {})}
+                    {...(host.installed && host.rows ? { saved: {
+                      id: draft.id, live: livePage(draft), installed: host.installed, call: host.rows.call,
+                      ...(host.openView ? { onOpen: () => host.openView?.({ app: draft.id, view: "main" }) } : {}),
+                    } } : {})}
                     {...(handScreens ? { screens: {
                       html: draft.app.html, open: screensOpen, onKeep: keepFields, busy: Boolean(running),
                       ...(host.model && modelStatus?.access !== "none" ? { onAsk: (ask: string) => { setSide("chat"); fillBox(ask); } } : {}),
