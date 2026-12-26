@@ -176,7 +176,7 @@ function PickOne({ c, b, label, value, error, onPick, onNext }: { c: Controller;
         </button>)}
       </div>}
       <div id={`${id}-d`} class="hint" role={error ? "alert" : "status"} style={error ? { color: "var(--danger-ink)" } : undefined}>
-        {error ? "Pick one first." : open && found && !waiting && !rows.length ? (found.silent ? "It could not be looked up right now." : q ? `Nothing matches “${q}”.` : "There is nothing to pick yet.") : ""}
+        {error ? "Pick one first." : open && found && !waiting && !rows.length ? (found.silent ? "It could not be looked up right now." : q ? `Nothing matches “${q}”.` : "There is nothing to pick yet. Write its name instead.") : ""}
       </div>
       {open && found && !waiting && !rows.length && q.trim() && <Button size="sm" onClick={() => { setOpen(false); onPick({ text: q.trim() }); onNext(); }}>Use “{q.trim()}” as it is</Button>}
       {!open && value.text && <span class="pl-hint">Uses “{value.text}” as it is.</span>}
