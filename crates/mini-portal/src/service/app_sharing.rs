@@ -116,14 +116,19 @@ pub fn own_and_not_refused(tx: &mut Tx<'_>, user: &User, package_id: &str, kind:
     if tx.package_by_id(package_id)?.is_none_or(|p| p.publisher_user_id != user.id) {
         return Ok(false);
     }
+    Ok(!was_refused(tx, &user.id, package_id, kind, scope)?)
+}
+
+/// Whether the last answer that someone other than `asker` gave about this app in this place was a no.
+pub fn was_refused(tx: &mut Tx<'_>, asker: &str, package_id: &str, kind: ScopeKind, scope: &str) -> MiniResult<bool> {
     let last = tx
         .listings_for_package(package_id)?
         .into_iter()
         .filter(|l| l.scope_kind == kind && l.scope_id.as_deref() == Some(scope))
         .filter(|l| matches!(l.status, ListingStatus::Approved | ListingStatus::Rejected | ListingStatus::Blocked))
-        .filter(|l| l.decided_by.as_deref().is_some_and(|by| by != user.id))
+        .filter(|l| l.decided_by.as_deref().is_some_and(|by| by != asker))
         .max_by_key(|l| l.decided_at);
-    Ok(last.is_none_or(|l| l.status == ListingStatus::Approved))
+    Ok(last.is_some_and(|l| l.status != ListingStatus::Approved))
 }
 
 /// Tells the people an approved listing is for, once per app: someone who could already get it hears of new versions as updates.
@@ -203,7 +208,8 @@ pub fn notices(tx: &mut Tx<'_>, user: &User, org: &str) -> MiniResult<Vec<Value>
         let Some(l) = tx.listing_by_id(&listing)? else { continue };
         let holds = match row["kind"].as_str().map(ListingNoticeKind::parse).transpose()? {
             Some(ListingNoticeKind::Shared) => packages::listing_visible(tx, user, &l)?,
-            Some(ListingNoticeKind::Review) => l.status == ListingStatus::Pending && perm::can(tx, user, Perm::Approve, &target(l.scope_kind, l.scope_id.as_deref()))?,
+            // While the place's bot is checking it, there is nothing for a person to do yet.
+            Some(ListingNoticeKind::Review) => l.status == ListingStatus::Pending && !vibe::bot_has_it(tx, &l)? && perm::can(tx, user, Perm::Approve, &target(l.scope_kind, l.scope_id.as_deref()))?,
             Some(ListingNoticeKind::Decided) => matches!(l.status, ListingStatus::Approved | ListingStatus::Rejected | ListingStatus::Blocked)
                 && can_see(tx, user, l.scope_kind, l.scope_id.as_deref())?,
             None => false,

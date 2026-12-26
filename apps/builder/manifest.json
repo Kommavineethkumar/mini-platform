@@ -652,6 +652,30 @@
       "default": false
     }
   ],
+  "orgSettings": [
+    {
+      "key": "styles",
+      "type": "json",
+      "title": "Styles",
+      "description": "How apps made here look and read: {\"items\": [{\"id\": \"house\", \"name\": \"House style\", \"look\": {\"accent\": \"#0e7490\"}, \"rules\": [\"Say technician, not user\"]}]}.",
+      "default": { "items": [] }
+    },
+    {
+      "key": "defaultStyle",
+      "type": "string",
+      "title": "Style people start with",
+      "description": "The id of one of the styles, or of one of Mini's own.",
+      "default": "mini",
+      "maxLength": 60
+    },
+    {
+      "key": "vibeCheck",
+      "type": "json",
+      "title": "Before an app is shared",
+      "description": "The vibe check: {\"mode\": \"off\" | \"maker\" | \"admin\" | \"bot\", \"bot\": \"bot:<you>/<botId>\", \"then\": \"publish\" | \"wait\"}.",
+      "default": { "mode": "off" }
+    }
+  ],
   "topbar": {
     "activities": [
       {"id": "app-ready", "kind": "generic", "title": "Your app is ready", "subtitle": "Open Builder to try it", "priority": "normal", "tint": "ok", "icon": "check", "privacy": "public", "expiresSec": 900, "compact": {"icon": "check", "text": "App ready", "tint": "ok"}, "expanded": {"body": "Builder finished your app and tried it out. Nothing is added to Mini until you say so."}, "triggers": [{"id": "told", "on": "app:build.ready", "minIntervalSec": 30}]},

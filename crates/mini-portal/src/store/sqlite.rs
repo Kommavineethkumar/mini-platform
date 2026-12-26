@@ -11,6 +11,7 @@ mod p106_service_rehearsals;
 mod p59_escalation;
 mod workspace_access;
 mod project_access_request;
+mod vibe;
 mod webhook_inbox;
 pub mod deleted_tasks;
 
@@ -1588,6 +1589,8 @@ UPDATE snapshots SET revoked_at = CAST(strftime('%s','now') AS INTEGER) * 1000
 WHERE revoked_at IS NULL AND CASE WHEN project_id IS NOT NULL THEN project_id NOT IN (SELECT id FROM projects)
   ELSE workspace_id IS NOT NULL AND workspace_id NOT IN (SELECT id FROM workspaces) END;
 "# },
+    // Whether a shared app keeps to the style and rules of its place, and who looked (service/vibe.rs).
+    Migration { name: "vibe_checks", hooks: &[], sql: vibe::SCHEMA },
 ];
 
 fn message_change_columns(c: &Connection) -> MiniResult<()> {
