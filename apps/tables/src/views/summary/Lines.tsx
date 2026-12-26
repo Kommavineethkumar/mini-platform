@@ -121,7 +121,7 @@ export function Lines({ sheet, asked, cross: x, cols, lines, onSort, onFold, onR
             </tr>); })}
           {to < last && <tr role="presentation" class="sum-gap"><td colSpan={cols.length + 1} style={{ height: (last - to) * high, padding: 0 }} /></tr>}
         </tbody>
-        <tfoot ref={foot}><tr aria-rowindex={last + 2 + (many ? 1 : 0)}><th scope="row" class="sum-name"><button type="button" class="sum-l" {...stop(last, 0)}><span class="sum-lt">Total</span></button></th>{figuresOf(x.all, last)}</tr></tfoot>
+        <tfoot ref={foot}><tr class="sum-all" aria-rowindex={last + 2 + (many ? 1 : 0)}><th scope="row" class="sum-name"><button type="button" class="sum-l" {...stop(last, 0)}><span class="sum-lt">Total</span></button></th>{figuresOf(x.all, last)}</tr></tfoot>
       </table>
     </div>
     <p ref={say} class="sum-say">Press a figure to see the rows it comes from.</p>

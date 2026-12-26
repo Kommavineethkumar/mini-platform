@@ -112,6 +112,10 @@ for a table nobody chose for stays while its file is open, and the first change 
 writer reads that. In .xlsx figures and dates are such, and text is always text. In CSV and on the clipboard a text that a spreadsheet would run
 gets an apostrophe in front (`plainCell`). Files go through `desk.writeBeside`: a taken name gets a number, and nothing is written over.
 
+**The pages in the dialog are the pages that are printed.** `out/paper.ts` breaks the words into lines and the rows into pages itself, from the measured width
+of the words, so nothing is left to the print engine. Type gets smaller down to 7 px so that all columns fit; after that they go on side by side, each page
+with the first column again. At most 200 pages are laid out, in short turns, and the dialog says how many rows are on them.
+
 **Asking.** The field stands in one line over the table; an answer opens under it, with the table to its right from 860 px, below it
 under that, and in place of it once a group's rows are shown in a view narrower than 560 px. The conditions on the rows are one list
 (`only` in `asking.ts`), shown as chips over the table or as words of the sentence, never both. Conditions the person set by hand stay

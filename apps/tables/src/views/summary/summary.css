@@ -48,7 +48,7 @@
 .sum-table [data-side]:not(td) { color: var(--ink); }
 .sum-table [data-new] { box-shadow: inset 1px 0 0 var(--hair); }
 .sum-table tfoot { position: sticky; bottom: 0; z-index: 2; /* style-ok: over the lines that scroll under it */ }
-.sum-table tfoot > tr > :is(th, td), .sum-table tfoot .sum-name, .sum-table tfoot td[data-side] { border-top: 1px solid var(--hair2, var(--hair)); border-bottom: 0; background: color-mix(in srgb, var(--ink) 4%, var(--ground-solid, var(--ground))); font-weight: var(--fw-semibold); }
+.sum-table .sum-all > :is(th, td) { border-top: 1px solid var(--hair2, var(--hair)); border-bottom: 0; background: color-mix(in srgb, var(--ink) 4%, var(--ground-solid, var(--ground))); font-weight: var(--fw-semibold); }
 .sum-table tbody tr:hover > :is(th, td:not([data-heat])) { background: color-mix(in srgb, var(--ink) 3.5%, var(--ground-solid, var(--ground))); }
 
 /* The deeper, the bigger: at most a third of the way, so that the figure reads as well as on the bare ground. */

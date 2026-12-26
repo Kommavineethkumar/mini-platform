@@ -123,6 +123,26 @@ describe("the summary", () => {
     expect(host.toasts.at(-1)).toMatchObject({ text: "Saved as spent summary 2.csv", action: "Open it" });
     expect(one('[role="dialog"]')).toBeNull();
   });
+  it("goes on paper: the pages are shown first, and the same ones are printed", async () => {
+    await open(SPENT);
+    await press(named("More"));
+    await press(all('[role="menuitem"]').find((b) => words(b).startsWith("Export or print")));
+    await press(all("label").find((l) => words(l).startsWith("Print or PDF"))?.querySelector("input"));
+    await wait(80);
+    const paper = () => all(".out-page-in").map((e) => e.shadowRoot?.querySelector("section")?.outerHTML ?? "");
+    expect(paper()[0]).toContain("spent summary");
+    expect(paper()[0]).toMatch(/<h1>spent summary<\/h1>.*Page 1 of 1/s);
+    drawn("print");
+    await press(all('[role="radio"]').find((b) => words(b) === "The table")); await wait(80);
+    await press(all('[role="radio"]').find((b) => words(b) === "Landscape")); await wait(80);
+    const seen = paper(), printed: string[] = [];
+    expect(seen.length).toBeGreaterThan(1);
+    const was = window.print;
+    window.print = () => { window.dispatchEvent(new Event("beforeprint")); printed.push(...[...(one(".tables-print")?.shadowRoot?.querySelectorAll("section") ?? [])].map((x) => x.outerHTML)); expect(document.title).toBe("spent"); window.dispatchEvent(new Event("afterprint")); };
+    try { await press(named("Print…")); await wait(40); } finally { window.print = was; }
+    expect(printed.slice(0, seen.length)).toEqual(seen);
+    expect(one(".tables-print")).toBeNull();
+  });
   it("has words for a table without rows", async () => {
     await open("Name,Amount\n");
     expect(words(one(".center"))).toContain("There are no rows to put together yet.");

@@ -23,7 +23,7 @@ export function fields(names: readonly string[]): string[] {
   return names.map((n) => { let as = n, k = 2; while (used.has(as)) as = `${n} ${k++}`; used.add(as); return as; });
 }
 /** A cell as a program reads it: a number, a day ("2026-03-02", with a time where the column has one), yes or no; what fits none of these is its text, and an empty one is null. */
-export function valueOf(s: OutSheet, r: number, c: number): string | number | boolean | null {
+export function plainValue(s: OutSheet, r: number, c: number): string | number | boolean | null {
   const text = s.text(r, c), key = s.key(r, c), col = s.columns[c];
   if (!text.trim()) return null;
   if (key === null) return text;
@@ -35,7 +35,7 @@ export function valueOf(s: OutSheet, r: number, c: number): string | number | bo
 }
 export function json(s: OutSheet): string {
   const names = fields(s.columns.map((c) => c.name)), out: string[] = [];
-  for (let r = 0; r < s.rows; r++) out.push(`  {${names.map((n, c) => `${JSON.stringify(n)}: ${JSON.stringify(valueOf(s, r, c))}`).join(", ")}}`);
+  for (let r = 0; r < s.rows; r++) out.push(`  {${names.map((n, c) => `${JSON.stringify(n)}: ${JSON.stringify(plainValue(s, r, c))}`).join(", ")}}`);
   return out.length ? `[\n${out.join(",\n")}\n]\n` : "[]\n";
 }
 
