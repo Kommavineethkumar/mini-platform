@@ -32,6 +32,7 @@ export function harnessPrompt(name: string, spec: WorkSpec, lessons: readonly Le
     "- reading: numbers for a target, every run by itself, with the tool whose result holds them. Mini looks the numbers up there; never round or work out an average.",
     `- stage: each time you come to another part of the work, before you start it, with its id in about and what you set out to do there in text. They are: ${stagesOf(spec).map((s) => `${s.id} (${clean(s.about ?? s.label)})`).join("; ")}. Go back to an earlier one when you do that work again.`,
     "- panel: something the person would rather see than read, such as where the time goes, options side by side or before and after. A few at most; send one again with the same title to bring it up to date. control: only when a choice of degree comes up that they may want to turn more than once.",
+    `- board: a picture of what you work on, drawn with a kit made for it: worth it when it has three or more parts that hang together. Early in the work, send one note of kind board with an empty board {}: the answer says how to make the kit and draw it. Bring it up to date as the work goes.`,
     "- reply: a message that begins with [On the canvas, ...] was said at one card there. Do what it asks, and answer it at that card in one or two sentences, with the id it gives in about.",
     own.length ? `- indicator: your honest view of ${own.map((i) => `${i.label} (${i.values.map((v) => v.label).join(", ")}${i.how ? `; ${clean(i.how)}` : ""})`).join("; ")}.` : "",
     "- lesson: at most two, near the end, when this task showed something that would help the next one of its kind. Say what showed it.",
@@ -52,7 +53,11 @@ export function harnessTail(spec: WorkSpec, w: WorkState, o: { ask: boolean; sta
     const s = standOf(t), n = (x: number | undefined) => (x === undefined ? "" : sayNumber(x, t.unit));
     return `- ${clean(t.text)} (id ${t.id})${s.before !== undefined ? `; before ${n(s.before)}` : ""}${s.now !== undefined ? `; now ${n(s.now)}` : ""}${s.standing === "none" ? "; no reading yet" : `; ${s.standing === "same" ? "no change beyond the spread of the runs" : s.standing === "started" ? "first readings only" : s.standing}`}`;
   }).join("\n")}`);
-  const turned = controlsOf(spec, w).map((c) => { const v = valueOf(c, w), news = w.turned?.[c.id] && !w.turned[c.id]!.told; return `- ${clean(c.label)}: ${typeof v === "boolean" ? (v ? "on" : "off") : v}${c.shape === "number" && c.unit ? ` ${clean(c.unit)}` : c.shape === "steps" ? ` (from ${clean(c.options[0]!)} to ${clean(c.options.at(-1)!)})` : ""}${c.about ? `; ${clean(c.about)}` : ""}${news ? " [new: the person just turned this]" : ""}`; });
+  const turned = controlsOf(spec, w).map((c) => {
+    const v = valueOf(c, w), entry = w.turned?.[c.id], news = entry && !entry.told;
+    const tag = news ? (entry.by ? ` [new: set on the screen of the app ${clean(entry.by)}]` : " [new: the person just turned this]") : entry?.by ? ` [set on the screen of the app ${clean(entry.by)}]` : "";
+    return `- ${clean(c.label)}: ${typeof v === "boolean" ? (v ? "on" : "off") : v}${c.shape === "number" && c.unit ? ` ${clean(c.unit)}` : c.shape === "steps" ? ` (from ${clean(c.options[0]!)} to ${clean(c.options.at(-1)!)})` : ""}${c.about ? `; ${clean(c.about)}` : ""}${tag}`;
+  });
   if (turned.length) out.push(`How the person set it. Work by these from your next step on:\n${turned.join("\n")}`);
   const stops = stagesOf(spec).filter((s) => w.stops?.includes(s.id));
   if (stops.length) out.push(`They want to look before: ${stops.map((s) => s.id).join(", ")}. Note the stage before you start any of it.`);

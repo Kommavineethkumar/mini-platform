@@ -3,10 +3,11 @@
 // not made in Builder, and the start says where they are made. A theme is made here: described, previewed, applied to Mini.
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Banner, Field, Icon, Select, Sheet } from "@mini/kit";
-import { BOARD_KIT, KINDS, LIVE_CARD, addonCommand, checkName, draftForKind, kindInfo, starterFor, startersFor, type MakeKind } from "../core/kinds";
+import { AGENT_SETUP, BOARD_KIT, KINDS, LIVE_CARD, addonCommand, checkName, draftForKind, kindInfo, starterFor, startersFor, type MakeKind } from "../core/kinds";
 import { blueprint } from "../core/blueprints";
 import { uniqueId } from "../core/visual";
 import type { Draft } from "../core/types";
+import type { AgentSetupMakerHandle } from "./AgentSetupMaker";
 import { CopyButton } from "./CopyButton";
 import { LiveCardStart } from "./LiveCardStart";
 import { ThemeMaker } from "./ThemeMaker";
@@ -15,7 +16,7 @@ import type { HostModel } from "../core/app/model";
 import type { KitShelf } from "../core/kitShelf";
 import type { KitTeam } from "../core/kitTeam";
 
-const ICON: Record<MakeKind, string> = { app: "window", addon: "puzzle", theme: "star", widget: "layers", boardkit: "grid", livecard: "eye" };
+const ICON: Record<MakeKind, string> = { app: "window", addon: "puzzle", theme: "star", widget: "layers", agentsetup: "sliders", boardkit: "grid", livecard: "eye" };
 
 export function StartNew({ draft, onCreate, onClose, model, themeNow, onTheme, boardKits, liveCard }: {
   draft: Draft;
@@ -44,7 +45,8 @@ export function StartNew({ draft, onCreate, onClose, model, themeNow, onTheme, b
   const [inUse, setInUse] = useState(false);
   // The sheet hands the keyboard over only as it opens; the Name field comes a step later, so it takes the keyboard itself.
   const form = useRef<HTMLDivElement>(null);
-  useEffect(() => { if (kind) form.current?.querySelector("input")?.focus(); }, [kind]);
+  const setupMaker = useRef<AgentSetupMakerHandle | null>(null);
+  useEffect(() => { if (kind && kind !== "agentsetup") form.current?.querySelector("input")?.focus(); }, [kind]);
   useEffect(() => {
     if (!boardKits?.off || !boardKits.shelf) return;
     let live = true;
@@ -58,9 +60,17 @@ export function StartNew({ draft, onCreate, onClose, model, themeNow, onTheme, b
     import("./KitMaker").then((m) => { if (live) setKitMod(m); }, () => { if (live) setFailed("The kit maker did not open. Go back and try again."); });
     return () => { live = false; };
   }, [kind]);
+  const [setupMod, setSetupMod] = useState<typeof import("./AgentSetupMaker") | null>(null);
+  useEffect(() => {
+    if (kind !== "agentsetup" || setupMod) return;
+    let live = true;
+    import("./AgentSetupMaker").then((m) => { if (live) setSetupMod(m); }, () => { if (live) setFailed("The Agent setup maker did not open. Go back and try again."); });
+    return () => { live = false; };
+  }, [kind]);
 
   const create = async () => {
     if (!kind || !made || busy) return;
+    if (kind === "agentsetup") { await setupMaker.current?.create(); return; }
     const checked = checkName(name);
     if (checked.error) { setError(checked.error); return; }
     setBusy(true); setFailed(undefined);
@@ -78,19 +88,19 @@ export function StartNew({ draft, onCreate, onClose, model, themeNow, onTheme, b
     <div class="row-gap">
       <span class="grow" />
       <button type="button" class="btn" disabled={busy} onClick={() => { setKind(null); setError(undefined); setFailed(undefined); }}>Back</button>
-      {made && <button type="button" class="btn primary" disabled={busy} onClick={() => void create()}>{busy ? "Creating…" : "Create"}</button>}
+      {made && <button type="button" class="btn primary" disabled={busy || (kind === "agentsetup" && !setupMod)} onClick={() => void create()}>{busy ? "Creating…" : "Create"}</button>}
       {!made && kind !== "livecard" && <button type="button" class={kind === "addon" ? "btn primary" : "btn"} onClick={onClose}>Done</button>}
     </div>
   );
 
   return (
-    <Sheet title={kind === "boardkit" ? "Board kit" : kind === "theme" ? "Make a theme" : kind === "livecard" ? "Make a live card" : info ? `Name your ${info.title.toLowerCase()}` : "What are you making?"} sub={kind === "boardkit" ? "Colours, words, objects and scenes for the boards your agents draw" : kind ? undefined : "Make an app, add-on, theme or widget."}
-      onClose={busy ? undefined : onClose} scrim width={kind === "boardkit" ? 1080 : 480} footer={footer}>
+    <Sheet title={kind === "boardkit" ? "Board kit" : kind === "agentsetup" ? "Agent setup" : kind === "theme" ? "Make a theme" : kind === "livecard" ? "Make a live card" : info ? `Name your ${info.title.toLowerCase()}` : "What are you making?"} sub={kind === "boardkit" ? "Colours, words, objects and scenes for the boards your agents draw" : kind === "agentsetup" ? "Stages, live controls and a Canvas board kit for how the Agent works" : kind ? undefined : "Make an app, add-on, theme, widget or Agent setup."}
+      onClose={busy ? undefined : onClose} scrim width={kind === "boardkit" ? 1080 : kind === "agentsetup" ? 900 : 480} footer={footer}>
       {!kind ? (
         <ul class="kinds" aria-label="What are you making?">
-          {[...KINDS, ...(boardKits && !boardKits.off ? [BOARD_KIT] : inUse ? [{ ...BOARD_KIT, sub: "One is in use on new boards" }] : []), ...(liveCard ? [LIVE_CARD] : [])].map((k) => (
+          {[...KINDS, AGENT_SETUP, ...(boardKits && !boardKits.off ? [BOARD_KIT] : inUse ? [{ ...BOARD_KIT, sub: "One is in use on new boards" }] : []), ...(liveCard ? [LIVE_CARD] : [])].map((k) => (
             <li key={k.id}>
-              <button type="button" class="kind" onClick={() => { setKind(k.id); setError(undefined); }}>
+              <button type="button" class="kind" onClick={() => { setKind(k.id); setError(undefined); setFailed(undefined); }}>
                 <span class="bp-tile"><Icon name={ICON[k.id]} size={16} /></span>
                 <span class="bp-text"><b>{k.title}</b><span class="muted">{k.sub}</span></span>
               </button>
@@ -104,6 +114,9 @@ export function StartNew({ draft, onCreate, onClose, model, themeNow, onTheme, b
       ) : kind === "boardkit" ? (
         kitMod ? <kitMod.KitMaker model={model} shelf={boardKits?.shelf} {...(boardKits?.team && !boardKits.off ? { team: boardKits.team } : {})} theme={themeNow} onTheme={onTheme} />
           : failed ? <Banner class="note" tone="warn" role="alert">{failed}</Banner> : <p class="muted small" role="status">Opening the kit maker…</p>
+      ) : kind === "agentsetup" ? (
+        setupMod ? <setupMod.AgentSetupMaker draft={draft} onCreate={onCreate} onClose={onClose} shelf={boardKits?.shelf} theme={themeNow} onBusy={setBusy} handleRef={setupMaker} />
+          : failed ? <Banner class="note" tone="warn" role="alert">{failed}</Banner> : <p class="muted small" role="status">Opening the Agent setup maker…</p>
       ) : (
         <div class="stack" ref={form}>
           <Field label="Name" value={name} placeholder={kind === "widget" ? "Focus today" : "Focus timer"} error={error}

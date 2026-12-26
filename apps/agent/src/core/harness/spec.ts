@@ -2,6 +2,7 @@
 // trusted, everything has a length, and what cannot be read is left out or, when it is what matters, refused with words. Pure.
 import { screen } from "../memory/safety";
 import { isRecord, line, readFill, readIndicator, readSpec, SPEC_LIMITS } from "@mini/types/agentSetup";
+import { readKit } from "./picture";
 import type { SetupWork, Suggestion, WorkSpec } from "./types";
 
 export { readIndicator, readSpec, slug, SPEC_LIMITS } from "@mini/types/agentSetup";
@@ -12,7 +13,8 @@ export function readSetupWork(x: unknown): SetupWork | undefined {
   const spec = readSpec(x.spec);
   if ("error" in spec) return undefined;
   const app = isRecord(x.app) && typeof x.app.id === "string" && /^[A-Za-z0-9._-]{1,120}$/.test(x.app.id) ? { id: x.app.id, name: line(x.app.name, 60) || "An app" } : undefined;
-  return { spec, ...(typeof x.own === "string" && x.own.length <= 40 ? { own: x.own } : {}), ...(app ? { app } : {}) };
+  const kit = readKit(x.kit);
+  return { spec, ...(typeof x.own === "string" && x.own.length <= 40 ? { own: x.own } : {}), ...(app ? { app } : {}), ...(kit ? { kit } : {}) };
 }
 
 /**

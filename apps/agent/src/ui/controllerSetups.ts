@@ -27,7 +27,7 @@ export interface SetupHost {
   /** Reads an app's setup (core/harness/app.ts); undefined when it does not answer. */
   ask?(action: string): Promise<unknown>;
   /** The boxes an app's page filled in, for the panel of the new chat. */
-  begin?(setup: Setup, start: HarnessStart): Promise<void>;
+  begin?(setup: Setup, start: HarnessStart, canvas?: boolean): Promise<void>;
   /** Opens another app beside this one. */
   view?(target: { app: string; view: string; params: Record<string, unknown> }): void;
 }
@@ -43,7 +43,7 @@ export class SetupActions {
   private shownFor?: string;
   private loaded?: Promise<void>;
   /** What an app's page gave before its setup was added: it goes to the panel once the person uses that one. */
-  after?: { id: string; start: HarnessStart };
+  after?: { id: string; start: HarnessStart; canvas?: boolean };
 
   constructor(private readonly host: SetupHost) {}
 
@@ -247,7 +247,7 @@ export class SetupActions {
     if (setup) this.apply(setup);
     const { after } = this;
     this.after = undefined;
-    if (setup && after?.id === setup.id && !conv) await this.host.begin?.(setup, after.start);
+    if (setup && after?.id === setup.id && !conv) await this.host.begin?.(setup, after.start, after.canvas);
     return true;
   }
 
