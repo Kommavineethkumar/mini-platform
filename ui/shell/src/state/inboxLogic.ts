@@ -221,7 +221,7 @@ export function view(tree: ContextsTree | null, all: readonly InboxItem[], now: 
   const settled = since("taken", "retaken", "finished"), going = since("track", "slow");
   const open = fresh.filter((i) => i.note.createdAt >= settled && !(cameOf(i) === "stuck" && i.note.createdAt < going));
   // A question waits too, as does a request to read something, though a mute still keeps it back; work that was given leads it, since it has answers of its own.
-  const given = open.find((i) => waitsOnMe(i.note, words?.me?.(i.account))) ?? open.find((i) => !isAppNotification(i.note) && (isQuestion(i.note) || requestIn(i.note) !== null));
+  const given = open.find((i) => waitsOnMe(i.note, words?.me?.(i.account))) ?? open.find((i) => !isAppNotification(i.note) && !plain(i.note) && (isQuestion(i.note) || requestIn(i.note) !== null));
   const item = answered("open") ?? given ?? fresh[0] ?? answered("done") ?? all[0];
   const n = item.note;
   const me = words?.me?.(item.account);

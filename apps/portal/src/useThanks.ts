@@ -37,10 +37,11 @@ export function useThanks(account: string, org: string, filter: api.ThanksFilter
     void read();
     let soon: ReturnType<typeof setTimeout> | undefined;
     const again = () => { soon ??= setTimeout(() => { soon = undefined; void read(); }, 300); };
-    const offs = [
-      mini.on?.("portal.event", (e) => { if (e?.action === "thanks.changed" && e.account === account && bare(String(e.orgId ?? "")) === org) again(); }),
-      mini.on?.("portal.resync", (e) => { if (!e?.account || e.account === account) again(); }),
-    ];
+    const offs: ((() => void) | undefined)[] = [];
+    try {
+      offs.push(mini.on?.("portal.event", (e) => { if (e?.action === "thanks.changed" && e.account === account && bare(String(e.orgId ?? "")) === org) again(); }));
+      offs.push(mini.on?.("portal.resync", (e) => { if (!e?.account || e.account === account) again(); }));
+    } catch { /* no host events: it is read again when it is opened again */ }
     return () => { turn.current++; clearTimeout(soon); for (const off of offs) off?.(); };
   }, [read, on]);
   return { ...(page !== undefined ? { page } : {}), error, busy, reload: () => read(), more: async () => { const last = held.current?.rows.at(-1); if (last) await read(last.id); },

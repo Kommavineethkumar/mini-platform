@@ -47,8 +47,8 @@ it("shows five rows above Teams, who gave each, and opens one on its board", asy
   expect(list()).toHaveLength(6);
   await press(/^b\. Launch\. They gave you this\. Open on the board$/);
   expect(fx.openView).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ params: expect.objectContaining({ workspace: "ws_1", project: "p1", task: "b" }) }));
-  // One read of the tasks and one of what teammates say of themselves, and nothing on the board opens once the sheet was closed.
-  expect(fx.request.mock.calls.map((c) => String(c[2]).split("?")[0]).sort()).toEqual(["/orgs/org_1/collab/workspace/ws_1/core/status", "/orgs/org_1/tasks"]);
+  // One read of the tasks, one of what teammates say of themselves, their profile and what they were thanked for, and nothing on the board opens once the sheet was closed.
+  expect(fx.request.mock.calls.map((c) => String(c[2]).split("?")[0]).sort()).toEqual(["/orgs/org_1/collab/workspace/ws_1/core/status", "/orgs/org_1/profiles/ben", "/orgs/org_1/tasks", "/orgs/org_1/thanks"]);
   const row = button(/^b\. /);
   await act(async () => { button("Close")?.click(); row?.click(); });
   expect(fx.openView).toHaveBeenCalledTimes(1);
@@ -82,12 +82,12 @@ it("keeps the rows it had when a later read fails", async () => {
   expect(list()).toHaveLength(1);
 });
 
-it("is not on your own sheet, nor for a guest, and reads nothing there", async () => {
+it("is not on your own sheet, nor for a guest, and reads no tasks there", async () => {
   await show({ ...ben, userId: "me" });
   fx.role = "guest";
   await show();
   expect(headings()).not.toContain("Between you two");
-  expect(fx.request).not.toHaveBeenCalled();
+  expect(fx.request.mock.calls.map((c) => String(c[2])).filter((p) => p.includes("/tasks"))).toEqual([]);
 });
 
 it("follows a change to tasks without touching a title being written, and opening a task keeps it", async () => {
