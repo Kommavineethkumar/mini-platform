@@ -43,9 +43,9 @@ describe("ready-made buttons", () => {
       const d = declared.get(s.action);
       if (s.action.startsWith("recipes.text.")) continue; // Recipes' own small steps
       expect(d, s.action).toBeDefined();
-      expect(r.apps).toContain(d!.app);
-      for (const k of Object.keys(s.input ?? {})) expect(d!.props, `${s.action} ${k}`).toContain(k);
-      for (const k of d!.required) expect(Object.keys(s.input ?? {}), `${s.action} needs ${k}`).toContain(k);
+      expect(r.apps).toContain(d?.app);
+      for (const k of Object.keys(s.input ?? {})) expect(d?.props, `${s.action} ${k}`).toContain(k);
+      for (const k of d?.required ?? []) expect(Object.keys(s.input ?? {}), `${s.action} needs ${k}`).toContain(k);
     }
     expect(JSON.stringify(r.steps)).toMatch(/\{\{steps\.0\.output|\{\{\w+\}\}/);
   });

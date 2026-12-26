@@ -24,7 +24,7 @@ describe("a button's run", () => {
     startButton(b, { a: "1" }, [1]);
     startButton(b, {}, []);
     expect(invoke.mock.calls.filter(([r]) => r.action === "recipes.run.v1")).toHaveLength(1);
-    const sent = invoke.mock.calls.find(([r]) => r.action === "recipes.run.v1")![0].input as Record<string, unknown>;
+    const sent = invoke.mock.calls.find(([r]) => r.action === "recipes.run.v1")?.[0].input as Record<string, unknown>;
     expect(sent).toMatchObject({ id: "plan", inputs: { a: "1" }, confirmed: [1] });
     expect(String(sent.runKey)).toMatch(/^[\w-]{8,64}$/);
     handleEvent({ type: "sidebar.changed", appId: RECIPES, op: "upsert", entries: [{ id: "recipe:plan", subtitle: "Step 2 of 2" }] } as never);

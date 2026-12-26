@@ -118,7 +118,7 @@ export function startButton(button: ButtonRow, inputs: Record<string, string>, c
   const ended = (end: ButtonEnd) => {
     if (buttonRuns.peek()[button.id]?.key !== key) return;
     put(button.id, { end });
-    if (end.undo) keepAppChange(`Ran “${button.title}”`, undoOf(button, end, workspace, key));
+    if (end.undo) keepAppChange(`Ran “${button.title}”`, undoOf(button, end.undo, workspace, key));
     if (!watched.has(button.id)) sayEnd(button.id);
   };
   void api.invoke({ action: "recipes.run.v1", input: { id: button.id, inputs, confirmed, runKey: key, tzOffsetMinutes: -new Date().getTimezoneOffset() } }).then(
@@ -131,8 +131,8 @@ export function startButton(button: ButtonRow, inputs: Record<string, string>, c
   );
 }
 
-const undoOf = (b: ButtonRow, end: ButtonEnd, workspace: string, id: string): BarUndo =>
-  ({ id, appId: RECIPES_APP, appName: "Recipes", workspace, from: b.title, action: end.undo!.action, input: end.undo!.input as Record<string, unknown>, at: Date.now() }) as BarUndo;
+const undoOf = (b: ButtonRow, undo: NonNullable<ButtonEnd["undo"]>, workspace: string, id: string): BarUndo =>
+  ({ id, appId: RECIPES_APP, appName: "Recipes", workspace, from: b.title, action: undo.action, input: undo.input as Record<string, unknown>, at: Date.now() }) as BarUndo;
 
 /** The rest of the run is not done: the step that is going ends first. */
 export function stopButton(id: string): void {

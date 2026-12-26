@@ -49,7 +49,7 @@ export function marksOf(run: ButtonRun | undefined, count: number): (StepState |
 const MARK: Record<StepState, [string, string]> = { ok: ["check", "Done"], error: ["warn", "Did not work"], denied: ["x", "Not allowed"], skipped: ["minus", "Left out"], waiting: ["help", "Waits for you"] };
 
 export function ButtonPlace({ place, top, host, pop }: { place: Extract<Place, { kind: "button" }>; top: boolean; host: PlaceHost; pop: () => void }) {
-  const b: ButtonRow = place.button;
+  const b: ButtonRow = place.button, needs = b.needs ?? [];
   // Its last run, unless that had ended before this was opened: then a press is a new one.
   const [fresh] = useState(() => { if (buttonRuns.peek()[b.id]?.end) forgetRun(b.id); return true; });
   const run = fresh ? buttonRuns.value[b.id] : undefined;
@@ -59,7 +59,7 @@ export function ButtonPlace({ place, top, host, pop }: { place: Extract<Place, {
   const [given, setGiven] = useState<Record<string, string> | null>(() => (b.inputs.length ? null : {}));
   const box = useRef<HTMLDivElement>(null);
   const why = useId();
-  const asks = b.steps.flatMap((s, i) => (s.asks === "first" ? [i] : [])), blocked = !!b.needs?.length;
+  const asks = b.steps.flatMap((s, i) => (s.asks === "first" ? [i] : [])), blocked = needs.length > 0;
   const fields = b.inputs.map((i) => fieldFor(i, things));
   const stage = blocked ? "needs" : run ? (run.end ? "end" : "going") : given === null ? "form" : asks.length ? "first" : "start";
 
@@ -98,7 +98,7 @@ export function ButtonPlace({ place, top, host, pop }: { place: Extract<Place, {
   const again = () => { forgetRun(b.id); setGiven(b.inputs.length ? null : {}); };
   const seeRun = () => { host.close(); openRun(b.id); };
   const now = run?.at ?? 0;
-  const line = stage === "needs" ? `This button needs ${b.needs!.join(" and ")}, which ${b.needs!.length === 1 ? "is" : "are"} not in Mini yet.`
+  const line = stage === "needs" ? `This button needs ${needs.join(" and ")}, which ${needs.length === 1 ? "is" : "are"} not in Mini yet.`
     : stage === "form" ? b.description ?? (b.inputs.length === 1 ? "One thing first." : "A few things first.")
       : stage === "first" ? `${asks.length === 1 ? "One step asks" : `${asks.length} steps ask`} before ${asks.length === 1 ? "it runs" : "they run"}. Nothing has been done yet.`
         : waits ? "A step waits for your OK." : run?.stopping ? "Stopping after this step…"
@@ -137,7 +137,7 @@ export function ButtonPlace({ place, top, host, pop }: { place: Extract<Place, {
           {b.agent && <li data-state={end?.status === "handoff" ? "waiting" : undefined}><span class="bp-dot" aria-hidden="true">{b.steps.length + 1}</span><Icon name="agent" size={16} /><span class="bp-step"><span>The Agent goes on from there</span></span></li>}
         </ol>
         <div class="bp-do">
-          {stage === "needs" && <><Button class="bp-main" kind="primary" size="sm" icon="download" onClick={() => { host.close(); if (b.get) navigate(`library/show/${b.get}`); else openView({ appId: "core", viewId: "library" }); }}>Get {b.needs![0]}</Button><Button size="sm" onClick={pop}>Back</Button></>}
+          {stage === "needs" && <><Button class="bp-main" kind="primary" size="sm" icon="download" onClick={() => { host.close(); if (b.get) navigate(`library/show/${b.get}`); else openView({ appId: "core", viewId: "library" }); }}>Get {needs[0]}</Button><Button size="sm" onClick={pop}>Back</Button></>}
           {stage === "form" && <><Button kind="primary" size="sm" icon="play" onClick={submit}>Run</Button><Button size="sm" onClick={pop}>Back</Button></>}
           {stage === "first" && <><Button class="bp-main" kind="primary" size="sm" onClick={() => go(given ?? {}, asks)}>{asks.length === b.steps.length ? "Yes, run it" : "Yes, run it all"}</Button>{asks.length < b.steps.length && <Button size="sm" onClick={() => go(given ?? {}, [])}>Leave {asks.length === 1 ? "it" : "them"} out</Button>}<Button size="sm" onClick={pop}>Back</Button></>}
           {waits && <><Button class="bp-main" kind="primary" size="sm" icon="shield" onClick={() => { host.close(); reviewWaiting(); }}>Look and answer</Button><Button size="sm" onClick={() => stopButton(b.id)}>Stop</Button></>}
