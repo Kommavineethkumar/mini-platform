@@ -390,6 +390,6 @@ export const SET = {
   kickoff: { label: "First meeting", blurb: "Why, who, and the first steps", group: "team", keywords: ["kickoff", "kick-off", "start", "project", "team"], make: kickoff },
   together: { label: "How we work together", blurb: "Meetings, messages, quiet time, help", group: "team", keywords: ["agreement", "charter", "norms", "working agreement", "rules"], make: together },
   thanks: { label: "Thank you", blurb: "A wall of notes to each other", group: "team", keywords: ["kudos", "appreciation", "recognition", "praise", "wall"], make: thanks },
-  log: { label: "What we decided", blurb: "Decisions, why, and by whom", group: "team", keywords: ["decision log", "record", "minutes", "history", "table"], make: log },
+  log: { label: "What we decided", blurb: "Decisions, why, and by whom", group: "team", keywords: ["decision log", "record", "minutes", "table"], make: log },
 } as const satisfies Record<string, Made>;
 export type StarterId = keyof typeof SET;

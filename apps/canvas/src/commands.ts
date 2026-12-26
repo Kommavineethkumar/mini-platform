@@ -150,15 +150,17 @@ export function menuRows<C>(available: readonly Command<C>[], query: string, rec
     ];
     return parts.filter((p) => p.length).flatMap((p, i) => p.map((row, j) => (i > 0 && j === 0 ? { ...row, starts: true } : row)));
   }
-  const hits: { command: Command<C>; score: number; at: number }[] = [];
+  const hits: { command: Command<C>; score: number; at: number; late: boolean }[] = [];
   available.forEach((command, at) => {
     let score = fuzzyScore(query, command.label);
+    // One of many alike that only another word leads to comes after everything else, so Enter never takes it by surprise.
+    const late = !!command.searched && score === null;
     for (const k of command.keywords ?? []) {
       const s = fuzzyScore(query, k);
       if (s !== null && (score === null || s - 3 > score)) score = s - 3;
     }
-    if (score !== null) hits.push({ command, score, at });
+    if (score !== null) hits.push({ command, score, at, late });
   });
-  hits.sort((a, b) => b.score - a.score || (age(b.command) >= 0 ? 1 : 0) - (age(a.command) >= 0 ? 1 : 0) || a.at - b.at);
+  hits.sort((a, b) => Number(a.late) - Number(b.late) || b.score - a.score || (age(b.command) >= 0 ? 1 : 0) - (age(a.command) >= 0 ? 1 : 0) || a.at - b.at);
   return hits.map(({ command }) => ({ command, recent: age(command) >= 0 }));
 }

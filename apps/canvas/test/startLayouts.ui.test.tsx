@@ -139,6 +139,9 @@ describe("starting a board", () => {
     const labels = (q: string) => menuRowsOf(commands.list(), q).map((r) => r.command.label);
     expect(labels("")).not.toContain("Add layout: Roadmap");
     expect(labels("roadmap")).toContain("Add layout: Roadmap");
+    // Another word for a layout never puts it before what a command is called.
+    const plain = labels("table"), first = plain.findIndex((l) => l.startsWith("Add layout: "));
+    expect(first).toBeGreaterThan(plain.findIndex((l) => /table/i.test(l)));
   });
 
   it("the gallery narrows by group and by words, and is worked with the keys", async () => {
