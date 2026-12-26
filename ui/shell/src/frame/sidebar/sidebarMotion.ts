@@ -9,7 +9,7 @@ import type { OpenRow } from "../../state/openApps";
 import { sbDrag } from "./dnd";
 
 /** A motion token of `cs` in milliseconds. */
-const msOf = (cs: CSSStyleDeclaration, name: string, fallback: number): number => {
+export const msOf = (cs: CSSStyleDeclaration, name: string, fallback: number): number => {
   const raw = cs.getPropertyValue(name).trim(), n = Number.parseFloat(raw);
   return Number.isFinite(n) ? (raw.endsWith("ms") ? n : n * 1000) : fallback;
 };

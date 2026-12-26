@@ -63,6 +63,7 @@ import { openRows, wireOpenApps } from "../state/openApps";
 import { railApps } from "../state/openAppsModel";
 import { useFrontReveal } from "./sidebar/useFrontReveal";
 import { useFoldsMotion, useRowsMotion, useSettledPress, useTilesMotion } from "./sidebar/sidebarMotion";
+import { stepSidebarWidth } from "./sidebar/widthVar";
 import { useNewTabReveal } from "./sidebar/useNewTabReveal";
 import { EntryIcon, onListKey, tileLabel } from "./sidebar/rows";
 import { sidebarCommand } from "./sidebar/commands";
@@ -625,8 +626,8 @@ export function Sidebar({ sheet, peek, onPeekEnter, onPeekCancel, onPeekLeave, o
           onPreview={(w) => { sidebarWidth.value = w; }}
           onCommit={(action) => batch(() => { if (action === "hide") { sidebarWidth.value = resizeFrom.current; sidebarHidden.value = true; } sidebarResizing.value = false; })}
           onCancel={() => batch(() => { sidebarWidth.value = resizeFrom.current; sidebarResizing.value = false; })}
-          onSet={(w) => { sidebarWidth.value = w; }}
-          onReset={() => { sidebarWidth.value = SIDEBAR_WIDTH_DEFAULT; }}
+          onSet={stepSidebarWidth}
+          onReset={() => stepSidebarWidth(SIDEBAR_WIDTH_DEFAULT)}
           onCollapse={() => { sidebarDetent.value = null; setSidebarCollapsed(true); }} />
       )}
 
