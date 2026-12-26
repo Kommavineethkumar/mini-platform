@@ -12,7 +12,7 @@ import { phase as layoutEditPhase } from "../state/layoutEdit";
 import { recordingChord, shortcutOs, shortcutPrefs } from "../state/shortcuts";
 import { LAST_APP, SIDEBAR_GO, BARS_PICKER, CALM_VIEW, SWITCH_APPS, TRAIL_BACK, TRAIL_FORWARD, EMPTY_PREFS, WORKSPACE_JUMPS, assign, canonical, platformKeys, workspaceGoCommand } from "../state/shortcutsModel";
 import { visibleFrames } from "../state/frames";
-import { paletteOpen } from "../state/store";
+import { paletteOpen, palettePress } from "../state/store";
 import { markReady, registerFrame } from "./bridge";
 import { pageKeysOn, runPageRunKey, RUN_KEYS_KEEP, runChordsFor, runKeyCommand, runKeysFor, wireRunKeys } from "./runKeys";
 
@@ -251,6 +251,26 @@ describe("a forwarded run key", () => {
     f.press(jump(3));
     f.press(STACK);
     expect(run.mock.calls.map((c) => c[0])).toEqual([workspaceGoCommand(3), "makeStack"]);
+  });
+
+  it("carries every key the person gave by hand: to one of their own commands, an app, or a command of Mini's they moved", () => {
+    const f = recorder(NOTES), o = { os: shortcutOs, hyper: false };
+    let keys = assign({}, "row:own:plan-a-meeting", "key", "Mod+Shift+K", o);
+    keys = assign(keys, "toggleSidebar", "key", "Mod+Alt+J", o);
+    keys = assign(keys, `app:${NOTES}/preview`, "key", "Mod+Shift+U", o); // the app's own: never the shell's to take
+    shortcutPrefs.value = { ...EMPTY_PREFS, overrides: keys };
+    expect(moved(f.chords().at(-1))?.map((c) => c.key)).toEqual(["Mod+Alt+J", "Mod+Shift+K"]);
+    f.press("Mod+Alt+J");
+    expect(run.mock.calls.map((c) => c[0])).toEqual(["toggleSidebar"]);
+    expect(palettePress.value).toBeNull();
+    // A row can do real work: a frame that only says so, with no press of the person's behind it, runs nothing.
+    vi.stubGlobal("navigator", Object.assign(Object.create(navigator), { userActivation: { isActive: false } }));
+    f.press("Mod+Shift+K");
+    expect(palettePress.value).toBeNull();
+    vi.unstubAllGlobals();
+    f.press("Mod+Shift+K");
+    expect(palettePress.value).toBe("own:plan-a-meeting");
+    palettePress.value = null; paletteOpen.value = false;
   });
 
   it("runs the command a moved chord now belongs to, and no longer the one it used to", () => {
