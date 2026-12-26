@@ -91,7 +91,7 @@ export interface Look {
 const keyOf = (on: string, words: string): string => `${on}\n${words}`;
 
 /** Whether a check-in that is not in the list was taken away, rather than being older than what is loaded or newer than the last reading. */
-function takenAway(said: number, feed: readonly Update[], shared: boolean): boolean {
+export function takenAway(said: number, feed: readonly Update[], shared: boolean): boolean {
   if (!feed.length) return !shared;
   const times = feed.map(u => u.createdAt), newest = Math.max(...times), oldest = Math.min(...times);
   return (shared ? said <= newest : true) && (said > oldest || !isCapped(feed, shared));

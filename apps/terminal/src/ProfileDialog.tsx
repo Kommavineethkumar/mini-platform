@@ -2,7 +2,8 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Dialog, Disclosure, LinkButton, examplePath, useListMotion } from "@mini/kit";
 import { DEFAULT_PROFILE, isSshHost, readProfile, sshArgs, sshHost, splitArgs, type Profile } from "./profiles";
-import { SCHEME_IDS, SCHEME_NAMES } from "./theme";
+import { ProfileTheme } from "./themes/ProfileTheme";
+import { themeName } from "./themes/registry";
 
 const envText = (env: Record<string, string>) => Object.entries(env).map(([k, v]) => `${k}=${v}`).join("\n");
 const parseEnv = (t: string) => Object.fromEntries(t.split(/\r?\n/).flatMap((line) => {
@@ -14,7 +15,7 @@ const parseEnv = (t: string) => Object.fromEntries(t.split(/\r?\n/).flatMap((lin
 interface Draft { id: string; name: string; shell: string; args: string; cwd: string; env: string; scheme: string; host: string | null }
 const toDraft = (p: Profile): Draft => ({ id: p.id, name: p.name, shell: p.shell, args: p.args.map((a) => (!a || /[\s"'\\]/.test(a) ? `"${a.replace(/["\\]/g, "\\$&")}"` : a)).join(" "), cwd: p.cwd, env: envText(p.env), scheme: p.scheme, host: sshHost(p) });
 
-export function ProfileDialog(props: { profiles: Profile[]; os?: string; onSave(next: Profile[]): void | Promise<void>; onClose(): void }) {
+export function ProfileDialog(props: { profiles: Profile[]; os?: string; /** Mini is in dark mode: what a theme that follows it looks like. */ dark?: boolean; onSave(next: Profile[]): void | Promise<void>; onClose(): void }) {
   const custom = props.profiles.filter((p) => p.id !== DEFAULT_PROFILE.id);
   const [list, showList] = useState<Profile[]>(custom);
   const rows = useRef<HTMLDivElement>(null);
@@ -154,12 +155,7 @@ export function ProfileDialog(props: { profiles: Profile[]; os?: string; onSave(
           <Disclosure title="More options" defaultOpen={!!(edit.args || edit.env || edit.scheme)}>
             {edit.host === null && field("args", "Arguments", props.os === "win" ? "-NoLogo" : "-l")}
             {field("env", "Environment", "NODE_ENV=development (one per line)", true)}
-            <label class="pfield"><span>Colours</span>
-              <select class="inp" value={edit.scheme} onChange={(e) => patch("scheme", e.currentTarget.value)}>
-                <option value="">Use the Terminal setting</option>
-                {SCHEME_IDS.map((s) => <option key={s} value={s}>{SCHEME_NAMES[s]}</option>)}
-              </select>
-            </label>
+            <ProfileTheme value={edit.scheme} dark={!!props.dark} onChange={(id) => patch("scheme", id)} />
           </Disclosure>
         </div>
       ) : (
@@ -167,7 +163,7 @@ export function ProfileDialog(props: { profiles: Profile[]; os?: string; onSave(
           <div class="prow"><b>{DEFAULT_PROFILE.name}</b><span class="muted">{props.os === "win" ? "Command Prompt" : "Your login shell"} in the workspace folder</span></div>
           {list.map((p) => (
             <div class="prow" key={p.id} data-flip-key={p.id}>
-              <b title={p.name}>{p.name}</b><span class="muted pcmd">{[sshHost(p) ? "ssh" : p.shell || (props.os === "win" ? "Command Prompt" : "login shell"), sshHost(p) ?? p.args.join(" "), p.cwd && `in ${p.cwd}`, p.scheme && SCHEME_NAMES[p.scheme]].filter(Boolean).join(" · ")}</span>
+              <b title={p.name}>{p.name}</b><span class="muted pcmd">{[sshHost(p) ? "ssh" : p.shell || (props.os === "win" ? "Command Prompt" : "login shell"), sshHost(p) ?? p.args.join(" "), p.cwd && `in ${p.cwd}`, p.scheme && themeName(p.scheme)].filter(Boolean).join(" · ")}</span>
               <span style={{ flex: 1 }} />
               <LinkButton label={`Edit ${p.name}`} disabled={busy} onClick={() => beginEdit(p.id)}>Edit</LinkButton>
               <LinkButton tone="danger" class="pdel" label={`Delete ${p.name}`} disabled={busy} onClick={() => remove(p.id)}>Delete</LinkButton>

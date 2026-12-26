@@ -1,5 +1,6 @@
 // A title as every place shows it, and the lists made of them: what is found, what can be chosen by, what a year held. Pure.
 import { dateText, yearOf } from "./days";
+import { leftText } from "./progress";
 import { compareNames, fold, type Kind, KINDS, type Length, type State, STATES, type Title, type Verdict } from "./title";
 
 export const KIND_WORD: Record<Kind, { one: string; many: string }> = {
@@ -13,17 +14,20 @@ export const VERDICT_WORD: Record<Verdict, string> = { loved: "Loved it", fine: 
 const small = (s: string): string => `${s.charAt(0).toLowerCase()}${s.slice(1)}`;
 const DOT = " · ";
 
-/** Where the person is: "Season 2, episode 4", "Chapter 7", "Page 143 of 412". */
-export function atText(t: Pick<Title, "season" | "episode" | "chapter" | "page" | "pages">): string | undefined {
-  if (t.season) return `Season ${t.season}${t.episode ? `, episode ${t.episode}` : ""}`;
-  if (t.episode) return `Episode ${t.episode}`;
-  if (t.chapter) return `Chapter ${t.chapter}`;
-  return t.page ? `Page ${t.page}${t.pages ? ` of ${t.pages}` : ""}` : undefined;
+/** Where the person is: "Season 2, episode 4 of 10", "Chapter 7", "Page 143 of 412". */
+export function atText(t: Partial<Pick<Title, "season" | "episode" | "episodes" | "chapter" | "chapters" | "page" | "pages">>): string | undefined {
+  const of = (n: number | undefined) => (n ? ` of ${n}` : "");
+  if (t.season) return `Season ${t.season}${t.episode ? `, episode ${t.episode}${of(t.episodes)}` : ""}`;
+  if (t.episode) return `Episode ${t.episode}${of(t.episodes)}`;
+  if (t.chapter) return `Chapter ${t.chapter}${of(t.chapters)}`;
+  return t.page ? `Page ${t.page}${of(t.pages)}` : undefined;
 }
 
 export interface Row extends Omit<Title, "v" | "in"> {
   /** Where the person is, in words. */
   at?: string;
+  /** How much is left, in words, when it is under way and its end is known: "6 episodes left". */
+  left?: string;
   /** What is worth knowing beside the title now: "Film · 2023 · MUBI · from Ravi", "Book · by Susanna Clarke", "Season 2, episode 4 · Disney+", "Book · 12 Mar · Loved it". */
   line: string;
 }
@@ -32,11 +36,11 @@ export interface Row extends Omit<Title, "v" | "in"> {
 const endText = (t: Pick<Title, "ended" | "stopped">, today: string): string => (!t.ended ? (t.stopped ? "stopped halfway" : "") : `${t.stopped ? "stopped " : ""}${dateText(t.ended, today)}`);
 
 export function rowOf(t: Title, today: string): Row {
-  const { v: _v, in: _in, ...plain } = t, at = atText(t), kind = KIND_WORD[t.kind].one, from = t.from && `from ${t.from}`, by = t.by && `by ${t.by}`;
+  const { v: _v, in: _in, ...plain } = t, at = atText(t), left = t.state === "underway" ? leftText(t) : undefined, kind = KIND_WORD[t.kind].one, from = t.from && `from ${t.from}`, by = t.by && `by ${t.by}`;
   const facts = t.state === "waiting" ? [kind, by, at && small(at), t.year, t.where, from, t.length && small(LENGTH_WORD[t.length])]
     : t.state === "underway" ? [...(at ? [at] : [kind, t.began && `started ${dateText(t.began, today)}`]), t.where]
     : [kind, endText(t, today), t.verdict && VERDICT_WORD[t.verdict]];
-  return { ...plain, ...(at ? { at } : {}), line: facts.filter(Boolean).join(DOT) };
+  return { ...plain, ...(at ? { at } : {}), ...(left ? { left } : {}), line: facts.filter(Boolean).join(DOT) };
 }
 
 // ---------------------------------------------------------------- finding and choosing
@@ -92,12 +96,14 @@ export function pickOne<T extends Row>(rows: readonly T[], not: readonly string[
 
 // ---------------------------------------------------------------- counting
 
-const ONE_MANY = (kind: Kind, n: number): string => `${n} ${KIND_WORD[kind][n === 1 ? "one" : "many"].toLowerCase()}`;
+export const ONE_MANY = (kind: Kind, n: number): string => `${n} ${KIND_WORD[kind][n === 1 ? "one" : "many"].toLowerCase()}`;
 /** "14 films, 6 books". */
 export const kindsText = (kinds: readonly Kind[]): string => KINDS.flatMap((k) => { const n = kinds.filter((x) => x === k).length; return n ? [ONE_MANY(k, n)] : []; }).join(", ");
 
+/** Each day it was finished. One left halfway was not finished. */
+export const finishedOn = (r: Pick<Row, "ended" | "before" | "stopped">): string[] => [...(r.before ?? []), ...(r.ended && !r.stopped ? [r.ended] : [])];
 /** The years it was finished in, each time it was. One left halfway was not finished. */
-const yearsIn = (r: Pick<Row, "ended" | "before" | "stopped">): number[] => [...(r.before ?? []), ...(r.ended && !r.stopped ? [r.ended] : [])].map(yearOf);
+const yearsIn = (r: Pick<Row, "ended" | "before" | "stopped">): number[] => finishedOn(r).map(yearOf);
 export interface Year { year: number; count: number; text: string }
 /** What was finished in each year, the latest first. */
 export function yearsOf(rows: readonly Row[]): Year[] {

@@ -103,6 +103,7 @@
 .cal-posts { display: flex; flex-direction: column; gap: var(--sp-4); }
 .cal-post + .cal-post { padding-block-start: var(--sp-4); border-block-start: 1px solid var(--hair-0); }
 .cal-post-head { justify-content: flex-start; font-size: var(--fs-sm); }
+.cal-decide { margin: 0; font-size: var(--fs-sm); }
 .cal-to-list { margin-inline-start: auto; }
 .cal-post .glance-part h4 { display: flex; align-items: center; gap: var(--sp-1); margin-block-end: var(--sp-05); font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--muted); }
 .cal-post .glance-part[data-part="blockers"] h4 { color: var(--warn-ink); }

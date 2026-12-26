@@ -15,6 +15,8 @@ import { kindOf, RESHAPE_KINDS, reshapable, type ReshapeKind } from "./reshape";
 import type { OrderSide } from "./stacking";
 import { FLAG_KEYS, isHidden, isLocked, labelOff, type LayerFlag } from "./layerFlags";
 import { sizableIn, sizeNow, TEXT_SIZES, type SizeChoice } from "./textSize";
+import { ALIGN_NAME, FONT_NAME, INK_NAME, LIST_KEYS, LIST_NAME, MARK_KEYS, MARK_NAME, PLACE_NAME, wordsNow, wordyIn, type WordChange } from "./wordOps";
+import { ALIGNS, FONTS, INKS, MARKS, PLACES } from "./wordStyle";
 import { TIDY_UP_KEY } from "./Tidy";
 import { OpenLock, ToolIcon } from "./toolIcons";
 
@@ -65,6 +67,8 @@ export interface ContextActs {
   reshape(kind: ReshapeKind): void;
   /** Draw the words of the selected shapes at this size. */
   textSize(size: SizeChoice): void;
+  /** Change how the words of the selected shapes look: bold, a list, a side, a font, a colour. */
+  words(change: WordChange): void;
   /** Keep how the one selected shape looks: its colours, its line, the size of its words. */
   copyLook?(): void;
   /** Give the selection the look that was copied; absent, none was. */
@@ -143,6 +147,8 @@ export function selectionRows(o: { doc: Doc; order: readonly ShapeId[]; selectio
   }] : [];
   const worded = sizableIn(o.doc, o.selection), size = sizeNow(o.doc, worded);
   const sizes: ContextRow[] = worded.length ? [{ label: "Text size…", run: () => {}, choices: TEXT_SIZES.map(([s, label]) => ({ label, now: s === size, run: () => a.textSize(s) })) }] : [];
+  // The size is among the looks of words that can have them; a line's label has only its size.
+  const styles: ContextRow[] = wordRows(o.doc, o.selection, a.words, sizes);
   const looks: ContextRow[] = [
     ...(a.copyLook && only !== undefined && isKnown(o.doc.get(only)) ? [{ label: "Copy look", keys: "Mod+Alt+C", seldom: 3.5, run: a.copyLook }] : []),
     ...(a.pasteLook ? [{ label: "Paste look", keys: "Mod+Alt+V", run: a.pasteLook }] : []),
@@ -164,7 +170,7 @@ export function selectionRows(o: { doc: Doc; order: readonly ShapeId[]; selectio
   const tidy: ContextRow[] = (o.loose ?? 0) > 1 ? [{ label: frame ? "Tidy up this frame" : "Tidy up", icon: "grid", keys: TIDY_UP_KEY, seldom: 7, run: a.tidyUp }] : [];
   return { more: atMostTen([
     ...under("Arrange", ...steps, ...(frame ? tidy : []), ...around, ...off),
-    ...under("Change", ...middle, ...change, ...sizes, ...looks, ...flags),
+    ...under("Change", ...middle, ...change, ...(styles.length ? styles : sizes), ...looks, ...flags),
     ...under("Find", ...same, zoom),
     ...under("Share and plan", ...stand, ...(ten ? [link] : []), ...task, ...(o.keep ? [{ ...o.keep, ...(frame ? {} : { seldom: 2.6 }) }] : []), ...time, ...(o.dates ?? [])),
   ]), groups: [
@@ -182,6 +188,22 @@ export function selectionRows(o: { doc: Doc; order: readonly ShapeId[]; selectio
     o.task ? made : ten ? [] : [link],
     [{ label: "Delete", icon: "trash", keys: "Delete", danger: true, run: a.remove }],
   ] };
+}
+
+/** "Text style…": bold and the like, the lists, and behind a row each where the words stand, their font and their colour. */
+function wordRows(doc: Doc, selection: readonly ShapeId[], act: (c: WordChange) => void, sizes: readonly ContextRow[]): ContextRow[] {
+  const now = wordsNow(doc, wordyIn(doc, selection));
+  if (!now) return [];
+  const row = (label: string, c: WordChange, on: boolean, keys?: string): ContextRow => ({ label, now: on, ...(keys ? { keys } : {}), run: () => act(c) });
+  const behind = (label: string, choices: ContextRow[]): ContextRow => ({ label, run: () => {}, choices });
+  return [behind("Text style…", [
+    ...MARKS.map((m) => row(MARK_NAME[m], { mark: m }, now.marks[m], MARK_KEYS[m])),
+    ...(["bullet", "number"] as const).map((l) => row(LIST_NAME[l], { list: l }, now.list === l, LIST_KEYS[l])),
+    ...sizes,
+    behind("Place…", [...ALIGNS.map((x) => row(ALIGN_NAME[x], { align: x }, now.align === x)), ...PLACES.map((x) => row(PLACE_NAME[x], { place: x }, now.place === x))]),
+    behind("Font…", [row("Usual", { font: null }, now.font === null), ...FONTS.map((f) => row(FONT_NAME[f], { font: f }, now.font === f))]),
+    behind("Text colour…", [row("Usual", { ink: null }, now.ink === null), ...INKS.map((i) => row(INK_NAME[i], { ink: i }, now.ink === i))]),
+  ])];
 }
 
 const unlockRow = (a: ContextActs): ContextRow => ({ label: "Unlock", unlocks: true, run: () => a.flag("locked", false) });
@@ -210,8 +232,9 @@ const MORE = "More…";
 
 export function BoardContextMenu({ x, y, label, menu, onClose }: { x: number; y: number; label: string; menu: ContextMenu; onClose: () => void }) {
   const [showAll, setShowAll] = useState(false);
-  const [opened, setOpened] = useState<ContextRow | null>(null);
-  const choices = opened?.choices;
+  // The rows opened one inside another, the last one shown.
+  const [path, setPath] = useState<readonly ContextRow[]>([]);
+  const opened = path[path.length - 1], choices = opened?.choices;
   const mark = useRef<HTMLSpanElement>(null), cameFrom = useRef<string | null>(null);
   // The rows shown in place of the menu's own take their place for the keyboard too: focus goes to the first of them, and
   // after Back to the row that opened them.
@@ -232,16 +255,16 @@ export function BoardContextMenu({ x, y, label, menu, onClose }: { x: number; y:
   // Once the menu has closed and the board has its focus back, so a row that opens a field keeps the focus there.
   const press = (row: ContextRow) => { onClose(); void Promise.resolve().then(row.run); };
   const item = (row: ContextRow) => (
-    <MenuItem key={row.label} icon={row.icon} shortcut={row.keys && hintText(row.keys)} danger={row.danger} check={row.now} sub={row.sub} onClick={() => { if (row.choices) setOpened(row); else press(row); }}>
+    <MenuItem key={row.label} icon={row.icon} shortcut={row.keys && hintText(row.keys)} danger={row.danger} check={row.now} sub={row.sub} onClick={() => { if (row.choices) setPath([...path, row]); else press(row); }}>
       {row.unlocks ? <span class="shape-pick"><OpenLock />{row.label}</span> : row.shape ? <span class="shape-pick"><ToolIcon tool={row.shape} />{row.label}</span> : <>{row.before && <span class="sr-only">{row.before} </span>}{row.label}</>}
     </MenuItem>
   );
-  if (choices) {
+  if (opened && choices) {
     // What is being chosen, in the words of the row that opened it.
     const what = opened.label.replace(/…$/, "");
     return (
       <Popover x={x} y={y} width={240} onClose={onClose} label={label}>
-        {back(opened.label, () => setOpened(null))}
+        {back(opened.label, () => setPath(path.slice(0, -1)))}
         <div role="group" aria-label={what}><div class="sec" aria-hidden="true">{what}</div>{choices.map(item)}</div>
       </Popover>
     );

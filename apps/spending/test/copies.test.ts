@@ -42,7 +42,7 @@ it("says in words what each copy is, the newest first, and how much of it can co
   });
   expect(await list()).toEqual([
     { id: `month:2026-11:${AT + 2}`, what: "Entries in November 2026", at: AT + 2, back: 0, says: "This version of Mini cannot read it. A later one may." },
-    { id: `book:${AT + 1}`, what: "Your categories and limits", at: AT + 1, back: 2, says: "1 category and 1 limit can come back. 1 more cannot be read." },
+    { id: `book:${AT + 1}`, what: "Your categories and budgets", at: AT + 1, back: 2, says: "1 category and 1 budget can come back. 1 more cannot be read." },
     { id: ID, what: "Entries in December 2026", at: AT, back: 1, says: "1 entry can come back. 1 more cannot be read." },
   ]);
 });
@@ -82,7 +82,7 @@ it("does not double an entry that was deleted since when that delete is undone t
 it("brings back categories and limits, never over ones there are now, and tells two of one name apart", async () => {
   const categories = [{ id: "food", name: "Food", limit: 100000 }, { id: "fun", name: "Fun", limit: 20000 }, { id: "c_pets", name: "Pets" }, { id: "c_cat", name: "Cat food" }, { id: "other", name: "Other" }];
   again({ book: { ...BOOK, categories: [{ id: "food", name: "Meals", limit: 70000 }, { id: "c_cat2", name: "Cat food" }] }, [`aside:book:${AT}`]: { ...BOOK, limit: 900000, categories: [...categories, 5] } });
-  expect((await run("spending.copy.restore.v1", { id: `book:${AT}` })).message).toBe("Brought back 2 categories and 2 limits. 1 more cannot be read.");
+  expect((await run("spending.copy.restore.v1", { id: `book:${AT}` })).message).toBe("Brought back 2 categories and 2 budgets. 1 more cannot be read.");
   const s = await run("spending.setup.v1", {});
   expect(s.limit).toBe(9000);
   expect(s.categories.filter((c) => c.limit || /cat|pets/i.test(c.name)).map((c) => `${c.name} ${c.limit}`)).toEqual(["Meals 700", "Cat food null", "Fun 200", "Pets null", "Cat food (earlier) null"]);
