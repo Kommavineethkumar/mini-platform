@@ -153,6 +153,10 @@ with Members share their own apps.
 
 - With **Only apps that pass**, a fault that the model names wrongly stops the app too, and so does a rule that it is "not sure" of. The ways
   on are Check again, a fix, or an admin who words the rule better. So the tick is off until an admin sets it.
+- With 2, the check runs on the computer of whoever shares, and the Portal believes what that Mini says it found. Somebody with a Mini they
+  changed could say Clear. Where that matters, choose 3 or 4: then an admin's Mini, or the bot's, does the check.
+- What a workspace asks holds for that workspace and its projects. An app shared with the whole organisation, which only the
+  organisation's own admins can do, goes by what the organisation asks.
 - An app saved as a file can be passed on without a check. A file has no place, so no rules.
 - The check reads the app's page. It does not see it as a picture, so "looks crowded" is for a person.
 - A check costs one call to the AI model of whoever runs it.
