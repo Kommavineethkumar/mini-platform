@@ -16,6 +16,7 @@ import { dragLabel, readDropped, type Dropped, type ShellKind } from "./drop";
 import { CopilotOverlay, type CellGeometry } from "./copilotOverlay";
 import { leaveGhost } from "@mini/kit";
 import { SecretCovers } from "./coverSecrets";
+import type { HighlightLayer } from "./highlights/layer";
 import { LatestPill } from "./latest";
 import { isSecretPrompt } from "./history";
 import { pasteChord, shortcutFor, shortcutLabel, type Shortcut } from "./keys";
@@ -409,6 +410,9 @@ export class LiveSession {
   /** The errors of the command that keeps running (serverErrors.ts), as servers.tsx tells them. */
   errorsNow: ServerNow | null = null;
   serverSaid(now: ServerNow | null): void { this.errorsNow = now; this.afterFail?.server(now); }
+  /** The person's highlights on this screen (highlights/runtime.ts puts them there), and the colours they are made from. */
+  highlights: HighlightLayer | null = null;
+  get colours() { return xtermTheme(this.themeId, this.dark); }
   /** Labs, Cover secrets on screen: the blocks (coverSecrets.ts), and whether the person switched them off in this session. */
   private covers: SecretCovers | null = null;
   private uncovered = false;
@@ -1134,7 +1138,8 @@ export class LiveSession {
       const late = info.fresh || conn.received === bytes.length || this.settling?.link === conn;
       log?.chunk(late);
       this.last?.chunk(late);
-      this.term.write(repeated ? bytes.subarray(repeated) : bytes, () => { log?.parsed(); this.last?.parsed(); done(); });
+      this.highlights?.chunk(late);
+      this.term.write(repeated ? bytes.subarray(repeated) : bytes, () => { log?.parsed(); this.last?.parsed(); this.highlights?.parsed(late); done(); });
     }));
     this.connOffs.push(conn.onExit((code) => {
       this.finish(code, fresh ? "This session ended while disconnected." : null);
@@ -1235,7 +1240,7 @@ export class LiveSession {
   private paintGround(): void { this.el.style.backgroundColor = this.themeId === "mini" ? "" : xtermTheme(this.themeId, this.dark).background ?? ""; }
   /** Read the colour tokens again: a theme pack rewrites `--term-bg`/`--term-ink` on the root without a theme change. */
   refreshTheme(): void { this.setTheme(this.dark); }
-  setTheme(dark: boolean): void { this.dark = dark; this.term.options.theme = this.theme(); this.paintGround(); this.renderer.refresh(); this.repaint(); }
+  setTheme(dark: boolean): void { this.dark = dark; this.term.options.theme = this.theme(); this.paintGround(); this.highlights?.refresh(); this.renderer.refresh(); this.repaint(); }
 
   /** Apply changed settings to the live terminal. */
   apply(s: TermSettings, os: OsKind = this.o.os): void {
@@ -1286,11 +1291,12 @@ export class LiveSession {
   preloadFind(): void { void this.ensureSearch(); }
   async find(term: string, opts: { caseSensitive: boolean; regex: boolean }, dir: 1 | -1 = 1, incremental = false): Promise<boolean> {
     const generation = ++this.findGeneration;
-    if (!term || invalidFindRegex(opts.regex, term)) { this.search?.clearDecorations(); return false; }
+    if (!term || invalidFindRegex(opts.regex, term)) { this.search?.clearDecorations(); this.highlights?.finding(false); return false; }
     const addon = this.search ?? await this.ensureSearch();
     if (!addon || this.disposed || generation !== this.findGeneration) return false;
     const so: ISearchOptions = { caseSensitive: opts.caseSensitive, regex: opts.regex, incremental, decorations: this.findColors() };
     this.foundSelection = true;
+    this.highlights?.finding(true);
     // A new search begins at what is on screen, not at the top of everything that was ever printed: from the last line in sight and up.
     if (dir === -1 && incremental && !this.term.hasSelection()) {
       const { viewportY, baseY } = this.term.buffer.active;
@@ -1301,7 +1307,7 @@ export class LiveSession {
     this.setFound(true, hit);
     return hit;
   }
-  clearFind(): void { this.findGeneration++; this.setFound(false); this.search?.clearDecorations(); this.term.clearSelection(); }
+  clearFind(): void { this.findGeneration++; this.highlights?.finding(false); this.setFound(false); this.search?.clearDecorations(); this.term.clearSelection(); }
 
   /** The colours that mark something found, readable in this session's scheme. */
   findColors(): ReturnType<typeof findColors> { return findColors(themeIsDark(this.themeId, this.dark)); }
@@ -1331,6 +1337,7 @@ export class LiveSession {
     this.afterFail?.dispose(); this.afterFail = null;
     this.afterPull?.dispose(); this.afterPull = null;
     this.covers?.dispose(); this.covers = null;
+    this.highlights?.dispose(); this.highlights = null;
     this.offs.forEach((f) => { try { f(); } catch { /* ignore */ } });
     this.offs = [];
     this.cancelSettling();

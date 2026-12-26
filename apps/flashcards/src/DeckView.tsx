@@ -4,12 +4,13 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { Tell } from "./App";
 import { askAgent, AskAgent, updatePrompt } from "./AskAgent";
 import { call, openSource, takeBack, words } from "./api";
+import { HowChoice } from "./AnswerView";
 import { AskCheck, AskedLine, SeeCheck, useAsked, useListed } from "./CheckView";
 import { isAsked } from "./checks";
 import { capital, counted, dayOf } from "./days";
 import { Before, TakenOutCards, useEarlier } from "./EarlierView";
 import { ExampleLine, isExample } from "./FirstDeck";
-import { at, type Card, type CardRow, type DeckRow, findCards, MORE_NEW } from "./decks";
+import { at, type Card, type CardRow, type DeckRow, findCards, type How, MORE_NEW } from "./decks";
 import { deleteDeck, renameDeck } from "./deckRow";
 import { EditCard, editNote, ExportDeck, MoveCards, RenameDeck } from "./dialogs";
 import { Found } from "./found";
@@ -197,6 +198,7 @@ export function DeckView({ id, stamp, decks, team, limit, tell, refresh, onBack,
     team?.did(deck.team?.id, "took a card out");
     tell(forAll ? `${counted(n, "card")} deleted for everyone in ${where}.` : `${counted(n, "card")} deleted.`, async () => { for (const some of gone) if (some.length) await call("flashcards.cards.restore.v1", { deck: id, cards: some }); team?.did(deck.team?.id, "put a card back"); });
   });
+  const answerAs = (how: How) => run(async () => { setData({ ...data, deck: { ...deck, how: how === "flip" ? undefined : how } }); await call("flashcards.deck.how.v1", { deck: id, how }); });
   const more = () => run(async () => { await call("flashcards.review.more.v1", { deck: id }); onReview(); });
 
   // One line at a time: cards that wait come before a note that changed.
@@ -240,6 +242,7 @@ export function DeckView({ id, stamp, decks, team, limit, tell, refresh, onBack,
             {deck.ready > 0 ? <Button kind="primary" size="lg" onClick={onReview}><span><Counted text={`Review ${counted(deck.ready, "card")}`} /></span></Button>
               : deck.newWaiting > 0 ? <Button size="lg" onClick={more}>{`Learn ${Math.min(MORE_NEW, deck.newWaiting)} more now`}</Button>
               : inUse && <Button size="lg" onClick={onAll}>Go through all cards</Button>}
+            {inUse && <HowChoice value={deck.how ?? "flip"} onChange={answerAs} />}
           </section>
           {team && deck.team?.place === team.key && <RoundPlans team={team} only={deck.team.id} when="later" tell={tell} />}
           {team && deck.team?.place === team.key && <KnowByLine deck={deck} team={team} limit={limit} tell={tell} refresh={refresh} onChange={() => setOpen({ kind: "by" })} />}
