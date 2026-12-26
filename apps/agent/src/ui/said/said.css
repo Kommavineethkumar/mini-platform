@@ -23,12 +23,13 @@
 .sd-face { flex: none; display: grid; place-items: center; min-width: 20px; }
 .sd-name { min-width: 0; padding: 0; border: 0; background: none; color: var(--ink); font: inherit; font-size: var(--fs-ui); font-weight: var(--fw-semibold); text-align: start; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
 .sd-name:hover { text-decoration: underline; text-underline-offset: 3px; }
-.sd-name:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: var(--r-xs); }
+.sd-name:focus { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: var(--r-xs); }
 .sd-where { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sd-group time { flex: none; font-variant-numeric: tabular-nums; }
 .sd-row { display: grid; grid-template-columns: var(--sd-who) minmax(0, 1fr) auto; align-items: baseline; gap: var(--sp-2); width: 100%; padding: var(--sp-15) var(--sp-25); border: 0; border-radius: var(--r-xl); background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-sm); line-height: var(--lh); text-align: start; cursor: pointer; }
 .sd-row:hover { background: var(--hover); }
-.sd-row:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+/* The arrows bring the focus here by script, which WebKit does not count as focus-visible. A press opens the row, so no ring stays behind. */
+.sd-row:focus { background: var(--hover); outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .sd-who { color: var(--muted); font-size: var(--fs-meta); font-weight: var(--fw-medium); }
 .sd-who[data-who="agent"] { color: var(--agent-ink); }
 .sd-text { min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
@@ -47,7 +48,7 @@
 .sd-recent > svg { flex: none; color: var(--muted); }
 .sd-recent > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sd-recent:hover { box-shadow: var(--hover-shadow); }
-.sd-recent:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.sd-recent:focus { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .sd-wait { display: flex; flex-direction: column; gap: var(--sp-4); padding: var(--sp-3) var(--sp-25); }
 .sd-wait > div { display: flex; flex-direction: column; gap: var(--sp-15); }
 

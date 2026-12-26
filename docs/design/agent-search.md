@@ -9,7 +9,7 @@ themselves, and opens a chat at the exact words.
 | Where | Answers | Goes on to |
 | --- | --- | --- |
 | The box over the chat list | Which chat | **See every message** under its results opens the search over everything said with the same words |
-| **Search chats**: ⌘K, the last row for any words typed | Which message, in any chat | A press opens the chat at that message, with the find bar open on the words |
+| **Search chats**: the Agent's **Search** button, the last row for any words typed | Which message, in any chat | A press opens the chat at that message, with the find bar open on the words |
 | The find bar, ⌘F | Where in this chat | Its layers button looks for the same words in every chat |
 
 ## The page
@@ -25,7 +25,7 @@ themselves, and opens a chat at the exact words.
 * **Best match** puts words side by side, the start of a word and the chat's name first, then what is newer. Newest and oldest first are
   there too.
 * **Recent searches** are the last eight that led to a chat, on this device's storage for the person. Clear forgets them.
-* **Keyboard**: ⌘K, type, End, Enter. Then Down into the results, the arrows through them, Enter to open, Escape back to the box, and Escape
+* **Keyboard**: in the Agent's search, type, then Up to the last row and Enter. Then Down into the results, the arrows through them, Enter to open, Escape back to the box, and Escape
   in an empty box back to the chat.
 
 ## How it reads

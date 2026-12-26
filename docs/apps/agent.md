@@ -16,7 +16,7 @@ The rail reads the conversation, not the page, so messages the thread has not mo
 
 ## Finding something said in a chat
 
-**In every chat.** Press ⌘K, type a few words and choose **Search all chats for…**, or press **See every message** under the results in the chat list. You see the messages themselves under the chats they are in, and beside them the message in its place. Narrow down by who said it, when, what it has (code, a file or a link) and where. Put words in quotes to find them side by side. A press opens the chat at that message with the words marked.
+**In every chat.** Press **Search** at the top right of the Agent, type a few words and choose **Search all chats for…**, or press **See every message** under the results in the chat list. You see the messages themselves under the chats they are in, and beside them the message in its place. Narrow down by who said it, when, what it has (code, a file or a link) and where. Put words in quotes to find them side by side. A press opens the chat at that message with the words marked.
 
 **In this chat.** ⌘F opens the find bar. Enter goes to the next match, and marks beside the scrollbar show where the others are. Its layers button looks for the same words in every chat.
 
