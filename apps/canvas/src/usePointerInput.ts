@@ -7,6 +7,7 @@ import { type BoxShape, isBox, isConnector, isKnown, removeOps, sameEnd, textOf,
 import { frameNameAt, frameNameOf } from "./frameLabel";
 import { groupHandleAt, groupNow, type GroupStart } from "./groupResize";
 import { isLocked } from "./layerFlags";
+import { copyAt, isCopy, pickedFor } from "./parts";
 import { aimLabel, labelAim, labelSpot } from "./connector";
 import { aimPort } from "./ports";
 import { setFinger, setHover, setShapeUnder } from "./handleHover";
@@ -363,9 +364,10 @@ export function usePointerInput(host: PointerHost): PointerApi {
   };
 
   const apply = (e: Effect) => {
-    const { store, setSelection, setViewport, create, connect, moveBy, resizeTo } = hostRef.current;
+    const { store, mode, selRef, setSelection, setViewport, create, connect, moveBy, resizeTo } = hostRef.current;
     switch (e.type) {
-      case "select": setSelection(e.ids); break;
+      // A box drawn round a copy of a part takes the copy, not its pieces (parts.ts).
+      case "select": setSelection(e.ids.length > 1 || mode.current.kind === "selecting" ? [...new Set(e.ids.map((id) => pickedFor(store.current, id, selRef.current, false)))] : e.ids); break;
       case "pan": setViewport(e.viewport); break;
       // Only the top-level ids travel: a peer draws what a dragged frame holds through its transform.
       case "live": {
@@ -649,9 +651,11 @@ export function usePointerInput(host: PointerHost): PointerApi {
     if (next && hostRef.current.commit([{ op: "update", id, patch: { text: next.text } }])) hostRef.current.sayMeasure?.(tickWords(next));
   };
   /** What a press at a canvas point takes hold of: a line by its label, the topmost shape there, or a frame by its name. */
-  const shapeAt = (at: Pt): ShapeId | null => {
-    const hit = labelAt(at) ?? hitTest(hostRef.current.store.current, at.x, at.y, 3 / hostRef.current.vpRef.current.zoom, true);
-    return nameAt(at, hit) ?? hit;
+  const shapeAt = (at: Pt, piece = false): ShapeId | null => {
+    const { store, vpRef, selRef } = hostRef.current;
+    const hit = labelAt(at) ?? hitTest(store.current, at.x, at.y, 3 / vpRef.current.zoom, true), found = nameAt(at, hit) ?? hit;
+    // A copy of a part is picked whole; a piece of it with Mod held, or once the person is inside that copy (parts.ts).
+    return found && pickedFor(store.current, found, selRef.current, piece);
   };
   const under = (e: MouseEvent): { at: Pt; shape: ShapeId | null; locked: ShapeId | null } => {
     // The board may have moved on the page since it was last pressed.
@@ -679,7 +683,8 @@ export function usePointerInput(host: PointerHost): PointerApi {
     }
     if (id === undefined) return null;
     const s = layout.doc.get(id), m = layout.transform(id);
-    if (!isBox(s) || !m || isLocked(s)) return null;
+    // A copy of a part is as large as its original.
+    if (!isBox(s) || !m || isLocked(s) || copyAt(layout, id)) return null;
     const handle = handleAt(ownBox(s), at.x, at.y, slop / vpRef.current.zoom, m, vpRef.current.zoom);
     return handle ? { handle, rot: turnOf(m) } : null;
   };
@@ -820,7 +825,7 @@ export function usePointerInput(host: PointerHost): PointerApi {
     const grow = sproutUnder(at, e.pointerType === "touch" || e.pointerType === "pen");
     if (grow && e.button === 0 && !spaceDown.current) { e.preventDefault(); setSproutHot(null); hostRef.current.sprout?.(grow); return; }
     // A finger or a pen takes hold of a handle or an end from further away; a handle only off the shape itself, so a small selected shape can still be moved.
-    const hit = shapeAt(at);
+    const hit = shapeAt(at, e.metaKey || e.ctrlKey);
     const wide = e.pointerType === "touch" || e.pointerType === "pen";
     const handle = handleUnder(at)?.handle ?? (wide && !(hit && sel.includes(hit)) ? handleUnder(at, TOUCH_GRAB_SLOP)?.handle : null) ?? null;
     const end = endUnder(at, wide);
@@ -1000,6 +1005,8 @@ export function usePointerInput(host: PointerHost): PointerApi {
     // Text is typed into anything but a frame: a text shape's words, a shape's or a connector's label. A kind this
     // build does not know has no text it can vouch for, so nothing opens on it.
     const s = hit ? layout.doc.get(hit) : undefined;
+    // Into a copy of a part: its piece is picked, so its colour can be changed too; its ground takes no new text.
+    if (hit && copyAt(layout, hit)) { hostRef.current.setSelection([hit]); if (s?.kind === "frame" || isCopy(s)) return; }
     if (hit && isKnown(s) && s.kind !== "frame") {
       aimCaret(hit, at);
       // A line with no label yet gets one where it was pressed; a cable between cards places its own words.
