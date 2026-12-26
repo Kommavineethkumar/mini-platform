@@ -97,13 +97,11 @@ function OneRule({ sheet, rule, onChange, onBack, onRemove }: { sheet: Sheet; ru
         {w.is === "between" && <div class="tb-two"><NumberField label="From" value={w.from} unit={unit} onInput={(n) => { if (n !== null) when({ ...w, from: n }); }} /><NumberField label="To" value={w.to} unit={unit} onInput={(n) => { if (n !== null) when({ ...w, to: n }); }} /></div>}
         {(w.is === "before" || w.is === "after") && <DateField label="Day" value={isoOf(w.day)} onInput={(v) => { const d = Date.parse(`${v}T00:00:00Z`); if (!Number.isNaN(d)) when({ ...w, day: d }); }} />}
       </div>}
-      {/* biome-ignore lint/a11y/useSemanticElements: a row of colours to pick one from, drawn as buttons */}
       <div class="tb-hues" role="radiogroup" aria-label="Colour">{HUE_NAMES.map((name, h) => (
-        // biome-ignore lint/a11y/useSemanticElements: see above
+        // biome-ignore lint/a11y/useSemanticElements: colours to pick one from, drawn as buttons
         <button key={name} type="button" role="radio" aria-checked={rule.hue === h} aria-label={name} title={name} class="tb-hue" style={{ "--tb-hue": `var(--peer-${h})` }} onClick={() => onChange({ ...rule, hue: h })}>{rule.hue === h && <Icon name="check" size={12} />}</button>
       ))}</div>
       {rule.by === "value" && <>
-        {/* biome-ignore lint/a11y/useSemanticElements: as the colours */}
         <div class="tb-signs" role="radiogroup" aria-label="And without the colour">{SIGNS.map((s) => (
           // biome-ignore lint/a11y/useSemanticElements: as the colours
           <button key={s} type="button" role="radio" aria-checked={rule.sign === s} aria-label={SIGN_NAMES[s]} title={SIGN_NAMES[s]} class="tb-sign-pick" style={{ "--tb-hue": `var(--peer-${rule.hue})` }} onClick={() => onChange({ ...rule, sign: s })}>{s === "bold" ? <b>B</b> : <span class="tb-sign" data-sign={s} />}</button>

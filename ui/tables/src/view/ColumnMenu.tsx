@@ -67,9 +67,9 @@ export function ColumnMenu({ sheet, column, anchor, sort, onSort, only, onOnly, 
   if (picking) return <Popover key="values" role="dialog" x={at.x} y={at.y} width={width} label={`Keep only some of ${col.name}`} onClose={onClose}><ConditionPanel sheet={sheet} column={column} filter={mine} others={others} onChange={set} title={<>Keep only where <b>{col.name}</b> is…</>} /></Popover>;
   const list = listOf(sheet.columns.length, layout), place = list.indexOf(column), frozen = layout?.freeze ?? 0, by = (layout?.groups ?? []).filter((c) => sheet.columns[c]), lay = (change: Partial<GridLayout>, said?: string) => then(() => onLayout?.(change, said));
   // One further along than can stay in sight goes to the others that do.
-  const freeze = place < frozen ? <MenuItem icon="lock" onClick={lay({ freeze: place || (layout?.freeze ? 0 : undefined) })}>{place ? "Keep only those before it in sight" : "Let it slide with the others"}</MenuItem>
-    : place < MOST_FROZEN ? <MenuItem icon="lock" onClick={lay({ freeze: place + 1 })}>{place ? "Keep in sight up to here" : "Keep in sight"}</MenuItem>
-      : frozen < MOST_FROZEN ? <MenuItem icon="lock" onClick={lay({ shown: movedTo(list, place, frozen), freeze: frozen + 1 })}>Keep in sight at the left</MenuItem> : null;
+  const freeze = place < frozen ? <MenuItem icon="pin" onClick={lay({ freeze: place || (layout?.freeze ? 0 : undefined) })}>{place ? "Keep only those before it in sight" : "Let it slide with the others"}</MenuItem>
+    : place < MOST_FROZEN ? <MenuItem icon="pin" onClick={lay({ freeze: place + 1 })}>{place ? "Keep in sight up to here" : "Keep in sight"}</MenuItem>
+      : frozen < MOST_FROZEN ? <MenuItem icon="pin" onClick={lay({ shown: movedTo(list, place, frozen), freeze: frozen + 1 })}>Keep in sight at the left</MenuItem> : null;
   const way = sort?.column === column ? sort.down : null;
   return (
     <Popover key="menu" x={at.x} y={at.y} width={Math.min(width, 268)} label={col.name} onClose={onClose}>

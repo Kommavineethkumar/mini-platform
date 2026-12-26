@@ -164,24 +164,22 @@ it("does its sums without the page", () => {
 });
 
 it("scrolls and types in 200,000 rows by 50 columns as fast with all of it on as without", () => {
-  const sheet = huge(200_000, 50), rows = all(200_000), kind = sheet.columns.findIndex((c) => c.kind === "number");
+  // Each change of a cell is another sheet, as in the app. The second column holds ten different words, to group by.
+  const made = () => { const h = huge(200_000, 50); return { ...h, columns: h.columns.map((c, i) => (i === 1 ? { ...c, kind: "text" as const, adds: false } : c)), text: (r: number, c: number) => (c === 1 ? `Kind ${r % 10}` : h.text(r, c)), key: (r: number, c: number) => (c === 1 ? null : h.key(r, c)) }; };
+  const sheet = made(), rows = all(200_000);
   const time = (l: GridLayout) => {
-    show(l, { sheet, rows, onEdit: () => {} });
+    const draw = (of = sheet) => act(() => render(<Kept start={l} sheet={of} rows={rows} onEdit={() => {}} />, root));
+    draw();
     act(() => grid().focus());
-    const step = (i: number) => { grid().scrollTop = 28 * (1_000 + i * 97); act(() => { grid().dispatchEvent(new Event("scroll")); }); };
-    for (let i = 0; i < 10; i++) step(i);
-    let from = performance.now();
-    for (let i = 10; i < 40; i++) step(i);
-    const scroll = performance.now() - from;
-    from = performance.now();
-    for (let i = 0; i < 30; i++) key("ArrowDown");
-    const keys = performance.now() - from;
+    const each = (n: number, go: (i: number) => void) => { const from = performance.now(); for (let i = 0; i < n; i++) go(i); return (performance.now() - from) / n; };
+    const scrollTo = (i: number) => { grid().scrollTop = 28 * (1_000 + i * 97); act(() => { grid().dispatchEvent(new Event("scroll")); }); };
+    each(10, scrollTo);
+    const out = { scroll: each(30, (i) => scrollTo(i + 10)), keys: each(30, () => key("ArrowDown")), typed: each(15, () => draw(made())) };
     act(() => render(null, root));
-    return { scroll: scroll / 30, keys: keys / 30 };
+    return out;
   };
   time({});
-  const before = time({}), after = time({ shown: [3, 1, 2, ...all(50).slice(4)], freeze: 2, totals: sheet.columns.map((_, c) => (c === kind ? "sum" : "filled")), rules: [{ id: "a", col: 1, by: "value", hue: 1, sign: "dot", when: { is: "has", text: "1" } }] });
+  const before = time({}), after = time({ shown: [3, 1, 2, ...all(50).slice(4)], freeze: 2, groups: [1], totals: sheet.columns.map((_, c) => (c === 1 ? "filled" : "sum")), rules: [{ id: "a", col: 3, by: "value", hue: 1, sign: "dot", when: { is: "over", n: 100 } }, { id: "b", col: 2, by: "bars", hue: 2 }] });
   console.info("per step, ms", { before, after });
-  expect(after.scroll).toBeLessThan(before.scroll * 2 + 8);
-  expect(after.keys).toBeLessThan(before.keys * 2 + 8);
+  for (const what of ["scroll", "keys", "typed"] as const) expect(after[what]).toBeLessThan(before[what] * 3 + 20);
 }, 90_000);

@@ -1,3 +1,5 @@
+/** biome-ignore-all lint/a11y/useSemanticElements: a row of the ARIA grid in Grid.tsx, which says why it is no <table> */
+/** biome-ignore-all lint/a11y/useFocusableInteractive: as in Grid.tsx, the grid takes the focus and not its cells */
 // What stands at the foot of the grid and opens from it: the row of figures under the columns, the menu of one such figure, and the
 // menu of the whole layout (row height, which columns, groups, colour rules). The figures come in ready (gridReckon.ts).
 import type { ComponentChildren } from "preact";
@@ -101,7 +103,7 @@ export function TableMenu({ sheet, page: first, anchor, layout, onLayout, groups
       <MenuItem icon="layers" sub={on ? sheet.columns[layout.groups?.[0] ?? -1]?.name : undefined} onClick={() => setPage("groups")}>Group rows…</MenuItem>
       {groups && <MenuItem icon={closed ? "down" : "right"} onClick={set({ shut: closed ? undefined : [...groups] })}>{closed ? "Open every group" : "Close every group"}</MenuItem>}
       <MenuItem icon="tag" sub={colours ? String(colours) : undefined} onClick={() => setPage("rules")}>Colour rules…</MenuItem>
-      {any && <><MenuSep /><MenuItem icon="refresh" onClick={set(EMPTY, "The table is laid out as at first")}>Lay it out as at first</MenuItem></>}
+      {any && <><MenuSep /><MenuItem icon="refresh" onClick={set(EMPTY, "The table is plain again")}>Back to the plain table</MenuItem></>}
     </Popover>
   );
 }

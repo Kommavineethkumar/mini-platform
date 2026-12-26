@@ -36,7 +36,7 @@
 .tb-group-open { flex: none; display: inline-flex; color: var(--muted); }
 .tb-group-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tb-group.in .tb-group-name { font-weight: var(--fw-medium); }
-.tb-group-n { flex: none; color: var(--muted); font-size: var(--fs-meta); font-weight: var(--fw-regular); }
+.tb-group-n { flex: none; white-space: nowrap; color: var(--muted); font-size: var(--fs-meta); font-weight: var(--fw-regular); }
 .tb-group-f, .tb-group-at { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .tb-group-f { flex: none; font-weight: var(--fw-medium); }
 .tb-group :is(.tb-group-f, .tb-group-at) .tb-foot-dim { font-size: var(--fs-meta); font-weight: var(--fw-regular); }

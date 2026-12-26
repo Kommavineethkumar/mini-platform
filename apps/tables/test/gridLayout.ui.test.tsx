@@ -31,6 +31,8 @@ const all = (sel: string) => [...document.querySelectorAll<HTMLElement>(sel)];
 const words = (el: Element | null | undefined) => (el?.textContent ?? "").replace(/\s+/g, " ").trim();
 const press = async (el: HTMLElement | null | undefined) => { if (!el) throw new Error("nothing to press"); await act(async () => { el.click(); }); await wait(); };
 const item = (name: string, inside = ".mini-menu ") => all(`${inside}button`).find((b) => words(b).startsWith(name));
+/** A figure under each column, by its first letter. */
+const figures = (of: string) => [...of].map((c) => (["sum", "average", "different", "filled"] as const).find((t) => t[0] === c));
 const desk = () => everyPlace()[0].desk;
 const heads = () => all('.tb-head [role="columnheader"] .tb-tx').map(words);
 const start = async (wide = 1100) => {
@@ -69,7 +71,7 @@ it("hides a column from its menu, says so, brings it back with Undo, and changes
 
 it("keeps the layout for the next time, by the names of the columns", async () => {
   await start();
-  await act(async () => { desk().layOut({ shown: [1, 0, 3, 4, 5, 6, 7], freeze: 1, groups: [3], totals: [, , , , , "sum", "sum"] as never }); });
+  await act(async () => { desk().layOut({ shown: [1, 0, 3, 4, 5, 6, 7], freeze: 1, groups: [3], totals: figures("     ss") }); });
   await wait();
   expect(heads().slice(0, 2)).toEqual(["Customer", "Order"]);
   expect(all(".tb-body .tb-group .tb-group-name").map(words).sort()).toEqual(["Late", "Open", "Paid"]);
@@ -83,7 +85,7 @@ it("keeps the layout for the next time, by the names of the columns", async () =
 
 it("is a rich table with all of it on", async () => {
   await start();
-  await act(async () => { desk().layOut({ freeze: 1, groups: [2], totals: [, "different", , "filled", , "average", "sum", "sum"] as never, rules: [
+  await act(async () => { desk().layOut({ freeze: 1, groups: [2], totals: figures(" d f ass"), rules: [
     { id: "a", col: 3, by: "value", hue: 0, sign: "flag", when: { is: "text", text: "Late" } }, { id: "b", col: 6, by: "bars", hue: 1 }, { id: "c", col: 5, by: "scale", hue: 2 }, { id: "d", col: 7, by: "value", hue: 3, sign: "down", when: { is: "under", n: 0 } }] }); desk().setSort({ column: 3, down: false, also: [{ column: 6, down: true }] }); });
   await wait();
   await draw("rich");

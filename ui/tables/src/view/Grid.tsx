@@ -282,7 +282,16 @@ function Table(props: Inner) {
   // Once more when it is on the page, for only then is its font known. Not for every new cell: columns that move while someone types are worse than a cell that is cut.
   const want = useMemo(() => { const pen = penFor(root.current), some = sampleRows(sheet.rows); return sheet.columns.map((_, c) => Math.max(props.roomy ?? 0, wantWidth(sheet, c, pen, some))); }, [shape, box.current.row, box.current.w > 0]);
   const handed = hand.current.join();
-  const edges = useMemo(() => edgesOf(fitWidths(want, hand.current, Math.max(0, box.current.w - gut - 2))), [want, handed, box.current.w, gut]);
+  // A figure under a column is often longer than any of its cells. The column makes room for it, and does not shrink again while someone types.
+  const room = useRef<{ for: string; w: number[] }>({ for: "", w: [] });
+  if (room.current.for !== shape) room.current = { for: shape, w: [] };
+  useMemo(() => {
+    if (!feet?.some((f) => f && f.shown !== "…")) { if (!feet) room.current = { for: shape, w: [] }; return; }
+    const pen = penFor(root.current), w = feet.map((f, c) => Math.max(room.current.w[c] ?? 0, f && f.shown !== "…" ? Math.ceil(pen.head(f.shown) + pen.cell(FIGURE_WORDS[f.of]) + 34) : 0));
+    if (w.some((x, c) => x > (room.current.w[c] ?? 0))) room.current = { for: shape, w };
+  }, [feet, shape, box.current.w > 0]);
+  const under = room.current;
+  const edges = useMemo(() => edgesOf(fitWidths(under.w.length ? want.map((w, c) => Math.max(w, under.w[c] ?? 0)) : want, hand.current, Math.max(0, box.current.w - gut - 2))), [want, under, handed, box.current.w, gut]);
   const wide = edges[nCols] ?? 0;
   // As many as the person asked for, as long as there is room beside them to read the others in.
   let frozen = props.frozen === undefined && box.current.w >= 560 && nCols > 2 && (edges[1] ?? 0) <= box.current.w * 0.34 && wide + gut > box.current.w ? 1 : 0;
@@ -795,7 +804,7 @@ function Table(props: Inner) {
   for (const p of live?.peers ?? []) { const l = peersAt.get(p.row); if (l) l.push(p); else peersAt.set(p.row, [p]); }
   /** The words at the head of a group take this much; a figure under them is said beside them. */
   const wordsW = Math.min(Math.max(first, 260), Math.max(180, (box.current.w || 900) - gut - 24));
-  const groupRow = (g: RowGroup, row: number, v: number, stands: boolean) => {
+  const groupRow = (g: RowGroup, v: number, stands: boolean) => {
     const own = props.figures(g), inWords: { c: number; f: Figure }[] = [], drawn: { c: number; f: Figure }[] = [];
     own?.forEach((f, c) => { if (f && !f.none) ((edges[c] ?? 0) < wordsW ? inWords : drawn).push({ c, f }); });
     const col = sheet.columns, name = props.nameOf(g.column), n = `${digits.format(g.rows.length)} ${g.rows.length === 1 ? "row" : "rows"}`;
@@ -816,7 +825,7 @@ function Table(props: Inner) {
       const g = headings?.[headingAt(row)], slot = v % slots;
       if (!g) continue;
       const on = touched.current && a.v === v, inside = touched.current && several && v >= sel.v1 && v <= sel.v2;
-      next.set(slot, { sig: [g, v], node: <div key={slot} class={`tb-row tb-group${g.level ? " in" : ""}${on ? " on" : ""}${inside ? " picked" : ""}`} role="row" aria-rowindex={v + 2} aria-expanded={!g.shut} aria-level={g.level + 1} data-v={v} data-group={row} style={{ top: HEAD + v * rowH - off, height: rowH, width: full }}>{groupRow(g, row, v, false)}</div> as VNode });
+      next.set(slot, { sig: [g, v], node: <div key={slot} class={`tb-row tb-group${g.level ? " in" : ""}${on ? " on" : ""}${inside ? " picked" : ""}`} role="row" aria-rowindex={v + 2} aria-expanded={!g.shut} aria-level={g.level + 1} data-v={v} data-group={row} style={{ top: HEAD + v * rowH - off, height: rowH, width: full }}>{groupRow(g, v, false)}</div> as VNode });
       continue;
     }
     const inSel = touched.current && several && v >= sel.v1 && v <= sel.v2, on = touched.current && a.v === v ? a.c : -1, isLit = !!lit?.has(row), menu = !!props.onRows && on >= 0, top = HEAD + v * rowH - off, no = noOf(row), peers = peersAt.get(row);
@@ -880,7 +889,7 @@ function Table(props: Inner) {
             {props.onAddColumn && c2 >= nCols - 1 && <span role="presentation" class="tb-addcol" style={{ width: PLUS }}><button ref={plus} type="button" tabIndex={-1} aria-label="Add a column" title="Add a column" onKeyDown={(ev) => { if (ev.key === "ArrowLeft") { ev.preventDefault(); root.current?.focus({ preventScroll: true }); go({ v: -1, c: nCols - 1 }); } }} onClick={(ev) => { endEdit(true); now.current.onAddColumn?.(ev.currentTarget); }}><Icon name="plus" size={14} /></button></span>}
           </div>
           {drop !== null && <span class="tb-drop-at" aria-hidden="true" style={{ left: (drop < frozen || (drop === frozen && frozen > 0 && box.current.left > 0) ? box.current.left : 0) + gut + (edges[drop] ?? 0), height: Math.min(real, box.current.h || real) }} />}
-          {top.length > 0 && <div class="tb-stuck" aria-hidden="true" style={{ width: full }}>{top.map((i) => { const g = headings?.[i]; return g && <div key={i} class={`tb-row tb-group${g.level ? " in" : ""}`} data-group={-1 - i} style={{ top: g.level * rowH, height: rowH, width: full }}>{groupRow(g, -1 - i, places[i] ?? 0, true)}</div>; })}</div>}
+          {top.length > 0 && <div class="tb-stuck" aria-hidden="true" style={{ width: full }}>{top.map((i) => { const g = headings?.[i]; return g && <div key={i} class={`tb-row tb-group${g.level ? " in" : ""}`} data-group={-1 - i} style={{ top: g.level * rowH, height: rowH, width: full }}>{groupRow(g, places[i] ?? 0, true)}</div>; })}</div>}
           <div role="rowgroup" class="tb-body">{drawn}</div>
           {onAddRow && (
             <div class="tb-add" role="row" aria-rowindex={count + 2} style={{ top: HEAD + count * rowH - off }}>
