@@ -1,10 +1,11 @@
 // “Coming up”: what to decide, what waits to be paid, then the payments by when they come, and what is over folded away.
-import { Button, Disclosure, EmptyPanel, Field, ListRow, listStep, useKeepFocus, useListMotion } from "@mini/kit";
+import { Button, Disclosure, EmptyPanel, Field, KindTile, ListRow, listStep, useKeepFocus, useListMotion } from "@mini/kit";
 import { type ComponentChildren, Fragment, type RefObject } from "preact";
 import { useRef, useState } from "preact/hooks";
 import { Amount, sayAmount, useMoney } from "./amounts";
 import { spokenDates } from "./days";
 import { add, type BillOut, byWhen, capital, type Decision, groups, type Overview, type PriceChange, rowAmount } from "./outlook";
+import { lookOf } from "./kinds";
 import { newPriceText } from "./PricePagePart";
 import { holds } from "./teamSubs";
 import { useRowStops } from "@mini/kit/src/rowStops";
@@ -22,7 +23,7 @@ function Row({ bill, held, open, amounts, onOpen, onPaid }: Pick<Acts, "onOpen" 
   const cost = lasts ? `${sayAmount(m, b.perYear, b.changesEachTime)} a year` : sayAmount(m, rowAmount(b), b.estimated);
   return (
     <li data-id={b.id} data-flip-key={over ? `over ${b.id}` : b.id}>
-      <ListRow size="lg" wrap selected={open} title={b.name} data-col="open" aria-label={spokenDates(`${b.name}, ${cost}, ${b.when}, ${b.howOften}${b.freeTrial ? ", free until then" : ""}${!over && b.pricePage?.state === "choose" ? ", choose your price" : ""}`)} onClick={() => onOpen(b.id)}
+      <ListRow size="lg" wrap selected={open} lead={over ? <KindTile glyph={lookOf(b).glyph} /> : <KindTile {...lookOf(b)} />} title={b.name} data-col="open" aria-label={spokenDates(`${b.name}, ${cost}, ${b.when}, ${b.howOften}${b.freeTrial ? ", free until then" : ""}${!over && b.pricePage?.state === "choose" ? ", choose your price" : ""}`)} onClick={() => onOpen(b.id)}
         sub={facts.map((f, i) => <Fragment key={i}><span class="bi-fact">{f}{i < facts.length - 1 && " ·"}</span> </Fragment>)}
         actions={<>
           {/* A later one is marked from the bill itself: here its “Paid” would read as if it were. Just pressed: it stays a button, so the keyboard stays on it and the second press of a double click does nothing. */}
@@ -38,7 +39,7 @@ function DecisionRow({ d, onOpen, onKeep, onCancel }: Pick<Acts, "onOpen" | "onK
   const m = useMoney(), what = `Cancel ${d.name} ${d.until} to avoid ${sayAmount(m, d.amount, d.estimated)}`;
   return (
     <li class="bi-decide" data-decide={d.id} data-flip-key={`decide ${d.id}`}>
-      <ListRow size="lg" wrap title={what} aria-label={spokenDates(`${what}. ${d.why}`)} sub={d.why} data-col="open" onClick={() => onOpen(d.id)} />
+      <ListRow size="lg" wrap lead={<KindTile icon="clock" tone="amber" />} title={what} aria-label={spokenDates(`${what}. ${d.why}`)} sub={d.why} data-col="open" onClick={() => onOpen(d.id)} />
       <span class="bi-decide-acts" data-col="act">
         <Button size="sm" label={`Keep ${d.name}`} onClick={() => onKeep(d)}>Keep it</Button>
         <Button size="sm" label={`I cancelled ${d.name}`} onClick={() => onCancel(d.id)}>I cancelled it</Button>
@@ -52,7 +53,7 @@ function PriceRow({ c, onOpen, onUse, onCancel }: Pick<Acts, "onOpen" | "onUse" 
   const what = newPriceText(c);
   return (
     <li class="bi-decide" data-price={c.id} data-flip-key={`price ${c.id}`}>
-      <ListRow size="lg" wrap title={what} aria-label={spokenDates(`${what}. ${c.why}`)} sub={c.why} data-col="open" onClick={() => onOpen(c.id)} />
+      <ListRow size="lg" wrap lead={<KindTile icon="update" tone="amber" />} title={what} aria-label={spokenDates(`${what}. ${c.why}`)} sub={c.why} data-col="open" onClick={() => onOpen(c.id)} />
       <span class="bi-decide-acts" data-col="act">
         {c.yours && <Button size="sm" label={`Use the new price of ${c.name}`} onClick={() => onUse(c)}>Use new price</Button>}
         <Button size="sm" label={`I cancelled ${c.name}`} onClick={() => onCancel(c.id)}>I cancelled it</Button>
@@ -101,25 +102,25 @@ export function BillList({ data, held, openId, ...on }: Acts & { data: Overview;
   useListMotion(list, [...(decide.length + changes.length ? ["decide"] : []), ...changes.map((c) => `price ${c.id}`), ...decide.map((d) => `decide ${d.id}`), ...coming.flatMap((g) => [g.when, ...g.bills.map((b) => b.id)]), ...over.map((b) => `over ${b.id}`)]);
   const row = (b: BillOut, of: readonly number[]) => <Row key={b.id} bill={now.get(b.id) ?? b} held={held.get(b.id)} open={b.id === openId} amounts={of} onOpen={on.onOpen} onPaid={on.onPaid} />;
   // biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none
-  const overRows = <ul class="bi-card" role="list">{over.map((b) => row(b, over.map((x) => x.perYear)))}</ul>;
+  const overRows = <ul class="bi-card mini-home-list" role="list">{over.map((b) => row(b, over.map((x) => x.perYear)))}</ul>;
   const overName = gone.length === over.length ? "Cancelled" : gone.length ? "Cancelled and ended" : "Ended";
   const rows = (
     <Rows box={list}>
       {decide.length + changes.length > 0 && (
         <section aria-labelledby="bi-decide">
-          <h2 id="bi-decide" class="bi-group" data-now="" data-flip-key="decide">Decide soon</h2>
+          <h2 id="bi-decide" class="bi-group mini-home-label" data-now="" data-flip-key="decide">Decide soon</h2>
           {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
-          <ul class="bi-card" role="list">{changes.map((c) => <PriceRow key={c.id} c={c} {...on} />)}{decide.map((d) => <DecisionRow key={d.id} d={d} {...on} />)}</ul>
+          <ul class="bi-card mini-home-list" role="list">{changes.map((c) => <PriceRow key={c.id} c={c} {...on} />)}{decide.map((d) => <DecisionRow key={d.id} d={d} {...on} />)}</ul>
         </section>
       )}
       {coming.map((g) => (
         <section key={g.when} aria-labelledby={`bi-${g.when}`}>
-          <h2 id={`bi-${g.when}`} data-flip-key={g.when} class="bi-group" data-now={g.when === "to-pay" ? "" : undefined}>{g.title}</h2>
+          <h2 id={`bi-${g.when}`} data-flip-key={g.when} class="bi-group mini-home-label" data-now={g.when === "to-pay" ? "" : undefined}>{g.title}</h2>
           {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
-          <ul class="bi-card" role="list">{g.bills.map((b) => row(b, amounts))}</ul>
+          <ul class="bi-card mini-home-list" role="list">{g.bills.map((b) => row(b, amounts))}</ul>
         </section>
       ))}
-      {over.length > 0 && (looking ? <section aria-labelledby="bi-over"><h2 id="bi-over" class="bi-group">{overName}</h2>{overRows}</section> : (
+      {over.length > 0 && (looking ? <section aria-labelledby="bi-over"><h2 id="bi-over" class="bi-group mini-home-label">{overName}</h2>{overRows}</section> : (
         <Disclosure class="bi-over" title={`${overName} (${over.length})`}
           sub={gone.length > 0 && `You no longer pay ${sayAmount(m, add(gone.map((b) => b.perYear), m.cash), gone.some((b) => b.changesEachTime))} a year`}>{overRows}</Disclosure>
       ))}

@@ -6,7 +6,7 @@ import { onBroughtFiles } from "@mini/sdk/broughtFile";
 import { crossing, tellFirstDone } from "@mini/sdk/firstDone";
 import { mineId, mineKey } from "@mini/sdk/linked";
 import { onStartWith } from "@mini/sdk/startWith";
-import { Button, EmptyPanel, ErrorNote, IconButton, type StackToast, ToastStack, useKeepFocus, useListMotion, UNDO_WINDOW_MS } from "@mini/kit";
+import { Button, EmptyPanel, ErrorNote, IconButton, KindTile, type StackToast, ToastStack, UNDO_WINDOW_MS, useKeepFocus, useListMotion } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { AmountDialog } from "./AmountDialog";
 import { putInSchedule, useCalendar } from "./calendar";
@@ -17,6 +17,7 @@ import { DeletedDialog } from "./DeletedDialog";
 import type { Details } from "./edits";
 import { focusStart } from "./FirstHabits";
 import { HabitForm } from "./HabitForm";
+import { habitPicture } from "./habitPicture";
 import type { Command, OnCommand } from "./HabitMenu";
 import { HabitPage } from "./HabitPage";
 import { ImportHabits } from "./ImportHabits";
@@ -415,11 +416,12 @@ export function App() {
             </HabitPage>
             : page.at === "stopped" && lists ? (
               <>
-                <header class="head"><IconButton icon="left" label="Back" onClick={() => go({ at: "today" })} /><div class="head-text"><h1 class="t-head" tabIndex={-1}>Stopped habits</h1><p class="muted">Their history is kept.</p></div></header>
+                <header class="head"><IconButton icon="left" label="Back" onClick={() => go({ at: "today" })} /><div class="head-text"><h1 class="mini-home-figure" tabIndex={-1}>Stopped habits</h1><p class="muted">Their history is kept.</p></div></header>
                 {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
-                <ul class="rows" role="list">
+                <ul class="rows mini-home-list" role="list">
                   {lists.stopped.map((h) => (
                     <li key={h.id} class="habit" data-habit={h.id} data-flip-key={h.id}>
+                      <KindTile glyph={habitPicture(h.name).glyph} />
                       <button type="button" class="habit-open" onClick={() => go({ at: "habit", id: h.id, back: "stopped" })}><span class="habit-name">{h.name}</span><span class="sr-only">, </span><span class="habit-note">{h.note}</span></button>
                       <Button label={`Start ${h.name} again`} onClick={() => onCommand(h, "restart")}>Start again</Button>
                     </li>

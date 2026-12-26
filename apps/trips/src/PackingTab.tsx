@@ -76,7 +76,7 @@ export function PackingTab({ data, desk, starting, onStart }: { data: TripOut; d
       <AddSection key={g.name.toLowerCase()} title={g.name} open={g.name === fresh} fresh={g.name === fresh && !items.length && all.length > 0} add={`Add to ${g.name}`} placeholder="3 socks" onAdd={add(g.name)}
         aside={items.length > 0 && <span class="tr-aside num"><RollingTally value={done} /> of <RollingTally value={items.length} /><span class="sr-only"> packed</span></span>}>
         {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
-        {g.items.length > 0 && <ul role="list" class="tr-card tr-pack" onKeyDown={moveRows}>{g.items.map(row)}</ul>}
+        {g.items.length > 0 && <ul role="list" class="tr-card mini-home-list tr-pack" onKeyDown={moveRows}>{g.items.map(row)}</ul>}
       </AddSection>
     );
   };
@@ -126,7 +126,7 @@ export function PackingTab({ data, desk, starting, onStart }: { data: TripOut; d
     <div ref={box} class="tr-parts">
       {shown.map((g) => part(g, groups.get(g.name)))}
       {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
-      {back.length > 0 && <section class="tr-part" aria-label="Already packed"><header class="tr-part-head"><h2>Already packed</h2></header><ul role="list" class="tr-card tr-pack" onKeyDown={moveRows}>{back.map(row)}</ul></section>}
+      {back.length > 0 && <section class="tr-part" aria-label="Already packed"><header class="tr-part-head"><h2>Already packed</h2></header><ul role="list" class="tr-card mini-home-list tr-pack" onKeyDown={moveRows}>{back.map(row)}</ul></section>}
       {naming === null ? <div data-new-group=""><Button size="sm" kind="ghost" icon="plus" onClick={() => setNaming("")}>Add a group</Button></div> : (
         <fieldset class="tr-add" aria-label="New group" onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); named(""); } }}>
           <div class="tr-grow"><Field ariaLabel="Name of the group" placeholder="Snorkelling" value={naming} onInput={setNaming} autoFocus onEnter={() => named(naming.trim())} /></div>

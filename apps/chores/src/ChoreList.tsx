@@ -1,5 +1,5 @@
 // The list, in groups that show only when they hold something. Each row opens its chore, marks it done, or opens its menu.
-import { Button, Disclosure, Icon, IconButton, ListRow, listStep, useKeepFocus, useListMotion } from "@mini/kit";
+import { Button, Disclosure, Icon, IconButton, type KindPicture, KindTile, ListRow, listStep, pictureOf, useKeepFocus, useListMotion } from "@mini/kit";
 import { Component, Fragment } from "preact";
 import { useRef, useState } from "preact/hooks";
 import { compareRows, type ChoreRow, type Status } from "./core";
@@ -7,6 +7,7 @@ import { capital, spokenDates } from "./days";
 import { menuAt, type MenuAt } from "./ChoreMenu";
 import { useFolding } from "./motion";
 import { useRowStops } from "@mini/kit/src/rowStops";
+import { circleCheckGlyph } from "@mini/kit/src/parts/homeGlyphs";
 import { same } from "./same";
 
 /** Rows marked done a moment ago, as they were before: they keep their place, so nothing moves under a second press. */
@@ -16,6 +17,9 @@ export type Held = ReadonlyMap<string, ListedChore>;
 export interface ListedChore extends ChoreRow { turn?: string; yours?: boolean; /** This person has the turn, or is on it: what "Your turns" shows. */ mine?: boolean; /** How far it is, for one that people do together. */ parts?: string; /** Someone left a note for whoever does it next. */ note?: string; thanked?: string }
 
 export interface RowActions { /** For someone who may only look. */ look?: boolean; onOpen: (row: ChoreRow) => void; onDone: (row: ChoreRow) => void; onResume: (row: ChoreRow) => void; onMenu: (at: MenuAt) => void }
+
+/** What a chore looks like when its name says nothing the kit knows. */
+const ANY: KindPicture = { glyph: circleCheckGlyph, tone: "green" };
 
 interface RowProps extends RowActions { row: ListedChore; held: boolean; open: boolean; showPlace: boolean; /** The row is not on screen, so nothing travels to it. */ folded: boolean }
 
@@ -35,7 +39,7 @@ function drawRow({ row, held, open, showPlace, folded, look, onOpen, onDone, onR
       : <Button size="sm" label={`Mark ${row.name} done`} onClick={() => onDone(row)}>Done</Button>;
   return (
     <li data-id={row.id} data-flip-key={folded ? undefined : row.id}>
-      <ListRow size="lg" wrap selected={open} title={row.name} data-col="open" aria-label={spokenDates(said)} onClick={() => onOpen(row)}
+      <ListRow size="lg" wrap selected={open} lead={row.status === "paused" ? <KindTile glyph={pictureOf(row.name, ANY).glyph} /> : <KindTile {...pictureOf(row.name, ANY)} />} title={row.name} data-col="open" aria-label={spokenDates(said)} onClick={() => onOpen(row)}
         sub={facts.map((f, i) => <Fragment key={i}><span class="ch-fact">{f}{i < facts.length - 1 && " ·"}</span> </Fragment>)}
         actions={look ? undefined : <><span data-col="act">{action}</span><span data-col="menu"><IconButton icon="more" label={`More for ${row.name}`} haspopup="menu" onClick={(e) => onMenu(menuAt(e, row))} /></span></>} />
     </li>
@@ -83,15 +87,15 @@ export function ChoreList({ rows, view, above, held, openId, showPlace, ...on }:
         const items = group(status);
         return items.length > 0 && (
           <section key={status} aria-labelledby={`ch-${status}`}>
-            <h2 id={`ch-${status}`} class="ch-group" data-group={status}>{title}</h2>
+            <h2 id={`ch-${status}`} class="ch-group mini-home-label" data-group={status}>{title}</h2>
             {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
-            <ul class="ch-card" role="list">{items}</ul>
+            <ul class="ch-card mini-home-list" role="list">{items}</ul>
           </section>
         );
       })}
       {paused.length > 0 && <Disclosure title={`Paused (${paused.length})`} class="ch-paused" open={pausedOpen} onToggle={setPausedOpen}>
         {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
-        <ul class="ch-card" role="list">{paused}</ul>
+        <ul class="ch-card mini-home-list" role="list">{paused}</ul>
       </Disclosure>}
     </div>
   );

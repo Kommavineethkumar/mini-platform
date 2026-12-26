@@ -48,7 +48,7 @@ export function SharedPage({ row, today, shared, onOwn, onTake, onBack, onDay, o
   const { care } = row, due = !item.fault && careDue(care, today);
   const cared = care && <section class={due ? "bl-look" : undefined}>
     {due ? <p>{`${careText(care)}. ${dueText(care, today)}. ${lastText(care, me, today)}`}</p>
-      : <><h3 class="bl-group">Regular care</h3><p>{careText(care)}</p><p class="muted">{`${lastText(care, me, today)} ${item.fault ? "" : `${dueText(care, today)}.`}`}</p></>}
+      : <><h3 class="bl-group mini-home-label">Regular care</h3><p>{careText(care)}</p><p class="muted">{`${lastText(care, me, today)} ${item.fault ? "" : `${dueText(care, today)}.`}`}</p></>}
     {can && <div class={due ? "bl-acts" : "bl-acts bl-book"}>{(care.on < today || !care.done) && <Button size="sm" label={`Done today: ${care.what}`} onClick={() => onCared(row)}>Done today</Button>}
       {keeper && <Button size="sm" kind={care.on < today || !care.done ? "ghost" : undefined} label="Change its regular care" haspopup="dialog" onClick={() => onCare(row)}>Change</Button>}</div>}
   </section>;
@@ -85,15 +85,15 @@ export function SharedPage({ row, today, shared, onOwn, onTake, onBack, onDay, o
         {(keeper || onOwn || !fixes) && <IconButton icon="more" label={`More for ${item.name}`} haspopup="menu" onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMenu({ x: r.right - MENU, y: r.bottom + 4 }); }} />}
       </div>}
       {all.length > 1 && <section>
-        <h3 class="bl-group">Goes with</h3>
+        <h3 class="bl-group mini-home-label">Goes with</h3>
         {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
-        <ul role="list" class="bl-card">{all.slice(1).map((r) => <li key={r.key}><ListRow wrap title={r.item.name} sub={stateText(r.item, me, today)} onClick={(e) => onOpen(r, e.detail === 0)} /></li>)}</ul>
+        <ul role="list" class="bl-card mini-home-list">{all.slice(1).map((r) => <li key={r.key}><ListRow wrap title={r.item.name} sub={stateText(r.item, me, today)} onClick={(e) => onOpen(r, e.detail === 0)} /></li>)}</ul>
         {can && (takes || brings || keeper) && <div class="bl-acts bl-book">
           {brings ? <Button size="sm" onClick={() => onBackAll(mine)}>{backText(mine.length, all.length)}</Button> : takes && <Button size="sm" onClick={() => onTakeAll(free)}>{takeText(free.length, all.length)}</Button>}
           {keeper && <Button size="sm" kind={takes || brings ? "ghost" : undefined} label="Change what goes with it" haspopup="dialog" onClick={() => onGoes(row)}>Change</Button>}</div>}
       </section>}
       {others.length > 0 && <section>
-        <h3 class="bl-group">Asked for by</h3>
+        <h3 class="bl-group mini-home-label">Asked for by</h3>
         {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
         <ul role="list" class="bl-asks">{others.map((a) => <li key={a.key} data-flip-key={a.key} class="bl-asker">
           <span class="bl-ask"><b>{a.name}</b>{a.note && <span>{a.note}</span>}</span>
@@ -102,7 +102,7 @@ export function SharedPage({ row, today, shared, onOwn, onTake, onBack, onDay, o
         {decides && holder && !iHave && <p class="hint">{`${holder.name} still has it. Hand it over once it has changed hands.`}</p>}
       </section>}
       {(books || days.length > 0) && <section>
-        <h3 class="bl-group">Booked days</h3>
+        <h3 class="bl-group mini-home-label">Booked days</h3>
         {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
         {days.length > 0 ? <ul role="list" class="bl-past">{days.map((b) => <li key={dayKey(b)} data-flip-key={dayKey(b)} class="bl-booked">
           <span class="bl-ask"><b>{spanText(b, today)}</b><span>{b.id === me.id ? "You" : b.name}</span></span>
@@ -112,9 +112,9 @@ export function SharedPage({ row, today, shared, onOwn, onTake, onBack, onDay, o
       </section>}
       {!due && cared}
       <dl class="bl-facts">{facts.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
-      {item.about && <section><h3 class="bl-group">Good to know</h3><p class="bl-notes">{item.about}</p></section>}
+      {item.about && <section><h3 class="bl-group mini-home-label">Good to know</h3><p class="bl-notes">{item.about}</p></section>}
       {past.length > 0 && <section>
-        <h3 class="bl-group">Had it before</h3>
+        <h3 class="bl-group mini-home-label">Had it before</h3>
         {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
         <ul role="list" class="bl-past">{past.map((h, i) => <li key={i} data-flip-key={hadKey(h)} class="bl-loan"><span>{h.id === me.id ? "You" : h.name}</span><span class="muted">{h.since === h.until ? fullDate(h.since) : `${dateText(h.since, h.until)} to ${fullDate(h.until)}`}</span></li>)}</ul>
       </section>}

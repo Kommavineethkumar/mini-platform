@@ -10,7 +10,7 @@ body { margin: 0; background: var(--ground); color: var(--ink); }
 .muted { color: var(--muted); font-size: var(--fs-sm); }
 
 .head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); min-height: var(--hit-lg); }
-.head h1 { flex: 1; min-width: max-content; font-size: var(--fs-head); line-height: var(--lh-tight); font-weight: var(--fw-semibold); letter-spacing: var(--track-head); }
+.head h1 { flex: 1; min-width: max-content; }
 .tools { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
 
 /* The text at the left and the result at the right; one under the other where that is too narrow. */
