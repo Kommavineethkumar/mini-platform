@@ -148,7 +148,7 @@ function PileChart({ i, show, behind }: { i: Insights; show: Show; behind: (d: P
           return <li key={c.id}>
             <button type="button" class="ins-row" disabled={!count} onClick={() => show({ title: c.name, sub: "Open tasks now", groups: [{ tasks: behind(now)[k]?.tasks ?? [] }] })}>
               <span class="ins-row-name"><i class="ins-sw" style={{ background: tone(k) }} aria-hidden="true" /><span class="ell">{c.name}</span></span>
-              <span class="ins-track" aria-hidden="true"><i style={{ width: `${(count / most) * 100}%`, background: tone(k) }} /></span>
+              <span class="ins-track" aria-hidden="true">{count > 0 && <i style={{ width: `${(count / most) * 100}%`, background: tone(k) }} />}</span>
               <span class="ins-num"><b class="num">{count}</b>{drawn && change !== 0 && <span class="muted num">{change > 0 ? `+${change}` : `−${-change}`}<span class="sr-only"> since {shortDay(first.day)}</span></span>}</span>
             </button>
           </li>;
