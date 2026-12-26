@@ -12,6 +12,7 @@ import { isOwnCall, VOICE_APP, type AskResult, type DictateResult, type OwnCall 
 import type { RecentTranscript } from "../core/recent";
 import type { Choice } from "../core/providers";
 import type { Face, Session, VoiceSettings } from "../core/types";
+import type { Made } from "../words/made";
 
 /** What the provider needs from the controller (the real `VoiceController` fits; tests pass a small fake). */
 export interface SessionSource {
@@ -52,7 +53,9 @@ export interface SessionSource {
   sendWritten?(text: string): AskResult;
   /** Write down what is said for a box in Voice's own view, and hand the words over once (core/ownCalls.ts `dictate`, `dictated`). */
   dictate?(source: string): DictateResult;
-  takeWritten?(n: unknown): string;
+  takeWritten?(n: unknown): { text: string; made?: Made };
+  /** What was made of the words heard at that time (words/made.ts). */
+  madeAt?(at: number): Made | undefined;
 }
 export interface ActivityApi {
   start(spec: ActivitySpec): Promise<unknown>;
@@ -323,7 +326,8 @@ export class SessionProvider {
       case "reading": return this.onReading(args);
       case "ask": return this.d.ctl.sendWritten?.(typeof text === "string" ? text : "") ?? null;
       case "dictate": return this.d.ctl.dictate?.("view") ?? null;
-      case "dictated": return { text: this.d.ctl.takeWritten?.(n) ?? "" };
+      case "dictated": return this.d.ctl.takeWritten?.(n) ?? { text: "" };
+      case "made": { const when = typeof at === "number" ? at : this.history.find((h) => h.id === id)?.at; return (when === undefined ? undefined : this.d.ctl.madeAt?.(when)) ?? null; }
       case "chats": return Object.fromEntries(this.history.flatMap((h) => (h.chat ? [[h.id, h.chat]] : [])));
       case "more": {
         const chat = this.history.find((h) => h.id === id)?.chat;

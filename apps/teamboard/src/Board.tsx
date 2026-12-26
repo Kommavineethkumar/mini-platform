@@ -89,6 +89,8 @@ import { AskQuiet, GoingBy, HowLine, useBoardGoing, useCommentsOnce } from "./As
 import { NewBy, NewMark, useNewComments } from "./NewComments";
 import { useSavedViews } from "./SavedViewsControl";
 import { tableShowing } from "./savedViews";
+import { noticing, useAutoSteps, type Marks } from "./useAutoSteps";
+import { factsOf, type Happened } from "./autoStep";
 import { useTableEdits } from "./useTableEdits";
 import { patchFor, withSet, type CellSet } from "./tableCells";
 import { tidy, type GroupGives, type TableSetup } from "./tableSetup";
@@ -135,6 +137,7 @@ import { useNoteTodos } from "./useNoteTodos";
 import { picksOn, planParam, todayKey, todayTasks } from "./todayPicks";
 import { addDayOf, addTo, knownLengths } from "./week";
 import type { WeekCard } from "./WeekBoard";
+import { readCalendar, type CalendarPrefs } from "./calendar";
 import { LinkedCount, LinkedWork } from "./WorkLinks";
 import { TaskCode } from "./TaskCode";
 import { ADD_WORK_SEEN_KEY, NO_LINKS, VIEW_ONLY, forTeam, readAddWork, readSeen, usedWords, withSeen } from "./linkedWork";
@@ -173,6 +176,7 @@ const BoardSettings = lazyPanel(() => import("./BoardSettings").then((m) => m.Bo
 const ChooseTemplateCard = lazyPanel(() => import("./Templates").then((m) => m.ChooseTemplateCard));
 const TableView = lazyPanel(() => import("./TableView").then((m) => m.TableView));
 const TimelineView = lazyPanel(() => import("./TimelineView").then((m) => m.TimelineView));
+const AutoStepsPanel = lazyPanel(() => import("./AutoSteps").then((m) => m.AutoStepsPanel));
 const MilestoneManager = lazyPanel(() => import("./Milestones").then((m) => m.MilestoneManager));
 const WalkBoard = lazyPanel(() => import("./WalkBoard").then((m) => m.WalkBoard)); // Labs
 const WhoHasRoom = lazyPanel(() => import("./WhoHasRoom").then((m) => m.WhoHasRoom)); // Labs
@@ -180,6 +184,7 @@ const ProjectSetup = lazyPanel(() => import("./ProjectSetup").then((m) => m.Proj
 const DeletedTasks = lazyPanel(() => import("./DeletedTasks").then((m) => m.DeletedTasks));
 const TasksFromList = lazyPanel(() => import("./TasksFromList").then((m) => m.TasksFromList)); // Labs
 const PlanToday = lazyPanel(() => import("./PlanToday").then((m) => m.PlanToday)); // Labs
+const CalendarView = lazyPanel(() => import("./CalendarView").then((m) => m.CalendarView));
 const WeekBoard = lazyPanel(() => import("./WeekBoard").then((m) => m.WeekBoard)); // Labs
 const InsightsView = lazyPanel(() => import("./InsightsView").then((m) => m.InsightsView));
 const AddWork = lazyPanel(() => import("./AddWork").then((m) => m.AddWork));
@@ -261,7 +266,7 @@ const WHERE_MS = 4_000; // the shell waits 5 s for the answer to a pressed row
 const SEARCH_DEBOUNCE_THRESHOLD = 100;
 const SEARCH_DEBOUNCE_MS = 120;
 
-const NO_TASKS: Task[] = [];
+const NO_TASKS: Task[] = [], NOBODY_YET = { id: "", name: "" };
 /** A task that is not there yet, as far as rows go: it has nothing. */
 const NEW_IN_ROW = { assignee: null, assigneeLabel: null, labels: [], fields: {}, due: null, milestoneId: null, column: "" } as unknown as Task;
 /** Turned down here, before anything was sent. */
@@ -274,10 +279,10 @@ type ReadQuickAddDraft = () => { version: symbol; input: HTMLInputElement | null
 
 /** The one row useListMotion follows when the filters open above the view, and the board's cards while another view shows. */
 /** The most rows the board's menu shows before some of them go under a name. */
-const MORE_ROWS = 10;
+const MORE_ROWS = 11;
 const VIEW_ROW = ["view"];
 const NO_COLUMNS: { id: string; cards: string[] }[] = [];
-const VIEW_TITLES: Record<ViewMode, string> = { board: "Board", table: "Table", timeline: "Timeline", week: "Week", insights: "Insights" };
+const VIEW_TITLES: Record<ViewMode, string> = { board: "Board", table: "Table", timeline: "Timeline", calendar: "Calendar", week: "Week", insights: "Insights" };
 
 /**
  * Hand a card to the Agent: its sidebar panel opens with the prompt filled in, waiting for you to send it.
@@ -333,12 +338,15 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const local = useMemo(() => (personal ? personalBoard(viewStore(ctx.workspace), ctx) : null), [personal, ctx.workspace]);
   /** A saved change goes to the task's followers (useFollows.tsx). */
   const hear = useRef<(h: Heard) => void>(() => {});
+  /** A change made here starts the board's automatic steps; `stepMarks` are the ones a step made itself. */
+  const stepStarts = useRef<(h: Happened) => void>(() => {}), [stepMarks] = useState<Marks>(() => new Set());
   /** What waited here is sent. */
   const wentOut = useRef<() => void>(() => {});
   /** A team's board also works without a connection (offlineBoard.ts). Around the rest, so that followers and Recipes hear of what was sent, not of what waits. */
   const kept = useMemo(() => {
     if (local) return null;
-    const board = offlineBoard(hearing(telling(apiFor(ctx), tellRecipes), (id) => board.known(id) ?? latestBoard.current?.tasks.find((t) => t.id === id), (h) => hear.current(h)), {
+    const knownTask = (id: string) => board.known(id) ?? latestBoard.current?.tasks.find((t) => t.id === id);
+    const board = offlineBoard(noticing(hearing(telling(apiFor(ctx), tellRecipes), (id) => knownTask(id), (h) => hear.current(h)), (id) => knownTask(id), stepMarks, (h) => stepStarts.current(h)), {
       store: viewStore(ctx.workspace), key: `teamboard.offline.${bare(ctx.account)}.${bare(ctx.project) || "workspace"}`, me: () => whoAmI(ctx.account ?? ""),
       hold: () => { const d = openTaskDraft.current; return d && d.taskId === openIdNow.current && d.read() ? d.taskId : undefined; },
       onSent: (n) => { mini.ui.toast(`Back online. ${n === 1 ? "The change you made offline is" : `The ${n} changes you made offline are`} sent.`); wentOut.current(); },
@@ -348,7 +356,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
   }, [local, ctx.account, ctx.workspace, ctx.project]);
   useEffect(() => () => kept?.close(), [kept]);
   const loadNow = useRef<() => void>();
-  const api = useMemo(() => kept?.api ?? telling(local!.api, tellRecipes), [local, kept]);
+  const api = useMemo(() => kept?.api ?? noticing(telling(local!.api, tellRecipes), (id) => latestBoard.current?.tasks.find((t) => t.id === id), stepMarks, (h) => stepStarts.current(h)), [local, kept]);
   const without = useOfflineNow(kept);
   const talk = useMemo<TaskTalk | null>(() => (kept ? { comments: kept.comments, say: kept.say, unsay: kept.unsay, offline: without.offline, says: without.says } : null), [kept, without]);
   // One surface (labs): a linked card's words come from a note or a sticky, so they are written as One surface's, not the owner's
@@ -437,6 +445,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
   }, [view, data, colsCue]);
   const [sort, setSort] = useState<Sort | null>(DEFAULT_PREFS.sort);
   const [tableSetup, setTableSetup] = useState<TableSetup>();
+  const [calendar, setCalendar] = useState<CalendarPrefs>();
   const currentViewPrefs = useRef<ViewPrefs>(DEFAULT_PREFS);
   const [undo, paintUndo] = useState<UndoStep | null>(null);
   const activeUndo = useRef<UndoStep | null>(null);
@@ -734,6 +743,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
       TaskSheet.preload();
       TableView.preload();
       TimelineView.preload();
+      CalendarView.preload();
     }).then(() => sync()).then(() => drive());
     if (!personal) whoAmI(ctx.account ?? "").then((m) => { setMe(m); kept?.remember(m); }).catch(() => {});
     const onFocus = () => refreshOnResume();
@@ -791,6 +801,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
     setSort(value.sort);
     setTimelineGroup(value.timeline);
     setTableSetup(value.table);
+    setCalendar(value.calendar);
   };
   useEffect(() => {
     let off = false;
@@ -876,6 +887,8 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const chooseLook = (next: CardLook) => { setLook(next); keepPrefs({ look: isPlainLook(next) ? undefined : next }); };
   const chooseEmpties = (on: boolean) => { setEmpties(on); keepPrefs({ empties: on || undefined }); };
   const keepFolded = (next: string[]) => { setFolded(next); keepPrefs({ folded: next.length ? next : undefined }); };
+  /** The calendar shows a month or a week, with the tasks without a date in sight or folded: kept as the view is. */
+  const chooseCalendar = (part: { mode?: "week" | undefined; folded?: true | undefined }) => { const next = readCalendar({ ...currentViewPrefs.current.calendar, ...part }); setCalendar(next); keepPrefs({ calendar: next }); };
   const chooseSort = (key: string) => {
     // Continue the sort cycle from the latest choice, not the last painted Table.
     const next = withTable({ also: undefined }, nextSort(currentViewPrefs.current.sort, key));
@@ -1100,7 +1113,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const lookDefs = (look.size === "detailed" ? [...cardDefs, ...shownDefs.filter((d) => !cardDefs.includes(d))] : cardDefs).filter((d) => d.id !== rowBy?.id);
   const requiredDefs = shownDefs.filter((f) => f.required && f.type !== "checkbox");
   const columns = data?.board.columns ?? [];
-  useDayTurn(labs.due || labs.plan || labs.round || labs.week); // Labs
+  useDayTurn(labs.due || labs.plan || labs.round || labs.week || view === "calendar"); // Labs
   const today = dayString(new Date());
   const doneColumn = boardDoneColumn(data?.board);
   const reviewWorkflow = data?.board.reviewWorkflow;
@@ -1216,7 +1229,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const lookNow = useMemo<LookOf>(() => ({ look, off: (p) => look.hide.includes(p) || (p === "person" && rowBy?.id === BY_PERSON) || (p === "milestone" && (look.size === "compact" || rowBy?.id === BY_MILESTONE)), color: (t) => cardColor(colorBy, t, colorFacts), rows: !!rowBy }), [look, colorBy, colorFacts, rowBy?.id]);
   const views = useSavedViews({
     wanted: !!data && (filtersOpen || activeCount > 0 || !!groupId || !isPlainLook(look)), ctx, personal, canWrite: can.write,
-    now: { who: filter, kind, quick, words: query, field: ffDef && fieldFilter?.value ? { id: ffDef.id, value: fieldFilter.value } : null, milestone: milestoneError ? msFilter : effMs, group: rowsBy.some((r) => r.id === groupId) ? groupId : "", as: VIEW_ORDER.includes(view) ? view : "board", look, ...(view === "table" ? { table: tableShowing(sort, tableSetup) } : {}) },
+    now: { who: filter, kind, quick, words: query, field: ffDef && fieldFilter?.value ? { id: ffDef.id, value: fieldFilter.value } : null, milestone: milestoneError ? msFilter : effMs, group: rowsBy.some((r) => r.id === groupId) ? groupId : "", as: VIEW_ORDER.includes(view) ? view : "board", look, ...(view === "table" ? { table: tableShowing(sort, tableSetup) } : {}), ...(view === "calendar" && calendar?.mode ? { calendar: calendar.mode } : {}) },
     facts: { filterDefs, groupDefs: viewRows, milestones, milestonesRead: !milestoneError, tasks, people },
     own: [follows.only && "Following", asked.only && "Requests", quietOnly && "Gone quiet", sinceOnly && "Since you last looked", projectOnly && `In ${projectOnly.name}`].flatMap((x) => x || []),
     table: tableShowing(sort, tableSetup),
@@ -1225,6 +1238,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
       setFilter(s.who); setKind(s.kind); setQuick([...s.quick]); setQuery(s.words); setFieldFilter(s.field); setMsFilter(s.milestone); setGroupId(s.group);
       if (s.look) setLook(s.look);
       if (s.table) chooseTable({ cols: undefined, widths: undefined, group: undefined, totals: undefined, folded: undefined, ...s.table.setup, also: s.table.sorts.slice(1) }, s.table.sorts[0] ?? null);
+      if (s.as === "calendar") chooseCalendar({ mode: s.calendar });
       chooseView(s.as);
     },
   });
@@ -1532,11 +1546,13 @@ export function Board({ ctx }: { ctx: Ctx }) {
     if (made.milestoneId) void reloadMilestones();
     return true;
   };
+  /** Tasks are not selected in these views, only opened and moved. */
+  const noPicks = view === "timeline" || view === "calendar" || view === "insights";
   const say = (msg: string) => setAnnounce((p) => (p === msg ? `${msg}\u00a0` : msg));
   const inOrder = useMemo(() => (lanes ? lanes.flatMap((l) => l.tasks) : columns.flatMap((c) => groups[c.id] ?? [])), [lanes, columns, groups]);
   const readAgain = async () => { const was = latestBoard.current; await load(true); return kept?.now().offline ? (kept.keeping() ? latestBoard.current : null) : latestBoard.current === was ? null : latestBoard.current; };
   const several = useSeveral({ // Labs
-    on: labs.several && can.write, tasks: view === "timeline" || view === "insights" ? NO_TASKS : inOrder, behind: () => stale.current, save: changeOne, say,
+    on: labs.several && can.write, tasks: noPicks ? NO_TASKS : inOrder, behind: () => stale.current, save: changeOne, say,
     read: readAgain,
     onFound: (t, saved) => since.own(t, saved),
     onEnd: (changed, failed) => {
@@ -1546,6 +1562,15 @@ export function Board({ ctx }: { ctx: Ctx }) {
       void doneTime.after(made);
     },
   });
+  // Automatic steps of the board (autoStep.ts): what somebody changes here may start one.
+  const [stepsOpen, setStepsOpen] = useState(false);
+  const auto = useAutoSteps({ on: !!data, ctx, personal, canWrite: can.write, me, today, doneColumn, tasks, marks: stepMarks, ports: {
+    board: () => latestBoard.current, read: readAgain, save: saveCells, move: changeOne, comment: async (id, body) => { await api.addComment(id, body); afterStepComment(id); }, offline: () => !!kept?.now().offline, say: (words) => say(words),
+    free: (id) => !completing.current.has(id) && !movingSharedCards.has(id) && !reschedulingSharedCards.has(id) && !quickAddFlight.current,
+    onEnd: (changed, failed, counts) => { if (changed) void sync(true); if (failed) void load(true); else flush(); finishedNow.current = []; if (counts) void reloadMilestones(); },
+  } });
+  stepStarts.current = auto.happened;
+  const afterStepComment = (id: string) => setData((d) => (d ? { ...d, tasks: d.tasks.map((t) => (t.id === id ? { ...t, commentCount: t.commentCount + 1 } : t)) } : d));
   // Time still to come on the person's Schedule for what they mark done
   const doneTime = useDoneTime({ active: activeUndo, show: setUndo, today, say, done: (ids) => ids.every((id) => { const now = latestBoard.current; return !!now && now.tasks.some((t) => t.id === id && t.column === boardDoneColumn(now.board)); }) });
   const finished = useFinishedOffer({ on: !personal && can.write, api, tasks, people, meId, doneColumn, reviewColumn: reviewColumnOf(data?.board, doneColumn), reviewer: (t) => whoReviews(t, data?.board, people, meId), say, onTold: () => void load(true) });
@@ -1815,7 +1840,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
     void sync(true);
     say(`${work.title} added to ${t.title}`);
     if (shown) setArrival(null);
-    const covered = settingsOpen || shareOpen || helpOpen || !!msManager || !!held || !!completion || !!recoveredTaskDraft;
+    const covered = settingsOpen || stepsOpen || shareOpen || helpOpen || !!msManager || !!held || !!completion || !!recoveredTaskDraft;
     if (!shown || covered || (sheetHeld() && openIdNow.current !== t.id)) { mini.ui.toast(`Added to “${t.title}”`); return; }
     setFreshWork(keyOf(t.id, work));
     setOpenId(t.id);
@@ -2128,6 +2153,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
     if (!u || activeUndo.current !== u) return;
     setUndo(null);
     if (!undoLive(u, Date.now()) || !takesBack(u)) return;
+    for (const id of u.kind === "cells" ? u.made.map((m) => m.id) : [u.id]) auto.hush(id);
     if (u.kind === "freed") { void doneTime.putBack(u); return; }
     if (u.kind === "delete") { void undoDelete(u); return; }
     if (u.kind === "added") { void undoAdded(u); return; }
@@ -2399,7 +2425,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
 
   // ---- keyboard: single keys while you are not typing (`keyIntent`), j and k through the tasks on screen
   const kb = useRef({ canWrite: false, canUndo: false, canSelect: false, canPlan: false, selecting: false, blocked: false, view: "board" as ViewMode });
-  kb.current = { canWrite: can.write, canUndo: takesBack(undo) || !!several.result?.undo, canSelect: several.on && view !== "timeline" && view !== "insights", canPlan: labs.plan && !!data, selecting: several.picking || !!several.run || several.selected.length > 0, blocked: !!several.menu || !!openId || !!arrival || !!arrivals.now || settingsOpen || bringOpen || helpOpen || shareOpen || !!moreMenu || !!cardMenu.at || !!msManager || !!held || !!labs.view || !!roomColumn || completion?.request.api === api, view };
+  kb.current = { canWrite: can.write, canUndo: takesBack(undo) || !!several.result?.undo, canSelect: several.on && !noPicks, canPlan: labs.plan && !!data, selecting: several.picking || !!several.run || several.selected.length > 0, blocked: !!several.menu || !!openId || !!arrival || !!arrivals.now || stepsOpen || settingsOpen || bringOpen || helpOpen || shareOpen || !!moreMenu || !!cardMenu.at || !!msManager || !!held || !!labs.view || !!roomColumn || completion?.request.api === api, view };
   const act = useRef<(i: string) => void>(() => {});
   act.current = (intent) => {
     if (intent === "search") { searchRef.current?.focus(); searchRef.current?.select(); }
@@ -2485,8 +2511,8 @@ export function Board({ ctx }: { ctx: Ctx }) {
   // ---- render
   const place = data?.board.project?.name ?? data?.board.workspace?.name ?? "";
   const subtitle = [data?.board.workspace?.name, data?.board.project?.name].filter(Boolean).join(" · ");
-  const hasTimelineTargets = view === "timeline" && timelineMs.some(m => isDay(m.dueDate));
-  const timelineMilestoneError = view === "timeline" && effMs !== "none" ? milestoneError : null;
+  const hasTimelineTargets = (view === "timeline" || view === "calendar") && timelineMs.some(m => isDay(m.dueDate));
+  const timelineMilestoneError = (view === "timeline" || view === "calendar") && effMs !== "none" ? milestoneError : null;
   const empty = !!data && tasks.length === 0 && adding === null && !hasTimelineTargets;
   const nothingMatches = filtering && !searchPending && shown.length === 0 && tasks.length > 0;
   const noMatches = <NoMatches words={query.trim() ? `No tasks match “${query.trim()}”${activeCount > 0 ? " with these filters" : ""}.` : undefined} onShowAll={showAllTasks} />;
@@ -2570,7 +2596,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
   if (data && data.board.onboarded === false && canConfigure) notices.push({ key: "template", node: (
   <div class="tb-tpl" key="template"><ChooseTemplateCard api={api} board={data.board} can={can} onDone={() => void load()} /></div>
   ) });
-  if (since.asking) notices.push({ key: "since", node: <SinceNotice key="since" since={since} onShow={() => { showAllTasks(); since.show(); if (view === "timeline" || view === "insights") chooseView("board"); }} /> });
+  if (since.asking) notices.push({ key: "since", node: <SinceNotice key="since" since={since} onShow={() => { showAllTasks(); since.show(); if (noPicks) chooseView("board"); }} /> });
   if (data && rounds.asking) notices.push({ key: "round", node: <RoundNotice key="round" rounds={rounds} today={today} personal={personal} onLook={() => labs.show("round")} /> });
   // One line as a task (Labs)
   const line = useMemo<LineOf | undefined>(() => (labs.line ? { people, meId, today } : undefined), [labs.line, people, meId, today]);
@@ -2582,7 +2608,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const closeMore = () => setMoreMenu(null);
   const forApp = makeApp && moreMenu && data ? boardSeed(data) : null;
   // A menu this long keeps what brings tasks in and out under one name.
-  const moreRows = [data, data && labs.plan, labs.walk && tasks.length > 0, data && labs.room && !personal, data && labs.list && can.write, several.on && tasks.length > 0 && view !== "timeline" && view !== "insights", forApp, data && can.write, tasks.length > 0, data, data && !personal, data && !personal, data && !personal && can.restore, canConfigure, !personal].filter(Boolean).length + 2;
+  const moreRows = [data, data, data && labs.plan, labs.walk && tasks.length > 0, data && labs.room && !personal, data && labs.list && can.write, several.on && tasks.length > 0 && !noPicks, forApp, data && can.write, tasks.length > 0, data, data && !personal, data && !personal, data && !personal && can.restore, canConfigure, !personal].filter(Boolean).length + 2;
   // Room in a column (Labs): the undo bar says when the card went into a column that now holds too many.
   const undoOver = undo && !undo.kind && undo.fromColumn !== undo.toColumn ? overBy((totalByColumn[undo.toColumn] ?? []).length, room.of(undo.toColumn)) : 0;
   const arrived = arrivals.now;
@@ -2647,7 +2673,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
           {can.write && data && !personal && <CameInButton came={asked.came} onClick={() => setFormsOpen({ start: null, came: true })} />}
           {can.write && data && !personal && forms.list.some((f) => !f.shut) && <Button size="sm" kind="ghost" icon="hand" class="tb-ask" haspopup="dialog" title={`Ask ${place || "this team"} for something`} onClick={() => setFormsOpen({ start: null })}>Make a request</Button>}
           <Segmented<ViewMode> label="View" value={view} onChange={chooseView}
-            items={[{ value: "board", label: <><Icon name="kanban" size={14} /> Board</> }, { value: "table", label: <><Icon name="list" size={14} /> Table</> }, { value: "timeline", label: <><Icon name="cal" size={14} /> Timeline</> }, { value: "insights", label: <><Icon name="chart" size={14} /> Insights</> }, ...(labs.week ? [{ value: "week" as const, label: <><Icon name="columns" size={14} /> Week</> }] : [])]} />
+            items={[{ value: "board", label: <><Icon name="kanban" size={14} /> Board</> }, { value: "table", label: <><Icon name="list" size={14} /> Table</> }, { value: "timeline", label: <><Icon name="clock" size={14} /> Timeline</> }, { value: "calendar", label: <><Icon name="cal" size={14} /> Calendar</> }, { value: "insights", label: <><Icon name="chart" size={14} /> Insights</> }, ...(labs.week ? [{ value: "week" as const, label: <><Icon name="columns" size={14} /> Week</> }] : [])]} />
           {data && view === "board" && !empty && <DisplayMenu rows={rowsBy} row={groupId} onRow={chooseRows} empties={empties} onEmpties={chooseEmpties} look={look} onLook={chooseLook} colors={colorsBy}
             colorKey={colorKey(colorBy, shown, colorFacts)} onSave={views.save && (() => { setFiltersOpen(true); views.save?.(); })} />}
           <IconButton icon="more" label="More" haspopup="menu" expanded={!!moreMenu}
@@ -2714,9 +2740,10 @@ export function Board({ ctx }: { ctx: Ctx }) {
           {labs.room && data && !personal && <MenuItem icon="users" onClick={() => { closeMore(); labs.show("room"); }}>Who has room</MenuItem>}
           {data && <MenuItem icon="flag" onClick={() => { closeMore(); setMsManager({ focus: null }); }}>Milestones</MenuItem>}
           {data && !personal && <MenuItem icon="hand" onClick={() => { closeMore(); setFormsOpen({ start: null }); }}>Request forms</MenuItem>}
+          {data && <MenuItem icon="wand" onClick={() => { closeMore(); setStepsOpen(true); }}>Automatic steps</MenuItem>}
           {data && !personal && <MenuItem icon="zap" onClick={() => { closeMore(); openTeamRules(); }}>Team rules</MenuItem>}
           {data && <MenuSep />}
-          {several.on && tasks.length > 0 && view !== "timeline" && view !== "insights" && <MenuItem icon="check" onClick={() => { closeMore(); several.begin(); }}>Select tasks</MenuItem>}
+          {several.on && tasks.length > 0 && !noPicks && <MenuItem icon="check" onClick={() => { closeMore(); several.begin(); }}>Select tasks</MenuItem>}
           <MenuGroup id="share" label="Import and share" icon="share" groups={moreGroups} flat={moreRows <= MORE_ROWS}>
           {labs.list && data && can.write && <MenuItem icon="list" onClick={() => { closeMore(); if (!keepPendingAdd()) labs.show("list"); }}>Add from a list</MenuItem>}
           {forApp && <MenuItem icon="puzzle" onClick={() => { closeMore(); makeAppThis(forApp); }}>{MAKE_APP_LABEL}</MenuItem>}
@@ -2769,8 +2796,8 @@ export function Board({ ctx }: { ctx: Ctx }) {
       )}
       {/* One line at a time: this one waits while a notice is up, and speaks for the strip of days under it. */}
       {data && !empty && notices.length === 0 && <TodayLine list={todays} onOpen={() => labs.show("plan")} />}
-      {/* The week shows the days itself. */}
-      {data && !empty && ((view !== "week" && view !== "insights") || due.only) && <DueStrip due={due} part={filteringBy} quiet={todays.length > 0 || rounds.asking} />}
+      {/* The calendar and the week show the days themselves. */}
+      {data && !empty && ((view !== "week" && view !== "calendar" && view !== "insights") || due.only) && <DueStrip due={due} part={filteringBy} quiet={todays.length > 0 || rounds.asking} />}
       {data && !empty && <div ref={viewArea} class="tb-view"><WaitingHere.Provider value={without.marked}><NewBy.Provider value={reads}><FollowBy.Provider value={follows.mine}><RequestBy.Provider value={asked.marks}><GoingBy.Provider value={going}>
       {view === "table" && (
         <TableView noMatches={noMatches} doneColumn={doneColumn} tasks={shown} columns={columns} defs={shownDefs} people={people} today={today} sort={sort} canWrite={can.write} selected={openId}
@@ -2787,6 +2814,15 @@ export function Board({ ctx }: { ctx: Ctx }) {
           onRescheduleSuperseded={() => {
             if (liveBoardApi.current === api) mini.ui.toast("The due date changed while you were dragging. Your move wasn’t applied.");
           }} />
+      )}
+
+      {view === "calendar" && (
+        <CalendarView tasks={shown} milestones={timelineMs} columns={columns} doneColumn={doneColumn} today={today} selected={openId} canWrite={can.write} view={shownBy} noMatches={nothingMatches ? noMatches : undefined}
+          mode={labs.week ? "month" : calendar?.mode ?? "month"} onMode={labs.week ? undefined : (m) => chooseCalendar({ mode: m === "week" ? m : undefined })} folded={!!calendar?.folded} onFolded={(on) => chooseCalendar({ folded: on || undefined })}
+          msTitles={msTitles} alsoOn={surface.alsoOn} onOpen={(t) => setOpenId(t.id)} onOpenMilestone={(m) => setMsManager({ focus: m.id })} onMenu={cardMenu.openAt} onMove={moveDay}
+          onSuperseded={() => mini.ui.toast("The due date changed while you were dragging. Your move wasn’t applied.")}
+          adding={adding} onAdd={(day) => startAdding(addTo(day))} leaveAdd={leaveAdd} covered={kb.current.blocked} planKey={labs.plan} say={say}
+          addForm={(day) => <QuickAdd key={day} already={already} line={line} draftProbe={quickAddDraft} left={quickAddLeft} column={dayLabel(day, { weekday: "long", month: "short", day: "numeric" })} defs={requiredDefs} people={people} agents={allAgents} meId={meId} onSubmit={(t, v, d, said) => quickAdd(firstAddColumn, t, v, d ?? day, said)} onLines={(l, v) => quickAddLines(firstAddColumn, l, v, day)} onClose={() => setAdding(null)} />} />
       )}
 
       {/* Nothing matches: say so once, above the columns. */}
@@ -2949,6 +2985,8 @@ export function Board({ ctx }: { ctx: Ctx }) {
       {data && !personal && goneOpen && <DeletedTasks api={api} meId={meId} there={(id) => tasks.some((t) => t.id === id)} onBack={(t) => { since.own(undefined, t); if (undo?.id === t.id) setUndo(null); tookOn(t); void load(true); }} onForgotten={forms.forget} onClose={closeGone} />}
       {data && personal && projectOpen && <ProjectSetup today={today} samples={tasks.filter(untouchedSample).length} onAdd={setUpProject} onClose={() => setProjectOpen(false)} />}
       {data && settingsOpen && <BoardSettings api={api} data={data} today={today} onClose={() => setSettingsOpen(false)} onSaved={() => void load()} />}
+      {stepsOpen && data && <AutoStepsPanel auto={auto} facts={factsOf(data, today, doneColumn)} me={me ?? NOBODY_YET} reviewColumn={reviewColumnOf(data.board, doneColumn)}
+        onOpenTask={(id) => { setStepsOpen(false); setOpenId(id); }} onClose={() => setStepsOpen(false)} />}
       {msManager && data && (
         <MilestoneManager milestones={milestones} readError={milestoneError} retrying={retryingMilestones} onRetry={() => void retryMilestones()} tasks={tasks} doneColumn={doneColumn} api={api} canWrite={can.write} focus={msManager.focus}
           onClose={() => setMsManager(null)} onChanged={() => void load(true)} onOpenTask={(t) => { setMsManager(null); setOpenId(t.id); }} />
@@ -3099,7 +3137,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
             void applyMove(held.id, held.column, held.at, true, true, undefined, undefined, held.row);
           } : undefined} />
       )}
-      {helpOpen && <ShortcutsDialog canWrite={can.write} select={several.on} plan={labs.plan} week={labs.week} table={view === "table"} onClose={() => setHelpOpen(false)} />}
+      {helpOpen && <ShortcutsDialog canWrite={can.write} select={several.on} plan={labs.plan} week={labs.week} table={view === "table"} calendar={view === "calendar"} onClose={() => setHelpOpen(false)} />}
       {data && shareOpen && !personal && (
         <ShareDialog api={api} board={data.board} shown={snapshotTasks} total={tasks.length} view={view === "table" ? "table" : "board"} onClose={() => setShareOpen(false)}
           {...(projectOnly ? { leftOut: projectOnly.name } : {})}

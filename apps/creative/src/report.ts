@@ -16,7 +16,8 @@ import { recapParts, type StillOpen } from "./recapOrder";
 import { NO_SIZES, sizeText as sizeWords, totalOf, type CardSize, type Scale, type Sizes } from "./sizes";
 import type { Theme } from "./stacks";
 import type { Outcomes } from "./taskOutcome";
-import { dayMonth } from "./whoWhen";
+import { dayAt, isLate, NOBODY_YET, reach, spanWords, type Row as TimelineRow } from "./cardDays";
+import { dayMonth, dayOf } from "./whoWhen";
 import { creditsOf, durationText, podiumOf } from "./wrapUp";
 
 export const MAKE_A_REPORT = "Make a report…";
@@ -24,7 +25,7 @@ export const MAKE_A_REPORT = "Make a report…";
 // ------------------------------------------------------------------ what the person chooses
 
 /** The parts of a report that can be left out, in the order they stand in it: the recap's own, what was agreed first. */
-export const PARTS = ["numbers", "decisions", "actions", "open", "top", "themes", "people", "parked", "cards"] as const;
+export const PARTS = ["numbers", "decisions", "actions", "timeline", "open", "top", "themes", "people", "parked", "cards"] as const;
 export type ReportPart = (typeof PARTS)[number];
 
 export const LOOKS = ["bright", "classic", "bold", "compact"] as const;
@@ -81,7 +82,7 @@ export interface ReportSource {
   /** The size each card was given (sizes.ts). */
   sizes?: Sizes;
   /** Labs, each empty when it is off: action items, what everyone agreed on, whether choices were weighed, themes, cards put aside. */
-  actions: readonly ActionView[]; sealed: ReadonlyMap<string, Sealed>; weighed: boolean; themes: readonly Theme[];
+  actions: readonly ActionView[]; /** The cards on the timeline, once somebody put one there. */ timeline?: readonly TimelineRow[]; sealed: ReadonlyMap<string, Sealed>; weighed: boolean; themes: readonly Theme[];
   parked: readonly { id: string; card: CardView["card"]; lane: string }[];
   /** Asks to look that are still open, in one line (recapLooks.ts). */
   looking: string | null;
@@ -110,6 +111,7 @@ export interface ReportCard {
   size?: ReportSize;
 }
 export interface ReportAction { id: string; text: string; owner?: string; due?: string; /** Where its task stands on the Board, until it is done. */ state?: string; done: boolean; /** What is written under it on its card: notes, and its checklist. */ notes?: string; steps?: { text: string; done: boolean }[]; size?: string }
+export interface ReportSpan { id: string; text: string; owner: string; days: string; /** Where its bar starts and how long it is, in the whole of the timeline, 0 to 1; none without a date. */ bar?: { at: number; long: number }; state: string; start?: string; end?: string }
 export interface ReportPerson { name: string; initials: string; /** "3 cards · 5 votes" or what they did; left out where it would give a writer away. */ line: string }
 export interface ReportTop { place: number; text: string; lane: string; votes: number; /** Its votes beside the first one's, 0 to 1. */ share: number }
 export interface ReportWeighed { question: string; chosen?: string; why: string[]; against: string[] }
@@ -125,6 +127,7 @@ export interface Report {
   agreed: { text: string; who: string }[];
   weighed: ReportWeighed[];
   actions: ReportAction[];
+  timeline: { rows: ReportSpan[]; /** The first and the last day of it. */ from: string; to: string } | null;
   open: ReportCard[]; looking: string | null;
   themes: { name: string; words: string }[];
   parked: ReportCard[];
@@ -173,6 +176,16 @@ export function reportOf(s: ReportSource): Report {
     }),
   ];
 
+  const placed = s.timeline ?? [], ends = placed.flatMap((r) => { const x = reach(r); return x ? [x.from, x.to] : []; }), lo = Math.min(...ends), all = Math.max(...ends) - lo + 1;
+  const today = dayOf(Date.now());
+  const timeline = ends.length === 0 ? null : {
+    from: dayMonth(dayAt(lo)), to: dayMonth(dayAt(lo + all - 1)),
+    rows: placed.map((r): ReportSpan => {
+      const x = reach(r);
+      return { id: r.card, text: flat(r.text), owner: r.who?.name ?? NOBODY_YET, days: spanWords(r), state: r.done ? "Done" : isLate(r, today) ? "Late" : r.column ?? "", ...(x ? { bar: { at: (x.from - lo) / all, long: (x.to - x.from + 1) / all } } : {}), ...(r.start ? { start: r.start } : {}), ...(r.end ? { end: r.end } : {}) };
+    }),
+  };
+
   const unnamed = board.lanes.reduce((all, l) => all + l.cards.filter((c) => c.card.anon && !c.card.by).length, 0);
   // With names off, who has no card to their name would say who wrote the ones without: only the names are told then.
   const quiet = s.namesOff || unnamed > 0;
@@ -204,7 +217,7 @@ export function reportOf(s: ReportSource): Report {
     top: podium.map((p) => ({ place: p.place, text: p.text, lane: p.lane, votes: p.votes, share: most > 0 ? p.votes / most : 0 })),
     decided: lead ? { title: lead.title, cards: cardsOf(lead.id) } : null,
     agreed: [...s.sealed.values()].sort((a, b) => a.at - b.at).flatMap((x) => { const text = words(x.card); return text ? [{ text: flat(text), who: x.with.length ? `Agreed by ${and(x.with.map((p) => p.name))}` : "" }] : []; }),
-    weighed, actions, open: opens, looking: s.looking,
+    weighed, actions, timeline, open: opens, looking: s.looking,
     themes: s.themes.map((t) => ({ name: t.name, words: [t.lane, cardCount(t.cards)].join(", ") })),
     parked: s.parked.map((p) => cardIn({ id: p.id, card: p.card, votes: 0 }, p.lane, () => [], details.get(p.id), sizes.get(p.id))),
     lanes: board.lanes.filter((l) => l.cards.length > 0).map((l) => ({ id: l.lane.id, title: l.lane.title, ...(sized && totalOf(l.cards, sizes) ? { size: totalOf(l.cards, sizes)?.text ?? "" } : {}), cards: mostVotesFirst(l.cards).map((c) => cardIn(c, l.lane.title, s.answers, details.get(c.id), sizes.get(c.id))) })),
@@ -220,6 +233,7 @@ export function partsIn(r: Report): { part: ReportPart; name: string; count: num
     top: { name: "Most votes", count: r.top.length },
     decisions: { name: r.decided?.title ?? "Decisions", count: decided },
     actions: { name: "Actions", count: r.actions.length },
+    timeline: { name: "Timeline", count: r.timeline?.rows.length ?? 0 },
     open: { name: "Open questions", count: r.open.length + (r.looking ? 1 : 0) },
     themes: { name: "Themes", count: r.themes.length },
     parked: { name: "Parked for later", count: r.parked.length },
