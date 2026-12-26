@@ -121,6 +121,13 @@ export function SavedData({ html, name, place: seat, tried, saved, sample, onTry
     const again = setInterval(look, few ? 20_000 : 60_000);
     return () => { window.removeEventListener("focus", look); clearInterval(again); };
   }, [here, readMini, few]);
+  // Once more soon after it was read: the app may have been saving while Data opened.
+  const opened = here === "mini" && mini.loading === null && mini.problem === "";
+  useEffect(() => {
+    if (!opened) return;
+    const soon = setTimeout(() => { if (document.visibilityState !== "hidden" && !busyRef.current && !loadingRef.current) void readMini(true); }, 2500);
+    return () => clearTimeout(soon);
+  }, [opened, readMini]);
   const rows: Rows = here === "mini" ? mini.rows : own.rows;
   const rowsRef = useRef(rows);
   rowsRef.current = rows;

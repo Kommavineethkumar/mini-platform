@@ -211,6 +211,7 @@ await run(async () => {
   });
   await check("some of the trial are copied to Mini: what is there is skipped, linked clients come too, and one Undo takes it back", async () => {
     await asha.view.getByRole("button", { name: "Builder", exact: true }).first().click();
+    await sleep(800);
     await dv().getByText("Trying it here", { exact: true }).click();
     await said("Repaint the front room");
     // One of the same name is in Mini already.
@@ -237,9 +238,8 @@ await run(async () => {
     const back = async () => {
       await sleep(900);
       await asha.view.reload();
-      await until("Builder", async () => { if (!b()) await asha.view.getByRole("button", { name: "Builder", exact: true }).first().click(); return b() && (await b().locator("header").count()) > 0; });
-      await sleep(1200);
-      if (!(await b().getByRole("button", { name: "Publish", exact: true }).count())) await b().getByRole("button", { name: /Job board/ }).first().click();
+      await until("Builder", async () => { if (!b()) await asha.view.getByRole("button", { name: "Builder", exact: true }).first().click(); return b() && (await words(b().locator("body"))).includes("Job board"); });
+      if (!(await b().getByRole("button", { name: "Publish", exact: true }).count())) await b().getByText("Job board", { exact: true }).first().click();
       await b().getByRole("button", { name: "Publish", exact: true }).waitFor();
     };
     await back();
