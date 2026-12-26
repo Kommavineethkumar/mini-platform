@@ -405,15 +405,15 @@ export function ActionsList({ ctl }: { ctl: RemoteCtl }) {
 
 /** What came back, under the action that was run. It is said, and closed by hand: nothing takes it away while it is read. */
 function AnswerBox({ title, answer, onClose }: { title: string; answer: Answer; onClose: () => void }) {
-  const box = useRef<HTMLDivElement>(null);
+  const box = useRef<HTMLElement>(null);
   useLayoutEffect(() => { box.current?.scrollIntoView?.({ block: "nearest" }); }, [answer]);
   const close = () => { const run = box.current?.closest(".act-row")?.querySelector<HTMLElement>(".tb-btn"); onClose(); run?.focus(); };
   return (
-    <div ref={box} class="act-answer mini-settle-sm" role="group" aria-label={`Answer of ${title}`}>
+    <section ref={box} class="act-answer mini-settle-sm" aria-label={`Answer of ${title}`}>
       {answer.lines.length === 1 ? <p>{answer.lines[0]}</p> : <ul>{answer.lines.map((l, i) => <li key={i}>{l}</li>)}</ul>}
       {answer.more > 0 && <p class="muted">And {answer.more} more</p>}
       <button type="button" class="tb-btn sm" onClick={close}>Close</button>
-    </div>
+    </section>
   );
 }
 

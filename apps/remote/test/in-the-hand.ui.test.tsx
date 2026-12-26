@@ -61,7 +61,7 @@ describe("the form of an action", () => {
 it("a form does not ask a person for what only a program can know, unless the action needs it", () => {
   const properties = { text: { type: "string" }, expectedWorkspace: { type: "string" }, expectedMark: { type: "string" }, expectedOutput: { type: "string" } };
   expect(schemaFields({ type: "object", properties }).map((f) => f.key)).toEqual(["text", "expectedOutput"]);
-  expect(schemaFields({ type: "object", properties, required: ["expectedMark"] }).map((f) => f.key)).toEqual(["text", "expectedMark", "expectedOutput"]);
+  expect(schemaFields({ type: "object", properties, required: ["expectedMark"] }).map((f) => f.key)).toEqual(["expectedMark", "text", "expectedOutput"]);
 });
 
 describe("an action that reads", () => {
