@@ -7,7 +7,7 @@ import { botLabel, loadBotPictures, loadBots, myBotAddress } from "./bots";
 import { applyDecisionTemplate, hasTemplate, isDecision, parseReviewDate, reviewOverdue, withDecisionLabel } from "./decisions";
 import type { BotInfo } from "./bots";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { AskLeave, Avatar, Banner, BotAvatar, Button, Dialog, Disclosure, EmptyPanel, ErrorNote, Icon, IconButton, Listbox, MenuItem, MenuSep, Pill, Popover, Sheet, Skeleton, TextArea, WentTo, ago, modKey, modPressed, useBringUp, useMakeApp, useWentTo, ADD_TO_PROJECT, addToProject, useCanAddToProject, useProjectHere } from "@mini/kit";
+import { formatShortcut, AskLeave, Avatar, Banner, BotAvatar, Button, Dialog, Disclosure, EmptyPanel, ErrorNote, Icon, IconButton, Listbox, MenuItem, MenuSep, Pill, Popover, Sheet, Skeleton, TextArea, WentTo, ago, modKey, modPressed, useBringUp, useMakeApp, useWentTo, ADD_TO_PROJECT, addToProject, useCanAddToProject, useProjectHere } from "@mini/kit";
 import { botLookOf, userAddress } from "@mini/types";
 import { assignedUserId, assigneeFromValue, assigneeInValue, assigneeKind, assigneeName, assigneeValue, canForce, explain, fieldsPatch, memberLabel, parseLabels, unofferedBotLabel, visibleFields, workLabel, workTone } from "./core";
 import type { AssigneeIn, BlockedBy, BoardData, BotMember, Comment, FieldValue, FieldValues, Milestone, Risk, Task } from "./core";
@@ -61,7 +61,9 @@ import { TalkSince, WaitingTalk, joined, type TaskTalk } from "./TaskTalk";
 import { COMMENT_BOX, MentionBox, TOLD_LINE, ToldLine } from "./MentionBox";
 import { EMPTY, addMention, bodyOf, replyTells, type Draft } from "./mentionPick";
 import { taskBack, taskFocus, taskShare } from "./sendTo";
-import { RISKS, addDays, agentGate, approvalError, approverName, blockedGate, milestoneOption, milestoneProgress, orderMilestones } from "./plan";
+import { dueChoices } from "./cardDays";
+import { UNDO_DELETE_MS } from "./undo";
+import { RISKS, agentGate, approvalError, approverName, blockedGate, milestoneOption, milestoneProgress, orderMilestones } from "./plan";
 
 import { WHY_MAX } from "./forms";
 import type { DeletedTask, PersonalHeld } from "./personal";
@@ -77,7 +79,7 @@ export type ReadOpenTaskDraft = { api: BoardApi; boardId: string; taskId: string
 /** Said of a comment written offline, for as long as it waits. */
 const WAITS = "Not sent yet. It goes out when you are online.";
 
-export function TaskSheet({ talk = null, presenceRoom = null, reads, following = null, onHeard, linked = null, asked, askerHears = false, origin = null, elsewhere = null, linkedWork = null, meetings = NO_TIMES, onLink, deleteNote = "", task, data, meId, api, today, agents, milestones = [], canApprove = false, onClose: leave, typed, onSaved, onStepSaved, onMoveTo, onMoved, onReviewCompletion, onCommented, onDeleted, onRunWithAgent, onBotAssigned, onStartWork, heldReport, onPostReport, onDeclineWork, onOpenTask, onDuplicate, onCopyTo, comesRound, blockFollowing, closeSheet, openTaskDraft, confirmedBlockerColumns }: {
+export function TaskSheet({ talk = null, presenceRoom = null, reads, following = null, onHeard, linked = null, asked, askerHears = false, origin = null, elsewhere = null, linkedWork = null, meetings = NO_TIMES, onLink, deleteNote = "", task, data, meId, api, today, agents, milestones = [], canApprove = false, onClose: leave, typed, onSaved, onStepSaved, onMoveTo, onMoved, onReviewCompletion, onCommented, onDeleted, onRunWithAgent, onBotAssigned, onStartWork, heldReport, onPostReport, onDeclineWork, onOpenTask, beside, onDuplicate, onCopyTo, comesRound, blockFollowing, closeSheet, openTaskDraft, confirmedBlockerColumns }: {
   presenceRoom?: CollabRoom<unknown, unknown> | null;
   /** Which comments are new to this person (NewComments.tsx). */
   reads?: NewComments | undefined;
@@ -134,6 +136,8 @@ export function TaskSheet({ talk = null, presenceRoom = null, reads, following =
   onBotAssigned?: (t: Task) => void;
   /** Opens another task of this board in the sheet (a blocker). */
   onOpenTask?: (id: string) => void;
+  /** The tasks before and after this one as the board shows them, and whether this one was opened by such a step. */
+  beside?: { prev: string | undefined; next: string | undefined; stepped: 1 | -1 | 0; go: (id: string, by: 1 | -1) => void } | undefined;
   /** Makes a copy of the task as it is saved, and opens it. */
   onDuplicate?: (t: Task) => void;
   /** Asks which other board gets a copy of the task as it is saved. Not there when there is none to copy to. */
@@ -785,6 +789,54 @@ export function TaskSheet({ talk = null, presenceRoom = null, reads, following =
     sheet.open = false;
     onOpenTask(id);
   });
+  // The task before or after this one, without going back to the board. What is unsaved here is asked about first, as Close does.
+  const step = (by: 1 | -1) => {
+    const id = by === 1 ? beside?.next : beside?.prev;
+    if (id) requestLeave(() => { if (!sheet.open || !beside) return; sheet.open = false; beside.go(id, by); });
+  };
+  const stepKey = useRef(step);
+  stepKey.current = step;
+  const stepBox = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || e.isComposing || e.defaultPrevented || (e.key !== "PageUp" && e.key !== "PageDown")) return;
+      e.preventDefault();
+      stepKey.current(e.key === "PageDown" ? 1 : -1);
+    };
+    window.addEventListener("keydown", onKey);
+    // Stepped here: the keyboard stays on the step, so the next press goes on. At the end of the list it is on the way back.
+    const by = beside?.stepped;
+    const t = by ? window.setTimeout(() => {
+      const [prev, next] = [...(stepBox.current?.querySelectorAll<HTMLButtonElement>("button") ?? [])], to = by === 1 ? next : prev;
+      (to?.disabled ? (to === next ? prev : next) : to)?.focus({ preventScroll: true });
+    }, 0) : undefined;
+    return () => { window.removeEventListener("keydown", onKey); window.clearTimeout(t); };
+  }, []);
+  /** A comment of one's own on one's own board goes at once, and comes back the same way. */
+  const [goneComment, setGoneComment] = useState<Comment | null>(null);
+  const changingComment = useRef(false);
+  const dropComment = async (c: Comment, back = false) => {
+    const change = back ? api.restoreComment && (() => api.restoreComment?.(c)) : api.removeComment && (() => api.removeComment?.(task.id, c.id));
+    if (!change || changingComment.current) return;
+    changingComment.current = true;
+    setPostError(null);
+    try {
+      const t = await change();
+      if (!sheet.open || !t) return;
+      setComments((cur) => (back ? [...(cur ?? []).filter((x) => x.id !== c.id), c].sort((a, b) => a.createdAt - b.createdAt) : (cur ?? []).filter((x) => x.id !== c.id)));
+      setGoneComment(back ? null : c);
+      setPostSaid(back ? "The comment is back" : "Comment deleted");
+      onStepSaved?.({ ...task, commentCount: t.commentCount });
+      // The button that was pressed is gone.
+      requestAnimationFrame(() => (back ? document.getElementById(COMMENT_BOX) : document.querySelector<HTMLElement>(".cm-gone button"))?.focus({ preventScroll: true }));
+    } catch (e) { if (sheet.open) setPostError(explain(e)); }
+    finally { changingComment.current = false; }
+  };
+  useEffect(() => {
+    if (!goneComment) return;
+    const t = window.setTimeout(() => setGoneComment(null), UNDO_DELETE_MS);
+    return () => window.clearTimeout(t);
+  }, [goneComment]);
   const cancelDelete = () => {
     if (sendingDelete.current) return;
     deleteRequest.current++;
@@ -1080,7 +1132,8 @@ export function TaskSheet({ talk = null, presenceRoom = null, reads, following =
       <Fragment key={id}>
             <label class="fld" for="ts-labels">Labels</label>
             <div class="fld-c">
-            <input id="ts-labels" class="inp" value={labels} disabled={!canEdit || saving} placeholder="Docs, Bug" onInput={(e) => editDraft(() => setLabels(e.currentTarget.value))}
+            <input id="ts-labels" class="inp" value={labels} disabled={!canEdit || saving} placeholder="Docs, Bug" onKeyDown={(e) => { if (e.key === "Enter" && !e.isComposing && !modPressed(e)) { e.preventDefault(); if (!e.repeat) saveKey.current(); } }}
+              onInput={(e) => editDraft(() => setLabels(e.currentTarget.value))}
               onCompositionStart={() => startTaskComposition("labels")} onCompositionEnd={e => finishTaskComposition("labels", e.currentTarget.value)} />
             {canEdit && labelPicks.length > 0 && <ul class="lbl-pick" aria-label="Labels used on this board">
               {labelPicks.map((l) => <li key={l}><button type="button" class="lbl-add" aria-label={`Add label ${l}`} disabled={saving || composingTaskText.current.has("labels")}
@@ -1172,11 +1225,15 @@ export function TaskSheet({ talk = null, presenceRoom = null, reads, following =
         title={<span class="sheet-title-box" data-title={title}>
           {/* A long title wraps and stays readable; it is still one line of text, so Enter and pasted line breaks add none. */}
           <textarea class="sheet-title" aria-label="Task title" rows={1} value={title} readOnly={!canEdit || saving} maxLength={200}
-            onKeyDown={(e) => { if (e.key === "Enter" && !e.isComposing && !modPressed(e)) e.preventDefault(); }}
+            onKeyDown={(e) => { if (e.key === "Enter" && !e.isComposing && !modPressed(e)) { e.preventDefault(); if (!e.repeat) saveKey.current(); } }}
             onInput={(e) => editDraft(() => setTitle(oneLine(e.currentTarget.value)))}
             onCompositionStart={() => startTaskComposition("title")} onCompositionEnd={e => finishTaskComposition("title", oneLine(e.currentTarget.value))} />
         </span>}
-        sub={<span class="sheet-sub">{kind && <AssigneeMark task={task} size={16} />} {colName}{data.board.project ? ` · ${data.board.project.name}` : data.board.workspace ? ` · ${data.board.workspace.name}` : ""}{decision ? " · Decision" : ""}<TaskPeople room={presenceRoom} taskId={task.id} meId={meId} />{following}</span>}
+        sub={<span class="sheet-subrow"><span class="sheet-sub">{kind && <AssigneeMark task={task} size={16} />} {colName}{data.board.project ? ` · ${data.board.project.name}` : data.board.workspace ? ` · ${data.board.workspace.name}` : ""}{decision ? " · Decision" : ""}<TaskPeople room={presenceRoom} taskId={task.id} meId={meId} />{following}</span>
+          {beside && (beside.prev || beside.next) && <span class="ts-beside" ref={stepBox}>
+            <IconButton icon="up" size={14} label="Previous task" title={`Previous task (${formatShortcut("Alt+PageUp")})`} disabled={!beside.prev} onClick={() => step(-1)} />
+            <IconButton icon="down" size={14} label="Next task" title={`Next task (${formatShortcut("Alt+PageDown")})`} disabled={!beside.next} onClick={() => step(1)} />
+          </span>}</span>}
         footer={
           discard ? (
             <AskLeave question="Discard your changes?" stay="Keep editing" leave="Discard"
@@ -1302,9 +1359,10 @@ export function TaskSheet({ talk = null, presenceRoom = null, reads, following =
             <div class="due-cell">
               <DateOrNone ariaLabel="Due" value={displayedDue} disabled={!canEdit || saving} min="1970-01-01" max="2200-12-31" onInput={(value) => editDraft(() => setDue(value))} />
               {(canEdit || planning.button || focusing.button) && <div class="due-acts">
+                {/* One without a date, or whose day has passed: the days most tasks go to. */}
+                {canEdit && (!due || (due < today && !isDone)) && dueChoices(today).map((d) =>
+                  <button key={d.label} type="button" class="btn ghost sm" aria-label={`Due ${d.label.toLowerCase()}`} title={d.day} disabled={saving} onClick={(e) => { editDraft(() => setDue(d.due)); toDate(e); }}>{d.label}</button>)}
                 {due && canEdit && <button type="button" class="btn ghost sm" disabled={saving} onClick={(e) => { editDraft(() => setDue("")); toDate(e); }}>Clear</button>}
-                {!due && canEdit && ["Today", "Tomorrow"].map((word, n) =>
-                  <button key={word} type="button" class="btn ghost sm" aria-label={`Due ${word.toLowerCase()}`} disabled={saving} onClick={(e) => { editDraft(() => setDue(addDays(today, n))); toDate(e); }}>{word}</button>)}
                 {(planning.button || focusing.button) && <span class="due-time">{planning.button}{focusing.button}</span>}
               </div>}
               {planning.said}
@@ -1364,11 +1422,13 @@ export function TaskSheet({ talk = null, presenceRoom = null, reads, following =
                   <div class="cm-head">{c.from && c.fromName ? <><b>{c.fromName}</b><span class="muted">bot of {c.author.name}</span></> : <b>{c.author.name}</b>}<ViaPill via={c.via} /><span class="muted">{ago(c.createdAt)}</span></div>
                   {c.thread?.parentId && <small class="muted">Reply to {savedParentAuthors.get(c.thread.parentId) || "a comment"}</small>}
                   <div class="cm-body"><CommentText text={c.body} people={data.people} /></div>
+                  {personal && canEdit && api.removeComment && !c.from && (!meId || c.author.id === meId) && <div class="cm-acts"><button type="button" class="btn ghost sm" disabled={posting || !!discard} aria-label={`Delete your comment “${c.body.replace(/\s+/g, " ").slice(0, 40)}”`} onClick={() => void dropComment(c)}>Delete</button></div>}
                   {!personal && canEdit && <div class="cm-acts" style={{display:"flex",gap:"var(--sp-1)"}}><button type="button" class="btn ghost sm" disabled={posting || !!discard || unfinishedComment || (!!replyTo && replyTo !== c.id && !!text.trim())} aria-label={`Reply to ${c.from && c.fromName ? c.fromName : c.author.name}`} onClick={() => { chooseReply(c.id); document.getElementById(COMMENT_BOX)?.focus(); }}>Reply</button>{["👍","❤️","🎉","👀","✅"].map(emoji=><button type="button" class={`btn ghost sm${c.thread?.reactions.some(r=>r.emoji===emoji) ? " has" : ""}`} aria-label={`React ${emoji}`} disabled={reactionLocked(c.id, emoji) || !!talk?.offline} aria-pressed={c.thread?.reactions.some(r=>r.emoji===emoji&&r.userId===meId)} onClick={() => void reactToComment(c.id, emoji)}>{emoji} {c.thread?.reactions.filter(r=>r.emoji===emoji).length||""}</button>)}</div>}
                 </div>
               </li>
             </Fragment>))}</ul>)}
             {talk && <WaitingTalk says={says} me={data.people.find((p) => p.id === meId)?.name ?? "You"} people={data.people} offline={talk.offline} locked={posting || !!discard || unfinishedComment} onEdit={(s) => void takeBack(s)} />}
+            {goneComment && <p class="cm-gone"><span class="muted">Comment deleted</span> <Button size="sm" kind="ghost" onClick={() => void dropComment(goneComment, true)}>Undo</Button></p>}
             <div ref={listEnd} />
             {posting && <p role="status">Posting comment…</p>}
             {/* Always here: a line that comes with its words is not read out. */}
