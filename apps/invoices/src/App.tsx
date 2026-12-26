@@ -3,7 +3,7 @@
 import { mini } from "@mini/sdk";
 import { mineId } from "@mini/sdk/linked";
 import { isTeamWorkspace } from "@mini/types";
-import { asksFirstStep, Banner, Button, EmptyPanel, SearchField, IconButton, LinkButton, MenuItem, Popover, Skeleton, type StackToast, ToastStack } from "@mini/kit";
+import { asksFirstStep, Banner, Button, EmptyPanel, SearchField, IconButton, LinkButton, MenuItem, Popover, RemindMeDialog, Skeleton, type StackToast, ToastStack } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { type InvoiceOut, minorOf, type RowOut, sheetIn } from "./answers";
 import { copyText } from "@mini/kit/src/copyText";
@@ -33,7 +33,7 @@ const FIND_FROM = 6;
 const FIND_MS = 160;
 
 type Place = { at: "list" } | { at: "one"; id: string } | { at: "form"; of?: InvoiceOut; /** Lines another app handed over, and which hand-over it was. */ sent?: PastedLine[]; turn?: number };
-type Open = { kind: "details" } | { kind: "clients" } | { kind: "year" } | { kind: "pay"; of: Payable } | { kind: "sent"; of: InvoiceOut };
+type Open = { kind: "details" } | { kind: "clients" } | { kind: "year" } | { kind: "pay"; of: Payable } | { kind: "sent"; of: InvoiceOut } | { kind: "remind"; of: InvoiceOut };
 type Also = { label: string; run: () => void };
 
 /** "3 invoices, €1,200 and $80 to be paid": what a search found. With more than the list holds, only how many. */
@@ -171,7 +171,7 @@ export function App() {
       {!list || !setup ? <div class="column">{error ? <EmptyPanel kind="error" title="Your invoices could not be read" body={error} action={{ label: "Try again", onClick: () => { cameFrom.current = ""; void reload(); } }} /> : <><Skeleton height={34} /><Skeleton height={48} /><Skeleton height={48} /></>}</div>
         : place.at === "form" ? <Editor key={place.of?.id ?? `new ${place.turn ?? ""}`} setup={setup} of={place.of} sent={place.sent} onDetails={() => setDialog({ kind: "details" })} onClose={() => (place.of ? toOne(place.of.id) : toList())}
             onSaved={(r) => { if (r.undo) desk.did({ ...r, undo: r.undo }); else desk.say(r.message); toOne(r.invoice.id); void reload(); }} />
-        : place.at === "one" ? <InvoicePage id={place.id} version={shown.version} onGone={() => toList()} onBack={() => toList(place.id)} onPrint={(o, logo) => void print(o, logo)} onCopyText={(o) => void copy(o)} onSchedule={(o) => { toSchedule(o, inTeam).catch(desk.fail); }} onRemind={(o) => void remind(o)} onSent={(o, sent) => void markSent(o, sent)}
+        : place.at === "one" ? <InvoicePage id={place.id} version={shown.version} onGone={() => toList()} onBack={() => toList(place.id)} onPrint={(o, logo) => void print(o, logo)} onCopyText={(o) => void copy(o)} onSchedule={(o) => { toSchedule(o, inTeam).catch(desk.fail); }} onRemind={(o) => void remind(o)} onRemindMe={(of) => setDialog({ kind: "remind", of })} onSent={(o, sent) => void markSent(o, sent)}
             onPaid={(of) => setDialog({ kind: "pay", of })} onUnpay={(o, payment) => void attempt(() => api.call("invoices.payment.remove.v1", { id: o.id, payment }))} onEdit={(of) => (of.sentOn ? setDialog({ kind: "sent", of }) : toForm(of))}
             onAgain={(o, corrected) => void again(o, corrected)} onCancel={(o) => void attempt(() => api.call("invoices.cancel.v1", { id: o.id }))} onDelete={(o) => void attempt(() => api.call("invoices.delete.v1", { id: o.id }), () => toList())} onDetails={() => setDialog({ kind: "details" })} />
         : (
@@ -211,6 +211,9 @@ export function App() {
       {dialog?.kind === "details" && setup && <DetailsDialog setup={setup} desk={desk} onClose={() => setDialog(null)} />}
       {dialog?.kind === "clients" && setup && <ClientsDialog setup={setup} desk={desk} onClose={() => setDialog(null)} />}
       {dialog?.kind === "year" && <YearDialog desk={desk} onClose={() => setDialog(null)} />}
+      {/* One reminder of Mini's own that opens this invoice again. No client and no amount in its words: a notice can be seen by others. */}
+      {dialog?.kind === "remind" && <RemindMeDialog what={{ text: `Look at invoice ${dialog.of.number}`, about: { app: mini.app.id, params: { invoice: dialog.of.id }, ...(mini.context.workspace ? { workspace: mini.context.workspace } : {}) } }}
+        invoke={mini.invoke} onClose={() => setDialog(null)} onSet={(said) => desk.say(said)} />}
       {dialog?.kind === "pay" && <PaymentDialog of={dialog.of} desk={desk} onClose={() => setDialog(null)} />}
       {dialog?.kind === "sent" && <SentDialog of={dialog.of} onClose={() => setDialog(null)} onAnyway={() => { setDialog(null); toForm(dialog.of); }} onCorrect={() => { setDialog(null); void again(dialog.of, true); }} />}
       <ToastStack label="Messages" center pauseOnHover pauseWhenHidden items={toasts} onDismiss={gone} />

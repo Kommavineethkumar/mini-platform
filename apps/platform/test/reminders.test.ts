@@ -3,8 +3,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { WorkerCtx } from "@mini/sdk/worker";
 import { minutesAhead, nextInDays, nextOnDays, wallAt } from "@mini/types/reminderDays";
-import { goingTimer, laterAt, laterTimes, longerTimer, moved, nextOf, onward, passed, pausedTimer, readKept, turnWatch, watched, type Kept } from "../src/reminderKeep";
-import { addReminder, changeTimer, doneReminder, fireReminder, moveReminder, remindersOf, removeReminder, restoreReminder, setReminder, setWatch, startTimer, waitingOf } from "../src/reminders";
+import { againWait, missedWords, readDone, goingTimer, laterAt, laterTimes, longerTimer, moved, nextOf, onward, passed, pausedTimer, readKept, turnWatch, watched, type Kept } from "../src/reminderKeep";
+import { addReminder, changeTimer, doneOf, doneReminder, fireReminder, moveReminder, remindersOf, removeReminder, restoreReminder, setReminder, setWatch, startTimer, waitingOf } from "../src/reminders";
 
 const MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR;
 const BERLIN = "Europe/Berlin", clock = (t: number, zone = BERLIN) => { const w = wallAt(t, zone); return `${w.month + 1}-${w.date} ${Math.floor(w.minute / 60)}:${String(w.minute % 60).padStart(2, "0")}`; };
@@ -205,8 +205,11 @@ describe("through the actions", () => {
     await setReminder(h.ctx, { id: "plants", text: "Water plants", daily: "19:00", tzOffsetMinutes: 0 });
     await doneReminder(h.ctx, { id: "plants" }); // stands at the 25th by itself now
     vi.setSystemTime(Date.UTC(2026, 11, 28, 8));
-    expect(await fireReminder(h.ctx, { id: "mum", due: true })).toEqual({ shown: true });
+    // Days late, it is not told by itself: a minute on, one notice tells of all that were missed.
+    expect(await fireReminder(h.ctx, { id: "mum", due: true })).toEqual({ shown: false });
     expect(await fireReminder(h.ctx, { id: "plants", due: true })).toEqual({ shown: false });
+    expect(h.told).toEqual([]);
+    expect(await fireReminder(h.own, { id: "missed-summary", summary: true })).toEqual({ shown: true });
     expect(h.told).toEqual(["Reminder: Call mum"]);
     expect(await list()).toEqual([["plants", "Daily at 19:00", Date.UTC(2026, 11, 28, 19)]]);
   });
@@ -243,5 +246,103 @@ describe("through the actions", () => {
     expect(await setWatch(h.ctx, { state: { on: true, from: T0, kept: 0, laps: [], set: T0 } })).toMatchObject({ on: false });
     vi.setSystemTime(T0 + 9_000);
     expect(await setWatch(h.ctx, { state: { on: true, from: T0 + 8_000, kept: 0, laps: [], set: T0 + 8_000 } })).toMatchObject({ on: true, from: T0 + 8_000 });
+  });
+
+  it("kept until done, it is said again after a while, a few times at most, and no more once it is done", async () => {
+    const made = await setReminder(h.ctx, { id: "pills", text: "Take pills", at: "2026-12-24T18:00Z", keep: true });
+    expect(made.keep).toBe(true);
+    vi.setSystemTime(Date.UTC(2026, 11, 24, 18));
+    await fireReminder(h.own, { id: "pills" });
+    expect(await waitingOf(h.ctx)).toEqual([{ id: "pills", text: "Take pills", at: Date.now(), keep: true }]);
+    // The row that says it again is no reminder of its own in the list.
+    expect([h.rows.get("reminder-again-pills")?.nextAt, await list()]).toEqual([Date.now() + 10 * MIN, []]);
+    const waits = [10, 30, 60, 120];
+    for (const [i, m] of waits.entries()) {
+      vi.setSystemTime(Date.now() + m * MIN);
+      expect(await fireReminder(h.own, { id: "pills", again: true })).toEqual({ shown: true });
+      expect((await waitingOf(h.ctx))[0]).toMatchObject({ again: i + 1, at: Date.now() });
+    }
+    // Four times were enough: it waits in the list, quietly.
+    expect([h.told.length, h.rows.has("reminder-again-pills"), againWait(4)]).toEqual([5, false, null]);
+    expect(await fireReminder(h.own, { id: "pills", again: true })).toEqual({ shown: false });
+    expect(h.told).toHaveLength(5);
+  });
+
+  it("done between two sayings, nothing more is said; put off, it is still kept until done", async () => {
+    await setReminder(h.ctx, { id: "pills", text: "Take pills", at: "2026-12-24T18:00Z", keep: true });
+    vi.setSystemTime(Date.UTC(2026, 11, 24, 18));
+    await fireReminder(h.own, { id: "pills" });
+    await moveReminder(h.ctx, { id: "pills", to: "hour" });
+    expect([h.rows.has("reminder-again-pills"), (await remindersOf(h.ctx))[0]?.keep]).toEqual([false, true]);
+    vi.setSystemTime(Date.now() + HOUR);
+    await fireReminder(h.own, { id: "pills" });
+    const done = await doneReminder(h.ctx, { id: "pills" });
+    expect([h.rows.has("reminder-again-pills"), await waitingOf(h.ctx)]).toEqual([false, []]);
+    expect(await fireReminder(h.own, { id: "pills", again: true })).toEqual({ shown: false });
+    expect(h.told).toHaveLength(2);
+    // It stands with what is done, and leaves when it is brought back.
+    expect(await doneOf(h.ctx)).toEqual([{ id: "pills", text: "Take pills", at: Date.now() }]);
+    await back(h, done.undo);
+    expect([await doneOf(h.ctx), (await waitingOf(h.ctx)).length, h.rows.has("reminder-again-pills")]).toEqual([[], 1, true]);
+  });
+
+  it("a timer and a habit are never kept until done", async () => {
+    expect((await setReminder(h.ctx, { id: "tea", text: "Tea", timer: 5, keep: true })).keep).toBeUndefined();
+    expect((await setReminder(h.ctx, { id: "drink", text: "Drink", every: "2h", keep: true })).keep).toBeUndefined();
+    expect((await setReminder(h.ctx, { id: "walk", text: "Walk", daily: "09:00", tzOffsetMinutes: 0, keep: true })).keep).toBe(true);
+  });
+
+  it("those that came while Mini was closed are told in one notice, and each still waits to be answered", async () => {
+    await setReminder(h.ctx, { id: "mum", text: "Call mum", at: "2026-12-24T12:00Z" });
+    await setReminder(h.ctx, { id: "rent", text: "Pay rent", at: "2026-12-24T13:00Z" });
+    await setReminder(h.ctx, { id: "bins", text: "Put the bins out", at: "2026-12-24T14:00Z" });
+    await setReminder(h.ctx, { id: "soon", text: "Stretch", at: "2026-12-24T16:58Z" });
+    vi.setSystemTime(Date.UTC(2026, 11, 24, 17));
+    for (const id of ["mum", "rent", "bins"]) expect(await fireReminder(h.own, { id })).toEqual({ shown: false });
+    // Two minutes late is on time.
+    expect(await fireReminder(h.own, { id: "soon" })).toEqual({ shown: true });
+    expect([h.told, h.rows.get("reminder-missed")?.input]).toEqual([["Reminder: Stretch"], { id: "missed-summary", summary: true }]);
+    await doneReminder(h.ctx, { id: "rent" }); // answered before the notice: it is not in it
+    vi.setSystemTime(Date.now() + MIN);
+    expect(await fireReminder(h.own, { id: "missed-summary", summary: true })).toEqual({ shown: true });
+    expect(h.told.at(-1)).toBe("While Mini was closed, 2 reminders came: Call mum and Put the bins out");
+    expect([h.rows.has("reminder-missed"), (await waitingOf(h.ctx)).map((c) => c.id), await list()]).toEqual([false, ["mum", "bins", "soon"], []]);
+    // A daily one whose time passed hours ago is told the same way, and one that comes on time by itself.
+    await setReminder(h.ctx, { id: "walk", text: "Walk", daily: "09:00", tzOffsetMinutes: 0 });
+    vi.setSystemTime(Date.UTC(2026, 11, 25, 9, 0, 20));
+    expect(await fireReminder(h.own, { id: "walk" })).toEqual({ shown: true });
+    const told = h.told.length;
+    vi.setSystemTime(Date.UTC(2026, 11, 26, 13));
+    expect(await fireReminder(h.own, { id: "walk" })).toEqual({ shown: false });
+    expect([h.told.length, h.rows.get("reminder-missed")?.input]).toEqual([told, { id: "missed-summary", summary: true }]);
+    // The only one this time: it is told as itself.
+    await fireReminder(h.own, { id: "missed-summary", summary: true });
+    expect(h.told.slice(told)).toEqual(["Reminder: Walk"]);
+    // Nothing more to tell: it stays silent.
+    expect(await fireReminder(h.own, { id: "missed-summary", summary: true })).toEqual({ shown: false });
+  });
+
+  it("every two weeks starts on the day it was asked for and goes on from there", async () => {
+    const made = await setReminder(h.ctx, { id: "plants", text: "Water plants", every: "14d", starts: "2026-12-28T09:00Z" });
+    expect([made.every, made.nextAt]).toEqual(["14d", Date.UTC(2026, 11, 28, 9)]);
+    await expect(setReminder(h.ctx, { text: "x", every: "2h", starts: "2026-12-28T09:00Z" })).rejects.toThrow();
+  });
+});
+
+describe("the words and times of missed, again and next week", () => {
+  const at = (s: string) => Date.parse(s);
+  it("next week is its Monday morning, also from a Monday", () => {
+    const sat = at("2026-12-26T15:00:00+01:00"), mon = at("2026-12-28T08:00:00+01:00");
+    expect([laterAt("week", sat, BERLIN), laterAt("week", mon, BERLIN)].map((t) => clock(t))).toEqual(["12-28 9:00", "1-4 9:00"]);
+  });
+  it("one notice names two and counts the rest", () => {
+    const m = (text: string, t: number) => ({ id: text, text, at: t });
+    expect(missedWords([])).toBeNull();
+    expect(missedWords([m("Call mum", 1)])).toBe("While Mini was closed, a reminder came: Call mum");
+    expect(missedWords([m("B", 2), m("A", 1), m("C", 3), m("D", 4)])).toBe("While Mini was closed, 4 reminders came: A, B and 2 more");
+  });
+  it("what was done a month ago is forgotten", () => {
+    const now = at("2026-12-26T12:00:00Z");
+    expect(readDone([{ id: "a", text: "Old", at: now - 31 * DAY }, { id: "b", text: "New", at: now - DAY }, { id: "", text: "x", at: now }], now)).toEqual([{ id: "b", text: "New", at: now - DAY }]);
   });
 });

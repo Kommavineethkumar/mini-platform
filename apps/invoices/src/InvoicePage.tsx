@@ -25,6 +25,8 @@ export interface PageActs {
   onDetails: () => void;
   onRemind: (o: InvoiceOut) => void;
   onSchedule: (o: InvoiceOut) => void;
+  /** "Remind me": one reminder of Mini's own that opens this invoice again. */
+  onRemindMe: (o: InvoiceOut) => void;
 }
 
 /** What is missing before it can go out, the most important first, and where it is filled in. A name can still be added after. */
@@ -121,6 +123,7 @@ export function InvoicePage({ id, version, onGone, ...on }: PageActs & { id: str
           <MenuItem icon="copy" onClick={pick(() => on.onCopyText(o))}>Copy as text</MenuItem>
           {!draft && !over && <MenuItem icon="edit" onClick={pick(() => on.onEdit(o))}>Edit…</MenuItem>}
           {open && o.due >= today && <MenuItem icon="cal" onClick={pick(() => on.onSchedule(o))}>Put the due day in Schedule</MenuItem>}
+          <MenuItem icon="bell" onClick={pick(() => on.onRemindMe(o))}>Remind me about it…</MenuItem>
           <MenuItem icon="plus" onClick={pick(() => on.onAgain(o, false))}>Use for a new invoice</MenuItem>
           <MenuSep />
           {!draft && !over && !o.payments.length && <MenuItem icon="undo" onClick={pick(() => on.onSent(o, false))}>Not sent after all</MenuItem>}

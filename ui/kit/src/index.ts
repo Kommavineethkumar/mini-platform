@@ -95,6 +95,7 @@ export * from "./codeInput";
 export * from "./statePanel";
 export { VibeLines, type VibeLinesProps } from "./vibeLines";
 export * from "./pending";
+export * from "./remindMe";
 export * from "./laterPart";
 export * from "./scrollEdge";
 export * from "./receiptPhoto";

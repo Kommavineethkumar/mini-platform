@@ -6,16 +6,17 @@ import { minutesAhead, wallAt, type InZone } from "@mini/types/reminderDays";
 import { readAbout, type ReminderAbout } from "@mini/types/reminderAbout";
 import { readWidgetWhen } from "@mini/types/widgetWhen";
 import { REMINDER_ACTION, REMINDER_PREFIX, bounded, coded, reminderAgain, reminderAt, reminderDue, reminderId, reminderWait, reminderWhen } from "./core";
-import { CAME_KEY, CAME_MOST, LATER, MIN, MISSED_MS, WATCH_KEY, goingTimer, isHabit, laterAt, laterTimes, longerTimer, moved, nextOf, onward, passed, pausedTimer, readCame, readKept, readWatch, repeating, skipping, timerLength, timerWords, turnWatch, unknown, type Came, type Kept, type Later, type LaterTimes, type Watch } from "./reminderKeep";
+import { CAME_KEY, CAME_MOST, DONE_KEY, DONE_MOST, LATE_MS, LATER, MIN, MISSED_KEY, MISSED_MOST, MISSED_MS, againWait, lastDaily, missedWords, readDone, readMissed, type Done, type Missed, WATCH_KEY, goingTimer, isHabit, laterAt, laterTimes, longerTimer, moved, nextOf, onward, passed, pausedTimer, readCame, readKept, readWatch, repeating, skipping, timerLength, timerWords, turnWatch, unknown, type Came, type Kept, type Later, type LaterTimes, type Watch } from "./reminderKeep";
 
-type Schedule = { id: string; action: string; describe?: string; nextAt?: number | null; input?: { id?: string } };
+type Schedule = { id: string; action: string; describe?: string; nextAt?: number | null; input?: { id?: string; again?: boolean; summary?: boolean } };
 export type Reminder = {
   id: string; text: string; when: string; nextAt: number | null; /** How it repeats, as `set` takes it. */ every?: string; daily?: string; days?: number[];
   /** With a moment: again each month or year, on this day of the month. */ repeats?: "month" | "year"; day?: number; timeZone?: string;
   /** This one time was moved: when it would have come. */ movedFrom?: number; /** Its next time was left out, and `nextAt` is the one after it. */ skipped?: true;
   /** A timer of this many minutes; `leftMs` while it is paused. */ timer?: number; leftMs?: number; about?: ReminderAbout;
+  /** It is said again until it is marked as done. */ keep?: true;
 };
-export type SetInput = { id?: string; text: string; at?: string; inMinutes?: number; every?: string; daily?: string; days?: number[]; tzOffsetMinutes?: number; repeats?: "month" | "year"; day?: number; timeZone?: string; timer?: number; /** Leave out only its next time. */ skip?: boolean; about?: ReminderAbout };
+export type SetInput = { id?: string; text: string; at?: string; inMinutes?: number; every?: string; daily?: string; days?: number[]; tzOffsetMinutes?: number; repeats?: "month" | "year"; day?: number; timeZone?: string; timer?: number; /** Leave out only its next time. */ skip?: boolean; about?: ReminderAbout; /** Keep reminding until it is marked as done. */ keep?: boolean; /** With `every` in days: the first time, such as the Monday that every two weeks start on. */ starts?: string };
 /** What takes a change back, as the bar and a widget's notice offer it. */
 export interface Undo { action: "platform.reminder.restore.v1"; input: { id: string; kept?: Kept | null; came?: Came | null; /** What the change left. Changed again since: it stays as it is. */ expected?: Record<string, unknown> }; /** What it does, in a line. */ title: string }
 
@@ -26,6 +27,8 @@ const text = (v: unknown, what: string, max: number): string => {
 };
 const idOf = (v: unknown): string => reminderId(text(v, "The reminder id", 40), 0);
 const scheduleId = (id: string) => `reminder-${id}`;
+/** The row that says one again, and the one row that tells of all that were missed. */
+const againId = (id: string) => `reminder-again-${id}`, SUMMARY_ID = "reminder-missed", SUMMARY = "missed-summary";
 /** The person's own time zone: that of the computer Mini runs on. */
 export const zoneHere = (): string => { try { return new Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC"; } catch { return "UTC"; } };
 /** A reminder's words, short enough for a line about it. */
@@ -40,7 +43,9 @@ const get = async (ctx: WorkerCtx, key: string): Promise<unknown> => (await ctx.
 const set = (ctx: WorkerCtx, key: string, value: unknown) => ctx.cap("storage.kv", "set", { key, value });
 const keptOf = async (ctx: WorkerCtx, id: string): Promise<Kept | null> => readKept(await get(ctx, REMINDER_PREFIX + id));
 const cameOf = async (ctx: WorkerCtx): Promise<Came[]> => readCame(await get(ctx, CAME_KEY), Date.now());
-const schedulesOf = async (ctx: WorkerCtx): Promise<Schedule[]> => (await ctx.cap<{ schedules?: Schedule[] }>("schedule", "list", {})).schedules ?? [];
+/** The rows that are reminders: not the ones that say one again or tell of the missed ones. */
+const schedulesOf = async (ctx: WorkerCtx): Promise<Schedule[]> => ((await ctx.cap<{ schedules?: Schedule[] }>("schedule", "list", {})).schedules ?? []).filter((s) => !s.input?.again && !s.input?.summary);
+export const doneOf = async (ctx: WorkerCtx): Promise<Done[]> => readDone(await get(ctx, DONE_KEY), Date.now());
 
 /** Waits for a moment. One missed while Mini was closed is shown when it is open again. */
 const waitFor = (ctx: WorkerCtx, id: string, words: string, at: number) =>
@@ -73,10 +78,21 @@ async function drop(ctx: WorkerCtx, id: string): Promise<boolean> {
 }
 /** Nobody has to answer for `id` any more, or `now` waits in its place. */
 async function putCame(ctx: WorkerCtx, id: string, now: Came | null): Promise<void> {
-  const all = await cameOf(ctx), rest = all.filter((c) => c.id !== id);
+  const all = await cameOf(ctx), rest = all.filter((c) => c.id !== id), was = all.find((c) => c.id === id);
   if (!now && rest.length === all.length) return;
   await set(ctx, CAME_KEY, [...rest, ...(now ? [now] : [])].slice(-CAME_MOST));
+  // Kept until done: it is said again after a while, and no more once it is answered or was said often enough.
+  const wait = now?.keep ? againWait(now.again ?? 0) : null;
+  if (now && wait !== null) await ctx.cap("schedule", "set", { id: againId(id), action: REMINDER_ACTION, input: { id, again: true }, label: `Again: ${now.text}`.slice(0, 80), every: reminderWait(Date.now() + wait, Date.now()) });
+  else if (was?.keep) await ctx.cap("schedule", "remove", { id: againId(id) }).catch(() => { /* it finds nothing waiting and goes */ });
 }
+/** Marked as done: it stands in the Done list, newest last. Brought back, it leaves that list. */
+async function putDone(ctx: WorkerCtx, id: string, done: Done | null): Promise<void> {
+  const all = await doneOf(ctx), rest = all.filter((d) => d.id !== id);
+  if (!done && rest.length === all.length) return;
+  await set(ctx, DONE_KEY, [...rest, ...(done ? [done] : [])].slice(-DONE_MOST));
+}
+const doneNow = (id: string, words: string, about?: ReminderAbout): Done => ({ id, text: words, at: Date.now(), ...(about ? { about } : {}) });
 
 const zoned = (zone: InZone | undefined) => (typeof zone === "string" ? { timeZone: zone } : {});
 /** One as it is answered. `s`: the host's row, for one that its own repeat runs. */
@@ -87,7 +103,7 @@ function said(id: string, k: Kept, s?: Schedule): Reminder {
     ...(k.every ? { every: k.every } : {}), ...(k.daily ? { daily: k.daily, ...(k.days ? { days: k.days } : {}) } : {}),
     ...(k.again ? { repeats: k.again.repeats, day: k.again.day, ...zoned(k.again.zone) } : {}),
     ...(k.from !== undefined && k.from !== k.at ? { movedFrom: k.from } : {}), ...(k.skip !== undefined && k.skip > Date.now() ? { skipped: true as const } : {}), ...(timer && !repeating(k) ? { timer: Math.max(1, Math.round(timer / MIN)) } : {}), ...(k.left === undefined ? {} : { leftMs: k.left }),
-    ...(k.about ? { about: k.about } : {}),
+    ...(k.about ? { about: k.about } : {}), ...(k.keep ? { keep: true as const } : {}),
   };
 }
 
@@ -113,7 +129,7 @@ async function find(ctx: WorkerCtx, id: string): Promise<{ k: Kept; at: number }
 /** Whether it can be brought back as it was. A daily one from before its zone was kept would come at another time. */
 const sure = (k: Kept): boolean => !unknown(k) && !(k.daily && k.at === undefined && k.zone === undefined);
 /** What a person sets of one. The next time of one that repeats moves by itself. */
-const chosen = (k: Kept | null): Record<string, unknown> => ({ text: k?.text ?? null, at: k && !repeating(k) ? k.at ?? null : null, every: k?.every ?? null, daily: k?.daily ?? null, days: k?.days ?? null, again: k?.again ?? null, about: k?.about ?? null });
+const chosen = (k: Kept | null): Record<string, unknown> => ({ keep: k?.keep ?? null, text: k?.text ?? null, at: k && !repeating(k) ? k.at ?? null : null, every: k?.every ?? null, daily: k?.daily ?? null, days: k?.days ?? null, again: k?.again ?? null, about: k?.about ?? null });
 /** As it stands, for Undo: one that the host counts from its last time also keeps when that was to be. */
 const asIs = (k: Kept, at: number): Kept => (k.every && k.at === undefined ? { ...k, at, from: at } : k);
 
@@ -129,7 +145,13 @@ function wanted(input: SetInput, now: number): Kept {
   if (length !== undefined && (at === null || input.repeats)) throw coded("invalid_input", "A timer runs once.");
   const again = reminderAgain(input, at), about = readAbout(input.about);
   if (input.about != null && !about) throw coded("invalid_input", "about is what the reminder opens: the app, and its params or a web address.");
-  const more = about ? { about } : {};
+  // A timer rings once, and a habit comes again by itself: neither is kept until done.
+  const more = { ...(about ? { about } : {}), ...(input.keep === true && length === undefined && !/[mh]$/.test(input.every ?? "") ? { keep: true as const } : {}) };
+  if (input.starts !== undefined) {
+    const first = reminderAt(input.starts, now), { every } = reminderWhen(input);
+    if (first === null || at !== null || !every?.endsWith("d")) throw coded("invalid_input", "starts goes with every in days, such as 14d.");
+    return { text: words, every, at: first, from: first, ...more };
+  }
   if (at !== null) return { text: words, at, ...(again ? { again } : {}), ...(length === undefined ? {} : { timer: length }), ...more };
   const { tzOffsetMinutes: off, ...when } = reminderWhen(input), here = zoneHere();
   // An offset that is this computer's own means its time zone, which the clocks change in; another is kept as it was said.
@@ -154,7 +176,7 @@ export async function addReminder(ctx: WorkerCtx, input: { text: string; when?: 
 
 /** The reminder that is there with these words for this time. `slack`: how far apart two moments counted from now may be. */
 async function alreadySet(ctx: WorkerCtx, asked: Kept, slack: number): Promise<Reminder | undefined> {
-  const how = (k: Kept) => JSON.stringify([k.text, k.every, k.daily, k.days, k.zone, k.again && [k.again.repeats, k.again.day, k.again.zone], k.about]);
+  const how = (k: Kept) => JSON.stringify([k.text, k.every, k.daily, k.days, k.zone, k.again && [k.again.repeats, k.again.day, k.again.zone], k.about, k.keep]);
   for (const s of await schedulesOf(ctx)) {
     const id = s.input?.id, k = s.action === REMINDER_ACTION && id ? await keptOf(ctx, id) : null;
     if (!id || !k || k.timer !== undefined || k.skip !== undefined || how(k) !== how(asked)) continue;
@@ -187,13 +209,15 @@ export async function doneReminder(ctx: WorkerCtx, input: { id: string }): Promi
   const id = idOf(input.id), came = (await cameOf(ctx)).find((c) => c.id === id), k = await keptOf(ctx, id);
   if (came) {
     await putCame(ctx, id, null);
+    await putDone(ctx, id, doneNow(id, came.text, came.about));
     return { done: true, ...(k && repeating(k) ? { next: { at: (await find(ctx, id)).at } } : {}), undo: undoTo(id, came.text, { came }) };
   }
   if (!k || unknown(k)) return { done: false, undo: null };
-  if (!repeating(k)) { await drop(ctx, id); return { done: true, undo: undoTo(id, k.text, { kept: k }) }; }
+  if (!repeating(k)) { await drop(ctx, id); await putDone(ctx, id, doneNow(id, k.text, k.about)); return { done: true, undo: undoTo(id, k.text, { kept: k }) }; }
   const { at } = await find(ctx, id), next = passed(k, at, Date.now(), zoneHere());
   if (!next?.at) return { done: false, undo: null };
   await keep(ctx, id, next);
+  await putDone(ctx, id, doneNow(id, k.text, k.about));
   return { done: true, next: { at: next.at }, undo: undoTo(id, k.text, { kept: asIs(k, at) }) };
 }
 
@@ -201,15 +225,17 @@ export async function doneReminder(ctx: WorkerCtx, input: { id: string }): Promi
 export async function moveReminder(ctx: WorkerCtx, input: { id: string; to: string }): Promise<{ next: { at: number }; undo: Undo }> {
   if (input.to === "next") {
     const { done, next, undo } = await doneReminder(ctx, input);
+    // Let go by is not done.
+    if (done) await putDone(ctx, idOf(input.id), null);
     if (!done || !undo || !next) throw coded("invalid_input", "Only a reminder that repeats has a next time.");
     return { next, undo };
   }
-  if (!LATER.includes(input.to as Later)) throw coded("invalid_input", "to is hour, evening, morning or next.");
+  if (!LATER.includes(input.to as Later)) throw coded("invalid_input", "to is hour, evening, morning, week or next.");
   const id = idOf(input.id), now = Date.now(), to = laterAt(input.to as Later, now, zoneHere(), laterTimes(ctx.settings));
   const came = (await cameOf(ctx)).find((c) => c.id === id), k = await keptOf(ctx, id);
   if (came) {
     // One that repeats was for the time it came at, so its next times stay as they are.
-    await keep(ctx, id, k && repeating(k) ? { ...k, at: to, from: came.at } : { text: came.text, at: to, ...(came.about ? { about: came.about } : {}) });
+    await keep(ctx, id, k && repeating(k) ? { ...k, at: to, from: came.at } : { text: came.text, at: to, ...(came.about ? { about: came.about } : {}), ...(came.keep ? { keep: true as const } : {}) });
     await putCame(ctx, id, null);
     return { next: { at: to }, undo: undoTo(id, came.text, { kept: k && repeating(k) ? asIs(k, (await find(ctx, id)).at) : null, came }) };
   }
@@ -227,6 +253,8 @@ export async function restoreReminder(ctx: WorkerCtx, input: { id: string; kept?
   if (kept) await keep(ctx, id, kept);
   else if (input.kept === null) await drop(ctx, id);
   if (came || input.came === null) await putCame(ctx, id, came && { ...came, id });
+  // Brought back, it is not done after all.
+  if (kept || came) await putDone(ctx, id, null);
   return { restored: !!(kept || came) };
 }
 
@@ -267,9 +295,39 @@ export async function setWatch(ctx: WorkerCtx, input: { do?: string; state?: unk
 }
 
 /** In the window, and as the computer's own notification when Mini is not in front: a reminder nobody sees is no reminder. */
-const tell = (ctx: WorkerCtx, words: string, about?: ReminderAbout) => ctx.cap("notify", "toast", { text: `Reminder: ${words}`, deliver: true, ...(about ? { view: { viewId: "reminder", params: { about } } } : {}) });
+const tell = (ctx: WorkerCtx, words: string, about?: ReminderAbout, kept?: boolean) => ctx.cap("notify", "toast", { text: `Reminder: ${words}`, deliver: true, ...(about || kept ? { view: { viewId: "reminder", params: { ...(about ? { about } : {}), ...(kept ? { keep: true } : {}) } } } : {}) });
 
-export async function fireReminder(ctx: WorkerCtx, input: { id: string; due?: boolean }): Promise<{ shown: boolean }> {
+/** One came much later than its time: it is not told by itself. A minute on, one notice tells of all of them. */
+async function missedOne(ctx: WorkerCtx, m: Missed): Promise<void> {
+  const all = readMissed(await get(ctx, MISSED_KEY));
+  await set(ctx, MISSED_KEY, [...all.filter((x) => x.id !== m.id), m].slice(-MISSED_MOST));
+  await ctx.cap("schedule", "set", { id: SUMMARY_ID, action: REMINDER_ACTION, input: { id: SUMMARY, summary: true }, label: "Reminders you missed", every: 1 });
+}
+/** The one notice for what was missed. Each of them waits in the list to be answered, as one that came on time does. */
+async function tellMissed(ctx: WorkerCtx): Promise<{ shown: boolean }> {
+  await ctx.cap("schedule", "remove", { id: SUMMARY_ID });
+  const waiting = await cameOf(ctx), all = readMissed(await get(ctx, MISSED_KEY)).filter((m) => waiting.some((c) => c.id === m.id));
+  await ctx.cap("storage.kv", "delete", { key: MISSED_KEY });
+  const words = missedWords(all);
+  if (!words) return { shown: false };
+  if (all.length === 1) { const c = waiting.find((x) => x.id === all[0].id); await tell(ctx, all[0].text, c?.about, c?.keep); }
+  else await ctx.cap("notify", "toast", { text: words, deliver: true });
+  return { shown: true };
+}
+/** Kept until done and still not answered: said once more, and after a few times it only waits in the list. */
+async function sayAgain(ctx: WorkerCtx, id: string): Promise<{ shown: boolean }> {
+  await ctx.cap("schedule", "remove", { id: againId(id) });
+  const came = (await cameOf(ctx)).find((c) => c.id === id);
+  if (!came?.keep || againWait(came.again ?? 0) === null) return { shown: false };
+  await tell(ctx, came.text, came.about, true);
+  // It waits from now on: a window that shows this notice finds it by that time.
+  await putCame(ctx, id, { ...came, at: Date.now(), again: (came.again ?? 0) + 1 });
+  return { shown: true };
+}
+
+export async function fireReminder(ctx: WorkerCtx, input: { id: string; due?: boolean; again?: boolean; summary?: boolean }): Promise<{ shown: boolean }> {
+  if (input.summary === true) return tellMissed(ctx);
+  if (input.again === true) return sayAgain(ctx, idOf(input.id));
   const id = idOf(input.id), k = await keptOf(ctx, id), now = Date.now();
   if (!k || k.left !== undefined) return { shown: false };
   const { text: words, at, about } = k;
@@ -282,30 +340,36 @@ export async function fireReminder(ctx: WorkerCtx, input: { id: string; due?: bo
   // An open window counts a timer down to the second and says when it is over; it moves a reminder on only once its time has come.
   const over = timer || (input.due === true && !!at && at <= now + 1_000);
   if (input.due === true && !over) return { shown: false };
-  if (!over) { await tell(ctx, words, about); return { shown: true }; }
-  const length = timerLength(k), waits: Came | null = isHabit(k) ? null : { id, text: words, at: now, ...(length && !repeating(k) ? { timer: length } : {}), ...(about ? { about } : {}) };
+  if (!over) { await tell(ctx, words, about, k.keep); return { shown: true }; }
+  const length = timerLength(k), waits: Came | null = isHabit(k) ? null : { id, text: words, at: now, ...(length && !repeating(k) ? { timer: length } : {}), ...(about ? { about } : {}), ...(k.keep ? { keep: true as const } : {}) };
   if (!at) {
-    // The host's own repeat runs it, and has moved it on already.
-    await tell(ctx, words, about);
+    // The host's own repeat runs it, and has moved it on already. Its time long gone, Mini was closed: it is told with the others.
+    // (A day back less a moment is today's own, come a breath early.)
+    const was = lastDaily(k, now, zoneHere()), late = waits !== null && was !== null && now - was > LATE_MS && now - was < 24 * 60 * MIN - LATE_MS;
+    if (!late) await tell(ctx, words, about, k.keep);
     if (waits) await putCame(ctx, id, waits);
+    if (late) await missedOne(ctx, { id, text: words, at: was });
     const next = onward(k, now, now, zoneHere());
     if (next?.at || (k.zone !== undefined && offsetFor(k, now) !== minutesAhead(now, k.zone))) await keep(ctx, id, next ?? k);
-    return { shown: true };
+    return { shown: !late };
   }
   // Two windows and the timer can all come for it: the one that takes it off is the one that shows it.
   const gone = await ctx.cap<{ removed?: boolean } | null>("schedule", "remove", { id: scheduleId(id) });
   if (gone?.removed === false) return { shown: false };
   // A daily one from the day before yesterday is passed over, as the host does with its own.
   const stale = !!(k.daily || k.every) && now - at > MISSED_MS;
-  if (!stale) {
-    try { await tell(ctx, words, about); } catch (e) { await waitFor(ctx, id, words, now); throw e; }
+  // Long past its time, Mini was closed or the computer slept: one notice tells of all of those, a minute on. A timer says so itself.
+  const late = !stale && !length && now - at > LATE_MS;
+  if (!stale && !late) {
+    try { await tell(ctx, words, about, k.keep); } catch (e) { await waitFor(ctx, id, words, now); throw e; }
   }
   // Months it missed while Mini was closed are one reminder, not one each.
   const next = onward(k, at, now, zoneHere());
   if (next) await keep(ctx, id, next);
   else await ctx.cap("storage.kv", "delete", { key: REMINDER_PREFIX + id });
   if (waits && !stale) await putCame(ctx, id, waits);
-  return { shown: !stale };
+  if (waits && late) await missedOne(ctx, { id, text: words, at });
+  return { shown: !stale && !late };
 }
 
 /** It is before this evening, so that is still somewhere to put a reminder. */

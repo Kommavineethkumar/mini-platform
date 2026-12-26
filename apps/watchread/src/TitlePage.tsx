@@ -15,7 +15,7 @@ const SAVE_MS = 600;
 
 export interface TitlePageProps {
   row: Row; today: string;
-  onMove: (row: Row, to: State, stopped?: boolean) => void; onNext: (row: Row, season?: boolean) => void; onEdit: (row: Row) => void; onDelete: (row: Row) => void; onCopy: (row: Row) => void;
+  onMove: (row: Row, to: State, stopped?: boolean) => void; onNext: (row: Row, season?: boolean) => void; onEdit: (row: Row) => void; onDelete: (row: Row) => void; onCopy: (row: Row) => void; /** "Remind me": one reminder of Mini's own that opens this title again. */ onRemind: (row: Row) => void;
   /** Kept without a word: what was typed is its own sign. */
   onKeep: (row: Row, fields: Details & Dates) => Promise<void>;
 }
@@ -75,7 +75,7 @@ function stateText(r: Row, today: string): string {
   return `${r.stopped ? "Stopped halfway" : STATE_WORD.finished}${r.ended ? ` ${r.ended === today ? "today" : fullDate(r.ended)}` : ""}${r.stopped && r.at ? `, at ${r.at.toLowerCase()}` : ""}`;
 }
 
-export function TitlePage({ row, today, onMove, onNext, onEdit, onDelete, onCopy, onKeep }: TitlePageProps) {
+export function TitlePage({ row, today, onMove, onNext, onEdit, onDelete, onCopy, onRemind, onKeep }: TitlePageProps) {
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null), page = useRef<HTMLDivElement>(null), acts = useRef<HTMLDivElement>(null);
   useKeepFocus(page);
   const step = row.state === "underway" ? stepWord(row) : undefined, pick = (what: () => void) => () => { setMenu(null); what(); };
@@ -110,6 +110,7 @@ export function TitlePage({ row, today, onMove, onNext, onEdit, onDelete, onCopy
       {menu && <Popover x={menu.x} y={menu.y} width={MENU} label={`More for ${row.name}`} onClose={() => setMenu(null)}>
         <MenuItem icon="edit" onClick={pick(() => onEdit(row))}>Edit</MenuItem>
         <MenuItem icon="copy" onClick={pick(() => onCopy(row))}>Copy to send to someone</MenuItem>
+        <MenuItem icon="bell" onClick={pick(() => onRemind(row))}>Remind me about it…</MenuItem>
         {row.state === "underway" && row.kind === "series" && <MenuItem icon="right" onClick={pick(() => onNext(row, true))}>Next season</MenuItem>}
         {row.state === "underway" && <MenuItem icon="stop" onClick={pick(() => onMove(row, "finished", true))}>Stop halfway</MenuItem>}
         {row.state !== "waiting" && <><MenuItem icon="undo" onClick={pick(() => onMove(row, "waiting"))}>{`Back to “${STATE_WORD.waiting}”`}</MenuItem><MenuSep /></>}

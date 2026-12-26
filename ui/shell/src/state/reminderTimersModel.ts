@@ -70,6 +70,9 @@ export const NOTICE_MS = 60_000;
 /** What a reminder that has just come says, when a notice from `appId` is one; anything else is null. */
 export const remindedOf = (appId: string | undefined, text: string): string | null => (appId === REMINDERS_APP && text.startsWith("Reminder: ") && text.length > 10 ? text.slice(10) : null);
 
+/** True for the one notice that tells of several reminders that came while Mini was closed. */
+export const missedOf = (appId: string | undefined, text: string): boolean => appId === REMINDERS_APP && /^While Mini was closed, \d+ reminders came: /.test(text);
+
 export const HOUR_MS = 60 * 60_000;
 /** What "Again in 10 min" and "In 1 hour" set. An unnamed timer is called after its length, so it takes the new one. */
 export const againInput = (text: string, now: number, about?: ReminderAbout, wait: number = AGAIN_MS) => ({ ...(about ? { about } : {}), text: text.replace(/^\d+-(?:minute|hour) timer is up$/, wait === HOUR_MS ? "1-hour timer is up" : "10-minute timer is up"), at: new Date(now + wait).toISOString() });

@@ -353,6 +353,11 @@
   "dev.mini.invoices": {
     "version": "0.1.0",
     "permissions": {
+      "actions.invoke": {
+        "actions": [
+          "platform.reminder.set.v1"
+        ]
+      },
       "storage.kv": {}
     }
   },
@@ -803,6 +808,11 @@
   "dev.mini.vehicles": {
     "version": "0.2.0",
     "permissions": {
+      "actions.invoke": {
+        "actions": [
+          "platform.reminder.set.v1"
+        ]
+      },
       "storage.kv": {}
     }
   },
@@ -821,6 +831,11 @@
   "dev.mini.watchread": {
     "version": "0.2.0",
     "permissions": {
+      "actions.invoke": {
+        "actions": [
+          "platform.reminder.set.v1"
+        ]
+      },
       "storage.kv": {}
     }
   },

@@ -15,7 +15,7 @@ import { goalsHere, type ApprovalRequest, type Context, type ContextsTree, type 
 import { bundledApps, loadBundledApps } from "./bundledApps";
 import { UNDO_WINDOW_MS, getMotion, onMotion, setMotion, type MotionPref } from "@mini/kit";
 import { readAbout } from "@mini/types/reminderAbout";
-import { HOUR_MS, NOTICE_MS, REMINDER_SET, againInput, remindedOf } from "./reminderTimersModel";
+import { HOUR_MS, NOTICE_MS, REMINDER_SET, againInput, missedOf, remindedOf } from "./reminderTimersModel";
 import { namesFromApps } from "./actionNames";
 import { noteWentOff } from "./reminderWent";
 import { api, bootstrap, explain, HostError, hostUrl, invalidateAppSettingsCache, invalidateCoreSettingsCache, isSelfAppSettingsEcho, isSelfCoreSettingsEcho, renewSession, req, shellToken, type BootstrapPayload, type HostStatus, type SessionInfo, type ShellApp } from "../api/client";
@@ -2417,12 +2417,19 @@ export function handleEvent(ev: MiniEvent) {
       const from = s(ev.appId);
       const reminded = remindedOf(from, text);
       if (reminded) {
-        const about = readAbout((view?.params as { about?: unknown } | undefined)?.about);
+        const about = readAbout((view?.params as { about?: unknown } | undefined)?.about), kept = (view?.params as { keep?: unknown } | undefined)?.keep === true;
         const again = (wait?: number) => { api.invoke({ action: REMINDER_SET, input: againInput(reminded, Date.now(), about, wait) }).catch((e) => failToast(e)); };
         // Mini's own words, so no "From Platform tools" under them. Two buttons at most: one about something opens it, any other can wait an hour as well as ten minutes.
         const second = about ? { label: "Open", run: () => { void import("./reminderOpen").then((m) => m.openAbout(about), failToast); } } : { label: "In 1 hour", run: () => again(HOUR_MS) };
-        const shown = toast(text, { icon: "bell", second, private: true, ttl: NOTICE_MS, source: { app: "core" }, action: "Again in 10 min", onAction: () => again() });
-        noteWentOff({ text: reminded, ...(about ? { about } : {}) }, shown, toasts, Date.now(), dismissToast);
+        // One that is kept until done is said again by itself, so its first button is the answer: Done. Put away unanswered, it still waits.
+        const went = { text: reminded, ...(about ? { about } : {}) };
+        const shown = toast(text, { icon: "bell", second, private: true, ttl: NOTICE_MS, source: { app: "core" }, ...(kept ? { action: "Done", onAction: () => { void import("./reminderWent").then((m) => m.dealtWith(m.wentOff.peek().find((w) => w.text === reminded) ?? { ...went, at: Date.now() }), failToast); } } : { action: "Again in 10 min", onAction: () => again() }) });
+        noteWentOff(went, shown, toasts, Date.now(), dismissToast, kept);
+        break;
+      }
+      // The one notice for the reminders that came while Mini was closed: it opens the list, where each of them waits.
+      if (missedOf(from, text)) {
+        toast(text, { icon: "bell", private: true, ttl: NOTICE_MS, source: { app: "core" }, action: "See them", onAction: () => navigate("reminders") });
         break;
       }
       toast(text, {

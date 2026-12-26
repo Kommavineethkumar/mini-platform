@@ -56,9 +56,9 @@ function put(w: Went): void { wentOff.value = [...wentOff.peek().filter((x) => x
 
 /**
  * A reminder has just come, shown as notice `id`. Its notice put away, or answered, before its minute is over was read by the
- * person; one that ran out, was pushed off by newer ones, or was never shown (Do not disturb) still waits.
+ * person; one that ran out, was pushed off by newer ones, or was never shown (Do not disturb) still waits. `kept`: it is kept until done.
  */
-export function noteWentOff(what: Pick<Went, "text" | "about">, id: number, notices: ReadonlySignal<readonly { id: number }[]>, now = Date.now(), putAway?: (id: number) => void): void {
+export function noteWentOff(what: Pick<Went, "text" | "about">, id: number, notices: ReadonlySignal<readonly { id: number }[]>, now = Date.now(), putAway?: (id: number) => void, kept = false): void {
   const w: Went = { ...what, at: now }, most = 4;
   put(w);
   if (!notices.peek().some((t) => t.id === id)) return;
@@ -67,7 +67,8 @@ export function noteWentOff(what: Pick<Went, "text" | "about">, id: number, noti
   const stop = notices.subscribe((all) => {
     if (all.some((t) => t.id === id)) return;
     queueMicrotask(() => away());
-    if (Date.now() - now < NOTICE_MS - 500 && all.length < most) dealtWith(w);
+    // One that is kept until done is answered only by "Done": put away, it waits and is said again.
+    if (!kept && Date.now() - now < NOTICE_MS - 500 && all.length < most) dealtWith(w);
     queueMicrotask(() => stop());
   });
 }
