@@ -77,7 +77,8 @@ export function sectionsOf(text: string, name: string, tree: Tree | null, shape:
       let last = Math.max(first, lineIndex(lines, Math.max(p.start, end - 1)));
       if (ext === "py" || ext === "pyi") last = pythonEnd(lines, lineIndex(lines, p.from), last);
       else if (ext === "go") last = goEnd(lines, first, last);
-      while (last > first && !lines[last]?.text.trim()) last--;
+      // A heading keeps the empty lines before the next one: who writes there is still under it.
+      if (rule.kind !== "heading") while (last > first && !lines[last]?.text.trim()) last--;
       end = lines[last]?.to ?? end;
     }
     const at = lines[p.line - 1];
