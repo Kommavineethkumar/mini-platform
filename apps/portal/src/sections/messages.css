@@ -301,7 +301,7 @@ button.msg-mark:focus-visible { outline: 2px solid var(--focus-ring); outline-of
 .msg-item[data-goes-on] > .msg-meta > .msg-who { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 @media (hover: hover) and (pointer: fine) {
   :root:not([data-pointer="coarse"]) .msg-item[data-goes-on] > .msg-meta {
-    position: absolute; z-index: 1; top: calc(-1 * var(--sp-3)); inset-inline-end: var(--sp-4); padding: var(--sp-05) var(--sp-2); opacity: 0; pointer-events: none;
+    position: absolute; top: calc(-1 * var(--sp-3)); inset-inline-end: var(--sp-4); padding: var(--sp-05) var(--sp-2); opacity: 0; pointer-events: none;
     background: var(--c-pop-c, var(--pop)); border-radius: var(--r-pill); box-shadow: var(--pop-shadow); transition: opacity var(--dur-fast) var(--ease);
   }
   /* At the free end of the row, so it lies over no words unless the bubble is a wide one. */
@@ -311,11 +311,12 @@ button.msg-mark:focus-visible { outline: 2px solid var(--focus-ring); outline-of
 /* Code in a message, on a ground of its own inside the bubble. It scrolls sideways, so its lines stay the lines that were pasted. */
 .msg-body[data-code] { display: flex; flex-direction: column; min-width: 0; }
 .msg-code { position: relative; min-width: 0; margin: var(--sp-1) 0; padding-inline-end: calc(var(--hit-sm) + var(--sp-1)); border-radius: var(--r-md); background: var(--ground); color: var(--ink); box-shadow: inset 0 0 0 1px var(--hair2); }
-.msg-code pre { margin: 0; padding: var(--sp-2) var(--sp-25); overflow-x: auto; white-space: pre; font-size: var(--fs-sm); line-height: var(--lh); border-radius: inherit; }
-.msg-code pre:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.msg-code pre { margin: 0; width: max-content; padding: var(--sp-2) var(--sp-25); white-space: pre; font-size: var(--fs-sm); line-height: var(--lh); }
+.msg-code > section { overflow-x: auto; border-radius: inherit; }
+.msg-code > section:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .msg-code code, .msg-tick { font-family: var(--mono); }
 .msg-code > .ib { position: absolute; top: var(--sp-05); inset-inline-end: var(--sp-05); background: var(--ground); }
-.msg-tick { padding: 0 var(--sp-05); border-radius: var(--r-xs); background: color-mix(in srgb, currentColor 12%, transparent); font-size: .92em; }
+.msg-tick { padding: 0 var(--sp-05); border-radius: var(--r-xs); background: color-mix(in srgb, currentColor 12%, transparent); font-size: var(--fs-sm); }
 /* All of a long message, or its start again. */
 .msg-more-words { align-self: flex-start; min-height: var(--hit-sm); padding: 0 var(--sp-25); border: 0; border-radius: var(--r-pill); background: transparent; color: var(--progress-ink); font: inherit; font-size: var(--fs-sm); cursor: pointer; }
 .msg-item[data-mine] .msg-more-words { align-self: flex-end; }

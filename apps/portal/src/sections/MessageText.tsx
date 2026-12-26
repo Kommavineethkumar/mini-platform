@@ -14,7 +14,8 @@ function Code({ code }: { code: string }) {
   };
   return <div class="msg-code">
     {/* A long line is read by scrolling, with the arrow keys too. */}
-    <pre tabIndex={0} role="region" aria-label="Code"><code>{code}</code></pre>
+    {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a line wider than the bubble is scrolled with the keyboard */}
+    <section tabIndex={0} aria-label="Code"><pre><code>{code}</code></pre></section>
     <IconButton icon="copy" label="Copy code" onClick={() => void copy()} />
   </div>;
 }
