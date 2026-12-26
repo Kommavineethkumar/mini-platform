@@ -62,6 +62,16 @@ it("asks while the starter apps are still going in: six goals in sight, the rest
   expect(document.activeElement).toBe(root.querySelectorAll("[data-goal]")[6]);
 });
 
+it("keeps the goals where they are while the starter apps go in: what stands above them is there from the start", async () => {
+  const above = () => root.querySelector("[data-recovery]");
+  const others = () => [...root.querySelectorAll("button")].some((b) => b.textContent?.includes("Bring things from other apps"));
+  expect(others()).toBe(true);
+  const before = above();
+  await finishInstall("dashboard");
+  expect(others()).toBe(true);
+  expect(!!above()).toBe(!!before);
+});
+
 it("puts a goal's apps first and opens them side by side before the rest are in", async () => {
   await press(goalButton("read"));
   expect(goalButton("read").textContent).toContain("Getting Reader and Notes ready");
