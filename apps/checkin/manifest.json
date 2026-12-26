@@ -7,7 +7,7 @@
     "id": "mini",
     "name": "Mini"
   },
-  "description": "Agree on check-in days and on questions of your team’s own, share project check-ins, reply to them, see what is in the way and who is helping, ask a teammate about a blocker and get a one-press answer, bring it to a meeting so that everyone sees where it will be talked about, turn a blocker into a task, hand over what is yours before you are away, not wait for whoever is away, go round them together, and sign off a release.",
+  "description": "Agree on check-in days and on questions of your team’s own, share project check-ins, reply to them, thank a teammate and keep what went well, set goals and say with a check-in how they moved, see what is in the way and who is helping, ask a teammate about a blocker and get a one-press answer, bring it to a meeting so that everyone sees where it will be talked about, turn a blocker into a task, hand over what is yours before you are away, not wait for whoever is away, go round them together, and sign off a release.",
   "icon": "icon.svg",
   "category": "productivity",
   "entry": {
@@ -425,6 +425,393 @@
         },
         "required": [
           "checkin"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "checkin.goals.list.v1",
+      "title": "Read goals and how they moved",
+      "description": "Lists the goals kept in Check-ins, in the project or workspace in front: where each one is, how sure people are, what is in its way and the last ten changes. Use this when the person asks how their goals stand, or before checkin.goal.say.v1. In a project `known` is false until Check-ins has been open there on this computer. Say how a goal does, never how somebody does.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "goal": {
+            "type": "string",
+            "description": "Only this goal, by its id"
+          },
+          "ended": {
+            "type": "boolean",
+            "description": "true to list the finished ones too"
+          }
+        },
+        "required": []
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "known": {
+            "type": "boolean",
+            "description": "false when this computer has not read them yet, which is not the same as there being none"
+          },
+          "goals": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "description": "Its id"
+                },
+                "title": {
+                  "type": "string",
+                  "description": "What is to be reached"
+                },
+                "doneLooksLike": {
+                  "type": "string",
+                  "description": "What done looks like, in people’s words"
+                },
+                "lookedAfterBy": {
+                  "type": "string",
+                  "description": "Who looks after it"
+                },
+                "linkedTo": {
+                  "type": "object",
+                  "description": "The project goal it stands for elsewhere in Mini",
+                  "properties": {
+                    "app": {
+                      "type": "string",
+                      "description": "home or dashboard"
+                    },
+                    "goal": {
+                      "type": "string",
+                      "description": "That goal’s id there"
+                    }
+                  }
+                },
+                "from": {
+                  "type": "string",
+                  "description": "Its first day, YYYY-MM-DD"
+                },
+                "to": {
+                  "type": "string",
+                  "description": "Its last day, YYYY-MM-DD"
+                },
+                "now": {
+                  "type": "string",
+                  "description": "Where it is, in words"
+                },
+                "percent": {
+                  "type": "number",
+                  "description": "How much of the way is gone"
+                },
+                "sure": {
+                  "type": "string",
+                  "description": "How sure whoever spoke last is that it is reached in time"
+                },
+                "lastSaid": {
+                  "type": "string",
+                  "description": "When it was last talked about"
+                },
+                "state": {
+                  "type": "string",
+                  "description": "On the way, not begun, finished, or nobody has talked about it lately"
+                },
+                "inTheWay": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "What is in its way now"
+                },
+                "changes": {
+                  "type": "array",
+                  "description": "The newest first",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "day": {
+                        "type": "string",
+                        "description": "YYYY-MM-DD"
+                      },
+                      "who": {
+                        "type": "string",
+                        "description": "Who said it"
+                      },
+                      "at": {
+                        "type": "string",
+                        "description": "Where it was then"
+                      },
+                      "sure": {
+                        "type": "string",
+                        "description": "How sure they were"
+                      },
+                      "note": {
+                        "type": "string",
+                        "description": "Their words"
+                      },
+                      "lines": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        },
+                        "description": "What was finished for it"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "untrusted": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "known",
+          "goals"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "checkin.goal.say.v1",
+      "title": "Say where a goal is",
+      "description": "In the person’s own workspace only. Writes down where one of their goals is now and how sure they are of it. Use this when they say how a goal moved. In a team’s project it is refused: there the person says it in Check-ins, where the team sees that it was them. Find the goal with checkin.goals.list.v1.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "goal": {
+            "type": "string",
+            "description": "The goal’s id, from checkin.goals.list.v1"
+          },
+          "value": {
+            "type": "number",
+            "description": "Where it is now, for a goal with a number or a percent. The whole amount, not the change"
+          },
+          "done": {
+            "type": "boolean",
+            "description": "For a goal that is done or not done"
+          },
+          "sure": {
+            "type": "string",
+            "enum": [
+              "likely",
+              "maybe",
+              "unlikely"
+            ],
+            "description": "Whether it will be reached in time, in the person’s own view. As they last said when left out"
+          },
+          "note": {
+            "type": "string",
+            "description": "A few words of theirs, at most 280 characters"
+          },
+          "checkin": {
+            "type": "string",
+            "description": "The id of the check-in it goes with, from checkin.list.v1"
+          },
+          "takeBack": {
+            "type": "string",
+            "description": "Only from an undo: the change to take back"
+          }
+        },
+        "required": [
+          "goal"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "goal": {
+            "type": "string",
+            "description": "The goal’s title"
+          },
+          "now": {
+            "type": "string",
+            "description": "Where it is now, in words"
+          },
+          "sure": {
+            "type": "string",
+            "description": "How sure they are"
+          },
+          "reached": {
+            "type": "boolean",
+            "description": "Whether it has come all the way. The person finishes it in Check-ins"
+          },
+          "undo": {
+            "type": "object",
+            "description": "How to take this back: one of Check-ins’ own actions and its input",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "required": [
+          "goal",
+          "now",
+          "sure",
+          "reached"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "checkin.highlights.list.v1",
+      "title": "Read highlights and thanks",
+      "description": "Lists the finished lines that were marked as highlights and the thanks people gave, newest first, in the project or workspace in front. Use this when the person asks what went well, or writes a review or a report. For whole check-ins, use checkin.list.v1. In a project `known` is false until Highlights has been open on this computer.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "since": {
+            "type": "string",
+            "description": "Only from check-ins of this day on, like 2026-12-01 (YYYY-MM-DD)"
+          },
+          "until": {
+            "type": "string",
+            "description": "Only up to and including this day (YYYY-MM-DD)"
+          },
+          "query": {
+            "type": "string",
+            "description": "Words that must all be in the line, the thanks or a name"
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 200,
+            "description": "At most this many. 50 when left out"
+          }
+        },
+        "required": []
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "known": {
+            "type": "boolean",
+            "description": "false when this computer has not read them yet, which is not the same as there being none"
+          },
+          "highlights": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "checkin": {
+                  "type": "string",
+                  "description": "The id of the check-in it is from"
+                },
+                "day": {
+                  "type": "string",
+                  "description": "The day of that check-in, YYYY-MM-DD"
+                },
+                "line": {
+                  "type": "string",
+                  "description": "The line as it was written. Empty when the thanks were for the whole check-in"
+                },
+                "author": {
+                  "type": "string",
+                  "description": "Who wrote the line"
+                },
+                "mine": {
+                  "type": "boolean",
+                  "description": "Whether it is the person’s own"
+                },
+                "highlight": {
+                  "type": "boolean",
+                  "description": "Whether somebody marked it, and not only gave thanks"
+                },
+                "thanks": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "Who gave thanks, with their words"
+                }
+              }
+            }
+          },
+          "more": {
+            "type": "number",
+            "description": "How many more fit what was asked"
+          },
+          "untrusted": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "known",
+          "highlights",
+          "more"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "checkin.highlight.set.v1",
+      "title": "Keep a finished line as a highlight",
+      "description": "In the person’s own workspace only. Marks a finished line of one of their check-ins as a highlight, or takes the mark off. Use this when they want to remember something they did. In a team’s project it is refused: there the person marks it, or thanks a teammate, in Check-ins. Find the check-in with checkin.list.v1.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "checkin": {
+            "type": "string",
+            "description": "The check-in’s id, from checkin.list.v1"
+          },
+          "line": {
+            "type": "string",
+            "description": "One line of what got done, as it was written"
+          },
+          "on": {
+            "type": "boolean",
+            "description": "false to take the mark off. true when left out"
+          }
+        },
+        "required": [
+          "checkin",
+          "line"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "highlight": {
+            "type": "boolean",
+            "description": "Whether the line is a highlight now"
+          },
+          "line": {
+            "type": "string",
+            "description": "The line"
+          },
+          "undo": {
+            "type": "object",
+            "description": "How to take this back: one of Check-ins’ own actions and its input",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "required": [
+          "highlight",
+          "line"
         ]
       },
       "sideEffect": "local",
@@ -914,7 +1301,7 @@
     },
     {
       "id": "actions.invoke",
-      "reason": "Read tasks, your meetings, Agent runs, Focus sessions, notes and their to-dos to draft check-ins, and add a blocker or an Up next line to the Board or a blocker to the list of a meeting you pick, in your notes or, when you choose it, the one everyone in the meeting sees, or take it back, only when you press, look up the next shared meetings when you bring a blocker to one, see on your own schedule whether you are about to be away so that you can hand over first and who else there says they are away so that nobody waits for them, and show your own check-in reminder when you turned it on"
+      "reason": "Read tasks, your meetings, Agent runs, Focus sessions, notes and their to-dos to draft check-ins, read your project's goals on Home and the Dashboard so that you can use one here, and add a blocker or an Up next line to the Board or a blocker to the list of a meeting you pick, in your notes or, when you choose it, the one everyone in the meeting sees, or take it back, only when you press, look up the next shared meetings when you bring a blocker to one, see on your own schedule whether you are about to be away so that you can hand over first and who else there says they are away so that nobody waits for them, and show your own check-in reminder when you turned it on"
     },
     {
       "id": "shell.views",

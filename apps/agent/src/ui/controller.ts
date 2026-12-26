@@ -124,6 +124,8 @@ import { SkillAddActions } from "./controllerSkillAdd";
 import { ideaUntouched } from "@mini/types";
 import { IdeaActions } from "./controllerIdeas";
 import { SkillKeepActions } from "./controllerSkillKeep";
+import { PROMPT_LIMITS } from "../core/promptLibrary";
+import { PromptActions } from "./controllerPrompts";
 import { SetupActions } from "./controllerSetups";
 import { appSetupId } from "../core/harness/app";
 import { setupForTask } from "../core/harness/board";
@@ -270,7 +272,7 @@ const TEMPLATES_KEY = "ui:promptTemplates";
 const isPrompt = (t: unknown): t is PromptTemplate => !!t && typeof (t as PromptTemplate).name === "string" && typeof (t as PromptTemplate).body === "string";
 /** The answers the person kept (core/kept-answers.ts). */
 const KEPT_ANSWERS_KEY = "ui:keptAnswers";
-const MAX_TEMPLATES = 50;
+const MAX_TEMPLATES = PROMPT_LIMITS.count;
 const MAX_PINS = 20;
 const MAX_RULES = 100;
 const partId = (prefix: string) => `${prefix}_${globalThis.crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`;
@@ -579,6 +581,8 @@ export class Controller {
   readonly ideas: IdeaActions;
   /** Setups (core/setups.ts): the saved choices for one kind of work, picked from the Mode menu's sheet or ⌘K. */
   readonly setups: SetupActions;
+  /** The prompt library (controllerPrompts.ts). */
+  readonly prompts: PromptActions;
   /** The work panel of a setup that says how to work (core/harness/): what is filled in, the time given, choices, lessons. */
   readonly workPanel: PanelActions;
   /** Automatic checks (core/ready-hooks.ts): the ready-made hooks, what they did, and a project's own commands. */
@@ -869,6 +873,11 @@ export class Controller {
       defaults: () => { const { mode, interactionMode } = readSettings(this.mini.settings); return { mode, interactionMode }; },
       newId: () => partId("su"),
       view: (target) => { try { this.mini.ui.openView(target as never); } catch { this.mini.ui.toast?.("Builder is not available here."); } },
+    });
+    this.prompts = new PromptActions({
+      kv: mini.kv, getState: () => this.state, set: (patch) => this.set(patch), isDisposed: () => this.disposed, newId: () => partId("tpl"), now: () => Date.now(),
+      change: (edit) => this.changePrompts(edit, true), reload: () => this.loadTemplates(), toChat: () => this.leavePage?.(),
+      takenNames: () => [...UI_SLASH_COMMANDS, ...BUILTIN_TEMPLATES, ...(this.state.skills ?? [])].map((x) => x.name),
     });
     this.workPanel = new PanelActions({
       kv: platform.store, getState: () => this.state, set: (patch) => this.set(patch), isDisposed: () => this.disposed,
@@ -9502,6 +9511,7 @@ export class Controller {
   private templateLoad = 0;
   private async loadTemplates() {
     const generation = ++this.templateLoad;
+    void this.prompts.load();
     const context = this.memoryContext();
     try {
       const list = await this.mini.kv.get<PromptTemplate[]>(TEMPLATES_KEY);
@@ -9517,10 +9527,14 @@ export class Controller {
    * Changes the saved prompts as they are stored now. The list on screen can lack some: it may not have loaded, and a "/" command
    * file hides a prompt of its name.
    */
-  private async changePrompts(change: (list: PromptTemplate[]) => PromptTemplate[]): Promise<void> {
+  private async changePrompts(change: (list: PromptTemplate[]) => PromptTemplate[], show = false): Promise<void> {
     const stored = await this.mini.kv.get<unknown>(TEMPLATES_KEY);
     const odd = leftOut(stored, isPrompt, "Your saved prompts");
-    await this.mini.kv.set(TEMPLATES_KEY, [...change(((stored ?? []) as unknown[]).filter(isPrompt)), ...odd]);
+    const next = change(((stored ?? []) as unknown[]).filter(isPrompt));
+    await this.mini.kv.set(TEMPLATES_KEY, [...next, ...odd]);
+    if (!show || this.disposed) return;
+    const files = this.state.templates.filter((t) => t.id.startsWith("file:"));
+    this.set({ templates: [...files, ...next.filter((t) => !files.some((f) => f.name === t.name))] });
   }
 
   /** Save one of the person's prompt templates; one with the same name is replaced. */
@@ -9566,7 +9580,8 @@ export class Controller {
   // ---------------------------------------------------------------- kept answers (core/kept-answers.ts)
 
   private undoCount = 0;
-  private offerUndo(text: string, undo: () => Promise<void>) {
+  /** Say what was just taken away, with Undo over the message box (UndoNote.tsx). */
+  offerUndo(text: string, undo: () => Promise<void>) {
     this.set({ undoNote: { id: ++this.undoCount, text, undo } });
   }
 

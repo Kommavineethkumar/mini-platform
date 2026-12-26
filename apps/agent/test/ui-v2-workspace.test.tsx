@@ -180,7 +180,7 @@ describe("2 · Composer: slash commands and templates", () => {
     expect(options("Skills and commands")).toEqual(expect.arrayContaining(["/plan[what to plan]", "/compact[focus]", "/triage"]));
     expect(options("Skills and commands").some((o) => o.startsWith("/review-changes"))).toBe(true);
     await type(input(), "/pl");
-    expect(options("Skills and commands").map((o) => o.replace(/[[<].*$/, ""))).toEqual(["/plan", "/plan-feature"]);
+    expect(options("Skills and commands").map((o) => o.replace(/[[<].*$/, ""))).toEqual(["/plan", "/plan-feature", "Plan my day/plan-my-day", "Plan a trip/plan-a-trip"]);
     const selected = () => root.querySelector('[role="option"][aria-selected="true"] .l')!.textContent;
     expect(selected()).toContain("/plan");
     await key(input(), "ArrowDown");

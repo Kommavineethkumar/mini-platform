@@ -11,7 +11,7 @@
 // Everything is worked out on the host's device from the board, and who was here is kept on that device only. Nothing is
 // sent anywhere, and nothing here is shown to anyone but the host. Hidden votes stay hidden here too.
 import type { Card, CardReaction, Entry, Item, Kind, Person, Stack, Vote } from "./model";
-import { LANES } from "./model";
+import { layoutOf, shownLane } from "./laneItems";
 import { onDevice } from "./kept";
 
 /** Creative's own Labs switch, in its manifest (default off). */
@@ -211,7 +211,8 @@ export function hostNotesOf(input: NotesInput): HostNotes {
     for (const v of votes) touch(v.card, v.by.id);
     for (const r of reacts) touch(r.card, r.by.id);
     for (const s of stacks) touch(s.onto, s.by.id);
-    const laneTitle = (lane: string) => (LANES[kind].find((l) => l.id === lane) ?? LANES[kind][0])?.title ?? "";
+    const layout = layoutOf(entries, kind);
+    const laneTitle = (lane: string) => layout.lanes.find((l) => l.id === shownLane(layout, lane))?.title ?? "";
     drew = [...around.entries()]
       .flatMap(([id, s]) => { const c = cards.get(id); return c ? [{ id, text: c.text, lane: laneTitle(c.lane), people: s.size, at: c.at }] : []; })
       .sort((a, b) => b.people - a.people || a.at - b.at)

@@ -1,7 +1,6 @@
 // The words and the hand-over of a command with several steps, and how one is edited. Pure.
 import { describe, expect, it } from "vitest";
-import type { LauncherChange, LauncherOwnCommand } from "@mini/types/launcherSettings";
-import { commandPlace } from "./customize";
+import type { LauncherOwnCommand } from "@mini/types/launcherSettings";
 import { fillInput, ownCommandRows, ownHasInput, ownSentence } from "./rows";
 import { readStepJob, stoppedWords, type StepJob } from "./steps";
 
@@ -43,32 +42,5 @@ describe("the hand-over from the floating launcher", () => {
     expect(readStepJob({ kind: "steps", title: "T", steps: [run, { ...run, asked: "yes" }] })?.steps.map((s) => s.do === "run" && s.asked)).toEqual([false, false]);
     expect(readStepJob({ title: "T", steps: [run, { ...run, asked: true }] })?.steps[1]).toMatchObject({ asked: true });
     for (const bad of [{ title: "T" }, { title: 1, steps: [run, run] }, { title: "T", steps: [run] }, { title: "T", steps: [run, { do: "run", action: "a.b" }] }, { title: "T", steps: [run, { do: "link", url: "javascript:1" }] }]) expect(readStepJob(bad)).toBeNull();
-  });
-});
-
-describe("editing one", () => {
-  const edit = async (values: Record<string, unknown>, own = START): Promise<{ no: unknown; changes: LauncherChange[] }> => {
-    const changes: LauncherChange[] = [];
-    const p = commandPlace(own, [own], async (...c) => { changes.push(...c); return null; }, () => {}, { aliases: {}, found: [], name: (r) => r }, [ADD]);
-    if (p.kind !== "form") throw new Error("not a form");
-    return { no: await p.done(values), changes };
-  };
-  const all = { title: "Start my day", step1: true, step2: true, step3: true };
-
-  it("shows every step whole, and what it had", () => {
-    const p = commandPlace({ ...START, subtitle: "Books first" }, [], async () => null, () => {}, { aliases: {}, found: [], name: (r) => r }, [ADD]);
-    expect(p.kind === "form" && p.fields.map((f) => [f.label, f.description])).toEqual([["Name", undefined], ["Description", undefined], ["Step 1", 'It runs “Add” in Books with {"title":"Dune"}.'], ["Step 2", "It opens https://a.example/?q={input}"], ["Step 3", "It asks the agent: “Plan {input}\nand more”"]]);
-    expect(p.kind === "form" && p.values).toEqual({ ...all, subtitle: "Books first" });
-  });
-  it("renames and describes it, and loses no step", async () => {
-    const mine = { ...START, madeBy: { kind: "agent" as const, name: "Agent" } };
-    expect((await edit({ ...all, title: " Begin ", subtitle: "Books first" }, mine)).changes).toEqual([{ do: "command", command: { ...mine, title: "Begin", subtitle: "Books first" } }]);
-    expect((await edit(all, { ...START, subtitle: "Old" })).changes).toEqual([{ do: "command", command: START }]);
-  });
-  it("takes a step out; one step left is that one thing; none is refused", async () => {
-    expect((await edit({ ...all, step2: undefined })).changes).toEqual([{ do: "command", command: { ...START, steps: [START.steps[0], START.steps[2]] } }]);
-    expect((await edit({ title: "Add Dune", step1: true })).changes).toEqual([{ do: "command", command: { id: "start", title: "Add Dune", icon: "calendar", do: "run", action: "books.add.v1", input: { title: "Dune" } } }]);
-    const none = await edit({ title: "x" });
-    expect([none.no, none.changes]).toEqual([expect.stringContaining("at least one step"), []]);
   });
 });

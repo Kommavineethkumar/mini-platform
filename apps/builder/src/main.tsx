@@ -12,7 +12,7 @@ import { SKETCHES_KEY } from "./core/arrivedSketch";
 import { ORIGINS_KEY } from "./core/seed";
 import { ASKS_KEY } from "./core/ask";
 import { canvasShelf } from "./core/kitShelf";
-import { CHAT_WIDTH_KEY } from "./core/chatWidth";
+import { CHAT_OPEN_KEY, CHAT_WIDTH_KEY, NO_MODEL_KEY } from "./core/chatWidth";
 import { type TypedBook, TYPED_KEY } from "./core/typedWords";
 import { START_PREFS_KEY, type StartPrefs } from "./core/startPrefs";
 import { TRAIL_BOOK_KEY } from "./core/trail";
@@ -130,10 +130,10 @@ async function boot() {
     request,
     fixtures: (appId) => templateById(appId)?.fixture,
   })));
-  // Read beside the draft, so the first frame already has the chat at the person's own width.
-  const keptWidth: Promise<unknown> = inside ? mini.kv.get(CHAT_WIDTH_KEY).catch(() => null) : Promise.resolve(null);
+  // Read beside the draft, so the first frame already has the chat at the person's own width, open or not, and Start the way it was.
+  const kept = Promise.all([CHAT_WIDTH_KEY, CHAT_OPEN_KEY, NO_MODEL_KEY].map((key): Promise<unknown> => (inside ? mini.kv.get(key).catch(() => null) : Promise.resolve(null))));
   const draft = await openInitialDraft(inside, store);
-  const chatWidth = await keptWidth;
+  const [chatWidth, chatOpen, noModel] = await kept;
   let themeNow: "light" | "dark" = inside && mini.theme === "dark" ? "dark" : document.documentElement.classList.contains("dark") ? "dark" : "light";
   const listeners: Array<(t: "light" | "dark") => void> = [];
   if (inside) mini.on("theme", (t) => { themeNow = t === "dark" ? "dark" : "light"; listeners.forEach((f) => f(themeNow)); });
@@ -200,8 +200,11 @@ async function boot() {
       onViewParams: (f: (params: unknown) => void | Promise<void>) => mini.onViewParams((params) => f(params)),
       handoffsSeen: { get: () => mini.kv.get(HANDOFF_SEEN_KEY), set: (ids: string[]) => mini.kv.set(HANDOFF_SEEN_KEY, ids) },
       startPrefs: { get: () => mini.kv.get(START_PREFS_KEY), set: (prefs: StartPrefs) => mini.kv.set(START_PREFS_KEY, prefs) },
+      starters: mini.kv as unknown as KvLike,
       typedWords: { get: () => mini.kv.get(TYPED_KEY), set: (book: TypedBook) => mini.kv.set(TYPED_KEY, book) },
       chatWidth: { kept: chatWidth, set: (width: number | null) => mini.kv.set(CHAT_WIDTH_KEY, width) },
+      chatOpen: { kept: chatOpen, set: (on: boolean) => mini.kv.set(CHAT_OPEN_KEY, on) },
+      noModel: { kept: noModel, set: (none: boolean) => mini.kv.set(NO_MODEL_KEY, none) },
       // Trail (Labs, core/trail.ts): the path each app made from a hand-off came by, kept on this device.
       trails: { get: () => mini.kv.get(TRAIL_BOOK_KEY), set: (book: TrailEntry[]) => mini.kv.set(TRAIL_BOOK_KEY, book) },
       // Trail (Labs): who is at a stop now, asked of Canvas and Creative over `work.here` while the trail is on screen.

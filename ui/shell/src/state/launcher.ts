@@ -19,6 +19,13 @@ import { tapPair } from "./pair";
 const PIN_KEY = "mini.sidebar.pinnedApps";
 const RECENT_KEY = "mini.apps.recent";
 const SETTING = "sidebar.pinnedApps";
+export const PINS_SETTING = SETTING;
+/** What a change of the pins saves. With spaces (state/spaces.ts) the pins are the apps of the space in front, and both go in one write. */
+export const pinSave: { keep: (ids: string[]) => Record<string, unknown> } = { keep: (ids) => ({ [SETTING]: ids }) };
+/** Keep the pins on this device for the next start's first draw. */
+export const keepPinsHere = (list: string[]): void => write(PIN_KEY, list);
+/** The lines of tiles the pins may take in the sidebar: one, or more once the person has arranged them in folders or spaces. */
+export const pinRowsWanted = signal(1);
 const ls = typeof localStorage === "undefined" ? undefined : localStorage;
 const read = <T>(k: string, d: T): T => { try { const v = ls?.getItem(k); return v == null ? d : (JSON.parse(v) as T); } catch { return d; } };
 const write = (k: string, v: unknown) => { if (PREVIEW) return; /* a gallery preview shares the person's storage and writes none */ try { ls?.setItem(k, JSON.stringify(v)); } catch { /* private mode */ } };
@@ -28,7 +35,7 @@ const storage: LauncherStorage = {
   loadPinned: () => ids(read<unknown>(PIN_KEY, null)),
   savePinned(list) {
     write(PIN_KEY, list);
-    void api.saveCoreSettings({ [SETTING]: list }).catch((e) => console.warn("[mini] could not save sidebar.pinnedApps", e));
+    void api.saveCoreSettings(pinSave.keep(list)).catch((e) => console.warn("[mini] could not save sidebar.pinnedApps", e));
   },
   loadRecent: () => ids(read<unknown>(RECENT_KEY, [])) ?? [],
   saveRecent: (list) => write(RECENT_KEY, list),
@@ -141,7 +148,7 @@ export const launcherApps = computed<ShellApp[]>(() => {
 });
 
 /** How many pinned apps fit the sidebar at this window height. */
-export const appSlots = computed(() => pinSlots(winH.value));
+export const appSlots = computed(() => pinSlots(winH.value, undefined, pinRowsWanted.value));
 
 /** What the sidebar draws and what only the launcher reaches (its button shows `hidden.length`). */
 export const sidebarAppSet = computed(() => sidebarApps(launcherApps.value, launcher.pinned.value, appSlots.value));

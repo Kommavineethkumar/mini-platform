@@ -54,12 +54,12 @@ const thrown = (e: unknown): Error => {
 };
 
 /** Publish the note, or bring its page up to date. `as`: its words with the sources written another way, and which way. Resolves what is kept; throws in plain words, and then nothing kept has changed. */
-export async function publishNote(deps: PageDeps, note: { id: string; title: string; text: string }, org: string, was: PageRecord | null, waiting?: (now: boolean) => void, as?: { content: string; how: string }): Promise<PageRecord> {
+export async function publishNote(deps: PageDeps, note: { id: string; title: string; text: string }, org: string, was: PageRecord | null, waiting?: (now: boolean) => void, as?: { content: string; how?: string }): Promise<PageRecord> {
   const r = await deps.call(PUBLISH, { title: note.title, content: as?.content ?? note.text, ...(was ? { pageId: was.pageId, revision: was.revision } : {}) }, waiting).catch((e) => { throw thrown(e); });
   const out = r.status === "ok" && isRecord(r.output) ? r.output : null;
   if (!out) throw new Error(wrong(r));
   if (typeof out.pageId !== "string" || typeof out.revision !== "number") throw new Error("The Portal answered something Notes cannot read.");
-  const record: PageRecord = { pageId: out.pageId, revision: out.revision, org, at: (deps.now ?? Date.now)(), text: textMark(note.text), ...(as ? { sources: as.how } : {}) };
+  const record: PageRecord = { pageId: out.pageId, revision: out.revision, org, at: (deps.now ?? Date.now)(), text: textMark(note.text), ...(as?.how ? { sources: as.how } : {}) };
   await deps.kv.set(pageRecordKey(note.id), record).catch(() => { throw new Error("The page is published, but Notes could not keep which one it is. You can change or take it down in the Portal, under Shared."); });
   return record;
 }
