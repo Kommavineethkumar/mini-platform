@@ -286,6 +286,16 @@ it("keeps the words on screen when a teammate stops sharing the file being looke
   expect(pane()?.textContent).toContain("Agenda.md was taken off the list. Copies people saved stay with them.");
 });
 
+it("keeps the comment that was being written when a teammate stops sharing the file", async () => {
+  await mount();
+  const file = await bens("Agenda.md", "# Agenda");
+  await openShelf(); await pick("Agenda.md");
+  await type(pane()?.querySelector("textarea") ?? null, "Fine by me, but Tuesday");
+  await act(() => { server.drop("ws1", SHELF_ROOM, file.id); }); await settle();
+  expect(pane()?.textContent).toContain("Agenda.md was taken off the list. Copies people saved stay with them.");
+  expect(pane()?.querySelector(".shelf-unsent")?.textContent).toBe("You started a comment here. It was not sent. Copy it if you want to keep it.Fine by me, but Tuesday");
+});
+
 it("takes comments, newest last, and lets each person delete only their own", async () => {
   await mount();
   const file = await bens("Agenda.md", "# Agenda");

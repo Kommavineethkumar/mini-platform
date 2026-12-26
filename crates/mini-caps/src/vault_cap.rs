@@ -29,6 +29,7 @@ impl Capability for VaultCap {
         &[
             "status",
             "list",
+            "health",
             "fill",
             "use",
             "totpCode",
@@ -41,7 +42,7 @@ impl Capability for VaultCap {
     }
     fn op_side_effect(&self, op: &str) -> SideEffect {
         match op {
-            "status" | "list" | "generatePassword" | "checkPassword" => SideEffect::None,
+            "status" | "list" | "health" | "generatePassword" | "checkPassword" => SideEffect::None,
             "create" | "saveLogin" => SideEffect::Local,
             "delete" => SideEffect::Destructive,
             "fill" | "use" | "totpCode" => SideEffect::External,
@@ -80,6 +81,14 @@ impl Capability for VaultCap {
                     })
                     .await?;
                     json(json!({ "items": items, "locked": locked }))
+                }
+                // How good each saved password is and which are the same, by item id: never a password or anything one could be found by.
+                "health" => {
+                    if matches!(call.actor, Actor::Agent { .. } | Actor::External { .. }) {
+                        return Err(MiniError::forbidden("agents may not read how strong saved passwords are"));
+                    }
+                    let dir = call.env.profile_dir();
+                    json(blocking(move || crate::vault_health::health(&Vault::open(&dir)?)).await?)
                 }
                 "totpCode" => {
                     if matches!(call.actor, Actor::Agent { .. } | Actor::External { .. }) {
@@ -381,6 +390,8 @@ fn check_password(password: &str) -> Value {
     if unique <= 2 {
         entropy = entropy.min(count as f64);
     }
+    // The same password gets the same word here and in `health`, which also knows words, runs and repeats.
+    entropy = entropy.min(crate::vault_health::rate(password, &[]).bits);
     let score = if entropy < 28.0 {
         0
     } else if entropy < 36.0 {

@@ -110,6 +110,17 @@ const NATIVE = [
     iconFiles: [["tools/icons/LICENSE-Lucide.txt", "ISC"], ["tools/icons/LICENSE-Feather.txt", "MIT"]],
     note: "ISC for Lucide; MIT for the glyphs derived from Feather. Both ask that the copyright notice and permission notice stay with copies: they are reproduced here.",
   },
+  // The names and words of the emoji that Notes offers as icons of a note: only that list, copied into one file of the app.
+  {
+    name: "emojibase-data", ecosystem: "native", source: "icons", license: "MIT",
+    via: "Names and search words of emoji generated into apps/notes/src/look/emojiData.ts from emojibase-data (MIT)",
+    platforms: ["linux", "macos", "windows"], usedBy: ["apps/notes"],
+    version: () => (readFileSync(join(ROOT, "apps/notes/src/look/emojiData.ts"), "utf8").match(/emojibase-data (\d[^\s]*)/) ?? [])[1] ?? "?",
+    homepage: "https://emojibase.dev",
+    repository: "https://github.com/milesj/emojibase",
+    iconFiles: [["apps/notes/src/look/LICENSE-emojibase.txt", "MIT"]],
+    note: "MIT asks that the copyright notice and permission notice stay with copies: they are reproduced here.",
+  },
   // Fonts. The UI kit and relay web client each ship a copy of the same Latin variable fonts.
   // Each entry is audited: the licence must be one POLICY.fonts accepts,
   // Every licence copy must match the wording reproduced in the notices with its copyright line, and every file in
@@ -477,6 +488,7 @@ function collectVendoredJs(problems) {
 // ------------------------------------------------------------------------------------------------ vendored code scan
 // Files that carry someone else's licence header. Anything listed in VENDORED_ACK is known and described; a new hit fails the check.
 const VENDORED_ACK = {
+  "apps/notes/src/look/emojiData.ts": "names and search words of emoji from emojibase-data, MIT (NATIVE: emojibase-data)",
   "ui/kit/src/fonts/GoogleSans-Variable-Latin.woff2": "Google Sans, variable Latin subset, OFL-1.1 (NATIVE: Google Sans)",
   "tools/relay-web/public/vendor/fonts/GoogleSans-Variable-Latin.woff2": "Google Sans, variable Latin subset, OFL-1.1 (NATIVE: Google Sans)",
   "tools/site-web/public/vendor/fonts/GoogleSans-Variable-Latin.woff2": "Google Sans, variable Latin subset, OFL-1.1 (NATIVE: Google Sans)",

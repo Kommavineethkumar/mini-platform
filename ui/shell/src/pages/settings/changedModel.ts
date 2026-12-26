@@ -192,6 +192,18 @@ export function changedSettings(facts: AppFacts): ChangedSetting[] {
   });
 }
 
+/** What one setting is now, for a list that shows it away from its page (Settings search). `value` is as its setter takes it. */
+export interface SettingNow { id: string; title: string; now: string; dflt: string; value: Value; changed: boolean }
+
+/** Every setting whose value is known here, by "section row". A key somebody changed is not one: it has no row of its own. */
+export function settingsNow(facts: AppFacts): ReadonlyMap<string, SettingNow> {
+  void backgroundNow.value;
+  return new Map(all(facts).flatMap((k) => {
+    const value = k.value();
+    return value === null || k.id.startsWith(KEY) ? [] : [[`${k.section} ${k.row}`, { id: k.id, title: k.title, now: k.text(value), dflt: k.text(k.dflt()), value, changed: value !== k.dflt() }] as const];
+  }));
+}
+
 /** Sets one setting to `v` by its own setter. False: it was not kept. */
 export async function putSetting(id: string, v: Value, facts: AppFacts): Promise<boolean> {
   const known = id.startsWith(KEY) ? keyRow(facts, id.slice(KEY.length)) : all(facts).find((k) => k.id === id);
