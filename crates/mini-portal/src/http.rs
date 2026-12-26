@@ -1061,6 +1061,7 @@ pub fn router(state: PortalState) -> Router {
         .merge(p39_external_review::routes())
         .merge(p34_check_digests::routes())
         .merge(announcements::routes())
+        .merge(time_away::routes())
         .merge(workspace_access::routes())
         .merge(profiles::routes())
         .merge(project_access_request::routes())
@@ -4053,3 +4054,4 @@ async fn withdraw_handoff(
     handoff_write!(s, c, |tx, u| service::handoffs::withdraw(tx, u, &org, &id, b))
 }
 mod p39_external_review;
+mod time_away;
