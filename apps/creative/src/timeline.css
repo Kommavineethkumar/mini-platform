@@ -1,0 +1,148 @@
+/* The timeline of a session (Timeline.tsx): the days across, a row for each card, and a bar in the colour of whoever has it. */
+.creative-app .work.on-timeline { grid-template-rows: minmax(0, 1fr); }
+.creative-app .work.on-timeline > :not(.tl-view, .people, .look-field, .creative-reconnect) { display: none; }
+.creative-app .tl-view { --tl-name: 240px; position: relative; display: flex; flex-direction: column; gap: var(--sp-3); min-width: 0; min-height: 0; animation: tl-in var(--dur-enter) var(--ease) both; }
+.creative-app .tl-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); min-width: 0; }
+.creative-app .tl-bar .grow { flex: 1; }
+.creative-app .tl-tally { font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.creative-app .tl-nomatch { margin: var(--sp-6) auto; text-align: center; }
+
+.creative-app .tl-none { display: grid; justify-items: center; gap: var(--sp-2); margin: auto; padding: var(--sp-8) var(--sp-4); max-width: 42ch; text-align: center; text-wrap: pretty; }
+.creative-app .tl-none h2 { margin: 0; font-size: var(--fs-head); }
+.creative-app .tl-none p { margin: 0 0 var(--sp-2); }
+.creative-app .tl-none-art { display: grid; gap: var(--sp-15); width: 148px; margin-bottom: var(--sp-3); padding: var(--sp-3); border: 1px solid var(--hair); border-radius: var(--r-lg); background: repeating-linear-gradient(90deg, var(--hair) 0 1px, transparent 1px 20px) content-box, var(--raised); }
+.creative-app .tl-none-art > i { height: 12px; border-radius: var(--r-pill); background: var(--peer-1); width: 52%; }
+.creative-app .tl-none-art > i:nth-child(2) { margin-inline-start: 28%; width: 44%; background: var(--peer-2); }
+.creative-app .tl-none-art > i:nth-child(3) { margin-inline-start: 58%; width: 38%; background: var(--peer-3); }
+
+/* The sheet: the cards' words stay at the start while the days scroll under the pointer. */
+.creative-app .tl-frame { position: relative; flex: 0 1 auto; min-height: 96px; display: flex; flex-direction: column; border: 1px solid var(--hair); border-radius: var(--c-card-r, var(--r-lg)); background: var(--raised); overflow: hidden; }
+.creative-app .tl-scroll { position: relative; flex: 1 1 auto; min-height: 0; overflow: auto; overscroll-behavior-x: contain; scroll-padding-inline-start: calc(var(--tl-name) + var(--sp-4)); scroll-padding-block-start: calc(var(--hit) + var(--sp-6)); }
+.creative-app .tl-scroll.held { cursor: grabbing; user-select: none; }
+.creative-app .tl-sheet { position: relative; width: calc(var(--tl-name) + var(--day) * var(--days)); min-width: 100%; }
+.creative-app .tl-head { position: sticky; inset-block-start: 0; z-index: 4; /* style-ok: local stacking, the days over the rows that scroll under them */ display: flex; height: calc(var(--fs-sm) * 1.5 * 2 + var(--sp-2)); border-block-end: 1px solid var(--hair); background: var(--raised); }
+.creative-app .tl-corner { position: sticky; inset-inline-start: 0; z-index: 2; /* style-ok: local stacking, over the days beside it */ flex: none; box-sizing: border-box; width: var(--tl-name); display: flex; align-items: flex-end; padding: var(--sp-1) var(--sp-3); border-inline-end: 1px solid var(--hair); background: var(--raised); font-size: var(--fs-sm); }
+.creative-app .tl-days { position: relative; flex: none; width: calc(var(--day) * var(--days)); font-size: var(--fs-sm); line-height: 1.5; font-variant-numeric: tabular-nums; }
+.creative-app .tl-month { position: absolute; inset-block-start: var(--sp-05); box-sizing: border-box; height: 1.5em; border-inline-start: 1px solid var(--hair2); white-space: nowrap; }
+.creative-app .tl-month > b { position: sticky; inset-inline-start: calc(var(--tl-name) + var(--sp-15)); display: inline-block; padding-inline: var(--sp-15); font-weight: var(--fw-semibold); }
+.creative-app .tl-tick { position: absolute; inset-block-end: var(--sp-05); min-width: var(--day); padding-inline-start: var(--sp-15); box-sizing: border-box; color: var(--muted); }
+.creative-app .tl-scroll[data-zoom="days"] .tl-tick { padding: 0; text-align: center; }
+.creative-app .tl-tick.today { color: var(--accent-text); font-weight: var(--fw-semibold); }
+.creative-app .tl-now { position: absolute; inset-block-start: var(--sp-05); inset-inline-start: var(--today); padding: 0 var(--sp-15); border-radius: var(--r-pill); background: var(--accent); color: var(--on-accent); font-weight: var(--fw-semibold); line-height: 1.5; transform: translateX(-50%); }
+
+/* The days behind the rows: weekends a shade darker, and a line for today through all of them. */
+.creative-app .tl-group-head { position: relative; border-block-end: 1px solid var(--hair); background: var(--wash); }
+.creative-app .tl-group-head > div { position: sticky; inset-inline-start: 0; display: inline-flex; align-items: center; gap: var(--sp-2); padding: var(--sp-15) var(--sp-3); font-size: var(--fs-sm); }
+.creative-app .tl-group-head h3 { margin: 0; font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+.creative-app .tl-rows { margin: 0; padding: 0; list-style: none; }
+.creative-app .tl-row { display: flex; min-height: calc(var(--hit) + var(--sp-4)); border-block-end: 1px solid var(--hair); }
+.creative-app .tl-group:last-child .tl-row:last-child { border-block-end: 0; }
+.creative-app .tl-name { position: sticky; inset-inline-start: 0; z-index: 3; /* style-ok: local stacking, the words over the bars that scroll under them */ flex: none; box-sizing: border-box; width: var(--tl-name); display: grid; align-content: center; padding: var(--sp-1) var(--sp-3); border-inline-end: 1px solid var(--hair); background: var(--raised); }
+.creative-app .tl-words { display: block; min-width: 0; margin: 0; padding: 0; border: 0; background: none; color: var(--ink); font: inherit; text-align: start; cursor: pointer; }
+.creative-app .tl-words > span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.creative-app .tl-words:hover { text-decoration: underline; text-underline-offset: 2px; }
+.creative-app .tl-words:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: var(--r-sm); }
+.creative-app .tl-lane { overflow: hidden; font-size: var(--fs-sm); text-overflow: ellipsis; white-space: nowrap; }
+.creative-app .tl-row.done .tl-words { color: var(--muted); }
+.creative-app .tl-track { position: relative; flex: none; width: calc(var(--day) * var(--days)); background-image: linear-gradient(90deg, transparent calc(100% * 5 / 7), var(--fill) calc(100% * 5 / 7)); background-size: calc(var(--day) * 7) 100%; overflow: hidden; }
+.creative-app .tl-scroll[data-zoom="months"] .tl-track { background-image: linear-gradient(90deg, var(--hair) 1px, transparent 1px); background-size: calc(var(--day) * 28) 100%; }
+.creative-app .tl-track::before { content: ""; position: absolute; inset-block: 0; inset-inline-start: var(--today); width: 2px; margin-inline-start: -1px; background: var(--accent); opacity: .55; pointer-events: none; }
+
+.creative-app .tl-b { --b: var(--peer, var(--muted)); position: absolute; inset-block-start: 50%; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; gap: var(--sp-1); height: var(--hit); min-width: 8px; margin: 0; padding: 0 var(--sp-1); border: 1px solid color-mix(in oklab, var(--b) 62%, transparent); border-radius: var(--r-md); background: color-mix(in oklab, var(--b) 24%, var(--raised)); color: var(--ink); font: inherit; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; white-space: nowrap; cursor: pointer; transform: translateY(-50%); touch-action: pan-x pan-y; transition: inset-inline-start var(--dur-slow) var(--ease), width var(--dur-slow) var(--ease), background-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
+.creative-app .tl-b:hover { background: color-mix(in oklab, var(--b) 34%, var(--raised)); }
+.creative-app .tl-b:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.creative-app .tl-b.nobody { border-style: dashed; background: color-mix(in oklab, var(--b) 10%, var(--raised)); }
+.creative-app .tl-b.open { border-inline-end-color: transparent; background: linear-gradient(90deg, color-mix(in oklab, var(--b) 34%, var(--raised)), transparent); }
+.creative-app .tl-row.done .tl-b { border-color: color-mix(in oklab, var(--ok) 50%, transparent); background: var(--ok-wash); color: var(--ok-ink); }
+.creative-app .tl-row.late .tl-b { border-inline-end: 3px solid var(--danger); }
+.creative-app .tl-b.held { z-index: 2; /* style-ok: local stacking, the bar in hand over its neighbours */ box-shadow: var(--hover-shadow); cursor: grabbing; transition: none; }
+.creative-app .tl-b.moved { box-shadow: 0 0 0 3px color-mix(in oklab, var(--b) 30%, transparent); /* style-ok: a ring around the bar somebody moved, not an elevation shadow */ }
+.creative-app .tl-in { overflow: hidden; text-overflow: ellipsis; padding-inline: var(--sp-2); }
+.creative-app .tl-grip { position: absolute; inset-block: 0; width: 10px; max-width: 35%; cursor: ew-resize; touch-action: none; }
+.creative-app .tl-grip.at-start { inset-inline-start: 0; }
+.creative-app .tl-grip.at-end { inset-inline-end: 0; }
+.creative-app .tl-grip::after { content: ""; position: absolute; inset-block: 28%; inset-inline-start: 4px; width: 2px; border-radius: var(--r-pill); background: currentColor; opacity: 0; transition: opacity var(--dur-fast) var(--ease); }
+.creative-app .tl-b:is(:hover, :focus-visible, .held).roomy .tl-grip::after { opacity: .5; }
+.creative-app .tl-tip { position: absolute; inset-block-end: calc(100% + 3px); inset-inline-start: 50%; padding: 1px var(--sp-2); border-radius: var(--r-sm); background: var(--ink); color: var(--ground); font-weight: var(--fw-semibold); line-height: var(--lh); transform: translateX(-50%); pointer-events: none; }
+.creative-app .tl-row:has(.tl-b.held) .tl-track { overflow: visible; }
+/* Under the bar of the first row, where the days would cover it. */
+.creative-app .tl-group:first-of-type .tl-row:first-child .tl-tip { inset-block: calc(100% + 3px) auto; }
+.creative-app .tl-side { position: absolute; inset-block-start: 50%; display: inline-flex; align-items: center; gap: var(--sp-15); margin-inline-start: var(--sp-1); padding: 1px var(--sp-1); border-radius: var(--r-sm); background: var(--raised); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; white-space: nowrap; transform: translateY(-50%); pointer-events: none; transition: inset-inline-start var(--dur-slow) var(--ease); }
+.creative-app .tl-row:has(.tl-b.held) .tl-side { transition: none; }
+.creative-app .tl-late { padding: 0 var(--sp-15); border-radius: var(--r-pill); background: var(--danger-wash); color: var(--danger-ink); font-weight: var(--fw-semibold); }
+.creative-app .tl-mover { font-weight: var(--fw-semibold); }
+.creative-app .tl-frame > .tl-today { position: absolute; inset-block-end: var(--sp-3); inset-inline-end: var(--sp-3); z-index: 5; /* style-ok: local stacking, over the rows */ box-shadow: var(--hover-shadow); }
+
+/* What has no date: one quiet row under the days. */
+.creative-app .tl-tray { flex: none; max-height: 34%; overflow: auto; padding: var(--sp-3); border: 1px dashed var(--hair2); border-radius: var(--c-card-r, var(--r-lg)); }
+.creative-app .tl-tray.alone { max-height: none; }
+.creative-app .tl-tray h3 { display: inline; margin: 0; font-size: var(--fs-body); }
+.creative-app .tl-tray > p { display: inline; margin: 0 0 0 var(--sp-2); font-size: var(--fs-sm); }
+.creative-app .tl-chips { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin: var(--sp-2) 0 0; padding: 0; list-style: none; }
+.creative-app .tl-chips > li { display: inline-flex; align-items: center; gap: var(--sp-1); max-width: 100%; min-width: 0; }
+.creative-app .tl-chip { display: inline-flex; align-items: center; gap: var(--sp-15); min-height: var(--hit); min-width: 0; max-width: 34ch; margin: 0; padding: 0 var(--sp-25) 0 var(--sp-15); border: 1px solid var(--hair2); border-radius: var(--r-pill); background: var(--raised); color: var(--ink); font: inherit; font-size: var(--fs-sm); cursor: pointer; }
+.creative-app .tl-chip:hover { border-color: var(--hair3); background: linear-gradient(var(--hover), var(--hover)), var(--raised); }
+.creative-app .tl-chip:focus-visible, .creative-app .tl-hint:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.creative-app .tl-chip.held { opacity: .5; }
+.creative-app .tl-chip-t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.creative-app .tl-hint { min-height: var(--hit); margin: 0; padding: 0 var(--sp-2); border: 0; border-radius: var(--r-pill); background: none; color: var(--accent-text); font: inherit; font-size: var(--fs-sm); white-space: nowrap; cursor: pointer; }
+.creative-app .tl-hint:hover { background: var(--hover); }
+.creative-app .tl-ghost { position: fixed; inset-block-start: 0; inset-inline-start: 0; z-index: 60; /* style-ok: the card in hand, over the whole session */ display: grid; padding: var(--sp-1) var(--sp-25); border: 1px solid var(--hair2); border-radius: var(--r-md); background: var(--raised); box-shadow: var(--hover-shadow); font-size: var(--fs-sm); pointer-events: none; }
+.creative-app .tl-ghost.on { border-color: var(--accent); }
+.creative-app .tl-ghost.on > b { color: var(--accent-text); }
+
+/* A narrow window: a list by date, each with a small bar on the same days. */
+.creative-app .tl-view.narrow { overflow: auto; }
+.creative-app .tl-view.narrow .tl-tally { order: 3; flex: 1 1 100%; padding-inline: var(--sp-1); }
+.creative-app .tl-agenda { display: grid; gap: var(--sp-4); }
+.creative-app .tl-agenda h3 { margin: 0 0 var(--sp-15); padding-inline: var(--sp-1); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+.creative-app .tl-part.late h3 { color: var(--danger-ink); }
+.creative-app .tl-agenda ul { margin: 0; padding: 0; border: 1px solid var(--hair); border-radius: var(--c-card-r, var(--r-lg)); background: var(--raised); list-style: none; overflow: hidden; }
+.creative-app .tl-agenda li + li { border-block-start: 1px solid var(--hair); }
+.creative-app .tl-item { display: flex; align-items: center; gap: var(--sp-25); box-sizing: border-box; width: 100%; min-height: 44px; margin: 0; padding: var(--sp-25) var(--sp-3); border: 0; background: none; color: var(--ink); font: inherit; text-align: start; cursor: pointer; }
+.creative-app .tl-item:hover { background: var(--hover); }
+.creative-app .tl-item:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.creative-app .tl-item.moved { background: color-mix(in oklab, var(--peer, var(--accent)) 12%, transparent); }
+.creative-app .tl-item > svg { flex: none; color: var(--faint); }
+.creative-app .tl-item-b { flex: 1; min-width: 0; display: grid; gap: var(--sp-05); }
+.creative-app .tl-item-t { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow-wrap: anywhere; }
+.creative-app .tl-item-m { display: flex; flex-wrap: wrap; gap: 0 var(--sp-2); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.creative-app .tl-item-m > b { font-weight: var(--fw-semibold); }
+.creative-app .tl-part.done .tl-item-t { color: var(--muted); }
+.creative-app .tl-strip { position: relative; height: 6px; margin-block-start: var(--sp-1); border-radius: var(--r-pill); background: var(--fill2); }
+.creative-app .tl-strip > i { position: absolute; inset-block: 0; min-width: 6px; border-radius: inherit; background: var(--peer, var(--muted)); }
+.creative-app .tl-part.done .tl-strip > i { background: var(--ok); }
+.creative-app .tl-strip > em { position: absolute; inset-block: -2px; width: 2px; border-radius: var(--r-pill); background: var(--accent); }
+
+/* One card's dates, in a panel over everything (outside .creative-app). */
+.tl-edit { display: grid; gap: var(--sp-3); padding: var(--sp-3); font-size: var(--fs-body); }
+.tl-edit p { margin: 0; }
+.tl-edit-card { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
+.tl-edit-read { display: flex; align-items: center; gap: var(--sp-2); }
+.tl-edit-days { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--sp-2); }
+.tl-edit-days > label { display: grid; gap: var(--sp-1); min-width: 0; font-size: var(--fs-sm); color: var(--ink2); }
+.tl-edit-days input { min-width: 0; width: 100%; box-sizing: border-box; }
+.tl-edit-quick { display: flex; flex-wrap: wrap; gap: var(--sp-15); }
+.tl-quick { min-height: var(--hit-sm); margin: 0; padding: 0 var(--sp-25); border: 1px solid var(--hair2); border-radius: var(--r-pill); background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-sm); cursor: pointer; }
+.tl-quick:hover { background: var(--hover); }
+.tl-quick:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.tl-edit-where { font-size: var(--fs-sm); text-wrap: pretty; }
+.tl-edit-foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); margin: 0 calc(-1 * var(--sp-1)); }
+.tl-edit-foot .grow { flex: 1; }
+.tl-choose { display: grid; gap: var(--sp-4); }
+.tl-choose section { display: grid; gap: var(--sp-2); }
+.tl-choose-head { display: flex; align-items: center; justify-content: space-between; min-height: var(--hit-sm); }
+.tl-choose-head h3 { margin: 0; font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--ink2); }
+
+@keyframes tl-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@media (max-width: 900px) { .creative-app .tl-view { --tl-name: 180px; } }
+@media (prefers-reduced-motion: reduce) { .creative-app .tl-view, .creative-app .tl-b, .creative-app .tl-side, .creative-app .tl-grip::after { animation: none; transition: none; } }
+:root[data-motion="reduced"] :is(.creative-app .tl-view, .creative-app .tl-b, .creative-app .tl-side, .creative-app .tl-grip::after) { animation: none; transition: none; }
+@media (pointer: coarse) { .creative-app :is(.tl-chip, .tl-hint, .tl-b), .tl-quick { min-height: 44px; } }
+@media (forced-colors: active) {
+  .creative-app .tl-b, .creative-app .tl-chip, .tl-quick { border-color: ButtonText; }
+  .creative-app .tl-row.late .tl-b { border-inline-end-width: 4px; }
+  .creative-app .tl-track::before, .creative-app .tl-strip > em { background: Highlight; forced-color-adjust: none; }
+  .creative-app .tl-strip > i { background: CanvasText; forced-color-adjust: none; }
+  .creative-app .tl-strip { border: 1px solid CanvasText; }
+}

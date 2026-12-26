@@ -77,6 +77,22 @@ Each kind has three lanes, and a card always starts in the first:
 - **Drag.** With a mouse or a pen, a card can be dragged onto another lane. Lanes that take it are marked, the one under the pointer says `Drop here`, and a line shows where the card will stand: in the gap under the pointer while the lanes go by when cards were written, or where the votes put it under `Most votes first`. With several cards selected, the picture under the pointer says how many go (`3 cards`), and they land together. A lane's list scrolls when the card is held near its top or bottom. Escape calls the drag off. A drop is one step with one `Undo`, which gives back both the lane and the place, and the status line says `Moved to <lane>.`
 - **Order.** A lane shows its cards in the order they were written. While it does (not under `Most votes first`, and not while a card is being looked for), a card can be dragged up or down its own lane, with a line where it will land, or moved one place with Alt+↑ and Alt+↓ (Option on a Mac). `Card moved in <lane>` shows with `Undo` for 6 seconds, also for several presses in a row on one card. Everyone sees the new order, a card written later still goes to the foot, and the recap and what is copied follow it among cards with as many votes. The place is kept in the room's arrangement (`place:<card>`, `src/places.ts`), not on the card, so an older copy of Creative reads the board as before and shows it as written.
 
+### Timeline
+
+`Timeline` in the session's `More` menu, or P, shows the session's cards by when they happen in place of the lanes; `Lanes`, P or Escape goes back. It is a view for each person: nobody else's screen changes.
+
+- **Which cards are on it.** The ones people put there: `Choose cards` lists the cards of the board by lane (the first time, a meeting's Actions and the like, and cards labelled `Action`, come ticked), and `Put on the timeline` in a card's menu adds one. A card starts with the day and the person its words name (`Ben to print the signs by Tuesday`). A card with a Board task or an action item is on it by itself, until someone takes it off.
+- **What a row says.** The card's words and lane, a bar from its first to its last day in the colour of whoever has it, their face and name, and `Late` once its last day is over and it is not done. A bar without an end fades out (`From Jan 7`); one nobody has is dashed; a done one has a tick. Cards go by date, by person or by lane, over days, weeks or months. `Today` comes back once today is out of sight.
+- **No date yet.** Cards without a date wait under the days. Pressing one opens its panel, dragging one onto a day gives it that day, and a day its words name is one press away (`Jan 5?`).
+- **Changing days.** With a mouse or pen, drag a bar to move it, or one of its ends to make it longer or shorter; Escape while dragging lets go. With the keyboard on a bar, the arrows move it a day (Page Up and Page Down a week), Shift with an arrow moves its end, Alt with an arrow its start, Up and Down go to the next card, and Delete takes it off. Several presses in a row are one step. Pressing a bar opens a panel with `Starts`, `Ends`, `Who has it`, `Show in the lanes`, `Open its task` and a way to take it off; that is the way with a finger too. Every change shows `Undo` for 6 seconds; if someone has changed that card's days since, theirs stay.
+- **A date is kept once.** A card with a Board task is due when the task is and belongs to whoever has the task: both are shown here and changed on the Board. One with an action item has the item's day and person, and changing them here changes the item. Only the start, and the days of a card with neither, are kept on the timeline. A task or an action item made later from a card starts with its days and person.
+- **Several people.** Everyone sees a change as it is made, and a card that someone else moved says `Moved by Asha` for a moment.
+- **In a narrow window** it is a list, `Late`, `On now`, `Coming up`, `No date yet` and `Done`, each card with a small bar on the same days.
+- **Who sees what.** It shows only cards this person's board shows, so what is face down, hidden, parked or at another table stays away. People who can only look see it and change nothing. A card written without a name never says who moved it.
+- **Elsewhere.** On the board a card says its days under its words, and pressing them opens the timeline at it. Once somebody has put a card on the timeline, the recap has a small one with a way to open it, `Copy summary` and `Save as file` end with `## Timeline` (names and days, then what has no date), a report has a `Timeline` part with a bar for each card, its table has `Starts` and `Ends`, and Decisions and actions uses the day and the person.
+
+An older copy of Creative leaves these days out and shows everything else as before.
+
 ### Voting
 
 By default anyone who can write votes once on as many cards as they like. Whoever runs the session (the host while it runs, else anyone who can write) can change that in `More`, `Voting`:
@@ -896,6 +912,10 @@ In `Decisions and actions`, `/` goes to its search, Up and Down go from row to r
 | Enter | `Find a card` | Go to the first card found |
 | Escape | `Find a card` | Clear the words, then the filter |
 | B | Anywhere outside a field | Bring in tasks, notes and pages from your other apps (also in `More`) |
+| P | Anywhere outside a field, in a session | Show the cards on a timeline, or go back to the lanes (also in `More`); on a card, at that card |
+| ← →, Page Up, Page Down | On a bar of the timeline | Move it a day, or a week; with Shift its end, with Alt its start |
+| ↑ ↓ | On a bar of the timeline | The card before or after it |
+| Delete | On a bar of the timeline | Take the card off the timeline |
 | `?` | Anywhere outside a field | Show the keyboard shortcuts (also in `More`) |
 | Enter | Add field or card edit | Add the card, or save the edit |
 | Shift+Enter | Add field or card edit | New line |
@@ -955,6 +975,7 @@ Creative's tests hold most of these; keep them when changing it.
 - **Kept on this device.** Creative's frame has no storage of its own: `localStorage` and `sessionStorage` throw there. Small choices (the kind last chosen, a session's card order, sounds, when you were last in a session, what you have read) go through `onDevice` in `src/kept.ts`, which keeps them in `mini.kv` for each person in each workspace.
 - **Where a card came from.** `Card.source` is read with `sourceOn` and nothing else, and a new card's source goes through `CardSources.keep`: in a shared session only what `teamSource` lets through is written on the card or shown from it. A PDF's path, a note's id and a chat's id never reach the room. The Board task a card came from is read with `sourceTask`, and `tasksOf` (`cardTasks.ts`) puts it with the tasks made here, so ask that one for a card's task; it is never written to the room.
 - **Across sessions.** A thing that a board leaves out for somebody (a new way to hide a card, a mask, a private lane) is left out in `foundIn` (`outcomes.ts`) too, with a case in `test/outcomes.test.ts`. A new lane or kind that says something came of a session goes in `outcomeOf` there.
+- **When a card happens.** Read a card's days and person with `rowsOf` (`cardDays.ts`), which knows where each is kept, and never write a last day to a `when:` entry while the card has a Board task or an action item.
 - **Words.** Plain words, no codenames or ids as labels, no exclamation marks. Lines that tests read are exported constants in `src/Session.tsx` (for example `CARD_KEYS`, `EDIT_GONE`, `STAGE_LABEL`); change them there.
 
 ## Where this lives in the code
@@ -978,6 +999,7 @@ Creative's tests hold most of these; keep them when changing it.
 | Add and edit field | `apps/creative/src/CardField.tsx` |
 | Answers on a card | `apps/creative/src/answers.ts` (which cards ask, what is open, words), `answerItems.ts` (what the room holds), `CardAnswers.tsx`, `answers.css` |
 | A task from a card, and where it stands | `apps/creative/src/cardTaskItems.ts` (what the room holds), `cardTasks.ts` (making it once, reading the Board, words), `whoWhen.ts` (who and when a card's words say), `CardTask.tsx` (the chip, the dialog), `cardTask.css` |
+| The timeline of a session | `apps/creative/src/timelineItems.ts` (what the room holds), `cardDays.ts` (which cards, where a date is kept, moving, words), `useTimeline.ts` (reading and writing, Undo), `Timeline.tsx` (the view), `TimelineDoor.tsx` (P, the menu rows, a card's days, the recap), `timeline.css`, `timelineDoor.css`, `Session.tsx` |
 | The follow-up on the Schedule, and when a card is planned | `apps/creative/src/planItems.ts` (what the room holds), `plans.ts` (reading Schedule's answer, what shows, what is written, words), `PlanChips.tsx` (the chips, asking); Schedule's side: `apps/schedule/src/originEvents.ts` (action `schedule.origin.events.v1`) |
 | Cards that are done on the Board | `apps/creative/src/doneOnBoard.ts` (which cards, words), `Session.tsx` (the line, `moveMany`) |
 | Carry on from last time | `apps/creative/src/lastTime.ts` (which session, which cards, once for everyone), `lastTimeTasks.ts` (what the Board says of them, the writes), `LastTimeLine.tsx`, `Session.tsx` (`bringLast`) |

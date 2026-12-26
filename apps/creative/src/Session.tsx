@@ -203,6 +203,9 @@ import { CalmBand, CalmChip, CalmPanel, LaneLockLine, useCalm, type Away, type L
 import { calmLiveRoom } from "./calmLive";
 import { CONNECT_TO, LinksLayer } from "./LinksLayer";
 import { IdeaMap, SHOW_MAP } from "./IdeaMap";
+import { CardWhenChip, Timeline, TimelineMenuRow, TimelineRecap, useTimelineOpen } from "./TimelineDoor";
+import { TIMELINE, timelineText, worthTelling, type Row as TimelineRow } from "./cardDays";
+import { TimelineProvider, useTimeline } from "./useTimeline";
 import { linksLab, linksOf, linksText } from "./links";
 import { SessionPins } from "./PinBoard";
 import { GUIDE_ID, guideOf, type Guide } from "./guide";
@@ -1011,7 +1014,8 @@ const CardItem = memo(function CardItem({ view, laneOptions, laneKeys = laneOpti
       one && !fixed && stackMore > 0 && { key: "stack-name", rank: 1, row: <MenuItem icon="edit" onClick={pick(() => setNaming(stackName ?? ""))}>{stackName ? "Rename the stack" : "Name the stack"}</MenuItem> },
       one && !fixed && stackMore > 0 && { key: "spread", rank: 1, row: <MenuItem icon="grid" onClick={pick(() => act.spread(view))}>Spread out the stack</MenuItem> },
       // What one card leads on to: who does it and when, its task on the Board, an app, or any other app.
-      one && !!actionStep && !readonly && { key: "action", rank: 2, sep: true, row: <MenuItem icon="flag" onClick={pick(() => actionItems?.edit(view.id, textEl.current))}>{actionStep}</MenuItem> },
+      one && !readonly && { key: "timeline", rank: 2, sep: true, row: <TimelineMenuRow card={view.id} pick={pick} /> },
+      one && !!actionStep && !readonly && { key: "action", rank: 2, row: <MenuItem icon="flag" onClick={pick(() => actionItems?.edit(view.id, textEl.current))}>{actionStep}</MenuItem> },
       one && !!taskStep && { key: "task", rank: 2, sep: !actionStep, row: <MenuItem icon={TASK_ICON} shortcut={KEYS.task.toUpperCase()} onClick={pick(() => taskStep?.run())}>{taskStep?.label}</MenuItem> },
       one && !!askToLook && { key: "ask-look", rank: 2, sep: !taskStep && !actionStep, row: <MenuItem icon="user" onClick={pick(() => askToLook?.())}>{ASK_TO_LOOK}</MenuItem> },
       one && { key: "app", rank: 3, sep: !taskStep && !actionStep && !askToLook, row: <MenuItem icon="puzzle" onClick={pick(() => act.app(view))}>Make an app from this</MenuItem> },
@@ -1101,7 +1105,7 @@ const CardItem = memo(function CardItem({ view, laneOptions, laneKeys = laneOpti
       {/* Answers (CardAnswers.tsx): what people answered on a card that asks something, and Answer. */}
       <CardAnswers id={view.id} text={card.text} />
       {/* The task this card became (CardTask.tsx), and where it stands on the Board; and when it is planned (PlanChips.tsx). */}
-      <div class="card-led"><CardTaskChip id={view.id} /><CardPlanChip id={view.id} /></div>
+      <div class="card-led"><CardTaskChip id={view.id} /><CardWhenChip id={view.id} /><CardPlanChip id={view.id} /></div>
       {/* Who was asked to look at it, and what they said (CardLooks.tsx). */}
       <CardLooks id={view.id} text={card.text} />
       {reactions && reactions.length > 0 && (
@@ -2298,7 +2302,9 @@ const NO_SENT: readonly Came[] = [];
 const NO_OUTCOMES: Outcomes = new Map();
 const NO_PLANS: readonly Planned[] = [];
 
-const RecapPanel = memo(function RecapPanel({ recap, groups, canCopy, onCopy, onCopyLane, onSave, share, next, onWrapUp, onLaunch, ended = false, session, arrive = false, offline = false, veiled = false, awards = NO_AWARDS, themes = NO_THEMES, taken = NO_AWAY, tasks = NO_OUTCOMES, could = 0, onCould, looking = null, onTasks = null, sentOn = NO_SENT, onSentOpen, followUps = NO_PLANS, onPlan, canVote = false, onNotes, onCard }: {
+const RecapPanel = memo(function RecapPanel({ recap, groups, canCopy, onCopy, onCopyLane, onSave, share, next, onWrapUp, onLaunch, ended = false, session, arrive = false, offline = false, veiled = false, awards = NO_AWARDS, themes = NO_THEMES, taken = NO_AWAY, tasks = NO_OUTCOMES, could = 0, onCould, looking = null, onTasks = null, sentOn = NO_SENT, onSentOpen, followUps = NO_PLANS, onPlan, canVote = false, onNotes, onCard, timeline = null }: {
+  /** The cards on the timeline (cardDays.ts), once somebody put one there, and the way to all of it. */
+  timeline?: { rows: readonly TimelineRow[]; hues: ReadonlyMap<string, number>; today: string; open: () => void } | null;
   recap: Pick<Recap, "cards" | "votes">; canCopy: boolean; onCopy: () => Promise<boolean | null>;
   /** The recap's parts, in the order every copy of it has too (recapOrder.ts). */
   groups: readonly RecapGroup[];
@@ -2459,6 +2465,7 @@ const RecapPanel = memo(function RecapPanel({ recap, groups, canCopy, onCopy, on
               <div class="recap-lanes">
                 {groups.filter((g) => g.stage === "agreed").map(groupOf)}
                 {actionItems && actionItems.actions.length > 0 && <ActionItemsRecap ai={actionItems} rowStyle={rows(actionItems.actions.length)} onCard={onCard} />}
+                {timeline && timeline.rows.length > 0 && <TimelineRecap rows={timeline.rows} here={timeline} rowStyle={rows(Math.min(timeline.rows.length, 6))} onCard={onCard} onOpen={timeline.open} />}
                 {groups.filter((g) => g.stage !== "agreed").map(groupOf)}
               </div>
               {!veiled && awards.length > 0 && <section aria-label="Reactions">
@@ -2957,6 +2964,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   const linkPick = useRef<((id: string) => void) | null>(null);
   // "Tidy as a map" (IdeaMap.tsx): the linked cards laid out left to right over the lanes until it is closed.
   const [mapOpen, setMapOpen] = useState(false);
+  const timelineHide = useRef(() => {});
   useEffect(() => { if (!linksOn) setMapOpen(false); }, [linksOn]);
   // Session marks (Labs, marks.ts): the header's mark lights a glyph for each card, and this device keeps the count so the
   // list shows the session as full as it was when this person last looked.
@@ -4238,7 +4246,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       more: {
         // What the group agreed on (Agree together), decided and why (Weigh up a choice), and who does what by when (Action items), all Labs.
         agreed: names ? sealedSummary(sealed, new Map(read.lanes.flatMap((l) => l.cards.map((c) => [c.id, c.card] as const))))
-          + (decideOn ? decisionsText(rs.entries, words) : "") + actionItemsText(actions) : "",
+          + (decideOn ? decisionsText(rs.entries, words) : "") + actionItemsText(actions) + timelineText(timelineNow.current) : "",
         // Card reactions, never while the votes are hidden; themes; then what was parked, linked and stamped, all Labs.
         rest: extras() + (names ? parkedSummary(ticketsNow.current, LANES[kind]) + (linksOn ? linksText(linksOf(entries, read), words) : "")
           + (stickersNow.current ? stampsText(stickersNow.current, words) : "") : ""),
@@ -4638,6 +4646,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   // otherwise the keyboard goes back to the session's More button, where the map was opened.
   const closeMap = useCallback((card: string | null) => {
     setMapOpen(false);
+    timelineHide.current();
     const lane = card ? board.lanes.findIndex((l) => l.cards.some((c) => c.id === card)) : -1;
     if (narrow && lane >= 0) showLane(lane);
     requestAnimationFrame(() => {
@@ -5101,7 +5110,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       title: opening.title, kind, board: veiled ? veil(read) : read, veiled, entries,
       day: recapDay(opening.starts ?? start ?? (Number.isFinite(first) ? first : Date.now())), ...(start && end ? { ran: end - start } : {}), host: says?.host ?? null,
       namesOff, faceDown: down.length, open: stillOpen, answers: answerLines(answers.q.answers), tasks: outcomes,
-      actions: actionsNow.current, sealed: agreementNow.current.sealed, weighed: decideOn, themes: themesNow.current,
+      actions: actionsNow.current, timeline: timelineNow.current, sealed: agreementNow.current.sealed, weighed: decideOn, themes: themesNow.current,
       parked: ticketsNow.current.map((t) => ({ id: t.id, card: t.card, lane: laneTitle(lanes, t.card.lane) })),
       looking: stillLooking(looks.value.looks, cardWords), next: nextLine(plans.followUps),
     };
@@ -5181,6 +5190,19 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   const herePeople = useMemo(() => peers.flatMap((p) => (p.id && p.name ? [{ id: p.id, name: p.name }] : [])), [peers]);
   const actionItems = useActionItems({ on: actionsOn && room !== null, room, entries: rs.entries, cards, me, here: herePeople, hues, kind, readonly: rs.readOnly, ended, tasks: cardTasks.value, making: cardTasks.many });
   actionsNow.current = actionItems?.actions ?? [];
+  // The cards by when they happen, in place of the lanes (Timeline.tsx, useTimeline.ts).
+  const timeline = useTimeline({
+    room, entries: rs.entries, board, me, here: herePeople, hues, readonly: !writable, tasks: cardTasks.value,
+    track, failed, offerUndo, dropUndo, said: setSaid, tell: (text) => setNotice({ tone: "ok", text }),
+  });
+  const timelineView = useTimelineOpen(opening.session, timeline, room !== null && !loading && !rewinding);
+  const timelineNow = useRef<readonly TimelineRow[]>([]);
+  timelineNow.current = worthTelling(timeline.rows);
+  timelineHide.current = timelineView.hide;
+  const timelineShow = timelineView.show, timelineHues = timeline.hues, timelineRecap = useMemo(() => {
+    const rows = worthTelling(timeline.rows);
+    return rows.length > 0 ? { rows, hues: timelineHues, today: timeline.today, open: () => { timelineShow(); } } : null;
+  }, [timeline.rows, timelineHues, timeline.today, timelineShow]);
   // Every card, part by part: the recap itself shows the first few of each and opens the rest in place. A card that is an action item is told of there.
   const actionList = actionItems?.actions;
   const recapParted = useMemo(() => recapGroups(recapParts(kind, board, { open: stillOpen, told: new Set(actionList?.map((a) => a.card)) }), answerLines(answers.q.answers)), [kind, board, stillOpen, answers.q, actionList]);
@@ -5636,6 +5658,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       !!live && huddleOn && !inHuddle(live) && { key: "huddle", rank: 2, row: <MenuItem icon="mic" onClick={menuDo(() => { if (live) joinHuddle(live); })}>Join the huddle</MenuItem> },
       !!live && (playOn || soundsOn) && { key: "sounds", rank: 3, row: <MenuItem icon="speaker" check={soundsOn} onClick={menuDo(() => { setSoundOn(!soundsOn); setSaid(soundsOn ? "Sounds off" : "Sounds on"); })}>Play sounds</MenuItem> },
       // The cards as they are shown.
+      (board.cards > 0 || timeline.rows.length > 0) && !rewinding && { key: "timeline", rank: 1, sep: true, row: <MenuItem icon="cal" shortcut={KEYS.timeline.toUpperCase()} check={timelineView.open} onClick={menuDo(() => { if (timelineView.open) closeMap(null); else timelineView.show(); })}>{TIMELINE}</MenuItem> },
       linksOn && board.cards > 1 && { key: "map", rank: 2, row: <MenuItem icon="map" check={mapOpen} onClick={menuDo(() => setMapOpen(!mapOpen))}>{SHOW_MAP}</MenuItem> },
       sortOn && board.cards > 1 && { key: "find-groups", rank: 2, row: <MenuItem icon="layers" check={findingGroups} onClick={menuDo(() => setFindingGroups(!findingGroups))}>Find groups</MenuItem> },
       sortOn && !!stacks && stacks.piles.size > 1 && { key: "stacks", rank: 3, row: allStacksOpen
@@ -5674,6 +5697,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     <TactileOn.Provider value={tactile}>
     <main ref={screen} class={`creative-app session${alone ? " alone" : ""} ${kind}${enter && !hopped ? " slide-in" : ""}${roundLive ? " round-on" : ""}${tactile ? " tactile" : ""}${remixOn && dealing ? " remix-arrive" : ""}${rewinding ? " rewinding" : ""}${DARK_LOOKS.has(lookShown) ? " dark" : ""}${calm.calm.room?.paused ? " calm-paused" : ""}`} data-faces={faces ? "" : undefined} data-session-look={lookShown === "plain" ? undefined : lookShown}>
       <ActionItemsContext.Provider value={actionItems}>
+      <TimelineProvider value={timelineView.value}>
       <header class="bar">
         <IconButton icon="left" label="All sessions" onClick={onBack} />
         {marksOn && <SessionMark session={opening.session} kind={kind} cards={rs.status === "loading" ? 0 : board.cards} when={markWhen(opening, Date.now(), onNow(opening, Date.now()))} size="head" />}
@@ -5906,7 +5930,8 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
         <FindCards find={find} onFind={setFind} counts={counts} open={openQuestions} writers={boardWriters} me={me.id} found={found?.size ?? board.cards} total={board.cards} onGo={goToFound} byVotes={sortable ? { on: byVotes, set: (on) => changeOrder(on ? "votes" : "written") } : undefined} />
       )}
       {(room || loading) && (
-        <div class={`work${showPeople && live ? " with-people" : ""}`}>
+        <div class={`work${showPeople && live ? " with-people" : ""}${timelineView.open ? " on-timeline" : ""}`}>
+          {timelineView.open && <Timeline key={opening.session} here={timeline} kind={kind} narrow={narrow} only={found} at={timelineView.card} onClose={closeMap} />}
           {/* The Aurora look's field of glyphs, behind the lanes (Labs, SessionLook.tsx). */}
           {room && !loading && lookShown === "aurora" && <LookField seed={opening.session} cards={board.cards} />}
           {room && (steadyOn
@@ -6028,7 +6053,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       {room && !loading && tickets.length > 0 && (
         <ParkLot tickets={tickets} lanes={LANES[kind]} canWrite={!rs.readOnly && !rewinding} ends={opening.ends} onBack={bringBack} onSurprise={surprise} opened={parkedAt} />
       )}
-      {room && board.cards > 0 && <RecapPanel recap={board} groups={recapParted} share={share} canCopy={copyable} onCopy={onRecapCopy} onCopyLane={onRecapCopyLane} onSave={onRecapSave} next={over === "again" ? undefined : next} onWrapUp={wrapUpOn && ended ? openWrapUp : undefined} onLaunch={launchOn ? onRecapLaunch : undefined} ended={ended} session={opening.session} arrive={wasEmpty.current} offline={offline} veiled={veiled} awards={awards} themes={themes} taken={taken} tasks={outcomes} could={copyable && cardTasks.many && (ended || outcomes.size > 0) ? couldBeTasks(nextTasks, cardTasks.value.task) : 0} onCould={onRecapTasks} looking={stillLooking(looks.value.looks, cardWords, me.id)} onTasks={onTasks} sentOn={sentShown} onSentOpen={onSentOpen} followUps={plans.followUps} onPlan={plans.value.open} canVote={!rs.readOnly && !ended} onNotes={iHosted ? openNotes : undefined} onCard={onRecapCard} />}
+      {room && board.cards > 0 && <RecapPanel recap={board} groups={recapParted} share={share} canCopy={copyable} onCopy={onRecapCopy} onCopyLane={onRecapCopyLane} onSave={onRecapSave} next={over === "again" ? undefined : next} onWrapUp={wrapUpOn && ended ? openWrapUp : undefined} onLaunch={launchOn ? onRecapLaunch : undefined} ended={ended} session={opening.session} arrive={wasEmpty.current} offline={offline} veiled={veiled} awards={awards} themes={themes} taken={taken} tasks={outcomes} could={copyable && cardTasks.many && (ended || outcomes.size > 0) ? couldBeTasks(nextTasks, cardTasks.value.task) : 0} onCould={onRecapTasks} looking={stillLooking(looks.value.looks, cardWords, me.id)} onTasks={onTasks} sentOn={sentShown} onSentOpen={onSentOpen} followUps={plans.followUps} onPlan={plans.value.open} canVote={!rs.readOnly && !ended} onNotes={iHosted ? openNotes : undefined} onCard={onRecapCard} timeline={timelineRecap} />}
       {room && reportOpen && board.cards > 0 && <ReportDialog key={opening.session} session={opening.session} source={reportSource()} allowed={canCopy} onClose={() => setReportOpen(false)} />}
       {room && wrapOpen && (
         <WrapUp title={opening.title} kind={kind} board={board} open={stillOpen} entries={entries} veiled={veiled} hues={hues}
@@ -6057,6 +6082,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
       {voiceOn && <LiveVoice onGo={goToCard} cardHere={onTheBoard} open={recentOpen} onOpenChange={setRecentOpen} />}
       {/* Sound for live moments (Labs, useSound.ts): off unless Creative's `labsSound` is on; other streams call cue() from sound.ts. A part of its own, so a reaction does not draw this screen again. */}
       <SessionSound kind={kind} meId={me.id} peers={peers} board={board} arrived={arrived} hidden={rules.hidden} roundLive={roundLive} live={live} ready={ready} playOn={playOn} />
+      </TimelineProvider>
       </ActionItemsContext.Provider>
       {lookShift && <LookShift shift={lookShift} me={me.id} kind={kind} onSettle={settleLook} />}
     </main>

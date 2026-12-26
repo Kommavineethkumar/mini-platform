@@ -9,6 +9,7 @@ import { sourceMarkdown, type CardSource } from "./cardSource";
 import { cardTaskId, cardTaskProblem, CARD_TASK_PREFIX, type CardTask } from "./cardTaskItems";
 import { lookInPlace, askLookProblem, ASK_LOOK_PREFIX, type AskLook } from "./lookItems";
 import { planId, plannedProblem, PLAN_PREFIX, type PlanItem } from "./planItems";
+import { whenEntryProblem, whenProblem, type When } from "./timelineItems";
 import { byPlace } from "./places";
 import { HELPER_ID, helperProblem, NOTE_PREFIX, noteProblem, type HelperIn, type HelperNote } from "./helperItems";
 import { isCardMedia, type CardMedia } from "./media";
@@ -315,7 +316,7 @@ export interface SketchEntry {
 /** The one place in a session that holds a sketch from a board. */
 export const SKETCH_ID = "sketch";
 
-export type Item = Card | Vote | Rules | CardReaction | Stack | StackName | AppOutline | SketchEntry | Round | HelperIn | HelperNote | TogetherItem | Answer | CardTask | PlanItem | LastMark | Plan | Lead | Floor | Kudos | Along | AlongMe | AlongShow | Shelf | Breakout | BreakoutJoin | ActionItem | Park | Call | Agree | Sealed | SessionLook | Ink | CalmItem | DecideItem | CardLink | NamesEntry | Guide | Game | GamePick | Build | Sticker | Show | Warmup | WarmAnswer | AskLook;
+export type Item = Card | Vote | Rules | CardReaction | Stack | StackName | AppOutline | SketchEntry | Round | HelperIn | HelperNote | TogetherItem | Answer | CardTask | PlanItem | LastMark | Plan | Lead | Floor | Kudos | Along | AlongMe | AlongShow | Shelf | Breakout | BreakoutJoin | ActionItem | Park | Call | Agree | Sealed | SessionLook | Ink | CalmItem | DecideItem | CardLink | NamesEntry | Guide | Game | GamePick | Build | Sticker | Show | Warmup | WarmAnswer | AskLook | When;
 
 /** The entry id of a session's voting rules. */
 export const RULES_ID = "rules";
@@ -392,6 +393,8 @@ export function itemProblem(x: unknown): string | null {
   if (x.t === "task") return cardTaskProblem(x);
   // An event on the Schedule that the session or a card led to (plans.ts).
   if (x.t === "planned") return plannedProblem(x);
+  // When a card starts and ends, for one people put on the timeline (cardDays.ts).
+  if (x.t === "when") return whenProblem(x);
   // Idea maps (Labs): two different cards, maybe a few words on one line, nothing else.
   if (x.t === "link") {
     if (!isText(x.from, LIMITS.id) || !isText(x.to, LIMITS.id) || x.from === x.to || Object.keys(x).some((k) => !LINK_KEYS.has(k))) return "Choose two different cards to connect.";
@@ -579,6 +582,9 @@ export const validEntry = (id: string, value: unknown): string | null => {
   const planned = (value as { t?: unknown }).t === "planned";
   if (planned !== id.startsWith(PLAN_PREFIX)) return planned ? "A planned event has its own place in a session." : "This place holds a planned event.";
   if (planned && id !== planId((value as PlanItem).event)) return "A planned event has its own place in a session.";
+  // A card's dates live at that card's own place, and that place holds nothing else.
+  const when = whenEntryProblem(id, value);
+  if (when !== null) return when;
   // Kudos live under ids of their own ("kd:…"), and those ids hold nothing else.
   if (((value as { t?: unknown }).t === "kudos") !== id.startsWith("kd:")) return id.startsWith("kd:") ? "This place holds kudos." : "Kudos have their own place in a session.";
   // Build-alongs: each kind has its own place, and those places hold nothing else.
