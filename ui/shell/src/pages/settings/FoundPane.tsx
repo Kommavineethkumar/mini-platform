@@ -258,7 +258,7 @@ function OwnControl({ entry }: { entry: SettingEntry }) {
   if (!usable(entry)) return null;
   const t = entry.toggle;
   if (t && flips(entry)) return <Toggle label={entry.title} on={t.on()} onChange={(on) => void t.turn(on)} />;
-  return <Select ariaLabel={entry.title} width={168} value={entry.value() ?? ""} onChange={(v) => void entry.set(v)} options={entry.options().map((o) => ({ value: o.value, label: o.label }))} />;
+  return <Select ariaLabel={entry.title} width={220} value={entry.value() ?? ""} onChange={(v) => void entry.set(v)} options={entry.options().map((o) => ({ value: o.value, label: o.label }))} />;
 }
 
 function KnownControl({ known, facts }: { known: { id: string; title: string; now: string; dflt: string; value: string | number | boolean; changed: boolean }; facts: FoundFacts }) {
@@ -270,7 +270,7 @@ function AppControl({ appId, def, facts }: { appId: string; def: NonNullable<Fou
   const v = facts.appValue(appId, def);
   if (v === undefined) return null;
   if (def.type === "boolean") return <Toggle label={def.title} on={v === true} onChange={(on) => void facts.putApp(appId, def.key, on)} />;
-  if (def.type === "enum" && def.options?.includes(String(v))) return <Select ariaLabel={def.title} width={168} value={String(v)} onChange={(to) => void facts.putApp(appId, def.key, to)} options={def.options.map((o) => ({ value: o, label: optionLabel(o) }))} />;
+  if (def.type === "enum" && def.options?.includes(String(v))) return <Select ariaLabel={def.title} width={220} value={String(v)} onChange={(to) => void facts.putApp(appId, def.key, to)} options={def.options.map((o) => ({ value: o, label: optionLabel(o) }))} />;
   return def.type === "number" && typeof v === "number" ? <Value>{v}</Value> : null;
 }
 
