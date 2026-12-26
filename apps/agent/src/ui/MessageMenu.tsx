@@ -319,6 +319,16 @@ export function MessageMenu({ c, itemId, text, what, forkBlocked, notes, sources
       toastError(c, e instanceof Error ? e.message : String(e));
     }
   };
+  // A message or an answer kept at the top of its chat (marks/PinStrip.tsx).
+  const pinned = open?.kind === "menu" && !!chatId && !!c.state.marks?.all[chatId]?.pins.some((p) => p.item === itemId);
+  const pinThis = async () => {
+    close();
+    if (!chatId) return;
+    try {
+      if (pinned) await c.marks.unpin(chatId, itemId);
+      else { await c.marks.pin(chatId, { item: itemId, who: what === "answer" ? "agent" : "you", text: plainTextOf(text) }); toast(c, "Pinned to the top of this chat"); }
+    } catch (e) { toastError(c, e instanceof Error ? e.message : String(e)); }
+  };
   // Only an answer in sections, or with a table, is worth slides; read when the menu opens, not on every redraw.
   const slides = useMemo(() => open?.kind === "menu" && what === "answer" && deckWorthy(text), [open?.kind, what, text]);
   const stickies = useMemo(() => (open?.kind === "menu" && board && what === "answer" && notes ? answerBoard(notes, text, sources) : null), [open?.kind, board, what, notes?.id, text]);
@@ -345,7 +355,7 @@ export function MessageMenu({ c, itemId, text, what, forkBlocked, notes, sources
   const answer = what === "answer" && !!text.trim();
   // The same message to other models, beside this answer (AnswerCompare.tsx). A bot answers with its own.
   const canCompare = answer && !!notes && !!run && !c.state.conv?.bot && (c.state.models?.length ?? 0) > 1 && typeof c.answers === "function";
-  const rows = [canCompare, !!text && !!open?.at, answer, answer && sources.length > 0, true, !!elsewhere, answer, !!notes, !!notes, answer && !!notes, readable && open?.words, readable, slides, stickies, canTeach, onRoutine, onKeepSteps, canMakeApp, answer && !!notes, true].filter(Boolean).length;
+  const rows = [canCompare, !!text && !!open?.at, answer, answer && sources.length > 0, true, !!elsewhere, answer, !!notes, !!notes, answer && !!notes, readable && open?.words, readable, slides, stickies, canTeach, onRoutine, onKeepSteps, canMakeApp, answer && !!notes, !!c.marks && !!chatId, true].filter(Boolean).length;
   const long = rows > MENU_MOST;
   const rarer = (
     <>
@@ -454,6 +464,11 @@ export function MessageMenu({ c, itemId, text, what, forkBlocked, notes, sources
                 <button type="button" role="menuitem" class="mrow" onClick={() => void keepThis()}>
                   <span class="l"><Icon name="bookmark" size={14} />{marked ? "Remove from kept answers" : "Keep this answer"}</span>
                   {!marked && <span class="s">Find it again under Kept in your list of chats</span>}
+                </button>
+              )}
+              {c.marks && chatId && text.trim() && (
+                <button type="button" role="menuitem" class="mrow" onClick={() => void pinThis()}>
+                  <span class="l"><Icon name="pin" size={14} />{pinned ? "Unpin from the top" : "Pin to the top"}</span>
                 </button>
               )}
               {notes && text.trim() && (

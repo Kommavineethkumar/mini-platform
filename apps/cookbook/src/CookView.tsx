@@ -25,7 +25,7 @@ const MARKS = 24;
 
 /** `given`: a dish that is not in the person's cookbook, as it was when they began. It stays, also when a teammate takes it off meanwhile.
  *  `isMine`: a dish of theirs that can be gone to from here; `onOther`: go to it. */
-export function CookView({ id, name, servings, given, today: now, onBack, onFinish = onBack, isMine, onOther }: { id: string; name: string; servings?: number; given?: DishOut; today: string; onBack: () => void; /** The last step is done. */ onFinish?: () => void; isMine?: (id: string) => boolean; onOther?: (id: string) => void }) {
+export function CookView({ id, name, servings, given, today: now, onBack, onFinish = onBack, isMine, onOther }: { id: string; name: string; servings?: number; given?: DishOut; today: string; onBack: () => void; /** The last step is done, for so many people. */ onFinish?: (people: number) => void; isMine?: (id: string) => boolean; onOther?: (id: string) => void }) {
   // Who cooks past midnight is still in the middle of it.
   const today = useRef(now).current;
   const [read, setRead] = useState<DishOut | null>(null), [error, setError] = useState("");
@@ -88,7 +88,7 @@ export function CookView({ id, name, servings, given, today: now, onBack, onFini
   const last = step === steps.length - 1, nowNeeds = place.all ? [] : needs[step] ?? [], inNow = new Set(nowNeeds.map((n) => n.n));
   const others = onOther ? places.filter((p) => p.id !== id && begun(p) && isMine?.(p.id)) : [];
   /** Done with it: the ticks and the step are not kept for the next time. */
-  const finish = (): void => { setPlaceOf(id, null, today); onFinish(); };
+  const finish = (): void => { setPlaceOf(id, null, today); onFinish(dish.servings); };
   const goTo = (to: string, at: number): void => {
     if (to === id) { set({ step: at, all: false }); return; }
     const p = placeOf(to, today);
