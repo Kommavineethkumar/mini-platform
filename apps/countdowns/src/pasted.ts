@@ -18,7 +18,7 @@ export function pastedLines(text: string, today: string): Line[] | null {
       const read = readLine(said, today);
       if (!read?.date || !read.name) continue;
       const { other: _o, usual: _u, ...fields } = read;
-      return { text: read.name, fields: { ...fields, up: !!fields.up || (!fields.yearly && fields.date < today) } };
+      return { text: read.name, fields: { ...fields, up: !!fields.up || (!fields.yearly && !fields.every && fields.date < today) } };
     }
     return { text: line };
   });
