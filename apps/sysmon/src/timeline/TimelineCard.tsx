@@ -128,6 +128,14 @@ export function TimelineCard({ feed, table, openLibrary }: { feed: Feed; table: 
   const moveTo = (to: number) => setEnd(to >= now ? null : Math.max(first + size, to));
   /** Another part of the record: what is read is there too, not a moment out of sight. */
   const pan = (to: number) => { setStay(null); setPointed(null); moveTo(to); };
+  /** The same from a button: it says what is on screen then, and a button that cannot go further hands the keyboard to the other. */
+  const step = (to: number) => {
+    const on = to >= now ? now : Math.max(first + size, to), start = on - size;
+    pan(to);
+    setHeard(on >= now ? "Showing up to now." : `${upper(span(start, on, now))}.`);
+    const ends = on >= now ? "Earlier" : start <= first ? "Later" : null;
+    if (ends) requestAnimationFrame(() => { if (!document.activeElement?.closest("button:not(:disabled)")) card.current?.querySelector<HTMLElement>(`.tl-move [aria-label="${ends}"]`)?.focus(); });
+  };
   const choose = (r: Range) => {
     // The moment being read stays in sight in the new range.
     const t = stay ?? (end === null ? null : (shown.from + shown.to) / 2);
@@ -182,13 +190,13 @@ export function TimelineCard({ feed, table, openLibrary }: { feed: Feed; table: 
     <div class="tl-time">
       <p class="num">{label}</p>
       {moves && <span class="tl-move">
-        {!following && <Button size="sm" kind="ghost" onClick={() => { setEnd(null); setStay(null); }}>Back to now</Button>}
-        <IconButton icon="left" label="Earlier" disabled={shown.from <= first} onClick={() => pan(shown.to - size / 2)} />
-        <IconButton icon="right" label="Later" disabled={following} onClick={() => pan(shown.to + size / 2)} />
+        {!following && <Button size="sm" kind="ghost" onClick={() => step(now)}>Back to now</Button>}
+        <IconButton icon="left" label="Earlier" disabled={shown.from <= first} onClick={() => step(shown.to - size / 2)} />
+        <IconButton icon="right" label="Later" disabled={following} onClick={() => step(shown.to + size / 2)} />
       </span>}
     </div>
     {table ? <SlotTable slots={here} now={now} /> : <>
-      <Chart slots={slots} gaps={gaps} shown={shown} metric={metric} usual={usual} unusual={odd} at={at} pin={pin} label={`${METRICS.find((m) => m.value === metric)?.label} over time`} words={words} onPoint={setPointed} onStay={(t) => go(nearest(here, t))} onKey={onKey} />
+      <Chart slots={slots} gaps={gaps} shown={shown} metric={metric} usual={usual} unusual={odd} at={at} pin={pin} label={`${METRICS.find((m) => m.value === metric)?.label} over time`} words={words} latest={chosen === null} onPoint={setPointed} onStay={(t) => go(nearest(here, t))} onKey={onKey} />
       {moves && <Strip slots={slots} gaps={gaps} whole={{ from: first, to: now }} shown={shown} metric={metric} label={label} onMove={pan} />}
       {metric !== "disk" && usual && <ul class="tl-legend muted" aria-hidden="true">
         <li><span class="tl-k tl-k-usual" />Usual</li>

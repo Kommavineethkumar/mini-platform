@@ -47,7 +47,7 @@ made there, until you turn them off in one of yours. What people do to these app
 ## The working screen
 
 The app fills the window, on a ground tinted with its icon's colour. The header has `Apps` (back to Start, where the other apps and a new
-one are), the app's name with the version on screen, the ways to work with it (`Try it`, `Edit` and `Map`), `Undo`, `Redo`, `More`, `Vibe check`, `Share` and `Publish`. Undo, Redo, Vibe check, Share and Publish wait for an app
+one are), the app's name with the version on screen, the ways to work with it (`Try it`, `Edit`, `Map` and `Data`), `Undo`, `Redo`, `More`, `Vibe check`, `Share` and `Publish`. Undo, Redo, Vibe check, Share and Publish wait for an app
 to use them on.
 
 Under the app one row has the number of versions, the box to ask, and `View` (`Full width`, `Tablet`, `Phone`, `With sample data`,
@@ -62,6 +62,17 @@ to send again or change.
 list. **Map** shows all of them on one board with what each is for: press one to open it, `Change` to start an ask about it, or
 `Add a screen`. A line joins two screens whose records belong together, such as deals and their company. `What it keeps` lists the
 app's lists; press one to ask for one more detail in it. The pictures have sample data in them.
+
+**Test**, in the row under the app, shows it live on a phone, a tablet and a wide screen, or at a width you drag to, in light, dark
+or both. Beside it is what is wrong in plain words: errors, parts that run off the side, small buttons, faint words, buttons
+without a name, blank screens. Press one to see where it is, `Fix` to have it put right and tested again, or `Fix all`. Each fix is
+a version, so Undo takes it back. Some fixes need no AI model. The button has a number only when there is something to fix
+([how it works](../design/builder-test.md)).
+
+**Data** shows what the app has saved, a list at a time: search, sort, change a value where it stands, open one record, tick several
+to change or delete them, import a spreadsheet and export one. `Undo` follows each, and `Changes` lists the ones before. It starts
+with what you put in while trying the app; when the app is in your Mini, switch to `In your Mini` for its own records
+([more](../design/builder-saved-data.md)).
 
 **About this app** (More) is one sheet with what the app does, what it does in Mini and what it could do, its screens, the
 lists it keeps, and what it can use, marking what Mini asks about first. All of it is read from the app, so it cannot say
@@ -114,10 +125,10 @@ will in Mini. In `Edit` a press on the app selects a part, and the row under the
 should change. A line under the app says what to do next, and Esc goes back to `Try it`. `Edit text` and `Style` wait while a
 change runs.
 
-With the no-code view off, the chat is always beside the app, and the bar over the app has its width, sample data and Reload.
+With the no-code view off, the chat is always beside the app, and the bar over the app has its width, sample data, `Test` and Reload.
 
 Under 720 px the screen shows the app or the chat, with the box under either. One row under the header has `App` and `Chat`, `Try it`
-and `Edit`, and `View` (`With sample data`, `Compare versions`, `Reload the app`) or, in `Edit`, the ways to edit. The screen turns to the chat by itself when only the person
+and `Edit`, `Test`, and `View` (`With sample data`, `Compare versions`, `Reload the app`) or, in `Edit`, the ways to edit. The screen turns to the chat by itself when only the person
 can go on. The reasons for this layout are in [Builder's no-code view](../design/builder-no-code.md).
 
 ## Sharing an app's records

@@ -21,6 +21,8 @@ import type { SessionBack } from "./handoff";
 import { CARD_ID } from "./landing";
 import { oneLine, type Item, type Person } from "./model";
 import type { Room } from "./rooms";
+import { saidBy } from "./cardDays";
+import { whenId } from "./timelineItems";
 import { addressOf, cardSays, dayOf, type BoardPerson, type Says } from "./whoWhen";
 import "./cardTask.css";
 
@@ -299,8 +301,9 @@ export function useCardTasks(o: UseCardTasks): { value: CardTasks; dialog: preac
   const gone = (task: string): boolean => standing(now.current.reads.read, task).is === "gone";
   const taskOf = (card: string): CardTaskHere | undefined => [now.current.links.get(card), now.current.sent.get(card)].find((l) => l && !(l.state === "made" && gone(l.task)));
   const says = (r: Room<Item>, card: string): Says => {
-    const c = r.get(card)?.value, item = r.get(actionId(card))?.value;
-    return c?.t === "card" ? cardSays(c, item?.t === "todo" ? item : undefined, dayOf(Date.now())) : { due: null, who: () => null };
+    const c = r.get(card)?.value, item = r.get(actionId(card))?.value, when = r.get(whenId(card))?.value;
+    // What people settled on the timeline comes before what the words of the card say.
+    return c?.t === "card" ? cardSays(c, item?.t === "todo" ? item : saidBy(when?.t === "when" ? when : undefined), dayOf(Date.now())) : { due: null, who: () => null };
   };
 
   const value = useMemo<CardTasks>(() => {

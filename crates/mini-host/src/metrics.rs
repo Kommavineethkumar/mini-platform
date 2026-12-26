@@ -834,7 +834,7 @@ pub fn clear_caches(profile: &Path, running: &HashSet<String>, kinds: Option<&Ha
     (freed, removed, skipped)
 }
 
-fn dir_size(p: &Path) -> u64 {
+pub(crate) fn dir_size(p: &Path) -> u64 {
     let mut total = 0;
     let mut stack = vec![p.to_path_buf()];
     while let Some(d) = stack.pop() {
