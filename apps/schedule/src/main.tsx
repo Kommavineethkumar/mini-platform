@@ -7,6 +7,7 @@ import { watchOthers } from "./useOtherPlaces";
 import { JOIN_ACTION, joinAndSay } from "./joinAction";
 import { CHANGE_ACTION, REMOVE_ACTION, addedWayBack, beforeStore, runChange, runRemove } from "./askedChange";
 import { CREATE_ACTION, UNDO_ACTION, aboutRefused, addTyped, fromRefused, isPerson, runCreate, runUndo, takeBackTyped, withWayBack, type Say } from "./askedEvent";
+import { labelMade, mayTellLabels } from "./labelAction";
 import { DAY_SAVE_ACTION, runSave } from "./daySave";
 import { FREE_ACTION, RESTORE_ACTION, runFree, runRestore } from "./freeForApp";
 import { TypedLine, UNDO, addedWords } from "./typedAsk";
@@ -20,6 +21,7 @@ import { watchCardReady } from "./readyPress";
 import { watchCardFocus } from "./focusCard";
 import "./styles.css";
 import "./year.css";
+import "./labels.css";
 
 const root = document.getElementById("app")!;
 // Gravity (labs): the shell's word on the switch, heard before the first render so the one sent right after `init` is not
@@ -45,7 +47,9 @@ mini.handle(JOIN_ACTION, (input: unknown) => joinAndSay(input, (text) => mini.ui
 mini.handle(CREATE_ACTION, (input: unknown, ctx) => {
   const message = aboutRefused(input, ctx.actor) ?? fromRefused(input, ctx.actor);
   if (message) return { created: false, message };
-  return runCreate(input).then((made) => (isPerson(ctx.actor, ctx.task) ? withWayBack(made) : ctx.actor?.kind === "app" && !ctx.task ? made : addedWayBack(made, beforeStore(mini.kv))));
+  // A label is the person's own: only they, or an assistant at work for them, add an event with one.
+  const label = mayTellLabels({ actor: ctx.actor, task: ctx.task }) ? (input as { label?: unknown } | null)?.label : undefined;
+  return runCreate(input).then((made) => labelMade(made, label, mini.kv, crypto.randomUUID())).then((made) => (isPerson(ctx.actor, ctx.task) ? withWayBack(made) : ctx.actor?.kind === "app" && !ctx.task ? made : addedWayBack(made, beforeStore(mini.kv))));
 });
 // A point for a team event's shared list from Board or Check-ins, and taking it back (sharePoint.ts).
 mini.handle(POINT_ADD, (input: unknown, ctx) => runAddPoint(input, ctx.actor, ctx.task));

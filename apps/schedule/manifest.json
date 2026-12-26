@@ -303,6 +303,7 @@
                 "link": {"type": "string"},
                 "answers": {"type": "object", "description": "names by what they answered: coming, maybe, cannot, noAnswer, and late with how long when somebody said so. Left out when not known"},
                 "leads": {"type": "string", "description": "name of the person whose turn it is to lead this date of a repeating event. Left out when nobody takes turns or it is not known"},
+                "label": {"type": "string", "description": "the person's own label for it, like Work. Nobody else sees it, so never pass it on. Left out when it has none"},
                 "busy": {"type": "boolean", "description": "true for a private event"},
                 "yours": { "type": "boolean", "description": "whether the person hosts it or was asked to it; left out when Schedule does not know" },
                 "private": {"type": "boolean", "description": "true for an Only me event given in full, which must not be passed on"}
@@ -439,6 +440,7 @@
             "type": "string",
             "description": "The event, with its day after @ when it repeats"
           },
+          "label": {"type": "string", "description": "The person's own label for it, like Work. Nobody else sees it. Left out when it has none"},
           "title": {
             "type": "string"
           },
@@ -728,6 +730,7 @@
             "title": "Link to join",
             "description": "A web address to join it at, starting with https, for a call somewhere outside Mini."
           },
+          "label": {"type": "string", "title": "Label", "description": "One of the person's own labels, by its name, like Work. Only they see it."},
           "from": {
             "type": "object",
             "description": "Optional: the thing in another app this event is for, such as a trip, so that the event leads back to it and can be moved along with it (schedule.origin.events.v1 finds it again).",
@@ -791,6 +794,7 @@
           "created": {
             "type": "boolean"
           },
+          "label": {"type": "string", "description": "The label it got"},
           "id": {
             "type": "string"
           },
@@ -1025,6 +1029,36 @@
       },
       "sideEffect": "local",
       "handler": "ui"
+    },
+    {
+      "id": "schedule.event.label.v1",
+      "title": "Put a label on an event",
+      "description": "Puts one of the person's own labels, a name with a colour such as Work or Family, on an event of their Schedule, changes it, or takes it off. Use this when they ask to label, tag, sort or colour events. It works for any event the list action names, also a repeating one (all its dates) or a team's: only the person sees their labels and nobody is told. An unknown name answers which labels there are; make a new one with create only when the person asked for it. To move or rename the event, use schedule.event.change.v1.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {"type": "string", "title": "Event", "description": "The event's id, from schedule.events.list.v1 or the answer that added it"},
+          "label": {"type": "string", "title": "Label", "description": "The label's name, like Work. Empty takes the label off"},
+          "create": {"type": "boolean", "description": "Make the label when there is none of that name"},
+          "expected": {"type": "string", "description": "Only as the undo gives it: the label the event has now, or nothing is changed"},
+          "unattended": {"type": "boolean", "description": "Filled in by the Agent for a run that nobody is in. Leave it out."}
+        },
+        "required": ["id", "label"]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "changed": {"type": "boolean"},
+          "id": {"type": "string"},
+          "title": {"type": "string", "description": "What the event is called"},
+          "label": {"type": "string", "description": "The label it has now, empty for none"},
+          "undo": {"type": "object", "description": "How to put it back as it was", "properties": {"action": {"type": "string"}, "input": {"type": "object"}, "title": {"type": "string"}}},
+          "message": {"type": "string", "description": "Why nothing was changed, in plain words"}
+        },
+        "required": ["changed"]
+      },
+      "sideEffect": "local",
+      "handler": "worker"
     },
     {
       "id": "schedule.event.remove.v1",

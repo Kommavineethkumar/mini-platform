@@ -7,6 +7,9 @@ import { MenuItem, MenuSep, Popover } from "@mini/kit";
 import { addDays, startOfDay, type Occurrence, type ScheduleEvent } from "./model";
 import { movedBy } from "./dateTime";
 import { isWholeDays, movedDays } from "./wholeDays";
+import { LabelRows, NewLabel } from "./LabelViews";
+import type { Label } from "./labels";
+import type { Labels } from "./useLabels";
 
 const WIDTH = 268;
 interface At { id: string; x: number; y: number }
@@ -72,15 +75,26 @@ export interface EventMenuProps {
   /** Left out for an event that repeats (a drag changes every time of it, and asks) and for one this person cannot change. */
   onMove?: ((to: ScheduleEvent) => void) | undefined;
   onDelete?: (() => void) | undefined;
+  /** The person's own labels (labels.ts): on any event they see, also one they cannot change. Left out while they are not read. */
+  label?: { labels: Labels; now: Label | undefined; onPick: (label: string | null) => unknown; onManage: () => void } | undefined;
   onClose: () => void;
 }
 
-export function EventMenu({ at, occ, now, onOpen, onDuplicate, onMove, onDelete, onClose }: EventMenuProps) {
+export function EventMenu({ at, occ, now, onOpen, onDuplicate, onMove, onDelete, label, onClose }: EventMenuProps) {
+  const [page, setPage] = useState<"event" | "labels" | "new">("event");
   const then = (run: () => void) => () => { onClose(); run(); };
+  const cardAgain = () => { onClose(); document.querySelector<HTMLElement>(`button[data-occ="${CSS.escape(occ.id)}"]`)?.focus({ preventScroll: true }); };
+  if (label && page === "new") return <NewLabel at={at} labels={label.labels} does="Add and use" onMade={(id) => label.onPick(id)} onClose={cardAgain} />;
+  if (label && page === "labels") return (
+    <Popover key="labels" x={at.x} y={at.y} width={WIDTH} label={`Label for ${occ.value.title}`} onClose={onClose}>
+      <LabelRows labels={label.labels} now={label.now?.id} onPick={(id) => { onClose(); void label.onPick(id); }} onNew={() => setPage("new")} onManage={then(label.onManage)} />
+    </Popover>
+  );
   return (
-    <Popover x={at.x} y={at.y} width={WIDTH} label={occ.value.title} onClose={onClose}>
+    <Popover key="event" x={at.x} y={at.y} width={WIDTH} label={occ.value.title} onClose={onClose}>
       <MenuItem icon="cal" shortcut="Enter" onClick={then(onOpen)}>Open</MenuItem>
       {onDuplicate && <MenuItem icon="copy" onClick={then(onDuplicate)}>Duplicate</MenuItem>}
+      {label && <MenuItem icon="tag" sub={label.now?.name} onClick={() => setPage(label.labels.kept.labels.length ? "labels" : "new")}>Label…</MenuItem>}
       {onMove && <><MenuSep />
         {movesFor(occ.value, now).map((m) => <MenuItem key={m.label} icon="right" sub={dayOf(m.day)} onClick={then(() => onMove(m.to))}>{m.label}</MenuItem>)}</>}
       {onDelete && <><MenuSep /><MenuItem icon="trash" danger shortcut="Delete" onClick={then(onDelete)}>{occ.repeating ? "Delete this day only" : "Delete"}</MenuItem></>}

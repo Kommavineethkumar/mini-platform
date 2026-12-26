@@ -2,6 +2,7 @@
 // gesture at a time (move, resize or draw a new event); while it lasts the grid shows the result, and only letting
 // go writes it. Everything a drag does is also on the keyboard: the arrows go from event to
 // event (up and down in a day, left and right to the next day with one), Enter opens, Alt+arrows move, Alt+Shift+arrows resize.
+import { labelSaid, paint, type Label } from "./labels";
 import type { ComponentChildren, Ref } from "preact";
 import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { formatShortcut, Icon, listStep, RollingNumber, useListMotion, useSettle, useMakesRoom } from "@mini/kit";
@@ -102,6 +103,8 @@ export interface WeekGridProps {
   planned?: readonly Ghost[] | undefined;
   /** This person leads it (turns.ts). */
   leads?: ((o: Occurrence) => boolean) | undefined;
+  /** The person's own label for it (labels.ts). */
+  labelOf?: ((o: Occurrence) => Label | undefined) | undefined;
   /** Who is away on these days (AwayView.tsx), under the day heads. */
   whoIsAway?: ComponentChildren;
   /** The times the team keeps free of meetings (kept.ts), behind the events. */
@@ -143,7 +146,7 @@ function Load({ of: load }: { of: DayLoad | undefined }) {
   );
 }
 
-export function WeekGrid({ days, hourPx = HOUR_PX, entries: events, toNow, overlays, marks, onOpenMark, away, onOpenAway, clash, sharedMilestones, now, hour12, readOnly, solo, draftAudience, onOpen, onOpenItem, onOpenDay, onCreate, onChange, onTimingConflict, secondClock, loads, hours, turnout, leads, whoIsAway, kept = [], rootRef, search = "", ghosts, moving, planned, onLeaveOut, taskSaid }: WeekGridProps) {
+export function WeekGrid({ days, hourPx = HOUR_PX, entries: events, toNow, overlays, marks, onOpenMark, away, onOpenAway, clash, sharedMilestones, now, hour12, readOnly, solo, draftAudience, onOpen, onOpenItem, onOpenDay, onCreate, onChange, onTimingConflict, secondClock, loads, hours, turnout, leads, labelOf, whoIsAway, kept = [], rootRef, search = "", ghosts, moving, planned, onLeaveOut, taskSaid }: WeekGridProps) {
   const px = (minutes: number) => (minutes / 60) * hourPx;
   const entries = useMemo(() => (ghosts?.length ? [...events, ...ghosts] : events), [events, ghosts]);
   const proposed = useMemo(() => new Set(ghosts?.map((g) => g.id)), [ghosts]);
@@ -452,15 +455,15 @@ export function WeekGrid({ days, hourPx = HOUR_PX, entries: events, toNow, overl
     const cant = who?.mine?.answer === "no";
     const coming = who && who.coming !== null && hasOthers(who) ? `${who.coming} coming` : null;
     // The marks are drawn as icons; what they mean is in the label, so the grid never says it with a symbol alone.
-    const leading = status !== "past" && !!leads?.(occ);
-    const said = [leading ? "you lead this one" : null, repeatSaid(v), occ.private ? "only you can see it" : null, v.live ? "live in Mini" : null, task?.words.toLowerCase() ?? null, other ? spanIn(v, other, hour12) : null, coming, cant ? CANT.toLowerCase() : null, asks && who ? askSaid(who) : null, clashes ? `${clashes.charAt(0).toLowerCase()}${clashes.slice(1)}` : null].filter(Boolean);
+    const leading = status !== "past" && !!leads?.(occ), label = labelOf?.(occ);
+    const said = [labelSaid(label), leading ? "you lead this one" : null, repeatSaid(v), occ.private ? "only you can see it" : null, v.live ? "live in Mini" : null, task?.words.toLowerCase() ?? null, other ? spanIn(v, other, hour12) : null, coming, cant ? CANT.toLowerCase() : null, asks && who ? askSaid(who) : null, clashes ? `${clashes.charAt(0).toLowerCase()}${clashes.slice(1)}` : null].filter(Boolean);
     const marks = [repeatSaid(v), occ.private ? "Only me" : null, v.live ? "Live in Mini" : null].filter(Boolean);
     return (
       <div
         key={`${occ.id}@${day}`}
         data-flip-key={flipKey(occ.id)}
-        class={`ev ${v.kind} ${status} ${size}${ghost ? " proposed" : ""}${cant ? " cant" : ""}${dragging ? " dragging" : ""}${b.continuesBefore ? " from-before" : ""}${b.continuesAfter ? " runs-on" : ""}`}
-        style={{ top: px(b.from), height, left: `${(b.column / b.columns) * 100}%`, width: `${100 / b.columns}%`, "--lines": titleLines(height, scale, size !== "md"), "--lines-narrow": titleLines(height, scale, false, true) }}
+        class={`ev ${v.kind} ${status} ${size}${ghost ? " proposed" : ""}${cant ? " cant" : ""}${label ? " labelled" : ""}${dragging ? " dragging" : ""}${b.continuesBefore ? " from-before" : ""}${b.continuesAfter ? " runs-on" : ""}`}
+        style={{ ...paint(label), top: px(b.from), height, left: `${(b.column / b.columns) * 100}%`, width: `${100 / b.columns}%`, "--lines": titleLines(height, scale, size !== "md"), "--lines-narrow": titleLines(height, scale, false, true) }}
       >
         <button
           type="button"
@@ -470,7 +473,7 @@ export function WeekGrid({ days, hourPx = HOUR_PX, entries: events, toNow, overl
           {...stopProps(b.value, day)}
           aria-label={goes ? `New time for ${v.title}, ${dayLabel(v.start)}, ${time}, not moved yet. Delete leaves it where it is` : ghost ? `Proposed time for ${v.title}, ${dayLabel(v.start)}, ${time}, not added yet. Delete leaves it out` : `${v.title}, ${kindSaid(v)}, ${dayLabel(v.start)}, ${time}${status === "live" ? ", happening now" : ""}${said.length ? `, ${said.join(", ")}` : ""}`}
           aria-keyshortcuts={goes ? "Delete" : locked ? undefined : ghost ? `${MOVE_KEYS} Delete` : `${MOVE_KEYS} Alt+Shift+ArrowUp Alt+Shift+ArrowDown`}
-          title={[clashes, locked ? "" : ghost ? moveHint() : `${moveHint()}. ${lengthHint()}`].filter(Boolean).join(". ") || undefined}
+          title={[label ? `Label: ${label.name}` : "", clashes, locked ? "" : ghost ? moveHint() : `${moveHint()}. ${lengthHint()}`].filter(Boolean).join(". ") || undefined}
           onPointerDown={(e) => {
             // On a Mac a press with Control is a right-click: it opens the menu.
             if (e.button !== 0 || e.ctrlKey) return;
@@ -505,7 +508,7 @@ export function WeekGrid({ days, hourPx = HOUR_PX, entries: events, toNow, overl
           {size === "md" && asks && who && <span class="ev-ask"><Icon name="mail" size={12} /><span class="t">{askWords(who)}</span></span>}
           {ghost && size === "md" && <span class="ev-meta">{goes ? "Not moved yet" : "Proposed"}</span>}
           {task && size === "md" && <span class="ev-meta task-said">{task.words}</span>}
-          {size === "md" && !ghost && <span class="ev-meta">{[status === "live" ? "Live now" : null, leading ? YOU_LEAD : null, cant ? CANT : null, coming, solo && people === 1 ? null : `${v.host.name}${people > 1 ? ` + ${people - 1}` : ""}`, ...marks].filter(Boolean).join(" · ")}</span>}
+          {size === "md" && !ghost && <span class="ev-meta">{[status === "live" ? "Live now" : null, label?.name, leading ? YOU_LEAD : null, cant ? CANT : null, coming, solo && people === 1 ? null : `${v.host.name}${people > 1 ? ` + ${people - 1}` : ""}`, ...marks].filter(Boolean).join(" · ")}</span>}
         </button>
         {/* A short event, or one beside another, has no room for its hours, and they are what a drag is about. */}
         {dragging && (size === "xs" || b.columns > 1) && <span class="drag-time" aria-hidden="true">{time}</span>}
@@ -569,14 +572,14 @@ export function WeekGrid({ days, hourPx = HOUR_PX, entries: events, toNow, overl
 
   /** An event of whole days: one bar over its days. It opens as any event does, and goes to another day by dragging or with the arrows. */
   const wholeBar = ({ o, from, to, row, before, after }: Bar) => {
-    const v = o.value, locked = o.readOnly, who = turnout?.(o), cant = who?.mine?.answer === "no";
+    const v = o.value, locked = o.readOnly, who = turnout?.(o), cant = who?.mine?.answer === "no", label = labelOf?.(o);
     const dragging = gesture?.kind === "move" && gesture.live && gesture.id === o.id;
-    const more = [repeatSaid(v), o.private ? "only you can see it" : null, cant ? CANT.toLowerCase() : null, who?.asks && v.end > now ? askSaid(who) : null].filter(Boolean).join(", ");
+    const more = [labelSaid(label), repeatSaid(v), o.private ? "only you can see it" : null, cant ? CANT.toLowerCase() : null, who?.asks && v.end > now ? askSaid(who) : null].filter(Boolean).join(", ");
     return (
-      <button key={o.id} type="button" class={`whole-ev ${v.kind} ${statusOf(v, now)}${cant ? " cant" : ""}${dragging ? " dragging" : ""}${before ? " from-before" : ""}${after ? " runs-on" : ""}`}
-        style={{ gridColumn: `${from + 1} / ${to + 2}`, gridRow: row + 1 }} data-event={o.eventId} data-occ={o.id}
+      <button key={o.id} type="button" class={`whole-ev ${v.kind} ${statusOf(v, now)}${cant ? " cant" : ""}${label ? " labelled" : ""}${dragging ? " dragging" : ""}${before ? " from-before" : ""}${after ? " runs-on" : ""}`}
+        style={{ ...paint(label), gridColumn: `${from + 1} / ${to + 2}`, gridRow: row + 1 }} data-event={o.eventId} data-occ={o.id}
         aria-label={`${v.title}, ${KIND_LABEL[v.kind]}, ${dayLabel(v.start)}, ${wholeSaid(v)}${more ? `, ${more}` : ""}`}
-        aria-keyshortcuts={locked ? undefined : "Alt+ArrowLeft Alt+ArrowRight"} title={locked ? v.title : `${v.title}. Move it to another day with ${formatShortcut("Alt+ArrowLeft")} or ${formatShortcut("Alt+ArrowRight")}`}
+        aria-keyshortcuts={locked ? undefined : "Alt+ArrowLeft Alt+ArrowRight"} title={locked ? `${v.title}${label ? `. Label: ${label.name}` : ""}` : `${v.title}.${label ? ` Label: ${label.name}.` : ""} Move it to another day with ${formatShortcut("Alt+ArrowLeft")} or ${formatShortcut("Alt+ArrowRight")}`}
         onPointerDown={(e) => {
           if (e.button !== 0 || e.ctrlKey || locked) return;
           const box = columns.current?.getBoundingClientRect() ?? null, at = locate(e.clientX, e.clientY, box);

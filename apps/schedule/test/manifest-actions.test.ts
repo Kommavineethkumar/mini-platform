@@ -30,7 +30,7 @@ describe("the manifest's actions for Chat", () => {
     const create = find("schedule.event.create.v1");
     expect(CREATE_ACTION).toBe("schedule.event.create.v1");
     expect(create).toMatchObject({ handler: "ui", sideEffect: "local" });
-    expect(Object.keys(create.input.properties)).toEqual(["title", "date", "time", "until", "minutes", "notes", "link", "from", "about"]);
+    expect(Object.keys(create.input.properties)).toEqual(["title", "date", "time", "until", "minutes", "notes", "link", "label", "from", "about"]);
     expect(create.input.required).toEqual(["title", "date"]);
     expect(create.output.required).toEqual(["created"]);
     // Nobody can be invited and nothing can be repeated through it.

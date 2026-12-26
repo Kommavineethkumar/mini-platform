@@ -14,7 +14,7 @@ export interface EventAsk { id: string; before?: keyof typeof BEFORE; /** The Ag
 export interface OneEvent {
   id: string; title: string; day: string; /** "Fri 25 Dec". */ date: string; start: string; end: string; when: string;
   people: string[]; who: string; notes: string; noteKey: string;
-  link?: string; remindAt?: string; private?: true;
+  link?: string; remindAt?: string; private?: true; /** The person's own label for it (labels.ts). */ label?: string;
   untrusted: { source: string; notice: string };
   text: string; count: number;
 }
@@ -52,7 +52,7 @@ const andList = (l: readonly string[]): string => (l.length < 2 ? l.join("") : `
 export const linesOf = (s: string | undefined): string => (s ?? "").split(/\r\n?|[\n\u2028\u2029]/).map((l) => l.replace(/[\p{Cc}\u202a-\u202e\u2066-\u2069]+/gu, " ").trimEnd()).join("\n").trim().slice(0, LIMITS.notes);
 
 /** Whose word opens an Only me event, who the person is, and which events the dialog marks as Only me; a personal workspace's own schedule is private without that mark. */
-export interface MaySee { includePrivate: boolean; me: readonly string[]; onlyMe: ReadonlySet<Stored> }
+export interface MaySee { includePrivate: boolean; me: readonly string[]; onlyMe: ReadonlySet<Stored>; /** Left out for who is not told of the person's labels (labelAction.ts). */ labels?: ((event: string) => string | undefined) | undefined }
 export interface FoundEvent { s: Stored; at: Occurrence; /** As the event's own dialog names it (meetingNotes.ts `meetingId`), so its notes are found. */ key: string }
 
 /** The key of one time of an event. */
@@ -79,11 +79,12 @@ export function oneEvent(stored: readonly Stored[], input: EventAsk | undefined,
   const people = [...new Set([...(s.private ? [] : [e.host]), ...e.attendees].filter((p) => !o.me.includes(p.id)).map((p) => clean(p.name, 64)).filter(Boolean))];
   const title = clean(e.title, 120) || "An event", when = whenWords(e.start, e.end), notes = linesOf(e.notes);
   const link = isJoinLink(e.link) ? e.link : undefined;
+  const label = clean(o.labels?.(s.id), 64);
   const remind = before ? e.start - BEFORE[before] * MINUTE : 0;
   return {
     id: key, title, day: at.day, date: dayWords(at.day), start: localStamp(e.start), end: localStamp(e.end), when,
     people, who: people.length ? andList(people) : "everyone", notes, noteKey: key,
-    ...(link ? { link } : {}), ...(remind > now ? { remindAt: withOffset(remind) } : {}), ...(s.private ? { private: true as const } : {}),
+    ...(link ? { link } : {}), ...(remind > now ? { remindAt: withOffset(remind) } : {}), ...(s.private || label ? { private: true as const } : {}), ...(label ? { label } : {}),
     untrusted: { source: "your schedule", notice: UNTRUSTED_NOTICE },
     text: [`When: ${when}`, ...(people.length ? [`Who: ${andList(people)}`] : []), ...(link ? [`Join: ${link}`] : [])].join("\n") + (notes ? `\n\n${notes}` : ""), count: 1,
   };

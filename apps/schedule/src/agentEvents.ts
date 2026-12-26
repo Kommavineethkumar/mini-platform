@@ -71,6 +71,8 @@ export interface AgentEvent {
   answers?: { coming: string[]; maybe: string[]; cannot: string[]; noAnswer: string[]; /** "Ben, about 10 min". */ late?: string[] };
   /** Whose turn it is to lead this time of a repeating event, by name. Left out when nobody takes turns there, or it is not known here. */
   leads?: string;
+  /** The person's own label for it (labels.ts), told to them and to an assistant at work for them. */
+  label?: string;
 }
 
 /** Someone shares that they are busy: a name and a time, and nothing else is known. */
@@ -129,6 +131,8 @@ export interface ListOptions {
   away?: readonly AwayNamed[] | undefined;
   /** The times of the week that the team keeps free of meetings. */
   kept?: readonly KeptTime[] | undefined;
+  /** The name of the person's own label by event. Left out for who is not told (labelAction.ts). */
+  labels?: ((event: string) => string | undefined) | undefined;
 }
 export interface AwayNamed { person: string; id: string; from: string; to: string; cover: string; coverId: string; yours: boolean }
 
@@ -189,6 +193,8 @@ function leadsOf(o: Occurrence, turns: ListOptions["turns"]): Pick<AgentEvent, "
   return name ? { leads: name } : {};
 }
 
+const labelled = (o: Occurrence, labels: ListOptions["labels"]): Pick<AgentEvent, "label"> => { const label = clean(labels?.(o.eventId), NAME_MAX); return label ? { label } : {}; };
+
 function detail(o: Occurrence, me: readonly string[] = []): AgentEvent {
   const e = o.value;
   const people = e.attendees.map((p) => clean(p.name, NAME_MAX)).filter(Boolean);
@@ -242,12 +248,12 @@ export function listEvents(stored: Stored[], input: unknown, now: number, opts: 
   const all = expandEvents(stored, { start: range.first, end: addDays(range.last, 1) }).filter((o) => !person || isOwn(o, person)).sort(byStart);
   const limit = limitOf(given.limit);
   const shown = all.slice(0, limit);
-  const events = shown.map((o) => (o.private && !opts.includePrivate ? busy(o) : { ...detail(o, opts.me), ...answersOf(o, stored, opts.replies), ...leadsOf(o, opts.turns) }));
+  const events = shown.map((o) => (o.private && !opts.includePrivate ? busy(o) : { ...detail(o, opts.me), ...answersOf(o, stored, opts.replies), ...leadsOf(o, opts.turns), ...labelled(o, opts.labels) }));
   const withDetail = events.some((e) => !e.busy);
   const taken = othersBusy(opts.busy, range.first, addDays(range.last, 1), ids);
   const out = awayDays(opts.away, dayKey(range.first), dayKey(range.last), ids);
   const free = keptFree(opts.kept, range.first, addDays(range.last, 1));
-  const sharesPrivate = opts.includePrivate && shown.some((o) => o.private);
+  const sharesPrivate = (opts.includePrivate && shown.some((o) => o.private)) || events.some((e) => e.label !== undefined);
   return {
     events,
     ...(taken.length ? { othersBusy: taken } : {}),
