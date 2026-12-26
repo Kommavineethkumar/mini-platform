@@ -4,7 +4,7 @@ import type { ComponentType, VNode } from "preact";
 import type { Desk, OpenFile, SheetView } from "../desk";
 import { boardSketch, BoardView } from "./board";
 import { calendarSketch, CalendarView } from "./calendar";
-import { cardsSketch, CardsView } from "./cards";
+import { cardsSketch, CardsView } from "./cards/index";
 import type { Choices } from "./look";
 
 export interface ViewProps {
