@@ -148,7 +148,7 @@ export function fileName(name: string, type: ImageType): string {
   return `${stem || "picture"}.${KINDS[type][1]}`;
 }
 export const spoken = (p: { name: string; width: number; height: number }) => ["Picture", p.name, `${p.width} by ${p.height}`].filter(Boolean).join(", ");
-export const weight = (bytes: number) => (bytes < 1024 ? `${bytes} bytes` : bytes < 1024 * 1024 ? `${Math.round(bytes / 1024)} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`);
+export const weight = (bytes: number) => (bytes < 1024 ? `${bytes} ${bytes === 1 ? "byte" : "bytes"}` : bytes < 1024 * 1024 ? `${Math.round(bytes / 1024)} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`);
 
 const BEL = 7, ESC = 27, ST = 92;
 /**

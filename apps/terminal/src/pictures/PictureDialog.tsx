@@ -58,7 +58,7 @@ function Stage({ shot, size, playing, at }: { shot: Shot; size: Size; playing: b
   const words = spoken(shot);
   return (
     // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling block must take focus so the keyboard can scroll it.
-    <section class="pic-stage" data-size={size} ref={at} tabIndex={0} aria-label={size === "actual" ? `${words}. Scroll to see all of it` : words}>
+    <section class="pic-stage" data-size={size} ref={at} style={{ "--pic-w": `${shot.width}px`, "--pic-h": `${shot.height}px` }} tabIndex={0} aria-label={size === "actual" ? `${words}. Scroll to see all of it` : words}>
       {bad ? <EmptyPanel icon="image" title="This picture could not be shown" />
         : playing ? url && <img src={url} alt="" width={shot.width} height={shot.height} onError={() => setBad(true)} />
           : <canvas ref={canvas} width={shot.width} height={shot.height} />}

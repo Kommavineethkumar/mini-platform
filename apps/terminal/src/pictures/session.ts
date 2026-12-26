@@ -4,7 +4,7 @@
 // million letters, so the cursor stands where the picture goes and nothing has to look at the output before xterm does. The rows
 // are real, empty rows: they scroll, are trimmed and are cleared as lines are, and what is copied, searched or exported has no
 // trace of the picture. The picture itself lies over them in xterm's screen, placed each time xterm has drawn, in either renderer.
-import type { IDisposable, IMarker, Terminal } from "@xterm/xterm";
+import type { IBufferCell, IDisposable, IMarker, Terminal } from "@xterm/xterm";
 import { fromBase64, type Grid, MAX_BASE64, type FileArgs, type ImageType, type Place, placeOf, readArgs, readHeader, spoken, tooLarge, whole } from "./format";
 import { type Inside, inside } from "./inside";
 import { MAX_KEPT, shelf } from "./keep";
@@ -16,8 +16,6 @@ export interface Shot { id: number; name: string; type: ImageType; width: number
 export interface PictureHooks {
   open(id: number): void;
   menu(id: number, x: number, y: number): void;
-  /** Pictures came or went. */
-  changed?(): void;
 }
 type State = "making" | "shown" | "gone" | "large" | "broken";
 const WORDS: Partial<Record<State, string>> = { gone: "Picture no longer kept", large: "Picture too large to show", broken: "Picture could not be shown" };
@@ -28,6 +26,8 @@ interface Pic {
   /** Rows of it that a program has written or erased over since. */
   over: Set<number>;
   state: State; blob: Blob | null; url: string; bytes: number; el: HTMLElement | null;
+  /** Read already, for its first drawing. */
+  img: HTMLImageElement | null;
   /** Pictures in the same place, which stay until this one can be seen. */
   under: Pic[];
   letGo(): void;
@@ -36,6 +36,8 @@ interface Pic {
 let ids = 0;
 /** Places remembered in one session, with the words that say a picture is gone. */
 const MAX_PLACES = 600;
+/** The longest a picture waits to be read before it takes the place of the one under it. */
+const READ_MS = 400;
 const still = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 const AUTO = { width: { unit: "auto" }, height: { unit: "auto" }, keepShape: true } as const;
 
@@ -55,6 +57,8 @@ export class TermPictures {
   private readonly in: Inside | null;
   private parts: { args: FileArgs; text: string[]; size: number } | null = null;
   private placing = false;
+  /** One cell to read all others into: a screen of them is read each time xterm has drawn. */
+  private cell: IBufferCell | undefined;
   private readonly sizes: Terminal["options"]["windowOptions"];
 
   constructor(private readonly host: HTMLElement, private readonly term: Terminal, private readonly hooks: PictureHooks) {
@@ -169,7 +173,7 @@ export class TermPictures {
     else if (how.below && !alt) { this.in!.lineFeed(); buf.x = 0; }
     else buf.x = how.below ? col : Math.min(this.term.cols - 1, col + cols);
     this.placing = false;
-    const pic: Pic = { ...px, ...at, id: ++ids, name, mark, alt, place, stretch: how.stretch ?? how.keepShape === false, over: new Set(), state, blob: null, url: "", bytes: 0, el: null, under, letGo: () => this.gone(pic) };
+    const pic: Pic = { ...px, ...at, id: ++ids, name, mark, alt, place, stretch: how.stretch ?? how.keepShape === false, over: new Set(), state, blob: null, url: "", bytes: 0, el: null, img: null, under, letGo: () => this.gone(pic) };
     this.pics.push(pic);
     if (state !== "making") this.settle(pic);
     if (this.pics.length > MAX_PLACES) { const old = this.pics[0]!; this.drop((p) => p === old); }
@@ -178,23 +182,36 @@ export class TermPictures {
 
   private ready(pic: Pic, blob: Blob): void {
     if (!this.pics.includes(pic)) return;
-    pic.blob = blob; pic.bytes = blob.size; pic.state = "shown";
+    pic.blob = blob; pic.bytes = blob.size;
     pic.url = URL.createObjectURL(blob);
     shelf.add(pic);
-    const kept = this.pics.filter((p) => p.state === "shown");
-    if (kept.length > MAX_KEPT) this.gone(kept[0]!);
-    this.settle(pic);
-    this.term.refresh(0, this.term.rows - 1);
-    this.hooks.changed?.();
+    let done = false;
+    const show = () => {
+      if (done) return;
+      done = true;
+      if (!this.pics.includes(pic) || pic.state !== "making") return;
+      pic.state = "shown";
+      const kept = this.pics.filter((p) => p.state === "shown");
+      if (kept.length > MAX_KEPT) this.gone(kept[0]!);
+      this.draw(); // before the one under it goes
+      this.settle(pic);
+    };
+    if (!pic.under.length) { show(); return; }
+    // One that is drawn over another, as a moving picture's next one is, waits until it is read, so there is no gap between them.
+    const img = new Image();
+    img.addEventListener("load", show); img.addEventListener("error", show);
+    setTimeout(show, READ_MS);
+    img.src = pic.url;
+    pic.img = img;
   }
   /** It can be seen: what it covers is not needed any more. */
   private settle(pic: Pic): void { const under = pic.under; pic.under = []; if (under.length) this.drop((p) => under.includes(p)); }
-  private fail(pic: Pic): void { this.release(pic); pic.state = "broken"; this.settle(pic); this.unmount(pic); this.draw(); this.hooks.changed?.(); }
-  private gone(pic: Pic): void { this.release(pic); pic.state = "gone"; this.unmount(pic); this.draw(); this.hooks.changed?.(); }
+  private fail(pic: Pic): void { this.release(pic); pic.state = "broken"; this.settle(pic); this.unmount(pic); this.draw(); }
+  private gone(pic: Pic): void { this.release(pic); pic.state = "gone"; this.unmount(pic); this.draw(); }
   private release(pic: Pic): void {
     shelf.remove(pic);
     if (pic.url) URL.revokeObjectURL(pic.url);
-    pic.url = ""; pic.blob = null; pic.bytes = 0;
+    pic.url = ""; pic.img = null; pic.blob = null; pic.bytes = 0;
   }
 
   /** Part of the screen or of a line was erased: that part of a picture goes too. */
@@ -235,7 +252,8 @@ export class TermPictures {
   private written(p: Pic, r: number): boolean {
     const line = this.term.buffer.active.getLine(p.mark.line + r);
     if (!line) return false;
-    for (let x = p.col, end = Math.min(p.col + p.cols, this.term.cols); x < end; x++) if (line.getCell(x)?.getChars()) return true;
+    this.cell ??= this.term.buffer.active.getNullCell();
+    for (let x = p.col, end = Math.min(p.col + p.cols, this.term.cols); x < end; x++) if (line.getCell(x, this.cell)?.getChars()) return true;
     return false;
   }
 
@@ -262,8 +280,11 @@ export class TermPictures {
     if (words) {
       el = document.createElement("div");
       el.className = "term-pic-note";
-      el.textContent = words;
-      if (p.name) el.title = p.name;
+      const says = document.createElement("span");
+      says.textContent = words;
+      el.appendChild(says);
+      el.title = p.name ? `${words}: ${p.name}` : words;
+      if (p.rows > 2) el.dataset.tall = "";
     } else {
       const b = document.createElement("button");
       b.type = "button";
@@ -292,10 +313,11 @@ export class TermPictures {
 
   private fill(b: HTMLElement, p: Pic): void {
     if (p.animated && still() && p.blob) { void firstFrame(p.blob).then((c) => { if (p.el === b) b.appendChild(c); }, () => { if (p.el === b) this.fail(p); }); return; }
-    const img = document.createElement("img");
+    const img = p.img ?? document.createElement("img");
+    p.img = null;
     img.alt = ""; img.draggable = false; img.decoding = "async";
     img.addEventListener("error", () => { if (p.el === b) this.fail(p); });
-    img.src = p.url;
+    if (!img.src) img.src = p.url;
     b.appendChild(img);
   }
 
@@ -306,7 +328,6 @@ export class TermPictures {
     if (!out.length) return;
     this.pics = this.pics.filter((p) => !out.includes(p));
     for (const p of out) { this.release(p); this.unmount(p); p.mark.dispose(); }
-    this.hooks.changed?.();
   }
   /** The screen starts over. */
   wipe(): void { this.parts = null; this.drop(() => true); }

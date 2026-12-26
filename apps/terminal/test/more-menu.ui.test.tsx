@@ -25,6 +25,8 @@ const fixture = vi.hoisted(() => ({
   visible: null as null | ((value: boolean) => void),
   profiles: [] as { id: string; name: string }[],
   selection: "", output: null as string | null, focus: vi.fn(),
+  /** The pictures a session shows. */
+  pictures: [] as unknown[],
   /** What the Editor says is in front, once Terminal asks. */
   front: undefined as unknown, links: 0,
 }));
@@ -68,6 +70,7 @@ vi.mock("../src/live", async (actual) => {
     bind(id: string) { this.id = id; fixture.panes.set(id, this.o.hooks); }
     term = { getSelection: () => fixture.selection, getSelectionPosition: () => undefined, cols: 80, rows: 24, parser: { registerEscHandler: () => ({ dispose() {} }) } };
     lastOutput() { return fixture.output; }
+    pictures = { list: () => fixture.pictures };
     last = { entry: null, output: () => null };
     clear() {}
     fullText() { return ""; }
@@ -108,6 +111,7 @@ afterEach(async () => {
     { id: "one", customName: "First terminal", status: "running" },
     { id: "two", customName: "Second terminal", status: "running" });
   fixture.profiles = [];
+  fixture.pictures = [];
   fixture.selection = ""; fixture.output = null; fixture.focus.mockClear();
   fixture.front = undefined;
 });
@@ -139,12 +143,29 @@ it("keeps the bar to New tab, Find and More", async () => {
   for (const gone of ["Ask the Agent", "Command history", "Snippets (", "Split right ("]) expect(bar.some(l => l.startsWith(gone))).toBe(false);
 });
 
+it("reaches a session's pictures from More, the last one first, and steps through them", async () => {
+  const shot = (id: number, name: string) => ({ id, name, type: "png", width: 640, height: 480, animated: false, blob: new Blob(["x"]) });
+  fixture.pictures = [shot(1, "first.png"), shot(2, "")];
+  await start();
+  await act(() => button("More").click());
+  await act(() => row("More…").click());
+  await act(() => row("Pictures in this session…").click());
+  await vi.waitFor(() => expect(document.querySelector(".pic-stage")).not.toBeNull());
+  const stage = () => document.querySelector<HTMLElement>(".pic-stage")!;
+  expect(stage().getAttribute("aria-label")).toBe("Picture, 640 by 480");
+  await act(() => { stage().dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true })); });
+  expect(stage().getAttribute("aria-label")).toBe("Picture, first.png, 640 by 480");
+  expect(document.querySelector<HTMLButtonElement>('[aria-label="Picture before"]')!.disabled).toBe(true);
+  expect(document.querySelector('[role="dialog"]')!.textContent).toContain("640 by 480 pixels, PNG, 1 byte");
+});
+
 it("lists the bar's folded tools in More, each one reaching its target", async () => {
   await start();
   await act(() => button("More").click());
   expect(rows()).toEqual(["Split right", "Split down", "Show as chat", "Command history…", "Snippets…", "Export output…", "Terminal profiles…", "Agent commands…", "Keyboard shortcuts", "More…"].map(r => expect.stringContaining(r)));
   await act(() => row("More…").click());
   for (const waits of ["Command insights…", "Themes…"]) expect(row(waits)).toBeTruthy();
+  expect(rows().some(r => r.startsWith("Pictures"))).toBe(false); // none here
   await act(() => row("Command history…").click());
   await vi.waitFor(() => expect(document.querySelector('[aria-label="Command history"]')).not.toBeNull());
   await act(() => button("More").click());
