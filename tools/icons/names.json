@@ -82,6 +82,7 @@
   "map": "map",
   "flag": "flag",
   "zap": "zap",
+  "pulse": "activity",
   "layers": "layers",
   "move": "move",
   "columns": "columns-3",

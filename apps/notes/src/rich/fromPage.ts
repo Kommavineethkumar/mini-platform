@@ -31,6 +31,11 @@ export function richIn(el: Element): Found | null {
     return inside ? richIn(inside) : null;
   }
   const kids = [...el.children], own = el.getAttribute("data-box");
+  if (own === "columns") {
+    // A rule between one and the next is how a note writes them.
+    const cols = [...el.querySelectorAll(":scope > .col, :scope > tr > td, :scope > tbody > tr > td")], more = /^[\d:]{1,20}$/.exec(el.getAttribute("data-more") ?? "")?.[0];
+    return { k: "box", word: `columns${more ? `|${more}` : ""}`, fold: "", title: "", body: cols.flatMap((c, i) => { const div = el.ownerDocument.createElement("div"); div.append(...(c.cloneNode(true) as Element).childNodes); return i ? [rule(el), div] : [div]; }) };
+  }
   if (own !== null) {
     const head = boxHead(`[!${own}]${el.getAttribute("data-fold") ?? ""}`);
     if (head) return { k: "box", word: own, fold: el.getAttribute("data-fold") ?? "", title: lines(el.getAttribute("data-title")), body: held(el, kids[0]) };
@@ -51,6 +56,7 @@ export function richIn(el: Element): Found | null {
   const says = lines(title?.textContent).replace(/\s+/g, " "), word = named.toLowerCase();
   return { k: "box", word: FOREIGN[word] ?? word, fold: "", title: says.toLowerCase() === word ? "" : says, body: held(el, title) };
 }
+const rule = (el: Element): Element => { const box = el.ownerDocument.createElement("div"); box.append(el.ownerDocument.createElement("hr")); return box; };
 /** Everything of `el` but its title, words that stand loose in it too. */
 function held(el: Element, title: Element | null | undefined): Element[] {
   const rest = el.cloneNode(true) as Element, at = title ? [...el.children].indexOf(title) : -1;

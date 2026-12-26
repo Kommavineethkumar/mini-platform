@@ -133,6 +133,7 @@ export const ROW_ABOUT: Readonly<Record<string, string>> = {
   "tips": "A key or a next step, the first time it is useful.",
   "tips-so-far": "Every tip you have had, to read again.",
   "topbar-alerts": "Which apps may show an alert in the top bar.",
+  "topbar-now": "Which timers, downloads, calls, agents and events show in the top bar, and in what order.",
   "touch-across": "Every app here on one map, and what each can reach.",
   "trust": "What the agent may do without asking. Remove one and it asks again.",
   "vault-items": "Your passwords, keys and secure notes.",
