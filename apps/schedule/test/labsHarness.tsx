@@ -44,13 +44,24 @@ export class FakeRoom {
   close = () => {};
 }
 
+/** The SDK's own error, which the app knows a conflict by; `sdkMock` is handed the real SDK. */
+let Conflict: typeof import("@mini/sdk").CollabConflictError | undefined;
+const clash = (id: string): Error => (Conflict ? new Conflict({ id } as ConstructorParameters<typeof Conflict>[0]) : new Error("Someone else changed it."));
+
 /** A room beside the schedule (the answers, the busy times): entries carry who wrote them, as the Portal records it, and a batch writes. */
 export class RepliesFake extends FakeRoom {
   write = (ops: { op: "set" | "del"; id: string; value?: unknown }[], by = "u1") => {
     for (const o of ops) this.rows = [...this.rows.filter((r) => r.id !== o.id), ...(o.op === "set" ? [{ id: o.id, value: o.value, seq: ++this.seq, by, at: Date.now() }] : [])];
     this.tell();
   };
-  batch = vi.fn(async (ops?: Parameters<RepliesFake["write"]>[0]) => { this.write(ops ?? []); });
+  /** What somebody else wrote that reaches the Portal just before this window's next batch does. */
+  first: (() => void) | undefined;
+  batch = vi.fn(async (ops: ({ ifSeq?: number } & Parameters<RepliesFake["write"]>[0][number])[] = []) => {
+    this.first?.(); this.first = undefined;
+    const fits = ops.filter((o) => o.ifSeq === undefined || o.ifSeq === (this.get(o.id)?.seq ?? 0));
+    this.write(fits);
+    if (fits.length < ops.length) throw clash(ops.find((o) => !fits.includes(o))?.id ?? "");
+  });
   /** As the Portal does: a version that was not the one seen is refused, and the writer is who this window belongs to. */
   update = vi.fn(async (id: string, value: unknown, o?: { ifSeq?: number }): Promise<Row> => {
     const had = this.get(id);
@@ -141,8 +152,9 @@ export const lab = {
 };
 
 const seen = new Set<(v: boolean) => void>();
+const withConflict = (real: object): object => { Conflict = (real as typeof import("@mini/sdk")).CollabConflictError; return real; };
 export const sdkMock = (real: object) => ({
-  ...real,
+  ...withConflict(real),
   mini: {
     get context() { return { account: "fixture", workspace: "team:first", project: undefined }; },
     get visible() { return true; },

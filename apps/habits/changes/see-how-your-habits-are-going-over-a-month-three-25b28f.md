@@ -1,0 +1,1 @@
+minor: See how your habits are going over a month, three months or a year, with every day of the year, your best weekdays and your longest runs. Plan days off that keep every run, and bring back a run that ended on one missed day
