@@ -5,7 +5,7 @@ import { Avatar, HoverCard, Icon, useHoverCard } from "@mini/kit";
 import type { ComponentChildren, RefObject } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { Occurrence, Person } from "./model";
-import { FACES, lookOf, type Look } from "./quickLook";
+import { FACES, lookOf, type Look } from "./quickLookWords";
 import type { Turnout } from "./replies";
 
 interface Over { id: string; el: HTMLElement; how: "pointer" | "focus"; /** False once the pointer or the focus went: the card stays a moment, and as long as the pointer is on the card itself. */ here: boolean }

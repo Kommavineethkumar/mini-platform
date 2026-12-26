@@ -3067,9 +3067,16 @@ export const LABS: readonly Lab[] = [
     switch: { kind: "app", app: NOTES_APP, key: "labsMoveWords" },
   },
   {
+    id: "notelook",
+    name: "An icon and a cover for a note",
+    sentence: "Give a note an emoji and a cover: a colour, a gradient, a pattern or one of its own pictures. They show on top of the note, in the list and on cards. The words of the note stay as they are.",
+    where: "Open note: More, \"Icon and cover…\"; also in the menu of a note in the list",
+    switch: { kind: "app", app: NOTES_APP, key: "labsNoteLook" },
+  },
+  {
     id: "notecards",
     name: "See your notes as cards",
-    sentence: "Lay your notes out as cards, with the first lines, open to-dos and picture of each. Group them by day, tag or kind, and see more of them at once. Press one to open it, and go back to where you were.",
+    sentence: "Lay your notes out as cards in three sizes, with the cover, first lines and open to-dos of each. Sort them, group them by day, month, tag or kind, or see a board with a group for each tag and drag a note from one to another. Press one to open it, and go back to where you were.",
     where: "Notes list: the button beside the sort button, \"Show as cards\"",
     switch: { kind: "app", app: NOTES_APP, key: "labsCards" },
   },

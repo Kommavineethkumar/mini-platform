@@ -276,6 +276,7 @@ export const LAB_WORDS: Readonly<Record<string, readonly string[]>> = {
   notecomments: ["Comments on the text", "comment on a note", "comment on words in a note", "margin comments"],
   noteconnections: ["How your notes connect", "Note connections", "Links between notes", "Broken links in notes", "Notes with the same title", "Update links after a title changes", "Look at a linked note", "Preview a linked note", "Note card on a link"],
   noteformat: ["Format the words you choose", "Bold and italic", "Formatting bar", "Text formatting", "Make a link in a note"],
+  notelook: ["An icon and a cover for a note", "Emoji for a note", "Note cover", "Cover picture", "Header image of a note"],
   noteparts: ["Move and split parts of a note", "Reorder sections", "Split a note", "Extract to a new note", "Fold headings"],
   notepictures: ["Pictures in notes", "Paste a screenshot", "Add a photo to a note", "Images in notes"],
   notereads: ["Ask people to read this", "Who has read a note", "Read receipts for a note"],
