@@ -18,7 +18,7 @@ function keyOf(text: string): string | null {
 export function readSetup(text: string): ReadSetup {
   const typed = text.trim();
   if (!typed) return no("Paste the setup link or the key first.");
-  if (/^otpauth-migration:/i.test(typed)) return no("This is an export of several codes from an authenticator app. Vault can add one code at a time: open the site’s own 2FA settings and use the link, key or picture it shows.");
+  if (/^otpauth-migration:/i.test(typed)) return no("This is an export of several codes from an authenticator app.");
   if (!/^otpauth:/i.test(typed)) {
     if (/^\d{6}(\d\d)?$/.test(typed.replace(/\s/g, ""))) return no("This looks like a code, not a setup key. The key is longer, with letters, and is shown when 2FA is set up on the site.");
     const key = keyOf(typed);
@@ -48,14 +48,22 @@ export const setupLine = (s: Setup): string => `${s.digits} digits, a new code e
 const bare = (text: string) => text.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]/g, "");
 /** The logins this may be for, the likeliest first. Only ones that share its site's name or its account. */
 export function fitting(setup: Pick<Setup, "issuer" | "account">, logins: readonly Item[]): Item[] {
+  return ranked(setup, logins).map(x => x.item);
+}
+/** The one login that this is for, when that is plain: it has the site's name, and the account too unless it is the only one there. */
+export function sureFit(setup: Pick<Setup, "issuer" | "account">, logins: readonly Item[]): Item | undefined {
+  const named = ranked(setup, logins).filter(x => x.named), mine = named.filter(x => x.mine);
+  return mine.length === 1 ? mine[0]?.item : !mine.length && named.length === 1 && !(setup.account && named[0]?.item.username) ? named[0]?.item : undefined;
+}
+function ranked(setup: Pick<Setup, "issuer" | "account">, logins: readonly Item[]): { item: Item; n: number; named: boolean; mine: boolean }[] {
   const issuer = bare(setup.issuer), account = setup.account.toLowerCase();
-  const worth = (item: Item): number => {
+  const worth = (item: Item) => {
     const site = bare(siteLabel(item.site ?? "").split(".").slice(0, -1).join(".")), name = bare(item.name);
     const named = issuer.length > 1 && (site.includes(issuer) || name.includes(issuer) || (site.length > 2 && issuer.includes(site)));
     const mine = !!account && !!item.username && item.username.toLowerCase() === account;
-    return (named ? 4 : 0) + (mine ? (issuer && !named ? 1 : 2) : 0) - ((named || mine) && item.hasTotp ? 0.5 : 0);
+    return { item, named, mine, n: (named ? 4 : 0) + (mine ? (issuer && !named ? 1 : 2) : 0) - ((named || mine) && item.hasTotp ? 0.5 : 0) };
   };
-  return logins.map(item => ({ item, n: worth(item) })).filter(x => x.n > 0).sort((a, b) => b.n - a.n || a.item.name.localeCompare(b.item.name)).map(x => x.item);
+  return logins.map(worth).filter(x => x.n > 0).sort((a, b) => b.n - a.n || a.item.name.localeCompare(b.item.name));
 }
 
 /** "123 456", "1234 5678": as it is read out. */

@@ -4,6 +4,8 @@ import { mini } from "@mini/sdk";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { refusalMessage } from "./approval";
 import { itemLine, type Item } from "./core";
+import { AddMany } from "./AddMany";
+import { gather, isExport, readExport, type ExportPart } from "./migration";
 import { PICTURE_TYPES, readQr } from "./qr";
 import { fitting, readSetup, setupLine } from "./otpauth";
 
@@ -11,11 +13,13 @@ import { fitting, readSetup, setupLine } from "./otpauth";
 export interface NewWithCode { name: string; username: string; totpSecret: string }
 const NEW = "new";
 
-export function AddCode({ logins, waitingOn, onCreate, onSaved }: {
+export function AddCode({ logins, waitingOn, onCreate, onSaved, onMany }: {
   logins: readonly Item[];
   waitingOn: <T>(work: Promise<T>) => Promise<T>;
   onCreate: (start: NewWithCode) => void;
   onSaved: (id: string, name: string) => Promise<void>;
+  /** Several from an export were put on these logins. */
+  onMany: (ids: string[]) => Promise<void>;
 }) {
   const [text, setText] = useState("");
   const [shown, setShown] = useState(false);
@@ -28,6 +32,10 @@ export function AddCode({ logins, waitingOn, onCreate, onSaved }: {
   const input = useRef<HTMLInputElement>(null);
   const alive = useRef(true);
   useEffect(() => { alive.current = true; input.current?.focus({ preventScroll: true }); return () => { alive.current = false; }; }, []);
+  // An export of an authenticator app: the pictures of it that were read. In memory only, like a typed key.
+  const [parts, setParts] = useState<ExportPart[]>([]);
+  const many = useMemo(() => gather(parts), [parts]);
+  const addPart = (link: string): string => { const found = readExport(link); if (!found.ok) return found.why; setText(""); setParts(was => [...was, found.part]); return ""; };
   const read = useMemo(() => text.trim() ? readSetup(text) : null, [text]);
   const setup = read?.ok ? read.setup : null;
   const fits = useMemo(() => setup ? fitting(setup, logins).slice(0, 3) : [], [setup, logins]);
@@ -40,22 +48,31 @@ export function AddCode({ logins, waitingOn, onCreate, onSaved }: {
 
   /** A picture that was chosen, dropped or pasted. The last one counts. */
   async function look(files: File[]) {
-    const file = files[0];
-    if (!file) return;
+    if (!files.length) return;
     const id = ++reading.current;
-    take(""); setPicture(file.name || "Pasted picture");
-    const found = await readQr(file);
-    if (!alive.current || id !== reading.current) return;
-    if (!found.ok) { setPicture(""); setProblem(found.why); return; }
-    if (!/^otpauth/i.test(found.text)) { setPicture(""); setProblem("This QR code is not for setting up 2FA. Use the one the site shows when you add an authenticator app."); return; }
-    take(found.text);
-    const now = readSetup(found.text);
+    take("");
+    // Several at once are the pictures of one export. Another kind among them is said, and the rest still counts.
+    for (const file of files) {
+      setPicture(file.name || "Pasted picture");
+      const found = await readQr(file);
+      if (!alive.current || id !== reading.current) return;
+      const isPart = found.ok && isExport(found.text);
+      const why = !found.ok ? found.why : isPart ? addPart(found.text) : files.length > 1 || parts.length ? "One of these pictures is not part of an export. Add it by itself afterwards." : "";
+      if (why) { setPicture(""); setProblem(files.length > 1 ? `${file.name}: ${why}` : why); continue; }
+      if (isPart || !found.ok) continue;
+      single(found.text);
+    }
+  }
+  function single(link: string) {
+    if (!/^otpauth/i.test(link)) { setPicture(""); setProblem("This QR code is not for setting up 2FA. Use the one the site shows when you add an authenticator app."); return; }
+    take(link);
+    const now = readSetup(link);
     if (!now.ok) { setPicture(""); setProblem(now.why); }
   }
 
   async function save(e: Event) {
     e.preventDefault();
-    if (busy || !say() || !setup) return;
+    if (busy || parts.length || !say() || !setup) return;
     if (pick === NEW) { onCreate({ name: setup.issuer, username: setup.account, totpSecret: setup.secret }); return; }
     if (!login) { setProblem("Choose the login that these codes are for."); return; }
     setBusy(true); setProblem("");
@@ -74,13 +91,14 @@ export function AddCode({ logins, waitingOn, onCreate, onSaved }: {
 
   return <form class="code-form" noValidate onSubmit={e => void save(e)}
     onPaste={e => { const files = [...(e.clipboardData?.files ?? [])].filter(f => f.type.startsWith("image/")); if (files.length) { e.preventDefault(); void look(files); } }}>
-    <label class="field">Setup link or key
+    {!parts.length && <label class="field">Setup link or key
       <div class="input-action"><input ref={input} type={shown ? "text" : "password"} autoComplete="off" autoCapitalize="none" autoCorrect="off" spellcheck={false} placeholder="otpauth://… or a key" value={text} aria-invalid={!!problem && !setup}
-        onInput={e => { reading.current++; setPicture(""); take(e.currentTarget.value); }} onPaste={() => setTimeout(() => { const value = input.current?.value ?? ""; const now = readSetup(value); if (value.trim() && !now.ok) setProblem(now.why); }, 0)} />
+        onInput={e => { reading.current++; setPicture(""); const value = e.currentTarget.value; take(value); if (isExport(value)) setProblem(addPart(value)); }} onPaste={() => setTimeout(() => { const value = input.current?.value ?? ""; const now = readSetup(value); if (value.trim() && !isExport(value) && !now.ok) setProblem(now.why); }, 0)} />
       {text && <button type="button" class="inline-btn" aria-label={shown ? "Hide the key" : "Show the key"} onClick={() => setShown(!shown)}>{shown ? "Hide" : "Show"}</button>}</div>
-      <small>On the site, choose an authenticator app and look for “Can’t scan it?” or “Enter the key by hand”.</small></label>
-    <FilePicker label="Or a picture of the QR code" accept={PICTURE_TYPES} buttonLabel="Choose picture" emptyText="Drop or paste one here" fileNames={picture ? [picture] : []} hint="Read on this computer only, and not kept." onFiles={files => void look(files)} />
-    {setup && <>
+      <small>On the site, choose an authenticator app and look for “Can’t scan it?” or “Enter the key by hand”.</small></label>}
+    <FilePicker multiple label={parts.length ? many.missing ? "The next picture of the export" : "Another picture" : "Or a picture of the QR code"} accept={PICTURE_TYPES} buttonLabel="Choose picture" emptyText="Drop or paste one here" fileNames={picture ? [picture] : []} hint={parts.length ? undefined : "The export of an authenticator app works too. Read on this computer only, and not kept."} onFiles={files => void look(files)} />
+    {parts.length > 0 && <AddMany codes={many.codes} missing={many.missing} logins={logins} waitingOn={waitingOn} onDone={async ids => { setParts([]); await onMany(ids); }} />}
+    {setup && !parts.length && <>
       <div class="code-read" role="status"><Icon name="check" size={14} /><span><strong>{[setup.issuer, setup.account].filter(Boolean).join(" · ") || "A setup key"}</strong><small>{setupLine(setup)}</small></span></div>
       <fieldset class="code-for"><legend>Which login is it for?</legend>
         {fits.map(item => option(item.id, item.name, item.username || itemLine(item), item.hasTotp ? "Has 2FA" : ""))}
@@ -91,6 +109,6 @@ export function AddCode({ logins, waitingOn, onCreate, onSaved }: {
       {login?.hasTotp && <p class="reuse-note"><Icon name="warn" size={13} /><span>{login.name} has 2FA codes already. Saving replaces its key, and the codes it makes now stop.</span></p>}
     </>}
     {problem && <p class="error" role="alert">{problem}</p>}
-    <div class="form-actions"><Button kind="primary" type="submit" busy={busy}>{pick === NEW ? "Go on to the new login" : login?.hasTotp ? "Replace its key" : login ? `Add to ${login.name}` : "Add code"}</Button></div>
+    {!parts.length && <div class="form-actions"><Button kind="primary" type="submit" busy={busy}>{pick === NEW ? "Go on to the new login" : login?.hasTotp ? "Replace its key" : login ? `Add to ${login.name}` : "Add code"}</Button></div>}
   </form>;
 }
