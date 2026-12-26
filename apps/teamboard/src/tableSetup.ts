@@ -17,7 +17,7 @@ export interface TableSetup {
   /** Pixels by column key. */
   widths?: Record<string, number>;
   /** What tasks that are the same by the first sort are sorted by. */
-  then?: Sort[];
+  also?: Sort[];
   /** A column key. */
   group?: string;
   /** By column key; a sum where nothing is said. */
@@ -36,16 +36,16 @@ const sorts = (v: unknown): Sort[] => (Array.isArray(v) ? v.flatMap((s) => (isRe
 /** Whatever was stored, as a setup; undefined when it says nothing. */
 export function readSetup(raw: unknown): TableSetup | undefined {
   if (!isRec(raw)) return undefined;
-  const cols = keys(raw.cols, MOST_COLUMNS)?.filter((k) => k !== "title"), then = sorts(raw.then), folded = keys(raw.folded, MOST_FOLDED);
+  const cols = keys(raw.cols, MOST_COLUMNS)?.filter((k) => k !== "title"), also = sorts(raw.also), folded = keys(raw.folded, MOST_FOLDED);
   const widths = isRec(raw.widths) ? Object.entries(raw.widths).flatMap(([k, w]) => (key(k) && typeof w === "number" && Number.isFinite(w) ? [[k, clampWidth(w)] as const] : [])).slice(0, MOST_COLUMNS) : [];
   const totals = isRec(raw.totals) ? Object.entries(raw.totals).flatMap(([k, t]) => (key(k) && TOTALS.some((x) => x.id === t) ? [[k, t as Total] as const] : [])).slice(0, MOST_COLUMNS) : [];
-  return tidy({ ...(cols ? { cols } : {}), widths: Object.fromEntries(widths), then, ...(key(raw.group) ? { group: raw.group } : {}), totals: Object.fromEntries(totals), folded: folded ?? [] });
+  return tidy({ ...(cols ? { cols } : {}), widths: Object.fromEntries(widths), also, ...(key(raw.group) ? { group: raw.group } : {}), totals: Object.fromEntries(totals), folded: folded ?? [] });
 }
 /** Without the parts that say nothing, or undefined when none is left. */
 export function tidy(s: TableSetup): TableSetup | undefined {
   const some = (o: object | undefined): boolean => !!o && Object.keys(o).length > 0;
   const out: TableSetup = {
-    ...(s.cols ? { cols: s.cols } : {}), ...(some(s.widths) ? { widths: s.widths } : {}), ...(s.then?.length ? { then: s.then } : {}), ...(s.group ? { group: s.group } : {}),
+    ...(s.cols ? { cols: s.cols } : {}), ...(some(s.widths) ? { widths: s.widths } : {}), ...(s.also?.length ? { also: s.also } : {}), ...(s.group ? { group: s.group } : {}),
     ...(some(s.totals) ? { totals: s.totals } : {}), ...(s.group && s.folded?.length ? { folded: s.folded } : {}),
   };
   return some(out) ? out : undefined;
@@ -68,7 +68,7 @@ export function allColumns(f: ColumnFacts): GridColumn[] {
   return [
     { key: "column", name: "Status", type: "column", width: 144 },
     ...(f.who ? [{ key: "assignee", name: "Assignee", type: "assignee", width: 170 } as const] : []),
-    { key: "due", name: "Due", type: "due", width: 132 },
+    { key: "due", name: "Due", type: "due", width: 148 },
     ...(f.milestones ? [{ key: "milestone", name: "Milestone", type: "milestone", width: 160 } as const] : []),
     { key: "labels", name: "Labels", type: "labels", width: 180 },
     ...f.defs.map((def): GridColumn => ({ key: `field:${def.id}`, name: def.name, type: "field", def, width: FIELD_WIDTH[def.type] ?? 150 })),

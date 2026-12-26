@@ -30,7 +30,7 @@ import type { TableEdits } from "./useTableEdits";
 import "./tableView.css";
 
 /** Below these the pane has no room for columns beside the title and the status, and none for a milestone's. */
-const NARROW = "(max-width: 640px)", SLIM = "(max-width: 860px)";
+const NARROW = "(max-width: 640px)", SLIM = "(max-width: 860px)", SLIM_WIDTH = 136;
 function useMedia(query: string): boolean {
   const ask = () => (typeof window !== "undefined" && typeof window.matchMedia === "function" ? window.matchMedia(query) : null);
   const [on, setOn] = useState(() => !!ask()?.matches);
@@ -92,7 +92,7 @@ export function TableView(p: {
   const all = allColumns(facts), cols: GridColumn[] = [TITLE, ...(narrow ? all.slice(0, 1) : chosenColumns(facts, setup.cols))], keys = cols.map((c) => c.key);
   const there = (k: string) => keys.includes(k) || (narrow && all.some((c) => c.key === k));
   // A sort pauses while its column is not in the table, without writing over what the board remembers.
-  const sorts = [...(p.sort ? [p.sort] : []), ...(setup.then ?? [])].filter((s, i, list) => there(s.key) && list.findIndex((x) => x.key === s.key) === i), sortKey = JSON.stringify(sorts);
+  const sorts = [...(p.sort ? [p.sort] : []), ...(setup.also ?? [])].filter((s, i, list) => there(s.key) && list.findIndex((x) => x.key === s.key) === i), sortKey = JSON.stringify(sorts);
   const sorted = useMemo(() => sortTasks(tasks, sorts, { columns: p.columns, defs: p.defs, people: p.people, milestones: p.milestones }), [tasks, sortKey, p.columns, p.defs, p.people, p.milestones]);
   const by = setup.group ? all.find((c) => c.key === setup.group) : undefined;
   const groups = useMemo(() => (by ? groupRows(sorted, by, { columns: p.columns, people: p.people, milestones: p.milestones ?? [], defs: p.defs, today: p.today, doneColumn: p.doneColumn, filtered: p.filtered }) : null), [sorted, by?.key, by?.def, p.columns, p.people, p.milestones, p.defs, p.today, p.doneColumn, p.filtered]);
@@ -303,7 +303,7 @@ export function TableView(p: {
 
   // ---- headings: sorting, moving and widening
   const [wide, setWide] = useState<{ key: string; px: number } | null>(null), [move, setMove] = useState<{ key: string; before: string | null } | null>(null);
-  const widthOf = (c: GridColumn): number | undefined => (wide?.key === c.key ? wide.px : setup.widths?.[c.key]) ?? (c.key === "title" ? undefined : narrow ? undefined : c.width);
+  const widthOf = (c: GridColumn): number | undefined => (wide?.key === c.key ? wide.px : setup.widths?.[c.key]) ?? (c.key === "title" || narrow ? undefined : slim && !setup.cols ? Math.min(c.width, SLIM_WIDTH) : c.width);
   const setWidth = (k: string, px: number | null) => { const { [k]: _, ...rest } = setup.widths ?? {}; grid?.onSetup({ widths: px === null ? rest : { ...rest, [k]: clampWidth(px) } }); };
   const headWidth = (k: string): number => wrap.current?.querySelector<HTMLElement>(`thead [data-h="${CSS.escape(k)}"]`)?.offsetWidth ?? 0;
   const grip = useRef<{ key: string; x: number; px: number } | null>(null), drag = useRef<{ key: string; x: number; on: boolean } | null>(null), dropped = useRef(false);
@@ -396,7 +396,7 @@ export function TableView(p: {
             {p.several && <PickBox several={p.several} task={t} />}
             {written === "title" ? editing(TITLE, t) : <span class="tv-name">
               <button type="button" class="tv-open" data-task={t.id} tabIndex={grid ? (tab === "title" ? 0 : -1) : undefined} aria-pressed={p.several?.picking ? p.several.has(t.id) : undefined} aria-keyshortcuts={canEdit ? "F2" : undefined} onClick={(e) => { if (!p.several?.took(t, e)) p.onOpen(t); }}>{t.title}</button>
-              {canEdit && <span class="tv-pen"><IconButton icon="edit" size={12} label={`Rename ${t.title}`} onClick={() => start({ row: t.id, col: "title" })} /></span>}
+              {canEdit && !narrow && <span class="tv-pen"><IconButton icon="edit" size={12} label={`Rename ${t.title}`} onClick={() => start({ row: t.id, col: "title" })} /></span>}
             </span>}
             <span class="tv-tags">
               <BlockedPill task={t} />
@@ -412,7 +412,8 @@ export function TableView(p: {
             <span class="tv-sub">{free ? null : who}{date ? <>{free ? null : " · "}{date}</> : null}{milestone ? <>{free && !date ? null : " · "}{milestone}</> : null}</span>
           </td>
           {cols.slice(1).map((c, k) => (
-            <td key={c.key} class={cls(c, k + 1)} data-c={c.key} tabIndex={grid ? (tab === c.key ? 0 : -1) : undefined} aria-selected={inBlock && k + 1 >= inBlock.left && k + 1 <= inBlock.right ? true : undefined}>
+            // biome-ignore lint/a11y/useAriaPropsSupportedByRole: a cell is chosen only in the grid, where its role says that it can be.
+            <td key={c.key} class={cls(c, k + 1)} data-c={c.key} role={grid ? "gridcell" : undefined} tabIndex={grid ? (tab === c.key ? 0 : -1) : undefined} aria-selected={inBlock && k + 1 >= inBlock.left && k + 1 <= inBlock.right ? true : undefined}>
               {open === c.key ? <>{editorOf(c) === "words" || editorOf(c) === "long" ? null : inCell(c, t)}{editing(c, t)}</> : inCell(c, t)}
             </td>
           ))}
@@ -458,7 +459,7 @@ export function TableView(p: {
   };
 
   // The title takes the room that is left, until somebody gives it a width: then what is left stands after the last column.
-  const spare = !narrow && widthOf(TITLE) !== undefined, least = cols.reduce((sum, c) => sum + (widthOf(c) ?? (narrow ? 0 : 280)), 0);
+  const spare = !narrow && widthOf(TITLE) !== undefined, least = cols.reduce((sum, c) => sum + (widthOf(c) ?? (narrow ? 0 : slim ? 200 : 280)), 0);
   const gap = <tr {...drawn.gapProps} key={drawn.gapProps.key} class="tv-gap"><td colSpan={cols.length} style={{ height: drawn.gapPx }} /></tr>;
   const sum = many && block ? selectionWords(cellsOf(block)) : "";
   const place = new Map(ids.map((id, i) => [id, i]));
@@ -470,7 +471,7 @@ export function TableView(p: {
         onSetup={grid.onSetup} onSorts={grid.onSorts} onFold={(shut) => grid.onSetup({ folded: shut ? groups?.map((g) => g.id) ?? [] : [] })} />}
       <div class="tv-wrap tv-room" ref={wrap}>
         {p.addSlot}
-        {/* biome-ignore lint/a11y/noNoninteractiveElementToInteractiveRole: a table whose cells are gone to and changed is a grid. */}
+        {/* biome-ignore lint/a11y/useAriaPropsSupportedByRole: they are given only while the table is a grid, whose cells are gone to and changed. */}
         <table class={`tv tv-g${canEdit ? " tv-edit" : ""}${narrow ? " tv-narrow" : ""}${p.several?.on ? " can-pick" : ""}`} data-picking={p.several?.picking || p.several?.selected.length ? "" : undefined}
           role={grid ? "grid" : undefined} aria-readonly={grid && !canEdit ? true : undefined} aria-rowcount={grid ? rows.length + 1 : undefined} aria-multiselectable={grid ? true : undefined} style={narrow ? undefined : { minWidth: `${least}px` }}>
           <caption class="tb-sr">Tasks{sorts.length ? `, sorted by ${sortedBy}` : ""}{groups && by ? `, grouped by ${by.name}` : ""}</caption>
@@ -478,8 +479,8 @@ export function TableView(p: {
             {cols.map((c) => { const w = widthOf(c); return <col key={c.key} class={`col-${c.type}`} style={w === undefined ? undefined : { width: `${w}px` }} />; })}
             {spare && <col />}
           </colgroup>
-          <thead><tr>{cols.map(head)}{spare && <th class={`tv-spare${move && move.before === null ? " drop" : ""}`} aria-hidden="true" />}</tr></thead>
-          {/* biome-ignore lint/a11y/noNoninteractiveElementInteractions: the cells and buttons in it are the controls; their keys and presses are read here once. */}
+          <thead><tr>{cols.map(head)}{spare && <td class={`tv-spare${move && move.before === null ? " drop" : ""}`} aria-hidden="true" />}</tr></thead>
+          {/* biome-ignore lint/a11y/useKeyWithMouseEvents: a block is drawn with the pointer held down; the keyboard has Shift and the arrows for it. */}
           <tbody ref={body} onFocusCapture={onFocus} onKeyDown={onKey} onMouseDown={onDown} onMouseOver={onOver}>
             {drawn.items.flatMap((r, i) => {
               const nth = place.get(r.id) ?? i, row = r.kind === "task" ? taskRow(r.task, nth) : r.kind === "group" ? groupRow(r, nth) : addRow(r, nth);

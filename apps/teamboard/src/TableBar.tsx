@@ -39,6 +39,7 @@ export function TableBar({ all, shown, sorts, setup, slim, saving, count, foldab
   const free = [TITLE, ...all].filter((c) => !sorts.some((s) => s.key === c.key));
   const cols = shown.map((c) => c.key), off = all.filter((c) => !cols.includes(c.key));
   return (
+    // biome-ignore lint/a11y/useSemanticElements: three menus over a table, not fields of a form
     <div class="tv-bar" role="group" aria-label="Table options">
       {opener("group", "layers", !!group, group ? `Grouped by ${named(group)}` : "Group", "Put the tasks in groups you can fold")}
       {opener("sort", "sliders", !!first, first ? `Sorted by ${named(first.key)}${more.length ? ` and ${more.length} more` : ""}` : "Sort", "Choose what the tasks are sorted by")}

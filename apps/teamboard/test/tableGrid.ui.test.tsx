@@ -156,7 +156,7 @@ it("sorts by a second column with Shift, moves and hides columns, and goes back 
   await click(head("column")); await click(head("field:points"), { shiftKey: true }); await click(head("field:points"), { shiftKey: true });
   expect(root.querySelector("caption")?.textContent).toBe("Tasks, sorted by Status ascending, then Points descending");
   expect(order().slice(0, 3)).toEqual(["b", "a", "c"]);
-  expect(parsePrefs(h.kv.get(PREFS))).toMatchObject({ sort: { key: "column", dir: "asc" }, table: { then: [{ key: "field:points", dir: "desc" }] } });
+  expect(parsePrefs(h.kv.get(PREFS))).toMatchObject({ sort: { key: "column", dir: "asc" }, table: { also: [{ key: "field:points", dir: "desc" }] } });
   await click(head("title"));
   expect(kept()).toBeUndefined();
   await act(() => head("due").focus()); await key("ArrowLeft", { altKey: true });

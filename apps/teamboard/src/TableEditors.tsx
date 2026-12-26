@@ -163,6 +163,7 @@ function Chips({ col, task, cell, onDone, onRefuse }: EditorProps) {
   return (
     <Under cell={cell} role="dialog" width={260} label={`${col.name} of ${task.title}`} keep={() => keep()} leave={() => onDone(null, "stay")}>
       <div class="tv-chips">
+        {/* biome-ignore lint/a11y/useSemanticElements: chips to press, as in the task itself */}
         <div class="chips" role="group" aria-label={def.name}>
           {(def.options ?? []).map((o) => <OptionChip key={o.id} option={o} pressed={on.includes(o.id)} onClick={() => setOn((was) => (was.includes(o.id) ? was.filter((x) => x !== o.id) : (def.options ?? []).map((x) => x.id).filter((x) => x === o.id || was.includes(x))))} />)}
         </div>

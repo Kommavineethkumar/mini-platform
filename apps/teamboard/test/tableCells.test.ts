@@ -104,13 +104,13 @@ it("goes from cell to cell, past headings, and all the way with Control", () => 
 
 describe("what is kept", () => {
   it("reads a setup forgivingly, and says nothing when there is nothing to say", () => {
-    expect(readSetup({ cols: ["due", 4, "due"], widths: { due: 9999, x: "a" }, then: [{ key: "title", dir: "up" }], group: "", totals: { p: "sum", q: "median" }, folded: ["g"] })).toEqual({ cols: ["due"], widths: { due: 720 }, totals: { p: "sum" } });
-    expect([readSetup("x"), tidy({ widths: {}, then: [], folded: ["a"] }), parsePrefs({ view: "table", table: { group: "column" } }).table]).toEqual([undefined, undefined, { group: "column" }]);
+    expect(readSetup({ cols: ["due", 4, "due"], widths: { due: 9999, x: "a" }, also: [{ key: "title", dir: "up" }], group: "", totals: { p: "sum", q: "median" }, folded: ["g"] })).toEqual({ cols: ["due"], widths: { due: 720 }, totals: { p: "sum" } });
+    expect([readSetup("x"), tidy({ widths: {}, also: [], folded: ["a"] }), parsePrefs({ view: "table", table: { group: "column" } }).table]).toEqual([undefined, undefined, { group: "column" }]);
   });
   it("a saved view keeps the table's setup but not what is folded, and an older view leaves the table as it is", () => {
     const board: BoardFacts = { filterDefs: [], groupDefs: [], milestones: [], milestonesRead: true, tasks: [], people: [] };
     const base: Showing = { who: "everyone", kind: "all", quick: [], words: "", field: null, milestone: "", group: "", as: "table" };
-    const table = tableShowing({ key: "due", dir: "asc" }, { then: [{ key: "title", dir: "desc" }], group: "column", folded: ["column=todo"], cols: ["due"] });
+    const table = tableShowing({ key: "due", dir: "asc" }, { also: [{ key: "title", dir: "desc" }], group: "column", folded: ["column=todo"], cols: ["due"] });
     const now = { ...base, table }, shows = takeView(now, board);
     expect([isPlain(base), isPlain(now), isPlain({ ...now, as: "board" })]).toEqual([true, false, true]);
     expect(shows).toEqual({ as: "table", table: { sorts: [{ key: "due", dir: "asc" }, { key: "title", dir: "desc" }], setup: { cols: ["due"], group: "column" } } });

@@ -36,7 +36,7 @@
 .tv-room { scroll-padding: 40px var(--sp-4) 40px; }
 .tv-g:not(.tv-narrow) .tv-c-title { position: sticky; left: 0; z-index: var(--z-title); background: var(--ground); }
 .tv-g:not(.tv-narrow) thead .tv-c-title { z-index: var(--z-corner); }
-.tv-g thead th { z-index: var(--z-head); }
+.tv-g thead :is(th, td) { z-index: var(--z-head); }
 .tv-g:not(.tv-narrow) tbody tr.sel .tv-c-title, .tv-g:not(.tv-narrow).can-pick tr[data-picked] > .tv-c-title { background: linear-gradient(var(--c-row-sel-c, var(--sel)), var(--c-row-sel-c, var(--sel))), var(--ground); }
 .tv-g:not(.tv-narrow) tbody tr:not(.sel):hover .tv-c-title { background: linear-gradient(var(--c-row-hov-c, var(--hover)), var(--c-row-hov-c, var(--hover))), var(--ground); }
 
@@ -53,7 +53,7 @@
 .tv-edit tbody tr[data-kind="task"] > td:not(.tv-c-title) { cursor: cell; user-select: none; -webkit-user-select: none; }
 .tv-g td[data-c]:focus-visible, .tv-edit td.at:focus { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .tv-g td.open:not(.tv-c-title) { outline: 2px solid var(--focus-ring); outline-offset: -2px; overflow: visible; z-index: var(--z-open); }
-.tv-g td.in { background: linear-gradient(var(--sel), var(--sel)), var(--ground); box-shadow: inset 0 0 0 1px var(--hair); }
+.tv-g tbody tr[data-kind] > td.in { background: linear-gradient(var(--sel), var(--sel)), var(--ground); box-shadow: inset 0 0 0 1px var(--hair); }
 .tv-g td.in.at { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .tv-g tr[data-saving] > td:not(.tv-c-title) { color: var(--muted); }
 .tv-name { display: flex; align-items: center; gap: var(--sp-1); min-width: 0; }

@@ -22,7 +22,7 @@ export const cleanName = (t: string): string => line(t, NAME_MAX);
 /** What the board shows now, or would show: ids only, as the board holds them. */
 export interface Showing { who: Filter; kind: KindFilter; quick: readonly Quick[]; words: string; field: { id: string; value: string } | null; milestone: string; group: string; as: ViewMode; /** How the table is set up, while it is what shows. Undefined: as whoever opens it has it. */ table?: TableShowing | undefined }
 /** The table's sorts, the first one first, and the rest of its setup but what is folded, which is each person's own. */
-export interface TableShowing { sorts: Sort[]; setup: Omit<TableSetup, "then" | "folded"> }
+export interface TableShowing { sorts: Sort[]; setup: Omit<TableSetup, "also" | "folded"> }
 
 /** What a view keeps. The names are for saying what it was once the thing itself is gone. */
 export interface Shows {
@@ -43,13 +43,13 @@ export interface BoardFacts { filterDefs: readonly FieldDef[]; groupDefs: readon
 
 /** What a view keeps of the table as this person has it; undefined while it is the usual one. */
 export function tableShowing(sort: Sort | null, setup: TableSetup | undefined): TableShowing | undefined {
-  const { then = [], folded: _, ...rest } = setup ?? {}, sorts = sort ? [sort, ...then] : then;
+  const { also = [], folded: _, ...rest } = setup ?? {}, sorts = sort ? [sort, ...also] : also;
   return sorts.length || Object.keys(rest).length ? { sorts: [...sorts], setup: rest } : undefined;
 }
 const readTable = (raw: unknown): TableShowing | undefined => {
   if (!isRec(raw)) return undefined;
-  const all = Array.isArray(raw.sorts) ? raw.sorts : [], first = readSetup({ then: all.slice(0, 1) })?.then?.[0] ?? null;
-  return tableShowing(first, tidy({ ...readSetup(raw.setup), then: first ? readSetup({ then: all.slice(1) })?.then ?? [] : [] }));
+  const all = Array.isArray(raw.sorts) ? raw.sorts : [], first = readSetup({ also: all.slice(0, 1) })?.also?.[0] ?? null;
+  return tableShowing(first, tidy({ ...readSetup(raw.setup), also: first ? readSetup({ also: all.slice(1) })?.also ?? [] : [] }));
 };
 
 /** Nothing is left out and nothing is grouped: there is no view to save. */

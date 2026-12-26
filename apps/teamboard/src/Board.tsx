@@ -838,7 +838,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const chooseGroup = (id: string) => { setGroupId(id); keepGrouping({ group: id }); };
   const chooseSort = (key: string) => {
     // Continue the sort cycle from the latest choice, not the last painted Table.
-    const next = withTable({ then: undefined }, nextSort(currentViewPrefs.current.sort, key));
+    const next = withTable({ also: undefined }, nextSort(currentViewPrefs.current.sort, key));
     showPrefs(next);
     if (prefsRead.pending) prefsRead.pending.sort = next.sort;
     else savePrefs(next);
@@ -1176,7 +1176,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
     show: (s) => {
       showAllTasks();
       setFilter(s.who); setKind(s.kind); setQuick([...s.quick]); setQuery(s.words); setFieldFilter(s.field); setMsFilter(s.milestone); setGroupId(s.group);
-      if (s.table) chooseTable({ cols: undefined, widths: undefined, group: undefined, totals: undefined, folded: undefined, ...s.table.setup, then: s.table.sorts.slice(1) }, s.table.sorts[0] ?? null);
+      if (s.table) chooseTable({ cols: undefined, widths: undefined, group: undefined, totals: undefined, folded: undefined, ...s.table.setup, also: s.table.sorts.slice(1) }, s.table.sorts[0] ?? null);
       chooseView(s.as);
     },
   });
@@ -2633,7 +2633,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
       {view === "table" && (
         <TableView noMatches={noMatches} doneColumn={doneColumn} tasks={shown} columns={columns} defs={shownDefs} people={people} today={today} sort={sort} canWrite={can.write} selected={openId}
           view={shownBy} filtered={filtering} total={tasks.length} milestones={milestones} personal={personal} alsoOn={surface.alsoOn} since={sinceOnly} several={several} onSort={chooseSort} onOpen={(t) => setOpenId(t.id)} onStatus={(t, c) => void doMove(t.id, c)}
-          grid={{ setup: tableSetup, onSetup: (part) => chooseTable(part), onSorts: (list) => chooseTable({ then: list.slice(1) }, list[0] ?? null), tasks, agents: allAgents, meId, dayFirst: dateOrder() === "dmy",
+          grid={{ setup: tableSetup, onSetup: (part) => chooseTable(part), onSorts: (list) => chooseTable({ also: list.slice(1) }, list[0] ?? null), tasks, agents: allAgents, meId, dayFirst: dateOrder() === "dmy",
             addTo: firstAddColumn, closed: reviewWorkflow?.doneColumn, needsForm: requiredDefs.length > 0, onForm: startAdding, onAdd: addInTable, edits: tableEdits, say, renameId, onRenaming: () => setRenameId(null),
             onUndo: () => { if (takesBack(undo)) undoLast(); else void several.undo(); } }}
           addSlot={adding !== null ? <div class="tv-add"><QuickAdd already={already} line={line} draftProbe={quickAddDraft} left={quickAddLeft} column={columns.find((c) => c.id === adding)?.name ?? "the first column"} defs={requiredDefs} people={people} agents={allAgents} meId={meId} onSubmit={(t, v, d, said) => quickAdd(adding, t, v, d, said)} onLines={(l, v) => quickAddLines(adding, l, v)} onClose={() => setAdding(null)} /></div> : undefined} />
@@ -2929,7 +2929,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
             void applyMove(held.id, held.column, held.at, true, true);
           } : undefined} />
       )}
-      {helpOpen && <ShortcutsDialog canWrite={can.write} select={several.on} plan={labs.plan} onClose={() => setHelpOpen(false)} />}
+      {helpOpen && <ShortcutsDialog canWrite={can.write} select={several.on} plan={labs.plan} table={view === "table"} onClose={() => setHelpOpen(false)} />}
       {data && shareOpen && !personal && (
         <ShareDialog api={api} board={data.board} shown={snapshotTasks} total={tasks.length} view={view === "table" ? "table" : "board"} onClose={() => setShareOpen(false)}
           {...(projectOnly ? { leftOut: projectOnly.name } : {})}
