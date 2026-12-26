@@ -68,7 +68,7 @@ body { margin: 0; background: var(--ground); color: var(--ink); }
 .bar { height: var(--sp-1); border-radius: var(--r-pill); background: var(--fill); overflow: hidden; }
 .bar span { display: block; height: 100%; border-radius: inherit; background: var(--ok-ink); transform-origin: left; transition: transform var(--dur-base) var(--ease); }
 :dir(rtl) > .bar span { transform-origin: right; }
-.sides { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-3); }
+.sides { margin: 0; padding: 0; border: 0; min-width: 0; display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-3); }
 .side {
   display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; min-height: calc(var(--hit-lg) * 1.6); padding: var(--sp-3);
   border: 1px solid var(--line); border-radius: var(--r-md); background: transparent; color: var(--ink); font: inherit; text-align: start; cursor: pointer;

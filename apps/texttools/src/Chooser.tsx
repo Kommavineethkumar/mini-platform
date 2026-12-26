@@ -24,7 +24,7 @@ export function ChooseBar({ changes, choices, at, onAt, onChoose, onAll, onDone 
       </div>
       <div class="bar" aria-hidden="true"><span style={{ transform: `scaleX(${done / changes.length})` }} /></div>
       {/* Buttons and not a radio group: a press also goes on to the next change, which an arrow key must not do. */}
-      <div class="sides" role="group" aria-label="Which words to keep">
+      <fieldset class="sides" aria-label="Which words to keep">
         {SIDES.map(({ side, title }) => {
           const words = side === "before" ? c.was : c.now, on = choices.get(c.key) === side;
           return (
@@ -34,7 +34,7 @@ export function ChooseBar({ changes, choices, at, onAt, onChoose, onAll, onDone 
             </button>
           );
         })}
-      </div>
+      </fieldset>
       {changes.length > 1 && (
         <div class="choose-all">
           <Button size="sm" kind="ghost" onClick={() => onAll("before")}>Keep all from Before</Button>
