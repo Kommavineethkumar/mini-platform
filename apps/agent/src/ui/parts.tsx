@@ -46,7 +46,7 @@ import { DiffView } from "./DiffView";
 import { FailedPlaces, commandFailed } from "./FailedPlaces";
 import { openFileAt } from "./openPlace";
 import { NumbersMasked, childMasked, linesMasked, shownMasked, stepTitleMasked, titleMasked, valueMasked } from "./numbersShown";
-import { justSent, useActedSettle } from "./motion";
+import { justSent, useActedSettle, useAnswerEnds } from "./motion";
 import { HaltedCard } from "./HaltedCard";
 import { bringLabel, crossingLabel, customsChipText, sendBackLabel } from "../core/memory/customs";
 import { isHallway, roomOfContext } from "../core/memory/rooms";
@@ -1176,6 +1176,8 @@ export interface RunHooks {
  * to its steps. The count of steps and attempts, the price, the tokens and the model are the line's tooltip, and are read aloud with it.
  */
 function RunFooter({ run, c, menu, actions }: { run: Run; c: Controller; menu?: ComponentChildren; /** The reply's own buttons, first on the line. */ actions?: ComponentChildren }) {
+  const foot = useRef<HTMLDivElement>(null);
+  useAnswerEnds(foot, run.endedAt);
   const t = run.tokens;
   const tries = run.attempts?.length ?? 0;
   const price = costNote(run.cost, run.costBudgetUsd);
@@ -1194,7 +1196,7 @@ function RunFooter({ run, c, menu, actions }: { run: Run; c: Controller; menu?: 
   // The price already on the line is not read a second time.
   const aloud = price ? meta.filter((m) => !m.startsWith("Cost ")) : meta;
   return (
-    <div class="run-foot">
+    <div ref={foot} class="run-foot">
       {(actions || menu) && <div class="msg-actions">{actions}{menu}</div>}
       {/* The steps, price, tokens and model are the facts' tooltip and are read aloud; the steps themselves wait behind See steps. */}
       <span class="run-facts" title={meta.join(" · ") || undefined}><span class="num run-summary">{summary}</span>{aloud.length > 0 && <span class="visually-hidden">{` · ${aloud.join(" · ")}`}</span>}</span>

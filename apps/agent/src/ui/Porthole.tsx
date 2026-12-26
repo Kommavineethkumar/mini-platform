@@ -20,6 +20,7 @@ import type { Run } from "../core/types";
 import { openView } from "./common";
 import type { Controller, UiState } from "./controller";
 import { imageFromOutput } from "./images";
+import { glide } from "./motion";
 import { FLOAT_EDGE, PEEK_GAP_MS, PHASE_DOT, floatRoom, hostOf, isLive, phaseOf, picturesOf, placeOf, portholeOn, shouldPeek, statusLine, wakeOf, type Place } from "./portholeModel";
 
 type MiniLike = {
@@ -228,7 +229,7 @@ function PreviewCard({ c, s, run, lab, scroller, onClose }: { c: Controller; s: 
   const show = () => openView(c, { app: "dev.mini.browser", view: "main", slot: "pane", params: { tabId: place.tabId } });
   const back = () => {
     const el = card.current;
-    if (typeof el?.scrollIntoView === "function") el.scrollIntoView({ block: "end", behavior: "smooth" });
+    if (typeof el?.scrollIntoView === "function") el.scrollIntoView({ block: "end", behavior: glide() });
   };
   const side = floatRoom(room);
   return (
