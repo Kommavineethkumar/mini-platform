@@ -16,9 +16,11 @@ export interface Kept {
   /** The one time it was asked not to come at, with `at` the one after it. */
   skip?: number;
   timer?: number; left?: number; about?: ReminderAbout;
+  /** Keep reminding until it is marked as done: once it has come it is said again after a while, a few times at most. */
+  keep?: true;
 }
 /** One that has been shown and that nobody has answered yet. It is no longer set, unless it repeats. */
-export interface Came { id: string; text: string; /** When it was shown. */ at: number; timer?: number; about?: ReminderAbout }
+export interface Came { id: string; text: string; /** When it was shown. */ at: number; /** It came long after its time, while Mini was closed: told with the others, in one notice. */ missed?: true; timer?: number; about?: ReminderAbout; /** It is said again until it is done; `again`: how often it has been so far. */ keep?: true; again?: number }
 
 export const MIN = 60_000, HOUR = 60 * MIN, DAY = 24 * HOUR;
 export const CAME_KEY = "reminders-came", CAME_MOST = 20;
@@ -45,7 +47,7 @@ export function readKept(v: unknown): Kept | null {
     ...(typeof k.every === "string" && /^\d{1,4}[mhd]$/.test(k.every) ? { every: k.every } : {}),
     ...(typeof k.daily === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(k.daily) ? { daily: k.daily, ...(readDays(k.days) ? { days: readDays(k.days) } : {}), ...(isZone(k.zone ?? k.tzOffsetMinutes) ? { zone: (k.zone ?? k.tzOffsetMinutes) as InZone } : {}) } : {}),
     ...(g && (g.repeats === "month" || g.repeats === "year") && isZone(g.zone) && Number.isInteger(g.day) && Number.isInteger(g.minute) ? { again: { repeats: g.repeats, day: Number(g.day), minute: Number(g.minute), zone: g.zone } } : {}),
-    ...(isMs(k.timer) && k.timer <= TIMER_MOST ? { timer: k.timer } : {}), ...(isMs(k.left) && k.left <= TIMER_MOST ? { left: k.left } : {}), ...(about ? { about } : {}),
+    ...(isMs(k.timer) && k.timer <= TIMER_MOST ? { timer: k.timer } : {}), ...(isMs(k.left) && k.left <= TIMER_MOST ? { left: k.left } : {}), ...(about ? { about } : {}), ...(k.keep === true ? { keep: true as const } : {}),
   };
 }
 export function readCame(v: unknown, now: number): Came[] {
@@ -53,7 +55,7 @@ export function readCame(v: unknown, now: number): Came[] {
   return v.flatMap((c: Partial<Came> | null) => {
     if (!c || typeof c.id !== "string" || !c.id || !words(c.text) || !isMs(c.at) || now - c.at >= (c.timer ? RANG_MS : CAME_MS)) return [];
     const about = readAbout(c.about);
-    return [{ id: c.id, text: c.text, at: c.at, ...(isMs(c.timer) ? { timer: c.timer } : {}), ...(about ? { about } : {}) }];
+    return [{ id: c.id, text: c.text, at: c.at, ...(isMs(c.timer) ? { timer: c.timer } : {}), ...(c.missed === true ? { missed: true as const } : {}), ...(about ? { about } : {}), ...(c.keep === true ? { keep: true as const, ...(isMs(c.again) && c.again <= AGAIN_WAITS.length ? { again: c.again } : {}) } : {}) }];
   });
 }
 
@@ -109,8 +111,8 @@ export function skipping(k: Kept, was: Kept | null, skip: boolean, due: number |
 /** This one time at another moment. */
 export const moved = (k: Kept, shown: number, to: number): Kept => { const { skip: _s, ...rest } = k; return repeating(k) ? { ...rest, at: to, from: k.from ?? shown } : { ...rest, at: to }; };
 
-export type Later = "hour" | "evening" | "morning";
-export const LATER: readonly Later[] = ["hour", "evening", "morning"];
+export type Later = "soon" | "hour" | "evening" | "morning" | "week";
+export const LATER: readonly Later[] = ["soon", "hour", "evening", "morning", "week"];
 /** What "this evening" and "tomorrow morning" mean, in minutes of the day. */
 export interface LaterTimes { evening: number; morning: number }
 export const USUAL: Readonly<LaterTimes> = { evening: 18 * 60, morning: 9 * 60 };
@@ -121,11 +123,59 @@ export function laterTimes(settings: Record<string, unknown> | undefined): Later
   return { evening: evening >= noon ? evening : USUAL.evening, morning: morning >= 0 && morning < noon ? morning : USUAL.morning };
 }
 export const laterAt = (to: Later, now: number, here: InZone, times: LaterTimes = USUAL): number => {
+  if (to === "soon") return now + 10 * MIN;
   if (to === "hour") return now + HOUR;
   if (to === "evening") return nextOnDays(now, times.evening, here);
+  // Next week starts on its Monday morning; on a Monday that is the one a week on.
+  if (to === "week") return nextOnDays(nextOnDays(now, 0, here) - 1, times.morning, here, [1]);
   // Before dawn "tomorrow morning" is still the one after sleeping: the one of the date after this one.
   return nextOnDays(nextOnDays(now, 0, here) - 1, times.morning, here);
 };
+
+// ---------------------------------------------------------------- said again, missed, and done
+
+/** Minutes between one saying of a reminder that is kept until done and the next. After the last it waits quietly in the list. */
+export const AGAIN_WAITS: readonly number[] = [10, 30, 60, 120];
+/** How long until it is said once more, after `said` times already; null when that was enough. */
+export const againWait = (said: number): number | null => { const m = AGAIN_WAITS[said]; return m === undefined ? null : m * MIN; };
+
+/** One whose time passed while Mini was closed or the computer slept: this much later than its time, it is told with the others, once. */
+export const LATE_MS = 5 * MIN;
+export interface Missed { id: string; text: string; /** When it was to come. */ at: number }
+export const MISSED_KEY = "reminders-missed", MISSED_MOST = 50;
+export function readMissed(v: unknown): Missed[] {
+  if (!Array.isArray(v)) return [];
+  return v.flatMap((m: Partial<Missed> | null) => (m && typeof m.id === "string" && m.id && words(m.text) && isMs(m.at) ? [{ id: m.id, text: m.text, at: m.at }] : [])).slice(-MISSED_MOST);
+}
+const short = (t: string, most = 40) => ([...t].length > most ? `${[...t].slice(0, most - 1).join("").trimEnd()}…` : t);
+/** The one notice for all of them: how many, and the first two by name. Null when there is nothing to tell. */
+export function missedWords(all: readonly Missed[]): string | null {
+  const list = [...all].sort((a, b) => a.at - b.at), n = list.length;
+  if (!n) return null;
+  if (n === 1) return `While Mini was closed, a reminder came: ${short(list[0].text, 80)}`;
+  const named = list.slice(0, 2).map((m) => short(m.text)), rest = n - named.length;
+  return `While Mini was closed, ${n} reminders came: ${rest ? `${named.join(", ")} and ${rest} more` : named.join(" and ")}`;
+}
+/** When a daily one was last to come, at or before `now`; null when that is more than a day back. */
+export function lastDaily(k: Kept, now: number, here: InZone): number | null {
+  if (!k.daily) return null;
+  const t = nextOnDays(now - DAY, minuteOf(k.daily), k.zone ?? here, k.days);
+  return t <= now ? t : null;
+}
+
+/** One that was marked as done, for the Done list. */
+export interface Done { id: string; text: string; /** When it was marked. */ at: number; about?: ReminderAbout }
+export const DONE_KEY = "reminders-done", DONE_MOST = 50;
+/** Done a month ago is forgotten. */
+const DONE_MS = 30 * DAY;
+export function readDone(v: unknown, now: number): Done[] {
+  if (!Array.isArray(v)) return [];
+  return v.flatMap((d: Partial<Done> | null) => {
+    if (!d || typeof d.id !== "string" || !d.id || !words(d.text) || !isMs(d.at) || now - d.at >= DONE_MS) return [];
+    const about = readAbout(d.about);
+    return [{ id: d.id, text: d.text, at: d.at, ...(about ? { about } : {}) }];
+  }).slice(-DONE_MOST);
+}
 
 // ---------------------------------------------------------------- timers
 

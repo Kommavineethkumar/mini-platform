@@ -577,7 +577,7 @@ it("keeps the order that was chosen for the next time", async () => {
 it("opens Mini's own Vault page to edit an item", async () => {
   await start(); await open("Door code");
   expect(find("Change password")).toBeUndefined();
-  await press("Read or edit in Settings");
+  await press("Read in Settings");
   expect(mock.openView).toHaveBeenCalledWith({ app: "core", view: "settings", params: { section: "vault" } });
 });
 

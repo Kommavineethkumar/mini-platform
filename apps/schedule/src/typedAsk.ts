@@ -8,6 +8,7 @@ import { everySaid } from "./onDays";
 import { clean } from "./reminders";
 import { NO_DAY, ONE_DAY, daySaid, readLine, typedDraft } from "./typeEvent";
 import { EXAMPLE } from "./typedLine";
+import { ownFromText, type Own } from "./ownRemind";
 import { onOfDays, perWeekday } from "./weekdays";
 
 export const UNDO = "Undo";
@@ -28,7 +29,7 @@ export class TypedLine {
  * The event a line says, or one plain sentence for what is missing. A name after "with" stays in the title: nobody is invited.
  * `others` are its other weekdays when it is on several ("Class every Tue and Thu 5pm"), each kept beside it (weekdays.ts).
  */
-export function eventFromLine(typed: TypedLine, now: number, me: Person): { value: ScheduleEvent; others?: ScheduleEvent[] } | { message: string } {
+export function eventFromLine(typed: TypedLine, now: number, me: Person): { value: ScheduleEvent; others?: ScheduleEvent[]; remind?: Own } | { message: string } {
   const line = clean(typed.line, LINE_MAX);
   if (!line) return { message: `Type what and when, like “${EXAMPLE}”.` };
   const t = readLine(line, { now, weekStart: typed.weekStart, names: [], several: true });
@@ -45,8 +46,8 @@ export function eventFromLine(typed: TypedLine, now: number, me: Person): { valu
   if (value.start < now - (now % MINUTE)) return { message: "That time has already passed." };
   if (value.start >= addDays(startOfDay(now), YEAR_DAYS)) return { message: "Pick a day within the next year." };
   const [first = value, ...others] = perWeekday(value, t.on ?? "", typed.weekStart);
-  const problem = eventProblem(first);
-  return problem ? { message: problem } : { value: first, ...(others.length ? { others } : {}) };
+  const problem = eventProblem(first), remind = ownFromText(t.remind);
+  return problem ? { message: problem } : { value: first, ...(others.length ? { others } : {}), ...(remind ? { remind } : {}) };
 }
 
 /** "Added for Fri, Dec 25, 1 – 2 PM. Only you see it." No title: a notice may show where others look. */

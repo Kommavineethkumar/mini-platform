@@ -4,6 +4,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PTY_CAP, cameBack, heldLine, libraryTarget, nextTaken, ptyTakenBanner, wentAway } from "../src/accessTaken";
 import { LiveSession } from "../src/live";
+import { CutStart } from "../src/pictures/format";
 import { PtyLink, type LinkSocket } from "../src/ptylink";
 
 describe("what the Terminal follows", () => {
@@ -95,7 +96,7 @@ function setup(exists: () => Promise<boolean> = () => Promise.resolve(true)) {
     term, el: { appendChild() {}, removeEventListener() {}, remove() {} },
     search: { clearDecorations() {} }, renderer: { dispose() {} }, scheduleFit: { cancel() {} },
     o: { hooks }, offs: [], connOffs: [], reconnector: null, offline: false, notice: null, visible: false,
-    track() {}, id: "", ended: false, exitCode: null, at: null, held: false,
+    track() {}, id: "", ended: false, exitCode: null, at: null, cut: new CutStart(), held: false,
   });
   session.bind("7", link(), { open: () => link(session.resumeAt), exists });
   const sock = (i: number): FakeWs => { const w = sockets[i]; if (!w) throw new Error(`no socket ${i}`); return w; };

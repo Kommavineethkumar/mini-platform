@@ -153,7 +153,12 @@ export interface Turn {
   /** This page and every one before it was made here, on the person's own ask: no teammate's page and no session's turn is among them
    *  (core/app/realPreview.ts). Absent when that is not known, as on turns kept before there was such a mark. */
   mine?: true;
+  /** What the person calls this version in History (core/versionHistory.ts). A named one is the last to go when space runs short. */
+  called?: string;
 }
+
+/** A version that a new change took the place of, after an undo. `n` is the number it had. */
+export interface PastTurn extends Turn { n: number }
 
 /** An html app draft: the current source, its header, and the history undo moves through. */
 export interface AppDraft {
@@ -166,6 +171,8 @@ export interface AppDraft {
   snapshots: Record<string, string>;
   /** Sources of published versions (`Draft.sent`), newest first: they stay when the history is cut, so one can always be put back. */
   kept?: string[];
+  /** Versions a new change took the place of, oldest first: out of the chat, still in History (core/versionHistory.ts). */
+  past?: PastTurn[];
   /** The model's last raw reply, kept for a repair turn. The first thing dropped when space runs short. */
   lastReply?: string;
 }

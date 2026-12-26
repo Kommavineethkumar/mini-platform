@@ -129,7 +129,6 @@ export type LabId =
   | "afterwards"
   | "agentids"
   | "agree"
-  | "allsizes"
   | "annotate"
   | "another"
   | "appdates"
@@ -4687,7 +4686,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "versions",
     name: "Versions in pictures",
-    sentence: "In Builder, a row of small pictures above the chat shows every version of your app. Press one to go back to it; the later ones stay, faded, until you make a new change.",
+    sentence: "In Builder, a row of small pictures above the chat shows every version of your app. Press one to go back to it; the later ones stay, faded, until you make a new change, and after that they are in History.",
     where: "Builder: above the chat",
     switch: { kind: "app", app: BUILDER_APP, key: "labsVersions" },
   },
@@ -4738,15 +4737,6 @@ export const LABS: readonly Lab[] = [
     sentence: "In Builder, an app you make that reads your notes, tasks or files can show the real ones before you add it to Mini. Press Use my data under the app, and Back to sample data to stop. The preview is closed off while it shows them: nothing in it is saved or sent. Only for apps you made from the start in Builder, not for a teammate's app or one made in a session.",
     where: "Builder: under an app that reads your other apps",
     switch: { kind: "app", app: BUILDER_APP, key: "labsRealPreview" },
-  },
-  // Every size at once (docs/design/builder-sizes.md): Builder's Device size switch gains All, which shows the app at phone,
-  // tablet and wide side by side, says under each whether it fits, and offers a fix. Off: no All (apps/builder/src/core/sizes.ts).
-  {
-    id: "allsizes",
-    name: "Every size at once",
-    sentence: "In Builder, pick All on the Device size switch to see your app on a phone, a tablet and a wide screen side by side. Each size says whether it fits, outlines the part that runs off the side, and one press asks for a fix.",
-    where: "Builder: the Device size switch above your app",
-    switch: { kind: "app", app: BUILDER_APP, key: "labsAllSizes" },
   },
   // Line up changes (docs/design/builder-lineup.md): while Builder makes one change, Enter lines up the next ones under it; they
   // start by themselves, one turn each, and a change that fails or is stopped holds the rest. Off: Enter waits as before

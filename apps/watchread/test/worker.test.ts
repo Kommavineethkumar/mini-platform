@@ -283,3 +283,21 @@ describe("lists of their own", () => {
     const g = readList("Title,Author,Exclusive Shelf,Bookshelves\nCirce,Madeline Miller,to-read,\"to-read, book-club, greek_myths\"", "goodreads.csv", {}, TODAY); expect("items" in g && g.items[0]?.lists).toEqual(["Book club", "Greek myths"]);
   });
 });
+
+describe("thoughts and lines", () => {
+  it("are kept beside the title, found by words, changed and taken back only while they are as they were left", async () => {
+    const { id } = await add("Dune book"); await add("Emma book"); const one = await run("watchread.thoughts.add.v1", { name: "dune", text: "“Fear is the mind-killer.”", at: "Page 12" });
+    expect(one.thought).toMatchObject({ text: "Fear is the mind-killer.", quote: true, at: "Page 12", on: TODAY, name: "Dune" }); await run("watchread.thoughts.add.v1", { name: "emma", text: "Handsome, clever, and rich" });
+    expect((await run("watchread.thoughts.list.v1", {})).count).toBe(2); expect((await run("watchread.thoughts.list.v1", { query: "MIND page" })).thoughts.map((t) => t.name)).toEqual(["Dune"]); expect((await run("watchread.thoughts.list.v1", { name: "emma" })).count).toBe(1);
+    const changed = await run("watchread.thoughts.change.v1", { id, thought: one.thought.id, text: "Fear" }); await run("watchread.thoughts.change.v1", { id, thought: one.thought.id, text: "Fear!" }); await expect(undo(changed.undo)).rejects.toThrow("changed again since");
+    const gone = await run("watchread.thoughts.delete.v1", { id, thought: one.thought.id }); expect((await run("watchread.thoughts.list.v1", { id })).count).toBe(0); await undo(gone.undo); expect((await run("watchread.thoughts.list.v1", { id })).thoughts[0]).toMatchObject({ id: one.thought.id, text: "Fear!", quote: true });
+    await undo(one.undo); expect(host.kv.has(`said:${id}`)).toBe(false); await expect(run("watchread.thoughts.add.v1", { id, text: "  " })).rejects.toThrow("Write down"); await expect(run("watchread.thoughts.add.v1", { id, text: "x".repeat(2001) })).rejects.toThrow("at most 2000");
+  });
+  it("come back with a deleted title, and go for good with it", async () => {
+    const { id } = await add("Dune book"); await run("watchread.thoughts.add.v1", { id, text: "Sand" }); const gone = await run("watchread.delete.v1", { id }); expect((await run("watchread.thoughts.list.v1", {})).count).toBe(0); await undo(gone.undo); expect((await run("watchread.thoughts.list.v1", { id })).count).toBe(1);
+    await run("watchread.delete.v1", { id }); host.clock.advance(40 * 86_400_000); const other = await add("Heat film"); await run("watchread.delete.v1", { id: other.id }); expect(host.kv.has(`said:${id}`)).toBe(false);
+  });
+  it("give an undo that Mini can offer, also for the longest", async () => {
+    const { id } = await add("Dune book"), t = await run("watchread.thoughts.add.v1", { id, text: "अ".repeat(2000) }), gone = await run("watchread.thoughts.delete.v1", { id, thought: t.thought.id }); expect(new TextEncoder().encode(JSON.stringify(gone.undo.input)).length).toBeLessThan(8192);
+  });
+});
