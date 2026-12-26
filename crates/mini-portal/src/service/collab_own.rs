@@ -154,6 +154,14 @@ static OWN: &[Own] = &[
         Last('~'),
         &[Named("who", '~')],
     ),
+    // What somebody said of a goal is their word. It goes for good with the goal, whoever tidies up.
+    or(
+        app_ids::CHECKIN,
+        "goals",
+        "m:",
+        Last('~'),
+        &[Without("g:", ':', 1)],
+    ),
     // Schedule
     own(app_ids::SCHEDULE, "schedule-replies", "", Last('~')),
     own(app_ids::SCHEDULE, "schedule-which-time", "q~", Last('~')),
@@ -653,6 +661,7 @@ mod tests {
             (app_ids::HABITS, "together", "h:h1"),
             (app_ids::BROWSER, "team-pages", "p:p1"),
             (app_ids::CHECKIN, "replies", "t:t1"),
+            (app_ids::CHECKIN, "goals", "g:g1"),
             (app_ids::CHECKIN, "blockers", "h:2026-12-24~not a person"),
             (app_ids::CREATIVE, "s.s1", "c1"),
             (app_ids::CREATIVE, "s.s1", "cp:usr_ben"),
@@ -719,6 +728,22 @@ mod tests {
         assert!(
             !there(app_ids::CHORES, "chores", &chore).del(ANA, "t:c1:usr_ben")
                 && there(app_ids::CHORES, "chores", &chore[1..]).del(ANA, "t:c1:usr_ben")
+        );
+        // What somebody said of a goal: theirs while the goal is there, and nobody else says it for them.
+        let goal = [
+            ("g:g1", ANA, 3, json!({})),
+            ("m:g1:u1~usr_ben", BEN, 3, json!({})),
+        ];
+        let (kept, over) = (
+            there(app_ids::CHECKIN, "goals", &goal),
+            there(app_ids::CHECKIN, "goals", &goal[1..]),
+        );
+        assert!(
+            kept.set(BEN, "m:g1:u1~usr_ben")
+                && !kept.set(ANA, "m:g1:u1~usr_ben")
+                && !kept.set(ANA, "m:g1:u2~usr_ben")
+                && !kept.del(ANA, "m:g1:u1~usr_ben")
+                && over.del(ANA, "m:g1:u1~usr_ben")
         );
         let notebook = [
             ("b~b1~usr_cleo", CLEO, 3, json!({})),
