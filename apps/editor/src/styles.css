@@ -179,6 +179,12 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
   flex: none;
   max-width: calc(var(--sp-12) * 4);
 }
+/* A tab on its way: the row stays as it is, a line says where the tab goes, and the tab itself steps back. */
+.ed .tabs { position: relative; }
+.ed .tabs[data-dragging] { user-select: none; -webkit-user-select: none; }
+.ed .tab[data-lifted] { opacity: .5; }
+.ed .tab-line { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--accent); pointer-events: none; list-style: none; z-index: 1; }
+@media (forced-colors: active) { .ed .tab-line { background: Highlight; } }
 .ed .tab:hover { color: var(--ink2); background: var(--c-row-hov-c, var(--hover)); }
 .ed .tab[data-on="true"] {
   background: var(--ground);
@@ -436,6 +442,16 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 /* It has the panel's own ground, handed down, so it is the same in every look. */
 .ed .fif :is(.qo-list, [role="group"], .fif-file.head) { background: inherit; }
 .ed .fif .qo-list { scroll-padding-top: calc(32px * var(--text-scale)); }
+/* A press on a file's name puts its lines away, and shows them again. */
+.ed .fif-file.head { cursor: pointer; }
+.ed .fif-file.head:hover .n { text-decoration: underline; text-underline-offset: 3px; }
+.ed .fif-file.head.shut { position: static; }
+.ed .fif .fif-file.head.shut[aria-selected="true"] { background: var(--c-row-sel-c, var(--sel)); border-radius: var(--c-row-r, var(--r-md)); }
+.ed .fif-word span { border: 1px solid currentColor; border-top: 0; padding: 0 2px; line-height: 1; border-color: color-mix(in srgb, currentColor 55%, transparent); }
+.ed .fif-in { flex: none; display: flex; align-items: center; gap: var(--sp-15); padding: var(--sp-1) var(--sp-2) var(--sp-1) var(--sp-35); font-size: var(--fs-sm); color: var(--ink2); border-bottom: 1px solid var(--hair); }
+.ed .fif-in > svg { flex: none; color: var(--muted); }
+.ed .fif-in > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ed .fif-in .btn { flex: none; }
 .ed .fif-file svg { color: var(--muted); flex: none; }
 /* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
 .ed .fif-file .n { font-weight: var(--fw-semibold); white-space: nowrap; flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
@@ -520,6 +536,10 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .ed .diff .del .ch { background: color-mix(in srgb, var(--danger) 22%, transparent); }
 .ed .diff .del .sg { color: var(--danger-ink); }
 .ed .diff .gap { padding: 3px var(--sp-3); margin: var(--sp-05) 0; background: var(--fill2); color: var(--muted); font-family: var(--sans); font-size: var(--fs-meta); }
+.ed .diff .gap:has(> .gap-open) { padding: 0; }
+.ed .diff .gap-open { position: sticky; left: 0; display: inline-flex; align-items: center; gap: var(--sp-15); padding: 3px var(--sp-3); border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; border-radius: var(--r-sm); }
+.ed .diff .gap-open:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
+.ed .diff .gap-open:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .ed .diff .gap > span { position: sticky; left: var(--sp-3); }
 /* A long line scrolls inside the change, so the bar and the facts stay where they are. */
 .ed .review .diff { display: grid; min-width: 0; overflow-x: auto; background: var(--ground); border-top: 1px solid var(--hair); }

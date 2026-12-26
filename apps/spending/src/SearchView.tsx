@@ -1,5 +1,6 @@
 // Search over all months: the same list as a month's, with how many entries were found and what they add up to.
 import { EmptyPanel, Field, IconButton } from "@mini/kit";
+import { BY_KEY } from "@mini/kit/src/rowStops";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { EntryList } from "./EntryList";
 import { entriesWord } from "./importPlan";
@@ -30,8 +31,14 @@ export function SearchView({ desk, version, shown, onClose }: { desk: Desk; vers
   }, [q, version, most]);
 
   const sum = found && desk.money.say(minorOf(found.total, desk.money));
+  /** Down goes from the box to the first entry that was found. */
+  function down(e: KeyboardEvent): void {
+    if (e.key !== "ArrowDown" || e.isComposing || (e.target as HTMLElement).tagName !== "INPUT") return;
+    const first = (e.currentTarget as HTMLElement).querySelector<HTMLElement>("[data-entry] .mini-lr-main");
+    if (first) { e.preventDefault(); first.focus(BY_KEY); }
+  }
   return (
-    <search class="search" onKeyDown={(e) => { if (e.key === "Escape" && !e.isComposing && !e.defaultPrevented) { e.preventDefault(); onClose(); } }}>
+    <search class="search" onKeyDown={(e) => { down(e); if (e.key === "Escape" && !e.isComposing && !e.defaultPrevented) { e.preventDefault(); onClose(); } }}>
       <h2 class="sr-only">Search all months</h2>
       <div ref={field} class="search-bar">
         <Field icon="search" ariaLabel="Search all months" placeholder="Search all months" value={query} onInput={setQuery} />

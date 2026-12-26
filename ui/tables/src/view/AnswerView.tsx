@@ -59,7 +59,7 @@ export function AnswerView({ sheet, answer: a, chosen, onChoose, onRow, onCopy, 
   const none = !a.rows.length, on = head.press !== null && chosen === head.press;
   const figure = <>
     {head.title && <span class="tb-title">{head.title}</span>}
-    {head.big && <RollingTally class="tb-big" value={head.big} />}
+    {head.big && (head.named ? <span class="tb-big named">{head.big}</span> : <RollingTally class="tb-big" value={head.big} />)}
     {head.from && <span class="tb-from">{head.from}</span>}
   </>;
   const leads = !!(head.big || head.from), notes = <>{said && <p class="tb-left">{said}</p>}{origin && <p class="tb-left">{origin}</p>}</>;

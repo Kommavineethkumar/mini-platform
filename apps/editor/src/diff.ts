@@ -3,7 +3,7 @@
 import { digitsMasked } from "./stainNumber";
 
 export type LineRow = { kind: "ctx" | "add" | "del"; /** Line number on the old side. */ a?: number; /** Line number on the new side. */ b?: number; text: string };
-export type DiffRow = LineRow | { kind: "gap"; count: number };
+export type DiffRow = LineRow | { kind: "gap"; count: number; /** The lines themselves, where the view may show them on a press (`collapse` with `keep`). */ lines?: LineRow[] };
 
 export const splitLines = (text: string): string[] => text.split(/\r\n?|\n/);
 
@@ -48,8 +48,11 @@ export function diffStats(rows: DiffRow[]): { added: number; removed: number } {
   return { added, removed };
 }
 
-/** Keep `context` unchanged lines around each change and fold the rest into "N unchanged lines" rows. Empty when nothing changed. */
-export function collapse(rows: LineRow[], context = 3): DiffRow[] {
+/**
+ * Keep `context` unchanged lines around each change and fold the rest into "N unchanged lines" rows. Empty when nothing changed.
+ * `hold`: the folded lines stay with their row, for the person's own files; a change shown with numbers masked never holds them.
+ */
+export function collapse(rows: LineRow[], context = 3, hold = false): DiffRow[] {
   const keep = new Uint8Array(rows.length);
   let any = false;
   rows.forEach((r, i) => {
@@ -63,7 +66,7 @@ export function collapse(rows: LineRow[], context = 3): DiffRow[] {
     if (keep[i]) { out.push(rows[i]); continue; }
     let k = i;
     while (k < rows.length && !keep[k]) k++;
-    out.push({ kind: "gap", count: k - i });
+    out.push({ kind: "gap", count: k - i, ...(hold ? { lines: rows.slice(i, k) } : {}) });
     i = k - 1;
   }
   return out;

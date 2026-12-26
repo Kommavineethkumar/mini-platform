@@ -271,6 +271,73 @@ describe("the workout under way", () => {
     await press("Close rest timer");
     expect(document.querySelector(".rest")).toBeNull();
   });
+  it("says in the title of its pane that there is a rest, how long, and that it is over", async () => {
+    await run("workouts.setup.set.v1", { restSeconds: 90 });
+    await begin();
+    await press("Bench press, set 1: write down 60 kg × 8");
+    expect(String(shell.title[1])).toMatch(/^Rest 1:(30|29)$/);
+    // Out of sight the seconds would stand still: only that there is a rest is said.
+    await fire("visibility", false);
+    expect(shell.title).toEqual(["Workouts", "Resting"]);
+    host.clock.advance(100_000);
+    await fire("visibility", true);
+    expect(shell.title).toEqual(["Workouts", "Rest is over"]);
+    await press("Close rest timer");
+    expect(shell.title).toEqual(["Workouts", "Under way"]);
+  });
+  it("says how far it is: the sets written down and how long it takes", async () => {
+    await begin();
+    const sub = () => document.querySelector(".top-text p")?.textContent ?? "";
+    expect(sub()).toBe("");
+    await press("Bench press, set 1: write down 60 kg × 8");
+    expect(sub()).toMatch(/^1 of \d+ sets$/);
+    host.clock.advance(25 * 60_000);
+    await fire("visibility", true);
+    expect(sub()).toMatch(/^1 of \d+ sets · 25 min$/);
+  });
+  it("types a new weight once: the sets after it go on with it", async () => {
+    await begin();
+    await type("Bench press, set 1, weight in kg", "65"); await press(/^Bench press, set 1: write down/);
+    expect(value("Bench press, set 1, weight in kg")).toBe("65");
+    await press("Bench press, set 2: write down 65 kg × 8");
+    expect(value("Bench press, set 2, weight in kg")).toBe("65");
+    // Last time's third set had the same weight and fewer reps.
+    control("Bench press, set 3: write down 65 kg × 7");
+  });
+  it("swaps an exercise for another in its place, keeps what was written down, and takes it back", async () => {
+    await begin();
+    const heads = () => all(".ex h2").map((h) => h.textContent);
+    const was = heads();
+    await press("Bench press, set 1: write down 60 kg × 8");
+    await press("More for Bench press"); await press("Swap for another…", "[role=menuitem]");
+    expect(document.querySelector("[role=dialog]")?.textContent).toContain("In place of Bench press");
+    await type("Find or name an exercise", "Dips"); await key("Enter");
+    expect(heads()).toEqual(["Bench press", "Dips", ...was.slice(1)]);
+    expect(all('[aria-label="Bench press"] .set')).toHaveLength(1);
+    await press("Undo");
+    expect(heads()).toEqual(was);
+    expect(value("Bench press, set 1, weight in kg")).toBe("60");
+  });
+  it("puts an exercise last in one press", async () => {
+    for (const name of ["A", "B", "C"]) await run("workouts.exercise.save.v1", { name, kind: "reps" });
+    const ids = (await run("workouts.exercise.list.v1", {})).exercises;
+    await run("workouts.plan.save.v1", { name: "Three", exercises: ["A", "B", "C"].map((n) => ({ id: ids.find((e) => e.name === n)?.id ?? "" })) });
+    await open(); await press("Start a workout"); await press("Three", "[role=menuitem]");
+    const heads = () => all(".ex h2").map((h) => h.textContent);
+    await press("More for A"); await press("Do it last", "[role=menuitem]");
+    expect(heads()).toEqual(["B", "C", "A"]);
+    await press("Undo");
+    expect(heads()).toEqual(["A", "B", "C"]);
+  });
+  it("says what was the best ever, only when it was better than before", async () => {
+    await begin();
+    await press("Bench press, set 1: write down 60 kg × 8"); await press("Finish");
+    expect(told()).not.toContain("New best");
+    await add("bench press 62.5 kg 1x8");
+    expect(told()).toContain("New best: Bench press 62.5 kg × 8.");
+    await add("rowing machine 2000 m in 9 min");
+    expect(told()).not.toContain("New best");
+  });
   it("opens from a plan the launcher names, and never begins a second one", async () => {
     const [plan] = (await run("workouts.plan.list.v1", {})).plans;
     await open({ start: plan?.id });

@@ -12,7 +12,7 @@ import type { Hit } from "../../core/team/search";
 import { filterChats, isOver, messages, type SharedChat, type SharedCopy, type SharedTurn } from "../../core/team/shared";
 import type { Tip } from "../../core/team/tips";
 import type { Controller } from "../controller";
-import { messageBox } from "../keyFocus";
+import { BY_KEY, messageBox } from "../keyFocus";
 import { Markdown } from "../markdown";
 import { quoteText } from "../MessageMenu";
 import { useActedSettle } from "../motion";
@@ -34,8 +34,6 @@ import "./team.css";
 /** A time in the middle of a sentence. */
 const when = (at: number, now: number) => { const words = ago(at, now); return /^(Just|Yes)/.test(words) ? words.charAt(0).toLowerCase() + words.slice(1) : / ago$/.test(words) ? words : `on ${words}`; };
 const NARROW = 680;
-/** An arrow key moved the focus, so its ring is drawn, also when the last press before it was a click in the search. */
-const BY_KEY = { focusVisible: true } as FocusOptions;
 /** With this many on the list, there is a search over it. */
 const SEARCH_FROM = 4;
 

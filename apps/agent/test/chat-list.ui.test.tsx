@@ -31,6 +31,7 @@ const show = async (convs: Row[], state: Partial<UiState> = {}, props: Partial<P
 const button = (label: string, scope: ParentNode = document) => [...scope.querySelectorAll<HTMLButtonElement>("button")].find((b) => (b.getAttribute("aria-label") ?? b.textContent?.trim()) === label);
 const press = (label: string) => act(async () => { const b = button(label); if (!b) throw new Error(`no "${label}" button`); b.click(); await Promise.resolve(); });
 const narrow = () => root.querySelector<HTMLElement>(".ag-narrow");
+const chat = (title: string) => [...root.querySelectorAll<HTMLButtonElement>(".conv-open")].find((b) => b.querySelector(".t")?.textContent === title);
 const titles = () => [...root.querySelectorAll(".conv-open .t")].map((n) => n.textContent);
 
 it("starts a chat with one button, and keeps the rarer ways to start in a menu beside it", async () => {
@@ -112,10 +113,10 @@ it("draws a bot with what it last said, else what it is for, and its trouble bef
     row("b3", "Sorter", { bot: true, botSaid: "Filed 4 receipts.", lastStatus: "error" }),
     row("a", "Trip"),
   ]);
-  const line = (title: string) => root.querySelector(`.conv-open:has([title="${title}"]) .conv-line`)?.textContent;
+  const line = (title: string) => chat(title)?.querySelector(".conv-line")?.textContent;
   expect(["Brief", "Watcher", "Sorter", "Trip"].map(line)).toEqual(["Three meetings today.", "Watches releases", "Last run failed", undefined]);
   // Said once: on its face and in the line, not a third time at the row's end.
-  expect(root.querySelector('.conv-open:has([title="Sorter"]) .ag-status-dot')).toBeNull();
+  expect(chat("Sorter")?.querySelector(".ag-status-dot") ?? null).toBeNull();
 });
 
 it("archives a chat with one press, with Undo, and offers that for no bot and no chat that waits or works", async () => {
@@ -141,4 +142,49 @@ it("offers a first chat's worth of words when there is none, with importing as t
   expect(root.querySelector(".btn.primary")).toBeNull();
   await press("Import chats");
   expect(c.set).toHaveBeenCalledWith({ importChats: true });
+});
+
+it("tells what a row has no room for on a card beside it, and shows none for a short name with nothing behind it", async () => {
+  await show([
+    row("b", "Brief", { bot: true, botRole: "Reads your mail", botSaid: "Three meetings today, and the landlord wants an answer by noon." }),
+    row("f", "Second try", { forkOf: { conversationId: "a", title: "Dunning copy" } }),
+    row("l", "A name that is cut"), row("a", "Trip"),
+  ]);
+  const card = () => document.querySelector(".mini-hovercard");
+  const rest = async (title: string) => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    await act(async () => { chat(title)?.dispatchEvent(new PointerEvent("pointerenter", { pointerType: "mouse" })); vi.advanceTimersByTime(700); });
+    vi.useRealTimers();
+  };
+  const leave = async (title: string) => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    await act(async () => { chat(title)?.dispatchEvent(new PointerEvent("pointerleave", { pointerType: "mouse" })); vi.advanceTimersByTime(700); });
+    vi.useRealTimers();
+  };
+  const lines = () => [...(card()?.querySelectorAll("span") ?? [])].map((n) => n.textContent?.replace(/^Last used .*/, "Last used"));
+  await rest("Trip");
+  expect(card()).toBeNull();
+  await rest("Brief");
+  expect(lines()).toEqual(["Brief", "Reads your mail", "Three meetings today, and the landlord wants an answer by noon.", "Last used"]);
+  expect(chat("Brief")?.getAttribute("aria-describedby")).toBe(card()?.id);
+  await leave("Brief");
+  expect(card()).toBeNull();
+  await rest("Second try");
+  expect(lines()).toContain("Forked from Dunning copy");
+  await leave("Second try");
+  const cut = chat("A name that is cut")?.querySelector(".t");
+  if (cut) Object.defineProperty(cut, "scrollWidth", { value: 300 });
+  await rest("A name that is cut");
+  expect(lines()[0]).toBe("A name that is cut");
+});
+
+it("stops saying what a chat is on as soon as its run is over, also while its session still closes", async () => {
+  const sessions = { a: { conversationId: "a", running: true, runId: "r", queue: [] } } as unknown as UiState["sessions"];
+  const run = (status: string) => ({ r: { id: "r", conversationId: "a", status, steps: [] } }) as unknown as UiState["runs"];
+  await show([row("a", "Trip", { unread: true })], { sessions, runs: run("running") });
+  expect(chat("Trip")?.querySelector(".conv-line")).not.toBeNull();
+  expect(chat("Trip")?.querySelector(".ubadge")).toBeNull();
+  await show([row("a", "Trip", { unread: true })], { sessions, runs: run("done") });
+  expect(chat("Trip")?.querySelector(".conv-line")).toBeNull();
+  expect(chat("Trip")?.querySelector(".ubadge")).not.toBeNull();
 });

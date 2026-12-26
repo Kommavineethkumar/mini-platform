@@ -412,6 +412,19 @@ describe("rows and columns of a file", () => {
     expect(rows()).toEqual(["apple", "pear", "new", "fig"]);
   });
 
+  it("come a second time right under the ones they were made from, in one step", async () => {
+    await desk.open("a.csv");
+    desk.setSort({ column: 1, down: true });
+    expect(rows()).toEqual(["apple", "pear", "fig"]);
+    const at = await desk.duplicateRows([2, 0]);
+    expect([cell(at as number, 0), cell(at as number, 1)]).toEqual(["apple", "100"]);
+    expect(rows()).toEqual(["apple", "pear", "apple", "pear", "fig"]);
+    expect(await desk.save()).toBe(true);
+    expect(host.text("a.csv")).toBe("Item,Cost\npear,10\napple,100\npear,10\nfig,9\napple,100\n");
+    await desk.undo();
+    expect(rows()).toEqual(["apple", "pear", "fig"]);
+  });
+
   it("take the question, the conditions and the order along when a column goes", async () => {
     await desk.open("a.csv");
     desk.setSort({ column: 1, down: true });
@@ -554,5 +567,37 @@ describe("one file open in two windows", () => {
     desk = fresh();
     await desk.open("a.csv");
     expect([desk.front?.notice, cell(0, 0)]).toEqual([{ kind: "back", cells: 1 }, "plum"]);
+  });
+});
+
+describe("the question before this one", () => {
+  const sum = { measure: { of: "sum" as const, column: 1 }, only: [] }, rows = { measure: { of: "rows" as const }, only: [] };
+  it("comes back with its words and conditions, one after another", async () => {
+    await desk.open("a.csv");
+    desk.ask(sum, { words: "total cost" });
+    expect(desk.view()?.past).toEqual([]);
+    desk.say({ words: "how many" }); // typed into the field before it is asked
+    desk.ask(rows, { words: "how many" });
+    desk.change({ ...rows, by: { column: 0 } });
+    desk.back();
+    expect([desk.view()?.asked, desk.view()?.talk.words]).toEqual([{ measure: { of: "rows" } }, "how many"]);
+    desk.back();
+    expect([desk.view()?.asked, desk.view()?.talk.words, desk.view()?.answer?.all.shown]).toEqual([{ measure: { of: "sum", column: 1 } }, "total cost", "119"]);
+    desk.back();
+    expect(desk.view()?.asked).toEqual({ measure: { of: "sum", column: 1 } });
+  });
+  it("is one step back from a condition with several values ticked, and is forgotten with the answer or a column", async () => {
+    await desk.open("a.csv");
+    desk.ask(sum);
+    for (const values of [["pear"], ["pear", "fig"], ["pear", "fig", "apple"]]) desk.change({ ...sum, only: [{ column: 0, is: "any", values }] });
+    expect(desk.view()?.past).toHaveLength(1);
+    desk.back();
+    expect([desk.view()?.only, desk.view()?.answer?.all.shown]).toEqual([[], "119"]);
+    desk.ask(rows);
+    desk.putAway();
+    expect(desk.view()?.past).toEqual([]);
+    desk.ask(sum); desk.ask(rows);
+    await desk.removeColumn(0);
+    expect(desk.view()?.past).toEqual([]);
   });
 });

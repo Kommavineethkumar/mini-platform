@@ -1899,6 +1899,7 @@ pub async fn apply_templates(state: &S, ctx: &Context) -> MiniResult<Value> {
 }
 
 /// `POST /api/v1/packages/publish` → portal `POST /packages` (multipart).
+#[allow(clippy::too_many_arguments)] // one field of the form each
 pub async fn publish(
     state: &S,
     account_id: &str,
@@ -1907,6 +1908,7 @@ pub async fn publish(
     scope_id: Option<&str>,
     availability: Option<&str>,
     people: Option<&[String]>,
+    vibe: Option<&Value>,
 ) -> MiniResult<Value> {
     let pkg = apps::parse_package(bytes)?;
     let acct = account(state, account_id)?;
@@ -1924,6 +1926,10 @@ pub async fn publish(
     }
     if let Some(p) = people {
         field("people", &p.join(","));
+    }
+    // The vibe check of this package, with the person's word that they read it. JSON on one line, so it cannot end the field.
+    if let Some(v) = vibe {
+        field("vibe", &v.to_string());
     }
     body.extend_from_slice(
         format!(

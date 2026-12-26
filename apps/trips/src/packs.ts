@@ -104,6 +104,12 @@ export function missing(have: readonly { name: string }[], wanted: readonly Pack
 
 export interface PackGroup { name: string; items: PackItem[] }
 /** The list in its groups: Mini's own groups in their order, then the person's in the order they came. */
+/** One typed line that names several things: "socks, sun hat, 2 shirts". A number with a comma in it stays whole. */
+export function thingsIn(typed: string): string[] { return typed.split(/[,;](?!\d)/).map((t) => t.trim()).filter(Boolean); }
+/** The packing list as plain text, to send to someone: what is packed already has a tick. */
+export const packText = (groups: readonly PackGroup[]): string =>
+  groups.map((g) => [g.name, ...g.items.map((i) => `${i.packed ? "[x]" : "[ ]"} ${i.name}${i.amount > 1 ? ` × ${i.amount}` : ""}`)].join("\n")).join("\n\n");
+
 export function groupsOf(items: readonly PackItem[]): PackGroup[] {
   const by = new Map<string, PackGroup>();
   for (const i of items) {

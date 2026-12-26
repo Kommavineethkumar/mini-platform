@@ -189,11 +189,12 @@ it.each(["Ctrl", "Cmd"] as const)("opens one private tab per deliberate in-pane 
   }
 });
 
-it("offers an exit for an unreadable preview only with the lab on, without declaring a refusal", async () => {
+it("offers an exit in the banner only for a page nobody could tell about, without declaring a refusal", async () => {
   const { openTab } = await import("../tabActions");
   const { settings, dispatch } = await import("../state");
   const { pages, iframeSrc } = await import("../pages");
   const { blockedTabs, orgPolicy } = await import("../orgPolicy");
+  const { frameWords } = await import("../frameRefused");
   const url = "http://127.0.0.1:1/preview";
   const outside = vi.spyOn(window, "open").mockReturnValue(null);
   const button = () => [...root.querySelectorAll<HTMLButtonElement>(".br-note button")].find(b => b.textContent === "Open in a new tab");
@@ -212,16 +213,24 @@ it("offers an exit for an unreadable preview only with the lab on, without decla
   };
   try {
     const id = await load(false);
+    const unsure = { ...frameWords.peek(), [id]: { src: url, says: "unsure" as const } };
+    act(() => { frameWords.value = {}; });
     expect(button()).toBeUndefined();
-    act(() => { settings.value = { ...before, labsFrameRefused: true }; });
-    expect(root.textContent).not.toContain("This site does not allow embedding");
+    act(() => { frameWords.value = unsure; });
+    expect(root.textContent).not.toContain("This site can't be shown here");
     expect([...root.querySelectorAll("iframe")].find(f => f.style.display === "block")?.src).toBe(url);
     expect(outside).not.toHaveBeenCalled();
     act(() => must(button()).click());
     expect(outside).toHaveBeenCalledExactlyOnceWith(url, "_blank", "noopener");
-    act(() => { settings.value = before; });
+    // The site itself said no: the note stands where the page would, with the way out, and the banner steps aside.
+    act(() => { frameWords.value = { ...frameWords.peek(), [id]: { src: url, says: "refused" } }; });
+    expect(root.querySelector('.page-note[data-failure="frameRefused"]')?.textContent).toContain("This site can't be shown here");
     expect(button()).toBeUndefined();
-    act(() => { settings.value = { ...before, labsFrameRefused: true }; });
+    act(() => { frameWords.value = unsure; });
+    expect(root.querySelector('.page-note[data-failure="frameRefused"]')).toBeNull();
+    act(() => { settings.value = { ...before, labsFrameRefused: false }; });
+    expect(button()).toBeUndefined();
+    act(() => { settings.value = before; });
     const previous = must(button());
     act(() => {
       orgPolicy.value = { ...policy, blockedDomains: ["127.0.0.1"] };
@@ -232,11 +241,12 @@ it("offers an exit for an unreadable preview only with the lab on, without decla
     expect(outside).toHaveBeenCalledTimes(1);
     act(() => { orgPolicy.value = policy; });
     const privateId = await load(true);
+    act(() => { frameWords.value = { ...frameWords.peek(), [privateId]: { src: url, says: "unsure" } }; });
     expect(blockedTabs.peek()[privateId]).toBeUndefined();
     expect(outside).toHaveBeenCalledTimes(1);
     expect(button()).toBeUndefined();
   } finally {
-    act(() => { settings.value = before; orgPolicy.value = policy; });
+    act(() => { settings.value = before; orgPolicy.value = policy; frameWords.value = {}; });
     await act(async () => { for (const id of opened) await dispatch({ type: "close", id }); });
     outside.mockRestore();
     vi.unstubAllGlobals();

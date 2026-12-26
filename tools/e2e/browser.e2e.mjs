@@ -321,7 +321,8 @@ try {
   });
 
   await check("no console errors besides the embedding refusals of the preview frame", async () => {
-    const real = t.errors.filter((e) => !/Content Security Policy|frame-ancestors|Refused to frame|violates/.test(e));
+    // 502: the host could not ask a made-up site whether it may be shown in a frame (apps/browser/src/frameRefused.ts).
+    const real = t.errors.filter((e) => !/Content Security Policy|frame-ancestors|Refused to frame|violates|status of 502/.test(e));
     assert.deepEqual(real, []);
     t.errors.length = 0;
   });

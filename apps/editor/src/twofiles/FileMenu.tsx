@@ -1,7 +1,7 @@
 // The menu of a tab, or of a file or folder in the list, on a right-click or the keyboard's menu key (Shift+F10): where else to
 // go with it. Keep beside is in it while its switch is on (Labs, `labsTwoFiles`).
 import { useCallback, useState } from "preact/hooks";
-import { formatShortcut, MenuItem, MenuSep, Popover } from "@mini/kit";
+import { formatShortcut, isApplePlatform, MenuItem, MenuSep, Popover } from "@mini/kit";
 import type { Neighbours } from "../handOff";
 import { CopyPathRow, GoRows } from "../PathRows";
 import { nearWords } from "../neartests/useNearTests";
@@ -36,13 +36,14 @@ export function useFileMenu(onOpen?: () => void) {
   return { at, onMenu, onMenuKey, close: () => setAt(null) };
 }
 
-export function FileMenu({ at, two, to, draft, onDraw, onOpen, onRename, onNew, onTrash, onCloseTab, onCloseOthers, onNear, onClose }: { /** To its tests, or from tests to the code. */ onNear?: (path: string) => void; at: MenuAt; two: TwoFiles; to: Neighbours; /** Not a file yet: nowhere to go with it. */ draft?: boolean; /** Draw it on a canvas (Labs, ../codemap). */ onDraw?: (what: { kind: "file" | "folder"; path: string }) => void; onOpen: (path: string) => void; onRename: (path: string, folder: boolean) => void; /** Start a new file in this folder. */ onNew?: (folder: string) => void; /** Absent where Files, which keeps Trash, is not there. */ onTrash?: (path: string) => void; onCloseTab: (path: string) => void; /** Absent while it is the only one open. */ onCloseOthers?: (path: string) => void; onClose: () => void }) {
+export function FileMenu({ at, two, to, draft, onDraw, onOpen, onRename, onNew, onFind, onTrash, onCloseTab, onCloseOthers, onNear, onClose }: { /** To its tests, or from tests to the code. */ onNear?: (path: string) => void; at: MenuAt; two: TwoFiles; to: Neighbours; /** Not a file yet: nowhere to go with it. */ draft?: boolean; /** Draw it on a canvas (Labs, ../codemap). */ onDraw?: (what: { kind: "file" | "folder"; path: string }) => void; onOpen: (path: string) => void; onRename: (path: string, folder: boolean) => void; /** Start a new file in this folder. */ onNew?: (folder: string) => void; /** Find text in the files of this folder. */ onFind?: (folder: string) => void; /** Absent where Files, which keeps Trash, is not there. */ onTrash?: (path: string) => void; onCloseTab: (path: string) => void; /** Absent while it is the only one open. */ onCloseOthers?: (path: string) => void; onClose: () => void }) {
   const run = (fn: () => void) => () => { onClose(); fn(); };
   const { path, tab, folder } = at, near = !draft && !folder && onNear ? nearWords(path) : null;
   return (
     <Popover x={at.x} y={at.y} width={220} label={tab ? "Tab" : folder ? "Folder" : "File"} onClose={onClose}>
       {!tab && !folder && <MenuItem icon="file" onClick={run(() => onOpen(path))}>Open</MenuItem>}
       {folder && onNew && <MenuItem icon="plus" onClick={run(() => onNew(path))}>New file here</MenuItem>}
+      {folder && onFind && <MenuItem icon="filter" onClick={run(() => onFind(path))}>Find in this folder</MenuItem>}
       {two.on && !folder && (two.path === path ? <MenuItem icon="beside" check onClick={run(two.close)}>Keep beside</MenuItem>
         : <MenuItem icon="beside" shortcut={tab ? undefined : formatShortcut("Mod+Click")} onClick={run(() => two.keep(path))}>Keep beside</MenuItem>)}
       {near && <MenuItem icon="code" onClick={run(() => onNear?.(path))}>{near}</MenuItem>}
@@ -51,7 +52,7 @@ export function FileMenu({ at, two, to, draft, onDraw, onOpen, onRename, onNew, 
       {!draft && <><GoRows path={path} folder={folder} to={to} run={run} /><CopyPathRow path={path} folder={folder} run={run} /></>}
       {tab && <>{(!draft || two.on) && <MenuSep />}<MenuItem icon="x" onClick={run(() => onCloseTab(path))}>Close</MenuItem>
         {onCloseOthers && <MenuItem icon="layers" onClick={run(() => onCloseOthers(path))}>Close others</MenuItem>}</>}
-      {!tab && onTrash && <><MenuSep /><MenuItem icon="trash" onClick={run(() => onTrash(path))}>Move to Trash</MenuItem></>}
+      {!tab && onTrash && <><MenuSep /><MenuItem icon="trash" shortcut={isApplePlatform() ? formatShortcut("Mod+Backspace") : "Delete"} onClick={run(() => onTrash(path))}>Move to Trash</MenuItem></>}
     </Popover>
   );
 }

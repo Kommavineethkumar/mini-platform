@@ -17,7 +17,7 @@ import { ScheduleFields, ScheduleMoreControls, useActiveSheet, useScheduleFields
  * `initialSchedule` is a schedule in words (Bot Studio's suggestion, a Portal hint) and `initialMode` the bot's own mode,
  * so a bot that asks before acting keeps doing so. A heartbeat never runs in Full: it is clamped to Ask.
  */
-export function HeartbeatSheet({ routine, presetChat, bot, initialLabel, initialPrompt, initialSchedule, initialMode, onClose, onSaved, onHeld }: { routine?: RoutineRow; presetChat?: string; bot?: boolean; initialLabel?: string; initialPrompt?: string; initialSchedule?: string; initialMode?: Mode; onClose: () => void; onSaved: () => void; onHeld?: (held: boolean) => void }) {
+export function HeartbeatSheet({ routine, presetChat, bot, initialLabel, initialPrompt, initialSchedule, initialMode, onClose, onSaved, onHeld }: { routine?: RoutineRow; presetChat?: string; bot?: boolean; initialLabel?: string; initialPrompt?: string; initialSchedule?: string; initialMode?: Mode; onClose: () => void; onSaved: (made?: string) => void; onHeld?: (held: boolean) => void }) {
   const sug: ScheduleForm = routine?.schedule ?? parseSchedulePreset(initialSchedule) ?? { kind: "weekdays", at: "09:00" };
   const [label, setLabel] = useState(routine?.label ?? initialLabel ?? "");
   const [chat, paintChat] = useState(routine?.heartbeat?.conversationId ?? presetChat ?? "");
@@ -141,7 +141,7 @@ export function HeartbeatSheet({ routine, presetChat, bot, initialLabel, initial
       await api.saveRoutine(r);
       if (!active.current) return;
       mini.ui.toast(pausedToast() || (onEvent ? `Routine saved. It runs when ${eventWhen(trigger.trim())}` : `Routine saved · ${describeSchedule(form)}`));
-      onSaved();
+      onSaved(routine ? undefined : r.id);
       close();
     } catch (e) { if (active.current) showError(explain(e)); }
     finally { saving.current = false; if (active.current) setBusy(false); }
