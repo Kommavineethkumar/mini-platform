@@ -120,7 +120,7 @@ try {
 
   await Promise.all([["wide-light", {}], ["wide-dark", { theme: "dark" }], ["narrow-light", { w: 390, h: 860 }], ["narrow-dark", { theme: "dark", w: 390, h: 860 }]].map(([name, more]) => check(`it is read: ${name}`, async () => {
     const o = await open(id, { ...more, h: 1900, params: { mode: "preview" } });
-    for (const one of [".rich-box", ".md-columns", ".live-part", ".rich-math", ".rich-diagram", ...(t.host.install ? [".note-pic.ready"] : [])]) await o.frame.locator(one).first().waitFor();
+    for (const one of [".rich-box", ".md-columns", ".live-part", ".rich-math", ".rich-diagram", ...(t.host.install ? [".preview img[src]"] : [])]) await o.frame.locator(one).first().waitFor();
     await o.page.waitForTimeout(300);
     assert.ok(await o.frame.locator(".preview").evaluate((el) => el.scrollWidth - el.clientWidth) <= 1);
     await snap(o.page, `together-${name}`);
