@@ -1,7 +1,7 @@
 // "For this step": what the step in front names, with how much of it, so that nobody scrolls back to the list with wet hands.
 import type { DishOut } from "./answers";
 import { Words } from "./parts";
-import { type Need, needText } from "./stepNeeds";
+import { type Need, needText } from "./stepAmounts";
 
 /** `line`: small, under a step in the list of all steps. */
 export function StepNeeds({ needs, dish, ticked, line }: { needs: readonly Need[]; dish: DishOut; ticked: ReadonlySet<number>; line?: boolean }) {

@@ -93,3 +93,10 @@ describe("many lines", () => {
     expect(performance.now() - from).toBeLessThan(3000);
   });
 });
+
+it("reads the day something comes out, also without its year, and leaves “out” in a title", () => {
+  const at = (line: string) => understand(line, { ...known, thisYear: 2026, today: "2026-12-24" });
+  expect(at("Dune Three film, out 18 Dec 2027")).toMatchObject({ name: "Dune Three", kind: "film", out: "2027-12-18" });
+  expect(at("Hamnet film comes out on 9 Jan")).toMatchObject({ name: "Hamnet", kind: "film", out: "2027-01-09" }); expect(at("Emma book, released 2026-03-01")).toMatchObject({ name: "Emma", out: "2026-03-01" });
+  expect(at("Get Out, film, 2017")).toMatchObject({ name: "Get Out", year: 2017 }); expect(at("Get Out").name).toBe("Get Out"); expect(at("Inside Out 2").name).toBe("Inside Out 2"); expect(at("Out of Africa film").name).toBe("Out of Africa"); expect(at("Far Out 3 film").out).toBeUndefined();
+});

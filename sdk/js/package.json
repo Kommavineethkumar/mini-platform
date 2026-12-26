@@ -31,6 +31,10 @@
       "types": "./src/index.ts",
       "default": "./src/index.ts"
     },
+    "./dictation": {
+      "types": "./src/dictation.ts",
+      "default": "./src/dictation.ts"
+    },
     "./dragging": {
       "types": "./src/dragging.ts",
       "default": "./src/dragging.ts"

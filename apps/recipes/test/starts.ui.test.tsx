@@ -71,7 +71,7 @@ it("with no routines there is one list: what suits a schedule first, then what s
   await show();
   expect(document.querySelectorAll(".rc-tab .mini-empty")).toHaveLength(1);
   expect(cards().map((c) => c.textContent)).toEqual([
-    "All my open to-dos in one noteEvery day at 08:00", "Look at my money when I pass my limitWhen you pass your limit for the month", "Make a note for each meetingWhen an event starts in 10 minutes", "Put new files on your to-do listWhen a file arrives in a folder",
+    "All my open to-dos in one noteEvery day at 08:00", "Look at my money when I pass my budgetWhen you pass your budget for the month", "Make a note for each meetingWhen an event starts in 10 minutes", "Put new files on your to-do listWhen a file arrives in a folder",
     "Keep a folder sortedWhen a file arrives in a folder", "Write up each transcriptWhen a transcript arrives in a folder. Uses the Agent",
   ]);
   expect(document.querySelectorAll(".rc-tab .btn.primary")).toHaveLength(0);
@@ -84,10 +84,10 @@ it("with the lab off only what happens in the everyday apps shows, and nothing w
   data.recipes = [BUILTIN.find((r) => r.id === "open-todos"), BUILTIN.find((r) => r.id === "money-this-month")];
   settings = {};
   await show();
-  expect(cards().map((c) => c.querySelector(".pk-t")?.textContent)).toEqual(["All my open to-dos in one note", "Look at my money when I pass my limit"]);
+  expect(cards().map((c) => c.querySelector(".pk-t")?.textContent)).toEqual(["All my open to-dos in one note", "Look at my money when I pass my budget"]);
   await act(async () => { cards()[1]?.click(); }); await settle();
-  expect(dialog()?.textContent).toContain("You pass your limit for the month");
-  expect((document.querySelector('[role="dialog"] input') as HTMLInputElement).value).toBe("Look at my money when I pass my limit");
+  expect(dialog()?.textContent).toContain("You pass your budget for the month");
+  expect((document.querySelector('[role="dialog"] input') as HTMLInputElement).value).toBe("Look at my money when I pass my budget");
   await act(() => render(null, root));
   settings = { labsWhen: true }; data.installed = new Set(["dev.mini.notes"]);
   await show();

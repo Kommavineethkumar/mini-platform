@@ -192,6 +192,46 @@
           "done": "Added to your list"
         }
       }
+    },
+    {
+      "id": "goals",
+      "title": "Goals for the year",
+      "description": "How many books, films or titles you finished, beside the goal you set",
+      "action": "watchread.widget.goal.v1",
+      "sizes": [
+        "s",
+        "m"
+      ],
+      "defaultSize": "s",
+      "refreshSec": 3600,
+      "placements": [
+        "sidebar",
+        "dashboard"
+      ],
+      "detail": {
+        "view": "main",
+        "params": {
+          "tab": "year"
+        }
+      },
+      "privacy": "private",
+      "preview": {
+        "kind": "progress",
+        "title": "Goals for 2026",
+        "subtitle": "18 of 24 books",
+        "progress": {
+          "value": 18,
+          "max": 24,
+          "label": "2 ahead of plan. 6 to go, about one every 3 weeks"
+        },
+        "glance": {
+          "icon": "flag",
+          "text": "18 of 24"
+        },
+        "footer": {
+          "text": "Your year"
+        }
+      }
     }
   ],
   "capabilities": [
@@ -249,6 +289,10 @@
             "description": "The year it came out",
             "minimum": 0
           },
+          "out": {
+            "type": "string",
+            "description": "The day it comes out, or came out, YYYY-MM-DD"
+          },
           "length": {
             "type": "string",
             "description": "How long it takes: short (under an hour), evening, or long (several evenings)",
@@ -274,9 +318,19 @@
             "description": "For a series or podcast: the episode they are at",
             "minimum": 0
           },
+          "episodes": {
+            "type": "integer",
+            "description": "For a series or podcast: how many episodes there are, for a series in this season",
+            "minimum": 0
+          },
           "chapter": {
             "type": "integer",
             "description": "For a book: the chapter they are at",
+            "minimum": 0
+          },
+          "chapters": {
+            "type": "integer",
+            "description": "For a book: how many chapters it has",
             "minimum": 0
           },
           "page": {
@@ -333,6 +387,14 @@
                   "type": "string",
                   "description": "Where the person is, in words"
                 },
+                "left": {
+                  "type": "string",
+                  "description": "How much is left when that is known, like “6 episodes left”"
+                },
+                "soon": {
+                  "type": "boolean",
+                  "description": "It is not out yet"
+                },
                 "by": {
                   "type": "string",
                   "description": "Who made it"
@@ -348,6 +410,10 @@
                 "year": {
                   "type": "integer",
                   "description": "The year it came out"
+                },
+                "out": {
+                  "type": "string",
+                  "description": "The day it comes out, or came out, YYYY-MM-DD"
                 },
                 "length": {
                   "type": "string",
@@ -366,7 +432,13 @@
                 "episode": {
                   "type": "integer"
                 },
+                "episodes": {
+                  "type": "integer"
+                },
                 "chapter": {
+                  "type": "integer"
+                },
+                "chapters": {
                   "type": "integer"
                 },
                 "page": {
@@ -516,6 +588,10 @@
             "description": "Only what was finished in this year",
             "minimum": 1
           },
+          "soon": {
+            "type": "boolean",
+            "description": "Only what is not out yet, like films that come to the cinema later"
+          },
           "limit": {
             "type": "integer",
             "description": "Most titles to return (50 without it)",
@@ -573,6 +649,14 @@
                   "type": "string",
                   "description": "Where the person is, in words"
                 },
+                "left": {
+                  "type": "string",
+                  "description": "How much is left when that is known, like “6 episodes left”"
+                },
+                "soon": {
+                  "type": "boolean",
+                  "description": "It is not out yet"
+                },
                 "by": {
                   "type": "string",
                   "description": "Who made it"
@@ -588,6 +672,10 @@
                 "year": {
                   "type": "integer",
                   "description": "The year it came out"
+                },
+                "out": {
+                  "type": "string",
+                  "description": "The day it comes out, or came out, YYYY-MM-DD"
                 },
                 "length": {
                   "type": "string",
@@ -606,7 +694,13 @@
                 "episode": {
                   "type": "integer"
                 },
+                "episodes": {
+                  "type": "integer"
+                },
                 "chapter": {
+                  "type": "integer"
+                },
+                "chapters": {
                   "type": "integer"
                 },
                 "page": {
@@ -690,6 +784,10 @@
             },
             "description": "What was finished in each year, the latest first"
           },
+          "goals": {
+            "type": "object",
+            "description": "The goals by year, like { \"2026\": { \"book\": 24 } }. “all” counts every title"
+          },
           "deleted": {
             "type": "integer",
             "description": "Titles deleted in the last 30 days, which can still come back"
@@ -702,6 +800,7 @@
           "count",
           "total",
           "years",
+          "goals",
           "deleted"
         ]
       },
@@ -799,6 +898,14 @@
                 "type": "string",
                 "description": "Where the person is, in words"
               },
+              "left": {
+                "type": "string",
+                "description": "How much is left when that is known, like “6 episodes left”"
+              },
+              "soon": {
+                "type": "boolean",
+                "description": "It is not out yet"
+              },
               "by": {
                 "type": "string",
                 "description": "Who made it"
@@ -814,6 +921,10 @@
               "year": {
                 "type": "integer",
                 "description": "The year it came out"
+              },
+              "out": {
+                "type": "string",
+                "description": "The day it comes out, or came out, YYYY-MM-DD"
               },
               "length": {
                 "type": "string",
@@ -832,7 +943,13 @@
               "episode": {
                 "type": "integer"
               },
+              "episodes": {
+                "type": "integer"
+              },
               "chapter": {
+                "type": "integer"
+              },
+              "chapters": {
                 "type": "integer"
               },
               "page": {
@@ -990,6 +1107,14 @@
                 "type": "string",
                 "description": "Where the person is, in words"
               },
+              "left": {
+                "type": "string",
+                "description": "How much is left when that is known, like “6 episodes left”"
+              },
+              "soon": {
+                "type": "boolean",
+                "description": "It is not out yet"
+              },
               "by": {
                 "type": "string",
                 "description": "Who made it"
@@ -1005,6 +1130,10 @@
               "year": {
                 "type": "integer",
                 "description": "The year it came out"
+              },
+              "out": {
+                "type": "string",
+                "description": "The day it comes out, or came out, YYYY-MM-DD"
               },
               "length": {
                 "type": "string",
@@ -1023,7 +1152,13 @@
               "episode": {
                 "type": "integer"
               },
+              "episodes": {
+                "type": "integer"
+              },
               "chapter": {
+                "type": "integer"
+              },
+              "chapters": {
                 "type": "integer"
               },
               "page": {
@@ -1176,6 +1311,14 @@
                 "type": "string",
                 "description": "Where the person is, in words"
               },
+              "left": {
+                "type": "string",
+                "description": "How much is left when that is known, like “6 episodes left”"
+              },
+              "soon": {
+                "type": "boolean",
+                "description": "It is not out yet"
+              },
               "by": {
                 "type": "string",
                 "description": "Who made it"
@@ -1191,6 +1334,10 @@
               "year": {
                 "type": "integer",
                 "description": "The year it came out"
+              },
+              "out": {
+                "type": "string",
+                "description": "The day it comes out, or came out, YYYY-MM-DD"
               },
               "length": {
                 "type": "string",
@@ -1209,7 +1356,13 @@
               "episode": {
                 "type": "integer"
               },
+              "episodes": {
+                "type": "integer"
+              },
               "chapter": {
+                "type": "integer"
+              },
+              "chapters": {
                 "type": "integer"
               },
               "page": {
@@ -1343,6 +1496,10 @@
             "description": "The year it came out",
             "minimum": 0
           },
+          "out": {
+            "type": "string",
+            "description": "The day it comes out, or came out, YYYY-MM-DD"
+          },
           "length": {
             "type": "string",
             "description": "How long it takes: short (under an hour), evening, or long (several evenings)",
@@ -1368,9 +1525,19 @@
             "description": "For a series or podcast: the episode they are at",
             "minimum": 0
           },
+          "episodes": {
+            "type": "integer",
+            "description": "For a series or podcast: how many episodes there are, for a series in this season",
+            "minimum": 0
+          },
           "chapter": {
             "type": "integer",
             "description": "For a book: the chapter they are at",
+            "minimum": 0
+          },
+          "chapters": {
+            "type": "integer",
+            "description": "For a book: how many chapters it has",
             "minimum": 0
           },
           "page": {
@@ -1474,6 +1641,14 @@
                 "type": "string",
                 "description": "Where the person is, in words"
               },
+              "left": {
+                "type": "string",
+                "description": "How much is left when that is known, like “6 episodes left”"
+              },
+              "soon": {
+                "type": "boolean",
+                "description": "It is not out yet"
+              },
               "by": {
                 "type": "string",
                 "description": "Who made it"
@@ -1489,6 +1664,10 @@
               "year": {
                 "type": "integer",
                 "description": "The year it came out"
+              },
+              "out": {
+                "type": "string",
+                "description": "The day it comes out, or came out, YYYY-MM-DD"
               },
               "length": {
                 "type": "string",
@@ -1507,7 +1686,13 @@
               "episode": {
                 "type": "integer"
               },
+              "episodes": {
+                "type": "integer"
+              },
               "chapter": {
+                "type": "integer"
+              },
+              "chapters": {
                 "type": "integer"
               },
               "page": {
@@ -1800,6 +1985,10 @@
                   "description": "The year it came out",
                   "minimum": 0
                 },
+                "out": {
+                  "type": "string",
+                  "description": "The day it comes out, or came out, YYYY-MM-DD"
+                },
                 "length": {
                   "type": "string",
                   "description": "How long it takes: short (under an hour), evening, or long (several evenings)",
@@ -1825,9 +2014,19 @@
                   "description": "For a series or podcast: the episode they are at",
                   "minimum": 0
                 },
+                "episodes": {
+                  "type": "integer",
+                  "description": "For a series or podcast: how many episodes there are, for a series in this season",
+                  "minimum": 0
+                },
                 "chapter": {
                   "type": "integer",
                   "description": "For a book: the chapter they are at",
+                  "minimum": 0
+                },
+                "chapters": {
+                  "type": "integer",
+                  "description": "For a book: how many chapters it has",
                   "minimum": 0
                 },
                 "page": {
@@ -2035,9 +2234,323 @@
       }
     },
     {
+      "id": "watchread.year.v1",
+      "title": "Look back on a year",
+      "description": "Says what the person finished in a year: how many of each kind, month by month, what they loved, what was quickest and slowest, whose tips they followed, and how their goals went. Use this for “how was my year in books”, “how many films did I see in 2025” or “am I on track with my reading goal”. For the titles themselves with their notes, use “List titles” with the year.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "year": {
+            "type": "integer",
+            "description": "The year, like 2025. This year without it",
+            "minimum": 0
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "year": {
+            "type": "integer"
+          },
+          "count": {
+            "type": "integer",
+            "description": "How many were finished"
+          },
+          "text": {
+            "type": "string",
+            "description": "Like “14 films, 6 books”"
+          },
+          "beside": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "How that is beside the year before, like “5 more than in 2025”"
+          },
+          "months": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "month": {
+                  "type": "string"
+                },
+                "count": {
+                  "type": "integer"
+                },
+                "titles": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "month",
+                "count",
+                "titles"
+              ]
+            },
+            "description": "Only the months something was finished in"
+          },
+          "loved": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The titles they loved"
+          },
+          "facts": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "label": {
+                  "type": "string"
+                },
+                "value": {
+                  "type": "string"
+                },
+                "note": {
+                  "type": "string"
+                },
+                "id": {
+                  "type": "string",
+                  "description": "The title it is about"
+                }
+              },
+              "required": [
+                "label",
+                "value"
+              ]
+            },
+            "description": "What stands out, like the busiest month or the book that took the longest"
+          },
+          "goals": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "description": "What counts: all is any title",
+                  "enum": [
+                    "all",
+                    "film",
+                    "series",
+                    "book",
+                    "podcast",
+                    "game"
+                  ]
+                },
+                "target": {
+                  "type": "integer"
+                },
+                "done": {
+                  "type": "integer",
+                  "description": "How many are finished so far"
+                },
+                "words": {
+                  "type": "string",
+                  "description": "The goal in words, like “24 books”"
+                },
+                "line": {
+                  "type": "string",
+                  "description": "How it goes, like “2 ahead of plan. 6 to go, about one every 3 weeks”"
+                },
+                "reached": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "kind",
+                "target",
+                "done",
+                "words",
+                "line",
+                "reached"
+              ]
+            }
+          },
+          "years": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "description": "The years there is something to say about"
+          }
+        },
+        "required": [
+          "year",
+          "count",
+          "text",
+          "beside",
+          "months",
+          "loved",
+          "facts",
+          "goals",
+          "years"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "watchread.goal.set.v1",
+      "title": "Set a goal for the year",
+      "description": "Sets how many titles the person wants to finish in a year: of any kind, or films, series, books, podcasts or games. Use this for “I want to read 24 books this year” or “drop my film goal”. What is finished counts by itself. What you leave out stays as it is; 0 takes a goal away. To see how a goal goes, use “Look back on a year”.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "year": {
+            "type": "integer",
+            "description": "The year, like 2026. This year without it",
+            "minimum": 0
+          },
+          "all": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Titles of any kind"
+          },
+          "film": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Films"
+          },
+          "series": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Series"
+          },
+          "book": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Books"
+          },
+          "podcast": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Podcasts"
+          },
+          "game": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Games"
+          },
+          "expected": {
+            "type": "object",
+            "description": "For Undo only: what the change left. If it was changed again since, nothing happens."
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "year": {
+            "type": "integer"
+          },
+          "goals": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "description": "What counts: all is any title",
+                  "enum": [
+                    "all",
+                    "film",
+                    "series",
+                    "book",
+                    "podcast",
+                    "game"
+                  ]
+                },
+                "target": {
+                  "type": "integer"
+                },
+                "done": {
+                  "type": "integer",
+                  "description": "How many are finished so far"
+                },
+                "words": {
+                  "type": "string",
+                  "description": "The goal in words, like “24 books”"
+                },
+                "line": {
+                  "type": "string",
+                  "description": "How it goes, like “2 ahead of plan. 6 to go, about one every 3 weeks”"
+                },
+                "reached": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "kind",
+                "target",
+                "done",
+                "words",
+                "line",
+                "reached"
+              ]
+            }
+          },
+          "undo": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "How to take this back: one of Watch and read's own actions and its input, with what it does in words. Null when nothing changed",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ]
+          }
+        },
+        "required": [
+          "year",
+          "goals",
+          "undo"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Changes your goals for the year"
+      }
+    },
+    {
       "id": "watchread.widget.underway.v1",
       "title": "Show what is under way in a widget",
       "description": "What the “Under way” widget shows.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object"
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "watchread.widget.goal.v1",
+      "title": "Show your goals in a widget",
+      "description": "What the “Goals for the year” widget shows. To answer how a goal goes, use “Look back on a year”.",
       "input": {
         "type": "object",
         "properties": {}

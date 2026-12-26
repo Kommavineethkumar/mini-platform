@@ -21,6 +21,8 @@ export { defaultIndent, detectIndent } from "./indent/detect";
 export { conflictsSlot } from "./conflicts/slot";
 export { guidesSlot } from "./guides/slot";
 export { valuesSlot } from "./seevalue/slot";
+export { writingSlot } from "./writing/slot";
+export { waySlot } from "./wayfinding/slot";
 export { indentExtension } from "./indent/indentField";
 export { keepIndents } from "./indent/keep";
 export { KindItems } from "./langs/KindItems";
