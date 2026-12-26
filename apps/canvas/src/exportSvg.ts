@@ -22,7 +22,7 @@ import { exportScene, type ExportScene, type ExportScope } from "./exportScope";
 import { HEX_INSET, type Layout } from "./spatial";
 import { checkLeft, checkText } from "./checklist";
 import { FRAME_LABEL, LINE, labelPad, textPx, wrapLines, type TextMeasure } from "./textLayout";
-import { familyOf, inFace, laidHere, layWords, type Measure } from "./wordLayout";
+import { familyOf, type inFace, laidHere, layWords, type Measure } from "./wordLayout";
 import { readLook, wordLook, type WordLook } from "./wordStyle";
 import { thingMarkup, type ThingsNow } from "./thingDraw";
 import { thingKey, thingOf } from "./things";

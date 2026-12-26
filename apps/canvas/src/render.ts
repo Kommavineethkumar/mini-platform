@@ -381,7 +381,7 @@ const laidOut = new Map<string, Words>();
 const numbers = new WeakMap<object, number>();
 let lastNumber = 0;
 /** A list of looks by a number: it stays the same list for as long as the shape's marks and words do (wordStyle.ts `looksOf`). */
-const numberOf = (chars: object): number => { let n = numbers.get(chars); if (!n) numbers.set(chars, n = ++lastNumber); return n; };
+const numberOf = (chars: object): number => { const n = numbers.get(chars) ?? ++lastNumber; numbers.set(chars, n); return n; };
 /** `layWords` (wordLayout.ts) with this canvas's letters, kept as `layout` keeps plain lines: laid out once and drawn every frame. */
 function laid(g: CanvasRenderingContext2D, kind: BoxKind, text: string, w: number, h: number, look: WordLook | null, px: number, theme: string): Words {
   const key = `${px}|${theme}|${kind}|${w}|${h}|${look?.align}|${look?.place}|${look?.font}|${look?.chars ? numberOf(look.chars) : 0}|${text}`;

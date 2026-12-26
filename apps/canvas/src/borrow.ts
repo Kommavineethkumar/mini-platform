@@ -29,7 +29,7 @@ const wordsLookOf = (s: BoxShape): WordsLook => {
 function wordsPatch(s: BoxShape, w: WordsLook): Partial<BoxShape> | null {
   const own = wordsLookOf(s), out: Record<string, unknown> = {};
   for (const k of ["textAlign", "textPlace", "textFont"] as const) if (own[k] !== w[k]) out[k] = w[k];
-  if (JSON.stringify(own.textMarks) !== JSON.stringify(w.textMarks)) out["textMarks"] = w.textMarks;
+  if (JSON.stringify(own.textMarks) !== JSON.stringify(w.textMarks)) Object.assign(out, { textMarks: w.textMarks });
   return Object.keys(out).length ? out as Partial<BoxShape> : null;
 }
 

@@ -7,7 +7,7 @@ import type { JSX } from "preact";
 import { INK_TOKENS } from "./render";
 import type { ShapeId } from "./model";
 import type { WordDraft } from "./wordDraft";
-import { familyOf, itemOf, listIn, type Words } from "./wordLayout";
+import { familyOf, listIn, type Words } from "./wordLayout";
 import { readLook, type Look, type TextFont } from "./wordStyle";
 
 /** The look of a letter as the field shows it. */
@@ -112,7 +112,7 @@ export function WordsField(p: WordsFieldProps) {
       if (cut > at && first?.sign) {
         const sign = doc.createElement("span"), wide = (first.x - first.sign.x) * zoom;
         sign.className = "word-sign";
-        sign.dataset["sign"] = first.sign.text;
+        sign.setAttribute("data-sign", first.sign.text);
         Object.assign(sign.style, { ...lookStyle(first.sign.look), width: `${wide}px`, marginLeft: `${-wide}px` });
         sign.textContent = text.slice(at, cut);
         line.append(sign);

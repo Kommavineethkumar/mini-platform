@@ -95,7 +95,25 @@ Select one or more shapes and choose `Change shape…` in the right-click menu (
 
 ### Text size
 
-The words of a shape are `Small`, `Normal` or `Large`. Select one or more shapes with words and press `Aa` at the end of the colour row, or choose `Text size…` in the right-click menu (behind `More…`); the size they are now is ticked. The command menu has the same as `Text size: large` and so on. A selection changes together, as one undo step. A sticky note and a text box grow to hold larger words, and a mind map makes room for them; any other shape keeps its size. Exports and slides show the same sizes. Frame names, captions, labels on lines and the cards of other apps have one size. A teammate on an older Canvas sees the words at the normal size, and the choice is kept.
+The words of a shape are `Small`, `Normal` or `Large`. Select one or more shapes with words and press `Aa` at the end of the colour row, or choose `Text style…` and then `Text size…` in the right-click menu (behind `More…`); the size they are now is ticked. A line's label has `Text size…` there at once. The command menu has the same as `Text size: large` and so on. A selection changes together, as one undo step. A sticky note and a text box grow to hold larger words, and a mind map makes room for them; any other shape keeps its size. Exports and slides show the same sizes. Frame names, captions, labels on lines and the cards of other apps have one size. A teammate on an older Canvas sees the words at the normal size, and the choice is kept.
+
+### Text style
+
+The words of a shape can be bold, italic, underlined, struck through or in another colour, all of them or only the ones you pick; they can stand at the left, in the middle or at the right, and at the top, in the middle or at the foot of the shape; and they can be in one of three other fonts, `Serif`, `Handwritten` and `Typewriter`, which use what your computer has of that kind.
+
+- **For whole shapes**, select one or more with words and press `Aa` at the end of the colour row. The panel shows how the words are now, and each press changes the whole selection as one undo step. The same choices are in the right-click menu (`More…`, `Text style…`) and in the command menu (`Bold text`, `Bulleted list`, `Align text: left`, `Font: serif`, `Text colour: red` and so on). `Clear text style` takes them all off and keeps the words, the size and a list.
+- **For chosen words**, open the shape for typing, pick the words, and press a button on the small bar over it or one of the keys. With nothing picked, the choice is for what you type next. `Aa` on that bar has size, place, font and colour. `Mod+Z` goes back through what you typed and chose; once you leave the shape it is all one undo step.
+
+| Keys | What they do |
+| --- | --- |
+| `Mod+B`, `Mod+I`, `Mod+U`, `Mod+Shift+X` | Bold, italic, underline, strikethrough: on, or off when all of it has it. |
+| `Mod+Shift+8`, `Mod+Shift+7` | Bulleted list, numbered list. |
+
+A line that starts with `- ` or `1. ` is drawn with a dot or its number, and what does not fit the line goes on under the words, not under the dot. It takes two such lines, or one that is all the shape says, so a dash before a name under a quote stays a dash. Two spaces in front push a line in. While you type, `Enter` starts the next line of the list, `Enter` on a line with nothing in it ends the list, and `Backspace` right after a dot or a number takes it off. Lists work in every shape with words and go together with the boxes of a [checklist](#checklists) in a sticky note.
+
+A sticky note and a text box grow for wider words, a mind map makes room for them, and any other shape keeps its size. Copies, `Copy look` and `Paste look`, board files, team layouts, PNG, SVG and slides carry the style; on a slide the words can still be edited. The words themselves stay plain: search, `Copy as text`, Mermaid, notes and the Agent read them as they always did, with a list as `- ` and `1. `. Frame names, line labels, captions and the cards of other apps have no text style.
+
+How it is kept: four optional fields on the shape, `textMarks`, `textAlign`, `textPlace` and `textFont`, so two people who change different ones both keep their change. Marks on some of the words keep the text they were made for beside them. When the words are changed by something that knows nothing of marks (an older Canvas, the Agent, a name typed in `Layers`), the two texts are compared when the shape is drawn, and the marks stay on their words. A copy that leaves the board carries only the words of now. A teammate on an older Canvas sees plain words, and the style is kept.
 
 ### Selecting
 
@@ -103,7 +121,7 @@ Click a shape to select it, or click empty ground to clear the selection. `Shift
 
 ### The right-click menu
 
-A right-click on a shape opens a menu for the selection; a shape that was not selected is picked first. It holds `Edit text` (`Edit label` for a line, `Name this frame` for a frame), `Cut`, `Copy`, `Paste here`, `Duplicate`, `Bring to front`, `Send to back`, `Copy link to selection` and `Delete`, and `More…`, which shows the ones needed now and then in their place, always in this order under small headings. `Back` at the top returns to the rows before. `Arrange`: `Bring forward`, `Send backward`, `Put in a new frame` and `Remove frame, keep shapes` (for a frame). `Change`: `Change shape…`, `Text size…` (for shapes with words), `Lock in place` (`Shift+L`) and `Hide` (`Shift+H`). `Find`: `Select all sticky notes` (or the kind it is), `Select all in this colour` and `Zoom to selection`. `Share and plan`: `Where this frame stands…` for a frame (see [Where a frame stands](#where-a-frame-stands)), `Add to a task…` (see [Work on a task](#work-on-a-task)). On a view-only board only the rows that change nothing are left.
+A right-click on a shape opens a menu for the selection; a shape that was not selected is picked first. It holds `Edit text` (`Edit label` for a line, `Name this frame` for a frame), `Cut`, `Copy`, `Paste here`, `Duplicate`, `Bring to front`, `Send to back`, `Copy link to selection` and `Delete`, and `More…`, which shows the ones needed now and then in their place, always in this order under small headings. `Back` at the top returns to the rows before. `Arrange`: `Bring forward`, `Send backward`, `Put in a new frame` and `Remove frame, keep shapes` (for a frame). `Change`: `Change shape…`, `Text style…` (for shapes with words; `Text size…` for a line's label), `Lock in place` (`Shift+L`) and `Hide` (`Shift+H`). `Find`: `Select all sticky notes` (or the kind it is), `Select all in this colour` and `Zoom to selection`. `Share and plan`: `Where this frame stands…` for a frame (see [Where a frame stands](#where-a-frame-stands)), `Add to a task…` (see [Work on a task](#work-on-a-task)). On a view-only board only the rows that change nothing are left.
 
 A right-click on empty ground lets go of the selection and opens a menu for that very point: `Add a sticky note` and `Add text` put one there, open for typing, and `Paste here` pastes there. `Select all`, `Zoom to fit`, `Start from a layout…` and `Command menu` follow. `Shift+F10`, or the menu key, opens the same menus from the keyboard. Every row is also a key, a button or a command.
 
@@ -195,7 +213,7 @@ To write several in a row, press `Tab` while typing: what you typed is kept, and
 
 ## Checklists
 
-Start a line in a sticky note with `[]` or `- [ ]` and a space, and it shows a box; a press on the box ticks it. While you type, `Enter` starts the next item with its box, `Enter` on an item with nothing in it ends the list, and `Mod+Enter` ticks the line you are on. A pasted list with boxes stays one note.
+Start a line in a sticky note with `[]` or `- [ ]` and a space, and it shows a box; a press on the box ticks it. While you type, `Enter` starts the next item with its box, `Enter` on an item with nothing in it ends the list, and `Mod+Enter` ticks the line you are on. A pasted list with boxes stays one note. Lists with dots and numbers are in [Text style](#text-style).
 
 A frame that holds checklists says how far they are after its name, such as `2 of 5 done`. It counts the frames in it too, leaves out hidden notes, and is not shown where the name would have too little room.
 
@@ -423,6 +441,7 @@ There are no section headings. The menu is one list. When the search box is empt
 | `Clip frame contents` | You can edit and the selection has a frame that does not clip. |
 | `Show all frame contents` | You can edit and the selection has a frame that clips. |
 | `Change to rectangle`, `Change to ellipse`, `Change to diamond`, `Change to pill`, `Change to hexagon`, `Change to cylinder`, `Change to sticky note` | You can edit and the selection has a shape of another of these kinds. |
+| `Bold text`, `Italic text`, `Underline text`, `Strikethrough text`, `Bulleted list`, `Numbered list`, `Align text: …`, `Font: …`, `Text colour: …`, `Clear text style` | You can edit and a selected shape has words of its own. A choice that holds already is left out. |
 | `Put in a new frame` (`Mod+G`) | You can edit and a shape is selected. |
 | `Remove frame, keep shapes` | You can edit and exactly one frame is selected. |
 | `Name this frame` | You can edit and exactly one frame is selected. |
@@ -1835,6 +1854,7 @@ Canvas 0.3.0 added the line style of a connector, stored only on a connector tha
 - Canvas 0.2.0 as released has no connectors and no board history. It does not show any connector, styled or plain, and leaves them where they are.
 - Canvas 0.3.0 keeps a connector field it does not know, so a field added by a later version does not hide the connector. It shows the connector without that property, and moving, editing, duplicating or undoing it keeps the field.
 - Board history in 0.3.0 leaves alone a moment it cannot read. That moment, and the moments built on it, are not listed; they are never thinned, rewritten or deleted by this version, however old. They still take up room: they count toward how much the history can hold, so a board with a lot of unread history records fewer new moments until everyone updates. The history panel says `Part of this board's history was recorded by a newer version of Canvas. It is kept, but not shown here. Update Canvas to see it.`
+- Text style is stored in four optional fields (see [Text style](#text-style)). A version without them keeps them through moves, edits, duplication and undo and draws plain words, with a list as it was typed. Words changed there keep their marks on a newer version.
 - Clipping is stored on the frame as one optional field, only on a frame that clips. A version without clipping (0.2.0 as released, and 0.3.0 builds from before it was added) keeps the field through moves, edits, duplication and undo, and draws the frame's contents whole; shapes it hides on a newer version can be clicked there. Nothing is lost either way.
 - A pre-release build of this branch from before these two fixes (it also reported 0.2.0) hid a dashed or thick connector and could delete history moments built on one once they were 24 hours old. It was never released. Do not share a board between such a build and 0.3.0.
 
@@ -1853,6 +1873,7 @@ Canvas 0.3.0 added the line style of a connector, stored only on a connector tha
 | Save to Files | `apps/canvas/src/useSaveToFiles.tsx`, `SaveToFiles.tsx`, `saveFiles.ts`, `apps/files/src/made/` |
 | The right-click menu | `apps/canvas/src/BoardContextMenu.tsx`, `BoardView.tsx` |
 | Changing a shape's kind | `apps/canvas/src/reshape.ts` |
+| Text style | `apps/canvas/src/wordStyle.ts` (the fields), `wordLayout.ts` (where each word goes, lists), `wordOps.ts` (the choices), `WordsBar.tsx`, `WordsField.tsx`, `wordDraft.ts`, `wordCommands.ts` |
 | A frame round shapes, and off again | `apps/canvas/src/framing.ts`, `edits.ts` (`mixedStages`) |
 | Frame names | `apps/canvas/src/frameLabel.ts`, `usePointerInput.ts` (`shapeAt`), `BoardView.tsx` |
 | Clipping frames | `apps/canvas/src/clip.ts`, `spatial.ts` (`Layout.clipOf`, `visible`), `render.ts`, `exportSvg.ts`, `exportScope.ts` |
