@@ -168,9 +168,9 @@ it("asks before moving a file with unsaved edits to Trash", async () => {
   await act(() => { editor.value = "# Changed"; editor.dispatchEvent(new Event("input", { bubbles: true })); });
   await press(moreRow(root, "Move to Trash"));
   await settle();
-  expect(modal("Discard unsaved changes?")).not.toBeNull();
+  expect(modal("Save your changes?")).not.toBeNull();
   expect(calls.trashItem).toBe(0);
-  await press(buttonIn(modal("Discard unsaved changes?"), "Keep editing"));
+  await press(buttonIn(modal("Save your changes?"), "Keep editing"));
   expect(disk.fake.files.has("README.md")).toBe(true);
   expect(root.querySelector<HTMLTextAreaElement>("textarea")?.value).toBe("# Changed");
 });
@@ -392,7 +392,7 @@ it("leaves an edit that is not saved alone while a folder is made", async () => 
   await press(buttonIn(modal("New folder"), "Create folder"));
   await settle();
   expect(rows()).toEqual(["Plans", "README.md"]);
-  expect(modal("Discard unsaved changes?")).toBeNull();
+  expect(modal("Save your changes?")).toBeNull();
   expect(root.querySelector<HTMLTextAreaElement>("textarea")?.value).toBe("# Changed");
 });
 
@@ -702,13 +702,73 @@ it("takes no drop on a file, on the folder itself or where the item is already",
   expect(sdk.toast).not.toHaveBeenCalled();
 });
 
+const text = () => root.querySelector<HTMLTextAreaElement>("textarea");
+const inText = async (name: string) => { await act(async () => { text()?.dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true })); }); await settle(); };
+
+it("saves the edits and goes on to the file that was pressed, in one step", async () => {
+  await mount({ "a.md": "# A", "b.md": "# B" });
+  await opened("a.md");
+  await press(buttonIn(root, "Edit"));
+  expect(root.querySelector(".unsaved")).toBeNull();
+  await write(text(), "# A longer");
+  expect(root.querySelector(".preview-meta")?.textContent).toContain("Edits not saved yet");
+  await press(optionRow("b.md") as HTMLElement | undefined);
+  await press(buttonIn(modal("Save your changes?"), "Save"));
+  await settle();
+  await opened("b.md");
+  expect(disk.fake.files.get("a.md")?.content).toBe("# A longer");
+  expect([text(), modal("Save your changes?")]).toEqual([null, null]);
+});
+
+it("stays with the edits when they could not be saved", async () => {
+  await mount({ "a.md": "# A", "b.md": "# B" });
+  await opened("a.md");
+  await press(buttonIn(root, "Edit"));
+  await write(text(), "# A longer");
+  const file = disk.fake.files.get("a.md");
+  if (file) file.content = "# Changed by somebody";
+  await press(optionRow("b.md") as HTMLElement | undefined);
+  await press(buttonIn(modal("Save your changes?"), "Save"));
+  await settle();
+  expect(text()?.value).toBe("# A longer");
+  expect(root.querySelector(".preview-title h2")?.textContent).toBe("a.md");
+  expect(disk.fake.files.get("a.md")?.content).toBe("# Changed by somebody");
+});
+
+it("leaves an edit with Escape, and asks first once something was typed", async () => {
+  await mount({ "a.md": "# A" });
+  await opened("a.md");
+  await press(buttonIn(root, "Edit"));
+  await inText("Escape");
+  expect([text(), modal("Save your changes?")]).toEqual([null, null]);
+  await press(buttonIn(root, "Edit"));
+  await write(text(), "# A longer");
+  await inText("Escape");
+  expect(text()?.value).toBe("# A longer");
+  await press(buttonIn(modal("Save your changes?"), "Save"));
+  await settle();
+  expect([text(), disk.fake.files.get("a.md")?.content]).toEqual([null, "# A longer"]);
+});
+
+it("goes on with a list at Enter, and brings the text to a heading that is pressed", async () => {
+  await mount({ "a.md": "# A\n\n- [x] one\n\n## B\n" });
+  await opened("a.md");
+  await press(buttonIn(root, "Edit"));
+  text()?.setSelectionRange(14, 14);
+  await inText("Enter");
+  expect(text()?.value).toBe("# A\n\n- [x] one\n- [ ] \n\n## B\n");
+  await write(text(), "# A\n\n## Before\n\n## B\n");
+  await press(buttonIn(root.querySelector('nav[aria-label="Markdown outline"]'), "Before"));
+  expect([text()?.selectionStart, document.activeElement === text()]).toEqual([5, true]);
+});
+
 it("asks about unsaved edits before a dragged file is moved", async () => {
   await mount({ "README.md": "# Hello", "Plans/a.md": "a" });
   await opened("README.md");
   await press(buttonIn(root, "Edit"));
   await write(root.querySelector<HTMLTextAreaElement>("textarea"), "# Changed");
   await dragRow("README.md", optionRow("Plans"));
-  expect(document.body.textContent).toContain("Discard unsaved changes?");
+  expect(document.body.textContent).toContain("Save your changes?");
   expect(disk.fake.files.get("README.md")?.content).toBe("# Hello");
   await press(buttonIn(document.body, "Keep editing"));
   expect(root.querySelector<HTMLTextAreaElement>("textarea")?.value).toBe("# Changed");

@@ -164,13 +164,13 @@ it("opens a file in its folder, and asks first when there are unsaved edits", as
   await act(() => { if (editor) { editor.value = "typed"; editor.dispatchEvent(new Event("input", { bubbles: true })); } });
   await open();
   await rowMenu("What is in Workspace", "agenda.md", "Move to Trash");
-  expect(modal("Discard unsaved changes?")).not.toBeNull();
-  await press(buttonIn(modal("Discard unsaved changes?"), "Keep editing"));
+  expect(modal("Save your changes?")).not.toBeNull();
+  await press(buttonIn(modal("Save your changes?"), "Keep editing"));
   await settle();
   expect(disk.fake.files.has("agenda.md")).toBe(true);
   expect(root.querySelector("textarea")?.value).toBe("typed");
   await rowMenu("Biggest files", "stall.txt", "Open in Files");
-  await press(buttonIn(modal("Discard unsaved changes?"), "Discard changes"));
+  await press(buttonIn(modal("Save your changes?"), "Discard changes"));
   await settle();
   expect(sheet()).toBeNull();
   expect(rows()).toEqual(["stall.txt"]);

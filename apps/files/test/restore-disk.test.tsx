@@ -298,7 +298,7 @@ it("protects an immediate unsaved edit and ignores stale discard after Keep edit
       area.dispatchEvent(new Event("input", { bubbles: true }));
       cancel.click();
     });
-    const dialog = rootEl.querySelector('[role="dialog"][aria-label="Discard unsaved changes?"]');
+    const dialog = rootEl.querySelector('[role="dialog"][aria-label="Save your changes?"]');
     const buttons = [...(dialog?.querySelectorAll("button") ?? [])];
     const keep = buttons.find(b => b.textContent?.trim() === "Keep editing");
     const stale = buttons.find(b => b.textContent?.trim() === "Discard changes");

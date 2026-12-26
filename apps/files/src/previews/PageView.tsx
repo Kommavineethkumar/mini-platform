@@ -1,10 +1,10 @@
 import { mini } from "@mini/sdk";
 import { Segmented } from "@mini/kit";
-import { h, type ComponentChildren, type VNode } from "preact";
+import { cloneElement, h, type ComponentChildren, type VNode } from "preact";
 import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { formatBytes } from "../core";
 import { parentPath, pathSafety } from "../policy";
-import { type Block, type Inline, type ListItem, type LinkTo, parsePage, plain, resolveFrom } from "./markdown";
+import { type Block, type Inline, type ListItem, type LinkTo, lineOf, parsePage, plain, resolveFrom } from "./markdown";
 import { pictureMime } from "./pictures";
 import { SHELL_BLOCK, type PutCommand, ShellBlockTools, isShellBlock } from "@mini/kit/src/shellBlock";
 import { copyText } from "../copyText";
@@ -54,16 +54,18 @@ function inline(nodes: Inline[], links: Links): ComponentChildren[] {
 
 function item(it: ListItem, links: Links): VNode {
   const body = it.children.map((b, i) => (i === 0 && b.t === "para" ? inline(b.children, links) : block(b, links)));
-  if (it.checked === undefined) return <li>{body}</li>;
+  if (it.checked === undefined) return <li data-line={lineOf(it)}>{body}</li>;
   const { checked, line } = it, { tick } = links, first = it.children[0];
   const box = tick && line !== undefined
     // The box shows what the file says: it changes once the file has.
     ? <input type="checkbox" checked={checked} aria-label={(first?.t === "para" && plain(first.children).trim()) || "Task"} onClick={(e) => { e.preventDefault(); tick(line, !checked); }} />
     : <input type="checkbox" checked={checked} disabled aria-label={checked ? "Done" : "Not done"} />;
-  return <li class={`task${checked ? " done" : ""}`}>{box}<div>{body}</div></li>;
+  return <li class={`task${checked ? " done" : ""}`} data-line={line}>{box}<div>{body}</div></li>;
 }
 
-function block(b: Block, links: Links): VNode {
+/** With the line of the file it begins on, so that Edit can open at what is on top (write/place.ts). */
+const block = (b: Block, links: Links): VNode => cloneElement(laid(b, links), { "data-line": lineOf(b) });
+function laid(b: Block, links: Links): VNode {
   switch (b.t) {
     case "heading": return el(`h${b.level}`, b.id ? { "data-heading": b.id, tabIndex: -1 } : null, inline(b.children, links));
     case "para": return <p>{inline(b.children, links)}</p>;
@@ -76,7 +78,7 @@ function block(b: Block, links: Links): VNode {
     case "list": return el(b.ordered ? "ol" : "ul", b.ordered && b.start !== 1 ? { start: b.start } : null, b.items.map((it) => item(it, links)));
     case "table": return <div class="pv-table"><table>
       <thead><tr>{b.head.map((c, i) => <th key={i} scope="col" style={{ textAlign: b.align[i] }}>{inline(c, links)}</th>)}</tr></thead>
-      <tbody>{b.rows.map((r, ri) => <tr key={ri}>{r.map((c, i) => <td key={i} style={{ textAlign: b.align[i] }}>{inline(c, links)}</td>)}</tr>)}</tbody>
+      <tbody>{b.rows.map((r, ri) => <tr key={ri} data-line={(lineOf(b) ?? 0) + 2 + ri}>{r.map((c, i) => <td key={i} style={{ textAlign: b.align[i] }}>{inline(c, links)}</td>)}</tr>)}</tbody>
     </table></div>;
   }
 }

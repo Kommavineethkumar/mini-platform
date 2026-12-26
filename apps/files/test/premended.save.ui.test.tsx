@@ -459,7 +459,7 @@ describe("a failed save in Files", () => {
       path, name: path, kind: "file", size: 9, mtime: 1, hidden: false, blocked: false,
     })) });
     await press("Retry folder");
-    expect(root.textContent).not.toContain("Discard unsaved changes?");
+    expect(root.textContent).not.toContain("Save your changes?");
     expect(apiMocks.list.mock.calls.slice(before)).toEqual([["", true]]);
     expect(root.querySelector('[role="option"][title="draft-copy.md"]')).not.toBeNull();
     expect(root.querySelector("textarea")).toBe(editor);
