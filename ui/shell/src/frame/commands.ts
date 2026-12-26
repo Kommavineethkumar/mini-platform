@@ -28,6 +28,7 @@ import { PANE_TRUST_COMMANDS, PANE_TRUST_PALETTE_COMMANDS } from "./paneTrustCom
 import { BESIDE_COMMANDS, BESIDE_PALETTE_COMMANDS } from "./besideCommands";
 import { CODING_COMMANDS, CODING_PALETTE_COMMANDS } from "./codingCommands";
 import { OPEN_APPS_COMMANDS, OPEN_APPS_PALETTE_COMMANDS } from "./openAppsCommands";
+import { COLLECTION_PREFIX, collectionPaletteCommands, runCollectionCommand } from "./collectionCommands";
 import { PEOPLE_COMMANDS, PEOPLE_PALETTE_COMMANDS, PEOPLE_PREFIX, peoplePaletteCommands, runPeopleCommand } from "./peopleCommands";
 import { SIDEBAR_KEY_COMMANDS, SIDEBAR_KEY_PALETTE_COMMANDS } from "./sidebarKey";
 import { TOAST_KEY_COMMANDS, TOAST_KEY_PALETTE_COMMANDS } from "./toastKey";
@@ -575,6 +576,8 @@ export function paletteCommands(): typeof PALETTE_COMMANDS {
     ...nextThingPaletteCommands(),
     // Who is here (frame/peopleCommands.ts): go to or follow a teammate who has something open.
     ...peoplePaletteCommands(),
+    // Collections of apps in the Library (frame/collectionCommands.ts).
+    ...collectionPaletteCommands(),
     // First-week steps (state/firstWeek.ts; frame/firstWeekCommands.ts): the one step to take now, and Not now.
     ...firstWeekPaletteCommands(),
     // Intent tiling (labs.intenttile; frame/intentTileCommands.ts): open the field, and Undo arrangement.
@@ -663,6 +666,7 @@ export function runCommand(name: string): boolean {
   if (name === NEXT_DO || name === NEXT_NOT_NOW) return runNextThingCommand(name);
   // Who is here (frame/peopleCommands.ts): go to a teammate, follow them, or stop.
   if (name.startsWith(PEOPLE_PREFIX)) return runPeopleCommand(name);
+  if (name.startsWith(COLLECTION_PREFIX)) return runCollectionCommand(name);
   // First-week steps (state/firstWeek.ts; frame/firstWeekCommands.ts).
   if (name === FIRST_WEEK_DO || name === FIRST_WEEK_SKIP) return runFirstWeekCommand(name);
   // Start by goal (frame/goalCommands.ts): the goal's apps, side by side.

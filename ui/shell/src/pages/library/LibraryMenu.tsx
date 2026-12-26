@@ -4,10 +4,11 @@
 import { useState } from "preact/hooks";
 import { IconButton, MenuItem, MenuSep, Popover } from "@mini/kit";
 
-export interface LibraryMenuActions { installFile: () => void; publish: () => void; sources: () => void; listings: () => void; developer: () => void }
+export interface LibraryMenuActions { installFile: () => void; publish: () => void; sources: () => void; listings: () => void; developer: () => void; collections: () => void }
 
-/** The menu's rows, in the vision's order: the three it names first, then the two the header also offered. */
+/** The menu's rows: Collections, then the vision's order: the three it names first, then the two the header also offered. */
 export const LIBRARY_MENU: readonly { key: keyof LibraryMenuActions; text: string; icon: string; sep?: boolean }[] = [
+  { key: "collections", text: "Collections", icon: "layers" },
   { key: "installFile", text: "Install from file…", icon: "upload" },
   { key: "publish", text: "Publish…", icon: "send" },
   { key: "sources", text: "Catalogue sources", icon: "list" },
