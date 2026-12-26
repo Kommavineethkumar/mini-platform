@@ -435,6 +435,9 @@ article.dry-ghost:hover { background: color-mix(in srgb, var(--accent) 6%, trans
 form.close-form { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .close-form > .close-steps { grid-column: 1 / -1; margin: 0; }
 .close-form > :is(label:nth-of-type(-n + 2), .set-disc:not([open])) { grid-column: span 2; }
+/* Value and Focus: the five numbers under their name, as the labels beside them stand. */
+.close-rate { display: grid; align-content: start; justify-items: start; gap: var(--sp-1); min-width: 0; font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--ink); }
+.close-rate .quiet { font-weight: var(--fw-regular); }
 .close-form > .form-acts, .close-form .wide { grid-column: 1 / -1; }
 @media (max-width: 520px) { form.close-form { grid-template-columns: repeat(2, minmax(0, 1fr)); } } /* style-ok: where two marks still fit side by side */
 

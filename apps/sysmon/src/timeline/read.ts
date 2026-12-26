@@ -51,9 +51,9 @@ export function windowOf(r: UseRecord, range: Range, end: number | null, now: nu
 export function slotsIn(slots: readonly Slot[], w: Stretch): Slot[] {
   return slots.filter((s) => midOf(s) >= w.from && midOf(s) <= w.to);
 }
-export const gapsIn = (gaps: readonly Gap[], w: Stretch): Gap[] => gaps.filter((g) => g.to > w.from && g.from < w.to);
+export const gapsIn = <G extends Gap>(gaps: readonly G[], w: Stretch): G[] => gaps.filter((g) => g.to > w.from && g.from < w.to);
 /** The same, no wider than the window, to draw. */
-export const cutTo = (gaps: readonly Gap[], w: Stretch): Gap[] => gapsIn(gaps, w).map((g) => ({ ...g, from: Math.max(g.from, w.from), to: Math.min(g.to, w.to) }));
+export const cutTo = <G extends Gap>(gaps: readonly G[], w: Stretch): G[] => gapsIn(gaps, w).map((g) => ({ ...g, from: Math.max(g.from, w.from), to: Math.min(g.to, w.to) }));
 
 /** The slots cut where nothing was recorded: each run is one line. */
 export function runs(slots: readonly Slot[], gaps: readonly Gap[]): Slot[][] {

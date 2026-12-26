@@ -1,0 +1,38 @@
+/* Pictures to look at (pictures/PictureView.tsx): the stage with its ground, and the one bar under it. */
+.ed .pic { flex: 1; min-height: 0; display: flex; flex-direction: column; container-type: inline-size; }
+.ed .pic-stage { position: relative; flex: 1; min-height: 0; overflow: hidden; touch-action: none; user-select: none; }
+.ed .pic-stage:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+/* The grounds stay what they are called in either look: a see-through picture is judged on them. */
+.ed .on-light { --pic-a: oklch(1 0 0); --pic-b: oklch(1 0 0); } /* style-ok: a ground is one colour in every look */
+.ed .on-dark { --pic-a: oklch(0.2 0.006 270); --pic-b: oklch(0.2 0.006 270); } /* style-ok: a ground is one colour in every look */
+.ed .on-checks { --pic-a: oklch(0.975 0.002 270); --pic-b: oklch(0.93 0.003 270); } /* style-ok: a ground is one colour in every look */
+:root.dark .ed .on-checks { --pic-a: oklch(0.27 0.006 270); --pic-b: oklch(0.23 0.006 270); } /* style-ok: a ground is one colour in every look */
+.ed :is(.pic-stage, .pic-grounds button) { background: conic-gradient(var(--pic-b) 25%, var(--pic-a) 0 50%, var(--pic-b) 0 75%, var(--pic-a) 0) 0 0 / 20px 20px; }
+.ed .pic-stage.larger { cursor: grab; }
+.ed .pic-stage.held.larger { cursor: grabbing; }
+.ed .pic-stage img { position: absolute; max-width: none; opacity: 0; }
+.ed .pic-stage img.in { opacity: 1; }
+.ed .pic-stage img.dots { image-rendering: pixelated; }
+.ed .pic-stage :is(.pic-wait, .pic-none) { position: absolute; inset: 0; display: grid; place-items: center; background: var(--ground); }
+.ed .pic-acts { display: flex; gap: var(--sp-2); justify-content: center; }
+.ed .pic-wrong { position: absolute; left: 50%; bottom: var(--sp-3); transform: translateX(-50%); display: flex; align-items: center; gap: var(--sp-15); max-width: calc(100% - var(--sp-6)); margin: 0; padding: var(--sp-1) var(--sp-25); border-radius: var(--r-pill); background: var(--pop); color: var(--ink); font-size: var(--fs-sm); box-shadow: var(--sh-pop); white-space: nowrap; }
+.ed .pic-wrong svg { flex: none; color: var(--warn); }
+.ed .pic-wrong button { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.ed .pic-bar { flex: none; display: flex; align-items: center; gap: var(--sp-3); min-height: calc(36px * var(--text-scale)); padding: 0 var(--sp-3) 0 var(--sp-2); border-top: 1px solid var(--hair); background: var(--ed-surface, var(--ground-solid)); color: var(--muted); font-size: var(--fs-sm); }
+.ed .pic-set { flex: none; display: flex; align-items: center; gap: var(--sp-05); }
+.ed .pic-n { min-width: 6ch; text-align: center; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ed .pic-says { flex: 1; min-width: 0; display: flex; gap: var(--sp-3); overflow: hidden; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ed .pic-says > :first-child { color: var(--ink2); }
+.ed :is(.pic-percent, .pic-one) { height: var(--hit-sm); padding: 0 var(--sp-15); border: 0; border-radius: var(--r-sm); background: none; color: var(--ink2); font: inherit; font-variant-numeric: tabular-nums; cursor: pointer; }
+.ed .pic-percent { min-width: 6ch; }
+.ed .pic-one { font-size: var(--fs-meta); font-weight: var(--fw-medium); }
+.ed :is(.pic-percent, .pic-one):hover:enabled { background: var(--hover); color: var(--ink); }
+.ed .pic-one[aria-pressed="true"] { background: var(--sel); color: var(--ink); }
+.ed :is(.pic-percent, .pic-one, .pic-grounds button):focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.ed .pic-grounds { flex: none; display: flex; align-items: center; gap: var(--sp-15); margin: 0; padding: 0; border: 0; }
+.ed .pic-grounds button { width: 18px; height: 18px; padding: 0; border: 1px solid var(--hair3); border-radius: var(--r-pill); background-size: 8px 8px; cursor: pointer; }
+.ed .pic-grounds button[aria-pressed="true"] { outline: 2px solid var(--accent); outline-offset: 1px; }
+@container (max-width: 560px) { .ed .pic-says > :not(:first-child) { display: none; } .ed .pic-bar { gap: var(--sp-2); } }
+@container (max-width: 430px) { .ed :is(.pic-says, .pic-n, .pic-one) { display: none; } .ed .pic-bar { justify-content: space-between; } }
+@media (prefers-reduced-motion: no-preference) { :root:not([data-motion="reduced"]) .ed .pic-stage img.in { animation: mini-fade var(--dur-base) var(--ease); } }
+@media (forced-colors: active) { .ed :is(.pic-stage, .pic-grounds button) { forced-color-adjust: none; } .ed .pic-grounds button[aria-pressed="true"] { outline-color: Highlight; } }
