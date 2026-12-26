@@ -17,7 +17,7 @@
 //   from anyone: no words while a writing round is on, no vote counts while votes are hidden.
 // Everything here is pure; Helper.tsx draws it and writes what people choose.
 import { HELPER_ID, NOTE_LIMITS, NOTE_PREFIX, type HelperIn, type HelperNote, type NoteGroup } from "./helperItems";
-import { LANES, oneLine, wroteHere, type Board, type CardView, type Entry, type Item, type Kind, type Label } from "./model";
+import { oneLine, wroteHere, type Board, type CardView, type Entry, type Item, type Kind, type Label } from "./model";
 
 export * from "./helperItems";
 
@@ -210,7 +210,7 @@ export interface SumInput {
 /** Where the session stands, in a line or two: how many cards from how many people, where they are, what leads. */
 export function sumText({ board, kind, veiled, groups, ended }: SumInput): string {
   const lead = ended ? `${ended} ` : "";
-  if (board.cards === 0) return `${lead}No cards yet. ${LANES[kind][0]?.title ?? "The first lane"} is a good place to start.`;
+  if (board.cards === 0) return `${lead}No cards yet. ${board.lanes[0]?.lane.title ?? "The first lane"} is a good place to start.`;
   const all = board.lanes.flatMap((l) => l.cards);
   const people = new Set(all.map((c) => c.card.by?.id ?? `app:${c.card.fromApp?.app ?? ""}`)).size;
   // Names off (Labs, namesOff.ts): with any card written without a name, how many people wrote would help place it.
@@ -341,7 +341,7 @@ export const PHASE_SAID: Record<PhaseEnd, string> = {
 };
 
 /** The lanes' names by id, for a note's words. */
-export const laneNames = (kind: Kind): Map<string, string> => new Map(LANES[kind].map((l) => [l.id, l.title]));
+export const laneNames = (board: Board): Map<string, string> => new Map(board.lanes.map((l) => [l.lane.id, l.lane.title]));
 
 /** How long ago a note was written, in a few words. */
 export function agoText(at: number, now: number): string {
