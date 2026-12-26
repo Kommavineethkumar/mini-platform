@@ -119,6 +119,25 @@ describe("a command of several steps", () => {
     expect(said()).toBe("“Start my day” stopped at step 2 of 3, “Add to books”: Your rules say no. Step 1 is done. Step 3 was not started.");
   });
 
+  it("hands on what an earlier step gave, and takes all of it back, the last first", async () => {
+    await start(); await own([{ do: "run", action: "books.add.v1", input: { title: "{what}" } }, add("Next to {step1.title}, {step1.id}")], { asks: [{ key: "what", title: "What" }] });
+    reply = (action) => ({ status: "ok", output: { id: `b${calls.length}`, title: calls.at(-1)!.input.title, undo: { action: "books.burn.v1", input: { id: `b${calls.length}` } }, ...(action === "books.burn.v1" ? { undo: null } : {}) } });
+    await type("start my day Dune"); await key("Enter"); await flush(20);
+    expect(calls.map((c) => c.input)).toEqual([{ title: "Dune" }, { title: "Next to Dune, b1" }]);
+    expect([said(), toasts.value.at(-1)!.action]).toEqual(["“Start my day”: both steps are done.", "Undo all"]);
+    await act(async () => { toasts.value.at(-1)!.onAction!(); }); await flush(20);
+    expect(calls.slice(2)).toEqual([{ action: "books.burn.v1", input: { id: "b2" } }, { action: "books.burn.v1", input: { id: "b1" } }]);
+    expect(said()).toBe("“Start my day” is taken back.");
+  });
+
+  it("stops at a step that lacks what an earlier one was to give, and offers what was done back", async () => {
+    await start(); await own([add("Dune"), add("{step1.id}")]);
+    reply = () => ({ status: "ok", output: { undo: { action: "books.burn.v1", input: { id: "b1" } } } });
+    await press();
+    expect(calls).toHaveLength(1);
+    expect([said(), toasts.value.at(-1)!.action]).toEqual(["“Start my day” stopped at step 2 of 2, “Add to books”: step 1 did not give what it needs. Step 1 is done.", "Undo"]);
+  });
+
   it("stops where one waits for approval, with a way to it", async () => {
     await start(); await own([add("Dune"), OPEN]);
     reply = () => ({ status: "pending", request: "req_1" });

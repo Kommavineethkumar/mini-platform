@@ -2134,6 +2134,24 @@ impl EventHub {
         }
     }
 
+    /// `message.later` and `message.saved`: what one person keeps for themselves about messages changed (and, for the author of
+    /// an announcement, `announcement.confirmed`: one more person read it). Only their own
+    /// devices are told, and only that they read the list again.
+    pub(crate) fn publish_own(&self, kind: &'static str, org: &str, user: &str) {
+        self.publish(Draft {
+            org_id: org.to_owned(),
+            kind,
+            audience: Audience::Owner { scope: Box::new(Audience::Org), owner: user.to_owned() },
+            at: now_ms(),
+            actor_id: None,
+            target_kind: std::borrow::Cow::Borrowed("org"),
+            target_id: org.to_owned(),
+            workspace_id: None,
+            project_id: None,
+            data: json!({}),
+        });
+    }
+
     /// `message.created`: numbered, published by the route after its transaction committed (messages are not audited).
     pub fn publish_message_created(&self, d: MessageDraft) {
         self.publish_about_message("message.created", d);
@@ -2147,6 +2165,12 @@ impl EventHub {
     /// `message.pinned`: what a conversation keeps at its top changed. It says which message went up or down.
     pub fn publish_message_pinned(&self, d: MessageDraft) {
         self.publish_about_message("message.pinned", d);
+    }
+
+    /// `message.polled`: a poll was voted on or closed. It says which message, never who or what they chose, and names no actor:
+    /// beside the totals before and after, a name would say how that person voted in a private poll.
+    pub fn publish_message_polled(&self, d: MessageDraft) {
+        self.publish_about_message("message.polled", MessageDraft { actor_id: String::new(), ..d });
     }
     /// `message.changed`: its author corrected a message or took it back. It says which message, not what it says now. The
     /// old words also leave the log: whoever replays its `message.created` is told to read the message, as for a long one.
@@ -2182,7 +2206,7 @@ impl EventHub {
             kind,
             audience: Audience::Message(d.conversation_id.clone(), d.seq),
             at: now_ms(),
-            actor_id: Some(d.actor_id),
+            actor_id: (!d.actor_id.is_empty()).then_some(d.actor_id),
             target_kind: std::borrow::Cow::Borrowed("conversation"),
             target_id: d.conversation_id,
             workspace_id: d.workspace_id,
@@ -2640,6 +2664,10 @@ fn translate(a: &AuditRow) -> Vec<Draft> {
         "escalation.acknowledged" => "escalation.acknowledged",
         "decision.registered" => "decision.registered",
         "decision.resolved" => "decision.resolved",
+        // Readers have something else to read. What is only planned, held or deleted changes nothing for them.
+        "announcement.publish" | "announcement.edit" | "announcement.take_down" | "announcement.put_back" | "announcement.remind"
+            if detail["live"] == json!(true) => "announcement.changed",
+        "time_away.add" | "time_away.change" | "time_away.cancel" | "time_away.cover_declined" => "time_away.changed",
         "partner_share.create" => "partner_share.created",
         "partner_share.revoke" => "partner_share.revoked",
         "partner_share.open" => "partner_share.opened",
@@ -2661,6 +2689,19 @@ fn translate(a: &AuditRow) -> Vec<Draft> {
         "org.tree_changed" => Draft {
             org_id: org.to_owned(), kind, audience: Audience::Org, at: a.at, actor_id: None,
             target_kind: "org".into(), target_id: org.to_owned(), workspace_id: None, project_id: None,
+            data: json!({}),
+        },
+        // Guests share this stream and may not know who is away: no name, day or id, only that it is worth reading again.
+        "time_away.changed" => Draft {
+            org_id: org.to_owned(), kind, audience: Audience::Org, at: a.at, actor_id: None,
+            target_kind: "org".into(), target_id: org.to_owned(), workspace_id: None, project_id: None,
+            data: json!({}),
+        },
+        // Guests share these streams and may not read every announcement: it says that there is something to read again, and
+        // not which one, whose or what was done.
+        "announcement.changed" => Draft {
+            org_id: org.to_owned(), kind, audience: ws.clone().map_or(Audience::Org, Audience::Workspace), at: a.at, actor_id: None,
+            target_kind: "org".into(), target_id: org.to_owned(), workspace_id: ws, project_id: None,
             data: json!({}),
         },
         "task.created"

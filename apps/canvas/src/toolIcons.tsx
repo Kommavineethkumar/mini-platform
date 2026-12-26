@@ -4,7 +4,11 @@
 import type { JSX } from "preact";
 import type { ToolEntry } from "./kinds";
 
-const PATHS: Record<ToolEntry["value"], JSX.Element> = {
+const PATHS: Record<ToolEntry["value"] | "drawing", JSX.Element> = {
+  pen: <path d="M2.5 13.5l.9-3.4 7.4-7.4a1.3 1.3 0 0 1 1.8 0l.7.7a1.3 1.3 0 0 1 0 1.8l-7.4 7.4zM9.6 3.9l2.5 2.5" />,
+  highlighter: <path d="M5.2 9.2l5-6.2 3.2 2.6-5 6.2-2.6.3zM5.8 12.1l-1.6 1.4H1.8l2.3-2.6M8 14h6" />,
+  eraser: <path d="M6.2 13.5L2.6 9.9a1.2 1.2 0 0 1 0-1.7l5.6-5.6a1.2 1.2 0 0 1 1.7 0l3.5 3.5a1.2 1.2 0 0 1 0 1.7l-5.7 5.7zM5.4 5.4l5.2 5.2M6.2 13.5h7.3" />,
+  drawing: <path d="M2.5 11.5c3-8 5.5-8 5.5-3.5s3 3.5 5.5-3.5" />,
   select: <path d="M4 2.5l8.5 5-3.7.9 2.2 4.1-1.6.9-2.2-4.1-2.6 2.6z" />,
   rect: <rect x="2.5" y="4" width="11" height="8" rx="1.5" />,
   ellipse: <ellipse cx="8" cy="8" rx="5.5" ry="5.5" />,
@@ -15,6 +19,7 @@ const PATHS: Record<ToolEntry["value"], JSX.Element> = {
   hexagon: <path d="M5 2.5h6l3 5.5-3 5.5H5L2 8z" />,
   cylinder: <path d="M3 4c0-2 10-2 10 0v8c0 2-10 2-10 0zM3 4c0 2 10 2 10 0" />,
   sticky: <path d="M2.5 2.5h11v7l-4 4h-7zM13.5 9.5h-4v4" />,
+  table: <path d="M2 3.5h12v9H2zM2 6.5h12M2 9.5h12M7 6.5v6" />,
   connector: <path d="M2.5 13.5l11-11M9 2.5h4.5V7" />,
 };
 
@@ -31,7 +36,7 @@ export function OpenLock({ size = 14 }: { size?: number }) {
 export function ToolIcon({ tool }: { tool: ToolEntry["value"] | (string & {}) }) {
   return (
     <svg class="tool-ico" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
-      {Object.hasOwn(PATHS, tool) ? PATHS[tool as ToolEntry["value"]] : <rect x="2.5" y="3" width="11" height="10" stroke-dasharray="2 2" />}
+      {Object.hasOwn(PATHS, tool) ? PATHS[tool as keyof typeof PATHS] : <rect x="2.5" y="3" width="11" height="10" stroke-dasharray="2 2" />}
     </svg>
   );
 }

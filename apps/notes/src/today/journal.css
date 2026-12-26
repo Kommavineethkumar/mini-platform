@@ -138,32 +138,8 @@
 .notes .year-days i[data-mood], .notes .cal-legend i[data-mood] { background: color-mix(in oklab, var(--mood) 72%, var(--raised)); }
 .notes .year-days i[data-today] { box-shadow: 0 0 0 1.5px var(--ink); } /* style-ok: a ring for today, thinner than a day is wide */
 
-/* ---- the look back */
-.notes .look { max-width: 640px; margin: 0 auto; }
-.notes .look-bars { display: flex; gap: var(--sp-2); }
-.notes .look-bars[data-span="month"] { gap: 3px; } /* style-ok: no exact token for 3px */
-.notes .look-bar { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: var(--sp-1); font-size: var(--fs-meta); color: var(--muted); }
-.notes .look-bar b { font-weight: var(--fw-regular); white-space: nowrap; font-variant-numeric: tabular-nums; }
-.notes .look-bar[data-today] b { color: var(--ink); font-weight: var(--fw-semibold); }
-.notes .look-mood { display: flex; align-items: flex-end; height: 22px; }
-.notes .look-col { display: flex; align-items: flex-end; width: 100%; height: 88px; border-radius: var(--r-sm); background: var(--fill); overflow: hidden; }
-.notes .look-bars[data-span="month"] .look-col { border-radius: 3px; } /* style-ok: a bar this thin */
-.notes .look-col i { width: 100%; background: color-mix(in oklab, var(--accent) 62%, var(--raised)); border-radius: inherit; }
-.notes .look-moods { display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-3); }
-.notes .look-moods span { display: inline-flex; align-items: center; gap: var(--sp-1); font-size: var(--fs-body); font-weight: var(--fw-medium); line-height: 24px; }
-.notes .look section { margin-top: var(--sp-6); }
-.notes .look-open { list-style: none; margin: 0; padding: 0; }
-.notes .look-open li { display: flex; align-items: baseline; gap: var(--sp-2); padding: var(--sp-1) 0; line-height: var(--lh); }
-.notes .look-open li::before { content: ""; flex: none; align-self: center; width: 6px; height: 6px; border-radius: var(--r-round); box-shadow: inset 0 0 0 1.5px var(--ctl-line); } /* style-ok: an open circle before each line */
-.notes .look-open li > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.notes .look-open li > button { flex: none; min-height: var(--hit-sm); padding: 0 var(--sp-15); border: 0; border-radius: var(--r-sm); background: none; color: var(--muted); font: inherit; font-size: var(--fs-sm); cursor: pointer; }
-.notes .look-open li > button:hover { background: var(--hover); color: var(--ink); }
-.notes .look-tags { display: flex; flex-wrap: wrap; gap: var(--sp-15); margin: 0; }
-.notes .look-tags small { margin-left: var(--sp-1); color: var(--muted); }
-.notes .look-foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); margin-top: var(--sp-6); font-size: var(--fs-sm); color: var(--muted); }
-
 @media (forced-colors: active) {
   .notes .journal-way .rail-row[aria-pressed="true"], .mood-one[aria-pressed="true"], .notes .cal-day[data-on] { outline: 2px solid Highlight; } /* style-ok: a ring for the picked day, apart from its colour */
-  .notes .cal-day:not([data-level="0"]), .notes .year-days i:not([data-level="0"], [data-out]), .notes .look-col i { forced-color-adjust: none; }
+  .notes .cal-day:not([data-level="0"]), .notes .year-days i:not([data-level="0"], [data-out]) { forced-color-adjust: none; }
 }
 @media (prefers-reduced-motion: reduce) { .notes .cal-day, .notes .year-month, .mood-one .mood-face { transition: none; } .mood-one:hover:not(:disabled) .mood-face { transform: none; } }

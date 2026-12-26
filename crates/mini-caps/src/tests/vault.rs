@@ -106,6 +106,8 @@ fn create_list_secret_reveal_update_delete() {
             assert!(
                 [
                     "id",
+                    "passwordChangedAt",
+                    "hasNotes",
                     "kind",
                     "name",
                     "site",
@@ -736,6 +738,7 @@ async fn vault_capability_saves_a_login_once_and_updates_only_a_password_that_di
 fn vault_ops_have_sane_side_effects() {
     let c = VaultCap;
     assert_eq!(c.op_side_effect("list"), SideEffect::None);
+    assert_eq!(c.op_side_effect("health"), SideEffect::None);
     assert_eq!(c.op_side_effect("fill"), SideEffect::External);
     assert_eq!(c.op_side_effect("create"), SideEffect::Local);
     assert_eq!(c.op_side_effect("saveLogin"), SideEffect::Local);

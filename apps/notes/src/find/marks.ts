@@ -1,6 +1,7 @@
 // "Find and replace in a note" (labs): drawing the matches. A text box cannot mark its own words, so a copy of its text, set
 // in the same type and scrolled with it, lies behind it with only the marks showing. The preview is marked where it stands.
 // Nothing here changes the note's own elements.
+import { openAround } from "../rich/open";
 import { differs, type Match } from "./matches";
 
 /** One kind of mark: the names its two strengths are painted under, and a class of its own for the copy behind the box. */
@@ -102,9 +103,15 @@ export class BoxMarks {
     this.sheet.append(...this.boxes);
   }
 
-  show(m: Match): void {
+  /** Where the first line of `m` stands in all of the text, from its top; null while the box is not drawn. */
+  place(m: Match): { top: number; bottom: number } | null {
     const r = this.rangeOf(m)?.getClientRects?.()[0], from = this.sheet.getBoundingClientRect();
-    if (r) bringIn(this.ta, r.top - from.top - this.ta.scrollTop, r.bottom - from.top - this.ta.scrollTop);
+    return r ? { top: r.top - from.top, bottom: r.bottom - from.top } : null;
+  }
+
+  show(m: Match): void {
+    const at = this.place(m);
+    if (at) bringIn(this.ta, at.top - this.ta.scrollTop, at.bottom - this.ta.scrollTop);
   }
 
   leave(): void {
@@ -153,7 +160,9 @@ export function readPage(preview: HTMLElement): PageText {
     text: text.replace(/\u00a0/g, " "), rangeOf,
     draw: (matches, index, ink = FIND) => { paint(matches, index, rangeOf, ink); },
     show: (m) => {
-      const r = rangeOf(m)?.getClientRects?.()[0], box = preview.getBoundingClientRect();
+      const range = rangeOf(m);
+      openAround(range?.startContainer ?? null);
+      const r = range?.getClientRects?.()[0], box = preview.getBoundingClientRect();
       if (r) bringIn(preview, r.top - box.top, r.bottom - box.top);
     },
   };

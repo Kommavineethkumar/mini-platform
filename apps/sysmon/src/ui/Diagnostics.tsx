@@ -4,7 +4,7 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { tidyAppId } from "@mini/types/appNames";
-import type { MetricsDiskCategory, MetricsGroup, MetricsSnapshot } from "../core/types";
+import type { MetricsDisk, MetricsDiskCategory, MetricsGroup, MetricsSnapshot } from "../core/types";
 import { appName, ago, bytes, clock, cpu as pct, duration, plural, share } from "../core/format";
 import { groupName, recent, seriesFor, type Series } from "../core/model";
 import { buildReport } from "../core/report";
@@ -17,6 +17,7 @@ import type { Live } from "../live";
 import { type MiniPage, partAdvice } from "../core/advice";
 import { folderAdvice } from "../core/folderAdvice";
 import { niceBytes } from "../core/chart";
+import { SpacePage } from "../space/later";
 import { Bars, type BarRow } from "./Bars";
 import { BusyBanner, useBusyNote } from "./BusyBanner";
 import { Legend, LineChart } from "./LineChart";
@@ -24,6 +25,9 @@ import { PageMore, type MoreRow } from "./PageMore";
 import { PondSection, type PondView } from "./Pond";
 import { Since } from "./Since";
 import { Spark } from "./Spark";
+import { Limits } from "../alerts/Limits";
+import type { MomentAsk } from "../core/momentAsk";
+import { Timeline } from "../timeline/Timeline";
 import { TakenNote } from "./Taken";
 import { useHeld, useSteady } from "./useHeld";
 import { useLive } from "./useLive";
@@ -32,7 +36,10 @@ export interface Actions {
   /** Puts text on the clipboard; false when the browser refused, so the page shows the text to copy by hand. */
   copy(text: string): Promise<boolean>;
   openCacheFolder(): Promise<void>;
-  clearCaches(): Promise<{ freedBytes: number; folders: number; skippedRunning: string[] }>;
+  /** `kinds`: only these kinds of cache, for a Mini that tells them apart (space/model.ts). */
+  clearCaches(kinds?: string[]): Promise<{ freedBytes: number; folders: number; skippedRunning: string[] }>;
+  /** Counts Mini's folders now and answers when that is done. */
+  measureDisk?(): Promise<MetricsDisk>;
   /** Opens one of Mini's own pages (Settings, Library), where what the advice names is done. */
   openPage?(page: MiniPage): void;
   /** Hands Recipes the routine that tells the person when Mini takes too much (core/watch.ts). */
@@ -181,9 +188,10 @@ function diskRows(cats: MetricsDiskCategory[], busy: boolean, scanning: boolean,
 /**
  * `addOns`: opened from the shell's Add-on performance warning (core/addOns.ts): the page shows Numbers with those add-ons'
  * parts of Mini marked, and a note that can be closed. A new hand-off (a new object) shows again.
+ * `momentAsk`: opened from a notice about a limit (core/momentAsk.ts): Numbers, where "Over time" goes to that moment.
  * `cachesAsk`: opened from the System use widget's "Free up" (core/showCaches.ts): the Disk card, with its question asked.
  */
-export function Diagnostics({ live, actions, appVersion, pond = false, addOns = null, cachesAsk = null, openLibrary }: { live: Live; actions: Actions; appVersion: string; pond?: boolean; addOns?: AddOnFocus | null; cachesAsk?: object | null; openLibrary?: () => void }) {
+export function Diagnostics({ live, actions, appVersion, pond = false, addOns = null, cachesAsk = null, momentAsk = null, openLibrary }: { live: Live; actions: Actions; appVersion: string; pond?: boolean; addOns?: AddOnFocus | null; cachesAsk?: object | null; momentAsk?: MomentAsk | null; openLibrary?: () => void }) {
   useLive(live);
   const [view, setView] = useState<PondView>("pond");
   const [focus, setFocus] = useState<AddOnFocus | null>(addOns);
@@ -234,6 +242,9 @@ export function Diagnostics({ live, actions, appVersion, pond = false, addOns = 
     diskCard.current?.scrollIntoView?.({ block: "center" });
   }, [cachesAsk, snap, shown]);
   const keepCaches = () => { setConfirm(false); diskCard.current?.querySelector<HTMLElement>(".bar-actions button:not(.bar-ask)")?.focus(); };
+  // The disk space map (space/) takes the page's place while it is open; a hand-off for this page brings this page back.
+  const [space, setSpace] = useState(false);
+  useEffect(() => { if (cachesAsk || addOns || momentAsk) setSpace(false); if (momentAsk) setView("numbers"); }, [cachesAsk, addOns, momentAsk]);
   const [busy, setBusy] = useState(false);
   // Results are quiet lines, not banners: `said` under the header for Copy, `diskSaid` in the Disk card for the cache actions.
   const [said, setSaid] = useState<Said | null>(null);
@@ -332,6 +343,7 @@ export function Diagnostics({ live, actions, appVersion, pond = false, addOns = 
     if (live.taken) return <main class="sm page"><TakenNote live={live} openLibrary={openLibrary} /></main>;
     return live.error ? <main class="sm page"><ReadError live={live} onGone={toMore} /></main> : <Waiting />;
   }
+  if (space) return <SpacePage live={live} actions={actions} openLibrary={openLibrary} onBack={() => { setSpace(false); setTimeout(() => diskCard.current?.querySelector<HTMLElement>("[data-space-open]")?.focus(), 0); }} />;
   const { times, cpuSeries, memSeries, cpuSpark, memSpark, memRows, cpuTop, memTop } = derived;
   const marked = new Set(focus ? focusGroups(snap.groups, focus) : []);
   const note = focus ? focusNote(focus, marked.size) : null;
@@ -426,6 +438,7 @@ export function Diagnostics({ live, actions, appVersion, pond = false, addOns = 
       <section ref={diskCard} tabIndex={-1} class="card" aria-label="Disk">
         <header class="card-h">
           <div><h2>Disk</h2><p class="muted">{disk.scannedAt ? `Counted ${ago(disk.scannedAt, snap.t)}${disk.partial ? ". Partly: there are very many files." : "."}` : "Adding up Mini's folders…"}{disk.scanning && disk.scannedAt ? " Counting again…" : ""}</p></div>
+          <button type="button" class="btn sm" data-space-open="" onClick={() => setSpace(true)}>Open space map</button>
         </header>
         {disk.scannedAt ? <Bars rows={diskRows(disk.categories, busy, disk.scanning, taken, () => setConfirm(true))} label="Disk use by folder" rolls openPage={actions.openPage} /> : <EmptyPanel size="compact" icon={null} title="This takes a moment the first time." />}
         {confirm && caches && !taken && (
@@ -440,7 +453,6 @@ export function Diagnostics({ live, actions, appVersion, pond = false, addOns = 
             </div>
           </div>
         )}
-        {actions.watch && !taken && disk.scannedAt && <p class="muted sm-since">Mini can look every week, and tell you only when it takes too much. <LinkButton onClick={() => actions.watch?.(snap)}>Set it up…</LinkButton></p>}
         <div role="status" class={diskSaid?.ok ? undefined : "sr-only"}>{diskSaid?.ok && <p class="sm-said">{diskSaid.text}</p>}</div>
         {diskSaid && !diskSaid.ok && <p class="sm-said" role="alert" data-fail="">{diskSaid.text}</p>}
       </section>
@@ -448,6 +460,11 @@ export function Diagnostics({ live, actions, appVersion, pond = false, addOns = 
       <ChartCard title="Processor" sub="Percent of one processor core, by part of Mini" peak={cpuTop} times={times} series={cpuSeries} format={(v) => pct(v)} floor={10} label="Processor use by part of Mini over the last minutes" table={tables} />
 
       <ChartCard title="Memory" sub="Over the last minutes, by part of Mini" peak={memTop} times={times} series={memSeries} format={bytes} floor={64 * 1024 * 1024} axisEnd={niceBytes} label="Memory use by part of Mini over the last minutes" table={tables} />
+
+      <Timeline live={live} table={tables} openLibrary={openLibrary} />
+
+      {/* The one place that offers to tell the person. The weekly look by Recipes is under its More. */}
+      <Limits live={live} openPage={actions.openPage} openLibrary={openLibrary} weekly={actions.watch && !taken && disk.scannedAt ? () => actions.watch?.(snap) : undefined} />
 
       {/* Closed at rest; opens itself for an add-on hand-off and for Show all numbers. */}
       <details class="sm-disc" open={techOpen} onToggle={(e) => {

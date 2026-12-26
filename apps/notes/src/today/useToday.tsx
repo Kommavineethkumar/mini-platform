@@ -14,11 +14,12 @@ import { api, explain } from "../api";
 import { CHANGED_SINCE, LISTED, LISTED_MOST, extractActionItemLines, titleOf, type NoteView } from "../core";
 import { applyEditInPlace } from "../insert/textEdit";
 import { useLabSwitch } from "../labSwitch";
-import { showSpot } from "../placeView";
+import { lineStart, showSpot } from "../placeView";
+import type { Todo } from "../todos/model";
 import type { Announce, NotesRefs, Sel } from "../ui/types";
 import { DayRow, DayStrip } from "./DayParts";
 import { DayStart } from "./DayStart";
-import { bodyOfDay, readDay } from "./days";
+import { bodyOfDay, onThisDay, readDay, wrote, type Before, type Day } from "./days";
 import { DAY_KEY, addTodos, dayBook, dayBookOver, dayName, dayNotes, dayOf, dayOfTitle, dayTitle, dayWord, giveBack, markMoved, takeOut, takeTodos, type DayBook, type DayNote, type Moved } from "./model";
 import { moodOf, withMood, type Mood } from "./mood";
 import { withQuestion } from "./questions";
@@ -28,7 +29,8 @@ export const TODAY_LAB = "labsToday";
 
 export interface Today { row: ComponentChildren; strip: ComponentChildren }
 /** The Journal, in the editor's place while it is open. `close`: another page takes its place. */
-export interface TodayJournal extends Today { page: ComponentChildren; shown: boolean; close: () => void }
+export interface TodayJournal extends Today { page: ComponentChildren; shown: boolean; close: () => void; /** Open the Journal, as a widget asks for. */ show: () => void; /** For the start page: today's note, and what was written on this day before. */ start?: ForStart }
+export interface ForStart { entry: Day | undefined; before: Before[]; open: (start?: Start) => void; openNote: (id: string) => void }
 /** How a day's note starts when it is made: its mood, a question to answer. */
 export interface Start { mood?: Mood; question?: string }
 interface Brought { noteId: string; oldId: string; name: string; moved: Moved[]; before: string; after: string }
@@ -37,13 +39,13 @@ const missing = (e: unknown): boolean => /^No note with id|in Trash/.test(String
 
 export function useToday(
   { selRef, draftRef, taRef, previewRef, workspace, store, readOnlyRef, navigation, conflictRef }: NotesRefs,
-  { sel, notes, draft, personal, compact, blocked, others, closeOthers, leaveNote, links, composing, announce, upsert, onInput, flush, openNote, setError }: {
+  { sel, notes, draft, personal, compact, blocked, others, closeOthers, leaveNote, links, tick, openTag, composing, announce, upsert, onInput, flush, openNote, setError }: {
     sel: Sel; notes: NoteView[] | null; draft: string; compact: boolean;
     /** Trash or another app's source is in view. */
     blocked: boolean;
     /** Another page (To-dos, Connections) is in the editor's place, and how to close it. */
     others: boolean; closeOthers: () => void;
-    leaveNote: () => Promise<boolean>; links: JournalLinks; composing: () => boolean; announce: Announce;
+    leaveNote: () => Promise<boolean>; links: JournalLinks; tick: (todo: Todo, done: boolean) => Promise<string | null>; openTag: (tag: string) => void; composing: () => boolean; announce: Announce;
     /** This device's own notes are shown, not a team room or a copy of one. */
     personal: boolean;
     upsert: (n: NoteView, keepNewer?: boolean) => void; onInput: (text: string) => void; flush: () => Promise<boolean>;
@@ -70,7 +72,6 @@ export function useToday(
     mini.kv.get(DAY_KEY, ws).then((v) => { if (live) setBook({ ws, book: dayBook(v) }); }, () => { if (live) setBook({ ws, book: { notes: {} } }); });
     return () => { live = false; };
   }, [on, ws]);
-  /** Change what is kept, on top of what storage holds now (another pane may have written it). A failed read writes nothing. */
   // Another window or pane of Notes may make a day's note too.
   useEffect(() => {
     if (!on) return;
@@ -80,6 +81,7 @@ export function useToday(
       void mini.kv.get(DAY_KEY, ws).then((v) => { if (ws === workspace.current) setBook({ ws, book: dayBook(v) }); }, () => { /* what was read before stays */ });
     });
   }, [on, ws]);
+  /** Change what is kept, on top of what storage holds now (another pane may have written it). A failed read writes nothing. */
   const keep = async (at: string | undefined, change: (b: DayBook) => DayBook) => {
     const stored = await mini.kv.get(DAY_KEY, at), next = change(dayBook(stored));
     await mini.kv.set(DAY_KEY, dayBookOver(stored, next), at);
@@ -255,16 +257,22 @@ export function useToday(
     finally { working.current = false; }
   };
   const journal = useJournal({
-    on, ws, sel, notes, book: book && book.ws === ws ? book.book : null, today, compact, blocked, others, closeOthers, leaveNote, links, openNote, openDay, setMood, upsert, announce,
+    on, ws, sel, notes, book: book && book.ws === ws ? book.book : null, today, compact, blocked, others, closeOthers, leaveNote, links, openNote, openDay, setMood, upsert, announce, tick, openTag,
+    showLine: (id, line) => requestAnimationFrame(() => { if (selRef.current.kind === "note" && selRef.current.id === id) { const at = lineStart(draftRef.current, line); showSpot(draftRef.current, at, at, taRef.current, previewRef.current); } }),
     list: () => api.list(undefined, LISTED_MOST),
   });
-  if (!on) return { row: null, strip: null, page: null, shown: false, close: () => {} };
+  if (!on) return { row: null, strip: null, page: null, shown: false, close: () => {}, show: () => {} };
+  const read = (): Pick<ForStart, "entry" | "before"> => {
+    const by = new Map(notes?.map((n) => [n.id, n])), all = new Map(days.flatMap((d) => { const n = by.get(d.id); return n ? [[d.day, readDay(d.day, n)] as const] : []; })), entry = all.get(today);
+    return { entry: wrote(entry) ? entry : undefined, before: onThisDay(today, all) };
+  };
   const openingOf = (d: DayNote): string => { const n = notes?.find((x) => x.id === d.id); return n ? readDay(d.day, n).opening : ""; };
   const moved = brought && brought.noteId === selId ? brought : null;
   const words = notice && notice.noteId === selId ? notice.text : null;
   const things = (n: number) => `${n} ${n === 1 ? "to-do" : "to-dos"}`;
   return {
-    page: journal.page, shown: journal.shown, close: journal.close,
+    start: sel.kind === "none" && notes ? { ...read(), open: (start) => void openDay(today, start), openNote: (id) => void openNote(id, true) } : undefined,
+    page: journal.page, shown: journal.shown, close: journal.close, show: () => void journal.show(),
     row: notes && <><DayRow today={today} current={mine?.day === today} title="Open the note for today" onPress={() => void openDay(dayOf(new Date()))} />{journal.row}</>,
     strip: mine && (
       <DayStrip box={strip} before={before} after={after} busy={busy} open={(id) => openNote(id, true)} opening={openingOf}

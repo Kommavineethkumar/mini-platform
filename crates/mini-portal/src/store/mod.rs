@@ -1,15 +1,18 @@
 //! Repository layer. Business logic talks to [`Tx`] only, so a Postgres backend can implement the
 //! same trait later. SQL in the SQLite backend is kept portable (TEXT ids, INTEGER unix-ms, TEXT JSON).
 
+pub mod announcement;
 pub mod doc_review;
 pub mod knowledge;
 pub mod check_digest;
 pub mod escalation;
 pub mod workspace_access;
+pub mod profiles;
 pub mod project_access_request;
 pub mod external_review;
 pub mod review_coverage;
 pub mod sqlite;
+pub mod time_away;
 pub mod vibe;
 pub mod webhook_inbox;
 pub use sqlite::deleted_tasks;

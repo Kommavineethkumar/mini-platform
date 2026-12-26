@@ -6,7 +6,8 @@ import { type ActAll, categories, categoryName, type Row } from "./core";
 import { type Busy, keptClear } from "./day/around";
 import { clockAt, minutesOf, type Work } from "./dayTime";
 import { focusSoon } from "./focusSoon";
-import { actionIds, ALL_TASKS, backlogIdeas, dueTasks, hoursToPlan, type Idea, inOrder, lastCategory, layOut, notYetToday, openStarts, pickedTasks, type Placed, planFrom, sameAs, shift, shiftChoices, TODAY_TASKS } from "./planDay";
+import { actionIds, ALL_TASKS, backlogIdeas, dueTasks, hoursToPlan, type Idea, inOrder, lastCategory, layOut, notYetToday, openStarts, pickedTasks, type Placed, planFrom, sameAs, shift, shiftChoices, TODAY_TASKS, usualIdeas } from "./planDay";
+import type { UsualDay } from "./usual/model";
 import "./planDay.css";
 
 type BoardRead = { kind: "none" } | { kind: "failed" } | { kind: "tasks"; title: string; ideas: Idea[]; /** They were picked for today on Board. */ picked?: boolean };
@@ -31,7 +32,7 @@ async function readBoard(today: string): Promise<BoardRead> {
   } catch { return { kind: "failed" }; }
 }
 
-export function PlanDayPanel({ want = null, hours, busy: events, backlog, today, now, work, actAll, quiet, onClose }: { /** What gets the week to the hours wanted (Labs). */ want?: Idea | null; hours: Row[]; /** Today's events: nothing is laid over them. */ busy: readonly Busy[]; backlog: Row[]; today: string; now: Date; /** The hours worked today. */ work: Work; actAll: ActAll; quiet: boolean; onClose: () => void }) {
+export function PlanDayPanel({ usual = [], want = null, hours, busy: events, backlog, today, now, work, actAll, quiet, onClose }: { /** Days kept under a name: each can be ticked whole. */ usual?: readonly UsualDay[]; /** What gets the week to the hours wanted (Labs). */ want?: Idea | null; hours: Row[]; /** Today's events: nothing is laid over them. */ busy: readonly Busy[]; backlog: Row[]; today: string; now: Date; /** The hours worked today. */ work: Work; actAll: ActAll; quiet: boolean; onClose: () => void }) {
   const [board, setBoard] = useState<BoardRead>({ kind: "none" });
   const [chosen, setChosen] = useState<Placed[]>([]);
   const heading = useRef<HTMLHeadingElement>(null), busy = useRef(false), turn = useRef(0);
@@ -62,7 +63,7 @@ export function PlanDayPanel({ want = null, hours, busy: events, backlog, today,
     else drop(day.slice(0, saved).map(p => p.idea.key));
   };
 
-  const earlier = sameAs(hours, today).map(s => ({ ...s, ideas: notYetToday(s.ideas, hours, today) })).filter(s => s.ideas.length > 0);
+  const earlier = [...usualIdeas(usual), ...sameAs(hours, today)].map(s => ({ ...s, ideas: notYetToday(s.ideas, hours, today) })).filter(s => s.ideas.length > 0);
   const tasks = board.kind === "tasks" ? notYetToday(board.ideas, hours, today) : [];
   const wanted = want ? notYetToday([want], hours, today) : [];
   const open = notYetToday(backlogIdeas(backlog), hours, today).filter(i => !wanted.some(w => w.key === i.key));

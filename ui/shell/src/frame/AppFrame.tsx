@@ -1,3 +1,4 @@
+import { appKeysFor } from "./appKeys";
 import { registerInstantPage } from "./instantSidebar";
 import { RAIL_W } from "./sidebarSlide";
 // AppFrame: the sandboxed iframe host for one app view + its side of the bridge (CONTRACT § 5).
@@ -84,6 +85,7 @@ import { buildOf, mustSaveFirst, SAVE_MS } from "../state/updateHold";
 import { tellToSave } from "./tellToSave";
 import { appReloads, wireAppReloads } from "../state/appReloads";
 import { readSettings, takePrefetchedSettings } from "./settingsPush";
+import { topBar } from "../state/bars";
 import { labChromeOnDemand, labCircleIt, labGlide, labPremended } from "../state/labSignals";
 import { tailWatched } from "../state/pointerTailStore";
 import { pastedHandUp } from "./PastedHand";
@@ -110,6 +112,14 @@ const enc = encodeURIComponent;
  */
 export const frameSandbox = (app: { firstParty?: boolean }) =>
   `allow-scripts allow-forms ${app.firstParty === false ? "" : "allow-popups "}allow-modals allow-downloads`;
+
+/**
+ * What an app's page may ask the browser for. Filling the whole screen hides Mini's own bars, so only an app that came with Mini may:
+ * another one could draw a window that is not Mini's (frameSandbox, above). Escape leaves it whatever the page does.
+ * Keeping the screen on is for Mini's own apps too (Cookbook, while someone cooks): it lasts as long as the page is in sight.
+ */
+export const frameAllow = (app: { firstParty?: boolean }) =>
+  `clipboard-read; clipboard-write; microphone${app.firstParty === false ? "" : "; fullscreen; screen-wake-lock"}`;
 
 export function frameSrc(app: ShellApp, viewId: string, instance: string): string | null {
   const entry = app.manifest.entry?.ui;
@@ -667,10 +677,11 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
             const team = teamNow();
             teamSent = teamWire(team);
             liveTold = liftsAtRest();
+            const movedKeys = appKeysFor(a.id);
             post(reg.ctx, {
               type: "init", hostUrl: hostUrl(), token, app: { id: a.id, version: a.version }, desktop: isDesktop(), eventMux: true, liveOverlays: liveTold,
               view: { id: view.id, instance: it.id, slot: (slotSent.current = slotFor(it.slot, slotOverride)), params: start.params, ...("resume" in start ? { resume: start.resume } : {}), ...("handoff" in start && start.handoff ? { handoff: start.handoff } : {}) },
-              context: reg.ctx.context ?? { workspace: "" }, ...(team ? { team } : {}), theme: resolvedTheme.value, ...materialField(), settings, ...(collab ? { collab } : {}), ...(roomNow ? { room: roomNow } : {}),
+              context: reg.ctx.context ?? { workspace: "" }, ...(team ? { team } : {}), theme: resolvedTheme.value, ...materialField(), ...(movedKeys.length ? { appKeys: movedKeys } : {}), settings, ...(collab ? { collab } : {}), ...(roomNow ? { room: roomNow } : {}),
               ...initBundle({
                 look: lookMessages(a.id, resolvedTheme.value), appearance: appearanceMessage(), visible: visibleNow, lifecycle: lifecycleOf(hiddenNow), motion: motionNow, off: getMotion() === "off",
                 sidebarVisible: sidebarNow, audience: audienceNow, eventsConnected: connectedNow,
@@ -705,7 +716,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
             // With Copy as call's ring up (frame/PastedHand.tsx) it is also asked to say an Escape or a press on its page.
             if (labGlide.peek() || pastedHandUp()) post(reg.ctx, { type: "shell.chords", glide: labGlide.peek(), ...(pastedHandUp() ? { dismiss: true } : {}) });
             // Chrome on demand (lab `labs.chromeond`): the frame tells the shell it is being typed or read in only while the lab is on.
-            if (labChromeOnDemand.peek()) post(reg.ctx, { type: "shell.chrome", watch: true });
+            if (labChromeOnDemand.peek() || topBar.peek() === "hidden") post(reg.ctx, { type: "shell.chrome", watch: true });
             // Circle it (lab `labs.circleit`): the frame forwards pen strokes, points only, only while the lab is on.
             if (labCircleIt.peek()) post(reg.ctx, { type: "ink.watch", on: true });
             // Pointer tail (lab `labs.pointertail`): the frame says where the pointer and the caret are, positions only, only while the lab is
@@ -1209,7 +1220,7 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
         key={`${src}:${attempt}`} ref={ref} src={viaGrant ? initialGrantedSrc : bootSrc} data-item={item.id}
         data-native={app.manifest.capabilities?.some((c) => c.id === "host.webview") ? "1" : undefined}
         title={`${app.manifest.name}${view.title && view.title !== app.manifest.name ? ` · ${view.title}` : ""}`}
-        sandbox={frameSandbox(app)} allow="clipboard-read; clipboard-write; microphone" referrerpolicy="no-referrer"
+        sandbox={frameSandbox(app)} allow={frameAllow(app)} referrerpolicy="no-referrer"
       />
       {phase === "loading" && !hidden && (layered
         ? !loaded && <BootNote key={attempt} app={app} onRetry={() => setAttempt((n) => n + 1)} />

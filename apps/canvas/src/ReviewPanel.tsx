@@ -9,7 +9,7 @@ import { clipChoice, clipOps } from "./clip";
 import type { EditConfirmation } from "./edits";
 import { MAX_COMMENT, newThread, noteId, textProblem, type Author, type Note, type Thread, type ThreadId, type ThreadView } from "./feedback";
 import { kindName } from "./kinds";
-import { FILLS, isBox, isConnector, isKnown, type Connector, type Doc, type DocOp, type Fill, type Head, type Route, type Shape, type ShapeId } from "./model";
+import { FILLS, isBox, isKnown, type Doc, type DocOp, type Fill, type Shape, type ShapeId } from "./model";
 import type { FeedbackRoom } from "./panelHooks";
 import type { Change, Compare, Piece } from "./nextVersion";
 import { FILL_TOKENS } from "./render";
@@ -17,8 +17,10 @@ import { useSettlePicked } from "./settlePicked";
 import type { Draft } from "./useVersions";
 import { QuestionFrom } from "./AskedMark";
 import { usePanelLeaves } from "./panelLeaves";
+import { pickStyle, StyleRows } from "./StylePicker";
+import { stylableBox, stylableLine } from "./styling";
 import {
-  FILL_LABEL, LINE_CHOICES, NUMBER_FIELDS, fieldValue, isFill, lineChoice, linePatch, numberPatch, patchOps, shapeName, shared, textPatch,
+  FILL_LABEL, NUMBER_FIELDS, fieldValue, isFill, numberPatch, patchOps, shapeName, shared, textPatch,
   type NumberField, type ShapePatch,
 } from "./review";
 
@@ -72,7 +74,6 @@ export function ReviewPanel(p: ReviewPanelProps) {
   const editable = p.selection.filter((id) => isKnown(p.doc.get(id)));
   const one = all.length === 1 ? all[0] : undefined;
   const known = one && isKnown(one) ? one : undefined;
-  const lines = shapes.filter(isConnector);
   const oneId = one ? p.selection.find((id) => p.doc.has(id)) : undefined;
   const [problem, setProblem] = useState<string | null>(null);
   // The Inspector keeps private drafts only for its current board, comments room and author.
@@ -162,7 +163,7 @@ export function ReviewPanel(p: ReviewPanelProps) {
               : `${unknown} selected shapes are not recognised by Mini and are left unchanged.`}
           </p>
         )}
-        {known && known.kind !== "frame" && (
+        {known && known.kind !== "frame" && known.kind !== "drawing" && (
           <Section title={known.kind === "text" ? "Text" : "Label"}>
             <TextEdit key={oneId} value={known.text ?? ""} disabled={p.readOnly} clearable={known.kind !== "text"}
               onCancel={() => setProblem(null)}
@@ -180,7 +181,6 @@ export function ReviewPanel(p: ReviewPanelProps) {
               }} />
           </Section>
         )}
-        {lines.length > 0 && <LineEdit lines={lines} disabled={p.readOnly} onWrite={write} />}
         {known && oneId && isBox(known) && (
           <Section title="Position and size">
             <div class="review-grid" title={known.kind !== "frame" ? `X and Y are measured from the top-left corner of ${p.frame ? p.frameName(p.frame) : "the board"}.` : undefined}>
@@ -216,6 +216,11 @@ export function ReviewPanel(p: ReviewPanelProps) {
           <Section title="Colours">
             {boxes.length > 0 && <FillPick label="Fill" value={shared(boxes, "fill")} disabled={p.readOnly} onPick={(fill) => write({ fill })} />}
             <FillPick label="Outline" value={shared(shapes, "stroke")} disabled={p.readOnly} onPick={(stroke) => write({ stroke })} />
+          </Section>
+        )}
+        {editable.some((id) => stylableLine(p.doc.get(id)) || stylableBox(p.doc.get(id))) && (
+          <Section title="Style">
+            <StyleRows doc={p.doc} selection={editable} onPick={(pick) => { if (!canCommit()) return; setProblem(null); pickStyle(p.doc, editable, pick, (ops) => p.onWrite(ops) !== false); }} />
           </Section>
         )}
         {one && oneId && <PinnedComments key={draftKey} {...p} shape={oneId} kind={kindName(one.kind)} drafts={drafts} draftKey={draftKey} isOpen={() => open.current} onDraft={() => redrawDrafts(n => n + 1)} />}
@@ -466,24 +471,6 @@ function TextEdit(p: { value: string; disabled: boolean; clearable: boolean; onC
       }}>Retry text edit</Button>
     </div>}
   </>);
-}
-
-const ROUTES: { value: Route; label: string }[] = [{ value: "elbow", label: "Elbow" }, { value: "straight", label: "Straight" }];
-const HEADS: { value: Head; label: string }[] = [{ value: "none", label: "None" }, { value: "arrow", label: "Arrow" }];
-
-/** The selected connectors' settings: how the line is drawn (for all of them), and for one connector how it runs and what each end is drawn with. */
-function LineEdit(p: { lines: Connector[]; disabled: boolean; onWrite(patch: ShapePatch): void }) {
-  const set = (patch: ShapePatch) => { if (!p.disabled) p.onWrite(patch); };
-  const one = p.lines.length === 1 ? p.lines[0] : undefined;
-  const style = lineChoice(p.lines);
-  return (
-    <Section title="Line">
-      {one && <Segmented kind="choice" label="Route" items={ROUTES} value={one.route} onChange={(route) => set({ route })} />}
-      {one && <Segmented kind="choice" label="Start" items={HEADS} value={one.fromHead} onChange={(fromHead) => set({ fromHead })} />}
-      {one && <Segmented kind="choice" label="End" items={HEADS} value={one.toHead} onChange={(toHead) => set({ toHead })} />}
-      <Segmented kind="choice" label={style === "mixed" ? "Line style, mixed" : "Line style"} items={LINE_CHOICES} value={style ?? "plain"} onChange={(choice) => { if (choice !== "mixed") set(linePatch(choice)); }} />
-    </Section>
-  );
 }
 
 function FillPick(p: { label: string; value: Fill | "mixed" | undefined; disabled: boolean; onPick(fill: Fill): void }) {

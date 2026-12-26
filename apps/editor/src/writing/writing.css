@@ -1,0 +1,52 @@
+/* Markdown writing tools (writing/): the bar over the text, the table the caret is in, a picture on its way, the size of a new table. */
+.ed .md-bar { flex: none; min-width: 0; container: md-bar / inline-size; border-bottom: 1px solid var(--hair); background: var(--ground); }
+.ed .md-bar .mini-toolbar { min-height: calc(34px * var(--text-scale)); padding: var(--sp-05) var(--sp-25); overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
+.ed .md-bar .mini-toolbar::-webkit-scrollbar { display: none; }
+.ed .md-bar .mini-tb-btn:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.ed .md-bar .md-drop { gap: var(--sp-1); padding: 0 var(--sp-15); color: var(--ink2); font-weight: var(--fw-normal, 400); }
+.ed .md-bar .md-drop:hover, .ed .md-bar .md-drop[aria-expanded="true"] { color: var(--ink); }
+.ed .md-bar .md-drop[aria-expanded="true"] { background: var(--sel); }
+.ed .md-bar .md-drop > svg:last-child { color: var(--faint); }
+/* As wide as its longest name, so what stands after it does not move with the caret. */
+.ed .md-bar .md-style { width: 9.5ch; overflow: hidden; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
+.ed .md-bar .md-old { margin-left: auto; gap: var(--sp-1); color: var(--warn-ink); }
+@container md-bar (max-width: 34em) { .ed .md-bar .md-table-drop .md-word { display: none; } }
+@container md-bar (max-width: 42em) { .ed .md-bar .md-old .md-word { display: none; } }
+
+/* Each style as it will look, within the height of a menu's row. */
+.md-as { line-height: 1.25; }
+.md-as-h1 { font-size: var(--fs-lg); font-weight: var(--fw-bold, 700); letter-spacing: var(--track-head); }
+.md-as-h2 { font-size: var(--fs-lead); font-weight: var(--fw-semibold); }
+.md-as-h3 { font-size: var(--fs-title); font-weight: var(--fw-semibold); }
+.md-as-h4 { font-weight: var(--fw-semibold); }
+.md-as-quote { padding-left: var(--sp-15); border-left: var(--bw-heavy) solid var(--hair3); color: var(--muted); }
+.md-as-code { padding: 0 var(--sp-1); border-radius: var(--r-xs); background: var(--fill2); font-family: var(--mono); font-size: var(--fs-sm); }
+
+.md-size { padding: var(--sp-2); }
+.md-size-field { display: flex; flex-direction: column; gap: var(--sp-05); width: 100%; padding: var(--sp-1); border: 0; border-radius: var(--r-sm); background: none; cursor: pointer; touch-action: none; }
+.md-size-field:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 0; }
+.md-size-row { display: flex; gap: var(--sp-05); }
+.md-size-cell { flex: 1; aspect-ratio: 1; border-radius: var(--r-2xs); background: var(--fill2); box-shadow: inset 0 0 0 1px var(--hair); transition: background var(--dur-fast) var(--ease); }
+.md-size-cell.on { background: color-mix(in srgb, var(--accent) 34%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 60%, transparent); }
+.md-size-words { margin: var(--sp-15) 0 0; text-align: center; font-size: var(--fs-sm); color: var(--muted); font-variant-numeric: tabular-nums; }
+@media (prefers-reduced-motion: reduce) { .md-size-cell { transition: none; } }
+
+.ed .cm-md-table { background: color-mix(in srgb, var(--ink) 2.5%, transparent); }
+.ed .cm-md-table-head { font-weight: var(--fw-semibold); }
+.ed .cm-md-cell { border-radius: var(--r-xs); background: color-mix(in srgb, var(--accent) 13%, transparent); box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 30%, transparent); }
+.ed .cm-picture-saving { display: inline-flex; align-items: center; margin: 0 var(--sp-1); padding: 0 var(--sp-2); border-radius: var(--r-pill); background: var(--fill2); color: var(--muted); font-family: var(--sans, inherit); font-size: var(--fs-sm); animation: md-saving var(--dur-loop) ease-in-out infinite alternate; }
+@keyframes md-saving { from { opacity: 1; } to { opacity: .55; } }
+@media (prefers-reduced-motion: reduce) { .ed .cm-picture-saving { animation: none; } }
+
+/* The list of files after [[ : a page, a picture or a file before each name. */
+.ed .cm-completionIcon:is(.cm-completionIcon-md-page, .cm-completionIcon-md-picture, .cm-completionIcon-md-file, .cm-completionIcon-md-heading) { width: 14px; height: 14px; margin-right: var(--sp-15); padding: 0; opacity: 1; vertical-align: -2px; background: var(--muted); -webkit-mask: var(--pic) center / contain no-repeat; mask: var(--pic) center / contain no-repeat; }
+.ed .cm-completionIcon::after { content: none; }
+.ed .cm-completionIcon-md-page { --pic: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5M9 13h6M9 17h4'/%3E%3C/svg%3E"); }
+.ed .cm-completionIcon-md-file { --pic: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5'/%3E%3C/svg%3E"); }
+.ed .cm-completionIcon-md-picture { --pic: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='4' width='18' height='16' rx='2'/%3E%3Ccircle cx='9' cy='10' r='1.6'/%3E%3Cpath d='m4 18 5.5-5 3.5 3 3-2.5 4.5 4'/%3E%3C/svg%3E"); }
+.ed .cm-completionIcon-md-heading { --pic: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 5v14M18 5v14M6 12h12'/%3E%3C/svg%3E"); }
+@media (forced-colors: active) {
+  .md-size-cell.on { forced-color-adjust: none; background: Highlight; }
+  .ed .cm-md-cell { outline: 1px solid Highlight; }
+  .ed .cm-completionIcon { forced-color-adjust: none; background: CanvasText; }
+}

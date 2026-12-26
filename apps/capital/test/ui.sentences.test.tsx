@@ -64,7 +64,7 @@ describe("Capital in plain sentences in the app", () => {
     const cells = [...why.querySelectorAll("tbody tr")].map((tr) => [...tr.children].map((c) => c.textContent));
     expect(cells[0]).toEqual(["Closed hours", "6", "4"]);
     // Reading the sentences calls nothing new: the hours already loaded are all it uses.
-    expect(state.calls.every((c) => /hour\.list|backlog\.list|task\.list|review\.list/.test(c))).toBe(true);
+    expect(state.calls.every((c) => /hour\.list|backlog\.list|task\.list|usualday\.list|review\.list|project\.list/.test(c))).toBe(true);
   });
 
   it("follows the setting live", async () => {

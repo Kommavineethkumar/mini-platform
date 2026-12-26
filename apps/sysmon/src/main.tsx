@@ -12,6 +12,10 @@ import { watchPointParts } from "./pointParts";
 import { copyText } from "@mini/kit/src/copyText";
 import { libraryTarget } from "./accessTaken";
 import { watchRequest } from "./core/watch";
+import { startAlerts } from "./alerts/feed";
+import { momentAskFrom } from "./core/momentAsk";
+import { startTimeline } from "./timeline/feed";
+import type { Cap } from "./timeline/store";
 import "./styles.css";
 
 const root = document.getElementById("app")!;
@@ -21,10 +25,16 @@ mini.ready().then(() => {
     cap: (op, args) => mini.cap("host.metrics", op, args),
     settings: () => ({ refreshMs: refreshMs(mini.settings.refresh) }),
   });
+  // What Mini used over hours and days (timeline/): kept on this computer, also while this page is closed.
+  const cap: Cap = (capability, op, args) => mini.cap(capability, op, args);
+  const feed = startTimeline(live, { cap });
+  // The person's limits (alerts/): shown and changed here; the look in the background goes by them and tells.
+  startAlerts(feed, cap);
   const actions: Actions = {
     copy: copyText,
     openCacheFolder: async () => { await mini.call("sysmon.cache.open.v1", {}); },
-    clearCaches: () => mini.call("sysmon.cache.clear.v1", {}),
+    clearCaches: (kinds) => mini.call("sysmon.cache.clear.v1", kinds ? { kinds } : {}),
+    measureDisk: () => mini.cap("host.metrics", "disk", { refresh: true, wait: true }),
     // The person sees Recipes with it filled in; without Recipes, Mini itself says that no app takes it.
     watch: (snap) => { void mini.intents.send(watchRequest(snap)).catch(() => mini.ui.toastError("Recipes could not be opened. Try again.")); },
     openPage: (p) => { mini.ui.openView({ app: "core", view: p.view, params: p.params }); },
@@ -35,10 +45,12 @@ mini.ready().then(() => {
   // Opened from the shell's Add-on performance warning: the add-ons to mark, at open and on each later hand-off.
   let addOns = addOnFocusFrom(mini.view.params);
   let cachesAsk = cachesAskFrom(mini.view.params); // and from the System use widget's "Free up"
+  let momentAsk = momentAskFrom(mini.view.params); // and from a notice about a limit
+  if (momentAsk) feed.open(momentAsk);
   const renderView = () => {
     const mode = modeFor(mini.view.id, mini.view.slot);
     document.body.classList.toggle("compact-view", mode === "compact");
-    render(<App mode={mode} live={live} actions={actions} appVersion={mini.app.version} openDiagnostics={openDiagnostics} pond={pondLab(mini.settings)} addOns={addOns} cachesAsk={cachesAsk} openLibrary={openLibrary} />, root);
+    render(<App mode={mode} live={live} actions={actions} appVersion={mini.app.version} openDiagnostics={openDiagnostics} pond={pondLab(mini.settings)} addOns={addOns} cachesAsk={cachesAsk} momentAsk={momentAsk} openLibrary={openLibrary} />, root);
     try { mini.ui?.setTitle?.(mode === "compact" ? "System status" : "Diagnostics", "System Monitor"); } catch { /* the title is a nicety */ }
   };
   renderView();
@@ -47,10 +59,11 @@ mini.ready().then(() => {
   // System Monitor as a pond (Labs): System Monitor's own `labsPond` setting, followed live.
   mini.on("settings", renderView);
   mini.on("params", (p) => {
-    const next = addOnFocusFrom(p), ask = cachesAskFrom(p);
+    const next = addOnFocusFrom(p), ask = cachesAskFrom(p), moment = momentAskFrom(p);
     if (next) addOns = next;
     if (ask) cachesAsk = ask;
-    if (next || ask) renderView();
+    if (moment) { momentAsk = moment; feed.open(moment); }
+    if (next || ask || moment) renderView();
   });
 
   // Hidden views stay quiet: nothing is asked of the host while no one is looking (CONTRACT § 5, lifecycle).

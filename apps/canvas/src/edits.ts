@@ -1,6 +1,7 @@
 // The room owns the optimistic document. History only owns inverses of confirmed writes.
 import { matchesShape, roomOps, type CanvasWrite, type CanvasRoom } from "./collab";
-import { buildTree, emptyHistory, record, transact, type Doc, type DocOp, type Shape, type ShapeId } from "./model";
+import { mergeTables, tableOf } from "./table";
+import { buildTree, emptyHistory, record, transact, type BoxShape, type Doc, type DocOp, type Shape, type ShapeId } from "./model";
 
 type Direction = "undo" | "redo";
 export type EditConfirmation = "not-started" | "confirmed" | "unconfirmed";
@@ -90,6 +91,26 @@ function mixedStages(writes: CanvasWrite[], before: Doc, after: Doc): CanvasWrit
 function historyValue<T>(value: T | undefined): T {
   if (value === undefined) throw new Error("Missing Canvas edit history.");
   return value;
+}
+
+/**
+ * An Undo in a table that a teammate has typed in since: only what this step changed goes back, and their cells stay (table.ts
+ * `mergeTables`). Null when nobody did, or when both changed the same cell: the step is then taken, or refused, as any other.
+ */
+function besideOthers(step: DocOp[], values: ReadonlyMap<ShapeId, Shape>, doc: Doc): { step: DocOp[]; values: Map<ShapeId, Shape> } | null {
+  const next = new Map(values);
+  let changed = false;
+  const ops = step.map((op): DocOp => {
+    if (op.op !== "update" || !("table" in op.patch)) return op;
+    const was = values.get(op.id) as BoxShape | undefined, now = doc.get(op.id) as BoxShape | undefined;
+    if (!was || !now || !tableOf(now) || matchesShape(now, was, { table: true } as Partial<Shape>)) return op;
+    const table = mergeTables(was.table, op.patch.table, now.table);
+    if (table === null) return op;
+    changed = true;
+    next.set(op.id, { ...was, table: now.table } as Shape);
+    return { ...op, patch: { ...op.patch, table } as Partial<Shape> };
+  });
+  return changed ? { step: ops, values: next } : null;
 }
 
 export function boardEdits(room: CanvasRoom, board: Board) {
@@ -230,9 +251,11 @@ export function boardEdits(room: CanvasRoom, board: Board) {
     if (!writable()) return;
     // A restore can safely use ifSeq: 0 only after the preceding delete has been acknowledged.
     if (pending) { requested.push(dir); return; }
-    const step = history[dir].at(-1);
-    if (!step) { requested.length = 0; return; }
-    const doc = board.doc(), values = historyValue(expected.get(step));
+    const last = history[dir].at(-1);
+    if (!last) { requested.length = 0; return; }
+    const doc = board.doc(), held = historyValue(expected.get(last)), beside = besideOthers(last, held, doc);
+    const { step, values } = beside ?? { step: last, values: held };
+    if (beside) { history[dir][history[dir].length - 1] = step; expected.set(step, values); }
     for (const op of step) {
       const current = doc.get(op.id), was = values.get(op.id);
       const replaced = op.op === "delete" && was && acknowledged.get(op.id) !== room.get(op.id)?.seq;
@@ -270,5 +293,56 @@ export function boardEdits(room: CanvasRoom, board: Board) {
     if (!saving) return "not-started";
     return await saving ? "confirmed" : "unconfirmed";
   }
-  return { commit, commitConfirmed, commitAtRevision, travel };
+  /**
+   * What the board does by itself to keep in step with something (a copy of a part follows its original, parts.ts): written like
+   * an edit, but no step of Undo and no notice. The steps already there stay good: what they know of a shape is brought up to
+   * what it is now, and one that would take a shape away takes along what was put inside it. False while a write is on its way.
+   */
+  async function settle(ops: DocOp[]): Promise<boolean> {
+    if (!writable() || pending || staged || !ops.length) return false;
+    const before = board.doc(), t = transact(before, ops);
+    if (!t.applied.length || !board.roomFor(before, t.doc)) return false;
+    let parts: CanvasWrite[][];
+    try {
+      const writes = roomOps(before, t.doc, t.applied.map((op) => op.id), room);
+      if (!writes.length) return false;
+      parts = stages(writes, before, t.doc);
+    } catch { return false; }
+    const started = generation, done = new Set<ShapeId>();
+    pending++; staged = true;
+    try {
+      for (const part of parts) {
+        if (started !== generation || !writable()) break;
+        await room.batch(part, { onApplied: (i, seq) => {
+          const op = part[i];
+          if (started !== generation || !op) return;
+          done.add(op.id);
+          if (op.op === "del") acknowledged.delete(op.id); else acknowledged.set(op.id, seq);
+        } });
+      }
+    } catch { /* someone else was first, or it was refused: the next look at the board sees what is there */ }
+    if (started !== generation || !board.current()) return false;
+    pending--; staged = false;
+    for (const op of t.applied) if (done.has(op.id)) follow(op, before.get(op.id), t.doc.get(op.id));
+    const next = requested.shift();
+    if (next) travel(next);
+    return done.size > 0;
+  }
+  /** One shape changed by `settle`: the steps of Undo and Redo go on from there. */
+  function follow(op: DocOp, was: Shape | undefined, now: Shape | undefined) {
+    for (const step of [...history.undo, ...history.redo]) {
+      const values = expected.get(step);
+      if (!values) continue;
+      if (op.op === "create") {
+        const parent = now?.parent.id;
+        if (now && parent && parent !== "root" && step.some((x) => x.op === "delete" && x.id === parent) && !step.some((x) => x.id === op.id)) { step.push({ op: "delete", id: op.id }); values.set(op.id, now); }
+        continue;
+      }
+      const known = values.get(op.id);
+      if (!known || !was) continue;
+      if (!now) { values.delete(op.id); for (let i = step.length - 1; i >= 0; i--) if (step[i]?.id === op.id) step.splice(i, 1); continue; }
+      if (op.op === "update") { const at = { ...known } as Record<string, unknown>; for (const k of Object.keys(op.patch)) { const v = (now as unknown as Record<string, unknown>)[k]; if (v === undefined) delete at[k]; else at[k] = v; } values.set(op.id, at as unknown as Shape); }
+    }
+  }
+  return { commit, commitConfirmed, commitAtRevision, travel, settle };
 }

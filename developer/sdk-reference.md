@@ -43,6 +43,7 @@ await mini.ready({ standalone: { hostUrl: "http://127.0.0.1:7410", token: "<an a
 | `context` | `Context` | The active context. |
 | `theme` | `Theme` | `light` or `dark`. |
 | `material?` | `"liquid"` | `"liquid"` while the shell shows Liquid Glass; absent under Classic and from older shells. |
+| `appKeys?` | `AppKeyMove[]` | The keys of this app the person moved in Settings; absent with none, and from older shells. |
 | `settings` | `Record<string, unknown>` | Saved settings merged over defaults. |
 | `desktop?` | `boolean` | True inside a native Mini desktop window; false when the shell runs in an external browser. |
 | `collab?` | `CollabScope` | Collab scope and the person's role in it. Absent from shells that predate `mini.collab`. |
@@ -286,8 +287,19 @@ Needs the `condense` capability. Shortens text for display only (developer/capab
 | `mini.vault.status(): Promise<{ locked: boolean; count: number; }>` | Whether the vault is locked and how many items it holds, nothing about any item. Never asked per use (host 2026-12-16 or later). |
 | `mini.vault.list(opts?: { site?: string; kind?: string; }): Promise<VaultItemMeta[]>` | Metadata only — secrets never reach apps. |
 | `mini.vault.listStatus(opts?: { site?: string; kind?: string; }): Promise<{ items: VaultItemMeta[]; locked: boolean; }>` |  |
+| `mini.vault.health(): Promise<PasswordHealthResult>` | How good each saved password is and which logins share one, by item id. Never a password, its length or a hash (host 2026-12-26 or later). |
 | `mini.vault.create(item: NewVaultItemInput): Promise<VaultItemMeta>` |  |
-| `mini.vault.delete(id: string): Promise<{ ok: boolean; id: string; }>` |  |
+| `mini.vault.delete(id: string, opts?: { forever?: boolean; }): Promise<{ ok: boolean; id: string; }>` | To Recently deleted, where the person can bring it back; `forever` takes it away for good. |
+| `mini.vault.update(id: string, change: { name?: string; site?: string; username?: string; password?: string; notes?: string; provider?: string; key?: string; text?: string; }, opts?: { ifUpdatedAt?: number; }): Promise<VaultItemMeta>` | Change an item: only the fields given, by kind (login: name, site, username, password, notes; api_key: name, provider, key; note: name, text). Answers with its metadata, never a secret. `ifUpdatedAt` refuses with `conflict` when it was changed since (host 2026-12-26 or later). |
+| `mini.vault.deleteMany(ids: string[]): Promise<{ ok: boolean; }>` | Several at once to Recently deleted: all of them or none. |
+| `mini.vault.organise(ids: string[], change: { favourite?: boolean; addTags?: string[]; removeTags?: string[]; }): Promise<{ items: VaultItemMeta[]; }>` | Make items favourites or not, and add or take tags. Does not count as a change of the item (host 2026-12-26 or later). |
+| `mini.vault.renameTag(from: string, to: string \| null): Promise<{ changed: number; }>` | Give a tag another name on every item, or with `null` take it off them all. A name that is there already joins the two. |
+| `mini.vault.deleted(): Promise<{ locked: boolean; keepDays: number; items: DeletedVaultItem[]; }>` | What was deleted and can still be brought back: names and dates (host 2026-12-26 or later, as the five below). |
+| `mini.vault.restore(id: string): Promise<VaultItemMeta>` | Bring a deleted item back as it was. |
+| `mini.vault.purge(what: { id: string; } \| { all: true; }): Promise<{ ok: boolean; removed: number; }>` | Take one deleted item away for good, or all of them. |
+| `mini.vault.earlier(id: string): Promise<{ earlier: { since?: number; until: number; }[]; }>` | When a login's earlier passwords were used, the last one first. Never the passwords. |
+| `mini.vault.putBack(id: string, until: number): Promise<VaultItemMeta>` | Put the earlier password that was replaced at `until` back on its login. The one it has now is kept in turn. |
+| `mini.vault.forgetEarlier(id: string, which: { until: number; } \| { all: true; }): Promise<VaultItemMeta>` | Forget one earlier password, or all of them. |
 | `mini.vault.totpCode(id: string): Promise<TotpCodeResult>` |  |
 | `mini.vault.generatePassword(opts?: GeneratePasswordOptions): Promise<{ password: string; }>` |  |
 | `mini.vault.checkPassword(password: string): Promise<PasswordStrengthResult>` |  |
@@ -459,6 +471,7 @@ Everything that is the shell's to do: titles, toasts, the island, menus, opening
 | `mini.ui.contextMenu(items: ContextMenuItem[], at?: { x: number; y: number; }): Promise<string \| null>` | Native-style context menu; resolves with the chosen item id or null when dismissed. |
 | `mini.ui.rect(): Promise<FrameRect>` | The iframe's rectangle in window coordinates. |
 | `mini.ui.askDeveloperMode(): Promise<{ enabled: boolean; reason?: "declined" \| "locked" \| "error"; }>` | Ask the shell to offer "Turn on developer mode?" (a shell dialog, never the app's own). Resolves with whether developer mode is on afterwards; `reason` says why not (`declined`, `locked` by the organization, or `error`). Only the person can turn it on; the app learns nothing else. |
+| `mini.ui.openOutside(url: string): Promise<boolean>` | Open a web address outside Mini, in a tab of its own of the browser Mini is shown in (the computer's own browser from the desktop window). A window an app opens by itself keeps the app's sandbox, where most sites can't sign anybody in; this one does not. Only for Mini's own apps that show web pages, and only right after a press in the app: call it from the press. Resolves false when the shell did not open it, an older shell among them. |
 | `mini.ui.askInRoom(room: string, text: string, opts?: { fresh?: boolean; }): Promise<{ ok: true; } \| { ok: false; reason: RoomAskRefusal; }>` | Customs (labs), the crossing: ask the shell to take a question to another Room (`room.ask`, CONTRACT § 5). The shell shows its own card naming the Room and the question; only the person's press there switches the window's Room and puts the question in the Agent's composer in that Room, unsent. Resolves `{ok: true}` once that is done, else `{ok: false, reason}` (`declined`, `refused`, `busy`, `failed`; an unanswered or older shell resolves `refused`). Only the Agent is ever answered yes. `{fresh: true}` with an empty `text` is "Start fresh in <room>": nothing crosses, and the Agent there opens an empty new chat. |
 | `mini.ui.pasteRoom(text: string): Promise<RoomPasteAnswer>` | Customs (labs), a paste from another Room's pane (`room.paste`, CONTRACT § 5): ask the shell whether words pasted into the message box match text the person selected in a pane while the window was in another Room. Resolves `{room: {id, name}}` for that Room, `{here: true}` when they match text selected in this Room or the hallway, and `{}` when the shell knows nothing (also for an older shell, a slow answer or any app but the Agent). It never returns the selected words. |
 | `mini.ui.besideViews(): Promise<BesideView[]>` | What sits beside this view (`beside.list`, CONTRACT § 5): the web pages, notes, tasks, events, files… open next to it on screen, by id and title only, in on-screen order, at most six. Only the Agent is answered; any other app, an older shell and a slow answer give `[]`. No thing's words are here: read them with its app's own read action. |
@@ -530,6 +543,7 @@ Everything that is the shell's to do: titles, toasts, the island, menus, opening
 | `parentId?` | `string` | Opener (lineage); agent tabs nest under their chat. |
 | `from?` | `KinLink[]` | Where this entry came from (Kin): at most 3 links, newest first, the opener first when there is one. Ids only. Never published for a private row. Additive: a shell without Kin ignores it. See `checkEntryKin`. |
 | `pinned?` | `boolean` | Show among favourites. |
+| `archived?` | `boolean` | The app put it away for good, as an archived session (added 2026-12-26, additive): the sidebar and the home page leave the row out, and Mini's search still finds it. The open row shows whatever this says. Never put on a row that needs the person. |
 | `openedAt?` | `number` | Milliseconds. Day places entries on its time spine. |
 | `lastActiveAt?` | `number` | Milliseconds; the Day layout places entries on its time spine. |
 | `snoozedUntil?` | `number` | Hidden until then; Day's "Later" section. |

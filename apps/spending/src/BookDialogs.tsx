@@ -1,71 +1,11 @@
-// The three settings behind "More": the monthly limits, the categories, and the currency.
-import { BusyButton, Button, Dialog, Disclosure, ErrorNote, Field, Select, useListMotion } from "@mini/kit";
+// Two settings behind "More": the categories, and the currency.
+import { BusyButton, Button, Dialog, ErrorNote, Field, Select, useListMotion } from "@mini/kit";
 import { useRef, useState } from "preact/hooks";
 import { NAME_MAX } from "./book";
 import { CURRENCIES } from "@mini/types/currencies";
-import { readMoney } from "./entryText";
-import { decimalsToShow, toDecimal } from "./money";
-import { type Desk, messageOf, minorOf, spending, type Undo } from "./shared";
+import { type Desk, messageOf, spending } from "./shared";
 
 const capital = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
-
-// ------------------------------------------------------------------ limits
-
-/** The key of the limit for everything, beside the categories' names. */
-const ALL = "";
-
-export function LimitsDialog({ desk, onClose }: { desk: Desk; onClose: () => void }) {
-  const { setup, money } = desk;
-  const rows = [{ name: ALL, limit: setup.limit }, ...setup.categories.filter((c) => !c.hidden || c.limit !== null)];
-  const write = (limit: number | null): string => { if (limit === null) return ""; const m = minorOf(limit, money); return toDecimal(m, money.cash).toFixed(decimalsToShow(m, money.cash, true)); };
-  const [was] = useState(() => new Map(rows.map((r) => [r.name, write(r.limit)])));
-  const [now, setNow] = useState(was);
-  const [bad, setBad] = useState<{ name: string; help: string } | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-
-  async function save(): Promise<void> {
-    const changes: { name: string; limit: number | null }[] = [];
-    for (const [name, text] of now) {
-      if (text === was.get(name)) continue;
-      const read = text.trim() ? readMoney(text, money.cash) : null;
-      if (read && "help" in read) { setBad({ name, help: read.help }); return; }
-      changes.push({ name, limit: read && toDecimal(read.minor, money.cash) });
-    }
-    setBusy(true);
-    try {
-      const undo: Undo[] = [];
-      for (const c of changes) undo.push((await spending.call("spending.limit.set.v1", { limit: c.limit, ...(c.name === ALL ? {} : { category: c.name }) })).undo);
-      onClose();
-      const [only] = changes;
-      if (only) desk.tell(changes.length > 1 ? "Limits saved." : only.limit === null ? "Limit removed." : "Limit saved.", undo);
-    } catch (e) {
-      setError(messageOf(e));
-      setBusy(false);
-    }
-    await desk.refresh();
-  }
-
-  const field = (name: string, label: string) => {
-    const text = now.get(name) ?? "", read = text.trim() && text !== was.get(name) ? readMoney(text, money.cash) : null;
-    return (
-      <Field key={name} label={label} value={text} placeholder="No limit" error={bad?.name === name ? bad.help : undefined} hint={read && "minor" in read ? money.say(read.minor) : undefined}
-        onInput={(v) => { setBad(null); setNow(new Map(now).set(name, v)); }} onEnter={() => void save()} />
-    );
-  };
-  return (
-    <Dialog title="Monthly limit" sub="Spending shows what is left. It never stops you from adding an entry." width={420} typed={[...now].filter(([, limit]) => limit)} onClose={onClose}
-      footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={() => void save()}>Save</BusyButton></>}>
-      <div class="fields">
-        <ErrorNote error={error} />
-        {field(ALL, `For everything (${setup.currency.symbol})`)}
-        <Disclosure title="Limits for categories" defaultOpen={setup.categories.some((c) => c.limit !== null)}>
-          <div class="pairs">{rows.slice(1).map((r) => field(r.name, r.name))}</div>
-        </Disclosure>
-      </div>
-    </Dialog>
-  );
-}
 
 // ------------------------------------------------------------------ categories
 

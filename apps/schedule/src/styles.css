@@ -1423,3 +1423,187 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .look-faces { display: inline-flex; flex: none; }
 .look-faces > * + * { margin-inline-start: calc(-1 * var(--sp-15)); }
 .look-notes { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; line-clamp: 4; overflow: hidden; margin: var(--sp-05) 0 0; padding-top: var(--sp-15); border-top: 1px solid var(--hair); color: var(--muted); white-space: pre-line; overflow-wrap: anywhere; }
+/* ---------------------------------------------------------------- where an event is, and the way there and back (WhereView.tsx)
+   The way is the event's own colour, lighter and hatched, with a dashed edge: it reads as time that is taken and not as the event. */
+.where-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-05) var(--sp-3); min-width: 0; margin-top: calc(-1 * var(--sp-15)); color: var(--ink2); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.where-line > span { display: inline-flex; align-items: baseline; gap: var(--sp-1); min-width: 0; }
+.where-line svg { flex: none; align-self: center; color: var(--muted); }
+.where-t { min-width: 0; overflow-wrap: anywhere; }
+a.where-t { color: var(--ink); text-decoration: underline; text-decoration-color: var(--muted); text-underline-offset: 2px; border-radius: var(--r-sm); }
+a.where-t:hover { text-decoration-color: currentColor; }
+a.where-t:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.where-leave { color: var(--ink); font-weight: var(--fw-medium); }
+a.where-map { flex: none; display: inline-flex; align-items: center; color: var(--muted); text-decoration: none; }
+a.where-map:hover { color: var(--ink); }
+/* In a narrow list the map stands at the end of its row, and does not take a line of its own. */
+.schedule-app .agenda .row:has(> .where-map) > .row-open { flex: 1 1 0; min-width: 0; }
+.event-form .places-before { min-width: 0; margin: calc(-1 * var(--sp-15)) 0 0; padding: 0; border: 0; display: flex; flex-wrap: wrap; gap: var(--sp-05); }
+.event-form .places-before .btn { min-width: 0; max-width: 100%; }
+.places-before .places-t { min-width: 0; max-width: 26ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.places-before .places-way { flex: none; color: var(--muted); font-variant-numeric: tabular-nums; }
+.event-form .travel { display: flex; flex-direction: column; gap: var(--sp-15); min-width: 0; }
+.event-form .travel-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-2); }
+.event-form .travel .when-said { margin: 0; }
+.event-form .travel .when-said:empty { display: none; }
+.schedule-app .mark-where { max-width: 100%; min-width: 0; white-space: normal; overflow-wrap: anywhere; }
+.schedule-app .mark-where svg { flex: none; }
+.schedule-app .mark-leave { color: var(--ink2); font-variant-numeric: tabular-nums; }
+.schedule-app .ev-where { display: flex; align-items: center; gap: var(--sp-05); min-width: 0; }
+.schedule-app .ev-where svg { flex: none; }
+.schedule-app .ev:is(.sm, .md) .ev-body .ev-where .t { display: block; white-space: nowrap; }
+.schedule-app .ev-way .short { display: none; }
+@container sched-ev (max-width: 112px) { .schedule-app .ev-way .t { display: none; } .schedule-app .ev-way .short { display: block; } }
+@container sched-ev (max-width: 60px) { .schedule-app .ev-way .short { display: none; } }
+.schedule-app .ev-way { position: absolute; left: 1px; right: var(--sp-05); box-sizing: border-box; display: flex; min-width: 0; padding: 0 var(--sp-15); overflow: hidden; border: 1px dashed color-mix(in srgb, var(--k) 45%, transparent); background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--k) 12%, transparent) 0 1px, transparent 1px 6px), color-mix(in srgb, var(--k-wash) 45%, var(--ground)); color: var(--ink2); font-size: var(--fs-micro); line-height: var(--lh-tight); font-variant-numeric: tabular-nums; cursor: pointer; }
+.schedule-app .ev-way.there { bottom: 100%; align-items: flex-start; border-bottom: 0; border-radius: var(--r-sm) var(--r-sm) 0 0; }
+.schedule-app .ev-way.back { top: 100%; align-items: flex-end; border-top: 0; border-radius: 0 0 var(--r-sm) var(--r-sm); }
+.schedule-app .ev-way:hover { background-color: color-mix(in srgb, var(--k-wash) 75%, var(--ground)); }
+.schedule-app .ev.past .ev-way { color: var(--muted); border-color: color-mix(in srgb, var(--k) 25%, transparent); }
+.schedule-app .ev:has(> .ev-way.there) > .ev-body { border-top-left-radius: 0; border-top-right-radius: 0; }
+.schedule-app .ev:has(> .ev-way.back) > .ev-body { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+@media (forced-colors: active) { .schedule-app .ev-way { border-color: CanvasText; } }
+/* ---------------------------------------------------------------- clashes in the coming weeks (ClashesDialog.tsx) */
+.clash-list { display: flex; flex-direction: column; gap: var(--sp-2); }
+.clash-list ul { margin: 0; padding: 0; list-style: none; }
+.clash-list .when-said { margin: 0; color: var(--muted); font-size: var(--fs-sm); }
+.clash-row { display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-3) 0; }
+.clash-row + .clash-row { border-top: 1px solid var(--hair); }
+.clash-row:first-child { padding-top: 0; }
+.clash-when { margin: 0; color: var(--ink2); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+.clash-ev { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; min-height: var(--hit); padding: 0 var(--sp-2); border: 0; border-radius: var(--r-sm); background: var(--fill); color: var(--ink); font: inherit; text-align: start; cursor: pointer; }
+.clash-ev:hover { background: var(--fill2); }
+.clash-ev:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.clash-ev svg { flex: none; color: var(--ink2); }
+.clash-ev .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--fw-medium); }
+.clash-time { flex: none; color: var(--ink2); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.clash-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); margin-top: var(--sp-1); }
+.clash-acts .btn { max-width: 100%; height: auto; min-height: var(--hit-sm); white-space: normal; text-align: start; }
+.clash-done { display: flex; align-items: center; gap: var(--sp-15); margin: 0; padding: var(--sp-1) var(--sp-2); border-radius: var(--r-sm); background: var(--fill); font-size: var(--fs-sm); }
+.clash-done:empty { display: none; }
+.clash-done span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+/* ---------------------------------------------------------------- reminders of an event's own (RemindLine.tsx) */
+.remind-said { display: inline-flex; align-items: center; gap: var(--sp-1); min-width: 0; font-variant-numeric: tabular-nums; }
+.remind-said > svg { flex: none; }
+.remind-body { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-25); min-width: 0; }
+.remind-body > .mini-seg { max-width: 100%; }
+.event-form .remind-body .when-said, .remind-dialog .when-said { margin: 0; color: var(--muted); font-size: var(--fs-sm); }
+.remind-times { display: flex; flex-direction: column; gap: var(--sp-2); width: 100%; min-width: 0; }
+.remind-picks { display: flex; flex-wrap: wrap; gap: var(--sp-15); font-variant-numeric: tabular-nums; }
+.remind-picks .btn[aria-pressed="true"] { font-weight: var(--fw-semibold); }
+.remind-picks .btn[aria-pressed="false"] { color: var(--ink2); }
+.remind-other { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 9em), 1fr)); gap: var(--sp-2); align-items: end; padding: var(--sp-25); border: 1px solid var(--hair); border-radius: var(--r-md); }
+.remind-add { display: inline-flex; gap: var(--sp-1); padding-block-end: var(--sp-05); }
+.remind-usual { display: flex; flex-direction: column; gap: var(--sp-2); width: 100%; box-sizing: border-box; padding-inline-start: var(--sp-3); border-inline-start: 2px solid var(--hair); }
+.remind-off { display: flex; flex-direction: column; gap: var(--sp-2); width: 100%; box-sizing: border-box; padding: var(--sp-25) var(--sp-3); border-radius: var(--r-md); background: var(--hover); font-size: var(--fs-sm); }
+.remind-off p { margin: 0; }
+.remind-off > span { display: flex; flex-wrap: wrap; gap: var(--sp-15); }
+.remind-dialog { display: flex; flex-direction: column; gap: var(--sp-4); }
+.remind-dialog section { display: flex; flex-direction: column; gap: var(--sp-2); }
+.remind-dialog h3 { margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); }
+.remind-now button { padding: 0; border: 0; border-radius: var(--r-sm); background: none; font: inherit; color: var(--ink); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.remind-now button:hover { background: var(--hover); }
+.remind-now button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+/* ---------------------------------------------------------------- several events at once (PickEvents.tsx)
+   Picked is a ring and a tick, not a colour alone. The bar stands under the schedule, so it covers no event. */
+.schedule-app button[data-picked="true"] { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.schedule-app button[data-picked="true"]::after { content: "✓"; position: absolute; inset-block-start: 2px; inset-inline-end: 2px; display: grid; place-items: center; width: 16px; height: 16px; border-radius: var(--r-round); background: var(--ink); color: var(--ground); font-size: var(--fs-micro); line-height: 1; }
+.schedule-app.picking button[data-occ] { position: relative; cursor: pointer; }
+.schedule-app.picking button[data-picked="true"] .marks { visibility: hidden; }
+.schedule-app .pick-bar { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); width: fit-content; max-width: calc(100% - 2 * var(--sp-3)); box-sizing: border-box; margin: var(--sp-2) auto; padding: var(--sp-15) var(--sp-2) var(--sp-15) var(--sp-3); border: 1px solid var(--hair); border-radius: var(--r-lg); background: var(--ground); color: var(--ink); box-shadow: var(--pop-shadow); }
+.pick-n { display: inline-flex; align-items: center; gap: var(--sp-1); margin-inline-end: var(--sp-1); font-size: var(--fs-sm); font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; }
+.pick-locked { color: var(--muted); font-weight: var(--fw-regular); }
+.pick-form { display: flex; flex-direction: column; gap: var(--sp-3); }
+.pick-form p { margin: 0; font-size: var(--fs-sm); }
+.pick-to { font-variant-numeric: tabular-nums; }
+.pick-list { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; border: 1px solid var(--hair); border-radius: var(--r-md); font-size: var(--fs-sm); }
+.pick-list li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 var(--sp-2); padding: var(--sp-15) var(--sp-25); }
+.pick-list li + li { border-top: 1px solid var(--hair); }
+.pick-list .t { min-width: 0; overflow-wrap: anywhere; font-weight: var(--fw-semibold); }
+.pick-list .when { color: var(--muted); font-variant-numeric: tabular-nums; }
+.pick-all { display: flex; align-items: center; gap: var(--sp-1); color: var(--ink2); }
+@container sched-app (max-width: 440px) { .schedule-app .pick-bar { gap: var(--sp-1); padding-inline-start: var(--sp-2); } .schedule-app .pick-bar :is(.btn, .pick-n) > svg { display: none; } }
+
+/* ---------------------------------------------------------------- event templates (TemplatesDialog.tsx, TemplateEdit.tsx, TemplateLine.tsx) */
+:is(.tpl-ghost, .tpl-block).meeting, .tpl-card[data-kind="meeting"] { --k: var(--progress); --k-wash: var(--progress-wash); --k-ink: var(--progress-ink); }
+:is(.tpl-ghost, .tpl-block).brainstorm, .tpl-card[data-kind="brainstorm"] { --k: var(--agent); --k-wash: var(--agent-wash); --k-ink: var(--agent-ink); }
+:is(.tpl-ghost, .tpl-block).build, .tpl-card[data-kind="build"] { --k: var(--ok); --k-wash: var(--ok-wash); --k-ink: var(--ok-ink); }
+:is(.tpl-ghost, .tpl-block).review, .tpl-card[data-kind="review"] { --k: var(--warn-ink); --k-wash: var(--warn-wash); --k-ink: var(--warn-ink); }
+/* The window steps aside while one is held over the days behind it. */
+.mini-dialog.tpl-window, .tpl-window ~ .mini-scrim { transition: opacity var(--dur-layout) ease; }
+:is(.mini-dialog, .mini-scrim).tpl-aside { opacity: 0; pointer-events: none; }
+.tpl-body { display: flex; flex-direction: column; gap: var(--sp-3); container: tpl / inline-size; }
+.tpl-body p { margin: 0; }
+.tpl-hint { color: var(--muted); font-size: var(--fs-sm); }
+.tpl-wait { display: flex; align-items: center; gap: var(--sp-2); margin: 0; padding: var(--sp-6) 0; color: var(--muted); }
+.tpl-list { display: flex; flex-direction: column; gap: var(--sp-2); margin: 0; padding: 0; list-style: none; }
+.tpl-card { position: relative; display: grid; grid-template-columns: auto 104px minmax(0, 1fr) auto; align-items: center; gap: var(--sp-3); padding: var(--sp-2) var(--sp-25) var(--sp-2) var(--sp-15); border-radius: var(--r-lg); background: var(--raised); box-shadow: var(--card-shadow); cursor: grab; user-select: none; -webkit-user-select: none; }
+.tpl-card:hover { background: linear-gradient(var(--hover), var(--hover)), var(--raised); }
+.tpl-card.held { z-index: 1; /* style-ok: the card in hand lies over the next one */ box-shadow: var(--pop-shadow); cursor: grabbing; }
+.tpl-grip { align-self: center; width: 10px; height: 18px; margin-inline: 1px; background: radial-gradient(circle at center, var(--faint) 1.2px, transparent 1.6px) 0 0 / 5px 6px; touch-action: none; }
+.tpl-card:hover .tpl-grip { background-image: radial-gradient(circle at center, var(--ink2) 1.2px, transparent 1.6px); }
+/* A slice of a day, two hours tall, with the event in it. */
+.tpl-prev { position: relative; display: block; height: 64px; overflow: hidden; border-radius: var(--r-md); background: repeating-linear-gradient(to bottom, transparent 0 31px, var(--hair) 31px 32px), var(--ground); box-shadow: inset 0 0 0 1px var(--hair); }
+.tpl-block { position: absolute; inset: 0 var(--sp-1) auto var(--sp-15); display: block; box-sizing: border-box; min-height: 16px; padding: 1px var(--sp-1); overflow: hidden; border-left: 3px solid var(--k); border-radius: var(--r-xs); background: linear-gradient(var(--k-wash), var(--k-wash)), var(--raised); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--k) 26%, transparent); color: var(--k-ink); font-size: var(--fs-micro); line-height: 1.35; }
+.tpl-prev .tpl-block { margin-block: var(--sp-05); max-height: calc(100% - 4px); }
+.tpl-block-t { display: flex; align-items: center; gap: var(--sp-05); min-width: 0; font-weight: var(--fw-semibold); }
+.tpl-block-t svg { flex: none; }
+.tpl-block-t > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tpl-words { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.tpl-name { overflow-wrap: anywhere; font-weight: var(--fw-semibold); }
+.tpl-sub { overflow-wrap: anywhere; color: var(--ink2); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.tpl-brings { display: flex; flex-wrap: wrap; gap: var(--sp-05) var(--sp-25); margin-top: var(--sp-05); color: var(--muted); font-size: var(--fs-sm); }
+.tpl-brings > span { display: inline-flex; align-items: center; gap: var(--sp-1); }
+.tpl-acts { display: flex; align-items: center; gap: var(--sp-1); }
+.tpl-rename { grid-column: 3 / -1; display: flex; align-items: flex-start; gap: var(--sp-2); cursor: auto; }
+.tpl-rename > :first-child { flex: 1; min-width: 0; }
+.tpl-rename-acts { display: flex; gap: var(--sp-1); }
+.tpl-more > summary { padding: var(--sp-1) 0; color: var(--ink2); font-size: var(--fs-sm); font-weight: var(--fw-medium); cursor: pointer; }
+.tpl-more > .tpl-list { margin-top: var(--sp-2); }
+.tpl-said { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--sp-1); color: var(--ink2); font-size: var(--fs-sm); }
+.tpl-said > span { min-width: 0; overflow-wrap: anywhere; }
+.tpl-said.wrong { color: var(--danger-ink); }
+@container tpl (max-width: 460px) {
+  .tpl-card { grid-template-columns: auto minmax(0, 1fr) auto; gap: var(--sp-2); }
+  .tpl-card .tpl-prev { display: none; }
+  .tpl-card .tpl-words { padding-left: var(--sp-2); border-left: 3px solid var(--k, var(--hair2)); }
+  .tpl-rename { grid-column: 2 / -1; flex-direction: column; align-items: stretch; }
+  .tpl-rename-acts { justify-content: flex-end; }
+}
+.tpl-form .tpl-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: var(--sp-2); }
+.tpl-form .tpl-on .hint { margin-bottom: 0; }
+/* Held over the days: where it would land, or beside the pointer. */
+.tpl-ghost { position: fixed; z-index: 60; /* style-ok: over the grid while its window is out of the way */ box-sizing: border-box; display: flex; flex-direction: column; padding: var(--sp-1) var(--sp-15); overflow: hidden; border: var(--bw-md, 1.5px) dashed var(--k); border-left: 3px solid var(--k); border-radius: var(--r-sm); background: linear-gradient(var(--k-wash), var(--k-wash)), var(--ground); box-shadow: var(--pop-shadow); color: var(--k-ink); font-size: var(--fs-sm); line-height: 1.35; pointer-events: none; }
+.tpl-ghost.loose { max-width: 220px; }
+.tpl-ghost-t { flex: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--fw-semibold); }
+.tpl-ghost-when { white-space: nowrap; font-variant-numeric: tabular-nums; }
+/* Under the title of a new event. */
+.tpl-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-15); min-width: 0; margin-top: calc(-1 * var(--sp-1)); font-size: var(--fs-sm); }
+.tpl-line[hidden] { display: none; }
+.tpl-line:not(.chosen) > .btn:only-child { margin-left: calc(-1 * var(--sp-2)); }
+.tpl-lead { color: var(--muted); }
+.tpl-line .tpl-chip { flex: 0 1 auto; min-width: 0; max-width: 100%; }
+.tpl-line > .btn:not(.tpl-chip), .tpl-lead { flex: none; }
+@media (min-width: 480px) { .tpl-line:not(.chosen) { flex-wrap: nowrap; } }
+.tpl-chip-t { min-width: 0; max-width: 20ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tpl-line.chosen { flex-direction: column; align-items: stretch; gap: var(--sp-1); padding: var(--sp-15) var(--sp-15) var(--sp-15) var(--sp-25); border-radius: var(--r-md); background: var(--fill2); }
+.tpl-from { display: flex; align-items: center; gap: var(--sp-15); margin: 0; }
+.tpl-from > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.tpl-line.chosen .mini-check { padding-bottom: var(--sp-05); }
+.schedule-app .bar .new-from { display: inline-flex; margin-left: calc(-1 * var(--sp-1)); }
+@container sched-app (max-width: 640px) { .schedule-app .bar .new-from { display: none; } }
+@media (forced-colors: active) { .tpl-ghost { border-color: Highlight; } .tpl-card { outline: 1px solid CanvasText; } }
+@media (prefers-reduced-motion: reduce) { .mini-dialog.tpl-window { transition: none; } }
+
+/* ---------------------------------------------------------------- recently deleted (DeletedDialog.tsx), in the clothes of the templates' window */
+.del-list { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; container: del / inline-size; }
+.del-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--sp-25); padding: var(--sp-25) 0; border-bottom: 1px solid var(--hair); }
+.del-row:last-child { border-bottom: 0; }
+.del-row[data-kind="meeting"] { --k-wash: var(--progress-wash); --k-ink: var(--progress-ink); }
+.del-row[data-kind="brainstorm"] { --k-wash: var(--agent-wash); --k-ink: var(--agent-ink); }
+.del-row[data-kind="build"] { --k-wash: var(--ok-wash); --k-ink: var(--ok-ink); }
+.del-row[data-kind="review"] { --k-wash: var(--warn-wash); --k-ink: var(--warn-ink); }
+.del-kind { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: var(--r-md); background: var(--k-wash); color: var(--k-ink); }
+.del-words { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.del-ago { color: var(--muted); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.del-ask { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--sp-1) var(--sp-15); font-size: var(--fs-sm); }
+@container del (max-width: 440px) { .del-row { grid-template-columns: auto minmax(0, 1fr); } .del-row > :last-child { grid-column: 2; justify-content: flex-start; } }

@@ -39,6 +39,8 @@ export interface KeptOpts { headless: boolean; tz: number; allow: string[]; via:
 export interface RunState {
   runId: string;
   started: number;
+  /** When this run itself began, when that is not `started`: one that goes on from an earlier run keeps its dates (retryRun.ts). */
+  began?: number;
   /** How long it worked before it stopped to ask. */
   worked: number;
   steps: StepResult[];
@@ -98,7 +100,11 @@ export function endedRecord(r: RunRecord, why: string, of?: number): RunRecord {
 async function endRecord(d: WaitDeps, key: string, runId: string, why: string): Promise<void> {
   const list = await d.get<RunRecord[]>(key);
   if (!Array.isArray(list) || !list.some((r) => r?.id === runId && r.status === "waiting")) return;
-  await d.set(key, list.map((r) => (r.id === runId && r.status === "waiting" ? endedRecord(r, why) : r)));
+  const end = (all: RunRecord[]) => all.map((r) => (r.id === runId && r.status === "waiting" ? endedRecord(r, why) : r));
+  await d.set(key, end(list));
+  // The same in its recipe's whole history (runLog.ts).
+  const its = KEY.runLog + (list.find((r) => r.id === runId)?.recipeId ?? ""), log = await d.get<RunRecord[]>(its);
+  if (Array.isArray(log) && log.some((r) => r?.id === runId)) await d.set(its, end(log));
 }
 
 /** End runs that waited too long, or whose line `also` picks. Returns the ones that still wait. Never fails what called it. */
@@ -129,10 +135,10 @@ async function letGo(d: WaitDeps, runId: string): Promise<void> {
 
 // ---------------------------------------------------------------- keeping one
 
-const sizeOf = (v: unknown) => new TextEncoder().encode(JSON.stringify(v)).length;
+export const sizeOf = (v: unknown) => new TextEncoder().encode(JSON.stringify(v)).length;
 
 /** The steps (0-based) that the question or anything after it uses. */
-function usedLater(recipe: Recipe, from: number): Set<number> {
+export function usedLater(recipe: Recipe, from: number): Set<number> {
   const later = recipe.steps.slice(from).map((s) => [s.each, s.when?.value, s.input]);
   return new Set(pathsIn([later, recipe.prompt]).flatMap((p) => { const n = p === "steps" ? recipe.steps.map((_, i) => i) : [stepOfPath(p)]; return n.filter((x): x is number => x !== undefined); }));
 }
@@ -152,9 +158,9 @@ export async function keepWaiting(d: WaitDeps, w: WaitingRun): Promise<string | 
 }
 
 /** The run as it is given back and kept in the history while it waits. */
-export function waitingOutput(w: Pick<WaitingRun, "runId" | "started" | "worked" | "steps" | "asked" | "opts">, recipeId: string): RunOutput {
+export function waitingOutput(w: Pick<WaitingRun, "runId" | "started" | "began" | "worked" | "steps" | "asked" | "opts">, recipeId: string): RunOutput {
   return {
-    id: w.runId, recipeId, ...(w.opts.routineId ? { routineId: w.opts.routineId } : {}), at: w.started, durationMs: w.worked, via: w.opts.via,
+    id: w.runId, recipeId, ...(w.opts.routineId ? { routineId: w.opts.routineId } : {}), at: w.began ?? w.started, durationMs: w.worked, via: w.opts.via,
     status: "waiting", summary: `Waiting for your answer: ${w.asked.question}`, steps: w.steps, waiting: w.asked,
   };
 }
@@ -195,7 +201,7 @@ export async function answerRun(ctx: Pick<WorkerCtx, "actor" | "task">, input: P
   const read = async () => { const w = readWaiting(await d.get(KEY.waitingRun + runId)); if (!w) throw fail("not_found", NOT_WAITING); return w; };
   const check = (w: WaitingRun) => { if (input?.step !== w.asked.step) throw fail("conflict", "That question was answered already."); };
   let w = await read();
-  let from: Pick<RunRecord, "event" | "after" | "why"> = {}; // what started it, which only its record says
+  let from: Pick<RunRecord, "event" | "after" | "why" | "retryOf"> = {}; // what started it, which only its record says
   check(w);
   const stepAt = w.recipe.steps[w.asked.step] as Recipe["steps"][number];
   const t0 = Date.now();
@@ -208,7 +214,7 @@ export async function answerRun(ctx: Pick<WorkerCtx, "actor" | "task">, input: P
     check(w);
     const key = keyOf({ recipeId: w.recipe.id, ...w.opts });
     const record = (await d.get<RunRecord[]>(key))?.find((r) => r.id === runId) ?? waitingOutput(w, w.recipe.id);
-    from = { ...(record.event ? { event: record.event } : {}), ...(record.after ? { after: record.after } : {}), ...(record.why ? { why: record.why } : {}) };
+    from = { ...(record.event ? { event: record.event } : {}), ...(record.after ? { after: record.after } : {}), ...(record.why ? { why: record.why } : {}), ...(record.retryOf ? { retryOf: record.retryOf } : {}) };
     if (answer === null) {
       await letGo(d, runId);
       await d.set(key, replaceRun(await d.get<RunRecord[]>(key), endedRecord(record, `Stopped at “${stepName(stepAt)}”`, w.recipe.steps.length)));

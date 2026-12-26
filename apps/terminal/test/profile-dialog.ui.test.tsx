@@ -305,7 +305,7 @@ describe("profile form, simple first", () => {
     } finally { done(); }
   });
 
-  it("More options is closed for a new profile and open when Arguments, Environment or Colours has a value", async () => {
+  it("More options is closed for a new profile and open when Arguments, Environment or Theme has a value", async () => {
     const plain: Profile = { id: "plain", name: "Plain", shell: "", args: [], cwd: "", env: {}, scheme: "" };
     const filled: Profile[] = [
       { ...plain, id: "args", name: "With args", args: ["-l"] },
@@ -319,11 +319,11 @@ describe("profile form, simple first", () => {
       expect(more().getAttribute("aria-expanded")).toBe("false");
       expect(visible(fieldLabel("Arguments"))).toBe(false);
       expect(visible(fieldLabel("Environment"))).toBe(false);
-      expect(visible(fieldLabel("Colours"))).toBe(false);
+      expect(visible(fieldLabel("Theme"))).toBe(false);
       await act(() => more().click());
       expect(visible(fieldLabel("Arguments"))).toBe(true);
       expect(visible(fieldLabel("Environment"))).toBe(true);
-      expect(visible(fieldLabel("Colours"))).toBe(true);
+      expect(visible(fieldLabel("Theme"))).toBe(true);
       await act(() => button("Back").click());
       await act(() => button("Edit").click());
       expect(more().getAttribute("aria-expanded")).toBe("false");

@@ -7,10 +7,11 @@ import {
   changeEntry, CHORES_MAX, compareRows, findByName, lastSentence, markDone, nameTaken, newChore, parseLater, parseNote, parsePast, problem, putOffTo, readChore, reminderText, removeEntry, rowOf, summaryText, withFields,
   type Chore, type ChoreFields, type ChoreRow, type PutOff, type PutOffBy,
 } from "./core";
-import { capital, dateText, daysBetween, isDay, localDay } from "./days";
+import { capital, dateText, daysBetween, isDay, localDay, rhythmText } from "./days";
 import { type FileActions, fileActions } from "./fileActions";
 import { doneScreen, dueWidget, findScreen } from "./glances";
 import { choreDates } from "./forSchedule";
+import { type Year, yearOf } from "./year";
 import { remind } from "./remind";
 import { entryProblem, MOVED, ROOM, type SharedValue, waitingFor } from "./shared";
 import { readCopies, readHere } from "@mini/sdk/teamCopy";
@@ -30,6 +31,7 @@ export type Actions = FileActions & {
   "chores.list.v1": { input: { filter?: "due" | "soon" | "all"; place?: string }; output: ChoreList };
   "chores.team.v1": { input: Record<string, never>; output: TeamChores };
   "chores.last.v1": { input: Which & { limit?: number }; output: { chore: ChoreRow; answer: string; history: Entry[]; total: number } };
+  "chores.year.v1": { input: Which & { year?: number }; output: Year };
   "chores.done.v1": { input: Which & { date?: string; note?: string }; output: MayChange & { date: string; already: boolean } };
   "chores.add.v1": { input: AddInput; output: Changed };
   "chores.addmany.v1": { input: { chores: AddInput[] }; output: { added: ChoreRow[]; skipped: string[]; undo?: Undo } };
@@ -163,6 +165,14 @@ export default defineWorker<Actions>({
     const limit = Math.max(1, Math.floor(input.limit ?? 5));
     const history = chore.log.slice(-limit).reverse().map((date) => ({ date, ...(chore.logNotes[date] ? { note: chore.logNotes[date] } : {}) }));
     return { chore: row, answer: lastSentence(row, day), history, total: chore.log.length };
+  },
+
+  // One read for all of them, paused ones too: what was done stays done.
+  async "chores.year.v1"(input, ctx) {
+    const { id, name, year } = input ?? {};
+    if (year !== undefined && !(Number.isInteger(year) && year >= 1900 && year < 2200)) throw problem("Give the year in four digits, like 2026.");
+    const all = await readAll(ctx);
+    return yearOf(id === undefined && name === undefined ? all : pick(all, { id, name }), today(), (c) => rhythmText(c.every, c.unit), year);
   },
 
   async "chores.done.v1"(input, ctx) {

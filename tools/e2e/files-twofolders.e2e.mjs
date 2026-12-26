@@ -69,8 +69,8 @@ try {
     await page.mouse.move(from.x + 60, from.y + 10); await page.mouse.down(); await page.mouse.move(from.x + 90, from.y + 30, { steps: 4 }); await page.mouse.move(to.x + 200, to.y + to.height - 60, { steps: 6 });
     await frame.locator(".drag-move").waitFor(); await snap(page, "two-drag-light-wide");
     await page.keyboard.press("Escape"); await page.mouse.up();
-    // Escape is the browser's to hear; where the mouse let go instead, the question is closed.
-    const asked = frame.getByRole("dialog"); if (await asked.count()) await asked.getByRole("button", { name: "Cancel" }).click();
+    // Escape is the browser's to hear; here the mouse lets go over the other side, where the name is taken: that is asked first.
+    await frame.getByRole("dialog").getByRole("button", { name: "Cancel" }).click(); assert.ok(on("Trip/Route.md"));
   });
   await check("the divider moves with the keyboard and the mouse", async () => {
     const bar = frame.getByRole("separator"), width = async () => (await pane(frame, "left").boundingBox()).width, before = await width();
@@ -88,7 +88,7 @@ try {
     await frame.locator(".mini-chip", { hasText: "Differences" }).click();
     await frame.getByRole("button", { name: "Make them match…" }).click();
     await snap(page, "two-plan-light-wide");
-    await frame.getByRole("radio", { name: "Left to right" }).click(); await frame.getByText("Move 3 extra in the right one to Trash").click();
+    await frame.getByRole("radio", { name: "Left to right" }).click(); await frame.getByRole("checkbox", { name: "Move 3 extra in Backup/Trip to Trash" }).check({ force: true });
     await snap(page, "two-plan-extras-light-wide");
     await frame.locator('.two-diff[data-flip-key="Old notes.md"] [data-way="leave"]').click();
     await frame.getByRole("button", { name: /^Copy \d+ items$/ }).click();

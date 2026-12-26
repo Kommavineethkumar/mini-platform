@@ -1,6 +1,6 @@
 // Single-key shortcuts for the board (docs/research/apps/teamboard.md T2). Pure: the view feeds in a key and what has focus.
 
-export type KeyIntent = "search" | "create" | "view" | "next" | "prev" | "undo" | "help" | "edit" | "filters" | "menu" | "rename" | "select" | "select-to" | "plan";
+export type KeyIntent = "search" | "create" | "view" | "next" | "prev" | "undo" | "help" | "edit" | "filters" | "insights" | "menu" | "rename" | "select" | "select-to" | "plan";
 
 export interface KeyLike { key: string; ctrlKey?: boolean; metaKey?: boolean; altKey?: boolean; isComposing?: boolean }
 export interface TargetLike { tagName?: string; isContentEditable?: boolean; getAttribute?(name: string): string | null }
@@ -26,6 +26,7 @@ export function keyIntent(e: KeyLike, target: TargetLike | null | undefined, s: 
     case "c": return s.canWrite ? "create" : null;
     case "v": return "view";
     case "f": return "filters";
+    case "i": return "insights";
     case "j": return "next";
     case "k": return "prev";
     case "e": return "edit";
@@ -58,8 +59,9 @@ export const SHORTCUTS: { keys: string[]; label: string; write?: boolean }[] = [
   { keys: ["/"], label: "Search tasks" },
   { keys: ["Enter"], label: "From the search, go to the first match" },
   { keys: ["C"], label: "New task in the column you are in", write: true },
-  { keys: ["V"], label: "Switch between board, table and timeline" },
+  { keys: ["V"], label: "Switch between board, table, timeline and calendar" },
   { keys: ["F"], label: "Show or hide filters" },
+  { keys: ["I"], label: "Open insights, or go back from them" },
   { keys: ["J"], label: "Next task" },
   { keys: ["K"], label: "Previous task" },
   { keys: ["←", "→", "↑", "↓"], label: "Go to the card beside, above or below" },
@@ -86,6 +88,17 @@ export const SELECT_SHORTCUTS: typeof SHORTCUTS = [
   { keys: ["Esc"], label: "Clear the selection", write: true },
 ];
 
+/** The calendar: listed with the others while it shows. */
+export const CALENDAR_SHORTCUTS: typeof SHORTCUTS = [
+  { keys: ["←", "→", "↑", "↓"], label: "In the calendar: go to another day" },
+  { keys: ["Enter"], label: "In the calendar: go into the day, or add a task on an empty one" },
+  { keys: ["PgUp", "PgDn"], label: "In the calendar: the month or week before or after" },
+  { keys: [",", "."], label: "In the calendar: the same, from anywhere on the board" },
+  { keys: ["T"], label: "In the calendar: back to today" },
+  { keys: ["Alt", "←", "→"], label: "In the calendar: move the focused task by a day", write: true },
+  { keys: ["Alt", "↑", "↓"], label: "In the calendar: move the focused task by a week", write: true },
+];
+
 /** The week on the board (Labs): listed with the others while it is on. */
 export const WEEK_SHORTCUTS: typeof SHORTCUTS = [
   { keys: [","], label: "In the week: the week before" },
@@ -98,4 +111,14 @@ export const WEEK_SHORTCUTS: typeof SHORTCUTS = [
 export const PLAN_SHORTCUTS: typeof SHORTCUTS = [
   { keys: ["T"], label: "Plan today" },
   { keys: ["Alt", "↑", "↓"], label: "Move a task up or down in Today" },
+];
+
+/** The table's own keys: listed with the others while the tasks are shown as a table. */
+export const TABLE_SHORTCUTS: typeof SHORTCUTS = [
+  { keys: ["←", "→", "↑", "↓"], label: "In the table, go from cell to cell" },
+  { keys: ["Enter"], label: "Change the cell you are on, or just start typing", write: true },
+  { keys: ["F2"], label: "Rename the task in the table", write: true },
+  { keys: ["Shift", "←", "→", "↑", "↓"], label: "Choose several cells" },
+  { keys: ["Delete"], label: "Empty the chosen cells", write: true },
+  { keys: ["Shift"], label: "Hold it and press a heading to sort by one more column" },
 ];

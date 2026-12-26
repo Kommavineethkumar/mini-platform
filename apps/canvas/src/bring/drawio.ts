@@ -5,7 +5,7 @@
 import { htmlText } from "@mini/bring/html";
 import { FileRefusal } from "@mini/bring/text";
 import { inflateRaw } from "@mini/bring/unzip";
-import type { BoxKind, End, Fill, ParentId, ShapeId } from "../model";
+import type { BoxKind, End, Fill, Mark, ParentId, ShapeId } from "../model";
 import { fillFor, strokeFor } from "./colours";
 import { pictureIn } from "./excalidraw";
 import { Making, num, plainWords, type ReadBoard, said, sizeFor } from "./making";
@@ -20,6 +20,8 @@ const PAGE_GAP = 120, PAGE_PAD = 40;
 const SMALL = 14, LARGE = 21;
 /** As many shapes one inside the other as are followed. */
 const DEEP = 60;
+/** What draw.io puts at the end of a line, by its name for it. Any other it draws is an arrow here. */
+const MARK_OF: Readonly<Record<string, Mark>> = { open: "open", openThin: "open", openAsync: "open", oval: "dot", diamond: "diamond", diamondThin: "diamond", cross: "cross", dash: "bar", ERone: "bar" };
 
 interface Geo { x: number; y: number; w: number; h: number; relative: boolean; offset: { x: number; y: number }; from?: { x: number; y: number }; to?: { x: number; y: number }; bends: number }
 interface Cell { id: string; parent: string; value: string; style: ReadonlyMap<string, string>; vertex: boolean; edge: boolean; source: string; target: string; link: string; hidden: boolean; geo: Geo | null }
@@ -211,7 +213,7 @@ function drawPage(m: Making, page: Page & { cells: Cell[] }, at: number | null, 
     const text = wordsOf(c), size = sizeFor(num(style.get("fontSize"), 12), SMALL, LARGE), hidden = inner.hidden || c.hidden;
     const box = { x: here.x - inner.fx, y: here.y - inner.fy, w, h, rot: frame ? 0 : (num(style.get("rotation")) * Math.PI) / 180 };
     const fill: Fill = kind === "text" ? "none" : fillFor(style.get("fillColor"), "neutral"), stroke: Fill = kind === "text" || kind === "sticky" ? "none" : fillFor(style.get("strokeColor"), fill === "none" ? "neutral" : fill);
-    const look = { fill, stroke, text, size, url: linkOf(c), hidden };
+    const look = { fill, stroke, text, size, url: linkOf(c), hidden, ...(style.get("rounded") === "1" ? { corners: "soft" as const } : {}), ...(style.get("shadow") === "1" ? { shadow: true } : {}), ...(style.get("dashed") === "1" ? { dash: "dashed" as const } : {}) };
     let id: ShapeId | null;
     if (pictured) {
       // draw.io leaves "base64" out of a picture it keeps in a style, as a semicolon would end it.
@@ -239,8 +241,11 @@ function drawPage(m: Making, page: Page & { cells: Cell[] }, at: number | null, 
     if (!from || !to || ("shape" in from && "shape" in to && from.shape === to.shape)) { n.dangling++; continue; }
     if (g?.bends) n.bends++;
     const elbow = /orthogonal|elbow|entityRelation|segment|isometric/i.test(style.get("edgeStyle") ?? ""), tip = (key: string, usual: string) => ((style.get(key) || usual) === "none" ? "none" as const : "arrow" as const);
+    const curved = style.get("curved") === "1", dots = /^[01](\.\d+)?\s/.test(style.get("dashPattern") ?? "");
+    const mark = (key: string): Mark | undefined => { const name = style.get(`${key}Arrow`); return name === "block" && style.get(`${key}Fill`) === "0" ? "hollow" : name && Object.hasOwn(MARK_OF, name) ? MARK_OF[name] : undefined; };
     const id = m.line(from, to, p.frame, {
-      route: elbow ? "elbow" : "straight", fromHead: tip("startArrow", "none"), toHead: tip("endArrow", "classic"), stroke: strokeFor(style.get("strokeColor")),
+      curve: curved, dotted: dots, fromMark: mark("start"), toMark: mark("end"),
+      route: elbow || curved ? "elbow" : "straight", fromHead: tip("startArrow", "none"), toHead: tip("endArrow", "classic"), stroke: strokeFor(style.get("strokeColor")),
       line: style.get("dashed") === "1" ? "dashed" : num(style.get("strokeWidth"), 1) >= 3 ? "thick" : undefined, text: wordsOf(c), hidden: p.hidden || c.hidden,
     });
     if (id && c.id) lines.set(c.id, id);

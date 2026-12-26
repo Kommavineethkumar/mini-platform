@@ -90,6 +90,7 @@ pub fn router(state: S, mcp_stub: bool) -> Router {
         .route("/apps", get(list_apps))
         .route("/apps/install", post(install).layer(axum::extract::DefaultBodyLimit::max(PACKAGE_BODY_LIMIT)))
         .route("/apps/install/confirm", post(install_confirm))
+        .route("/apps/storage", get(apps_storage))
         .route("/apps/{id}", get(get_app).delete(uninstall))
         .route("/apps/{id}/uninstall-reviewed", post(uninstall_reviewed))
         .route("/apps/{id}/enable", post(enable_app))
@@ -981,6 +982,12 @@ async fn list_apps(State(s): State<S>, c: Caller, Query(q): Q) -> ApiResult<Json
         app_rows(&s, &ctx, view)
     })
     .await?)
+}
+
+/// The space each app takes on this computer (`app_storage.rs`). It reads folders and the store, so it runs off the worker.
+async fn apps_storage(State(s): State<S>, c: Caller) -> ApiResult<Json<Value>> {
+    c.need_sc()?;
+    ok(off_worker(move || Ok(crate::app_storage::usage(&s)?)).await?)
 }
 
 async fn get_app(State(s): State<S>, c: Caller, Path(id): Path<String>) -> ApiResult<Json<Value>> {
@@ -3788,7 +3795,7 @@ async fn vault_update(State(s): State<S>, c: Caller, Path(id): Path<String>, Jso
 async fn vault_delete(State(s): State<S>, c: Caller, Path(id): Path<String>) -> ApiResult<Json<Value>> {
     c.need_shell()?;
     let v = s.vault()?.clone();
-    blocking(move || v.delete(&id)).await?;
+    blocking(move || v.trash(&id)).await?;
     ok(json!({}))
 }
 

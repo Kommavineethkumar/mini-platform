@@ -1,6 +1,6 @@
 // Remote's root: picks the transport (inside Mini, or a phone opened from a pairing link), then the layout
 // (Touch Bar strip, Control Deck, or the phone remote) from the slot and the room it has.
-import { render, type ComponentType } from "preact";
+import { render } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { useExit, useFocusScope } from "@mini/kit";
 import { mini as sdkMini, type Mini, type MiniPoint } from "@mini/sdk";
@@ -10,34 +10,12 @@ import type { RemoteSnapshot } from "../protocol";
 import { ActionSheet } from "./ActionSheet";
 import { ConnBanner } from "./bits";
 import { NoticePill } from "./NoticePill";
+import { usePages } from "../pages/usePages";
 import { watchPointParts } from "../pointParts";
+import { lazyComponent } from "./lazy";
 import { linkStore, miniStore, useRemote, type PrefStore, type RemoteCtl, type SheetRequest } from "./state";
 import { SentStrip, SentToPhone, useSentToPhone } from "./SentToPhone";
 import { TouchBar } from "./TouchBar";
-
-type LazyComponent<P extends object> = ComponentType<P> & { preload: () => Promise<ComponentType<P>> };
-
-function lazyComponent<P extends object>(load: () => Promise<ComponentType<P>>): LazyComponent<P> {
-  let cached: ComponentType<P> | null = null;
-  let pending: Promise<ComponentType<P>> | null = null;
-  const preload = () => {
-    if (cached) return Promise.resolve(cached);
-    pending ??= load().then((c) => { cached = c; return c; }, (err) => { pending = null; throw err; });
-    return pending;
-  };
-  const Lazy = function LazyComponent(props: P) {
-    const [Comp, setComp] = useState<ComponentType<P> | null>(() => cached);
-    useEffect(() => {
-      if (cached) { setComp(() => cached); return; }
-      let live = true;
-      preload().then((c) => { if (live) setComp(() => c); }, () => {});
-      return () => { live = false; };
-    }, []);
-    return Comp ? <Comp {...props} /> : null;
-  } as LazyComponent<P>;
-  Lazy.preload = preload;
-  return Lazy;
-}
 
 const Deck = lazyComponent(() => import("./Deck").then((m) => m.Deck));
 const Mobile = lazyComponent(() => import("./Mobile").then((m) => m.Mobile));
@@ -105,6 +83,7 @@ export interface RemoteAppProps {
 
 export function RemoteApp({ source, store, mini, slot, settings }: RemoteAppProps) {
   const ctl = useRemote({ source, store, slot: slot ?? null, settings: settings ?? null });
+  const pages = usePages(ctl, store.pages);
   const [stripPref, setStripPrefState] = useState(readStrip);
   const [pairOpen, setPairOpen] = useState(() => asksToPair(mini?.view?.params));
   useEffect(() => mini?.on?.("params", (p: unknown) => { if (asksToPair(p)) setPairOpen(true); }), [mini]);
@@ -184,23 +163,25 @@ export function RemoteApp({ source, store, mini, slot, settings }: RemoteAppProp
   const toPhone = inMini ? <SentToPhone s={sent} onPair={onPair} /> : null;
 
   // A press that went well is a tick on its button for a moment, and nothing a screen reader hears. What needs more words is a notice.
-  const done = !ctl.notice && Object.entries(ctl.feedback).some(([key, f]) => f === "ok" && !key.startsWith("req:"));
+  // A step of a person's own button is no end of it: My buttons says how that goes, and on the bar only its end is said.
+  const done = !ctl.notice && Object.entries(ctl.feedback).some(([key, f]) => f === "ok" && !key.startsWith("req:") && !key.startsWith("page:"));
+  const own = layout === "strip" ? pages.runs.all[0] : undefined;
 
   // The phone layout has its own main part, between its header and its tabs.
   const Root = layout === "mobile" ? "div" : "main";
   return (
     <Root class={`remote layout-${layout} via-${source.via}${ctl.loaded ? "" : " loading"}`} data-layout={layout}>
       {layout !== "mobile" && <h1 class="sr-only">Remote</h1>}
-      {layout === "mobile" ? <Mobile ctl={ctl} onPair={onPair} top={toPhone} /> : layout === "strip" && inMini && sent.arrival ? <SentStrip s={sent} onPair={onPair} /> : (
+      {layout === "mobile" ? <Mobile ctl={ctl} onPair={onPair} top={toPhone} pages={pages} /> : layout === "strip" && inMini && sent.arrival ? <SentStrip s={sent} onPair={onPair} /> : (
         <>
-          <TouchBar ctl={ctl} layout={layout} onPair={onPair} onExpand={onExpand} expandLabel={expandLabel} onDetach={onDetach} />
-          {layout === "deck" && <Deck ctl={ctl} top={toPhone} />}
+          <TouchBar ctl={ctl} layout={layout} onPair={onPair} onExpand={onExpand} expandLabel={expandLabel} onDetach={onDetach} pages={pages} />
+          {layout === "deck" && <Deck ctl={ctl} top={toPhone} pages={pages} />}
         </>
       )}
       {layout !== "mobile" && ctl.conn !== "live" && ctl.conn !== "unpaired" && <ConnBanner conn={ctl.conn} detail={ctl.connError} onRetry={() => void source.refresh()} />}
       {sheetModal}
       {pairOpen && <PairingModal ctl={ctl} waiting={inMini ? sent.items : undefined} onClose={() => setPairOpen(false)} />}
-      <p class="sr-only" role="status">{done ? "Done." : ""}</p>
+      <p class="sr-only" role="status">{done ? "Done." : own?.state === "done" ? `${own.button.label}: Done.` : ""}</p>
       <NoticePill notice={ctl.notice} />
     </Root>
   );

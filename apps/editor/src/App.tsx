@@ -142,6 +142,8 @@ import { useSetAside } from "./setaside/useSetAside";
 import { ConflictStatus } from "./conflicts/ConflictStatus";
 import { useClash, useConflicts } from "./conflicts/useConflicts";
 import { useGuides } from "./guides/useGuides";
+import { useWriting } from "./writing/useWriting";
+import { COLOUR_KEY, useColours } from "./colours/useColours";
 import { useIndent } from "./indent/useIndent";
 import { useSayEdit } from "./sayedit/useSayEdit";
 import { BranchCount } from "./commit/BranchCount";
@@ -155,6 +157,8 @@ import { NameActions, NamesBack, NamesPanel } from "./names/NamesViews";
 import { type Names, useNames } from "./names/useNames";
 import { NEAR_KEY, nearWords, useNearTests } from "./neartests/useNearTests";
 import { STORY_KEY, useStory } from "./linestory/useStory";
+import { PathBar } from "./wayfinding/PathBar";
+import { BOOKMARK_KEY, BOOKMARKS_KEY, useWayfinding } from "./wayfinding/useWayfinding";
 import { lightLines, useCodeNotes } from "./codenotes/useCodeNotes";
 import { afterComeBack, cameBack, FOLDER_CAP, folderTakenBanner, folderTakenLine, type AccessWord, type Held, libraryTarget, nextTaken, STORAGE_CAP, storageTakenLine } from "./accessTaken";
 
@@ -213,6 +217,8 @@ const LazyTaskChip = lazyModule(() => import("./tasks/TaskChip").then((m) => m.T
 const LazyStoryCard = lazyModule(() => import("./linestory/StoryCard").then((m) => m.StoryCard));
 const LazyTodosViews = lazyModule(() => import("./todos/TodosViews").then((m) => m.TodosViews));
 const LazyTaskViews = lazyModule(() => import("./tasks/TaskViews").then((m) => m.TaskViews));
+/** Every bookmark, by file (./wayfinding): loads the first time the list opens. */
+const LazyBookmarks = lazyModule(() => import("./wayfinding/BookmarksPanel").then((m) => m.BookmarksPanel));
 /** Where you left off in the code (Labs, ./leftoff): loads when there is something to say. */
 const LazyLeftOff = lazyModule(() => import("./leftoff/LeftOffCard").then((m) => m.LeftOffCard));
 /** The Markdown renderer serves only Preview and agent answers, so it loads with the first Markdown tab or question, not with the editor. */
@@ -595,6 +601,18 @@ export function App() {
   const trail = useTrail({
     view, front: activeRef, shows: (p) => states.current.has(p), usable: (p) => !p.startsWith("draft:") || tabsRef.current.some((t) => t.path === p),
     open: (p, at) => openFile(p, at), moved: () => namesRef.current?.moved(),
+  });
+
+  /** Finding your way in a long file (./wayfinding): the path over the text, the lines that stay at the top, the overview and the bookmarks. */
+  const way = useWayfinding({
+    view, active: activeRef, front: tabs.find((t) => t.path === active && t.kind === "text")?.path ?? null, name: tabs.find((t) => t.path === active)?.name, workspace: () => wsRef.current,
+    held: () => takenRef.current.includes(STORAGE_CAP), stateOf: (p) => stateOf(p), savedOf: (p) => saved.current.get(p), shows: textShows, open: (p, at) => openFile(p, at),
+    clearWay: () => { setQuick(false); setFind(null); setParts(null); setVersions(null); setAskMenu(null); setMoreMenu(null); lines.close(); leaveChanges.current(); },
+  }, quick || find !== null || parts !== null || versions !== null || lines.open);
+  /** Colours in code (./colours): a swatch before each one, and its picker. */
+  const colours = useColours({
+    view, active: activeRef, front: tabs.find((t) => t.path === active && t.kind === "text")?.path ?? null, lang: tabs.find((t) => t.path === active)?.lang ?? null, shows: textShows, workspace: () => wsRef.current,
+    held: () => takenRef.current.includes(STORAGE_CAP), folderHeld: folderTaken, index, loadIndex: () => loadIndex(),
   });
 
   // ------------------------------------------------------------------ editor view
@@ -1609,7 +1627,7 @@ export function App() {
     });
     moveKeys(states.current, from, to); moveKeys(saved.current, from, to);
     closed.current.moved(from, to);
-    trail.renamed((p) => movedPath(p, from, to) ?? p);
+    trail.renamed((p) => movedPath(p, from, to) ?? p); way.renamed(from, to);
     together.now.current?.renamed((p) => movedPath(p, from, to));
     tabsRef.current = next.slice(0, here); setTabs(tabsRef.current);
     desks.moved(move); desks.movedStored(from, to);
@@ -1765,7 +1783,7 @@ export function App() {
         const clean = current.doc.eq(state.doc);
         store.created(wsRef.current, path);
         states.current.delete(draftPath); states.current.set(path, current); saved.current.set(path, state.doc); changes.begin(path, state.doc); taskCode.saved(path, null, state.doc);
-        seamFollow.current.rename(draftPath, path); two.renamed(draftPath, path); trail.renamed((p) => (p === draftPath ? path : p));
+        seamFollow.current.rename(draftPath, path); two.renamed(draftPath, path); trail.renamed((p) => (p === draftPath ? path : p)); way.renamed(draftPath, path);
         const named = (t: Tab): Tab => t.path === draftPath ? { ...t, path, name: basename(path), draft: false, dirty: !clean } : t;
         tabsRef.current = tabsRef.current.map(named);
         setTabs(tabsRef.current); desks.moved(named);
@@ -2086,7 +2104,7 @@ export function App() {
    */
   const followMove = (move: KinMove): Promise<void> => {
     const kv = mini.kv, seq = contextSeq.current, ws = wsRef.current;
-    if (move.workspace === ws) { taskCode.moved(move.from, move.to); codeTodos.moved(move.from, move.to); }
+    if (move.workspace === ws) { taskCode.moved(move.from, move.to); codeTodos.moved(move.from, move.to); way.renamed(move.from, move.to); }
     if (move.workspace === ws) trail.renamed((p) => (tabsRef.current.some((t) => t.path === p) ? p : movedPath(p, move.from, move.to) ?? p));
     if (!kv || move.workspace !== ws) return Promise.resolve();
     return inTurn(async () => {
@@ -2945,6 +2963,8 @@ export function App() {
     if (autosaveOn()) autosaver.touch(path);
     two.edited();
   };
+  /** Markdown writing tools (./writing): the formatting bar, and what Enter, Tab, pictures and links by name do in the text. */
+  const writing = useWriting({ view, active: activeRef, tab: isMd ? tab : undefined, shown: showEditor, index, loadIndex, state: stateOf, change: changeBuffer, made: refreshTree });
   const addLiveTab = async (path: string, name: string, text: string): Promise<boolean> => {
     const seq = contextSeq.current, core = loadedEditorCore() ?? await loadEditorCore(), lang = langOf(name, text);
     if (!live(seq)) return false;
@@ -3061,7 +3081,7 @@ export function App() {
   const stainHere = useMemo(() => ((showEditor || shown === "table") && tab && stainMarks.length ? stainLineOf(stateOf(tab.path)?.doc.toString() ?? "", stainMarks) : undefined), [showEditor || shown === "table", active, rev, stainMarks]);
   useEffect(() => { if (isMd) void LazyMarkdown.preload().catch(() => {}); }, [isMd]);
   /** The laid-out page is for using too: its links open files and headings, and a press on a task ticks it in the text. */
-  const followLink = usePreviewLinks({ path: tab?.path ?? "", text: bufferText, root: rootRef, openFile });
+  const followLink = usePreviewLinks({ path: tab?.path ?? "", text: bufferText, root: rootRef, openFile, view, redraw: () => setRev((r) => r + 1) });
   const tickTask = (line: number, checked: boolean, box: HTMLInputElement) => {
     if (tickIn(view.current, line, bufferText.split("\n")[line - 1], checked)) setRev((r) => r + 1);
     else box.checked = !checked;
@@ -3297,7 +3317,7 @@ export function App() {
         <div class="phead" data-mini-region="toolbar" data-mini-region-label="Toolbar">
           <IconButton icon="sidebar" label={showTree ? "Hide files" : "Show files"} onClick={toggleTree} />
           {!shell && <><Icon name="code" size={14} /><span class="crumb">Editor</span></>}
-          {tab && <>{!shell && <span class="crumb">/</span>}<span class="path" title={tab.draft ? tab.name : tab.path}>{crumbs.length > 1 && <span class="dirs"><bdi>{crumbs.slice(0, -1).map((c, i) => <Fragment key={i}><span class="dir">{c}</span><span class="sep"> ›{i < crumbs.length - 2 ? " " : ""}</span></Fragment>)}</bdi></span>}<b><FileName name={crumbs[crumbs.length - 1] ?? ""} /></b></span></>}
+          {tab && <>{!shell && <span class="crumb">/</span>}<PathBar key={tab.path} path={tab.path} name={tab.name} draft={!!tab.draft} way={way} text={showEditor} view={view} onOpen={(p) => void openFile(p).catch(() => {})} list={(dir) => (dirs[dir]?.entries ? Promise.resolve(dirs[dir].entries) : folderGone ? Promise.reject(new Error("This folder can't be read until access comes back.")) : fsx.list(dir))} /></>}
           {comments && tab && !compact && <LazyCommentPeople desk={comments} />}
           {!tab && <span style={{ flex: 1 }} />}
           {dirtyTab && <Button size="sm" kind="primary" onClick={() => void save()} disabled={saving.has(tab.path)}>{saving.has(tab.path) ? "Saving…" : tab.unavailable && !tab.missing ? "Save a copy" : "Save"}</Button>}
@@ -3357,6 +3377,7 @@ export function App() {
           setReview(null);
         }} /></div>}
 
+        {writing.bar}
         <div ref={bodyRef} class={two.second ? "body beside two" : both ? "body beside" : "body"} style={two.second ? { "--beside-part": two.part } : both ? { "--beside-part": beside.part } : undefined} data-mini-region="editor-area" data-mini-region-label="Editor area">
           <div ref={host} class={`cm-host${showEditor ? "" : " off"}`} data-mini-region="off" />
           {both && <LazyBesidePane key={tab.path} name={tab.name} view={() => view.current} beside={beside} onFile={followLink} onLink={(url) => openLink(url, pinsRef.current.has(tab.path) ? tab.path : undefined)} stain={stainMarks.length ? stainMarks : undefined} block={pageCommands} />}
@@ -3445,6 +3466,8 @@ export function App() {
           )}
 
           {partsLab && tab && isText && parts === tab.path && shown !== "preview" && shown !== "diff" && shown !== "outline" && shown !== "log" && view.current && <LazyParts key={tab.path} view={view.current} name={tab.name} onClose={() => { trail.release(); setParts(null); }} />}
+          {showEditor && colours.picker}
+          {way.open && <LazyBookmarks way={way} front={active} held={folderGone} nameOf={(p) => desks.tab(p)?.name ?? basename(p)} />}
           {lines.open && showEditor && view.current && <LazyLinesPanel view={view.current} onDone={lines.say} onClose={lines.close} />}
           {showEditor && sel && !say.up && !lines.open && !quick && !parts && find === null && !names.panel && (
             <Toolbar roving={false} surface role="toolbar" label={tab && isMarkdownPath(tab.path) ? "Selection" : comments || keepInBar ? "Selected lines" : "Ask the Agent about the selection"} class="sel-actions" toolbarRef={selBar} data-mini-region="selection-actions" data-mini-region-label="Selection actions">
@@ -3533,6 +3556,9 @@ export function App() {
           <Rare n={3}>{git.ready && frontFile && view.current && <MenuItem icon="history" onClick={() => { setMoreMenu(null); setVersions(frontFile); }}>Earlier versions</MenuItem>}</Rare>
           <Rare n={2}>{localSite && <MenuItem icon="globe" sub={localSite.label} onClick={() => { setMoreMenu(null); openSiteBeside(localSite); }}>See your site beside</MenuItem>}</Rare>
           <Rare n={13}>{showEditor && <MenuItem icon="cursor" shortcut={formatShortcut("Mod+G")} onClick={() => { setMoreMenu(null); const v = view.current; if (v) { v.focus(); loadedEditorCore()?.gotoLine(v); } }}>Go to line</MenuItem>}</Rare>
+          <Rare n={16}>{showEditor && isText && colours.here && <MenuItem icon="wand" shortcut={formatShortcut(COLOUR_KEY)} onClick={() => { setMoreMenu(null); requestAnimationFrame(colours.open); }}>Pick a colour</MenuItem>}</Rare>
+          <Rare n={14}>{showEditor && isText && <MenuItem icon="bookmark" shortcut={formatShortcut(BOOKMARK_KEY)} onClick={() => { setMoreMenu(null); requestAnimationFrame(way.toggle); }}>Bookmark this line</MenuItem>}</Rare>
+          <Rare n={7}>{way.store.count() > 0 && <MenuItem icon="list" shortcut={formatShortcut(BOOKMARKS_KEY)} onClick={way.openList}>Bookmarks</MenuItem>}</Rare>
           <Rare n={5}>{lineStory.on && showEditor && frontFile && <MenuItem shortcut={formatShortcut(STORY_KEY)} onClick={() => { setMoreMenu(null); requestAnimationFrame(lineStory.tell); }}>Why is this line here?</MenuItem>}</Rare>
           {placeBack && <MenuItem icon="left" shortcut={formatShortcut(backKey())} sub={placeWords(placeBack)} onClick={() => { setMoreMenu(null); void trail.go(-1); }}>Back</MenuItem>}
           {placeAhead && <MenuItem icon="right" shortcut={formatShortcut(forwardKey())} sub={placeWords(placeAhead)} onClick={() => { setMoreMenu(null); void trail.go(1); }}>Forward</MenuItem>}
@@ -3581,6 +3607,7 @@ export function App() {
             <MenuItem icon="pin" check={pinnedNow} onClick={() => { setMoreMenu(null); void togglePin(); }}>{pinnedNow ? "Unpin this file" : "Pin this file"}</MenuItem>
           </>}
           <Rare n={15}>{setup.offered && <MenuItem icon="columns" onClick={() => { setMoreMenu(null); setup.show(); }}>Compare how projects are set up</MenuItem>}</Rare>
+          <Rare n={4}>{writing.row(() => setMoreMenu(null))}</Rare>
           <Rare n={19}><MenuItem icon="keyboard" onClick={() => { setMoreMenu(null); setKeysOpen(true); }}>Keyboard shortcuts</MenuItem></Rare>
           {runnable.length > 0 && <MenuSep />}
           {runnable.length > ROWS_INLINE

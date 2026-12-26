@@ -191,7 +191,7 @@ export function TwoView({ workspace, narrow, jobs, available, compareTwo, keys, 
       <Button size="sm" kind="ghost" onClick={swap}>Swap sides</Button>
       <IconButton icon="x" label="Close two folders" onClick={leave} />
     </header>
-    {narrow && !comparing && <div class="two-switch"><Segmented kind="choice" label="Folder to show" value={side} onChange={setSide} items={(["left", "right"] as const).map((value) => ({ value, label: <span class="two-tab" data-two-side={value} data-two-drop={panes[value].path} data-two-over={drag.over?.side === value && value !== side ? "" : undefined}><Icon name="folder" size={13} /><b>{names[value]}</b></span> }))} /></div>}
+    {narrow && !comparing && <div class="two-switch"><Segmented kind="choice" label="Folder to show" value={side} onChange={setSide} items={(["left", "right"] as const).map((value) => ({ value, label: <span class="two-tab" data-two-side={value} data-two-drop={panes[value].path} data-two-over={drag.over?.side === value && value !== side ? "" : undefined}><Icon name="folder" size={13} /><b>{to[value]}</b></span> }))} /></div>}
     {comparing ? <CompareView looking={looking} left={left.path} right={right.path} narrow={narrow} busy={running} onAgain={compare} onGo={makeMatch} onOpen={open} compareTwo={compareTwo} />
       : <div class="two-body" style={{ "--two-part": part }}>{narrow ? draw(side) : <>{draw("left")}<Divider part={part} onPart={setPart} names={[names.left, names.right]} />{draw("right")}</>}</div>}
     <div class="two-under">

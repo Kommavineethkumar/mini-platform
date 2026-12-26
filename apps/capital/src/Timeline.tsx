@@ -7,11 +7,12 @@ import { categoryName, type Row } from "./core";
 import type { Busy } from "./day/around";
 import { EventRow, MoreEvents } from "./day/EventRow";
 import { clockAt, DAY, freeWords, type Gap, minutesOf, rangeWords, timeline, type TimelineRow, toMinutes, type Work } from "./dayTime";
+import { ProjectTag } from "./projects/parts";
 import { ItemRow } from "./ItemRow";
 import { clockWord } from "./planTimes";
 
 /** An hour's status in plain words; an unknown one shows as it is. */
-const HOUR_WORDS: Record<string, string> = { planned: "Planned", completed: "Completed" };
+const HOUR_WORDS: Record<string, string> = { planned: "Planned", completed: "Closed" };
 
 type Drawn = TimelineRow | { kind: "ghost" };
 /** The rows with the dry run's ghost hour where it would go. */
@@ -22,8 +23,8 @@ function withGhost(rows: TimelineRow[], mark: DryMark | null): Drawn[] {
   return at < 0 ? [...rows, { kind: "ghost" }] : [...rows.slice(0, at), { kind: "ghost" }, ...rows.slice(at)];
 }
 
-export function Timeline({ hours, today, now, work, dryMark, events, onEvent, placed, actions, edit, onPlanAt }: {
-  hours: Row[]; today: string; now: Date; /** The hours worked today. */ work: Work; dryMark: DryMark | null;
+export function Timeline({ hours, workingOn, today, now, work, dryMark, events, onEvent, placed, actions, edit, onPlanAt }: {
+  hours: Row[]; /** The hour being worked on, by its id. */ workingOn?: string; today: string; now: Date; /** The hours worked today. */ work: Work; dryMark: DryMark | null;
   /** The day's events, and what a press on one does. */
   events: readonly Busy[]; onEvent: () => void;
   /** Where an hour stands on the schedule, in a few words; "" for nowhere. */
@@ -46,7 +47,7 @@ export function Timeline({ hours, today, now, work, dryMark, events, onEvent, pl
     const h = r.hour, on = placed(h), form = edit(h);
     return <ItemRow key={h.id} editing={!!form} state={String(h.status)} data-row={String(h.id)} data-flip-key={String(h.id)} class={`cap-row${h.status === "completed" ? " is-done" : ""}${dryMark?.id === h.id ? " dry-mark" : ""}`}>{form || <>
       <div class="row-main"><strong><span class="time">{clockWord(h.startTime)}</span> · {String(h.intention)}</strong>{r.now && <span class="badge-new">Now</span>}
-        <p>{HOUR_WORDS[String(h.status)] ?? String(h.status)} · {categoryName(h.category)}{on && ` · ${on}`}{h.status === "completed" && typeof h.score === "number" && typeof h.focus === "number" ? ` · Value ${h.score} of 5, focus ${h.focus} of 5` : ""}</p></div>
+        <p>{h.id === workingOn ? "Working on it now" : HOUR_WORDS[String(h.status)] ?? String(h.status)} · {categoryName(h.category)}{on && ` · ${on}`}{h.status === "completed" && typeof h.score === "number" && typeof h.focus === "number" ? ` · Value ${h.score} of 5, focus ${h.focus} of 5` : ""}<ProjectTag row={h}/></p></div>
       <div class="row-acts">{actions(h)}</div>
     </>}</ItemRow>;
   })}</>;

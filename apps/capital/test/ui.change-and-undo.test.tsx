@@ -205,7 +205,7 @@ it("reads today's hours in time order, with the time now between the ones behind
   keep("late", { startTime: "15:00", intention: "Later" }); keep("done", { intention: "Earlier", status: "completed", score: 4, focus: 5 }); keep("mid", { startTime: "09:00", intention: "Middle" });
   await open();
   expect(rows()).toEqual(["8:00 AM · Earlier", "9:00 AM · Middle", "3:00 PM · Later"]);
-  expect(host.querySelector("article p")?.textContent).toBe("Completed · Learning · Value 4 of 5, focus 5 of 5");
+  expect(host.querySelector("article p")?.textContent).toBe("Closed · Learning · Value 4 of 5, focus 5 of 5");
   const line = host.querySelector(".now-line");
   expect(plain(line?.nextElementSibling?.textContent)).toContain("11:00 AM – 3:00 PM · 4 free hours");
   expect(line?.nextElementSibling?.nextElementSibling?.textContent).toContain("Later");
@@ -319,11 +319,12 @@ it("the undo key works from the empty field that a removed hour leaves the keybo
   expect(rows()).toEqual(["10:00 AM · Draft"]);
 });
 
-it("a section opened with a key keeps the keyboard, and so does Start Focus timer", async () => {
+it("a section opened with a key keeps the keyboard, and so does the page of an hour that is started", async () => {
   keep("a", { startTime: "10:00", intention: "Draft" });
   await open(); await drawn();
-  await keyed("Start Focus timer for Draft");
-  expect(focused()).toBe("Start Focus timer for Draft");
+  await keyed("Start Draft");
+  await drawn();
+  expect(focused()).toBe("Start");
   await key({ key: "3", code: "Digit3", altKey: true });
   expect(focused()).toBe("Backlog");
   expect(document.activeElement?.getAttribute("aria-current")).toBe("page");

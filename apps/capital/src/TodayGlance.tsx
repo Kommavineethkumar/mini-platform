@@ -2,7 +2,7 @@ import { RollingFigures } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { useEffect, useState } from "preact/hooks";
 import type { Row } from "./core";
-import { currentHour, daySoFar, daySummary, dayOf, type QuickIntention, topIntentions } from "./todayGlanceModel";
+import { currentHour, daySoFar, dayOf, type QuickIntention, topIntentions } from "./todayGlanceModel";
 import "./today-glance.css";
 
 const minutes = (n: number) => `${n} ${n === 1 ? "minute" : "minutes"}`;
@@ -21,14 +21,14 @@ export function useMinute(): number {
 }
 
 /** The hour in progress: what it is for, and how much of it is left, refreshed each minute. */
-export function NowCard({ hours, onClose }: { hours: Row[]; onClose?: (hour: Row) => void }) {
+export function NowCard({ hours, onClose, onStart }: { hours: Row[]; onClose?: (hour: Row) => void; /** To its page, with its time running. */ onStart?: (hour: Row) => void }) {
   const now = useMinute();
   const live = currentHour(hours, now);
   if (!live) return null;
   const left = `${minutes(live.remaining)} left`;
   return <section class="now-card" data-flip-key="now" aria-label="Current hour">
     <p class="now-head"><span class="now-label">Now</span><strong>{String(live.hour.intention)}</strong>
-      {onClose && <button type="button" class="now-close" aria-label={`Close out ${String(live.hour.intention)} now`} onClick={() => onClose(live.hour)}>Close out</button>}</p>
+      <span class="now-acts">{onClose && <button type="button" class="now-close" aria-label={`Close out ${String(live.hour.intention)} now`} onClick={() => onClose(live.hour)}>Close out</button>}{onStart && <button type="button" aria-label={`Start ${String(live.hour.intention)} now`} onClick={() => onStart(live.hour)}>Start</button>}</span></p>
     <progress max={60} value={live.elapsed} aria-label="Time used this hour" aria-valuetext={`${minutes(live.elapsed)} in, ${left}`} />
     <p class="now-meta quiet"><span>{minutes(live.elapsed)} in</span><span>{left}</span></p>
   </section>;
@@ -46,21 +46,9 @@ export function IntentionChips({ hours, intention, onPick, first }: { hours: Row
 
 const count = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
-/** One quiet line over today's timeline: hours planned and closed, with a small badge on the first hour of the day. */
+/** One quiet line over today's timeline once something is closed: how far the day has come. Until then the number beside "Timeline" says it. */
 export function TodaySoFar({ hours }: { hours: Row[] }) {
-  const day = dayOf(new Date());
-  const { planned, closed } = daySoFar(hours, day);
-  const [copied, setCopied] = useState(false);
-  useEffect(() => {
-    if (!copied) return;
-    const id = setTimeout(() => setCopied(false), 1500);
-    return () => clearTimeout(id);
-  }, [copied]);
-  if (planned === 0) return null;
-  const copy = () => {
-    if (!navigator.clipboard?.writeText) return;
-    navigator.clipboard.writeText(daySummary(hours, day)).then(() => setCopied(true), () => {});
-  };
-  return <p class="so-far quiet"><span><RollingFigures text={`Today so far: ${count(planned, "hour")} planned · ${closed} closed`}/></span>{planned === 1 && <span class="badge-new">First hour</span>}
-    <button type="button" class="so-far-copy" onClick={copy}>{copied ? "Copied" : "Copy today's summary"}</button><span class="sr-only" role="status">{copied ? "Today's summary copied." : ""}</span></p>;
+  const { planned, closed } = daySoFar(hours, dayOf(new Date()));
+  if (closed === 0) return null;
+  return <p class="so-far quiet"><RollingFigures text={`Today so far: ${closed} of ${count(planned, "hour")} closed`}/></p>;
 }

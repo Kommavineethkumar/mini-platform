@@ -14,6 +14,8 @@ import { dateInput, dayOfInput, minuteOfInput, parsePeople, timeInput, type Draf
 import { shortLength } from "./lengths";
 import { LIMITS, addDays, atMinute, expandEvents, startOfDay, type Person, type ScheduleEvent, type Span, type Stored } from "./model";
 import type { Said } from "./replies";
+import { cleanWhere } from "./where";
+import { WhereLine } from "./WhereView";
 import {
   OPEN_MAX, SUITS, SUIT_LABEL, TIMES_MAX, TIMES_MIN, WHICH_ROOM, allAnswered, answersId, answersProblem, bestSaid, carried, eventAt, firstTimes, invitedAt, nameOf,
   openQuestions, progressSaid, questionId, questionProblem, readAnswers, rowProblem, staleWhich, tallyOf, validWhich, waitingSaid,
@@ -398,6 +400,7 @@ export function WhichTimeDialog({ which, tally, made, me, now, hour12, busyThen,
           })}
         </ul>
         {many && <Button size="sm" kind="ghost" expanded={all} onClick={() => setAll(!all)}>{all ? "Show fewer names" : "Show every name"}</Button>}
+        {t.value.where && <WhereLine where={t.value.where} at={null} way={null} hour12={hour12} />}
         {t.value.notes && <Disclosure title="Notes"><p class="which-notes">{t.value.notes}</p></Disclosure>}
         {problem && <ErrorNote error={problem} />}
         {t.pending && which.offline && <p class="which-say">Not sent yet. It goes out when you are back online.</p>}
@@ -425,6 +428,8 @@ export interface AskTimesProps {
   away: readonly Away[];
   /** What the team keeps free of meetings. */
   kept: readonly KeptTime[];
+  /** The way to this person's events and back (travel.ts): no time is suggested then. */
+  travel?: readonly Span[];
   now: number;
   hour12: boolean;
   /** The person's own working hours (workHours.ts), for the times it starts out with. */
@@ -435,7 +440,7 @@ export interface AskTimesProps {
   onBack: (typed: Pick<Draft, "title" | "people">) => void;
 }
 
-export function AskTimesDialog({ draft, chosen, me, known, audience, stored, shared, away, kept, now, hour12, hours, busyThen, onAsk, onBack }: AskTimesProps) {
+export function AskTimesDialog({ draft, chosen, me, known, audience, stored, shared, away, kept, travel = [], now, hour12, hours, busyThen, onAsk, onBack }: AskTimesProps) {
   const length = chosen.end - chosen.start;
   const [title, setTitle] = useState(draft.title);
   const [names, setNames] = useState(draft.people);
@@ -443,7 +448,7 @@ export function AskTimesDialog({ draft, chosen, me, known, audience, stored, sha
   /** The next times nobody asked is known to be busy, from a day on. */
   const openFrom = (day: number) => {
     const from = Math.max(startOfDay(now), day);
-    return timesThatSuit({ occurrences: expandEvents(stored, { start: from, end: addDays(from, LOOK_DAYS) }), shared, away, kept, people: [me, ...invited], me, length, fromDay: from, now, hours });
+    return timesThatSuit({ occurrences: expandEvents(stored, { start: from, end: addDays(from, LOOK_DAYS) }), shared, also: travel, away, kept, people: [me, ...invited], me, length, fromDay: from, now, hours });
   };
   const nextKey = useRef(0);
   const rowOf = (start: number): Row => ({ key: nextKey.current++, date: dateInput(start), start: timeInput(start) });
@@ -497,7 +502,7 @@ export function AskTimesDialog({ draft, chosen, me, known, audience, stored, sha
     if (titleProblem || problems.some(Boolean)) { setRefused((n) => n + 1); return; }
     const value: TimeQuestion = {
       title: title.trim(), kind: draft.kind, people: invited, length, starts: at.filter((s) => s !== null).sort((a, b) => a - b), name: nameOf(me.name),
-      ...(draft.notes.trim() ? { notes: draft.notes.trim() } : {}), ...(draft.link.trim() ? { link: draft.link.trim() } : {}), ...(draft.live ? { live: true } : {}),
+      ...(draft.notes.trim() ? { notes: draft.notes.trim() } : {}), ...(draft.link.trim() ? { link: draft.link.trim() } : {}), ...(draft.where?.trim() ? { where: cleanWhere(draft.where) } : {}), ...(draft.live ? { live: true } : {}),
     };
     const problem = questionProblem(value);
     if (problem) { setFailure(problem); return; }

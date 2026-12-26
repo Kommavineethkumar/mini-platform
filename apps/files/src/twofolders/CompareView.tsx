@@ -13,8 +13,8 @@ import { placeName } from "./Pane";
 export type Looking = { state: "looking"; before?: Compared } | { state: "no"; why: string; /** Trying again can help. */ again?: true } | { state: "done"; compared: Compared };
 
 const dirOf = (path: string) => path.slice(0, path.lastIndexOf("/") + 1);
-/** The names of the two sides, told apart when both folders have the same one. */
-export const sideNames = (left: string, right: string): Record<Side, string> => placeName(left) === placeName(right) ? { left: "the left one", right: "the right one" } : { left: placeName(left), right: placeName(right) };
+/** The names of the two sides. With the same name they are told apart by where they are: "Trip" and "Backup/Trip". */
+export const sideNames = (left: string, right: string): Record<Side, string> => placeName(left) === placeName(right) ? { left: left || "Workspace", right: right || "Workspace" } : { left: placeName(left), right: placeName(right) };
 const CHOICE_WORDS = (names: Record<Side, string>): Record<Choice, string> => ({ toRight: `Copy to ${names.right}`, toLeft: `Copy to ${names.left}`, leave: "Leave as it is", trash: "Move to Trash" });
 const CHOICE_ICON: Record<Choice, string> = { toRight: "right", toLeft: "left", leave: "minus", trash: "trash" };
 

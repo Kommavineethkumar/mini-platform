@@ -612,6 +612,120 @@
       "timeoutMs": 600000
     },
     {
+      "id": "recipes.run.retry.v1",
+      "title": "Try a run again from where it stopped",
+      "description": "Goes on with a run that did not finish, in a new run that starts at the step that failed and uses what the steps before it gave. Only for the person, from Mini or Recipes; never for an agent, a routine or another app. Every rule counts again: the mode, the allowed actions, steps that ask first. Refused when a finished step was changed since, or after a week.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "runId": {
+            "type": "string",
+            "description": "The id of the run that did not finish"
+          },
+          "inputs": {
+            "type": "object",
+            "description": "Answers by input name: the ones that were not kept because they hold a secret, and new ones for inputs no finished step used"
+          },
+          "confirmed": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "description": "The steps that ask first which the person said yes to, by index from 0"
+          },
+          "sure": {
+            "type": "boolean",
+            "description": "The person looked: do the failed step again although it may have changed something before it failed"
+          }
+        },
+        "required": [
+          "runId"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The new run's id"
+          },
+          "status": {
+            "type": "string"
+          },
+          "summary": {
+            "type": "string"
+          },
+          "steps": {
+            "type": "array"
+          },
+          "retryOf": {
+            "type": "object",
+            "description": "The run it went on from, and the first step it did itself"
+          }
+        }
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "timeoutMs": 600000
+    },
+    {
+      "id": "recipes.run.history.v1",
+      "title": "See how a recipe's runs went",
+      "description": "The kept runs of one recipe, latest first: when, how each step went and how long it took, why it stopped, and whether the recipe is working. Use this when the person asks why a recipe failed, or how often it does. It never says what a step gave. For what runs by itself, use recipes.routine.list.v1.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Recipe id from recipes.find.v1"
+          },
+          "failed": {
+            "type": "boolean",
+            "description": "Only the runs that did not finish or were partly done"
+          },
+          "limit": {
+            "type": "integer",
+            "description": "How many, 1 to 50. Default 10"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "recipe": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          },
+          "health": {
+            "type": "string",
+            "description": "How its last runs went, in words"
+          },
+          "total": {
+            "type": "integer",
+            "description": "How many runs are kept"
+          },
+          "runs": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          }
+        }
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
       "id": "recipes.run.undo.v1",
       "title": "Undo a run",
       "description": "Takes back what a kept run of a recipe or routine changed, newest step first, using the way back each step's own app gave. Only for the person, from Mini or Recipes; never for an agent, a routine or another app. A step whose undo deletes something is left unless it is in confirmed; one whose thing changed since is left as it is, and the others still go on. Runs of the last 30 days.",
@@ -1759,7 +1873,7 @@
           },
           "triggerOnEvent": {
             "type": "string",
-            "description": "Run when this happens, with or without a schedule: bills.bill.added (the person added a bill), bills.bill.due (one is due tomorrow), trips.trip.soon (a trip is a week away), trips.trip.ended (a trip is over), keepintouch.birthday.soon (a birthday is a week away), spending.limit.passed (this month passed its limit), browser.bookmarked, focus.session.ended, browser.page.changed (a page the person watches has the news they asked for; with watch for one page), schedule.event.starting, platform.item.handed (a teammate handed the person something), teamboard.task.assigned, teamboard.task.moved, teamboard.task.done, or recipes.recipe.finished with after. Refused when the recipe could make the same thing happen again, by itself or by way of another routine."
+            "description": "Run when this happens, with or without a schedule: bills.bill.added (the person added a bill), bills.bill.due (one is due tomorrow), trips.trip.soon (a trip is a week away), trips.trip.ended (a trip is over), keepintouch.birthday.soon (a birthday is a week away), spending.limit.passed (this month passed its budget), browser.bookmarked, focus.session.ended, browser.page.changed (a page the person watches has the news they asked for; with watch for one page), schedule.event.starting, platform.item.handed (a teammate handed the person something), teamboard.task.assigned, teamboard.task.moved, teamboard.task.done, or recipes.recipe.finished with after. Refused when the recipe could make the same thing happen again, by itself or by way of another routine."
           },
           "after": {
             "type": "object",

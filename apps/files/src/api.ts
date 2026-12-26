@@ -6,6 +6,7 @@ import type { ArriveInput } from "./across/receive";
 import type { RestoreReview } from "./core";
 import { type Own, tellOwn } from "./newhere/own";
 import type { PutBackAsk } from "./keepfolder/putBack";
+import type { RulesInput } from "./rules/engine";
 import type { TidyMoveInput } from "./tidy/move";
 import type { PutAsk, PutBackAsk as UnputAsk } from "./twofolders/actions";
 import type { FilesActions } from "./worker";
@@ -41,6 +42,13 @@ export const api = {
   tidyBack: async (id: string, most: number) => {
     const out = await files.call("files.tidy.undo.v1", { id, most });
     for (const { from, to } of out?.back ?? []) tellOwn({ did: "moved", from, to });
+    return out;
+  },
+  /** What the folder rules do is news to the person, so it is not told as their own doing. */
+  rulesRun: (input: RulesInput) => files.call("files.rules.run.v1", input),
+  rulesUndo: async (id: string) => {
+    const out = await files.call("files.rules.undo.v1", { id });
+    for (const { from, to } of out?.moved ?? []) tellOwn({ did: "moved", from, to });
     return out;
   },
   move: (path: string, to: string) => did(files.call("files.move.v1", { path, to }), (out) => ({ did: "moved", from: path, to: out.path })),
