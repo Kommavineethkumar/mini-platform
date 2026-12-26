@@ -315,6 +315,15 @@
             "description": "Anything worth remembering about it",
             "maxLength": 4000
           },
+          "lists": {
+            "type": "array",
+            "maxItems": 12,
+            "items": {
+              "type": "string",
+              "maxLength": 80
+            },
+            "description": "The person's own lists it is on, like “Book club”. This is the whole list: give those it stays on too, and none to take it off all"
+          },
           "season": {
             "type": "integer",
             "description": "For a series: the season they are at",
@@ -432,6 +441,13 @@
                 },
                 "notes": {
                   "type": "string"
+                },
+                "lists": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "The person's own lists it is on, like “Book club”"
                 },
                 "season": {
                   "type": "integer"
@@ -599,6 +615,10 @@
             "type": "boolean",
             "description": "Only what is not out yet, like films that come to the cinema later"
           },
+          "list": {
+            "type": "string",
+            "description": "Only what is on this list of their own, like “Book club”"
+          },
           "limit": {
             "type": "integer",
             "description": "Most titles to return (50 without it)",
@@ -694,6 +714,13 @@
                 },
                 "notes": {
                   "type": "string"
+                },
+                "lists": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "The person's own lists it is on, like “Book club”"
                 },
                 "season": {
                   "type": "integer"
@@ -795,6 +822,31 @@
             "type": "object",
             "description": "The goals by year, like { \"2026\": { \"book\": 24 } }. “all” counts every title"
           },
+          "lists": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "count": {
+                  "type": "integer",
+                  "description": "Titles on it"
+                },
+                "finished": {
+                  "type": "integer",
+                  "description": "How many of them are finished"
+                }
+              },
+              "required": [
+                "name",
+                "count",
+                "finished"
+              ]
+            },
+            "description": "The person's own lists"
+          },
           "deleted": {
             "type": "integer",
             "description": "Titles deleted in the last 30 days, which can still come back"
@@ -808,6 +860,7 @@
           "total",
           "years",
           "goals",
+          "lists",
           "deleted"
         ]
       },
@@ -852,6 +905,10 @@
           "from": {
             "type": "string",
             "description": "Only what this person told them about"
+          },
+          "list": {
+            "type": "string",
+            "description": "Only from this list of their own"
           },
           "not": {
             "type": "array",
@@ -943,6 +1000,13 @@
               },
               "notes": {
                 "type": "string"
+              },
+              "lists": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "The person's own lists it is on, like “Book club”"
               },
               "season": {
                 "type": "integer"
@@ -1153,6 +1217,13 @@
               "notes": {
                 "type": "string"
               },
+              "lists": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "The person's own lists it is on, like “Book club”"
+              },
               "season": {
                 "type": "integer"
               },
@@ -1357,6 +1428,13 @@
               "notes": {
                 "type": "string"
               },
+              "lists": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "The person's own lists it is on, like “Book club”"
+              },
               "season": {
                 "type": "integer"
               },
@@ -1522,6 +1600,15 @@
             "description": "Anything worth remembering about it",
             "maxLength": 4000
           },
+          "lists": {
+            "type": "array",
+            "maxItems": 12,
+            "items": {
+              "type": "string",
+              "maxLength": 80
+            },
+            "description": "The person's own lists it is on, like “Book club”. This is the whole list: give those it stays on too, and none to take it off all"
+          },
           "season": {
             "type": "integer",
             "description": "For a series: the season they are at",
@@ -1686,6 +1773,13 @@
               },
               "notes": {
                 "type": "string"
+              },
+              "lists": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "The person's own lists it is on, like “Book club”"
               },
               "season": {
                 "type": "integer"
@@ -2010,6 +2104,15 @@
                   "type": "string",
                   "description": "Anything worth remembering about it",
                   "maxLength": 4000
+                },
+                "lists": {
+                  "type": "array",
+                  "maxItems": 12,
+                  "items": {
+                    "type": "string",
+                    "maxLength": 80
+                  },
+                  "description": "The person's own lists it is on, like “Book club”. This is the whole list: give those it stays on too, and none to take it off all"
                 },
                 "season": {
                   "type": "integer",
@@ -2538,6 +2641,80 @@
       "preview": {
         "kind": "text",
         "template": "Changes your goals for the year"
+      }
+    },
+    {
+      "id": "watchread.lists.change.v1",
+      "title": "Rename or remove a list",
+      "description": "Gives one of the person's own lists another name, or takes the list away. Its titles stay. Use this for “rename Book club to Tuesday club” or “drop my Halloween list”. To put a title on a list or take it off, use “Change a title”; to see the lists, “List titles”.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "list": {
+            "type": "string",
+            "description": "The list, by its name",
+            "maxLength": 80
+          },
+          "to": {
+            "type": "string",
+            "description": "Its new name. Empty takes the list away",
+            "maxLength": 80
+          },
+          "restore": {
+            "type": "string",
+            "description": "For Undo only: the list that was taken away"
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "list": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What it is called now. Null when it was taken away"
+          },
+          "count": {
+            "type": "integer",
+            "description": "How many titles this changed"
+          },
+          "undo": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "How to take this back: one of Watch and read's own actions and its input, with what it does in words. Null when nothing changed",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ]
+          }
+        },
+        "required": [
+          "list",
+          "count",
+          "undo"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Changes your list “{list}”. Its titles stay"
       }
     },
     {

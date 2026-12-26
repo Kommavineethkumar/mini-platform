@@ -6,6 +6,8 @@ import { HowFar } from "./Continue";
 import { dateText, fullDate, untilText } from "./days";
 import { stepWord } from "./glances";
 import { KIND_WORD, LENGTH_WORD, linksIn, type Row, STATE_WORD, VERDICT_WORD } from "./rows";
+import { ListChips } from "./OwnLists";
+import type { OwnList } from "./rows";
 import { type State, VERDICTS } from "./title";
 import { Tile } from "./Tile";
 import type { Dates, Details } from "./worker";
@@ -15,7 +17,7 @@ const MENU = 250;
 const SAVE_MS = 600;
 
 export interface TitlePageProps {
-  row: Row; today: string;
+  row: Row; today: string; /** The person's own lists, all of them. */ lists: readonly OwnList[];
   onMove: (row: Row, to: State, stopped?: boolean) => void; onNext: (row: Row, season?: boolean) => void; onEdit: (row: Row) => void; onDelete: (row: Row) => void; onCopy: (row: Row) => void; onSchedule: (row: Row) => void; /** "Remind me": one reminder of Mini's own that opens this title again. */ onRemind: (row: Row) => void;
   /** Kept without a word: what was typed is its own sign. */
   onKeep: (row: Row, fields: Details & Dates) => Promise<void>;
@@ -78,7 +80,7 @@ function stateText(r: Row, today: string): string {
   return `${r.stopped ? "Stopped halfway" : STATE_WORD.finished}${r.ended ? ` ${r.ended === today ? "today" : fullDate(r.ended)}` : ""}${r.stopped && r.at ? `, at ${r.at.toLowerCase()}` : ""}`;
 }
 
-export function TitlePage({ row, today, onMove, onNext, onEdit, onDelete, onCopy, onSchedule, onRemind, onKeep }: TitlePageProps) {
+export function TitlePage({ row, today, lists, onMove, onNext, onEdit, onDelete, onCopy, onSchedule, onRemind, onKeep }: TitlePageProps) {
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null), page = useRef<HTMLDivElement>(null), acts = useRef<HTMLDivElement>(null);
   useKeepFocus(page);
   const step = row.state === "underway" ? stepWord(row) : undefined, pick = (what: () => void) => () => { setMenu(null); what(); };
@@ -109,6 +111,7 @@ export function TitlePage({ row, today, onMove, onNext, onEdit, onDelete, onCopy
         </section>
       )}
       <NotesBox key={`notes ${row.id}`} notes={row.notes ?? ""} onKeep={(notes) => onKeep(row, { notes })} />
+      <ListChips key={`lists ${row.id}`} row={row} all={lists} onChange={(names) => onKeep(row, { lists: names })} />
       {links.length > 0 && <ul class="wr-links">{links.map((l, i) => <li key={l.url}><a class="btn sm" href={l.url} target="_blank" rel="noopener noreferrer" title={l.url}><Icon name="popout" size={14} />{`Open ${l.site}${links.findIndex((x) => x.site === l.site) === i ? "" : ` (${i + 1})`}`}</a></li>)}</ul>}
       {facts.length > 0 && <dl class="wr-facts">{facts.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>}
       {menu && <Popover x={menu.x} y={menu.y} width={MENU} label={`More for ${row.name}`} onClose={() => setMenu(null)}>

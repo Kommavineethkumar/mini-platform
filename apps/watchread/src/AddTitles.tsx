@@ -17,8 +17,8 @@ const USUAL_SHOWN = 3;
 const STARTERS = ["Dune book from Ravi", "The Bear series on Disney+", "Perfect Days, film, 2023"];
 
 /** What the form holds. Texts are as typed; the worker tidies them. */
-export interface Draft { name: string; kind: Kind; by: string; from: string; where: string; year: number | null; length: Length | ""; out: string; notes: string }
-const EMPTY: Draft = { name: "", kind: "film", by: "", from: "", where: "", year: null, length: "", out: "", notes: "" };
+export interface Draft { name: string; kind: Kind; by: string; from: string; where: string; year: number | null; length: Length | ""; out: string; lists: string[]; notes: string }
+const EMPTY: Draft = { name: "", kind: "film", by: "", from: "", where: "", year: null, length: "", out: "", lists: [], notes: "" };
 export const draftOf = (r: Row): Draft => ({ ...EMPTY, ...Object.fromEntries(Object.keys(EMPTY).flatMap((k) => { const v = r[k as keyof Draft]; return v === undefined ? [] : [[k, v]]; })) });
 export const fieldsOf = ({ year, ...d }: Draft): Details => ({ ...d, year: year ?? 0 });
 
@@ -34,7 +34,7 @@ function UsualField({ label, value, usual, placeholder, onInput, onEnter }: { la
   );
 }
 
-export interface Usual { people: readonly string[]; places: readonly string[] }
+export interface Usual { people: readonly string[]; places: readonly string[]; /** Their own lists. */ lists: readonly string[] }
 
 /** The fields of one title, for adding it and for changing it. `missing`: how often it was saved without its title, which takes the keyboard then. */
 export function TitleFieldsBox({ draft, usual, missing, autoFocus, onChange, onEnter }: { draft: Draft; usual: Usual; missing?: number; autoFocus?: boolean; onChange: (part: Partial<Draft>) => void; onEnter: () => void }) {
@@ -62,26 +62,26 @@ export const enterSaves = (save: () => void) => (e: KeyboardEvent): void => {
 /** Where a title that is here already stands. */
 const standsIn = (r: Row, today: string): string => (r.state === "finished" ? `Finished${r.ended ? ` ${dateText(r.ended, today)}` : ""}` : STATE_WORD[r.state]);
 
-interface AddProps { rows: readonly Row[]; usual: Usual; today: string; /** The kind when a line does not say it: what the list shows now. */ kind?: Kind | undefined; /** What the box holds to begin with. */ start?: string | undefined; onAdd: (fields: Details) => Promise<void>; onAddMany: (titles: Given[]) => Promise<void> }
+interface AddProps { rows: readonly Row[]; usual: Usual; today: string; /** The kind when a line does not say it: what the list shows now. */ kind?: Kind | undefined; /** The list that is looked at: what is added goes on it. */ list?: string | undefined; /** What the box holds to begin with. */ start?: string | undefined; onAdd: (fields: Details) => Promise<void>; onAddMany: (titles: Given[]) => Promise<void> }
 
 /** What the box holds, and what would be added. */
-function useAdding({ rows, usual, today, kind = "film", start = "", onAdd, onAddMany }: AddProps) {
+function useAdding({ rows, usual, today, kind = "film", list, start = "", onAdd, onAddMany }: AddProps) {
   const [text, setText] = useState(start), [changed, setChanged] = useState<Partial<Draft>>({}), [kinds, setKinds] = useState<Record<string, Kind>>({});
   const [busy, setBusy] = useState(false), [missing, setMissing] = useState(0), [empty, setEmpty] = useState(false), [error, setError] = useState("");
-  const lines = useMemo(() => understandLines(text, { thisYear: Number(today.slice(0, 4)), today, from: usual.people, where: usual.places }), [text, usual, today]);
+  const lines = useMemo(() => understandLines(text, { thisYear: Number(today.slice(0, 4)), today, from: usual.people, where: usual.places, lists: usual.lists }), [text, usual, today]);
   const shelf = useMemo(() => new Shelf(rows), [rows]);
-  const alone = lines.length === 1 ? lines[0]?.got : undefined, bare = !!alone && /^https?:\/\/\S+$/i.test(alone.name), got = alone && bare ? { ...alone, name: "", notes: alone.name } : alone, draft: Draft | null = got ? { ...EMPTY, kind, ...got, ...changed } : null;
+  const alone = lines.length === 1 ? lines[0]?.got : undefined, bare = !!alone && /^https?:\/\/\S+$/i.test(alone.name), got = alone && bare ? { ...alone, name: "", notes: alone.name } : alone, draft: Draft | null = got ? { ...EMPTY, kind, ...(list ? { lists: [list] } : {}), ...got, ...changed } : null;
   const twin = draft?.name.trim() ? shelf.find({ name: draft.name, kind: draft.kind, ...(draft.year ? { year: draft.year } : {}), ...(draft.by ? { by: draft.by } : {}) }) : undefined;
   const many = useMemo(() => {
     if (lines.length < 2) return [];
     const mine = new Shelf<Given>([]);
     return lines.map(({ text: line, got: g }, i) => {
       // A line that says the same again stays out, also after the kind of the first one was changed.
-      const read: Given = { ...g, kind: g.kind ?? kind }, title: Given = { ...read, kind: kinds[line] ?? read.kind }, there = shelf.find(title), again = !there && !!mine.find(read);
+      const read: Given = { ...(list ? { lists: [list] } : {}), ...g, kind: g.kind ?? kind }, title: Given = { ...read, kind: kinds[line] ?? read.kind }, there = shelf.find(title), again = !there && !!mine.find(read);
       if (!there && !again) mine.add(read);
       return { key: `${i} ${line}`, line, title, left: there ? `Already here: ${standsIn(there, today)}` : again ? "Twice in what you pasted" : "" };
     });
-  }, [lines, kinds, kind, shelf, today]);
+  }, [lines, kinds, kind, list, shelf, today]);
   const fresh = many.filter((m) => !m.left).map((m) => m.title);
   const kept: KeptForm = useKeptForm(mini, "add", draft?.name.trim() || many[0]?.title.name || "", { text, changed, kinds }, (v) => { setText(v.text); setChanged(v.changed); setKinds(v.kinds); setMissing(0); setError(""); }, { text: "" });
   async function save() {
@@ -125,10 +125,11 @@ function AddBox({ a, usual, today }: { a: Adding; usual: Usual; today: string })
         <div class="wr-understood">
           <TitleFieldsBox draft={draft} usual={usual} missing={a.missing} onChange={a.change} onEnter={a.save} />
           {a.at && <p class="hint">{`Begins at ${a.at.toLowerCase()}.`}</p>}
-          <Disclosure title="More details" sub="Who made it, when it comes out, notes" defaultOpen={!!draft.by || !!draft.out || !!draft.notes}>
+          <Disclosure title="More details" sub={`Who made it, when it comes out, ${usual.lists.length ? "lists, " : ""}notes`} defaultOpen={!!draft.by || !!draft.out || draft.lists.length > 0 || !!draft.notes}>
             <div class="wr-form wr-details">
               <Field label="Who made it" value={draft.by} onInput={(by) => a.change({ by })} placeholder="Author or director" onEnter={a.save} />
               <DateField label="Comes out on" value={draft.out} onInput={(out) => a.change({ out })} />
+              {usual.lists.length > 0 && <div class="wr-field"><span id="wr-add-lists" class="lbl">On your lists</span><ChipGroup labelledBy="wr-add-lists">{[...new Set([...usual.lists, ...draft.lists])].map((l) => <Chip key={l} pressed={draft.lists.includes(l)} onClick={() => a.change({ lists: draft.lists.includes(l) ? draft.lists.filter((x) => x !== l) : [...draft.lists, l] })}>{l}</Chip>)}</ChipGroup></div>}
               <TextArea label="Notes" value={draft.notes} onInput={(notes) => a.change({ notes })} rows={2} placeholder="Why it sounded good" />
             </div>
           </Disclosure>
