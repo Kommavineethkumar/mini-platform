@@ -1291,6 +1291,25 @@ export interface PromptTemplate {
   builtin?: boolean;
   /** A message the person kept to send again (core/templates.ts `savedPrompt`): "/" puts its words in the box. */
   saved?: boolean;
+  /** What the prompt library shows of a saved prompt (core/promptLibrary.ts). One saved from a message has none of these until it is edited. */
+  title?: string;
+  folder?: string;
+  /** What each `{{blank}}` in its words asks for. Without this list "{{" is plain text, as it was in the message it came from. */
+  blanks?: PromptBlank[];
+  updatedAt?: number;
+}
+
+/** What a blank of a prompt takes: words, one of a few, a day, or something from another app of Mini. */
+export type PromptBlankKind = "text" | "long" | "choice" | "date" | "note" | "task" | "event" | "app";
+export interface PromptBlank {
+  /** Its name as it stands between the braces, and what the form asks. */
+  name: string;
+  kind: PromptBlankKind;
+  options?: string[];
+  /** What it holds when the form opens; for a day also "today" or "tomorrow". */
+  start?: string;
+  /** May be left empty. */
+  optional?: boolean;
 }
 
 /** A message sent while a run is going, waiting its turn (`queue`) or about to steer the run (`steer`). */
