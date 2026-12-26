@@ -974,6 +974,14 @@ export function Panes() {
     }
     return -1;
   })();
+  const ringOn = ((): { id: string; corner: string; plane?: string; style: Record<string, string | number> } | null => {
+    if (!focusId || cols.length + (dock ? 1 : 0) < 2 || focusId === slideItem?.id) return null;
+    if (dock && focusId === dock.id) return { id: focusId, corner: spanAll || vis === 1 ? "left right" : "left", style: dockStyle };
+    const at = slotIndex.get(focusId);
+    if (at === undefined || at >= vis) return null;
+    const corner = [!dock && at === 0 && "left", at === vis - 1 && !(dock && (spanAll || vis === 1)) && "right"].filter(Boolean).join(" ");
+    return { id: focusId, corner, plane: at === planeAt ? "panel" : at === planeAt - 1 ? "edge" : undefined, style: place(at) };
+  })();
   // Living seams (labs): the dividers something crossed this session. Not while a pane, tab or sidebar row is being dragged.
   const seamsOn = labSeams.value && dragId === null && !tabDrag.value && !extOn;
   // A crossing between panes further apart is on every divider it went over; a dock under the first column counts as that column.
@@ -1036,6 +1044,9 @@ export function Panes() {
           onPointerDown={(e) => startDockResize(e as PointerEvent)} onKeyDown={(e) => keyGrip(e as KeyboardEvent, "dock")} onFocus={() => gripFocus("dock")}
           onDblClick={() => setLayout(setDockHeight(layout.value, dockFor(dock.appId)))}><span class="grip-hit" aria-hidden="true" /></div>
       )}
+
+      {/* The line round the pane in use (styles.css .pane-ring): after the grips, which it covers at rest. */}
+      {ringOn && <i key={`ring:${ringOn.id}`} class="pane-ring" aria-hidden="true" data-corner={ringOn.corner} data-plane-side={ringOn.plane} style={ringOn.style} />}
 
       {/* Not under the slots of a row out of the sidebar, which say the same places in their own words. */}
       {tabDrag.value && !extOn && Array.from({ length: vis }, (_, i) => {

@@ -13,7 +13,8 @@ button { -webkit-tap-highlight-color: transparent; }
    around the panes are one material; these tokens are shell-level because nothing outside the frame reads them. Their
    colours come from the kit's themed tokens, so light and dark follow without a second set. */
 .shell { position: fixed; inset: 0; background: var(--side); overflow: hidden; --sbw: 252px;
-  --band-h: 48px; --rail-w: 68px; --card-gap: 3px; --seam-fade: 24px; --canvas-recess: inset 1px 0 0 var(--hair); --sb-sel-ground: var(--ground); --detent-tick: var(--sys-accent); }
+  --band-h: 48px; --rail-w: 68px; --card-gap: 3px; --seam-fade: 24px; --canvas-recess: inset 1px 0 0 var(--hair); --sb-sel-ground: var(--ground); --detent-tick: var(--sys-accent);
+  --pane-ring: color-mix(in srgb, var(--ink) 34%, var(--ground)); }
 .shell.rail { --sbw: var(--rail-w); }
 .shell.nosb { --sbw: 0px; }
 .skip { position: absolute; left: 8px; top: -40px; z-index: 100; background: var(--accent-fill); color: var(--on-accent); padding: var(--sp-15) var(--sp-25); border-radius: var(--r-md); }
@@ -227,7 +228,7 @@ a.btn { text-decoration: none; }
   right: calc(var(--safe-right) + var(--card-gap) + max(0px, var(--card-right, 0px) - var(--side-hide, 0px)));
   border-radius: var(--stage-r); box-shadow: var(--card-lift);
   background:
-    linear-gradient(color-mix(in srgb, var(--card-ink, var(--ink)) 8%, transparent), color-mix(in srgb, var(--card-ink, var(--ink)) 8%, transparent)) 0 calc(var(--band-h) - var(--card-gap) - 1px) / 100% 1px no-repeat,
+    linear-gradient(color-mix(in srgb, var(--card-ink, var(--ink)) 10%, transparent), color-mix(in srgb, var(--card-ink, var(--ink)) 10%, transparent)) 0 calc(var(--band-h) - var(--card-gap) - 1px) / 100% 1px no-repeat,
     linear-gradient(var(--card-strip, var(--ground)), var(--card-strip, var(--ground))) 0 0 / 100% calc(var(--band-h) - var(--card-gap)) no-repeat,
     var(--ground); }
 .shell.nosb::before { left: calc(var(--safe-left) + var(--card-gap)); }
@@ -295,6 +296,14 @@ a.btn { text-decoration: none; }
 .grip[data-snapped]::before { background: var(--progress); box-shadow: 0 0 10px 1px color-mix(in srgb, var(--progress) 45%, transparent); }
 .grip.v:hover::before, .grip.v:focus-visible::before, .grip.v.on::before, .grip.v[data-snapped]::before { transform: scaleX(3); }
 .grip.h:hover::before, .grip.h:focus-visible::before, .grip.h.on::before, .grip.h[data-snapped]::before { transform: scaleY(3); }
+@media (prefers-contrast: more) { .shell { --pane-ring: color-mix(in srgb, var(--ink) 62%, var(--ground)); } }
+:root[data-contrast="more"] .shell { --pane-ring: color-mix(in srgb, var(--ink) 62%, var(--ground)); }
+/* The line round the pane in use, when there are several (Panes.tsx). It covers the lines that are there already (the card's edge, the
+   bar's line, the seams) in one solid colour: a clear ring of the pane's own mixed with each of them, so every side had another tone.
+   One element over the seams at rest, and under a seam being dragged or pointed at. Only on the page card; elsewhere the pane draws it. */
+.pane-ring { display: none; position: relative; z-index: 6; /* style-ok: with the grips, which come before it */ margin: -1px; border: 1px solid var(--pane-ring); pointer-events: none; animation: mini-fade var(--t-quick) var(--e-quick); }
+.grip:is(:hover, :focus-visible, .on, [data-snapped]) ~ .pane-ring { z-index: 5; /* style-ok: one under the grips (6) while one is in use */ }
+.shell.is-dragging .pane-ring, :root[data-focusdim] .pane-ring { opacity: 0; }
 /* Not dragging a grip: preset switches, detent snaps and keyboard resizes glide. Dragging one: the tracks follow the
    pointer 1:1 (Panes.tsx writes them once per frame). */
 .shell:not(.is-resizing) .panes { transition: grid-template-columns var(--dur-layout) var(--e-glide, var(--ease)), grid-template-rows var(--dur-layout) var(--e-glide, var(--ease)); }
@@ -683,8 +692,8 @@ body { overscroll-behavior: none; }
    focus. Only macOS draws traffic lights over the window, so only there is the strip tall enough to clear them. */
 .skin-edge { position: fixed; top: 0; left: 0; right: 0; height: calc(6px + var(--safe-top)); z-index: 29; -webkit-app-region: drag; }
 .shell.traffic .skin-edge { height: calc(28px + var(--safe-top)); }
-.skin-exit { position: fixed; top: calc(8px + var(--safe-top)); left: 50%; transform: translate(-50%, -140%); transition: transform var(--dur-base) var(--ease); z-index: 30; border-radius: var(--r-lg); background: var(--raised); box-shadow: var(--pop-shadow); -webkit-app-region: no-drag; }
-.skin-edge:hover + .skin-exit, .skin-exit:focus-within, .skin-exit:hover { transform: translate(-50%, 0); }
+.skin-exit { position: fixed; top: calc(8px + var(--safe-top)); left: 50%; transform: translate(-50%, -140%); opacity: 0; /* its shadow reached over the window's top edge */ transition: transform var(--dur-base) var(--ease), opacity var(--dur-base) var(--ease); z-index: 30; border-radius: var(--r-lg); background: var(--raised); box-shadow: var(--pop-shadow); -webkit-app-region: no-drag; }
+.skin-edge:hover + .skin-exit, .skin-exit:focus-within, .skin-exit:hover { transform: translate(-50%, 0); opacity: 1; }
 
 :root[data-motion="reduced"] .shell[data-stage] .topband, :root[data-motion="reduced"] .skin-exit { transition: none; }
 :root[data-motion="reduced"] .shell[data-stage="launcher-strip"] .topband { transform: none; }
@@ -797,28 +806,37 @@ body { overscroll-behavior: none; }
 .panes[data-cols="3"] > .slot-empty[data-slot="2"] { border-radius: 0 var(--pane-r) var(--pane-r) 0; }
 .panes[data-cols="3"] > .slot-empty[data-slot="1"] { border-radius: 0; }
 .shell[data-stage="full-skin"][data-skin="view"] .pane[data-pos] { border-radius: 0; }
+/* A pane in the card's corner is one part in sixteen rounder than the card (17 px in 16). With the same corner its fill lay over half of
+   each soft pixel of the card's edge, and the line round the corner came out as dots. */
+.main, .tools-panel { --pane-out-r: calc(var(--stage-r) * 1.0625); }
 /* Panes inside the page card: the strip is above them, so their top corners are square; the card's own bottom corners are the
    stage's (--stage-r) and the corners where attached panes face stay square on the 1 px seam. The card gives the elevation, so a
-   pane draws no shadow of its own (the focused pane keeps its ring). P is "the card is drawn" (the N list above, reversed). */
-:root:is(:not([data-frame]), [data-frame="classic"]):not([data-material="liquid"]) .shell:not(.setup, [data-skin="immersive"], [data-stage="full-skin"], [data-stage="launcher-strip"], [data-chrome="seam"]) .pane { border-radius: 0 0 var(--stage-r) var(--stage-r); }
+   pane draws no shadow of its own (the one in use wears .pane-ring). P is "the card is drawn" (the N list above, reversed). */
+:root:is(:not([data-frame]), [data-frame="classic"]):not([data-material="liquid"]) .shell:not(.setup, [data-skin="immersive"], [data-stage="full-skin"], [data-stage="launcher-strip"], [data-chrome="seam"]) .pane { border-radius: 0 0 var(--pane-out-r) var(--pane-out-r); }
 /* The narrow switcher is a rounded strip, so it stands clear of the card's edges and the band's line instead of ending flush with them. */
 :root:is(:not([data-frame]), [data-frame="classic"]):not([data-material="liquid"]) .shell:not(.setup, [data-skin="immersive"], [data-stage="full-skin"], [data-stage="launcher-strip"], [data-chrome="seam"]) .pane-switch:not(.phone-strip) { left: var(--sp-1); right: var(--sp-1); top: calc(var(--stage-strip, 0px) + var(--sp-1)); }
 :root:is(:not([data-frame]), [data-frame="classic"]):not([data-material="liquid"]) .shell:not(.setup, [data-skin="immersive"], [data-stage="full-skin"], [data-stage="launcher-strip"], [data-chrome="seam"]) .panes[data-switch]:not([data-phone]) { top: calc(var(--stage-strip, 0px) + var(--ps-h) + 2 * var(--sp-1)); }
-:root:is(:not([data-frame]), [data-frame="classic"]):not([data-material="liquid"]) .shell:not(.setup, [data-skin="immersive"], [data-stage="full-skin"], [data-stage="launcher-strip"], [data-chrome="seam"]) .pane[data-pos="first"] { border-radius: 0 0 0 var(--stage-r); }
+:root:is(:not([data-frame]), [data-frame="classic"]):not([data-material="liquid"]) .shell:not(.setup, [data-skin="immersive"], [data-stage="full-skin"], [data-stage="launcher-strip"], [data-chrome="seam"]) .pane[data-pos="first"] { border-radius: 0 0 0 var(--pane-out-r); }
 :root:is(:not([data-frame]), [data-frame="classic"]):not([data-material="liquid"]) .shell:not(.setup, [data-skin="immersive"], [data-stage="full-skin"], [data-stage="launcher-strip"], [data-chrome="seam"]) .pane[data-pos="mid"] { border-radius: 0; }
-:root:is(:not([data-frame]), [data-frame="classic"]):not([data-material="liquid"]) .shell:not(.setup, [data-skin="immersive"], [data-stage="full-skin"], [data-stage="launcher-strip"], [data-chrome="seam"]) .pane[data-pos="last"] { border-radius: 0 0 var(--stage-r) 0; }
+:root:is(:not([data-frame]), [data-frame="classic"]):not([data-material="liquid"]) .shell:not(.setup, [data-skin="immersive"], [data-stage="full-skin"], [data-stage="launcher-strip"], [data-chrome="seam"]) .pane[data-pos="last"] { border-radius: 0 0 var(--pane-out-r) 0; }
 :root:is(:not([data-frame]), [data-frame="classic"]):not([data-material="liquid"]) .shell:not(.setup, [data-skin="immersive"], [data-stage="full-skin"], [data-stage="launcher-strip"], [data-chrome="seam"]) .panes[data-dock="all"] > .pane:not([data-dock]),
 :root:is(:not([data-frame]), [data-frame="classic"]):not([data-material="liquid"]) .shell:not(.setup, [data-skin="immersive"], [data-stage="full-skin"], [data-stage="launcher-strip"], [data-chrome="seam"]) .panes[data-dock="first"] > .pane[data-pos="first"],
 :root:is(:not([data-frame]), [data-frame="classic"]):not([data-material="liquid"]) .shell:not(.setup, [data-skin="immersive"], [data-stage="full-skin"], [data-stage="launcher-strip"], [data-chrome="seam"]) .panes[data-dock="first"][data-cols="1"] > .pane:not([data-dock]) { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
 :root:is(:not([data-frame]), [data-frame="classic"]):not([data-material="liquid"]) .shell:not(.setup, [data-skin="immersive"], [data-stage="full-skin"], [data-stage="launcher-strip"], [data-chrome="seam"]) .panes[data-dock="first"]:not([data-cols="1"]) > .pane[data-dock] { border-bottom-right-radius: 0; }
 /* The card's edge and the seams already bound an empty slot: a ring of its own ran beside them as a second line. */
-:root:is(:not([data-frame]), [data-frame="classic"]):not([data-material="liquid"]) .shell:not(.setup, [data-skin="immersive"], [data-stage="full-skin"], [data-stage="launcher-strip"], [data-chrome="seam"]) .slot-empty { border-radius: 0 0 var(--stage-r) var(--stage-r); box-shadow: none; }
-:root:is(:not([data-frame]), [data-frame="classic"]):not([data-material="liquid"]) .shell:not(.setup, [data-skin="immersive"], [data-stage="full-skin"], [data-stage="launcher-strip"], [data-chrome="seam"]) .panes:not([data-cols="1"]) > .slot-empty[data-slot="0"] { border-radius: 0 0 0 var(--stage-r); }
+:root:is(:not([data-frame]), [data-frame="classic"]):not([data-material="liquid"]) .shell:not(.setup, [data-skin="immersive"], [data-stage="full-skin"], [data-stage="launcher-strip"], [data-chrome="seam"]) .slot-empty { border-radius: 0 0 var(--pane-out-r) var(--pane-out-r); box-shadow: none; }
+.pane-ring[data-corner~="left"] { border-bottom-left-radius: var(--pane-out-r); }
+.shell:not(.has-tools) .pane-ring[data-corner~="right"] { border-bottom-right-radius: var(--pane-out-r); }
+:root:is(:not([data-frame]), [data-frame="classic"]):not([data-material="liquid"]) .shell:not(.setup, [data-skin="immersive"], [data-stage="full-skin"], [data-stage="launcher-strip"], [data-chrome="seam"]) .panes:not([data-cols="1"]) > .slot-empty[data-slot="0"] { border-radius: 0 0 0 var(--pane-out-r); }
 :root:is(:not([data-frame]), [data-frame="classic"]):not([data-material="liquid"]) .shell:not(.setup, [data-skin="immersive"], [data-stage="full-skin"], [data-stage="launcher-strip"], [data-chrome="seam"]) .panes[data-cols="2"] > .slot-empty[data-slot="1"],
-:root:is(:not([data-frame]), [data-frame="classic"]):not([data-material="liquid"]) .shell:not(.setup, [data-skin="immersive"], [data-stage="full-skin"], [data-stage="launcher-strip"], [data-chrome="seam"]) .panes[data-cols="3"] > .slot-empty[data-slot="2"] { border-radius: 0 0 var(--stage-r) 0; }
+:root:is(:not([data-frame]), [data-frame="classic"]):not([data-material="liquid"]) .shell:not(.setup, [data-skin="immersive"], [data-stage="full-skin"], [data-stage="launcher-strip"], [data-chrome="seam"]) .panes[data-cols="3"] > .slot-empty[data-slot="2"] { border-radius: 0 0 var(--pane-out-r) 0; }
 :root:is(:not([data-frame]), [data-frame="classic"]):not([data-material="liquid"]) .shell:not(.setup, [data-skin="immersive"], [data-stage="full-skin"], [data-stage="launcher-strip"], [data-chrome="seam"]) .panes[data-cols="3"] > .slot-empty[data-slot="1"] { border-radius: 0; }
 @media (forced-colors: none) {
-  :root:is(:not([data-frame]), [data-frame="classic"]):not([data-material="liquid"]) .shell:not(.setup, [data-skin="immersive"], [data-stage="full-skin"], [data-stage="launcher-strip"], [data-chrome="seam"]) .pane:not([data-focus="1"]) { box-shadow: none; }
+  :root:is(:not([data-frame]), [data-frame="classic"]):not([data-material="liquid"]) .shell:not(.setup, [data-skin="immersive"], [data-stage="full-skin"], [data-stage="launcher-strip"], [data-chrome="seam"]) .pane:not(.lifting) { box-shadow: none; }
+  :root:is(:not([data-frame]), [data-frame="classic"]):not([data-material="liquid"]) .shell:not(.setup, [data-skin="immersive"], [data-stage="full-skin"], [data-stage="launcher-strip"], [data-chrome="seam"]) .pane-ring { display: block; }
+  /* Beside the Agent panel on the plane the card ends at the seam with two round corners; the panel itself has no ring. */
+  .panes:has(> .pane[data-plane]) > .pane-ring[data-plane-side="edge"] { border-top-right-radius: var(--pane-r); border-bottom-right-radius: var(--pane-r); }
+  :root .shell .panes:has(> .pane[data-plane]) > .pane-ring[data-plane-side="panel"] { display: none; }
 }
 @media (forced-colors: active) {
   .shell { background: Canvas; }
@@ -871,8 +889,11 @@ body { overscroll-behavior: none; }
 .main.has-banddock { top: calc(var(--band-h) + var(--safe-top) + var(--bdock-h)); }
 .main.has-banddock.has-resume { top: calc(var(--band-h) + var(--safe-top) + var(--resume-h, 36px) + var(--bdock-h)); }
 /* No z-index: the docked frame is a pane-level host (z 1, frame/layer/geometry.ts) and must draw over the strip's body. */
-.band-dock { position: absolute; left: 0; right: 0; top: calc(-1 * var(--bdock-h)); height: var(--bdock-h); display: flex; flex-direction: column; box-sizing: border-box; background: var(--side); border-bottom: 1px solid var(--hair); }
-.band-dock-bar { flex: none; height: 32px; display: flex; align-items: center; gap: var(--sp-15); padding: 0 var(--sp-15) 0 var(--sp-35); color: var(--ink2); font-size: var(--fs-body, 13px); min-width: 0; }
+.band-dock { position: absolute; left: 0; right: 0; top: calc(-1 * var(--bdock-h)); height: var(--bdock-h); display: flex; flex-direction: column; box-sizing: border-box; background: var(--ground); border-bottom: 1px solid var(--line); }
+/* The colour, height and line of a pane's header, so the strip reads as one more pane. */
+.band-dock-bar { flex: none; box-sizing: border-box; height: 36px; background: color-mix(in srgb, var(--side) 78%, var(--raised)); border-bottom: 1px solid var(--hair); display: flex; align-items: center; gap: var(--sp-2); padding: 0 var(--sp-15) 0 var(--sp-3); color: var(--ink2); font-size: var(--fs-sm); min-width: 0; }
+.band-dock.is-folded > .band-dock-bar { height: 100%; border-bottom: 0; }
+.band-dock-bar .ico { display: flex; flex: none; }
 .band-dock-bar .sep { color: var(--muted); }
 .band-dock-bar .ib { flex: none; }
 .band-dock-bar .ttl { flex-shrink: 9999; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -880,9 +901,11 @@ body { overscroll-behavior: none; }
 .band-dock-body > .fl-slot { position: absolute; inset: 0; }
 /* The strip's lower edge: a 7px band straddling the border that drags the height (frame/BandDock.tsx). */
 .band-dock-grip { position: absolute; left: 0; right: 0; bottom: -4px; height: 7px; z-index: 60; cursor: row-resize; touch-action: none; }
-.band-dock-grip:hover, .band-dock-grip:focus-visible, .shell.is-resizing .band-dock-grip { background: color-mix(in srgb, var(--sys-accent) 45%, transparent); outline: none; }
+/* Pointed at, focused or dragged it is the bar every edge shows: 3px of the accent, centred on the line (see .grip). */
+.band-dock-grip::after { content: ""; position: absolute; left: 0; right: 0; top: 2px; height: 3px; border-radius: var(--r-2xs); background: transparent; transition: background-color var(--t-quick) var(--e-quick); }
+.band-dock-grip:is(:hover, :focus-visible, :active)::after { background: var(--sys-accent); }
 .band-dock-grip:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
-.resume-strip { position: absolute; left: 0; right: 0; top: calc(-1 * var(--resume-h, 36px)); height: var(--resume-h, 36px); display: flex; align-items: center; gap: var(--sp-2); padding: 0 var(--sp-25) 0 var(--sp-35); box-sizing: border-box; background: var(--side); color: var(--ink2); border-bottom: 1px solid var(--hair); font-size: var(--fs-body, 13px); z-index: 4; }
+.resume-strip { position: absolute; left: 0; right: 0; top: calc(-1 * var(--resume-h, 36px)); height: var(--resume-h, 36px); display: flex; align-items: center; gap: var(--sp-2); padding: 0 var(--sp-25) 0 var(--sp-35); box-sizing: border-box; background: color-mix(in srgb, var(--side) 78%, var(--raised)); color: var(--ink2); border-bottom: 1px solid var(--hair); font-size: var(--fs-body, 13px); z-index: 4; }
 .resume-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* The strip is the stage's top edge: it takes the stage's rounded corner so the two never disagree. */
 .shell:not(.nosb):not([data-skin="immersive"]) .main > .resume-strip { border-top-left-radius: var(--stage-r); }
@@ -1043,8 +1066,8 @@ img.mini-app-icon[src$="#jelly"] {
 .shell.has-tools:not(.is-resizing):not(.sb-live):not(.sb-anim):not(.win-resizing) > .main { transition: right var(--dur-layout) var(--e-glide, var(--ease)); }
 .tools-panel.sb-panel { position: absolute; margin: 0; height: auto; box-shadow: none; background: var(--ground);
   top: calc(var(--band-h) + var(--safe-top)); right: calc(var(--safe-right) + var(--card-gap)); bottom: calc(var(--safe-bottom) + var(--card-gap));
-  width: var(--rpw); box-sizing: border-box; border-radius: 0 0 var(--stage-r) 0; border-left: 1px solid var(--hair2, var(--hair)); overflow: visible; }
-.tools-panel .pbody { border-radius: 0 0 var(--stage-r) 0; }
+  width: var(--rpw); box-sizing: border-box; border-radius: 0 0 var(--pane-out-r) 0; border-left: 1px solid var(--line); overflow: visible; }
+.tools-panel .pbody { border-radius: 0 0 var(--pane-out-r) 0; }
 /* The panel takes the card's corner, so the pane beside it is square there. */
 :root:is(:not([data-frame]), [data-frame="classic"]):not([data-material="liquid"]) .shell.has-tools:not(.setup, [data-skin="immersive"], [data-stage="full-skin"], [data-stage="launcher-strip"], [data-chrome="seam"]) .main .panes :is(.pane[data-pane], .slot-empty[data-slot]) { border-bottom-right-radius: 0; }
 /* One header with the panes beside it: their height, ground and hairline, across the Hide button too. */
@@ -1056,8 +1079,9 @@ img.mini-app-icon[src$="#jelly"] {
 /* The edge that resizes it: a wide, invisible target over the hairline that shows a line on hover, focus and drag. */
 .tools-grip { position: absolute; top: 0; bottom: 0; left: -5px; width: 9px; cursor: col-resize; z-index: 3; /* style-ok: over the panel's own head and body, so the whole edge can be dragged */ touch-action: none; }
 .tools-grip::after { content: ""; position: absolute; top: 0; bottom: 0; left: 4px; width: 1px; background: transparent; transition: background-color var(--dur-fast) var(--ease), width var(--dur-fast) var(--ease); }
-.tools-grip:hover::after, .tools-grip:focus-visible::after, .shell.is-resizing .tools-grip::after { background: var(--focus-ring); width: 2px; left: 3px; }
-.tools-grip:focus-visible { outline: none; }
+/* 3px of the accent, as every divider (.grip). Only while this one is used: dragging another divider lit it too. */
+.tools-grip:is(:hover, :focus-visible, :active)::after { background: var(--sys-accent); width: 3px; left: 3px; }
+.tools-grip:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 /* Empty, while a view that can live here is dragged: a strip on the stage's right edge to drop it on. */
 .tools-drop { position: absolute; z-index: 46; /* style-ok: over the panes' own drop zones (45) */ top: calc(var(--band-h) + var(--safe-top) + var(--sp-2)); bottom: calc(var(--safe-bottom) + var(--card-gap) + var(--sp-2)); right: calc(var(--safe-right) + var(--card-gap) + var(--sp-2)); width: 168px; opacity: 1; background: color-mix(in srgb, var(--progress) 14%, var(--raised)); /* solid: it lies over the panes' own zones and words */ }
 .tools-drop.hot { background: color-mix(in srgb, var(--progress) 26%, var(--raised)); }

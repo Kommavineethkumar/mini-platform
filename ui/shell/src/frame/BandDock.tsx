@@ -1,11 +1,12 @@
-import { IconButton } from "@mini/kit";
+import { AppIcon, IconButton } from "@mini/kit";
 import { useRef } from "preact/hooks";
+import { api } from "../api/client";
 import { BAND_DOCK_H, BAND_DOCK_MAX_H, BAND_DOCK_MIN_H, BAND_DOCK_STEP, bandDock, bandDockItem, bandDockResizing, clampBandDockHeight, clearBandDock, foldBandDock, sizeBandDock } from "../state/bandDock";
 import { appById, openView, titles, winH } from "../state/store";
 import { FrameSlot } from "./layer/FrameLayer";
 
 /** Height of the strip's own header row, and so of the whole strip while it is folded. */
-export const BAND_DOCK_BAR_H = 32;
+export const BAND_DOCK_BAR_H = 36;
 /** What a tall strip always leaves of the window for the top bar and the workspace. */
 const BAND_DOCK_KEEP = 280;
 
@@ -120,6 +121,7 @@ export function BandDock() {
   return (
     <section class={`band-dock${v.folded ? " is-folded" : ""}`} aria-label={`${name}, docked under the top bar`} data-mini-region="shell.banddock">
       <header class="band-dock-bar">
+        <span class="ico" aria-hidden="true"><AppIcon src={api.iconUrl(v.appId)} size={16} fallback="box" /></span>
         <span class="app" dir="auto">{name}</span>
         {live && live !== name && <><span class="sep" aria-hidden="true">/</span><span class="ttl" dir="auto">{live}</span></>}
         <span style={{ flex: 1 }} />

@@ -33,16 +33,23 @@ describe("elevation", () => {
     for (const body of [light, light1x, dark, dark2x]) for (const n of [...RAISED, "--canvas-shadow", "--fill-shadow", "--btn-sheen", "--fill-sheen"]) if (has(body, n)) for (const [, c] of token(body, n).matchAll(/rgba?\(([^)]*)\)/g)) expect((c ?? "").split(",").slice(0, 3).join(), `${n} ${c}`).toMatch(/^(0,0,0|255,255,255)$/);
   });
   it("in dark on a 2x screen is one device pixel, stronger than the whole pixel used below that", () => {
-    for (const n of ["--pill-shadow", "--hover-shadow", "--card-shadow", "--pop-shadow", "--win-shadow", "--canvas-shadow"]) {
+    for (const n of [...RAISED, "--canvas-shadow"]) {
       const fine = layers(token(dark2x, n))[0] ?? "", whole = layers(token(dark, n))[0] ?? "";
       expect(fine, n).toMatch(/^0 0 0 \.5px rgba\(255,255,255/);
       expect(whole, n).toMatch(/^0 0 0 1px rgba\(255,255,255/);
       expect(alphaOf(fine), n).toBeGreaterThan(alphaOf(whole) * 1.6);
     }
   });
+  it("keeps the page card's edge lighter than the dark round it, on Linux and Windows too: a black edge there was no edge", () => {
+    for (const f of ["linux.css", "windows.css"]) {
+      const lifts = [...readFileSync(join(here, f), "utf8").matchAll(/--card-lift: ([^;]+);/g)].map((m) => m[1] ?? "");
+      expect(lifts, f).toHaveLength(2);
+      expect(layers(lifts[1] ?? "")[0], f).toMatch(/^0 0 0 1px rgba\(255,255,255/);
+    }
+  });
   it("below 2x has no half-pixel ring, in light or dark", () => {
     for (const n of RAISED) expect(token(light1x, n), n).not.toMatch(/0 0 0 \.5px/);
-    for (const n of ["--pill-shadow", "--hover-shadow", "--card-shadow"]) expect(layers(token(dark, n))[0], n).toMatch(/^0 0 0 1px/);
+    for (const n of RAISED) expect(layers(token(dark, n))[0], n).toMatch(/^0 0 0 1px/);
   });
 });
 

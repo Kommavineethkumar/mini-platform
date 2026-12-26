@@ -116,6 +116,8 @@ Allowed: 0; 1px hairlines (`--bw`); `50%`/`100%`; layout math with a stated reas
 
 Three rules for how a control looks and answers. Unlike the rest of this spec they were checked against code: each names the test that fails when a stylesheet breaks it. They cover `ui/kit/src` and `ui/shell/src` (CSS and kit inline styles); `apps/*` and `packages/*` get them through the kit classes, and their own literals are counted in the P1 notes ("Follow-up"), not changed. Frame packs under `ui/shell/src/frame/frames/` keep their own feel and are outside the tests.
 
+**Edges.** Corners by level, lines, shared edges, gaps and the focus ring: [`edges.md`](edges.md).
+
 **Radius grammar.** One kind of control has one corner radius, and it is a token. Only literal radii moved; a rule already on a token stayed where it was (chips, icon buttons and `.mk-swap-ib` are `--r-sm`; segmented controls, tabs and pills keep theirs).
 
 | Kind | Radius | Rules the test pins (a few of them) |

@@ -60,7 +60,7 @@
     --mat-rim: inset 0 1px 0 var(--highlight), inset 0 0 0 1px rgba(255,255,255,.25);
   }
   .dark:where([data-platform="windows"]:not([data-material="liquid"])) {
-    --card-lift: 0 0 0 1px rgba(0,0,0,.34), 0 2px 10px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.04);
+    --card-lift: 0 0 0 1px rgba(255,255,255,.09), 0 2px 10px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.04);
     --pop-shadow: 0 0 0 1px rgba(255,255,255,.11), 0 0 0 2px rgba(0,0,0,.42), inset 0 1px 0 var(--highlight), 0 22px 56px -16px rgba(0,0,0,.8);
     --win-shadow: 0 0 0 1px rgba(255,255,255,.11), 0 0 0 2px rgba(0,0,0,.45), inset 0 1px 0 var(--highlight), 0 30px 70px -18px rgba(0,0,0,.85);
     --mat-rim: inset 0 1px 0 var(--highlight), inset 0 0 0 1px rgba(255,255,255,.03);
