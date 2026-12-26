@@ -21,9 +21,10 @@
 .tg-pieces > i[data-state="done"] { background: var(--agent-line); }
 .tg-pieces > i:is([data-state="now"], [data-state="asks"], [data-state="held"]) { background: var(--agent); }
 .tg-at { color: var(--ink); font-weight: var(--fw-semibold); }
-.tg-big { display: flex; align-items: flex-end; gap: var(--sp-2); }
+.tg-big { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--sp-2); }
 .tg-reads { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 var(--sp-2); }
 .tg-reads > b { font-size: 1.5rem; line-height: 1.25; font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; letter-spacing: -.01em; }
+.tg-to { flex: 1 0 100%; margin: 0; }
 .tg-target { align-items: center; font-size: var(--fs-sm); }
 .tg-signs { display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-3); }
 .tg-sign { display: inline-flex; align-items: center; gap: var(--sp-1); font-size: var(--fs-sm); }

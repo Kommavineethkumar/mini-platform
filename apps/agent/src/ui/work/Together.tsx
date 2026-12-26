@@ -142,6 +142,7 @@ export function WorkCard({ c, w, onChat, onCanvas, onChange, named }: { c: Contr
         <div class="tg-big">
           <div class="wp-grow"><div class="muted wp-small">{big.text}</div><div class="tg-reads"><b>{big.reads}</b>{big.from && <span class="muted wp-small">was {big.from}</span>}</div></div>
           <Pill kind={PILL[big.tone]}>{big.word}</Pill>
+          {big.way !== undefined && <div class="wp-way tg-to" aria-hidden="true"><i style={{ width: `${Math.round(big.way * 100)}%` }} /></div>}
         </div>
       )}
       {rows.slice(0, TARGETS).map((t) => <div key={t.text} class="wp-row tg-target"><span class="wp-grow">{t.text}</span>{t.reads && <b>{t.reads}</b>}<Pill kind={PILL[t.tone]}>{t.word}</Pill></div>)}
