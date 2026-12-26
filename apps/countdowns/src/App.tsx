@@ -2,6 +2,7 @@ import { sayDate } from "@mini/sdk/days";
 import { mini } from "@mini/sdk";
 import { mineKey } from "@mini/sdk/linked";
 import { Button, Chip, ChipGroup, Disclosure, EmptyPanel, ErrorNote, IconButton, MenuItem, Popover, SearchField, RollingFigures, RollingTally, Segmented, Skeleton, ToastStack, useKeepFocus, useListMotion, type StackToast } from "@mini/kit";
+import { HistoryDialog, StepButtons, useSteps } from "@mini/past";
 import { copyText } from "@mini/kit/src/copyText";
 import { BY_KEY, moveRows, useRowStops } from "@mini/kit/src/rowStops";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
@@ -18,7 +19,6 @@ import { sentLine } from "./sent";
 import { toSchedule } from "./toSchedule";
 import { counts, explain, useCountdowns } from "./useCountdowns";
 import { alongOf, nextStep } from "./way";
-import type { Undo } from "./worker";
 import { YearView } from "./YearView";
 
 const TITLE = "Countdowns", TOAST_MS = 8000;
@@ -66,6 +66,7 @@ export function App() {
   const [place, setPlace] = useState<string | null>(null), shown = place ? rows?.find((r) => r.id === place) : undefined, down = useRef(0), left = useRef<string | null>(null);
   const [open, setOpen] = useState<Open | null>(null), [toasts, setToasts] = useState<StackToast[]>([]), [want, setWant] = useState("");
   /** Words another app handed over, as a line for the form. They wait for the list, and for what is half written. */
+  const [past, setPast] = useState<Row | null>(null);
   const [sent, setSent] = useState<string | null>(null);
   const [year, setYear] = useState(false), [query, setQuery] = useState(""), [more, setMore] = useState<{ x: number; y: number } | null>(null), [bin, setBin] = useState(false);
   const main = useRef<HTMLElement>(null), column = useRef<HTMLDivElement>(null), toastId = useRef(0), [old, setOld] = useState(false);
@@ -109,23 +110,22 @@ export function App() {
 
   function show(row: Row) { if (!place) down.current = main.current?.scrollTop ?? 0; setPlace(row.id); }
   const drop = (id: StackToast["id"]) => setToasts((all) => all.filter((t) => t.id !== id));
+  const steps = useSteps({ ns: "countdowns", place: mini.context.workspace, onDone: async (said) => { setToasts((all) => all.filter((t) => !t.actions)); await reload(); say(said); }, onError: (e) => { failed(e); void reload(); } });
   const failed = (e: unknown) => setToasts((all) => [...all, { id: ++toastId.current, text: explain(e), kind: "warn", duration: TOAST_MS }]);
-  function say(text: string, undo: readonly Undo[] = []) {
-    const id = ++toastId.current;
-    const back = async () => {
-      drop(id);
-      try { for (const u of undo) await mini.call(u.action, u.input); } catch (e) { failed(e); }
-      await reload();
-    };
-    setToasts((all) => [...all, { id, text, duration: TOAST_MS, ...(undo.length ? { actions: [{ label: "Undo", run: back }] } : {}) }]);
+  /** `versions`: what was done, one step of Undo however many countdowns it changed. */
+  function say(text: string, versions: readonly (string | undefined)[] = []) {
+    const id = ++toastId.current, step = versions.filter(Boolean);
+    const back = () => { drop(id); void steps.takeBack(step); };
+    steps.did(step);
+    setToasts((all) => [...all, { id, text, duration: TOAST_MS, ...(step.length ? { actions: [{ label: "Undo", run: back }] } : {}) }]);
   }
-  async function done(text: string, undo: Undo | null) { setOpen(null); await reload(); say(text, undo ? [undo] : []); }
+  async function done(text: string, version: string | undefined) { setOpen(null); await reload(); say(text, [version]); }
   /** One after another, with one line and one Undo for all of them. What was done before one of them failed stays done, and is said. */
-  async function each<T>(all: readonly T[], work: (x: T) => Promise<{ undo: Undo | null }>, told: (n: number) => string) {
-    const undo: Undo[] = [];
+  async function each<T>(all: readonly T[], work: (x: T) => Promise<{ version?: string }>, told: (n: number) => string) {
+    const versions: (string | undefined)[] = [];
     let n = 0, wrong: unknown;
-    try { for (const x of all) { const r = await work(x); n++; if (r.undo) undo.push(r.undo); } } catch (e) { if (!n) throw e; wrong = e; }
-    setOpen(null); await reload(); say(told(n), undo);
+    try { for (const x of all) { const r = await work(x); n++; versions.push(r.version); } } catch (e) { if (!n) throw e; wrong = e; }
+    setOpen(null); await reload(); say(told(n), versions);
     if (wrong) failed(wrong);
   }
   const addAll = (all: readonly Fields[]) => each(all, (f) => counts.call("countdowns.add.v1", f), (n) => (n < all.length ? `Added ${n} of ${all.length} countdowns` : `Added ${plural(n, "countdown")}`));
@@ -133,21 +133,21 @@ export function App() {
     const r = row ? await counts.call("countdowns.update.v1", { id: row.id, ...f }) : await counts.call("countdowns.add.v1", f);
     // Looked for before it was here: the whole list again, with it in there.
     if (!row) setQuery("");
-    await done(`${row ? "Saved" : "Added"}: ${r.countdown.name}`, r.undo);
+    await done(`${row ? "Saved" : "Added"}: ${r.countdown.name}`, r.version);
   }
   /** Some of a countdown, from its page. */
   async function some(row: Row, f: Fields, told?: string) {
-    try { const r = await counts.call("countdowns.update.v1", { id: row.id, ...f }); await reload(); if (told) say(told, [r.undo]); }
+    try { const r = await counts.call("countdowns.update.v1", { id: row.id, ...f }); await reload(); if (told) say(told, [r.version]); else steps.did(r.version); }
     catch (e) { if (told) throw e; failed(e); await reload(); }
   }
   async function again(row: Row, on: string, note: string) {
     const r = await counts.call("countdowns.restart.v1", { id: row.id, on, ...(note ? { note } : {}) });
     await reload();
-    say(`Started again: ${row.name}`, [r.undo]);
+    say(`Started again: ${row.name}`, [r.version]);
   }
   async function schedule(row: Row) { try { await toSchedule(row.id, allFields({ ...row, v: 1 })); } catch (e) { failed(e); } }
   async function copy(row: Row) { if (await copyText(row.text)) say("Copied"); else failed(new Error("This window cannot copy.")); }
-  async function remove(row: Row) { const r = await counts.call("countdowns.delete.v1", { id: row.id }); await done(`Deleted: ${row.name}`, r.undo); }
+  async function remove(row: Row) { const r = await counts.call("countdowns.delete.v1", { id: row.id }); await done(`Deleted: ${row.name}`, r.version); }
   /** With the key, from the list: the row that takes its place gets the keyboard, so that several can go one after another. */
   async function removeHere(row: Row) {
     const at = (id?: string) => (id ? column.current?.querySelector<HTMLElement>(`li[data-id="${id}"] .cd-row`) : null);
@@ -155,7 +155,7 @@ export function App() {
     try { await remove(row); at(next)?.focus(BY_KEY); } catch (e) { failed(e); }
   }
 
-  async function bringBack(id: string) { await counts.call("countdowns.restore.v1", { id }); setToasts([]); await reload(); }
+  async function bringBack(id: string) { const r = await counts.call("countdowns.restore.v1", { id }); if (r.version) steps.did(r.version); setToasts([]); await reload(); }
   async function copyAll() { if (await copyText((rows ?? []).map((r) => r.text).join("\n"))) say(`Copied ${plural((rows ?? []).length, "countdown")}`); else failed(new Error("This window cannot copy.")); }
   const looking = !!query.trim(), found = useMemo(() => search(rows ?? [], query), [rows, query]);
   /** Down goes from the search box into the list. */
@@ -169,14 +169,14 @@ export function App() {
       <h1 class="sr-only">{TITLE}</h1>
       <div ref={column} class="cd-main" onKeyDown={moveRows}>
         {!rows ? (error ? <EmptyPanel fill kind="error" level={2} title="Your countdowns could not be opened" body={error} action={{ label: "Try again", onClick: () => void reload() }} /> : <div class="cd-wait" aria-hidden="true"><Skeleton height={28} width="55%" />{[0, 1, 2].map((n) => <Skeleton key={n} height={64} />)}</div>)
-          : shown ? <CountdownPage key={shown.id} row={shown} onBack={() => setPlace(null)} onEdit={() => setOpen({ row: shown })} onDelete={() => void remove(shown).catch(failed)} onCopy={() => void copy(shown)} onSave={(f, told) => some(shown, f, told)} onAgain={(on, note) => again(shown, on, note)} onSay={say} {...(shown.group === "coming" ? { onSchedule: () => void schedule(shown) } : {})} />
+          : shown ? <CountdownPage key={shown.id} row={shown} onBack={() => setPlace(null)} onEdit={() => setOpen({ row: shown })} onHistory={() => setPast(shown)} steps={<StepButtons steps={steps} />} onDelete={() => void remove(shown).catch(failed)} onCopy={() => void copy(shown)} onSave={(f, told) => some(shown, f, told)} onAgain={(on, note) => again(shown, on, note)} onSay={say} {...(shown.group === "coming" ? { onSchedule: () => void schedule(shown) } : {})} />
           : rows.length === 0 ? (
             <EmptyPanel fill level={2} icon="clock" title="What are you counting to?" body="Write a day in one line and see how long until it comes, or how long it has been." action={{ label: "Add countdown", onClick: () => setOpen({}) }}>
               <ChipGroup label="Start with one of these" class="cd-starters">{STARTERS.map((s) => <Chip key={s.name} icon="plus" haspopup="dialog" onClick={() => setOpen({ line: s.line })}>{s.name}</Chip>)}</ChipGroup>
               {deleted > 0 && <Button size="sm" kind="ghost" haspopup="dialog" onClick={() => setBin(true)}>Deleted countdowns</Button>}
             </EmptyPanel>
           ) : <>
-            <header class="cd-head"><p class="cd-sum mini-home-figure"><RollingFigures text={summary(rows)} /></p><span class="cd-acts"><Button kind="primary" icon="plus" haspopup="dialog" onClick={() => setOpen({})}>Add countdown</Button>
+            <header class="cd-head"><p class="cd-sum mini-home-figure"><RollingFigures text={summary(rows)} /></p><span class="cd-acts"><StepButtons steps={steps} /><Button kind="primary" icon="plus" haspopup="dialog" onClick={() => setOpen({})}>Add countdown</Button>
               <IconButton icon="more" label="More" haspopup="menu" onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMore({ x: Math.max(8, r.right - MORE_WIDTH), y: r.bottom + 4 }); }} /></span></header>
             <ErrorNote error={error} />
             {/* biome-ignore lint/a11y/noStaticElementInteractions: Down only moves from the search box into the list */}
@@ -192,6 +192,7 @@ export function App() {
             </>}
           </>}
       </div>
+      {past && <HistoryDialog ns="countdowns" item={`count:${past.id}`} title={past.name} onClose={() => setPast(null)} onChanged={(r) => { steps.did(r.undo.input.undo); return reload(); }} />}
       {open?.pasted ? <PastedForm lines={open.pasted} onSave={addAll} onClose={() => setOpen(null)} /> : open && <CountdownForm key={open.row?.id ?? open.turn} row={open.row} line={open.line} day={open.day} onTyped={(on) => { typed.current = on; }} onSave={(f) => save(f, open.row)} onPasted={(pasted) => setOpen({ pasted })} {...(open.row ? { onDelete: () => remove(open.row as Row), onSchedule: async (f: Fields) => { if (await toSchedule((open.row as Row).id, f)) { if (!typed.current) setOpen(null); } } } : {})} onClose={() => setOpen(null)} />}
       {more && rows && <Popover x={more.x} y={more.y} width={MORE_WIDTH} label="More" onClose={() => setMore(null)}>
         <MenuItem icon="copy" onClick={() => { setMore(null); void copyAll(); }}>Copy all as text</MenuItem>
