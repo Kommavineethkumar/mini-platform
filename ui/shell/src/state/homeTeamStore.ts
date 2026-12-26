@@ -75,7 +75,7 @@ function notesHere(now: number): TeamNote[] {
     return !(n.kind === "task_work" && scope.self && n.assignee.startsWith(`bot:${scope.self.id}/`));
   };
   return group(contexts.value, inboxHeard.value.filter(mine), now, noteWords).flatMap((g) => g.items).map((v): TeamNote => {
-    const n = v.item.note, app = "packageId" in n || n.kind === "announcement";
+    const n = v.item.note, app = "packageId" in n || n.kind === "announcement" || n.kind === "time_away";
     return {
       id: v.id, stamp: n.id, at: n.createdAt, who: v.who, what: v.what, title: v.title, inline: !app, appId: targetOf(v.item).appId,
       ...(n.kind === "task_assigned" ? { given: true as const } : {}), ...("taskId" in n ? { thing: { appId: TEAMBOARD_APP, key: n.taskId, title: v.title } } : {}),

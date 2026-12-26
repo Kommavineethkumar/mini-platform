@@ -120,7 +120,10 @@ export function Composer({ inst, preview, sample = "", first, label, placeholder
   const decls = store.decls.value;
   useEffect(() => { if (!preview) void store.loadInstalled(); }, [store, decls]);
   // As many lines as it takes, up to the most its place allows (max-height, styles.css); past that it scrolls.
-  useLayoutEffect(() => { const el = box.current; if (!el) return; el.style.height = "auto"; if (el.scrollHeight) el.style.height = `${el.scrollHeight}px`; }, [text]);
+  const fit = () => { const el = box.current; if (!el) return; el.style.height = "auto"; if (el.scrollHeight) el.style.height = `${el.scrollHeight}px`; };
+  useLayoutEffect(fit, [text]);
+  // A tile that has just come has its width only once the grid placed it.
+  useLayoutEffect(() => { const h = requestAnimationFrame(fit); return () => cancelAnimationFrame(h); }, []);
 
   const out = outFor(store), blank = !text.trim();
   const guess = suggest(text, store.minute.value, last, out, pasted);

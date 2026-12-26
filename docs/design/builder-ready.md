@@ -32,12 +32,14 @@ there is a model. Escape goes one step back at a time; what was chosen for an ap
   Shop stock (`core/ready/launcher.ts`). A press opens this list on that app (`{ ready: "stock" }` in the view's params, or the id that
   `ownEntry` writes) and makes nothing by itself. An id that is not there shows all of them. When the person's own starters cannot be read,
   the ready-made ones still show.
+- **One to try today** stands large at the top while nothing is searched for: one of the tools and games, another each day (`appOfTheDay`). Under
+  an app that is open, a row shows others of its group.
 - `findReady` needs every word that was typed, in the name or in the entry's `find` words, and leaves out "an app for my".
 
 ## Try it, and make it yours
 
 `ui/StarterPage.tsx` runs the app in the sealed frame of every preview (no network, no downloads, a store of its own), drawn as in a
-window and made smaller to fit. What is put in there is not kept. Beside it, `Make it yours`:
+window and made smaller to fit. What is put in there is not kept. `Phone` shows it at the width of a phone, as it is. Beside it, `Make it yours`:
 
 - **In sight:** its name, its colour, the face of its headings, and whether it starts with a few examples or with nothing in it.
 - **Under More choices:** the screens it starts with, the fields it can do without, and the words of the main list's choices ("To do" may be

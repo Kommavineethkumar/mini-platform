@@ -38,4 +38,10 @@ describe("a quick look", () => {
     expect(look.notes.startsWith("One\nTwo")).toBe(true);
     expect(look.notes.length).toBeLessThanOrEqual(281);
   });
+
+  it("says the place once, and when to leave until it has begun", () => {
+    const way = { there: 25, back: 0 }, o = occ({ notes: "Where: Room 4\nBring the plan" });
+    expect(lookOf(o, { now: on(22, 9), hour12: true, way })).toMatchObject({ where: "Room 4", way: "Leave by 1:35 PM", notes: "Bring the plan" });
+    expect(lookOf(occ({ where: "12 Oak Street" }), { now: on(22, 14, 5), hour12: true, way })).toMatchObject({ where: "12 Oak Street", way: "" });
+  });
 });

@@ -71,6 +71,8 @@ export interface ProviderDeps {
   now(): number;
   /** What is kept of what was said (platform/host.ts `forgetOne`, `putBackOne`). */
   kept?: { forget(at: number): Promise<RecentTranscript | null>; putBack(at: number, entry: RecentTranscript | null): Promise<void> };
+  /** The recordings library (recordings/service.ts). Optional: older fakes have none. */
+  recordings?(args: unknown): unknown;
   /** What the shell last said about the system-wide shortcut. */
   shortcut(): VoiceSessionState["shortcut"];
   /** Run `fn` after `ms`; returns the cancel function. Without it a reading whose view went away is only forgotten by the next one. */
@@ -155,6 +157,9 @@ export class SessionProvider {
     this.off = d.ctl.subscribe(() => this.changed());
     this.publish(true);
   }
+
+  /** How a recording for the library goes (recordings/service.ts `signalOf`). The first number stays the level of a talk with Mini. */
+  signalRecording(v: number[]) { this.link.signal([0, ...v]); }
 
   /** The shell reports the system-wide shortcut's state (or the settings changed): publish again. */
   refresh() { this.publish(true); }
@@ -336,6 +341,7 @@ export class SessionProvider {
       case "earlier": return { rows: this.history.slice(HISTORY_MAX, this.most()).map(({ chat: _chat, ...h }) => ({ ...h, text: h.text.slice(0, 200), reply: h.reply.slice(0, 300) })) };
       case "forget": return typeof at === "number" && Number.isFinite(at) ? this.forget(at) : { ok: false };
       case "putBack": return this.putBack();
+      case "rec": return this.d.recordings?.(args) ?? null;
     }
   }
 

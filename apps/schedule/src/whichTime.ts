@@ -43,6 +43,8 @@ export interface TimeQuestion {
   people: Person[];
   notes?: string;
   link?: string;
+  /** Where it will be (where.ts). */
+  where?: string;
   live?: boolean;
   /** How long each time lasts, in milliseconds, and when each starts, soonest first. */
   length: number;
@@ -61,7 +63,7 @@ export const nameOf = (name: string): string => name.replace(/\s+/g, " ").trim()
 /** The event a question becomes at one of its times. */
 export const eventAt = (q: TimeQuestion, start: number, host: Person, attendees: Person[] = q.people): ScheduleEvent => ({
   title: q.title, kind: q.kind, start, end: start + q.length, host, attendees,
-  ...(q.notes ? { notes: q.notes } : {}), ...(q.link ? { link: q.link } : {}), ...(q.live ? { live: true } : {}),
+  ...(q.notes ? { notes: q.notes } : {}), ...(q.link ? { link: q.link } : {}), ...(q.where ? { where: q.where } : {}), ...(q.live ? { live: true } : {}),
 });
 
 export function questionProblem(value: unknown): string | null {

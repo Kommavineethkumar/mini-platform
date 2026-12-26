@@ -36,7 +36,7 @@ export function branchApp(app: AppDraft, at = app.head): AppDraft | undefined {
   const turns = app.turns.slice(0, at + 1);
   const snapshots: Record<string, string> = {};
   for (const t of turns) if (app.snapshots[t.sha] !== undefined) snapshots[t.sha] = app.snapshots[t.sha];
-  const { lastReply: _left, ...rest } = app;
+  const { lastReply: _left, past: _past, ...rest } = app;
   return { ...rest, header: turn.header ?? app.header, html, turns, head: at, snapshots };
 }
 

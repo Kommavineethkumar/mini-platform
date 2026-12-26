@@ -31,6 +31,8 @@ export interface TermSettings {
   persistHistory: boolean;
   /** Make `path:line` references in output clickable (opens the file). */
   fileLinks: boolean;
+  /** Show the pictures that programs print (pictures/). */
+  pictures: boolean;
   /** Mark each command's prompt (OSC 133) so you can jump between commands, and flag the ones that failed. */
   commandMarks: boolean;
   /** Labs: Co-pilot terminal. Ghost suggestions from your own history and a built-in list, a plain line of what a command does, and a warning on destructive ones. */
@@ -106,6 +108,7 @@ export const DEFAULTS: TermSettings = {
   schemeDark: SAME,
   persistHistory: false,
   fileLinks: true,
+  pictures: true,
   commandMarks: true,
   labsCopilot: false,
   labsTermDrop: false,
@@ -218,6 +221,7 @@ export function readSettings(raw: Record<string, unknown> | undefined | null): T
     schemeDark: pick(r.schemeDark, [SAME, ...KNOWN_IDS, YOURS], DEFAULTS.schemeDark),
     persistHistory: typeof r.persistHistory === "boolean" ? r.persistHistory : DEFAULTS.persistHistory,
     fileLinks: typeof r.fileLinks === "boolean" ? r.fileLinks : DEFAULTS.fileLinks,
+    pictures: typeof r.pictures === "boolean" ? r.pictures : DEFAULTS.pictures,
     commandMarks: typeof r.commandMarks === "boolean" ? r.commandMarks : DEFAULTS.commandMarks,
     labsCopilot: typeof r.labsCopilot === "boolean" ? r.labsCopilot : DEFAULTS.labsCopilot,
     labsTermDrop: typeof r.labsTermDrop === "boolean" ? r.labsTermDrop : DEFAULTS.labsTermDrop,

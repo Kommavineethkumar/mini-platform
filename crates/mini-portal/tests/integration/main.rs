@@ -93,6 +93,7 @@ mod snapshots;
 mod task_edit_proposals;
 mod task_sheet_save;
 mod tasks;
+mod time_away;
 mod verify_password;
 mod vibe;
 mod webhook_inbox;

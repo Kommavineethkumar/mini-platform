@@ -33,6 +33,8 @@ import { dayString } from "./days";
 import { BlockersStay, useMarkedEntry } from "./BlockersStay";
 import { HealthWeeks, useWeekFilter } from "./HealthWeeks";
 import { RoundUpPage } from "./RoundUpPage";
+import { placeAsked, type Way } from "./places";
+import { goalAsked, type Other } from "./otherGoals";
 import { SharePage } from "./SharePage";
 import { SumUp } from "./SummaryPage";
 import { CatchUpLine, NewMark } from "./CatchUpLine";
@@ -77,6 +79,8 @@ import { inOrder, saysSomething, type Question } from "./questions";
 import { useQuestions } from "./useQuestions";
 import { releaseKey, releaseOf, useShownRelease } from "./sharedRelease";
 import { checkinOf } from "./DecideButton";
+import { WorkWith } from "./ShownWork";
+import { useShownWork } from "./useShownWork";
 import { RoundLine, RoundPage, RoundStart } from "./RoundPage";
 import { useDaysAway } from "./useDaysAway";
 import { useRound } from "./useRound";
@@ -671,6 +675,9 @@ export function App() {
   const talk = useTalk({ on: sharedFeed, ctx, client, feed });
   const [onScreen, setOnScreen] = useState(true);
   const good = useHighlights({ on: sharedFeed, ctx, client, feed }), thanked = good.news.length > 0;
+  const work = useShownWork({ on: sharedFeed, ctx, client, feed });
+  /** The way to add to it stands under one's newest check-in, and in the calendar under each of one's own. */
+  const newestOwn = useMemo(() => feed?.find(u => work.mayAdd(u) && !!parseCheckin(u.body))?.id, [feed, work.ready, work.shared, work.entries]);
   const drawDone = (u: Update): DrawDone => (plain, mark, glance) => <DoneLines u={u} good={good} glance={glance} mark={mark} plain={plain} onNotice={setNotice} />;
   useEffect(() => mini.on("visibility", setOnScreen), []);
   // Schedule is asked who is away only once something here would wait for them.
@@ -685,6 +692,23 @@ export function App() {
   latestGoals.current = goals;
   /** The goal whose page is open; `say`: opened to say where it is. */
   const [goalAt, setGoalAt] = useState<{ ctx: Context; id: string | null; say?: true } | null>(null);
+  /** A goal handed over on Home, to use in this project (otherGoals.ts). */
+  const [handed, setHanded] = useState<{ ctx: Context; goal: Other } | null>(null), lastHanded = useRef<number>();
+  useEffect(() => {
+    try { return mini.onViewParams(p => { const got = goalAsked(p, Date.now()); if (!got || got.at === lastHanded.current) return; lastHanded.current = got.at; setHanded({ ctx: activeContext.current, goal: got.goal }); setGoalAt(null); setMode("goals"); }); } catch { return undefined; }
+  }, []);
+  /** A row of the launcher or of a widget names where to go (places.ts). A window that is put back was there once: that is no press. */
+  const [sent, setSent] = useState<{ ctx: Context; way: Way } | null>(null);
+  useEffect(() => { try { return mini.onViewParams((p, handoff) => { const way = placeAsked(p); if (way && !handoff?.resume) setSent({ ctx: activeContext.current, way }); }); } catch { return undefined; } }, []);
+  useEffect(() => {
+    if (!sent) return;
+    setSent(null);
+    const { place, goal } = sent.way;
+    if (place === "goals") { openGoal(goal ?? null); return; }
+    if (place === "page" && !sharedFeed) { goTo("checkins"); setNotice("A page to share is made in a project. Switch to one, then try again."); return; }
+    goTo(place === "write" ? "checkins" : place);
+    if (place === "write") requestAnimationFrame(firstBox);
+  }, [sent]);
   const openGoal = (id: string | null, say?: true) => { setError(null); setNotice(""); setGoalAt({ ctx, id, ...(say ? { say } : {}) }); setMode("goals"); };
   const writingNow = () => !!document.activeElement?.closest(".composer");
   const needs = useNeeds(way, writingNow), sorted = useSorted(way, writingNow);
@@ -937,10 +961,10 @@ export function App() {
     {mode === "check" ? <CheckPanel ctx={ctx} /> : mode === "calendar" ? <CalendarPage key={milestoneScope} ctx={ctx} client={client} feed={feed} shared={sharedFeed} me={me ?? days.me} canWrite={sharedFeed && days.canWrite} offline={sharedFeed && days.offline}
       plan={days.plan} dayEntries={days.entries} wayEntries={way.entries} readTo={readTo} asked={!!most} onEarlier={() => setFurther(ctx)} error={feedError} retrying={retryingFeed === ctx} onRetry={() => void retryFeed()} place={calendar}
       sought={sought?.ctx === ctx ? sought : null} onSought={there => { setSought(null); if (!there) setNotice("That check-in is not here any more. This is the day it was from."); }} onNotice={setNotice}
-      talk={(u, past) => <><EntryGoals u={u} goals={goals} onOpen={openGoal} />{sharedFeed && <EntryFoot u={u} talk={past ? { ...talk, canWrite: false } : talk} good={past ? { ...good, canWrite: false } : good} ctx={ctx} client={client} visible={onScreen} onNotice={setNotice} stands={around.stands(u)} />}</>} onList={setWanted} onWrite={lookOnly ? null : () => { setMode("checkins"); requestAnimationFrame(firstBox); }} />
-      : mode === "goals" ? <GoalsPage key={`${milestoneScope}:goals`} goals={goals} ctx={ctx} client={client} feed={feed} opened={goalAt?.ctx === ctx ? goalAt.id : null} latest={mineLast} start={goalAt?.say ? "say" : undefined} onOpened={id => setGoalAt({ ctx, id })} onOpenCheckin={setWanted} />
+      talk={(u, past) => <><WorkWith u={u} work={work} offer={!!parseCheckin(u.body)} onNotice={setNotice} /><EntryGoals u={u} goals={goals} onOpen={openGoal} />{sharedFeed && <EntryFoot u={u} talk={past ? { ...talk, canWrite: false } : talk} good={past ? { ...good, canWrite: false } : good} ctx={ctx} client={client} visible={onScreen} onNotice={setNotice} stands={around.stands(u)} />}</>} onList={setWanted} onWrite={lookOnly ? null : () => { setMode("checkins"); requestAnimationFrame(firstBox); }} />
+      : mode === "goals" ? <GoalsPage key={`${milestoneScope}:goals`} goals={goals} ctx={ctx} client={client} feed={feed} opened={goalAt?.ctx === ctx ? goalAt.id : null} latest={mineLast} start={goalAt?.say ? "say" : undefined} handed={sharedFeed && handed?.ctx === ctx ? handed.goal : null} onHanded={() => setHanded(null)} onOpened={id => setGoalAt({ ctx, id })} onOpenCheckin={setWanted} />
       : mode === "page" ? <SharePage key={milestoneScope} ctx={ctx} client={client} feed={feed} goals={goals} good={good} way={way} me={me} place={way.place} readTo={readTo} asked={!!most} onEarlier={() => setFurther(ctx)} kept={calendar} />
-      : mode === "highlights" ? <HighlightsPage key={milestoneScope} good={good} ctx={ctx} client={client} onOpen={setWanted} onBack={() => setMode("checkins")} /> : mode === "checkins" ? <section ref={stack} class="stack">
+      : mode === "highlights" ? <HighlightsPage key={milestoneScope} good={good} work={work} onNotice={setNotice} ctx={ctx} client={client} onOpen={setWanted} onBack={() => setMode("checkins")} /> : mode === "checkins" ? <section ref={stack} class="stack">
       {sharedFeed && <RoundLine round={round} onAside={() => firstBox()} />}
       {sharedFeed && <><span class="sr-only" role="status">{needs.heard}</span><Needs key={milestoneScope} rows={needs.top} way={way} away={out} card /></>}
       {sharedFeed && <HandoverTop key={`${milestoneScope}:hands`} hands={hands} quiet={roundSays || needs.top.length > 0 || sorted.top.length > 0} />}
@@ -1144,7 +1168,7 @@ export function App() {
       {sharedFeed && <HandoverList hands={hands} list={hands.below} card />}
       {sharedFeed && <BlockerList key={milestoneScope} way={way} away={out} needs={needs} above={sorted.keys} talk={talk} onGone={() => feedHeading.current?.focus({ preventScroll: true })} />}
       {labs.blockersStay && feed && <BlockersStay key={milestoneScope} feed={feed} cleared={way.cleared} above={way} shared={sharedFeed} brief={!!leftOff.view || !!weeks.weeks || (way.ready && way.open.length > 0)} onNotice={setNotice} onOpen={id => { setSearch(""); setOnlyHealth(null); weeks.pick(null); marked.open(id); }} />}
-      <div class="feed-head"><h2 ref={feedHeading} tabIndex={-1}>Recent check-ins</h2>{feed && !feedError && streak(feed) >= 2 && <span class="muted streak" role="status">{streak(feed)} days in a row</span>}{labs.roundUp && feed && <RoundUpPage key={milestoneScope} feed={feed} shared={sharedFeed} />}{sharedFeed && feed && <SumUp key={`${milestoneScope}:sum`} feed={feed} ctx={ctx} client={client} way={way} good={good} goals={goals.goals} me={me} picked={weeks.picked} onPage={() => goTo("page")} onPosted={(u, place) => { showConfirmedUpdate(u); setNotice(`Summary posted. Everyone in ${place} can read it among the check-ins.`); }} />}{sharedFeed && <RoundStart key={milestoneScope} round={round} />}</div>
+      <div class="feed-head"><h2 ref={feedHeading} tabIndex={-1}>Recent check-ins</h2>{feed && !feedError && streak(feed) >= 2 && <span class="muted streak" role="status">{streak(feed)} days in a row</span>}{labs.roundUp && feed && <RoundUpPage key={milestoneScope} feed={feed} shared={sharedFeed} />}{sharedFeed && feed && <SumUp key={`${milestoneScope}:sum`} feed={feed} ctx={ctx} client={client} way={way} good={good} work={work} goals={goals.goals} me={me} picked={weeks.picked} onPage={() => goTo("page")} onPosted={(u, place) => { showConfirmedUpdate(u); setNotice(`Summary posted. Everyone in ${place} can read it among the check-ins.`); }} />}{sharedFeed && <RoundStart key={milestoneScope} round={round} />}</div>
       {sharedFeed && !!feed && (feed.length > 0 || !!days.plan || !!asks.list?.length) && <div class="who-lines">
         {(feed.length > 0 || !!days.plan) && <DaysLine key={milestoneScope} days={days} told={!!hands.own?.over || !!catching.news || !!catching.walk} onWrite={firstBox} />}
         {(feed.length > 0 || !!asks.list?.length) && <QuestionsLine key={`${milestoneScope}:asks`} questions={asks} feed={feed} />}
@@ -1163,6 +1187,8 @@ export function App() {
       {days.problem && !!feed?.length && !talk.problem && !way.problem && <div class="actions"><p class="muted">{days.problem}</p><Button size="sm" kind="ghost" onClick={() => { days.retry(); if (asks.problem) asks.retry(); if (hands.problem) hands.retry(); }}>Try again</Button></div>}
       {asks.problem && !!feed?.length && !talk.problem && !way.problem && !days.problem && <div class="actions"><p class="muted">{asks.problem}</p><Button size="sm" kind="ghost" onClick={() => { asks.retry(); if (hands.problem) hands.retry(); }}>Try again</Button></div>}
       {good.lost && <p class="muted" role="alert">{good.lost}</p>}
+      {work.lost && <p class="muted" role="alert">{work.lost}</p>}
+      {work.problem && !!feed?.length && !talk.problem && !way.problem && <div class="actions"><p class="muted">{work.problem}</p><Button size="sm" kind="ghost" onClick={work.retry}>Try again</Button></div>}
       {goals.lost && <p class="muted" role="alert">{goals.lost}</p>}
       {hands.problem && !talk.problem && !way.problem && !days.problem && !asks.problem && <div class="actions"><p class="muted">{hands.problem}</p><Button size="sm" kind="ghost" onClick={hands.retry}>Try again</Button></div>}
       {feed?.length === 0 && !feedError && <Empty icon="check" title="No check-ins yet" sub={lookOnly ? "What your team posts shows up here." : sharedFeed ? "What you and your team post shows up here." : "Your check-ins show up here once you post one."} />}
@@ -1180,7 +1206,7 @@ export function App() {
       {found && search.trim() && !found.length && <Empty icon="search" title="No check-ins match" sub={`Nothing ${health1 ? `${healthLabel(health1).toLowerCase()} ` : ""}${weeks.picked ? "in this week " : ""}mentions “${search.trim()}”.`} action={<Button onClick={clearSearch}>Clear search</Button>} />}
       {deleted.place(rows, rows?.map((u, i) => <article class={catching.here(u.id) ? "entry entry-marked" : "entry"} key={u.id} data-flip-key={u.id} data-row={u.id} {...marked.props(u.id)}><div class="entry-head">{personal(ctx) ? <strong>{whenLine(u, true)}</strong> : <span class="entry-by"><Avatar name={u.author?.name ?? "?"} size={22} /><span class="entry-by-words"><strong>{u.author?.name ?? u.title ?? "Check-in"}</strong><span>{whenLine(u)}{catching.isNew(u.id) && <NewMark />}</span></span></span>}{u.health === "on_track" ? <span class="sr-only">On track</span> : <Pill kind={u.health === "at_risk" ? "warn" : "danger"} dot>{healthLabel(u.health)}</Pill>}<span class="entry-copy">{personal(ctx) && editing?.update.id !== u.id && boxesOf(u.body) && <span data-edit={u.id}><IconButton icon="edit" label="Edit this check-in" onClick={() => { setNotice(""); setEditing({ ctx, update: u }); }} /></span>}<EntryMore u={u} onNotice={setNotice} />{personal(ctx) && editing?.update.id !== u.id && <span data-delete={u.id}><IconButton icon="trash" label="Delete this check-in" onClick={() => deleted.remove(u)} /></span>}</span></div>{personal(ctx) && catching.isNew(u.id) && <NewMark />}{editing?.ctx === ctx && editing.update.id === u.id
         ? <EditCheckin ctx={ctx} update={editing.update} was={boxesOf(editing.update.body) ?? wordsOf(empty)} onSave={(words, next) => saveEdit(editing.update, words, next)} onClose={() => { edited.current = u.id; setEditing(null); }} />
-        : labs.atAGlance ? <GlanceBody body={u.body} query={search} marked={marked.is(u.id) || catching.here(u.id)} blockers={drawBlockers(u)} done={drawDone(u)} /> : <WrittenBody body={u.body} blockers={drawBlockers(u)} done={drawDone(u)} />}<EntryGoals u={u} goals={goals} onOpen={openGoal} /><EntryWent id={u.id} near={i < WENT_NEAR || marked.is(u.id)} />{sharedFeed && <EntryFoot u={u} talk={talk} good={good} ctx={ctx} client={client} visible={onScreen} onNotice={setNotice} stands={around.stands(u)} />}</article>))}
+        : labs.atAGlance ? <GlanceBody body={u.body} query={search} marked={marked.is(u.id) || catching.here(u.id)} blockers={drawBlockers(u)} done={drawDone(u)} /> : <WrittenBody body={u.body} blockers={drawBlockers(u)} done={drawDone(u)} />}<EntryGoals u={u} goals={goals} onOpen={openGoal} /><WorkWith u={u} work={work} offer={u.id === newestOwn} onNotice={setNotice} /><EntryWent id={u.id} near={i < WENT_NEAR || marked.is(u.id)} />{sharedFeed && <EntryFoot u={u} talk={talk} good={good} ctx={ctx} client={client} visible={onScreen} onNotice={setNotice} stands={around.stands(u)} />}</article>))}
       <AutoChunkSentinel enabled={chunk.hasMore} onReach={chunk.loadMore} />
       {sharedFeed && feed && readTo > 0 && !chunk.hasMore && <Earlier readTo={readTo} asked={!!most} failed={!!feedError} searching={!!(search.trim() || health1)}
         onAsk={() => { if (most) void retryFeed(); else setFurther(ctx); }} />}

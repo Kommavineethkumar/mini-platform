@@ -825,10 +825,10 @@ it("each run of a list can share its result, whole, once the list is over; a vie
 it("an earlier run can be shared too; a failed one, a viewer’s and one of a personal workspace can’t", async () => {
   data.recipes = [WEEK()];
   await kv.set("recent", [ran({ id: "bad", status: "error", at: 2, summary: "Failed: no" }), ran({ id: "old", at: 1 })]);
-  const look = async (scope?: CollabScope) => { await act(() => render(null, root)); await open(scope); await card("Weekly summary"); const more = [...(sheet()?.querySelectorAll("details") ?? [])].find((d) => d.textContent?.startsWith("Earlier runs")); await act(() => { if (more) more.open = true; more?.dispatchEvent(new Event("toggle")); }); await settle(); await act(() => { [...document.querySelectorAll<HTMLElement>(".er-open")].at(-1)?.click(); }); };
+  const look = async (scope?: CollabScope) => { await act(() => render(null, root)); await open(scope); await card("Weekly summary"); await act(() => { document.querySelector<HTMLElement>(".rh-line")?.click(); }); await settle(); await act(() => { [...document.querySelectorAll<HTMLElement>(".rh-open")].at(-1)?.click(); }); };
   await look();
   expect(button("Copy answer")).toBeDefined();
-  await press("Share result…", sheet());
+  await press("Share result…", document.querySelector<HTMLElement>('[aria-label^="Run history of"]'));
   expect(dialog()?.querySelector("textarea")?.value).toBe(ANSWER);
   await look(teamScope("usr_lee", "Lee", "viewer"));
   expect(button("Copy answer")).toBeDefined();

@@ -209,3 +209,17 @@ export function nextStart(hours: readonly { startTime: string }[]): string {
   const last = Math.max(8 * 60, ...hours.map((h) => toMinutes(h.startTime) ?? 0)), at = Math.min(23, Math.floor(last / 60) + 1);
   return `${String(at).padStart(2, "0")}:00`;
 }
+
+/** `{ usualDay: id }` opens a usual day to be planned, `{ usualDays: true }` the list of them. */
+export function usualFromParams(params: unknown): { id: string | null } | undefined {
+  const { usualDay, usualDays } = params && typeof params === "object" ? (params as Record<string, unknown>) : {};
+  return typeof usualDay === "string" && usualDay ? { id: usualDay } : usualDays === true ? { id: null } : undefined;
+}
+/** The day such a link begins with: the next one of its name ("Monday"), else today, or tomorrow when today has hours already. */
+export function dayForUsual(name: string, today: string, busy: (date: string) => boolean): string {
+  const week = Array.from({ length: 7 }, (_, i) => addDays(today, i));
+  const long = (date: string, locale?: string) => new Date(`${date}T12:00:00`).toLocaleDateString(locale, { weekday: "long" }).toLowerCase(), said = name.toLowerCase();
+  return week.find((d) => said.includes(long(d)) || said.includes(long(d, "en"))) ?? (busy(today) ? week[1] ?? today : today);
+}
+/** A usual day by its name as people say it: "my usual Monday" is the one called Monday. */
+export const saidUsual = (v: string): string => v.replace(/^(?:my|the|a)\s+/i, "").replace(/^usual\s+/i, "").trim();

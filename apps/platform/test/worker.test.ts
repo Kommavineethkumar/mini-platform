@@ -307,7 +307,9 @@ describe("platform worker", () => {
       const h = host(0, { text: "X", daily: "09:00", skip: { at: T("2026-12-25T09:00Z"), next: T("2026-12-26T09:00Z") } });
       expect(await h.fire("2026-12-25T22:00Z")).toBe(false);
       expect(await h.fire("2026-12-25T22:00Z", "agent")).toBe(true);
-      expect(await h.fire("2026-12-26T15:00Z")).toBe(true);
+      // Hours late, it is told with the others that were missed, a minute on.
+      expect(await h.fire("2026-12-26T15:00Z")).toBe(false);
+      expect(await run("platform.reminder.fire.v1", { id: "missed-summary", summary: true }, h.c)).toEqual({ shown: true });
     });
     it("set again without it, the next time is back; taken off, Undo keeps it skipped", async () => {
       const skip = { at: T("2026-12-24T11:15Z"), next: T("2026-12-24T13:15Z") }, h = host(skip.at, { text: "X", every: "2h", skip });
@@ -388,8 +390,10 @@ describe("platform worker", () => {
       const again = { repeats: "year", day: 5, minute: 540, zone: 60 }, at = Date.parse("2024-03-05T08:00Z");
       vi.setSystemTime(Date.parse("2026-12-24T11:00Z"));
       const { c, calls } = timer({ "storage.kv/get": () => ({ value: { text: "Renew", at, again } }) });
-      expect(await run("platform.reminder.fire.v1", { id: "mum" }, c)).toEqual({ shown: true });
-      expect(calls.filter((x) => x.op === "toast")).toHaveLength(1);
+      // Told with the others that were missed, in one notice a minute on; it moves on once all the same.
+      expect(await run("platform.reminder.fire.v1", { id: "mum" }, c)).toEqual({ shown: false });
+      expect(calls.filter((x) => x.op === "toast")).toHaveLength(0);
+      expect(calls.some((x) => x.capability === "schedule" && x.op === "set" && x.args.id === "reminder-missed")).toBe(true);
       expect(calls.find((x) => x.op === "set")?.args).toMatchObject({ value: { at: Date.parse("2027-03-05T08:00Z") } });
       const set = ctx();
       await run("platform.reminder.set.v1", { text: "Renew", at: "2027-03-05T09:00+01:00", repeats: "year" }, set.c);

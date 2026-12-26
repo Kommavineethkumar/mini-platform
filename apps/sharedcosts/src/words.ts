@@ -59,10 +59,10 @@ export function foundWords(found: readonly Found[], code: string, say: Say, inIt
 }
 
 /** "₹32,000 of the ₹50,000 budget spent, ₹18,000 left", "₹2,000 over the ₹50,000 budget". */
-export function budgetWords(spent: number, budget: number, code: string, say: Say): string {
+export function budgetWords(spent: number, budget: number, code: string, say: Say, /** " for December", for a budget for each month. */ when = ""): string {
   const all = say(budget, code), left = budget - spent;
-  if (!spent) return `The budget is ${all}`;
-  return left > 0 ? `${say(spent, code)} of the ${all} budget spent, ${say(left, code)} left` : left ? `${say(-left, code)} over the ${all} budget` : `All of the ${all} budget is spent`;
+  if (!spent) return `The budget${when} is ${all}`;
+  return left > 0 ? `${say(spent, code)} of the ${all} budget${when} spent, ${say(left, code)} left` : left ? `${say(-left, code)} over the ${all} budget${when}` : `All of the ${all} budget${when} is spent`;
 }
 
 /** An amount means nothing in another currency. */
