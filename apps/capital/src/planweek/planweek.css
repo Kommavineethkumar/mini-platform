@@ -117,4 +117,5 @@ button.pw-nhour, div.pw-nhour { box-sizing: border-box; width: 100%; margin: 0; 
 
 /* A length with what it is counted in (LengthField.tsx). */
 .length-field { display: flex; align-items: flex-end; gap: var(--sp-1); }
-.length-field > :first-child { flex: 1; min-width: 0; }
+.length-field > :first-child { flex: 1 1 64px; min-width: 0; } /* style-ok: three digits */
+.length-field > select { flex: none; width: 68px; } /* style-ok: "min" beside its arrow */
