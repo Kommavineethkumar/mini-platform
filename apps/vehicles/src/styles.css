@@ -16,7 +16,10 @@ body { margin: 0; overflow: hidden; }
 .vh-name { overflow-wrap: anywhere; }
 .vh-figures { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(130px, 100%), 1fr)); gap: var(--sp-3) var(--sp-4); }
 .vh-figures dt { color: var(--muted); font-size: var(--fs-sm); }
-.vh-figures dd { font-size: var(--fs-lead); font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
+.vh-figures dd:not(.vh-sub) { font-size: var(--fs-lead); font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
+
+.vh-sub { color: var(--muted); font-size: var(--fs-sm); }
+.vh-others { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-1) var(--sp-3); margin-top: calc(-1 * var(--sp-3)); }
 
 /* ---------------------------------------------------------------- the three lists */
 .vh-part { display: flex; flex-direction: column; gap: var(--sp-2); }
