@@ -13,6 +13,7 @@ import { decisionsOf, viewOf } from "./decide";
 import { kindText, linkAddress, linkLine, sizeText, type PictureMedia } from "./media";
 import { cardCount, cardOrigin, isLabel, KIND_LABEL, LABEL_TEXT, LIMITS, mostVotesFirst, oneLine, writerOf, type AnswersFor, type Board, type CardView, type Entry, type Item, type Kind, type Label } from "./model";
 import { recapParts, type StillOpen } from "./recapOrder";
+import { NO_SIZES, sizeText as sizeWords, totalOf, type CardSize, type Scale, type Sizes } from "./sizes";
 import type { Theme } from "./stacks";
 import type { Outcomes } from "./taskOutcome";
 import { dayAt, isLate, NOBODY_YET, reach, spanWords, type Row as TimelineRow } from "./cardDays";
@@ -78,6 +79,8 @@ export interface ReportSource {
   open: StillOpen; answers: AnswersFor; tasks: Outcomes;
   /** Each card's notes, checklist and cover (cardDetails.ts). */
   details?: Details;
+  /** The size each card was given (sizes.ts). */
+  sizes?: Sizes;
   /** Labs, each empty when it is off: action items, what everyone agreed on, whether choices were weighed, themes, cards put aside. */
   actions: readonly ActionView[]; /** The cards on the timeline, once somebody put one there. */ timeline?: readonly TimelineRow[]; sealed: ReadonlyMap<string, Sealed>; weighed: boolean; themes: readonly Theme[];
   parked: readonly { id: string; card: CardView["card"]; lane: string }[];
@@ -89,6 +92,8 @@ export interface ReportSource {
 
 // ------------------------------------------------------------------ the report
 
+/** A card's size: in words ("5 points"), and apart for a spreadsheet to add up. */
+export interface ReportSize { text: string; scale: Scale; size: string }
 export interface ReportCard {
   id: string; text: string; lane: string; label?: Label; votes: number; at: number;
   /** Who wrote it, "Anonymous" for one without a name. Shown only when the person asks for it. */
@@ -103,13 +108,14 @@ export interface ReportCard {
   notes?: string;
   steps?: { text: string; done: boolean }[];
   cover?: Cover;
+  size?: ReportSize;
 }
-export interface ReportAction { id: string; text: string; owner?: string; due?: string; /** Where its task stands on the Board, until it is done. */ state?: string; done: boolean; /** What is written under it on its card: notes, and its checklist. */ notes?: string; steps?: { text: string; done: boolean }[] }
+export interface ReportAction { id: string; text: string; owner?: string; due?: string; /** Where its task stands on the Board, until it is done. */ state?: string; done: boolean; /** What is written under it on its card: notes, and its checklist. */ notes?: string; steps?: { text: string; done: boolean }[]; size?: string }
 export interface ReportSpan { id: string; text: string; owner: string; days: string; /** Where its bar starts and how long it is, in the whole of the timeline, 0 to 1; none without a date. */ bar?: { at: number; long: number }; state: string; start?: string; end?: string }
 export interface ReportPerson { name: string; initials: string; /** "3 cards · 5 votes" or what they did; left out where it would give a writer away. */ line: string }
 export interface ReportTop { place: number; text: string; lane: string; votes: number; /** Its votes beside the first one's, 0 to 1. */ share: number }
 export interface ReportWeighed { question: string; chosen?: string; why: string[]; against: string[] }
-export interface ReportLane { id: string; title: string; cards: ReportCard[] }
+export interface ReportLane { id: string; title: string; cards: ReportCard[]; /** What its cards come to together, once they have sizes. */ size?: string }
 
 export interface Report {
   title: string; kind: string; day: string; next: string; veiled: boolean;
@@ -132,7 +138,8 @@ const flat = (text: string): string => text.replace(/\s+/g, " ").trim();
 const n = (many: number, one: string, more: string): string => `${many} ${many === 1 ? one : more}`;
 const and = (names: readonly string[]): string => (names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}` : names[0] ?? "");
 
-function cardIn(c: { id: string; card: CardView["card"]; votes: number }, lane: string, answers: AnswersFor, d?: CardDetail): ReportCard {
+const sizeIn = (s: CardSize): ReportSize => ({ text: sizeWords(s.scale, s.size), scale: s.scale, size: s.size });
+function cardIn(c: { id: string; card: CardView["card"]; votes: number }, lane: string, answers: AnswersFor, d?: CardDetail, size?: CardSize): ReportCard {
   const { card } = c, origin = cardOrigin(card), source = card.source === undefined ? null : readCardSource(card.source);
   const page = source?.ref?.kind === "page" ? linkAddress(source.ref.url) : null, m = card.media;
   const linked = m?.k === "link" ? linkAddress(m.url) : null;
@@ -142,21 +149,21 @@ function cardIn(c: { id: string; card: CardView["card"]; votes: number }, lane: 
     id: c.id, text: card.text.trim(), lane, votes: c.votes, at: card.at, by: writerOf(card), answers: [...answers(c.id)],
     ...(isLabel(card.label) ? { label: card.label } : {}), ...(origin ? { origin } : {}), ...(link ? { link } : {}),
     ...(m?.k === "picture" ? { picture: m } : {}), ...(m?.k === "file" ? { file: [m.name, kindText(m.type, m.name), sizeText(m.size)].join(" · ") } : {}),
-    ...(d?.notes.trim() ? { notes: d.notes.trim() } : {}), ...(d?.steps.length ? { steps: d.steps.map((x) => ({ text: flat(x.text), done: x.done })) } : {}), ...(d?.cover ? { cover: d.cover } : {}),
+    ...(d?.notes.trim() ? { notes: d.notes.trim() } : {}), ...(d?.steps.length ? { steps: d.steps.map((x) => ({ text: flat(x.text), done: x.done })) } : {}), ...(d?.cover ? { cover: d.cover } : {}), ...(size ? { size: sizeIn(size) } : {}),
   };
 }
 
 export function reportOf(s: ReportSource): Report {
-  const { board, veiled, details = NO_DETAILS } = s;
+  const { board, veiled, details = NO_DETAILS, sizes = NO_SIZES } = s, sized = totalOf(board.lanes.flatMap((l) => l.cards), sizes);
   const views = new Map(board.lanes.flatMap((l) => l.cards.map((c) => [c.id, { c, lane: l.lane.title }] as const)));
   const words = (id: string) => views.get(id)?.c.card.text;
   const parts = recapParts(s.kind, board, { open: s.open, told: new Set([...s.actions.map((a) => a.card), ...[...s.sealed.values()].map((x) => x.card)]) });
-  const cardsOf = (id: string) => parts.find((p) => p.id === id)?.cards.map(({ lane, c }) => cardIn(c, lane.title, s.answers, details.get(c.id))) ?? [];
+  const cardsOf = (id: string) => parts.find((p) => p.id === id)?.cards.map(({ lane, c }) => cardIn(c, lane.title, s.answers, details.get(c.id), sizes.get(c.id))) ?? [];
   const lead = parts.find((p) => p.stage === "agreed" && p.id !== "actions");
 
-  const under = (id: string): Pick<ReportAction, "notes" | "steps"> => {
-    const d = details.get(id);
-    return { ...(d?.notes.trim() ? { notes: d.notes.trim() } : {}), ...(d?.steps.length ? { steps: d.steps.map((x) => ({ text: flat(x.text), done: x.done })) } : {}) };
+  const under = (id: string): Pick<ReportAction, "notes" | "steps" | "size"> => {
+    const d = details.get(id), size = sizes.get(id);
+    return { ...(size ? { size: sizeWords(size.scale, size.size) } : {}), ...(d?.notes.trim() ? { notes: d.notes.trim() } : {}), ...(d?.steps.length ? { steps: d.steps.map((x) => ({ text: flat(x.text), done: x.done })) } : {}) };
   };
   const actions: ReportAction[] = [
     ...s.actions.map((a): ReportAction => {
@@ -203,6 +210,7 @@ export function reportOf(s: ReportSource): Report {
       ...(people.length > 0 ? [{ value: String(people.length), words: people.length === 1 ? "person" : "people" }] : []),
       { value: String(board.cards), words: board.cards === 1 ? "card" : "cards" },
       ...(!veiled && board.votes > 0 ? [{ value: String(board.votes), words: board.votes === 1 ? "vote" : "votes" }] : []),
+      ...(sized ? sized.text.split(" · ").map((x) => { const [value = "", words] = /^\S+ (point|day)s?$/.test(x) ? x.split(" ") : [x]; return { value, words: words ?? "in shirt sizes" }; }) : []),
       ...(actions.length > 0 ? [{ value: String(actions.length), words: actions.length === 1 ? "action" : "actions" }] : []),
     ],
     people, unnamed,
@@ -211,8 +219,8 @@ export function reportOf(s: ReportSource): Report {
     agreed: [...s.sealed.values()].sort((a, b) => a.at - b.at).flatMap((x) => { const text = words(x.card); return text ? [{ text: flat(text), who: x.with.length ? `Agreed by ${and(x.with.map((p) => p.name))}` : "" }] : []; }),
     weighed, actions, timeline, open: opens, looking: s.looking,
     themes: s.themes.map((t) => ({ name: t.name, words: [t.lane, cardCount(t.cards)].join(", ") })),
-    parked: s.parked.map((p) => cardIn({ id: p.id, card: p.card, votes: 0 }, p.lane, () => [], details.get(p.id))),
-    lanes: board.lanes.filter((l) => l.cards.length > 0).map((l) => ({ id: l.lane.id, title: l.lane.title, cards: mostVotesFirst(l.cards).map((c) => cardIn(c, l.lane.title, s.answers, details.get(c.id))) })),
+    parked: s.parked.map((p) => cardIn({ id: p.id, card: p.card, votes: 0 }, p.lane, () => [], details.get(p.id), sizes.get(p.id))),
+    lanes: board.lanes.filter((l) => l.cards.length > 0).map((l) => ({ id: l.lane.id, title: l.lane.title, ...(sized && totalOf(l.cards, sizes) ? { size: totalOf(l.cards, sizes)?.text ?? "" } : {}), cards: mostVotesFirst(l.cards).map((c) => cardIn(c, l.lane.title, s.answers, details.get(c.id), sizes.get(c.id))) })),
   };
 }
 
