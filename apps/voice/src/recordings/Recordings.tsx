@@ -42,7 +42,7 @@ export function RecordingsPage({ v, host, cfg, rec, open, onOpen }: { v: VoiceVi
     const el = page.current?.firstElementChild;
     if (el instanceof HTMLElement && personActed()) settle(el, SETTLE_SM);
     // Back in the list the keyboard is on the recording that was open.
-    if (!open && from) page.current?.querySelector<HTMLElement>(`[data-flip-key="${from}"] .rc-open`)?.focus({ preventScroll: true });
+    if (!open && from) (page.current?.querySelector<HTMLElement>(`[data-flip-key="${from}"] .rc-open`) ?? page.current?.querySelector<HTMLElement>(".rc-tools input"))?.focus({ preventScroll: true });
   }, [open?.id]);
   const remove = async (x: Recording) => { if (open?.id === x.id) onOpen(null); await rec.remove(x); };
   const rename = renaming && <Rename r={renaming} onClose={() => setRenaming(null)} onSave={async (title) => { if (await rec.change(renaming, (m) => ({ ...m, title }))) setRenaming(null); }} />;

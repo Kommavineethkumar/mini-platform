@@ -166,9 +166,9 @@
 .voice .rc-end { display: flex; align-items: center; justify-content: flex-end; gap: var(--sp-1); }
 .voice .rc-play { width: 44px; height: 44px; padding: 0; display: grid; place-items: center; border: 0; border-radius: var(--r-round); background: var(--accent-fill, var(--accent)); color: var(--on-accent); transition: transform var(--dur-base) var(--ease); }
 .voice .rc-play:active { transform: scale(.94); }
-.voice .rc-skip { position: relative; width: 36px; height: 36px; padding: 0; display: grid; place-items: center; border: 0; border-radius: var(--r-round); background: none; color: var(--muted); }
+.voice .rc-skip { position: relative; width: 40px; height: 40px; padding: 0; display: grid; place-items: center; border: 0; border-radius: var(--r-round); background: none; color: var(--muted); }
 .voice .rc-skip:hover { background: var(--hover); color: var(--ink); }
-.voice .rc-skip > svg { translate: 0 -3px; }
+.voice .rc-skip > svg { translate: 0 -6px; }
 .voice .rc-skip > span { position: absolute; bottom: 1px; font-size: var(--fs-meta); font-weight: var(--fw-semibold); }
 .voice .rc-fwd > svg { scale: -1 1; }
 

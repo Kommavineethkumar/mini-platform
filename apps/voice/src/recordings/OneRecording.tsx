@@ -252,9 +252,9 @@ export function OneRecording({ r, t: read, rec, library, sentTo, open, onBack, o
         <div class="rc-ctl">
           <span class="rc-clock num"><span ref={time}>{clock(player.at)}</span><span class="faint"> / {clock(r.ms)}</span></span>
           <div class="rc-mid">
-            <button type="button" class="rc-skip" aria-label="Back 15 seconds" title="Back 15 seconds" onClick={() => seek(player.at - SKIP)}><Icon name="undo" size={20} /><span aria-hidden="true">15</span></button>
+            <button type="button" class="rc-skip" aria-label="Back 15 seconds" title="Back 15 seconds" onClick={() => seek(player.at - SKIP)}><Icon name="undo" size={18} /><span aria-hidden="true">15</span></button>
             <button type="button" class="rc-play" aria-label={state.playing ? "Pause" : "Play"} title={state.playing ? "Pause (Space)" : "Play (Space)"} aria-keyshortcuts="Space" onClick={() => player.toggle()}>{state.loading ? <Spinner size={18} color="currentColor" /> : <Icon name={state.playing ? "pause" : "play"} size={20} />}</button>
-            <button type="button" class="rc-skip rc-fwd" aria-label="Forward 15 seconds" title="Forward 15 seconds" onClick={() => seek(player.at + SKIP)}><Icon name="undo" size={20} /><span aria-hidden="true">15</span></button>
+            <button type="button" class="rc-skip rc-fwd" aria-label="Forward 15 seconds" title="Forward 15 seconds" onClick={() => seek(player.at + SKIP)}><Icon name="undo" size={18} /><span aria-hidden="true">15</span></button>
           </div>
           <div class="rc-end">
             {t.words.length > 0 && <IconButton icon="edit" label="Highlight this sentence" shortcut="H" onClick={() => void markNow()} />}
