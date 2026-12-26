@@ -2,6 +2,8 @@
 import { assigneeKind, assigneeName, bare, valueWords } from "./core";
 import type { Column, Ctx, FieldDef, Milestone, Person, Task } from "./core";
 import type { TimelineGroup } from "./plan";
+import { parseLook, type CardLook } from "./cardLook";
+import { FOLDED_MAX } from "./rows";
 import { readSetup, type TableSetup } from "./tableSetup";
 
 /** `week` is Labs (week.ts): offered, and shown, only while its switch is on. */
@@ -12,7 +14,8 @@ export const nextView = (v: ViewMode, week = false): ViewMode => { const all: Vi
 export type SortDir = "asc" | "desc";
 /** `title`, `column`, `assignee`, `due`, `milestone`, or `field:<field id>`. */
 export interface Sort { key: string; dir: SortDir }
-export interface ViewPrefs { view: ViewMode; sort: Sort | null; /** The field the board's cards are grouped by, and how the timeline is, while the person chose one. */ group?: string; timeline?: TimelineGroup; /** How the table is set up, once it is not the usual one. */ table?: TableSetup }
+export interface ViewPrefs { view: ViewMode; sort: Sort | null; /** What the board's rows are made by (rows.ts: a field, or a person, label, milestone or due date), and how the timeline is, while the person chose one. */ group?: string; timeline?: TimelineGroup;
+  /** How the cards look (cardLook.ts), the rows that are folded (rows.ts), and whether the rows with no task are shown. */ look?: CardLook; folded?: string[]; empties?: true; /** How the table is set up, once it is not the usual one. */ table?: TableSetup }
 
 const TIMELINE_GROUPS: readonly TimelineGroup[] = ["milestone", "status"];
 
@@ -23,14 +26,14 @@ export const prefsKey = (ctx: Pick<Ctx, "project">): string => `teamboard.view.$
 /** Whatever was stored, read forgivingly: anything unexpected falls back to the board. */
 export function parsePrefs(raw: unknown): ViewPrefs {
   if (!raw || typeof raw !== "object") return { ...DEFAULT_PREFS };
-  const o = raw as { view?: unknown; sort?: unknown; group?: unknown; timeline?: unknown; table?: unknown };
+  const o = raw as { view?: unknown; sort?: unknown; group?: unknown; timeline?: unknown; look?: unknown; folded?: unknown; empties?: unknown; table?: unknown };
   const s = o.sort as { key?: unknown; dir?: unknown } | null | undefined;
   const sort: Sort | null = s && typeof s.key === "string" && s.key && (s.dir === "asc" || s.dir === "desc") ? { key: s.key, dir: s.dir } : null;
-  const table = readSetup(o.table);
+  const table = readSetup(o.table), look = parseLook(o.look), folded = Array.isArray(o.folded) ? o.folded.filter((k): k is string => typeof k === "string" && k.length > 0 && k.length <= 400).slice(-FOLDED_MAX) : [];
   return { view: o.view === "table" || o.view === "timeline" || o.view === "week" ? o.view : "board", sort,
     ...(typeof o.group === "string" && o.group && o.group.length <= 200 ? { group: o.group } : {}),
     ...(TIMELINE_GROUPS.includes(o.timeline as TimelineGroup) ? { timeline: o.timeline as TimelineGroup } : {}),
-    ...(table ? { table } : {}) };
+    ...(look ? { look } : {}), ...(folded.length ? { folded } : {}), ...(o.empties === true ? { empties: true as const } : {}), ...(table ? { table } : {}) };
 }
 
 /** Click on a column header: ascending, then descending, then back to the board's own order. */

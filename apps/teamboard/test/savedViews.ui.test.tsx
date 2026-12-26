@@ -104,7 +104,7 @@ it("opens grouping and the table, and leaves with the filters that were on befor
   await keep({ name: "Website", shows: { field: { id: "area", name: "Area", value: "web", label: "Website" }, as: "table" } }, "view.website");
   await press(byText("Filters")); await press(chip("Blocked"));
   await pick("Areas");
-  expect([cards(), root.querySelector<HTMLSelectElement>('select[aria-label="Group cards by"]')?.value]).toEqual(["a b c d", "area"]);
+  expect([cards(), [...root.querySelectorAll(".ln-name")].map((n) => n.textContent)]).toEqual(["a b c d", ["Website", "App", "No area"]]);
   await pick("Website");
   await vi.waitFor(() => expect(root.textContent).toContain("1 of 4 tasks")); await settle();
   expect(views()?.getAttribute("aria-label")).toBe("Saved view: Website");

@@ -8,6 +8,7 @@ import { useState } from "preact/hooks";
 import { Button, Icon, MenuItem, MenuSep, Popover } from "@mini/kit";
 import { ADD_TO_TASK, TASK_ICON } from "./addToTask";
 import { MAKE_A_NOTE } from "./recapNote";
+import { MAKE_A_REPORT } from "./report";
 
 export const PLAN_FOLLOW_UP = "Plan a follow-up";
 export const OPEN_FOLLOW_UP = "Open the follow-up";
@@ -19,6 +20,8 @@ export interface NextJobs {
   tasks?: () => void;
   /** Plan a follow-up; once there is one on the Schedule (plans.ts), opening it. */
   followUp?: { label: string; run: () => void };
+  /** Make a report… (ReportDialog.tsx). At the foot of the recap it is in Send or save, so it is not said there twice. */
+  report?: () => void;
   board?: () => void;
   /** Add to a task…: a link to this session, kept on a task (addToTask.ts). */
   link?: () => void;
@@ -31,6 +34,8 @@ export interface ShareJobs {
   /** Make a note: Notes' own sheet with the recap in it (recapNote.ts). */
   note?: () => void;
   save?: () => void;
+  /** Make a report…: the session as a document to print, save or hand on. */
+  report?: () => void;
 }
 
 const MENU_W = 230;
@@ -68,12 +73,12 @@ function JobMenu({ name, primary = false, foot = false, groups }: { name: string
 export function WhatNext({ jobs, foot = false }: { jobs: NextJobs; foot?: boolean }) {
   return <JobMenu name="What next" primary foot={foot} groups={[
     [rowOf("play", jobs.nextOne?.label ?? "", jobs.nextOne?.run), rowOf("check", "Make tasks…", jobs.tasks), rowOf("cal", jobs.followUp?.label ?? "", jobs.followUp?.run)],
-    [rowOf("grid", "Put on a board", jobs.board), rowOf("puzzle", "Make an app from this", jobs.app), rowOf(TASK_ICON, ADD_TO_TASK, jobs.link)],
+    [rowOf("doc", MAKE_A_REPORT, foot ? undefined : jobs.report), rowOf("grid", "Put on a board", jobs.board), rowOf("puzzle", "Make an app from this", jobs.app), rowOf(TASK_ICON, ADD_TO_TASK, jobs.link)],
   ]} />;
 }
 
 export const SEND_OR_SAVE = "Send or save";
 /** Beside Copy summary at the foot of the recap, whether or not What next is there too. */
 export function SendOrSave({ jobs }: { jobs: ShareJobs }) {
-  return <JobMenu name={SEND_OR_SAVE} foot groups={[[rowOf("send", "Send to…", jobs.send), rowOf("note", MAKE_A_NOTE, jobs.note), rowOf("download", "Save as file", jobs.save)]]} />;
+  return <JobMenu name={SEND_OR_SAVE} foot groups={[[rowOf("doc", MAKE_A_REPORT, jobs.report)], [rowOf("send", "Send to…", jobs.send), rowOf("note", MAKE_A_NOTE, jobs.note), rowOf("download", "Save as file", jobs.save)]]} />;
 }
