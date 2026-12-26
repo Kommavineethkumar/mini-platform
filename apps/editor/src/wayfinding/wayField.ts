@@ -79,30 +79,34 @@ const nameMark = StateEffect.define<{ id: string; name: string }>();
 /** How far a line that was swallowed by a bigger change is looked for in what took its place. */
 const FIND_NEAR = 4_000;
 
+/** The words of a line whatever the space between them: a table set in line, or code formatted, still reads the same. */
+const bare = (text: string): string => text.replace(/\s+/g, "");
 /** Where the bookmarks are after `tr`: a line that was taken out takes its bookmark along, unless it stands somewhere in what replaced it. */
 function carry(marks: readonly Mark[], old: Text, changes: ChangeDesc, doc: Text): { kept: Mark[]; lost: Mark[] } {
   const kept: Mark[] = [], lost: Mark[] = [];
   for (const m of marks) {
     const line = old.lineAt(Math.min(m.pos, old.length));
-    let gone = false, held = false, at = { was: 0, from: 0, to: 0 };
+    let gone = false, held = false, at = { was: 0, end: 0, from: 0, to: 0 };
     changes.iterChangedRanges((fromA, toA, fromB, toB) => {
       // All of it, with the break before or after it: cleared to an empty line it is still there.
       if (fromA > line.from || toA < line.to || (toA === line.to && fromA === line.from)) return;
-      gone = true; at = { was: fromA, from: fromB, to: toB };
+      gone = true; at = { was: fromA, end: toA, from: fromB, to: toB };
       // Written over from its own start: the bookmark stays with what is written there.
       held = fromA === line.from && toB > fromB;
     });
     if (gone) {
-      const said = line.text.trim(), first = doc.lineAt(at.from).number, last = doc.lineAt(at.to).number;
+      const said = bare(line.text), first = doc.lineAt(at.from).number, last = doc.lineAt(at.to).number;
       let found = 0;
       if (said.length > 1 && at.to > at.from) {
         // As far down in the new lines as it was in the old ones, and out from there.
         const guess = Math.max(first, Math.min(last, first + Math.max(0, line.number - old.lineAt(at.was).number)));
         for (let d = 0; d <= FIND_NEAR && (guess - d >= first || guess + d <= last); d++) {
-          if (guess - d >= first && doc.line(guess - d).text.trim() === said) { found = guess - d; break; }
-          if (guess + d <= last && doc.line(guess + d).text.trim() === said) { found = guess + d; break; }
+          if (guess - d >= first && bare(doc.line(guess - d).text) === said) { found = guess - d; break; }
+          if (guess + d <= last && bare(doc.line(guess + d).text) === said) { found = guess + d; break; }
         }
       }
+      // As many lines as before, each written anew (sorted out, renamed all over): it stays as far down.
+      if (!found && at.to > at.from && last - first === old.lineAt(at.end).number - old.lineAt(at.was).number) found = first + line.number - old.lineAt(at.was).number;
       if (found) kept.push({ ...m, pos: doc.line(found).from });
       else if (held) kept.push({ ...m, pos: doc.lineAt(at.from).from });
       else lost.push(m);

@@ -102,6 +102,14 @@ it("goes with a deleted line, comes back with undo, and finds its line in a text
   edit(0, v.state.doc.length, "new\none\ntwo\nthree\nfour"); expect(on()).toEqual(["4 three"]); // formatted, or read again from disk
 });
 
+it("stays in a table that is set in line with a row more, and in lines that are all written anew", () => {
+  const { v, on, edit, line } = open("# Costs\n| What | Price |\n| --- | ---: |\n| Hotel | 310 |\n\nend");
+  toggleBookmark(v, line(4).from);
+  edit(line(2).from, line(4).to, "| What  | Price |\n| ----- | ----: |\n| Hotel |   310 |\n|       |       |"); expect(on()).toEqual(["4 | Hotel |   310 |"]);
+  edit(line(2).from, line(5).to, "a\nb\nc\nd"); expect(on()).toEqual(["4 c"]);
+  edit(line(2).from, line(5).to, "one line"); expect(on()).toEqual([]);
+});
+
 it("puts bookmarks in without saying that they changed, and reads the sections", () => {
   const { v, on, onMarks } = open("# One\na\n# Two\nb");
   showBookmarks(v, [{ id: "a", line: 2 }, { id: "b", line: 99, name: "end" }]);
