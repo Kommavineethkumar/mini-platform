@@ -6,7 +6,7 @@ import { linkedItems, mineKey, whoAsksLinked, type LinkedItem } from "@mini/sdk/
 import type { LauncherAnswer, WidgetChoice, WidgetData } from "@mini/types";
 import {
   addCard, allCards, ANSWER_DAYS, at, begin, type Book, byName, type Card, type CardRow, CARD_ANSWERED, CARD_GONE, cardIn, changesAt, chunkOf, cleanCards, countAnswer, type Deck, DECK_GONE, deckId, deckRow, type DeckRow, DECKS_MAX, FIRST_DECK,
-  findCards, learnMore, loadAhead, newADay, nameProblem, newDeck, nextText, nextUp, type Pair, pairKey, pairProblem, perDay, pickDeck, planAdd, readyCards, readyIn, Refusal,
+  findCards, type How, HOWS, learnMore, loadAhead, newADay, nameProblem, newDeck, nextText, nextUp, type Pair, pairKey, pairProblem, perDay, pickDeck, planAdd, readyCards, readyIn, Refusal,
   removeCard, replaceCard, returnCard, tidy, tidyName,
 } from "./decks";
 import { cutAgain, keepCut, putCutBack, roomForCut } from "./cut";
@@ -14,13 +14,14 @@ import { capital, counted, dateText } from "./days";
 import { addPart, cardsIn, imports, PART_MAX, takeBackImport } from "./importRun";
 import { findScreen } from "./glances";
 import { keptList } from "./kept";
+import { COMING_DAYS, dayAnswered, historyOf, record, type Report, report, together, wasForgotten } from "./progress";
 import { cardsFromNote, deckNameFrom, type NoteCards } from "./noteCards";
 import { type Answer, answered, ANSWERS, cleanPlan, comesBack, type Plan, samePlan } from "./schedule";
 import type { Item } from "./session";
 import { askedSource, saidAs, sourceKey, type SourceRef } from "./source";
 import type { Waiting } from "./suggest";
 import { dismiss, keep, type KeptAnswer, look, type Look, type SourceState, sourcesOf, suggest, type Suggested, takeBack, waiting } from "./suggestRun";
-import { deleteDeck, editBooks, loadDecks, readBook, restoreDeck } from "./store";
+import { cardsOf, deleteDeck, editBooks, loadDecks, pastHistories, readBook, restoreDeck } from "./store";
 import { bringTogether, freeName, indexProblem, INDEX_ROOM, isDay, link, type Listed, looked, newsOf, type Outgoing, touched } from "./team";
 import { roomHere } from "@mini/sdk/teamCopy";
 import { weekAhead } from "./widgetWeek";
@@ -40,6 +41,7 @@ export type Actions = {
   "flashcards.decks.list.v1": { input: Record<string, never>; output: { decks: DeckRow[]; /** The deck used last. */ latest: string | null; ready: number; next: string | null; changesAt: number } };
   "flashcards.due.v1": { input: { deck?: string }; output: { ready: number; decks: (DeckName & { ready: number })[]; next: string | null; text: string } };
   "flashcards.answered.v1": { input: Record<string, never>; output: { days: { date: string; answers: number; decks: (DeckName & { answers: number })[] }[] } };
+  "flashcards.progress.get.v1": { input: { deck?: string }; output: Report & { deck?: DeckName } };
   "flashcards.cards.search.v1": { input: { query?: string; deck?: string; limit?: number; source?: Partial<SourceRef> }; output: { cards: FoundCard[]; total: number } };
   "flashcards.cards.read.v1": { input: { text: string; title?: string }; output: NoteCards & { deck: string } };
   "flashcards.cards.add.v1": { input: { deck?: string; cards?: Pair[]; front?: string; back?: string; bothWays?: boolean; source?: Partial<SourceRef> }; output: { deck: DeckName & { created: boolean }; added: number; skipped: Pair[]; undo?: Undo } };
@@ -58,6 +60,7 @@ export type Actions = {
   "flashcards.deck.get.v1": { input: { deck: string }; output: { deck: DeckRow; cards: CardRow[] } };
   "flashcards.deck.rename.v1": { input: { deck: string; name: string; expected?: string }; output: { deck: DeckName; before: string; undo: Undo | null } };
   "flashcards.deck.day.v1": { input: { deck: string; day: string; expected?: string }; output: { deck: DeckName; day: string; perDay: number; undo: Undo | null } };
+  "flashcards.deck.how.v1": { input: { deck: string; how: How; expected?: How }; output: { deck: DeckName; how: How; undo: Undo | null } };
   "flashcards.deck.delete.v1": { input: { deck: string }; output: { deck: DeckName; cards: number; undo: Undo } };
   "flashcards.deck.restore.v1": { input: { deck: string; again?: string }; output: { deck: DeckName; undo: Undo } };
   "flashcards.review.list.v1": { input: { deck?: string }; output: { cards: Item[] } };
@@ -168,6 +171,14 @@ export default defineWorker<Actions>({
         return { date: dateText(day), answers: decks.reduce((n, d) => n + d.answers, 0), decks };
       }),
     };
+  },
+
+  /** Of all decks, the deleted ones count too: the days the person studied stay theirs. Their cards do not. */
+  async "flashcards.progress.get.v1"(input, ctx) {
+    const t = now(), limit = perDay(ctx.settings), decks = await decksOf(ctx, input?.deck), one = text(input?.deck) ? decks[0] : undefined;
+    const [cards, past] = await Promise.all([cardsOf(ctx, decks), one ? [] : pastHistories(ctx, t.day)]);
+    const history = together([...decks.map((d) => historyOf(d, t.day)), ...past]);
+    return { ...(one ? { deck: named(one) } : {}), ...report({ cards, history, ahead: loadAhead(decks, t, limit, COMING_DAYS), ready: decks.reduce((n, d) => n + readyIn(d, t, limit), 0), now: t }) };
   },
 
   async "flashcards.cards.search.v1"(input, ctx) {
@@ -327,6 +338,18 @@ export default defineWorker<Actions>({
     });
   },
 
+  /** Turned over, typed or picked. In a shared deck too it is only how this person answers. */
+  async "flashcards.deck.how.v1"(input, ctx) {
+    const { id } = await deckOf(ctx, input.deck), { how, expected } = input;
+    if (!HOWS.includes(how)) throw new Refusal(`how must be one of ${HOWS.join(", ")}.`);
+    return editBooks(ctx, [{ id, chunks: () => [] }], (books) => {
+      const { deck } = oneBook(books), before = deck.how ?? "flip";
+      if (expected !== undefined && expected !== before) throw new Refusal("This was changed since, so it was left as it is.", "conflict");
+      if (how === "flip") delete deck.how; else deck.how = how;
+      return { deck: named(deck), how, undo: before === how ? null : { action: "flashcards.deck.how.v1", input: { deck: id, how: before, expected: how }, title: `Answer ${deck.name} as before`.slice(0, 80) } };
+    });
+  },
+
   async "flashcards.deck.delete.v1"(input, ctx) {
     const { id } = await deckOf(ctx, input.deck);
     const deck = await deleteDeck(ctx, id);
@@ -349,7 +372,7 @@ export default defineWorker<Actions>({
     for (const d of await decksOf(ctx, input.deck)) {
       if (!readyIn(d, t, limit)) continue;
       const book = await readBook(ctx, d.id);
-      for (const card of readyCards(book, t, limit)) cards.push({ deck: d.id, deckName: d.name, card });
+      for (const card of readyCards(book, t, limit)) cards.push({ deck: d.id, deckName: d.name, card, ...(d.how ? { how: d.how } : {}) });
     }
     return { cards };
   },
@@ -362,8 +385,10 @@ export default defineWorker<Actions>({
       const book = oneBook(books), was = cardIn(book, cardId), t = now();
       if (was.plan.reps !== input.reps) throw new Refusal(CARD_ANSWERED, "conflict");
       if (was.plan.k === "new") begin(book.deck, t, 1);
+      const plan = answered(was.plan, input.answer, cardId, t);
+      record(book.deck, t.day, was.plan, wasForgotten(was.plan, plan), 1);
       countAnswer(book.deck, t.day, 1);
-      return { card: replaceCard(book, { ...was, plan: answered(was.plan, input.answer, cardId, t) }) };
+      return { card: replaceCard(book, { ...was, plan }) };
     });
   },
 
@@ -373,9 +398,10 @@ export default defineWorker<Actions>({
     return editBooks(ctx, [{ id: text(input.deck), chunks: chunksOf([cardId]) }], (books) => {
       const book = oneBook(books), was = cardIn(book, cardId);
       if (!samePlan(was.plan, cleanPlan(input.after))) throw new Refusal("That card changed since, so it was left as it is.", "conflict");
-      const t = now();
-      if (before.k === "new") begin(book.deck, t, -1);
-      countAnswer(book.deck, t.day, -1);
+      const t = now(), day = dayAnswered(was.plan, t);
+      if (before.k === "new" && day === t.day) begin(book.deck, t, -1);
+      record(book.deck, day, before, wasForgotten(before, was.plan), -1);
+      countAnswer(book.deck, day, -1, t.day);
       return { card: replaceCard(book, { ...was, plan: before }) };
     });
   },

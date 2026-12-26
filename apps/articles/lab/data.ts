@@ -1,4 +1,5 @@
 // Invented sites and posts for the preview. The names, addresses and people are made up; the texts were written for this page.
+import { faceOf } from "../src/core/face";
 import type { Block, FeedPreview, Post, SavedPage, Site, Word } from "../src/core/types";
 
 export interface Sample {
@@ -26,7 +27,7 @@ export function sample(now = Date.now()): Sample {
   const P = { shore: pic("shore", shore), scar: pic("scar", scar), chair: pic("chair", chair), kite: pic("kite", kite), loaf: pic("loaf", loaf) };
   const site = (id: string, title: string, perWeek: number, more: Partial<Site> = {}) => { s.sites.push({ id, title, home: `https://${id}.example/`, feed: `https://${id}.example/posts.xml`, addedAt: now - 90 * DAY, checkedAt: looked, okAt: looked, perWeek, ...more }); };
   const post = (siteId: string, id: string, ago: number, title: string, summary: string, words: number, html?: string, more: Partial<Post> = {}) => {
-    s.posts.push({ id, siteId, title, url: `https://${siteId}.example/${id}`, at: now - ago, seenAt: now - ago, summary, words, ...more });
+    s.posts.push({ id, siteId, title, url: `https://${siteId}.example/${id}`, at: now - ago, seenAt: now - ago, summary, words, ...(html && !more.plays && faceOf(html, `https://${siteId}.example/`) ? { picture: faceOf(html, `https://${siteId}.example/`) } : {}), ...more });
     if (html !== undefined) s.bodies[id] = html;
   };
   /** Earlier posts, already read or there before: they make a site's rhythm and fill its page. */

@@ -20,6 +20,7 @@ Effective permissions (subset enforced in v1):
 | set a member's manager | org owner/admin (§ Company structure) |
 | set a member's title | org owner/admin, or the member themself |
 | read the people directory | any active member; guests see names only |
+| see who is away (§ Time away) | any active member except guests; each person enters only their own |
 | create workspaces | org owner/admin |
 | create projects | workspace admin, org owner/admin |
 | approve listing for project | project manager, workspace admin, org owner/admin |
@@ -341,7 +342,7 @@ A task is `{id, boardId, orgId, workspaceId, projectId, title (1–200), notes (
 
 Assignment: creating a task with an `assignee`, or changing it to another address, writes a `task.assign` audit row (`detail: {title, assignee, assigneeLabel, owner, workspaceId, projectId}`, where `owner` is the user who answers for the address) that the org feed announces as `task.assigned` to whoever can see the task's scope (the assignee always can: they, or the bot's owner, can write on the board, or at least read it when a manager assigned a report). It also leaves a `task_assigned` notification for `owner`, unless `owner` assigned it. Unassigning, a new `assigneeLabel` for the same bot, and a free-text agent announce nothing.
 
-`GET /orgs/{o}/notifications` → `{notifications}`: the caller's latest 100 that they can still read, newest first, each `{id, kind, body, title, sender, workspaceId, projectId, createdAt, readAt}`, `due` when it is about a task with a date, and by `kind`: `task` (a mention in a task comment: `taskId, commentId`), `message` (a mention in a message: `conversationId, messageId`; with `why`, told without being named: `reply`, it answers a message of the caller's, or `direct`, the latest message of a direct conversation, one row for each), `task_assigned` (`taskId, assignee`: the address the task went to, the caller's own or one of their bots; `body` is the task's title; `via`, when an agent or a rule of the team assigned it for `sender`) or `task_work` (`taskId, assignee, state`: the bot the caller gave the task to is `done`, `failed` or `waiting_owner`). An assignment and a work change are kept once per task and recipient: a newer one refreshes the row (unread again). When the task is moved to its done column or goes to somebody else, the assignment and the comment that handed it over (or gave it back) are marked read and say `settled: true`; a comment of the caller's own that starts "I have this." marks them read. `POST /orgs/{o}/notifications/{id}/read` marks one read. `POST /orgs/{o}/conversations/{id}/read` also marks the conversation's rows read, up to the message it was read to. Only what a person writes tells someone without naming them; what a bot writes does not. Types: `OrgNotification` and `TaskAssignedData` in `sdk/types/tasks.ts`. With `?apps=1` the answer also has rows about shared apps (`AppNotification`): `app_shared` (someone shared an app with the caller; once per app), `app_review` (someone asks the caller to let one be shared) and `app_decided` (the caller's own request was answered), each with `listingId, packageId, version, status`; `title` is the app's name. Without it they are left out, so an older Mini never meets a kind it does not know.
+`GET /orgs/{o}/notifications` → `{notifications}`: the caller's latest 100 that they can still read, newest first, each `{id, kind, body, title, sender, workspaceId, projectId, createdAt, readAt}`, `due` when it is about a task with a date, and by `kind`: `task` (a mention in a task comment: `taskId, commentId`), `message` (a mention in a message: `conversationId, messageId`; with `why`, told without being named: `reply`, it answers a message of the caller's, or `direct`, the latest message of a direct conversation, one row for each), `task_assigned` (`taskId, assignee`: the address the task went to, the caller's own or one of their bots; `body` is the task's title; `via`, when an agent or a rule of the team assigned it for `sender`) or `task_work` (`taskId, assignee, state`: the bot the caller gave the task to is `done`, `failed` or `waiting_owner`). An assignment and a work change are kept once per task and recipient: a newer one refreshes the row (unread again). When the task is moved to its done column or goes to somebody else, the assignment and the comment that handed it over (or gave it back) are marked read and say `settled: true`; a comment of the caller's own that starts "I have this." marks them read. `POST /orgs/{o}/notifications/{id}/read` marks one read. `POST /orgs/{o}/conversations/{id}/read` also marks the conversation's rows read, up to the message it was read to. Only what a person writes tells someone without naming them; what a bot writes does not. Types: `OrgNotification` and `TaskAssignedData` in `sdk/types/tasks.ts`. With `?apps=1` the answer also has rows about shared apps (`AppNotification`): `app_shared` (someone shared an app with the caller; once per app), `app_review` (someone asks the caller to let one be shared) and `app_decided` (the caller's own request was answered), each with `listingId, packageId, version, status`; `title` is the app's name. Without it they are left out, so an older Mini never meets a kind it does not know. `?news=1` does the same for announcements (`AnnouncementNotification`, § Announcements), and `?away=1` for time away (`AwayNotification`: `{id, kind: "time_away", asks, from, until, sender}`): with `asks`, `sender` asks the caller to cover those days, and without it `sender` cannot cover the caller's own. Each stays until it is answered, or until somebody else is chosen (§ Time away).
 
 Audit (`GET /orgs/{o}/audit`): `task.create`, `task.update` (`detail.fields` lists what changed; a custom field shows as `field:<id>`), `task.assign`, `task.move` (`detail.from`/`to` are column names; also written for a reorder inside a column), `task.delete`, `task.comment` (target kind `task`) and `board.columns` (target kind `board`; written by the legacy `PUT …/board`). Configuration changes write `appconfig.update` and the template actions `board.template.create|delete|apply` (§ App configuration, § Board templates). A request that changes nothing writes no row.
 
@@ -536,6 +537,8 @@ The portal filters **each event** for the asking member, at read time, with the 
 | `snapshot.*` | members the snapshot is shared with (§ Shared snapshots) and its author; org owners/admins see the metadata of all |
 | `member.*`, `invite.*` | org owners/admins; the person it is about (`targetId`) sees their own `member.role` / `member.remove` |
 | `workspace.*`, `project.*` | members of that workspace/project, org owners/admins |
+| `announcement.changed` | everyone in the org, guests too: it has no id, title or name, only says that announcements are to be read again |
+| `announcement.confirmed` | the author of the announcement only |
 | `package.*`, `listing.*`, `template.*`, `appconfig.*` | every member for what is visible in their catalog; approvers for pending ones (`listing.requested`). A listing for chosen people: those people, the requester and the decider only |
 | `skill.*`, `policy.*` | every member (the same as `GET /orgs/{o}/skills` and `…/policy`) |
 | `device.*`, `agent_request.*`, `auth.*` | never in this feed (admin audit only) |
@@ -1091,6 +1094,23 @@ The event `conversation.renamed` has `{conversation}` for everyone in it: it say
 
 The event `message.pinned` has `{conversation, message, seq}` for whoever may read that message: it says that the list changed, and the list is read with the `GET`. Taking a message back also unpins it, and says only `message.changed`.
 
+## Announcements
+
+What the people who run an organisation or a workspace tell everyone in it. Whoever may manage the organisation posts to all of it; whoever manages a workspace posts to that workspace. One is for the active people of its place, without guests unless `guests` is `true`. Somebody who joined after it was posted finds it in the list, and on Home only while it is pinned or asks for a confirmation.
+
+- `POST /orgs/{org}/announcements {title, body?, workspaceId?, guests?, askConfirm?, confirmBy?, pinnedUntil?, publishAt?, clientKey?}` → `{announcement}`. `title` is one line of 120 characters at most, `body` Markdown of 10,000 at most. `confirmBy` is a day (`YYYY-MM-DD`), `pinnedUntil` and `publishAt` are ms. With `publishAt` it is planned, and the portal posts it at that time if its author may still post there; otherwise it is `held`. The same `clientKey` again returns the first one.
+- `GET /orgs/{org}/announcements?state=&q=&before=&limit=` → `{announcements, next, mayPost}`, the newest first. `state` is `live` (the default), `planned` (held ones too) or `down`; the last two only show what the caller manages.
+- `GET /orgs/{org}/announcements/home` → `{announcements, waiting, mayPost}`: what Home shows the caller now (to confirm, then pinned, then new), and how many wait for their confirmation. `mayPost` is `{org, workspaces: [{id, name}]}`.
+- `GET /orgs/{org}/announcements/audience?workspace=&guests=` → `{people, guests}`: how many people a new one would reach.
+- `GET /orgs/{org}/announcements/{id}` → `{announcement}`. One that is not for the caller is `404`.
+- `PATCH /orgs/{org}/announcements/{id} {revision, title?, body?, guests?, askConfirm?, confirmBy?, pinnedUntil?, publishAt?, publishNow?, askAgain?}` corrects one, posts a planned one now, or asks everybody to confirm again. Its place does not change. With an older `revision` it is `409` with `detail.code` `announcement_changed`.
+- `POST …/{id}/take-down` and `…/put-back`; `DELETE …/{id}` for good, with who read it, only when it is not up.
+- `POST …/{id}/seen` says that the caller opened it. `POST …/{id}/confirm {revision}` says that they read it: the revision they had in front of them, so nobody confirms words they did not see (`409 announcement_changed`).
+- `GET …/{id}/readers` → `{audience, seen, askConfirm, confirmed: [{userId, name, at}], waiting: [{userId, name, before}], remindFrom}`, for whoever manages it. Names are given for confirmations only; who merely opened it is a number.
+- `POST …/{id}/remind` → `{reminded}`: brings it to the top of the inbox of those who have not confirmed, once an hour at most.
+
+Each has `{id, title, body, workspaceId, workspaceName, author, state, guests, askConfirm, confirmBy, pinnedUntil, publishAt, publishedAt, createdAt, editedAt, editedBy, remindedAt, revision, forMe, mine, seenAt, confirmedAt, toConfirm, askedAgain, canManage, counts?, takenDownAt, takenDownBy}`. In the inbox (`GET /orgs/{org}/notifications?news=1`) one is a row of the kind `announcement` with `announcementId` and `confirm`; a reminder is a new row about the same one. Posting, editing, taking down, reminding and deleting are in the activity log; reading and confirming are not.
+
 ## Send later
 
 A message can wait at the portal until a time its writer chose. Until then it is no message: only its writer can read it, no event, count or audit entry tells anybody else of it, and an admin has no way to see it either.
@@ -1516,6 +1536,28 @@ A person acts for a workspace when they can manage it (workspace admin or org ad
 * Table `joint_runs` (migration `p58_joint_runs`); the run is stored as JSON.
 
 The web UI is the *Joint runs* section of `apps/portal`. It does not fall back to legacy reconciliation. A closed run shows `settlementReceipt: {review, by}` to the requester and sponsor, with the frozen statement. The producer sees no amounts or settlement witness.
+
+## Time away
+
+People say on which days they are away, so that nobody waits for them in vain. Each person enters, changes and cancels their own; nobody does it for them, an owner or admin included. **No reason is asked for, kept or shown.** All bodies are camelCase.
+
+| Route | What |
+| --- | --- |
+| `GET /orgs/{o}/time-away` | `{away, more, earlier, mayEnter}`. `away`: every entry of an active member that is now or ahead, the first to begin first (3,000 at most, then `more` is `true`). `earlier`: the caller's own that are over, the latest first |
+| `POST /orgs/{o}/time-away` `{from, until, fromNoon?, untilNoon?, note?, coverId?}` | the caller is away from the first day up to and including the last → `{entry, created}`. The same days, note and cover sent twice answer the entry that is there, with `created: false` |
+| `PATCH /orgs/{o}/time-away/{id}` (any of the same) | change one's own while it is not over; `coverId: null` for nobody. Being back sooner is an earlier `until`, yesterday at the earliest |
+| `DELETE /orgs/{o}/time-away/{id}` | cancel or remove one's own |
+| `POST /orgs/{o}/time-away/{id}/cover` `{answer: seen\|cannot}` | whoever covers has seen it, or cannot: then nobody covers and the person who is away is told |
+
+An entry is `{id, userId, name, from, until, fromNoon, untilNoon, note, cover: {userId, name} | null}`. To the person themselves it also has `coverLeft` (whoever covered is no longer a member) and `coverDeclined` `{userId, name}`; to whoever covers, `coverSeen`, which is `false` again after new days. Nobody else gets these three.
+
+* **Who reads it.** Active members who are not guests. A guest gets `403`, never an empty list, which would say that everybody is there. What is over is only for its person, and is deleted 90 days after its last day.
+* **Days** are calendar days (`YYYY-MM-DD`) as their person means them, with no time zone. `fromNoon`: the first day from midday only. `untilNoon`: the last day until midday only. The portal counts a day as over once it has ended everywhere (UTC−12), so an app compares with its reader's own today.
+* **What is refused** (`400` with `detail.field`): a day that does not exist, a last day before the first, a last day that is over, a first day more than 31 days back, days more than a year ahead, a note over 280 characters, and a cover who is the person, a guest or no active member. Days that share a half day with another entry of the same person: `409`, `detail` `{code: "time_away_overlap", id, from, until}`.
+* **The event** `time_away.changed` goes to everybody on the organisation's stream with `data: {}` and no actor or id, since guests share that stream. Read the list again. The audit log has `time_away.add`, `.change`, `.cancel` and `.cover_declined` with ids, never the days or the note.
+* Table `time_away` (migration `time_away`).
+
+In `apps/portal` it is the *Time away* view of People, and one line under a name in the list, on a person's sheet, in a direct conversation and beside whoever is given a task, where one press gives it to whoever covers. Home says when somebody asks the reader to cover. It informs and stops nobody.
 
 ## Blocked-job escalation (Prompt 59)
 

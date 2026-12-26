@@ -26,6 +26,7 @@ import { runMarksSlot } from "./run/marksSlot";
 import { runSlot } from "./run/runField";
 import { valuesSlot } from "./seevalue/slot";
 import { writingSlot } from "./writing/slot";
+import { colourSlot } from "./colours/slot";
 import { waySlot } from "./wayfinding/slot";
 
 export const langCompartment = new Compartment();
@@ -249,6 +250,7 @@ export function baseExtensions(cb: EditorCallbacks, opts: { wrap?: boolean; inde
     saySlot.of([]),
     valuesSlot.of([]),
     writingSlot.of([]),
+    colourSlot.of([]),
     langCompartment.of([]),
     wrapCompartment.of(wrapExtension(!!opts.wrap)),
     Prec.highest(keymap.of([

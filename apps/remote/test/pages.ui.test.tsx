@@ -173,3 +173,83 @@ describe("on a phone", () => {
   });
 });
 
+
+describe("a page as a file", () => {
+  const choose = async (text: string, name = "theirs.json") => {
+    const input = host.querySelector<HTMLInputElement>("[data-pages-file]")!;
+    Object.defineProperty(input, "files", { configurable: true, value: [new File([text], name, { type: "application/json" })] });
+    await act(async () => { input.dispatchEvent(new Event("change", { bubbles: true })); });
+    await flush(20);
+  };
+  const dialog = () => document.querySelector<HTMLElement>('[role="dialog"]')!;
+  const box = (name: string) => [...dialog().querySelectorAll<HTMLElement>(".mini-check")].find((l) => l.textContent!.startsWith(name))!.querySelector("input")!;
+  const tick = async (name: string) => { await act(async () => box(name).click()); await flush(); };
+  const mine = () => doc.pages.map((p) => `${p.name}: ${p.buttons.map((b) => b.label).join(", ")}`);
+
+  it("is saved from the More menu, with the words that go along in sight", async () => {
+    await import("../src/pages/share/SaveDialog");
+    const urls = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:x"), pressed = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    await show("mini");
+    await click("More for my buttons");
+    await click("Save to a file");
+    expect(dialog().textContent).toMatch(/Mine buttons\.json.*3 buttons.*Your filled-in words go into the file.*ThreeTextMilk/);
+    await click("Save file");
+    expect(pressed).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(await (urls.mock.calls[0]![0] as Blob).text())).toMatchObject({ format: "mini.button-pages", v: 1, pages: [{ name: "Mine" }] });
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    vi.restoreAllMocks();
+  });
+
+  it("is shown before it is added, runs nothing, and keeps the page of the same name", async () => {
+    await import("../src/pages/share/OpenDialog");
+    await show("mini");
+    const { saveFile } = await import("../src/pages/share/file");
+    await choose(saveFile([page], snap.apps).text.replace('"Empties"', '"Say hello"'));
+    expect(dialog().textContent).toMatch(/1 button deletes or sends something/);
+    const hello = [...dialog().querySelectorAll(".ps-button")].find((b) => b.textContent!.includes("Say hello"))!;
+    expect(hello.textContent).toMatch(/Can't be undone.*Empty trash.*Notes.*Asks you first/);
+    expect([...dialog().querySelectorAll("ol.ps-steps .ps-step-title")].map((x) => x.textContent)).toEqual(["Create a noteNotes", "Sync notesNotes", "Open TerminalTerminal"]);
+    expect(mine()).toHaveLength(1);
+    await tick("Say hello");
+    await click("Add page");
+    expect(mine()).toEqual(["Mine: Three, Asks, Empties", "Mine 2: Three, Asks"]);
+    expect(host.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toBe("Mine 2");
+    expect(ran()).toEqual([]);
+    await click("Undo");
+    expect(mine()).toEqual(["Mine: Three, Asks, Empties"]);
+  });
+
+  it("takes the place of mine only when I say so, and undo brings mine back", async () => {
+    await import("../src/pages/share/OpenDialog");
+    await show("mini");
+    const { saveFile } = await import("../src/pages/share/file");
+    await choose(saveFile([{ ...page, buttons: page.buttons.slice(0, 1) }, pageOf("Extra")], snap.apps).text);
+    await tick("Extra");
+    const select = dialog().querySelector("select");
+    if (select) { await act(async () => { select.value = "replace"; select.dispatchEvent(new Event("change", { bubbles: true })); }); await flush(); }
+    else { await act(async () => dialog().querySelector<HTMLElement>('[role="combobox"], [aria-haspopup="listbox"]')!.click()); await flush(); await act(async () => [...document.querySelectorAll<HTMLElement>('[role="option"]')].find((o) => /Replace mine/.test(o.textContent!))!.click()); await flush(); }
+    await click("Replace page");
+    expect(mine()).toEqual(["Mine: Three"]);
+    await click("Undo");
+    expect(mine()).toEqual(["Mine: Three, Asks, Empties"]);
+  });
+
+  it("says plainly what is wrong with a file, and can be the first page there is", async () => {
+    await import("../src/pages/share/OpenDialog");
+    await show("mini", []);
+    expect(button("Open from a file")).toBeTruthy();
+    await choose("holiday photos");
+    expect(dialog().textContent).toMatch(/not a file of button pages.*Nothing was changed/);
+    expect(button("Choose another file")).toBeTruthy();
+    const { saveFile } = await import("../src/pages/share/file");
+    await choose(saveFile([page], []).text);
+    await click("Add page");
+    expect(mine()).toEqual(["Mine: Three, Asks, Empties"]);
+  });
+
+  it("is not there on a phone", async () => {
+    await show("direct");
+    await click("My buttons");
+    expect(host.querySelector("[data-pages-file], .pg-from-file")).toBeNull();
+  });
+});

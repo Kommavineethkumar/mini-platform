@@ -66,7 +66,8 @@ const cut = (s: string, max: number): string => s.slice(0, max).replace(/[\ud800
 export const clean = (s: unknown, max: number): string =>
   cut((typeof s === "string" ? s : "").replace(/[\p{Cc}\u2028\u2029\u202a-\u202e\u2066-\u2069]+/gu, " ").replace(/\s+/g, " ").trim(), max);
 
-function namesOf(o: Occurrence, me: readonly string[]): string {
+/** Who is coming besides the person, in a few words. */
+export function namesOf(o: Occurrence, me: readonly string[]): string {
   const seen = new Set<string>();
   const names: string[] = [];
   for (const p of [o.value.host, ...o.value.attendees]) {
@@ -110,7 +111,7 @@ export function eventIdOfJoin(actionId: unknown): string | null {
 }
 
 /** What the island card shows. `joinEventId` is set only when a Join button is offered. */
-export interface ReminderCard { title: string; subtitle: string; endsAt: number; staleAt: number; joinEventId?: string }
+export interface ReminderCard { title: string; subtitle: string; /** Left out when it is too far ahead to count down to (ownRemind.ts). */ endsAt?: number; staleAt: number; joinEventId?: string }
 
 /**
  * The card for the due events: the first one's title and who is coming (privacy as in `reminderText`: a private event is

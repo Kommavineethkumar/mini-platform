@@ -102,9 +102,9 @@ it("goes back to Preview when the preview is closed", async () => {
   const p = (practice: unknown): PracticeApi => ({ on: true, running: false, practice: practice as PracticeApi["practice"], stale: false, ready: false, start() {}, stop() {}, clear: () => void draw(both(p(null))) });
   const both = (x: PracticeApi) => <><PracticePanel p={x} /><PracticeButton p={x} disabled={false} /></>;
   await draw(both(p({ inputs: {}, recipe: "", actions: [], steps: [], error: null, result: null })));
-  await press(named("Close the preview"));
+  await press(named("Close the test run"));
   await settle();
-  expect(focused()).toBe(named("Preview"));
+  expect(focused()).toBe(named("Test run"));
 });
 
 it("walks the notes to choose from with the arrow keys, from the search and back to it", async () => {

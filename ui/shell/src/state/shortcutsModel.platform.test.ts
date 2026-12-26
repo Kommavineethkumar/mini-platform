@@ -27,7 +27,7 @@ describe("platform defaults: make a stack, back to the last app and the workspac
       expect(checkChord("Mod+Shift+T", REOPEN_PANE, "key", assign({}, REOPEN_PANE, "key", null, o), o).kind).toBe("ok");
       expect(checkChord("Mod+Shift+T", "makeStack", "key", {}, o).kind).toBe("reserved");
     }
-    expect(Object.keys(platformKeys("mac"))).toHaveLength(WORKSPACE_JUMPS + 11 + SPACE_JUMPS + 2);
+    expect(Object.keys(platformKeys("mac"))).toHaveLength(WORKSPACE_JUMPS + 13 + SPACE_JUMPS + 2);
     expect(platformKeys("mac")[spaceGoCommand(2)]).toBe("Ctrl+Alt+2");
     expect(platformKeys("linux")[spaceGoCommand(2)]).toBe("Alt+Shift+2");
   });

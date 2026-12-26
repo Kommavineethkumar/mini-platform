@@ -10,7 +10,7 @@ import type { Moment } from "./highlights";
 import { openBlockers, type RoomEntry } from "./openBlockers";
 import { blockersOf } from "./replies";
 import { written } from "./round";
-import { roundUp, weekWords } from "./roundup";
+import { roundUp, roundUpOf, weekWords } from "./roundup";
 import { weekStart } from "./weeks";
 import type { Member } from "./whosin";
 
@@ -29,7 +29,7 @@ export interface Summary {
   used: number; others: number; partial: boolean;
 }
 export interface SummaryInput {
-  feed: readonly Update[]; back: number; now: number; me: string;
+  feed: readonly Update[]; back: number; /** Other days than that week (pageToShare.ts). */ days?: { start: number; end: number }; now: number; me: string;
   /** Who can add to the project. */
   people: readonly Member[] | null | undefined;
   entries: readonly RoomEntry[]; nameOf(id: string): string | undefined;
@@ -37,6 +37,8 @@ export interface SummaryInput {
   good?: readonly Moment[];
   /** The project's goals (goals.ts), when they go in. */
   goals?: readonly Goal[];
+  /** What is shown with the lines of check-ins of the week (shownWork.ts), each with the line it is for. */
+  shown?: readonly { said: number; line: string; name: string }[];
 }
 
 /** How many weeks before this one a week began. */
@@ -51,13 +53,17 @@ function add(to: SumLine[], text: string, more: readonly string[], who: string, 
   line.helpers.push(...helpers.filter(h => !line.helpers.includes(h)));
 }
 
-export function summaryOf({ feed, back, now, me, people, entries, nameOf, good = [], goals = [] }: SummaryInput): Summary {
-  const own = feed.filter(u => !isAutomatic(u)), r = roundUp(own, now, back, true), at = Math.min(now, r.end - 1);
+export function summaryOf({ feed, back, days, now, me, people, entries, nameOf, good = [], goals = [], shown = [] }: SummaryInput): Summary {
+  const own = feed.filter(u => !isAutomatic(u)), r = days ? roundUpOf(own, days, true) : roundUp(own, now, back, true), at = Math.min(now, r.end - 1);
   const done: SumLine[] = [], next: SumLine[] = [], blockers: SumLine[] = [];
   for (const p of r.people) {
     for (const l of p.lines.done) add(done, l.text, l.more, p.name);
     // What a later check-in of the week no longer has is not coming up any more.
     for (const l of p.lines.next) if (l.from === null) add(next, l.text, l.more, p.name);
+  }
+  for (const s of shown) {
+    const line = s.name && s.said >= r.start && s.said < r.end ? done.find(l => sameWords(l.text) === sameWords(s.line)) : undefined;
+    if (line && !line.more.includes(s.name)) line.more.push(s.name);
   }
   const upTo = feed.filter(u => u.createdAt < r.end), posts = new Map(upTo.map(u => [u.id, u]));
   for (const b of openBlockers(upTo, entries, me, nameOf, at).open) {

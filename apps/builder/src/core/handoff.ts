@@ -151,11 +151,13 @@ export const startParam = (params: unknown): boolean => { const p = rec(params);
 /** `{ start: true, for: "agent-setup" }`, from the Agent's Setups: Start with Builder's own words for such an app in the box. Nothing is made until the person asks. */
 export const setupStartParam = (params: unknown): boolean => startParam(params) && rec(params)?.for === "agent-setup";
 
+/** The id of a ready-made app, or that of a starter of the person's own as `ownEntry` (starters.ts) writes it. */
+const READY_ID = /^(?:[a-z]{2,20}|own:[\w-]{1,60}:\d{1,16})$/;
 /** `{ ready: "stock" }` or `{ ready: true }` in the view params: the list of ready-made apps, on one of them or on all. It opens and makes nothing. */
 export const readyParam = (params: unknown): string | true | null => {
   const p = rec(params);
   if (!p || HANDOFF_KEY in p) return null;
-  return p.ready === true ? true : typeof p.ready === "string" && /^[a-z]{2,20}$/.test(p.ready) ? p.ready : null;
+  return p.ready === true ? true : typeof p.ready === "string" && READY_ID.test(p.ready) ? p.ready : null;
 };
 
 /** The ids of hand-offs already offered, as stored: well-formed ids only, the newest last, at most HANDOFF_SEEN_MAX. */

@@ -6,8 +6,10 @@
 import { signal } from "@preact/signals";
 
 export const MIC_CAPABILITY = "device.microphone";
-/** Longest single recording, whatever `maxMs` the app asks for. */
+/** How long one recording lasts when the app does not say. */
 export const MIC_MAX_MS = 120_000;
+/** Longest single recording, whatever `maxMs` the app asks for: a voice recording in a note (at 32 kbit/s that is about 7 MB). */
+export const MIC_LONGEST_MS = 30 * 60_000;
 /** Longest recording that is handed over in parts (`partMs`): the app keeps each part as it comes, so nothing long waits in memory here. */
 export const MIC_PARTS_MAX_MS = 2 * 60 * 60_000;
 /** How long a part may be asked to be. */
@@ -77,7 +79,7 @@ export function parseMicMessage(d: Record<string, unknown>): MicMessage | null {
   }
 }
 
-export const clampMaxMs = (v: number | undefined, parts = false) => Math.round(Math.min(parts ? MIC_PARTS_MAX_MS : MIC_MAX_MS, Math.max(MIN_MS, v ?? MIC_MAX_MS)));
+export const clampMaxMs = (v: number | undefined, parts = false) => Math.round(Math.min(parts ? MIC_PARTS_MAX_MS : MIC_LONGEST_MS, Math.max(MIN_MS, v ?? MIC_MAX_MS)));
 export const clampPartMs = (v: number) => Math.round(Math.min(PART_MS_MAX, Math.max(PART_MS_MIN, v)));
 
 // ---------------------------------------------------------------- the controller

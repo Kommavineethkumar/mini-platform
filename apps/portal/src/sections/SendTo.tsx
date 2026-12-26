@@ -15,6 +15,7 @@ import { NOTE_MAX, audienceOf, canSend, leftOutWords, sendBody, sentItemOf, take
 import type { Person } from "../types";
 import { bare } from "../util";
 import { meOf } from "./answerParts";
+import { AwayNote } from "./AwayNote";
 import { StatusSays } from "./StatusSays";
 
 /** Whether this person may send it: it can be named in a message, and they may write to a teammate (a guest may not). */
@@ -84,7 +85,7 @@ export function SendTo({ item, onClose }: { item: SendItem; onClose: () => void 
           <div><Listbox label="Teammate" placeholder="Choose a teammate" value={draft.to} disabled={busy} hint={left || undefined} onChange={id => edit({ to: id })}
             options={who.can.map(p => ({ value: p.userId, label: p.name, sub: p.title || p.email || undefined, lead: <Avatar name={p.name} size={22} /> }))} />
             {/* Always there, so that a screen reader hears what comes into it with the pick. */}
-            <div role="status" style={{ marginTop: to && "var(--sp-1)" }}><StatusSays s={s} id={to?.userId} name={to?.name ?? ""} place={homeOf(s, item)} /></div></div>
+            <div role="status" style={{ marginTop: to && "var(--sp-1)" }}><StatusSays s={s} id={to?.userId} name={to?.name ?? ""} place={homeOf(s, item)} /><AwayNote s={s} id={to?.userId} name={to?.name ?? ""} /></div></div>
           <TextArea label="Note (optional)" rows={3} value={draft.note} disabled={busy} maxLength={NOTE_MAX} onInput={note => edit({ note })} placeholder="What should they look at?" />
           <p class="hint">{to ? `${to.name} gets this as a direct message from you.` : "They get this as a direct message from you."} It does not change who can open it.</p>
         </>}

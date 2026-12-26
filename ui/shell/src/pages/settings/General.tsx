@@ -3,6 +3,8 @@
 import { useState } from "preact/hooks";
 import { ErrorNote, Icon, Select, Toggle, formatShortcut, Button } from "@mini/kit";
 import { contexts, apps as installedApps, launchable } from "../../state";
+import { arrangeHome } from "../../frame/homeArrangeCommands";
+import { homeArranged } from "../../state/homeArrangeStore";
 import { lockedStartLine, startLabel as labelOfStart, startOptions } from "../../state/startPage";
 import { layoutMode, LAYOUT_MODES, setLayoutMode, type LayoutMode } from "../../state/layoutMode";
 import { surfaceAppFor } from "../../state/layoutModeModel";
@@ -16,6 +18,7 @@ import { launcherSettings } from "../../state/launcherSettings";
 import { parseQuicklinks } from "../../state/quicklinks";
 import { Background } from "./Background";
 import { ChangedSettings } from "./ChangedSettings";
+import { SettingsFileRows } from "./SettingsFileRows";
 import { QuicklinksEditor } from "./Quicklinks";
 import { LinkApps } from "./LinkApps";
 import { WhereYouAre } from "./WhereYouAre";
@@ -108,6 +111,7 @@ export function General(props: PageProps) {
       {!loading && <WhereYouAre busy={act.busy} save={(k, v) => act.run(async () => { await cs.save(k, v); return true; })} />}
       <Background key={putBack} toast={props.toast} />
       {!loading && <ChangedSettings navigate={props.navigate} onChanged={() => { void cs.reload(); setPutBack((n) => n + 1); }} />}
+      {!loading && <SettingsFileRows toast={props.toast} onChanged={() => { void cs.reload(); setPutBack((n) => n + 1); }} />}
       {/* Simple first: the rows most people never change. Open by itself once one of them is in use (a layout mode other than
           Workspace, an edited layout, starting with the sidebar only, a quicklink, a pin, a change to the command bar); search and links open it too (focusSetting). */}
       {!loading && (
@@ -125,6 +129,9 @@ export function General(props: PageProps) {
                 ? <Button kind="ghost" onClick={() => void revertToOriginal()}>Revert to original</Button>
                 : <Button kind="ghost" onClick={() => void setLayoutEnabled(true)}>Use my layout</Button>)}
             </span>} />
+            <Setting id="arrange-home" title="Arrange Home" sub={homeArranged.value ? "Home is arranged your way here." : "Choose what Home shows, in which order, and its cover."}
+              help="Each workspace has a Home of its own. You can put it back as it was at any time."
+              control={<Button onClick={() => arrangeHome()}>Arrange Home…</Button>} />
             {/* Flow SHL-25: the core setting the stage reads once, when the window starts (state/stageMode.ts), so the row says so. */}
             <Setting id="start-in-strip" title="Start with the sidebar only" sub="From the next start, when there is nothing to reopen."
               help="Mini opens as a narrow window with only the sidebar. Pick an app and it opens to the right. When there are tabs to reopen, the full window opens."

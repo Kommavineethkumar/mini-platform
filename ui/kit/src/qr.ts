@@ -1,24 +1,30 @@
-// A small, self-contained QR Code encoder (ISO/IEC 18004): byte mode, error correction level L, versions 1 to 10
-// (up to 271 bytes, plenty for a relay pairing link or an invite to a Creative session), with the eight masks scored
+// A small, self-contained QR Code encoder (ISO/IEC 18004): byte mode, versions 1 to 10, error correction level L unless another is asked for
+// (up to 271 bytes at level L, plenty for a relay pairing link or an invite to a Creative session), with the eight masks scored
 // by the standard penalty rules. Moved here from apps/remote so Remote and Creative draw from one encoder.
 // No dependencies: the output is a boolean matrix (`true` = dark) and an SVG string drawn from it.
 
 export const QR_MIN_VERSION = 1;
 export const QR_MAX_VERSION = 10;
 
-/** Error correction level L, per version: [ec codewords per block, [blocks, data codewords per block][]]. */
-const ECC_L: Record<number, [number, [number, number][]]> = {
-  1: [7, [[1, 19]]],
-  2: [10, [[1, 34]]],
-  3: [15, [[1, 55]]],
-  4: [20, [[1, 80]]],
-  5: [26, [[1, 108]]],
-  6: [18, [[2, 68]]],
-  7: [20, [[2, 78]]],
-  8: [24, [[2, 97]]],
-  9: [30, [[2, 116]]],
-  10: [18, [[2, 68], [2, 69]]],
+/** How much of a code may be hidden or dirty before a phone cannot read it: about 7, 15, 25 and 30 in a hundred. */
+export type QrLevel = "L" | "M" | "Q" | "H";
+export const QR_LEVELS: readonly QrLevel[] = ["L", "M", "Q", "H"];
+
+/** All codewords of a version, data and error correction together (ISO/IEC 18004, table 1). */
+const ALL_CODEWORDS = [26, 44, 70, 100, 134, 172, 196, 242, 292, 346];
+/** Error correction codewords in each block, and the number of blocks, for versions 1 to 10 (table 9). */
+const ECC: Record<QrLevel, { ec: readonly number[]; blocks: readonly number[] }> = {
+  L: { ec: [7, 10, 15, 20, 26, 18, 20, 24, 30, 18], blocks: [1, 1, 1, 1, 1, 2, 2, 2, 2, 4] },
+  M: { ec: [10, 16, 26, 18, 24, 16, 18, 22, 22, 26], blocks: [1, 1, 1, 2, 2, 4, 4, 4, 5, 5] },
+  Q: { ec: [13, 22, 18, 26, 18, 24, 18, 22, 20, 24], blocks: [1, 1, 2, 2, 4, 4, 6, 6, 8, 8] },
+  H: { ec: [17, 28, 22, 16, 22, 28, 26, 26, 24, 28], blocks: [1, 1, 2, 4, 4, 4, 5, 6, 8, 8] },
 };
+/** Error correction codewords per block, and the data codewords of each block: the longer ones come last. */
+function blocksOf(version: number, level: QrLevel): { ec: number; data: number[] } {
+  const ec = ECC[level].ec[version - 1], count = ECC[level].blocks[version - 1], all = ALL_CODEWORDS[version - 1];
+  const long = all % count, each = Math.floor(all / count) - ec;
+  return { ec, data: Array.from({ length: count }, (_, i) => each + (i >= count - long ? 1 : 0)) };
+}
 
 const ALIGNMENT: Record<number, number[]> = {
   1: [], 2: [6, 18], 3: [6, 22], 4: [6, 26], 5: [6, 30], 6: [6, 34], 7: [6, 22, 38], 8: [6, 24, 42], 9: [6, 26, 46], 10: [6, 28, 50],
@@ -26,27 +32,28 @@ const ALIGNMENT: Record<number, number[]> = {
 
 export interface QrCode {
   version: number;
+  /** Left out for level L. */
+  level?: QrLevel;
   size: number;
   mask: number;
   /** `modules[y][x]`, true when dark. */
   modules: boolean[][];
 }
 
-/** Data codewords available at a version (level L). */
-export function dataCapacity(version: number): number {
-  const [, groups] = ECC_L[version];
-  return groups.reduce((n, [blocks, data]) => n + blocks * data, 0);
+/** Data codewords available at a version. */
+export function dataCapacity(version: number, level: QrLevel = "L"): number {
+  return blocksOf(version, level).data.reduce((n, len) => n + len, 0);
 }
 
-/** How many bytes fit in byte mode at a version (level L). */
-export function byteCapacity(version: number): number {
+/** How many bytes fit in byte mode at a version. */
+export function byteCapacity(version: number, level: QrLevel = "L"): number {
   const countBits = version < 10 ? 8 : 16;
-  return Math.floor((dataCapacity(version) * 8 - 4 - countBits) / 8);
+  return Math.floor((dataCapacity(version, level) * 8 - 4 - countBits) / 8);
 }
 
 /** The smallest version that holds `byteLength` bytes, or null when even version 10 is too small. */
-export function pickVersion(byteLength: number, minVersion = QR_MIN_VERSION): number | null {
-  for (let v = Math.max(QR_MIN_VERSION, minVersion); v <= QR_MAX_VERSION; v++) if (byteCapacity(v) >= byteLength) return v;
+export function pickVersion(byteLength: number, minVersion = QR_MIN_VERSION, level: QrLevel = "L"): number | null {
+  for (let v = Math.max(QR_MIN_VERSION, minVersion); v <= QR_MAX_VERSION; v++) if (byteCapacity(v, level) >= byteLength) return v;
   return null;
 }
 
@@ -94,8 +101,8 @@ function utf8(text: string): number[] {
 }
 
 /** Byte-mode data codewords, terminated and padded to the version's capacity. */
-export function dataCodewords(bytes: readonly number[], version: number): number[] {
-  const capacityBits = dataCapacity(version) * 8;
+export function dataCodewords(bytes: readonly number[], version: number, level: QrLevel = "L"): number[] {
+  const capacityBits = dataCapacity(version, level) * 8;
   const bits: number[] = [];
   const put = (value: number, length: number) => { for (let i = length - 1; i >= 0; i--) bits.push((value >>> i) & 1); };
   put(0b0100, 4);
@@ -110,17 +117,15 @@ export function dataCodewords(bytes: readonly number[], version: number): number
 }
 
 /** Splits data into blocks, adds error correction and interleaves, as the symbol stores them. */
-export function interleave(data: readonly number[], version: number): number[] {
-  const [ecLen, groups] = ECC_L[version];
+export function interleave(data: readonly number[], version: number, level: QrLevel = "L"): number[] {
+  const { ec: ecLen, data: sizes } = blocksOf(version, level);
   const divisor = rsDivisor(ecLen);
   const blocks: { data: number[]; ec: number[] }[] = [];
   let k = 0;
-  for (const [count, len] of groups) {
-    for (let b = 0; b < count; b++) {
-      const d = data.slice(k, k + len);
-      k += len;
-      blocks.push({ data: d, ec: rsRemainder(d, divisor) });
-    }
+  for (const len of sizes) {
+    const d = data.slice(k, k + len);
+    k += len;
+    blocks.push({ data: d, ec: rsRemainder(d, divisor) });
   }
   const out: number[] = [];
   const maxData = Math.max(...blocks.map((b) => b.data.length));
@@ -129,11 +134,21 @@ export function interleave(data: readonly number[], version: number): number[] {
   return out;
 }
 
+/** The block each stored codeword belongs to, how many of a block are for correction, and how many wrong codewords one block can bear: for a picture that covers a part of the code. */
+export function qrBlocks(version: number, level: QrLevel): { blockOf: number[]; ec: number; bears: number } {
+  const { ec, data } = blocksOf(version, level), blockOf: number[] = [];
+  for (let i = 0; i < Math.max(...data); i++) data.forEach((len, b) => { if (i < len) blockOf.push(b); });
+  for (let i = 0; i < ec; i++) data.forEach((_, b) => { blockOf.push(b); });
+  return { blockOf, ec, bears: Math.floor(ec / 2) };
+}
+
 // ---------------------------------------------------------------- matrix
 
-/** 15-bit format information for level L and a mask (BCH(15,5), XOR 0x5412). */
-export function formatBits(mask: number): number {
-  const data = (0b01 << 3) | mask; // level L = 01
+const LEVEL_BITS: Record<QrLevel, number> = { L: 0b01, M: 0b00, Q: 0b11, H: 0b10 };
+
+/** 15-bit format information for a level and a mask (BCH(15,5), XOR 0x5412). */
+export function formatBits(mask: number, level: QrLevel = "L"): number {
+  const data = (LEVEL_BITS[level] << 3) | mask;
   let rem = data;
   for (let i = 0; i < 10; i++) rem = (rem << 1) ^ ((rem >>> 9) * 0x537);
   return ((data << 10) | (rem & 0x3ff)) ^ 0x5412;
@@ -199,8 +214,8 @@ class Grid {
   alignment(cx: number, cy: number) {
     for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) this.set(cx + dx, cy + dy, Math.max(Math.abs(dx), Math.abs(dy)) !== 1);
   }
-  drawFormat(mask: number) {
-    const bits = formatBits(mask);
+  drawFormat(mask: number, level: QrLevel = "L") {
+    const bits = formatBits(mask, level);
     const { size } = this;
     for (let i = 0; i <= 5; i++) this.set(8, i, bit(bits, i));
     this.set(8, 7, bit(bits, 6));
@@ -276,18 +291,18 @@ export function penalty(m: readonly (readonly boolean[])[]): number {
   return score;
 }
 
-/** Encode text (UTF-8, byte mode, level L). Throws when it does not fit in version 10. `mask` forces a mask (tests). */
-export function encodeQr(text: string, opts: { minVersion?: number; mask?: number } = {}): QrCode {
-  const bytes = utf8(text);
-  const version = pickVersion(bytes.length, opts.minVersion);
-  if (version === null) throw new Error(`That text is too long for a QR code here (${bytes.length} bytes; at most ${byteCapacity(QR_MAX_VERSION)}).`);
-  const codewords = interleave(dataCodewords(bytes, version), version);
+/** Encode text (UTF-8, byte mode, level L unless another is asked for). Throws when it does not fit in version 10. `mask` forces a mask (tests). */
+export function encodeQr(text: string, opts: { minVersion?: number; mask?: number; level?: QrLevel } = {}): QrCode {
+  const bytes = utf8(text), level = opts.level ?? "L";
+  const version = pickVersion(bytes.length, opts.minVersion, level);
+  if (version === null) throw new Error(`That text is too long for a QR code here (${bytes.length} bytes; at most ${byteCapacity(QR_MAX_VERSION, level)}).`);
+  const codewords = interleave(dataCodewords(bytes, version, level), version, level);
   const build = (mask: number) => {
     const g = new Grid(version);
     g.drawFunctionPatterns();
     g.drawCodewords(codewords);
     g.applyMask(mask);
-    g.drawFormat(mask);
+    g.drawFormat(mask, level);
     return g;
   };
   let best: Grid | null = null, bestMask = 0, bestScore = Infinity;
@@ -297,7 +312,7 @@ export function encodeQr(text: string, opts: { minVersion?: number; mask?: numbe
     const s = penalty(g.modules);
     if (s < bestScore) { best = g; bestMask = mask; bestScore = s; }
   }
-  return { version, size: best!.size, mask: bestMask, modules: best!.modules };
+  return { version, ...(level === "L" ? {} : { level }), size: best!.size, mask: bestMask, modules: best!.modules };
 }
 
 /** Which modules are function patterns (finders, timing, alignment, format and version areas) at a version. */

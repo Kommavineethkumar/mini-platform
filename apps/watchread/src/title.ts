@@ -17,6 +17,9 @@ export const TITLES_MAX = 5000;
 export const NAME_MAX = 200;
 export const LINE_MAX = 80;
 export const NOTES_MAX = 2000;
+export const LIST_MAX = 40;
+/** Lists one title can be on. */
+export const LISTS_MAX = 12;
 const EPISODE_MAX = 9999;
 const PAGE_MAX = 99_999;
 /** Something announced for later still has a year. */
@@ -27,6 +30,8 @@ export interface Title {
   /** Who made it, who told the person about it, and where it can be found. */
   by?: string; from?: string; where?: string;
   year?: number; length?: Length; notes?: string;
+  /** The person's own lists it is on, like "Book club". */
+  lists?: string[];
   /** The day it comes out, or came out. */
   out?: string;
   /** Where the person is: a season and episode, a chapter, or a page. */
@@ -59,6 +64,13 @@ const COUNTED: Record<Kind, readonly Count[]> = { film: [], series: ["season", "
 /** The ends, not places anyone stands at. */
 const TOTALS: readonly Count[] = ["episodes", "chapters", "pages"];
 
+/** Names of lists as they are kept: each once, however it is written, and none that is empty or too long. */
+export function listNames(v: readonly unknown[]): string[] {
+  const seen = new Map<string, string>();
+  for (const x of v) { const name = typeof x === "string" ? x.replace(/[\s\p{Cc}]+/gu, " ").trim() : ""; if (name && name.length <= LIST_MAX && !seen.has(fold(name))) seen.set(fold(name), name); }
+  return [...seen.values()].slice(0, LISTS_MAX);
+}
+
 /** Takes away what does not belong to a title of this kind in this list. */
 function tidy(t: Title): Title {
   const next = { ...t };
@@ -78,6 +90,7 @@ export function readTitle(v: unknown, state: State): Title | null {
   for (const k of ["began", "ended", "out"] as const) { const d = v[k]; if (isDay(d)) t[k] = d; }
   for (const [k, max] of COUNTS) { const n = v[k]; if (upTo(n, max)) t[k] = n; }
   if (upTo(v.year, 9999)) t.year = v.year;
+  if (Array.isArray(v.lists)) { const all = listNames(v.lists); if (all.length) t.lists = all; }
   if (oneOf(LENGTHS, v.length)) t.length = v.length;
   if (oneOf(VERDICTS, v.verdict)) t.verdict = v.verdict;
   if (v.stopped === true) t.stopped = true;
@@ -90,7 +103,7 @@ export function readTitle(v: unknown, state: State): Title | null {
 export interface TitleFields {
   name?: unknown; kind?: unknown; by?: unknown; from?: unknown; where?: unknown; notes?: unknown;
   /** 0 takes a number away, and an empty text a text. */
-  year?: unknown; length?: unknown; out?: unknown;
+  year?: unknown; length?: unknown; out?: unknown; lists?: unknown;
   season?: unknown; episode?: unknown; episodes?: unknown; chapter?: unknown; chapters?: unknown; page?: unknown; pages?: unknown;
   state?: unknown; added?: unknown; began?: unknown; ended?: unknown; stopped?: unknown; verdict?: unknown; before?: unknown;
 }
@@ -139,6 +152,13 @@ export function withFields(base: Title, f: TitleFields, today: string): Title {
     if (given(f.out) && !given(f.year) && (!next.year || next.out)) next.year = yearOf(f.out as string);
     set("out", given(f.out) ? f.out as string : undefined);
   }
+  if (f.lists !== undefined) {
+    const all = Array.isArray(f.lists) ? f.lists : [], long = all.find((x) => typeof x === "string" && x.trim().length > LIST_MAX);
+    if (long) throw problem(`The name of a list can be at most ${LIST_MAX} characters. This is ${String(long).trim().length}.`);
+    if (all.length > LISTS_MAX) throw problem(`A title can be on ${LISTS_MAX} lists. Take it off one first.`);
+    const names = listNames(all);
+    if (names.length) next.lists = names; else delete next.lists;
+  }
   if (f.length !== undefined) set("length", given(f.length) ? choice(LENGTHS, f.length, "How long it is") : undefined);
   for (const [k, max] of COUNTS) {
     if (f[k] === undefined) continue;
@@ -177,7 +197,7 @@ export function fieldsBack(from: Title, to: Title): TitleFields {
 }
 /** These fields as a change would give them: an empty one is what takes it away. */
 export function asGiven(t: Title, keys: readonly string[]): Record<string, unknown> {
-  const empty: Record<string, unknown> = { stopped: false, before: [], year: 0, ...Object.fromEntries(COUNTS.map(([k]) => [k, 0])) };
+  const empty: Record<string, unknown> = { stopped: false, before: [], lists: [], year: 0, ...Object.fromEntries(COUNTS.map(([k]) => [k, 0])) };
   return Object.fromEntries(keys.map((k) => [k, t[k as keyof Title] ?? empty[k] ?? ""]));
 }
 
