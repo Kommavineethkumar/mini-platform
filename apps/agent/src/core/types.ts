@@ -757,6 +757,8 @@ export interface ConversationSummary {
   /** A bot's: when something last happened in its chat (`botLastActiveAt`), so the chat list orders bots the way the
    * Bots page does. Rows written before it existed lack it; readers fall back to `botHealth.lastRunAt`. */
   lastActiveAt?: number;
+  /** A bot's: the last thing it wrote, on one short line, for its row in the Agent's own list. It leaves the app nowhere (worker.ts, `agent.conversations.list.v1`). */
+  botSaid?: string;
   /** The bot's chat was started fresh at this time: it has run before, whatever its open chat holds. */
   freshAt?: number;
   botTriggersCount?: number;

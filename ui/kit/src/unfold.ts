@@ -15,6 +15,7 @@ import type { RefObject } from "preact";
 import { useLayoutEffect, useRef } from "preact/hooks";
 import { personActed } from "./acted";
 import { carry, further, land, play, pushedSince, slide, slidesBegun } from "./flight";
+import { lift, namedGround } from "./lift";
 import { toMs } from "./ms";
 import { motionLevel } from "./motion";
 import { ASIDE, beside, isEl, landIfScrolled, placedElsewhere, places, type Place } from "./neighbours";
@@ -85,7 +86,8 @@ export function afterUnfold(was: Unfold, content: readonly HTMLElement[]): void 
     const by = dy > 0 ? dy - over : dy;
     if (Math.abs(by) < 0.5) continue;
     carry(el, top, by, was.read);
-    slide(el, 0, by, { duration, easing });
+    // In a list that names its ground, a heading on its way down covers the words that come up where it still stands.
+    slide(el, 0, by, { duration, easing }, by < 0 && shown.length && namedGround(el) ? lift(el) : undefined);
   }
   // What opened waits a beat when something has to leave its place first, so words do not cross.
   const delay = slides.length ? toMs(token("--dur-fast", ""), 70) : 0;
