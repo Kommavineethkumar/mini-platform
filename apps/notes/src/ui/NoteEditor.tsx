@@ -47,7 +47,6 @@ import type { GoWay } from "../gothrough/useGoThrough";
 import type { LiveWindowState } from "../liveWindows";
 import { liveWindowBlock, LiveWindowsContext } from "./LiveWindowBlock";
 import { useMoveWords } from "../movewords/useMoveWords";
-import { wordsLine } from "../readingTime";
 import { useFolds } from "../parts/useFolds";
 import { useParts } from "../parts/useParts";
 import { useNotePictures } from "../pictures/useNotePictures";
@@ -83,6 +82,8 @@ import type { NoteSaveFailureCard } from "../saveFailure";
 import type { NoteHistory } from "./NoteHistory";
 import { HistoryPanel } from "./NoteHistory";
 import { useBrought, useModeSettle } from "./motion";
+import { useWhereYouWere } from "./whereYouWere";
+import { WordsCount } from "./WordsCount";
 import { EditorMore, StartFromMenu, focusMore } from "./EditorMenus";
 import type { NoteFiles } from "./NoteFiles";
 import { FirstNote } from "./FirstNote";
@@ -171,6 +172,10 @@ export interface NoteEditorProps {
 /** `ago` inside a sentence: "just now" and "yesterday" lose their capital, a date ("Dec 3") keeps it. */
 const agoLow = (ms: number): string => ago(ms).replace(/^(Just now|Yesterday)$/, (w) => w.toLowerCase());
 
+/** When the note was made and last changed, in full: the bar has room for how long ago. */
+const fullDate = (ms: number): string => new Date(ms).toLocaleString(undefined, { dateStyle: "long", timeStyle: "short" });
+const datesOf = (n: NoteView): string => `Made ${fullDate(n.createdAt)}\nChanged ${fullDate(n.updatedAt)}`;
+
 const NO_WINDOWS: ReadonlyMap<string, LiveWindowState> = new Map();
 
 /** Which note the editor shows, as a key that stays the same while the same note is shown. */
@@ -237,12 +242,9 @@ export function NoteEditor({
     shown.current = { key, visit: shown.current.visit + (moved ? 1 : 0) };
   }
   useSettle(editor, shown.current.visit, SETTLE_SM);
-  // The panes are kept between notes, and with them how far down they were: another note is read from its start.
+  // The panes are kept between notes, and with them how far down they were: another note is read from its start, or from where it was left.
   const visit = shown.current.visit;
-  useLayoutEffect(() => {
-    if (taRef.current) taRef.current.scrollTop = 0;
-    if (previewRef.current) previewRef.current.scrollTop = 0;
-  }, [visit]);
+  useWhereYouWere({ key, elsewhere: !!found || !!jump, drawn: previewDraft === draft, taRef, previewRef });
   // Write, Split and Preview show the same text: changing between them keeps the line at the top. It is read here, while
   // the pane being left is still drawn, and put back once the new ones are.
   // So do the caret and the keyboard: a pane that goes with either hands them to the one that comes.
@@ -533,13 +535,13 @@ export function NoteEditor({
           <div class="foot" data-mini-region="editor/status-bar" data-mini-region-label="Status bar">
             {save === "saving" && <><Spinner color="currentColor" /> Saving…</>}
             {(blank || (sel.kind === "new" && save === "idle" && pending.current === null)) && <>Saves as you type</>}
-            {save === "saved" && !previewing && !blank && <><Icon name="check" size={11} /> Saved</>}
+            {save === "saved" && !previewing && !blank && <span class="saved" title={current && datesOf(current)}><Icon name="check" size={11} /> Saved</span>}
             {save === "error" && (failCard ? <span class="err">Not saved</span>
               : <span class="err">{checkSavedNote ? saveErr : `Not saved: ${saveErr}`} <button type="button" class="btn sm" onClick={checkSavedNote ?? saveAgain}>{checkSavedNote ? "Check saved note" : "Retry"}</button></span>)}
             {previewing && <><Icon name="history" size={11} /> Previewing a version from {agoLow(previewing.at)} · read only</>}
             {save === "unsaved" && <>Unsaved changes</>}
             {save === "stored" && <>Stored text matches your draft</>}
-            {!previewing && save === "idle" && current && <span class="edited">Edited {agoLow(current.updatedAt)}</span>}
+            {!previewing && save === "idle" && current && <span class="edited" title={datesOf(current)}>Edited {agoLow(current.updatedAt)}</span>}
             {!previewing && !room && !team && sel.kind === "note" && <CameFrom noteId={sel.id} />}
             {!previewing && !room && !team && writable && sel.kind === "note" && <FactsButton noteId={sel.id} text={draft} fixed={locked || readOnly || !!conflict} onChange={(id, before, after, said, back) => { changeWithUndo(id, before, after, said, { back }); }} />}
             {!previewing && <OnBoardsChip on={onBoards} />}
@@ -550,7 +552,7 @@ export function NoteEditor({
             {agentsOnlyRead(current) && <span class="agents-read" title="Agents can only read. Only you can change this note. Change this under More."><Icon name="lock" size={11} /><span class="agents-words">Agents can only read</span></span>}
             {reads && !previewing && <ReadCount reads={reads} onOpen={() => setReadsOpen("who")} />}
             {comments && !previewing && <CommentCount comments={comments} />}
-            <span class="count" title="Reading time at about 220 words a minute">{wordsLine(previewing?.words ?? wordsCount)}</span>
+            <WordsCount note={key} words={previewing?.words ?? wordsCount} taRef={taRef} previewRef={previewRef} still={!!previewing} />
           </div>
         </>
       )}
