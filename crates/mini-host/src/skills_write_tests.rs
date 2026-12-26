@@ -429,7 +429,7 @@ fn activity(fx: &Fx) -> Vec<mini_contract::ActivityEvent> {
     fx.host
         .state
         .store
-        .activity_query(&mini_store::ActivityQuery { actor_kind: None, app_id: Some(AGENT.into()), q: None, since: None, before: None, limit: 50 })
+        .activity_query(&mini_store::ActivityQuery { app_id: Some(AGENT.into()), limit: 50, ..Default::default() })
         .unwrap()
 }
 
