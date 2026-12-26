@@ -5,6 +5,7 @@
 // up and in the way. A line that several people wrote stands once, with all their names. What its writer has cleared is left out.
 import type { Health, Update } from "./core";
 import { isAutomatic, parseCheckin, sameWords, SUMMARY_TITLE } from "./checkinBody";
+import type { Moment } from "./highlights";
 import { openBlockers, type RoomEntry } from "./openBlockers";
 import { blockersOf } from "./replies";
 import { written } from "./round";
@@ -15,7 +16,10 @@ import type { Member } from "./whosin";
 export interface SumLine { text: string; more: string[]; who: string[]; helpers: string[] }
 export interface Summary {
   start: number; end: number; week: string; /** The week is over. */ over: boolean;
-  done: SumLine[]; next: SumLine[]; blockers: SumLine[];
+  /** The finished lines that somebody marked as a highlight. They stand here and not under `done` as well. */
+  highlights: SumLine[]; done: SumLine[]; next: SumLine[]; blockers: SumLine[];
+  /** Who thanked whom, and for what, a line each. */
+  thanks: string[];
   /** Null while it is not certain who has not checked in. */
   missing: string[] | null;
   /** Check-ins it is made from, posts in another form that are not in it, and whether earlier ones of the week may not be loaded. */
@@ -26,6 +30,8 @@ export interface SummaryInput {
   /** Who can add to the project. */
   people: readonly Member[] | null | undefined;
   entries: readonly RoomEntry[]; nameOf(id: string): string | undefined;
+  /** What was marked and thanked for (highlights.ts), when it goes in. */
+  good?: readonly Moment[];
 }
 
 /** How many weeks before this one a week began. */
@@ -40,7 +46,7 @@ function add(to: SumLine[], text: string, more: readonly string[], who: string, 
   line.helpers.push(...helpers.filter(h => !line.helpers.includes(h)));
 }
 
-export function summaryOf({ feed, back, now, me, people, entries, nameOf }: SummaryInput): Summary {
+export function summaryOf({ feed, back, now, me, people, entries, nameOf, good = [] }: SummaryInput): Summary {
   const own = feed.filter(u => !isAutomatic(u)), r = roundUp(own, now, back, true), at = Math.min(now, r.end - 1);
   const done: SumLine[] = [], next: SumLine[] = [], blockers: SumLine[] = [];
   for (const p of r.people) {
@@ -53,11 +59,14 @@ export function summaryOf({ feed, back, now, me, people, entries, nameOf }: Summ
     const u = posts.get(b.updates[0] ?? "");
     if (u && u.createdAt >= r.start) add(blockers, b.text, blockersOf(u).find(x => x.words === b.words)?.more ?? [], b.name, b.helpers.map(h => h.name));
   }
+  const kept = good.filter(m => m.said >= r.start && m.said < r.end), marked = new Set(kept.filter(m => m.words && m.marks.length).map(m => sameWords(m.line)));
+  const isMarked = (l: SumLine) => marked.has(sameWords(l.text));
+  const thanks = kept.flatMap(m => m.thanks.map(t => `${t.name} to ${m.who.name}${m.line ? `, for ${m.line}` : ""}${t.text ? `: “${t.text}”` : ""}`));
   const wrote = written(upTo, r.start), has = new Set(wrote.map(u => u.who)), took = new Set(written(feed, -Infinity).map(u => u.who));
   // Whoever runs the organisation can add to every project, so they are waited for only where they take part (dayStatus.ts).
   const waited = people?.filter(p => !p.admin || took.has(p.id)), sure = !r.partial && own.every(u => u.createdAt < r.start || u.createdAt >= r.end || !!(u.author as { id?: unknown } | undefined)?.id);
   return {
-    start: r.start, end: r.end, week: weekWords(r, now), over: r.end <= now, done, next, blockers,
+    start: r.start, end: r.end, week: weekWords(r, now), over: r.end <= now, highlights: done.filter(isMarked), done: done.filter(l => !isMarked(l)), next, blockers, thanks,
     missing: waited && sure ? waited.filter(p => !has.has(p.id)).map(p => p.name).sort((a, b) => a.localeCompare(b)) : null,
     used: r.used.filter(u => parseCheckin(u.body)).length, others: r.others.length, partial: r.partial,
   };
@@ -71,7 +80,7 @@ export function summaryText(s: Summary): string {
   const line = (l: SumLine): string[] => [`- ${l.text} (${all(l.who)})${l.helpers.length ? `. ${all(l.helpers)} ${l.helpers.length === 1 ? "is" : "are"} helping` : ""}`, ...l.more.map(m => `  - ${m}`)];
   const part = (title: string, lines: string[]): string[] => lines.length ? ["", title, ...lines] : [];
   return [summaryTitle(s),
-    ...part("Completed", s.done.flatMap(line)), ...part("Up next", s.next.flatMap(line)), ...part("In the way", s.blockers.flatMap(line)),
+    ...part("Highlights", s.highlights.flatMap(line)), ...part(s.highlights.length ? "Also completed" : "Completed", s.done.flatMap(line)), ...part("Up next", s.next.flatMap(line)), ...part("In the way", s.blockers.flatMap(line)), ...part("Thanks", s.thanks.map(t => `- ${t}`)),
     ...part(s.over ? "Did not check in" : "Not checked in yet", (s.missing ?? []).map(n => `- ${n}`))].join("\n");
 }
 

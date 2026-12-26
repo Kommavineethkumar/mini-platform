@@ -451,6 +451,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   walkcheckin: "End a stand-up on the board with a check-in to edit and post, filled in from the walk.",
   watchwork: "Shows where each change is about to land in your app.",
   weekahead: "Says how full each day of your week is, what is due and what does not fit.",
+  weekboard: "Your board's tasks by day. Drag a card to a day, and spread what slipped over the week.",
   weekreview: "Sums up your week, ready to write up in Notes.",
   weekwent: "Says how the week's hours went on your events, beside the week before.",
   wentto: "Mini remembers which app you sent a note, task or event to.",

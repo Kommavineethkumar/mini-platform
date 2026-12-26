@@ -120,7 +120,7 @@ pub fn publish_previewed(tx: &mut Tx<'_>, user: &User, org_key: &str, area: &str
     if fresh != Freshness::Fresh {
         return Err(MiniError::new(ErrorCode::Conflict, "The draft changed after this preview. Preview it again before publishing.").with_detail(json!({"freshness": fresh})));
     }
-    let policy = admin::publish_policy(tx, user, org_key, area.as_str())?;
+    let policy = admin::publish_policy(tx, user, org_key, area.as_str(), None)?;
     let recheck: Vec<Value> = row
         .report
         .queued
