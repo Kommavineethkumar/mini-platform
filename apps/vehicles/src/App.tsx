@@ -151,7 +151,7 @@ export function App() {
     ...(book.economy === undefined ? [] : [{ name: v.fuel === "kwh" ? "On one kWh" : "How far it goes", value: economyText(book.economy, v) }]),
     ...(book.costPerDistance === undefined ? [] : [{ name: v.fuel === "kwh" ? "Charging cost" : "Fuel cost", value: `${say(book.costPerDistance)} per ${v.distance === "km" ? "km" : "mile"}` }]),
     ...(book.odometer === undefined ? [] : [{ name: "Odometer", value: distanceText(book.odometer, v) }]),
-    ...(spent ? [{ name: `Spent in ${year}`, value: sayMoney(spent.all, v.currency), sub: [spent.fuel && spent.work ? `${sayMoney(spent.fuel, v.currency)} on ${v.fuel === "kwh" ? "charging" : "fuel"}` : "", spent.without ? `${spent.without} without a cost left out` : ""].filter(Boolean).join(", ") }] : []),
+    ...(spent ? [{ name: `Spent in ${year}`, value: sayMoney(spent.all, v.currency), sub: [spent.fuel && spent.work ? `${sayMoney(spent.fuel, v.currency)} on ${v.fuel === "kwh" ? "charging" : "fuel"}` : "", spent.without ? `${spent.without} ${spent.without === 1 ? "has" : "have"} no cost` : ""].filter(Boolean).join(", ") }] : []),
   ] : [];
   // Another vehicle settles as one, and so does the first; a figure that can be worked out from now on settles in beside the others.
   useShown(whole, shown ? v?.id ?? "none" : "");
