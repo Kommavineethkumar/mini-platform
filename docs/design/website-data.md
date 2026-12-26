@@ -32,7 +32,24 @@ That last row is on purpose, see "Not done".
 
 ## How fast
 
-SPEED_TABLE
+Measured on Dec 26, 2026 on a Linux computer with four cores, on a made-up site whose every answer takes 40 ms, with a page of 22 requests and
+792 kB. `node tools/perf/website-data/run.mjs --release` does it again. Middle values:
+
+| How the same rows are read | Time | Requests |
+| --- | --- | --- |
+| A new browser for each read, front page first and then the page | 1.12 s (1.38 s with the browser's own start) | 44 |
+| A browser that is already open, only the page | 0.26 s | 22 |
+| Mini, from the page's text | 0.084 s | 1 |
+| Mini, from the JSON that the page's own script asks for | 0.069 s | 1 |
+| Mini, asked again while it is new enough (200 times) | 0.0007 s, at most 0.0017 s | 0 |
+
+So a read is about 13 to 16 times as fast as with a new browser, and 3 to 4 times as fast as in an open one. The first row does the steps that Pomerado's
+code does; **Pomerado itself was not run**, so this is no measurement of it. A site further away adds the same to each request, and so more to the rows
+with more requests. A page that only a browser can draw is opened out of sight, and then takes as long as in an open browser, and a moment more for its
+text to hold still.
+
+Each ask starts the small worker afresh. Two thirds of a read went to that at first, on lists of words for shops and times in every language that it
+never uses here. `siteData/dataWorker.test.ts` keeps them out.
 
 ## A source
 
