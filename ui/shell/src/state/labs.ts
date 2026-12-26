@@ -4603,7 +4603,7 @@ export const LABS: readonly Lab[] = [
   {
     id: "versions",
     name: "Versions in pictures",
-    sentence: "In Builder, a row of small pictures above the chat shows every version of your app. Press one to go back to it; the later ones stay, faded, until you make a new change.",
+    sentence: "In Builder, a row of small pictures above the chat shows every version of your app. Press one to go back to it; the later ones stay, faded, until you make a new change, and after that they are in History.",
     where: "Builder: above the chat",
     switch: { kind: "app", app: BUILDER_APP, key: "labsVersions" },
   },

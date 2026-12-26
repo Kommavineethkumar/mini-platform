@@ -96,6 +96,7 @@ import { Header, type MoreTarget } from "./Header";
 import { forLocalInstall, PublishMenu, type InstalledApp, randomHex } from "./PublishMenu";
 import { ShareButton, type SharePackage } from "./ShareButton";
 import { useShortcuts } from "./useShortcuts";
+import { useVersionHistory } from "./useVersionHistory";
 import type { SmokeResult } from "../core/app/smoke";
 import type { StageData, StageWidth } from "./PreviewPane";
 import { FOLDER_CAP, cameBack, libraryTarget, nextTaken, type AccessWord } from "../core/accessTaken";
@@ -1630,12 +1631,14 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   // The header's Undo and Redo are off while a turn runs and at the ends of the history; the shortcuts follow them.
   const turnUndoable = !running && Boolean(draft.app && canUndo(draft.app));
   const turnRedoable = !running && Boolean(draft.app && canRedo(draft.app));
+  const versionHistory = useVersionHistory({ draft, now: () => currentDraft.current, keep: (d) => { update(d); save(); setProblem(undefined); }, busy: running !== undefined, theme, sample: keptRows.few ?? sample });
   useShortcuts(working && !atStart && !teamKey, {
     save,
     undo: () => { if (turnUndoable) moveTurn("undo"); },
     redo: () => { if (turnRedoable) moveTurn("redo"); },
     focus: () => { document.querySelector<HTMLTextAreaElement>(".bd-thread-composer textarea")?.focus(); },
     help: () => setKeysOpen(true),
+    history: versionHistory.show,
   });
   // A More row leaves the working screen for the studio at that pane; "Back to chat" returns. Keyboard shortcuts stays here.
   // Copy to another workspace (Labs): the app as it is now goes to Mini's own window, which asks where.
@@ -1656,6 +1659,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const openMore = (to: MoreTarget) => {
     if (to === "keys") { setKeysOpen(true); return; }
     if (to === "about") { setAboutOpen(true); return; }
+    if (to === "history") { versionHistory.show(); return; }
     if (to === "team") { setTeamDialog(currentDraft.current?.projectId ?? null); return; }
     if (to === "origin") { if (madeFrom) openOrigin(madeFrom)?.(); return; }
     if (to === "send") return;
@@ -2668,7 +2672,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
         {...(narrow ? { "data-side": side } : {})} {...(appFirst ? { "data-room": chatOpen ? "chat" : "app" } : {})}>
         <Header name={activeTitle} {...(appFirst && draft.app ? { middle: setModeSlot } : {})} {...(versionNow > 0 ? { version: `Version ${versionNow}` } : {})} {...(live ? { live } : {})} {...(draft.app || draft.icon ? { face: faceOf(draft) } : {})} onName={() => { void naming.open(); }}
           canUndo={turnUndoable} canRedo={turnRedoable}
-          onUndo={() => moveTurn("undo")} onRedo={() => moveTurn("redo")}
+          onUndo={() => moveTurn("undo")} onRedo={() => moveTurn("redo")} {...(draft.app ? { onVersion: versionHistory.show } : {})}
           scope={{ ...(madeFrom && openOrigin(madeFrom) ? { from: KIND_WORD[madeFrom.kind] } : {}), visual: Boolean(draft.visual), bot: draft.surfaces.includes("bot"), org: hasWorkshop && Boolean(host.inProject), send: Boolean(draft.app && view), carry: canCarry && Boolean(draft.projectId), app: Boolean(draft.app) && !draft.visual, ...(team && draft.app && draft.projectId ? { team: teamUi.card ? "shown" as const : "show" as const, ...(origin ? { suggestTo: origin.by } : {}) } : {}), empty: !draft.app && !draft.visual }}
           onOpen={openMore} onSend={(to) => { void sendApp(to); }} {...(host.addToTask && draft.projectId ? { onToTask: () => { void appOnTask(); } } : {})}
           {...(draft.app && host.model ? { vibe: styles.button(draft) } : {})}
@@ -2870,6 +2874,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
         )}
         <DownloadToast said={copyFile.said} quiet={aboutOpen} onGone={copyFile.clear} />
         {naming.view}
+        {versionHistory.view}
         {/* Leave as one motion (Labs, Trail; ui/trailArrive.ts): a way back arrives at the app's screen, saying where it came from. */}
         <TrailArrive arrival={trailLab ? backArrival : null} target={workScreen} edge />
       </div>

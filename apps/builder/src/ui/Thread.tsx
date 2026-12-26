@@ -342,7 +342,7 @@ function TurnView({ turn, version, last, current, undone, published, problem, ru
           {onShowChanges && changed && <button type="button" class="bd-turn-act" onClick={() => onShowChanges(turn)}>Show changes</button>}
           {onGoTo && (undone
             ? <button type="button" class="bd-turn-act" aria-label="Bring back this version" title={`Bring back version ${version}`} onClick={onGoTo} disabled={running}>Bring back</button>
-            : <button type="button" class="bd-turn-act" aria-label="Go back to this version" title={`Go back to version ${version}. Later versions are kept until your next change.`} onClick={onGoTo} disabled={running}>Go back</button>)}
+            : <button type="button" class="bd-turn-act" aria-label="Go back to this version" title={`Go back to version ${version}. Later versions are kept.`} onClick={onGoTo} disabled={running}>Go back</button>)}
           {onAnother && <button type="button" class="bd-turn-act" onClick={onAnother} disabled={running}>Try another way</button>}
         </span>
       </div>
@@ -377,11 +377,11 @@ function EarlierTurn({ turn, n, open, onToggle, view }: { turn: Turn; n: number;
   );
 }
 
-/** What the next change does to the versions after the one on screen: they are kept only until then, and this says so before it is sent. */
+/** What the next change does to the versions after the one on screen: they leave the chat and stay in History, and this says so before it is sent. */
 export function goingLine(head: number, count: number): string | null {
   const from = head + 2;
   if (head < 0 || from > count) return null;
-  return `Your next change starts from version ${head + 1}. ${from === count ? `Version ${count} goes` : `Versions ${from} ${count === from + 1 ? "and" : "to"} ${count} go`} when it is made.`;
+  return `Your next change starts from version ${head + 1}. ${from === count ? `Version ${count} stays` : `Versions ${from} ${count === from + 1 ? "and" : "to"} ${count} stay`} in History.`;
 }
 
 /** The older changes of a long chat, one line each: the version and what was asked. A press opens that change in full. */
