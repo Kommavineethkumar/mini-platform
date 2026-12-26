@@ -69,7 +69,7 @@ describe("each kind", () => {
     expect(body(svg(doc))).toEqual(['<rect x="0" y="0" width="100" height="50" fill="#eeeeee" stroke="#999999" stroke-width="1"/>']);
   });
   it("has a writer for every kind of the model", () => {
-    expect(Object.keys(SHAPE_WRITERS).sort()).toEqual(["cylinder", "diamond", "ellipse", "frame", "hexagon", "pill", "rect", "sticky", "text"]);
+    expect(Object.keys(SHAPE_WRITERS).sort()).toEqual(["cylinder", "diamond", "drawing", "ellipse", "frame", "hexagon", "pill", "rect", "sticky", "text"]);
   });
   it("the newer outlines are drawn as their own shapes, not as boxes", () => {
     const paint = 'fill="#eeeeee" stroke="#999999" stroke-width="1"';

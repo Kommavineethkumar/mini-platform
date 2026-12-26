@@ -33,6 +33,8 @@ import { FRAME_NAME_ZOOM } from "./frameLabel";
 import { CHECKED_SIZE, type Checked, checkedWidth, checkedWords, checkLeft, checkText } from "./checklist";
 import { FRAME_LABEL, LINE, TEXT_SIZE, labelPad, textPx, wrapLines } from "./textLayout";
 import { drawAim, drawTimeline, type Pen, type TimelineAim } from "./timelineDraw";
+import type { Rubbed } from "./ink/inkEdits";
+import { drawHeld, drawInk, drawParts, GOING_ALPHA, type HeldStroke } from "./ink/paint";
 import type { Handle, Viewport } from "./tools";
 import { apply, boxBounds, isTranslation, multiply, type Mat, type Pt } from "./transform";
 
@@ -159,6 +161,10 @@ export interface Scene {
   aim?: TimelineAim | null;
   /** Keeping the board in step (Labs, boardInStep.ts): parts just brought in from the app, outlined in the accent as it fades (1 to 0). Live board only. */
   lit?: ReadonlyMap<ShapeId, number>;
+  /** Strokes on their way, mine and everybody else's, which are not on the board yet (ink/useInk.ts). Live board only. */
+  strokes?: readonly HeldStroke[];
+  /** What an eraser in hand has rubbed out so far: drawings that will go are faint, and the others are what is left of them. Live board only. */
+  rubbed?: Rubbed | null;
 }
 
 /** The flow from the selection as drawn this frame. */
@@ -289,7 +295,7 @@ export type Outline = (g: CanvasRenderingContext2D, r: Rect) => void;
 const box: Outline = (g, r) => g.rect(r.x, r.y, r.w, r.h);
 /** The outline of each kind of box. `spatial.ts` `contains` hit-tests the same outlines. */
 export const OUTLINES: Record<BoxKind, Outline> = {
-  rect: box, text: box, frame: box, sticky: box,
+  rect: box, text: box, frame: box, sticky: box, drawing: box,
   ellipse: (g, r) => g.ellipse(r.x + r.w / 2, r.y + r.h / 2, r.w / 2, r.h / 2, 0, 0, Math.PI * 2),
   diamond: (g, r) => {
     const cx = r.x + r.w / 2, cy = r.y + r.h / 2, x1 = r.x + r.w, y1 = r.y + r.h;
@@ -563,6 +569,14 @@ function drawNotInApp(g: CanvasRenderingContext2D, s: BoxShape, m: Mat, pal: Pal
 }
 
 function drawShapeBody(g: CanvasRenderingContext2D, s: BoxShape, m: Mat, pal: Palette, zoom: number, editing: boolean, dpr = 1, up = -1, tally?: ShownTally, patch = pal.ground, marked = false, checked?: Checked) {
+  if (s.kind === "drawing") {
+    if (Math.max(s.w, s.h) * zoom < 0.75) return;
+    g.save();
+    g.transform(m[0], m[1], m[2], m[3], m[4], m[5]);
+    drawInk(g, s, pal, zoom);
+    g.restore();
+    return;
+  }
   const page = editing ? null : pageOf(s);
   if (page && Math.max(s.w, s.h) * zoom >= 6) {
     g.save();
@@ -1348,6 +1362,9 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
       return;
     }
     const at = p ? p.m : layout.transform(id)!;
+    const left = scene.rubbed?.left.get(id);
+    if (left && isBox(s)) { g.save(); g.transform(at[0], at[1], at[2], at[3], at[4], at[5]); drawParts(g, s, left, pal, zoom); g.restore(); return; }
+    if (scene.rubbed?.gone.has(id) && isBox(s)) { g.save(); g.globalAlpha = dim * GOING_ALPHA; drawShape(g, s, at, pal, zoom, false, dpr); g.restore(); return; }
     if (isOpaque(s)) { const b = boxed(s); if (b) drawPlaceholder(g, s.kind, b.w, b.h, at, pal, zoom, dpr); return; }
     const held = lifted?.get(id), up = held ?? (resting && (s.kind === "sticky" || s.card || s.thing) ? 0 : -1), m = leaning(at, s, held, scene.sway);
     const a = arriving?.get(id);
@@ -1385,6 +1402,7 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
     g.restore();
   }
   cutTo(NO_CLIP);
+  for (const st of scene.strokes ?? []) drawHeld(g, st, pal, zoom);
   for (const [id, alpha] of scene.lit ?? []) {
     const b = layout.hidden.has(id) ? undefined : boundsOf(id);
     if (!b || !(alpha > 0)) continue;

@@ -6,6 +6,7 @@ import { cableOf, ringsOf, runCables, type CableGroup } from "./cards";
 import { NO_CLIP, clipOf, cornersOf, inClips, sharedClips, shownBounds, type Clip } from "./clip";
 import { boxesOf, connectorPath, distanceTo, labelAim, pointAlong, type BoxAt, type ConnectorPath } from "./connector";
 import { buildTree, isBox, isConnector, isPlaceholderBox, type BoxShape, type Connector, type Doc, type End, type ParentId, type Rect, type Shape, type ShapeId, type Tree, type World } from "./model";
+import { fitInk, inkDistance } from "./ink/ink";
 import { isLocked, offBoard } from "./layerFlags";
 import { mindForest } from "./mindTree";
 import { LINE, TEXT_SIZE, textPx } from "./textLayout";
@@ -539,6 +540,8 @@ export class Layout implements World {
 export function contains(s: BoxShape, m: Mat, px: number, py: number, slop = 0): boolean {
   const { x, y }: Pt = isTranslation(m) ? { x: px - m[4], y: py - m[5] } : apply(invert(m), { x: px, y: py });
   if (x < -slop || x > s.w + slop || y < -slop || y > s.h + slop) return false;
+  // A drawing is its ink, not its box. Thin, so it is hit within a few pixels more than what has a body.
+  if (s.kind === "drawing") { const fit = fitInk(s); return !fit || inkDistance(fit, { x, y }) <= slop * 2; }
   // Each outline as drawn (render.ts `outlineOf`), in the box's own space, with the centre as origin: u, v run from -1 to 1 across the box grown by `slop`.
   const rx = s.w / 2 + slop, ry = s.h / 2 + slop;
   if (rx <= 0 || ry <= 0) return s.kind !== "ellipse";

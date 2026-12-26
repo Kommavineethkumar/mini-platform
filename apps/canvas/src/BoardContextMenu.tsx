@@ -10,7 +10,7 @@ import { ADD_WORK_ICON, ADD_WORK_LABEL } from "./addWork";
 import { alikeLabel, moreAlike, type Alike } from "./alike";
 import { hintText } from "./CommandMenu";
 import { KIND_NAME } from "./kinds";
-import { isBox, isConnector, isKnown, type Doc, type ShapeId } from "./model";
+import { holdsWords, isBox, isConnector, type Doc, type ShapeId } from "./model";
 import { kindOf, RESHAPE_KINDS, reshapable, type ReshapeKind } from "./reshape";
 import type { OrderSide } from "./stacking";
 import { FLAG_KEYS, isHidden, isLocked, labelOff, type LayerFlag } from "./layerFlags";
@@ -144,7 +144,7 @@ export function selectionRows(o: { doc: Doc; order: readonly ShapeId[]; selectio
   const worded = sizableIn(o.doc, o.selection), size = sizeNow(o.doc, worded);
   const sizes: ContextRow[] = worded.length ? [{ label: "Text size…", run: () => {}, choices: TEXT_SIZES.map(([s, label]) => ({ label, now: s === size, run: () => a.textSize(s) })) }] : [];
   const looks: ContextRow[] = [
-    ...(a.copyLook && only !== undefined && isKnown(o.doc.get(only)) ? [{ label: "Copy look", keys: "Mod+Alt+C", seldom: 3.5, run: a.copyLook }] : []),
+    ...(a.copyLook && only !== undefined && holdsWords(o.doc.get(only)) ? [{ label: "Copy look", keys: "Mod+Alt+C", seldom: 3.5, run: a.copyLook }] : []),
     ...(a.pasteLook ? [{ label: "Paste look", keys: "Mod+Alt+V", run: a.pasteLook }] : []),
   ];
   const middle: ContextRow[] = labelOff(o.doc, o.selection) ? [{ label: "Put label in the middle", run: a.centreLabel }] : [];
@@ -168,7 +168,7 @@ export function selectionRows(o: { doc: Doc; order: readonly ShapeId[]; selectio
     ...under("Find", ...same, zoom),
     ...under("Share and plan", ...stand, ...(ten ? [link] : []), ...task, ...(o.keep ? [{ ...o.keep, ...(frame ? {} : { seldom: 2.6 }) }] : []), ...time, ...(o.dates ?? [])),
   ]), groups: [
-    opens.length ? opens : only !== undefined && isKnown(o.doc.get(only)) ? [{ label: editLabel(o.doc, only), icon: "edit", ...(o.inList ? {} : { keys: "Enter" }), run: () => a.edit(only) }] : tidy,
+    opens.length ? opens : only !== undefined && holdsWords(o.doc.get(only)) ? [{ label: editLabel(o.doc, only), icon: "edit", ...(o.inList ? {} : { keys: "Enter" }), run: () => a.edit(only) }] : tidy,
     [
       { label: "Cut", keys: "Mod+X", run: a.cut },
       copy,

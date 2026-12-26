@@ -12,13 +12,15 @@ import { lineWeight, type Palette } from "./render";
 import { Layout } from "./spatial";
 import { notesOf } from "./speakerNotes";
 import { checkText } from "./checklist";
+import { fitInk, flatten } from "./ink/ink";
+import { inkColour } from "./ink/paint";
 import { FRAME_LABEL, labelPad, LINE, textPx, type TextMeasure } from "./textLayout";
 import { timelineItems } from "./timelineDraw";
 import { apply, invert, multiply, turnOf, type Mat, type Pt } from "./transform";
 
 /** What each kind is on a slide. */
 export const SLIDE_SHAPES: Record<BoxKind, SlideShape> = {
-  rect: "rect", sticky: "rect", text: "rect", frame: "rect", ellipse: "ellipse", diamond: "diamond", pill: "pill", hexagon: "hexagon", cylinder: "cylinder",
+  rect: "rect", sticky: "rect", text: "rect", frame: "rect", ellipse: "ellipse", diamond: "diamond", pill: "pill", hexagon: "hexagon", cylinder: "cylinder", drawing: "rect",
 };
 
 /** Frames that all have one shape keep it; frames of different shapes go on a wide slide, whole, with room at the sides. */
@@ -66,6 +68,13 @@ function slideOf(layout: Layout, frame: ShapeId, f: BoxShape, m: Mat, size: { w:
     }
     const world = layout.transform(id), shape = isBox(s) && Object.hasOwn(SLIDE_SHAPES, s.kind) ? SLIDE_SHAPES[s.kind] : undefined;
     if (!isBox(s) || !world || !shape || !world.every(Number.isFinite)) continue;
+    // A drawing is a line that can still be recoloured and moved; a highlighter's is see-through.
+    const inked = s.kind === "drawing" ? fitInk(s) : null;
+    if (inked) {
+      const pts = flatten(inked.pts, inked.nib * 4), color = inkColour(s.stroke, pal), first = pts[0];
+      if (color && first) items.push({ kind: "line", points: (pts.length > 1 ? pts : [first, { x: first.x + 0.5, y: first.y }]).map((p) => at(apply(world, p))), color: inked.marker ? `${color.slice(0, 7)}${/^#/.test(color) ? "59" : ""}` : color, width: inked.nib * k, name: inked.marker ? "Highlighter" : "Drawing" });
+      continue;
+    }
     const mid = at(apply(world, { x: s.w / 2, y: s.h / 2 })), w = s.w * k, h = s.h * k, turn = (turnOf(multiply(back, world)) * 180) / Math.PI;
     const r = { x: mid.x - w / 2, y: mid.y - h / 2, w, h };
     const fill = s.fill === "none" ? undefined : pal.fills[s.fill]?.fill, line = s.stroke === "none" ? undefined : pal.fills[s.stroke]?.stroke;

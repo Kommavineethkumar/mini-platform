@@ -3,7 +3,7 @@
 import { useEffect, useRef } from "preact/hooks";
 import { measure, measureWords } from "./measure";
 import { liveOf, type CanvasRoom, type LiveDrag } from "./collab";
-import { isBox, isConnector, isKnown, removeOps, sameEnd, textOf, topLevel, type BoxKind, type End, type ParentId, type Rect, type ShapeId, type Side } from "./model";
+import { holdsWords, isBox, isConnector, isKnown, removeOps, sameEnd, textOf, topLevel, type End, type ParentId, type Rect, type ShapeId, type Side } from "./model";
 import { frameNameAt, frameNameOf } from "./frameLabel";
 import { groupHandleAt, groupNow, type GroupStart } from "./groupResize";
 import { isLocked } from "./layerFlags";
@@ -23,6 +23,9 @@ import type { LiveSpot } from "./spotlight";
 import type { LiveCheer } from "./cheer";
 import type { LiveTimer } from "./timer";
 import { votable, type LiveBallot, type LiveVote } from "./vote";
+import type { InkHands, Press } from "./ink/hands";
+import type { LiveInk } from "./ink/live";
+import { isInkTool, type PlacedKind } from "./kinds";
 import { LASER_FADE_MS, boxOf, closesLoop, ringed, sendOf, strokeAdd, type LiveLaser, type Stroke } from "./laser";
 import type { Dir } from "./connectorOps";
 import { boxAtPoint, endAt, handleAt, hitTest, labelUnder, ownBox, within, type Layout } from "./spatial";
@@ -128,7 +131,7 @@ export interface PointerHost {
   setComposeFor(id: ShapeId | null): void;
   commit: EditHistoryApi["commit"];
   commitText?(id: ShapeId, patch: { text: string; y?: number; h?: number; labelAt?: number | undefined }, extend: boolean): void;
-  create(kind: BoxKind, rect: Rect): void;
+  create(kind: PlacedKind, rect: Rect): void;
   moveBy(ids: ShapeId[], dx: number, dy: number, final: boolean): void;
   /** A drag with Alt held is over: put a copy this far from the shapes (leaveCopy.ts), none for no distance. */
   copyBy?(ids: ShapeId[], dx: number, dy: number): void;
@@ -159,6 +162,8 @@ export interface PointerHost {
   /** Dot vote (Labs, vote.ts): while a vote takes dots, a press on a note or shape gives it my dot or takes it back. */
   voteRef?: { readonly current: boolean };
   votePick?(id: ShapeId): void;
+  /** The pen, the highlighter and the eraser (ink/hands.ts), which take the pointer while one of them is picked. */
+  ink?: InkHands;
   /** Laser (Labs, laser.ts): while on, a drag draws a fading trail for everyone instead of selecting; it changes nothing. */
   laserRef?: { readonly current: boolean };
   /** My trail as my presence sends it, so the board shows it to me at once. */
@@ -166,6 +171,8 @@ export interface PointerHost {
 }
 
 export interface PointerApi {
+  /** The stroke this person is drawing, for everybody else to see; null once it is on the board or given up. */
+  sendInk(l: LiveInk | null, now: boolean): void;
   /** One input through the tool machine: the mode moves on and its effects are applied. */
   dispatch(input: Input): void;
   /** The text being typed into a shape is done: write what changed and leave the text edit. */
@@ -229,7 +236,7 @@ export function usePointerInput(host: PointerHost): PointerApi {
     room: null, last: 0, timer: null, pending: null,
   });
   // Presence replaces `live` whole, so a drag in flight and a running presentation are always sent together.
-  const liveParts = useRef<{ drag: LiveDrag | null; present: PresentState | null; say: { text: string; done: boolean } | null; laser: LiveLaser | null; view: LiveView | null; spot: LiveSpot | null; cheer: LiveCheer | null; timer: LiveTimer | null; vote: LiveVote | null; ballot: LiveBallot | null }>({ drag: null, present: null, say: null, laser: null, view: null, spot: null, cheer: null, timer: null, vote: null, ballot: null });
+  const liveParts = useRef<{ drag: LiveDrag | null; present: PresentState | null; say: { text: string; done: boolean } | null; laser: LiveLaser | null; view: LiveView | null; spot: LiveSpot | null; cheer: LiveCheer | null; timer: LiveTimer | null; vote: LiveVote | null; ballot: LiveBallot | null; ink: LiveInk | null }>({ ink: null, drag: null, present: null, say: null, laser: null, view: null, spot: null, cheer: null, timer: null, vote: null, ballot: null });
   const liveThrottle = useRef<{ room: CanvasRoom | null; last: number; timer: ReturnType<typeof setTimeout> | null }>({
     room: null, last: 0, timer: null,
   });
@@ -243,7 +250,7 @@ export function usePointerInput(host: PointerHost): PointerApi {
       cancelLive();
       live.room = room;
       live.last = 0;
-      liveParts.current = { drag: null, present: null, say: null, laser: null, view: null, spot: null, cheer: null, timer: null, vote: null, ballot: null };
+      liveParts.current = { ink: null, drag: null, present: null, say: null, laser: null, view: null, spot: null, cheer: null, timer: null, vote: null, ballot: null };
     }
     return room;
   };
@@ -277,6 +284,19 @@ export function usePointerInput(host: PointerHost): PointerApi {
     hostRef.current.laserEcho?.(l);
     if (now) sendLiveNow(room); else sendLiveThrottled(room);
   };
+  /** The stroke this person is drawing, for everybody else (ink/live.ts). */
+  const sendInk = (l: LiveInk | null, now: boolean) => {
+    const room = bindLive();
+    liveParts.current.ink = l;
+    if (now) sendLiveNow(room); else sendLiveThrottled(room);
+  };
+  /** Every place the pointer went since the last event, as the pen that has pressure felt it. */
+  const pressesOf = (e: PointerEvent): Press[] => {
+    const all = e.getCoalescedEvents?.() ?? [], pen = e.pointerType === "pen";
+    return (all.length ? all : [e]).map((x) => ({ ...toWorld(local(x)), ...(pen ? { p: x.pressure } : {}) }));
+  };
+  /** Whether a pen was used here: a finger then moves the board while drawing, and a resting palm leaves no mark. */
+  const penHere = useRef(false);
   const laserStart = (pointer: number, at: Pt) => {
     if (laserDone.current !== null) { clearTimeout(laserDone.current); laserDone.current = null; }
     // Stroke numbers only grow, also across a reload, so a reader never takes a new stroke for an old one.
@@ -386,6 +406,7 @@ export function usePointerInput(host: PointerHost): PointerApi {
   const dispatch = (input: Input) => {
     const { mode, store, toolRef, selRef, vpRef, roomRef, snapper, snapKeys, mind, setDraft, setEditing, invalidate } = hostRef.current;
     const before = mode.current;
+    if (input.type === "cancel") hostRef.current.ink?.cancel();
     // A session board's card is fields, not one text: it has an editor of its own (CardEditor.tsx).
     if (input.type === "edit" && before.kind === "idle" && hostRef.current.editCard?.(input.id)) return;
     const layout = store.current;
@@ -677,6 +698,8 @@ export function usePointerInput(host: PointerHost): PointerApi {
     if (pinch.current) return true;
     canvasRect.current = canvasEl.getBoundingClientRect();
     touches.current.set(e.pointerId, local(e));
+    // A palm laid down while the pen is drawing is not a pinch.
+    if (penHere.current && activePointer.current !== null && mode.current.kind === "inking" && !touches.current.has(activePointer.current)) return true;
     if (touches.current.size < 2) return false;
     laserEnd(false);
     const [[ia, a], [ib, b]] = [...touches.current].slice(-2) as [[number, Pt], [number, Pt]];
@@ -729,6 +752,7 @@ export function usePointerInput(host: PointerHost): PointerApi {
     const onShift = (e: KeyboardEvent) => {
       if ((e.key !== "Shift" && e.key !== "Alt") || activePointer.current === null) return;
       const m = hostRef.current.mode.current, p = lastPoint.current;
+      if (m.kind === "inking") { if (e.key === "Shift" && !e.repeat) hostRef.current.ink?.shift(e.type === "keydown"); return; }
       if (e.key === "Alt") {
         if ((m.kind !== "dragging" && m.kind !== "resizing") || !p) return;
         // On Windows, Alt let go would take the keyboard to the window's menu.
@@ -789,6 +813,18 @@ export function usePointerInput(host: PointerHost): PointerApi {
     if (annotating.current.picking && e.button === 0 && !spaceDown.current) { e.preventDefault(); setComposeFor(hitTest(layout, at.x, at.y, 3 / z)); return; }
     // Laser (Labs): a press draws a trail for everyone and does nothing else, on a board I can only read too.
     if (hostRef.current.laserRef?.current && e.button === 0 && !spaceDown.current) { e.preventDefault(); activePointer.current = e.pointerId; laserStart(e.pointerId, at); return; }
+    // Drawing by hand (ink/hands.ts). The other end of a pen that has one is an eraser, whatever is in hand.
+    const { ink, readOnly } = hostRef.current, tool = toolRef.current, rubber = e.pointerType === "pen" && e.button === 5;
+    if (e.pointerType === "pen") penHere.current = true;
+    const palm = e.pointerType === "touch" && penHere.current && isInkTool(tool);
+    if (ink && !readOnly && isInkTool(tool) && (e.button === 0 || rubber) && !spaceDown.current && !palm) {
+      e.preventDefault();
+      if (!ink.down(rubber ? "eraser" : tool, pressesOf(e).at(-1) ?? at, e.pointerType === "touch")) return;
+      activePointer.current = e.pointerId;
+      lastPoint.current = { at, screen };
+      mode.current = { kind: "inking" };
+      return;
+    }
     // Dot vote (Labs): while a vote takes dots, a press on a note or shape gives it my dot, or takes it back, and does
     // nothing else; a press on the empty board or a frame still pans and selects as ever.
     if (hostRef.current.voteRef?.current && e.button === 0 && !spaceDown.current && toolRef.current === "select") {
@@ -817,7 +853,7 @@ export function usePointerInput(host: PointerHost): PointerApi {
     setTurnHot(null);
     const label = hit && hit === labelAt(at) ? layout.path(hit) : undefined;
     checking.current = e.button === 0 && !e.shiftKey && !e.altKey && !spaceDown.current && !handle && !end && !turn ? checkUnder(at) : null;
-    dispatch({ type: "down", at, screen, hit, handle, shift: e.shiftKey, pan: e.button === 1 || spaceDown.current, over, side, end, ...(finger ? { finger } : {}), ...(turn ? { turn } : {}), ...(hit && label ? { label: { id: hit, mid: label.mid } } : {}) });
+    dispatch({ type: "down", at, screen, hit, handle, shift: e.shiftKey, pan: e.button === 1 || spaceDown.current || palm, over, side, end, ...(finger ? { finger } : {}), ...(turn ? { turn } : {}), ...(hit && label ? { label: { id: hit, mid: label.mid } } : {}) });
     // The hand closes as it takes hold of the board or of a line's end, not only once it moves.
     const m = mode.current, held = m.kind === "panning" || (m.kind === "connecting" && m.id !== null);
     if (held && canvasRef.current) canvasRef.current.style.cursor = "grabbing";
@@ -830,6 +866,7 @@ export function usePointerInput(host: PointerHost): PointerApi {
     const m = mode.current;
     if (activePointer.current === e.pointerId) lastPoint.current = { at, screen };
     if (stroke.current && stroke.current.pointer === e.pointerId) { strokeAdd(stroke.current.st, at); laserSend(sendOf(stroke.current.st), false); }
+    if (m.kind === "inking") { if (activePointer.current === e.pointerId) hostRef.current.ink?.move(pressesOf(e), e.shiftKey); return; }
     if (activePointer.current === e.pointerId && m.kind !== "idle" && m.kind !== "editingText") dispatch({ type: "move", at, screen, ...(m.kind === "connecting" ? aimAt(store.current, at, startOf(store.current, m)) : { over: null }), shift: e.shiftKey, ...(m.kind === "dragging" || m.kind === "resizing" ? { alt: e.altKey } : {}) });
     // Over a handle, and for as long as it is dragged, the cursor shows which way it pulls; four arrows while
     // shapes are moved, a closed hand while the board is pulled along; elsewhere the stylesheet's cursor for the tool.
@@ -945,6 +982,7 @@ export function usePointerInput(host: PointerHost): PointerApi {
     activePointer.current = null;
     if (stroke.current) { laserEnd(true); return; }
     const { mode, store, canvasRef } = hostRef.current;
+    if (mode.current.kind === "inking") { mode.current = { kind: "idle" }; hostRef.current.ink?.up(); return; }
     if (mode.current.kind === "connecting" && canvasRef.current) {
       const at = toWorld(local(e));
       dispatch({ type: "up", release: { at, ...aimAt(store.current, at, startOf(store.current, mode.current)) } });
@@ -982,7 +1020,7 @@ export function usePointerInput(host: PointerHost): PointerApi {
     // Text is typed into anything but a frame: a text shape's words, a shape's or a connector's label. A kind this
     // build does not know has no text it can vouch for, so nothing opens on it.
     const s = hit ? layout.doc.get(hit) : undefined;
-    if (hit && isKnown(s) && s.kind !== "frame") {
+    if (hit && holdsWords(s) && s.kind !== "frame") {
       aimCaret(hit, at);
       // A line with no label yet gets one where it was pressed; a cable between cards places its own words.
       const line = isConnector(s) && !s.text && !s.cable ? layout.path(hit) : undefined;
@@ -995,5 +1033,5 @@ export function usePointerInput(host: PointerHost): PointerApi {
     create("text", { x: at.x, y: at.y - (TEXT_SIZE * LINE) / 2, ...DEFAULT_SIZE.text });
   };
 
-  return { dispatch, finishText, rename, keepRemovedText, local, under, sendCursor, present, say, shareView, spotlight, cheer, timer, vote, ballot, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onDblClick };
+  return { sendInk, dispatch, finishText, rename, keepRemovedText, local, under, sendCursor, present, say, shareView, spotlight, cheer, timer, vote, ballot, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onDblClick };
 }

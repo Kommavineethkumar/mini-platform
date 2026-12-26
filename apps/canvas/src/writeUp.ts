@@ -166,7 +166,7 @@ export function writeUp(b: WordsBoard, ids: readonly ShapeId[], o: WriteUpOption
       return;
     }
     seen(id, part);
-    if (isSourceLine(s)) return;
+    if (isSourceLine(s) || s.kind === "drawing") return;
     const source = b.sourceOf(id), { own, votes } = wordsOf(id);
     if (!own && !source) { wordless++; return; }
     part.count++;

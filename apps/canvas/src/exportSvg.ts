@@ -25,6 +25,7 @@ import { FRAME_LABEL, LINE, labelPad, textPx, wrapLines, type TextMeasure } from
 import { thingMarkup, type ThingsNow } from "./thingDraw";
 import { thingKey, thingOf } from "./things";
 import { exportMarks, HAIR_ALPHA, QUIET, WASH_ALPHA } from "./timelineDraw";
+import { inkMarkup } from "./ink/paint";
 import { isTranslation } from "./transform";
 
 export interface SvgOptions {
@@ -235,7 +236,7 @@ const frame: ShapeWriter = (s, box, cx, id) => {
  */
 export const SHAPE_WRITERS: Record<BoxKind, ShapeWriter> = {
   text, frame, rect: outlined(rect), ellipse: outlined(ellipse), diamond: outlined(diamond), pill: outlined(pill), hexagon: outlined(hexagon),
-  cylinder: outlined(cylinder), sticky: outlined(rect),
+  cylinder: outlined(cylinder), sticky: outlined(rect), drawing: (s, r, cx) => inkMarkup(s, r, cx.palette),
 };
 
 const writerOf = (kind: string): ShapeWriter | undefined => (Object.hasOwn(SHAPE_WRITERS, kind) ? SHAPE_WRITERS[kind as BoxKind] : undefined);

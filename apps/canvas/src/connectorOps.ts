@@ -68,7 +68,7 @@ const overlaps = (a: Rect, b: Rect) => a.x < b.x + b.w && b.x < a.x + a.w && a.y
  */
 export function quickAddOps(w: World, from: ShapeId, dir: Dir, ids: { shape: ShapeId; line: ShapeId }): DocOp[] | null {
   const s = w.doc.get(from), parent = w.tree.parents.get(from);
-  if (!isBox(s) || s.kind === "frame" || parent == null) return null;
+  if (!isBox(s) || s.kind === "frame" || s.kind === "drawing" || parent == null) return null;
   const bounds = (b: Box): Rect => boxBounds(localMatrix(b), b.w, b.h);
   const box = (s: Shape | undefined): Rect[] => {
     const drawable = isBox(s) ? s : isPlaceholderBox(s) ? s as unknown as Box : undefined;
