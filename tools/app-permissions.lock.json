@@ -195,7 +195,9 @@
       "actions.invoke": {
         "actions": [
           "notes.create.v1",
-          "platform.timer.start.v1"
+          "platform.timer.start.v1",
+          "platform.timer.change.v1",
+          "platform.reminder.remove.v1"
         ]
       },
       "notify": {},
@@ -662,7 +664,9 @@
     "permissions": {
       "host.metrics": {
         "manage": true
-      }
+      },
+      "schedule": {},
+      "storage.kv": {}
     }
   },
   "dev.mini.tables": {

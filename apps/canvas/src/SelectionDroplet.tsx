@@ -29,6 +29,7 @@ export const dropletLab = (settings: unknown): boolean =>
 
 /** The icon each selection command shows on its drop. A command without one still runs from More. */
 export const COMMAND_ICON: Readonly<Record<string, string>> = {
+  "style.open": "sliders",
   "edit.duplicate": "copy",
   "order.front": "up",
   "order.back": "down",
@@ -46,7 +47,7 @@ export const COMMAND_ICON: Readonly<Record<string, string>> = {
 };
 
 /** Before anything is used: the commands most people reach for first, in the order their drops sit. */
-const USUAL = ["edit.duplicate", "order.front", "link.selection", "link.frame", "diagram.children", "present.start", "frame.clip", "frame.unclip", "order.back", "mindmap.copy", "mermaid.copy", "edit.delete"];
+const USUAL = ["style.open", "edit.duplicate", "order.front", "link.selection", "link.frame", "diagram.children", "present.start", "frame.clip", "frame.unclip", "order.back", "mindmap.copy", "mermaid.copy", "edit.delete"];
 
 /** How many commands get a drop of their own; the rest are under More. */
 export const QUICK_DROPS = 3;

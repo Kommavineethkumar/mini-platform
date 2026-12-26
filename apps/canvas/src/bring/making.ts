@@ -5,7 +5,7 @@ import { parseSource } from "@mini/sdk";
 import { ROOM_MAX } from "../collab";
 import { heightFor } from "../textFit";
 import { textPx, type TextSize } from "../textLayout";
-import { isConnector, MAX_TEXT, type BoxKind, type BoxShape, type Connector, type End, type Fill, type Head, type ParentId, type Rect, type Route, type Shape, type ShapeId } from "../model";
+import { isConnector, MAX_TEXT, type BoxKind, type BoxShape, type Connector, type End, type Fill, type Head, type Mark, type ParentId, type Rect, type Route, type Shape, type ShapeId } from "../model";
 
 /** As far from the middle as a shape may stand, and as large as one may be. */
 export const FAR = 1_000_000, LARGE = 100_000;
@@ -51,8 +51,8 @@ const about = (px: number) => (text: string): number => text.length * px * 0.56;
 /** The position of the nth child: numbered, so a file of thousands makes no long keys. */
 const posAt = (n: number): string => `${String(n).padStart(6, "0")}5`;
 
-export interface Look { fill: Fill; stroke: Fill; text?: string; size?: TextSize | undefined; url?: unknown; hidden?: boolean; locked?: boolean }
-export interface LineLook { route: Route; fromHead: Head; toHead: Head; stroke: Fill; line?: "dashed" | "thick" | undefined; text?: string; hidden?: boolean }
+export interface Look { fill: Fill; stroke: Fill; text?: string; size?: TextSize | undefined; url?: unknown; hidden?: boolean; locked?: boolean; corners?: "soft"; shadow?: boolean; dash?: "dashed" }
+export interface LineLook { route: Route; fromHead: Head; toHead: Head; stroke: Fill; line?: "dashed" | "thick" | undefined; text?: string; hidden?: boolean; curve?: boolean; fromMark?: Mark | undefined; toMark?: Mark | undefined; dotted?: boolean }
 
 export class Making {
   readonly doc = new Map<ShapeId, Shape>();
@@ -83,6 +83,7 @@ export class Making {
       kind, parent: { id: parent, pos: posAt(this.n) }, x: within(at.x, FAR), y: within(at.y, FAR), w, h: heightFor(kind, text, w, sized(at.h), about(px)),
       rot: Number.isFinite(turn) ? turn % (Math.PI * 2) : 0, fill: look.fill, stroke: look.stroke,
       ...(text ? { text } : {}), ...(size ? { textSize: size } : {}), ...(source ? { source } : {}), ...(look.hidden ? { hidden: true } : {}), ...(look.locked ? { locked: true } : {}),
+      ...(kind === "rect" && look.corners ? { corners: look.corners } : {}), ...(kind !== "text" && look.shadow ? { shadow: true } : {}), ...(kind !== "text" && look.stroke !== "none" && look.dash ? { dash: look.dash } : {}),
     };
     this.doc.set(id, shape);
     return id;
@@ -102,7 +103,8 @@ export class Making {
     const text = this.words(look.text);
     const shape: Connector = {
       kind: "connector", parent: { id: parent, pos: posAt(this.n) }, from: end(from), to: end(to), route: look.route, fromHead: look.fromHead, toHead: look.toHead,
-      stroke: look.stroke, ...(look.line ? { line: look.line } : {}), ...(text ? { text } : {}), ...(look.hidden ? { hidden: true } : {}),
+      stroke: look.stroke, ...(look.line ? { line: look.line } : {}), ...(look.line === "dashed" && look.dotted ? { dash: "dotted" as const } : {}), ...(look.curve && look.route === "elbow" ? { curve: true } : {}),
+      ...(look.fromHead === "arrow" && look.fromMark ? { fromMark: look.fromMark } : {}), ...(look.toHead === "arrow" && look.toMark ? { toMark: look.toMark } : {}), ...(text ? { text } : {}), ...(look.hidden ? { hidden: true } : {}),
     };
     this.doc.set(id, shape);
     return id;

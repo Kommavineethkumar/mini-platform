@@ -17,7 +17,7 @@ export const KIND_PILL: Record<InboxKind, { label: string; tone: "warn" | "progr
 /** The pill of a row. A reply and a direct message are told apart from a mention, and are found under Mentions. */
 export const noticePill = (n: OrgNotification): (typeof KIND_PILL)[InboxKind] => {
   const pill = KIND_PILL[inboxKind(n)];
-  return n.kind === "message" && n.why ? { ...pill, label: n.why === "reply" ? "Reply" : "Message" } : pill;
+  return n.kind === "message" && n.why ? { ...pill, label: n.why === "reply" ? "Reply" : n.why === "saved" ? "Reminder" : n.why === "unsent" ? "Not sent" : "Message" } : pill;
 };
 
 /** What a row is: a mention in a comment or message, work handed to the reader, a review to give or read, or bot work. */
@@ -61,12 +61,12 @@ export function newMentions<T extends Pick<OrgNotification, "id" | "kind" | "rea
  * (`item`, once that is known), else, like a canvas's chat, it is said in words.
  */
 export const noticeTitle = (r: Told, item?: string | null): string | null =>
-  (r.kind === "message" ? item || conversationPhrase(r.title) : null) ?? r.title ?? (r.why ? "a message" : null);
-type Told = { kind?: OrgNotification["kind"]; title: string | null; why?: "reply" | "direct" };
+  (r.kind === "message" ? item || conversationPhrase(r.title) : null) ?? r.title ?? (r.why === "unsent" ? "a conversation" : r.why ? "a message" : null);
+type Told = { kind?: OrgNotification["kind"]; title: string | null; why?: Extract<OrgNotification, { kind: "message" }>["why"] };
 
 /** "Marcus Lee mentioned you in #atlas-release". */
 export const mentionToast = (r: Told & { sender: string }, item?: string | null): string => {
   const title = noticeTitle(r, item);
-  if (r.why) return `${r.sender} ${notificationWords(r as OrgNotification).action} ${title}`;
+  if (r.why) { const w = notificationWords(r as OrgNotification); return `${w.who} ${w.action} ${title}`; }
   return title ? `${r.sender} mentioned you in ${title}` : `${r.sender} mentioned you`;
 };

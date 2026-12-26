@@ -43,6 +43,12 @@ export function revealedFields(r: Record<string, unknown>): [string, string][] {
   return Object.entries(r).filter(([k, v]) => !META_KEYS.has(k) && typeof v === "string" && v && !(k === "name" && v === r.title) && !(k === "secret" && twice)).map(([k, v]) => [k === "secret" ? "Secret" : k.replace(/^./, (c) => c.toUpperCase()), v as string]);
 }
 
+/** The passwords a login had before, the last one first, each named by the day it was replaced. */
+export function earlierPasswords(r: Record<string, unknown>): [string, string][] {
+  const list = Array.isArray(r.earlier) ? r.earlier as { password?: unknown; until?: unknown }[] : [];
+  return list.flatMap((e): [string, string][] => typeof e?.password === "string" && typeof e.until === "number" ? [[`Until ${new Date(e.until).toLocaleDateString(undefined, { dateStyle: "medium" })}`, e.password]] : []).reverse();
+}
+
 /** How long a value stays on screen after Show, and for how many of its last seconds the page counts down. */
 export const SHOWN_MS = 30_000;
 const COUNTED_S = 10;

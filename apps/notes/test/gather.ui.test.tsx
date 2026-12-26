@@ -184,7 +184,8 @@ describe("Your sources", () => {
     mocks.settings = { labsQuickInsert: true };
     await start(); await caret(MIDDLE);
     await act(async () => { const ta = box(); ta.value = `${NOTE.slice(0, MIDDLE)}/${NOTE.slice(MIDDLE)}`; ta.setSelectionRange(MIDDLE + 1, MIDDLE + 1); ta.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertText", data: "/" })); }); await tick();
-    await act(async () => { must([...document.querySelectorAll<HTMLElement>('[role="option"]')].find((o) => o.textContent === "Quote from a source"), "the choice").click(); }); await wait(30); await wait();
+    const choose = (words: string) => act(async () => { must([...document.querySelectorAll<HTMLElement>('[role="option"]')].find((o) => o.textContent === words), words).click(); });
+    await choose("More…"); await choose("Quote from a source"); await wait(30); await wait();
     expect(box().value).toBe(NOTE);
     expect(panel()).not.toBeNull();
   });

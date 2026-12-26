@@ -33,6 +33,7 @@ describe("each app's thing, and the params its view takes", () => {
     // It was there already: the answer has its id and nothing else.
     ["schedule.event.create.v1", { title: "Dentist", date: "2026-03-14", time: "09:00" }, { created: false, id: "e-1", message: "That is already on your schedule." }, "Dentist", { eventId: "e-1", day: "2026-03-14" }],
     ["builder.draft.create.v1", { sentence: "A tip jar" }, { draftId: "prj_1", name: "Tip jar" }, "Tip jar", { project: "prj_1" }],
+    ["builder.starter.use.v1", { starter: "stock" }, { draftId: "prj_2", name: "Shop stock" }, "Shop stock", { project: "prj_2" }],
     ["builder.app.change.v1", { app: "Tip jar", change: "bigger" }, { draftId: "prj_1", name: "Tip jar" }, "Tip jar", { project: "prj_1" }],
     ["recipes.save.v1", {}, { recipe: { id: "weekly-notes", title: "Weekly notes" } }, "Weekly notes", { recipeId: "weekly-notes" }],
     ["recipes.routine.create.v1", {}, { routine: { id: "rt_1", label: "Every morning" } }, "Every morning", { tab: "routines", routineId: "rt_1" }],

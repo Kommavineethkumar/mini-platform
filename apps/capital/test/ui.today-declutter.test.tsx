@@ -10,14 +10,14 @@ vi.mock("@mini/sdk", () => ({
   mini: { context: { workspace: "local:one" }, intents: { send }, activeInterval: () => () => {} },
 }));
 import { type Row, USUAL_CATEGORY } from "../src/core";
-import { TodayView } from "../src/TodayView";
+import { TodayView, type TodayWork } from "../src/TodayView";
 
 const host = document.body.appendChild(document.createElement("div"));
 const noop = () => {};
 const pad = (n: number) => String(n).padStart(2, "0");
 const day = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-const view = (props: { hours?: Row[]; expectedOutput?: string; energy?: string } = {}) =>
-  <TodayView closeHourId={null} hours={props.hours ?? []} act={async () => true} actAll={async () => 1} intention="" setIntention={noop}
+const view = (props: { hours?: Row[]; expectedOutput?: string; energy?: string; work?: TodayWork } = {}) =>
+  <TodayView {...(props.work ? { work: props.work } : {})} closeHourId={null} hours={props.hours ?? []} act={async () => true} actAll={async () => 1} intention="" setIntention={noop}
     expectedOutput={props.expectedOutput ?? ""} setExpected={noop} category={USUAL_CATEGORY} setCategory={noop}
     energy={props.energy ?? "Medium"} setEnergy={noop} />;
 const button = (text: string) => [...host.querySelectorAll("button")].find(b => b.textContent === text);
@@ -30,6 +30,7 @@ const closeOut = () => sections().find(s => s.querySelector("h2")?.textContent =
 beforeEach(() => { vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(new Date(2026, 11, 24, 9, 30)); });
 afterEach(() => { render(null, host); vi.useRealTimers(); vi.clearAllMocks(); });
 
+const WORK = { timer: null, hour: null, start() {}, open() {}, startNow: async () => true };
 describe("Capital Today, decluttered", () => {
   it("folds Expected output, Category, Work mode and Date under More options, and opens it with one press", async () => {
     // In the day's last hour the next free hour is tomorrow's, and the fold opens by itself to show that date.
@@ -57,9 +58,9 @@ describe("Capital Today, decluttered", () => {
     expect(sections()[0].querySelector<HTMLDetailsElement>("details.set-disc")?.open).toBe(true);
   });
 
-  it("keeps Start Focus timer in the row, reachable by keyboard, and shows it on hover or focus", async () => {
-    await act(() => render(view({ hours: [{ id: "h1", date: day(), startTime: "09:00", intention: "Draft", category: "Learning", status: "planned" }] }), host));
-    const start = button("Start Focus timer");
+  it("keeps Start in the row, reachable by keyboard, and shows it on hover or focus", async () => {
+    await act(() => render(view({ work: WORK, hours: [{ id: "h1", date: day(), startTime: "09:00", intention: "Draft", category: "Learning", status: "planned" }] }), host));
+    const start = [...host.querySelectorAll<HTMLButtonElement>("article button")].find(b => b.textContent === "Start");
     if (!start) throw new Error("Expected the Focus start control");
     expect(start.classList.contains("row-extra")).toBe(true);
     expect(start.hidden).toBe(false);
@@ -67,20 +68,21 @@ describe("Capital Today, decluttered", () => {
     expect(button("Close out")).toBeDefined();
   });
 
-  it("shows one notice at a time: the Focus result wins over the close-out reminder", async () => {
+  it("reminds of an hour that has ended, and not of the one that Focus has the time for", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     const now = new Date(); now.setHours(15, 0, 0, 0); vi.setSystemTime(now);
-    send.mockResolvedValue({ ok: false, status: "cancelled" });
-    await act(() => render(view({ hours: [{ id: "h1", date: day(now), startTime: "09:00", intention: "Draft", category: "Learning", status: "planned" }] }), host));
+    const hour = { id: "h1", date: day(now), startTime: "09:00", intention: "Draft", category: "Learning", status: "planned" }, note = () => host.querySelector('p[role="status"]')?.textContent;
+    await act(() => render(view({ work: WORK, hours: [hour] }), host));
     const reminders = labelled(host, "Gentle close-out reminders")?.querySelector("input");
     if (!reminders) throw new Error("Expected the reminders checkbox");
     await act(() => { reminders.click(); });
     expect(host.querySelectorAll('p[role="status"]')).toHaveLength(1);
-    expect(host.querySelector('p[role="status"]')?.textContent).toContain("An hour has ended");
-    await act(async () => { button("Start Focus timer")?.click(); });
-    const notes = host.querySelectorAll('p[role="status"]');
-    expect(notes).toHaveLength(1);
-    expect(notes[0].textContent).toBe("Focus start cancelled.");
+    expect(note()).toContain("An hour has ended");
+    const timer = { hourId: "h1", title: "Draft", state: "running" as const, endsAt: now.getTime() + 600_000, leftMs: 0, minutes: 60, as: { startedAt: "", endsAt: "", status: "active" } };
+    await act(() => render(view({ work: { ...WORK, hour, timer }, hours: [hour] }), host));
+    expect(note()).toBe("");
+    expect(host.querySelector(".wk-card")?.textContent).toContain("10 minutes left");
+    expect([...host.querySelectorAll("button.primary")].map(b => b.textContent)).toEqual(["Open"]);
   });
 
   it("offers close-out reminders only while today has a planned hour", async () => {
