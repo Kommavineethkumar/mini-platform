@@ -285,6 +285,7 @@ Needs the `condense` capability. Shortens text for display only (developer/capab
 | `mini.vault.status(): Promise<{ locked: boolean; count: number; }>` | Whether the vault is locked and how many items it holds, nothing about any item. Never asked per use (host 2026-12-16 or later). |
 | `mini.vault.list(opts?: { site?: string; kind?: string; }): Promise<VaultItemMeta[]>` | Metadata only — secrets never reach apps. |
 | `mini.vault.listStatus(opts?: { site?: string; kind?: string; }): Promise<{ items: VaultItemMeta[]; locked: boolean; }>` |  |
+| `mini.vault.health(): Promise<PasswordHealthResult>` | How good each saved password is and which logins share one, by item id. Never a password, its length or a hash (host 2026-12-26 or later). |
 | `mini.vault.create(item: NewVaultItemInput): Promise<VaultItemMeta>` |  |
 | `mini.vault.delete(id: string): Promise<{ ok: boolean; id: string; }>` |  |
 | `mini.vault.totpCode(id: string): Promise<TotpCodeResult>` |  |
@@ -458,6 +459,7 @@ Everything that is the shell's to do: titles, toasts, the island, menus, opening
 | `mini.ui.contextMenu(items: ContextMenuItem[], at?: { x: number; y: number; }): Promise<string \| null>` | Native-style context menu; resolves with the chosen item id or null when dismissed. |
 | `mini.ui.rect(): Promise<FrameRect>` | The iframe's rectangle in window coordinates. |
 | `mini.ui.askDeveloperMode(): Promise<{ enabled: boolean; reason?: "declined" \| "locked" \| "error"; }>` | Ask the shell to offer "Turn on developer mode?" (a shell dialog, never the app's own). Resolves with whether developer mode is on afterwards; `reason` says why not (`declined`, `locked` by the organization, or `error`). Only the person can turn it on; the app learns nothing else. |
+| `mini.ui.openOutside(url: string): Promise<boolean>` | Open a web address outside Mini, in a tab of its own of the browser Mini is shown in (the computer's own browser from the desktop window). A window an app opens by itself keeps the app's sandbox, where most sites can't sign anybody in; this one does not. Only for Mini's own apps that show web pages, and only right after a press in the app: call it from the press. Resolves false when the shell did not open it, an older shell among them. |
 | `mini.ui.askInRoom(room: string, text: string, opts?: { fresh?: boolean; }): Promise<{ ok: true; } \| { ok: false; reason: RoomAskRefusal; }>` | Customs (labs), the crossing: ask the shell to take a question to another Room (`room.ask`, CONTRACT § 5). The shell shows its own card naming the Room and the question; only the person's press there switches the window's Room and puts the question in the Agent's composer in that Room, unsent. Resolves `{ok: true}` once that is done, else `{ok: false, reason}` (`declined`, `refused`, `busy`, `failed`; an unanswered or older shell resolves `refused`). Only the Agent is ever answered yes. `{fresh: true}` with an empty `text` is "Start fresh in <room>": nothing crosses, and the Agent there opens an empty new chat. |
 | `mini.ui.pasteRoom(text: string): Promise<RoomPasteAnswer>` | Customs (labs), a paste from another Room's pane (`room.paste`, CONTRACT § 5): ask the shell whether words pasted into the message box match text the person selected in a pane while the window was in another Room. Resolves `{room: {id, name}}` for that Room, `{here: true}` when they match text selected in this Room or the hallway, and `{}` when the shell knows nothing (also for an older shell, a slow answer or any app but the Agent). It never returns the selected words. |
 | `mini.ui.besideViews(): Promise<BesideView[]>` | What sits beside this view (`beside.list`, CONTRACT § 5): the web pages, notes, tasks, events, files… open next to it on screen, by id and title only, in on-screen order, at most six. Only the Agent is answered; any other app, an older shell and a slow answer give `[]`. No thing's words are here: read them with its app's own read action. |
@@ -523,6 +525,7 @@ Everything that is the shell's to do: titles, toasts, the island, menus, opening
 | `badge?` | `string` | The Browser: the engine that draws this tab, only when it is not the one new tabs open in. Drawn as a dot while open tabs use two engines, and named in the row's tooltip. |
 | `ownerInstance?` | `string` | Mounted view instance that owns this entry. |
 | `icon?` | `string` | `data:` URL (SVG/PNG, ≤ 8 KB) or a path inside the app's package. |
+| `iconMotion?` | `string` | The same icon as it moves: a `data:` GIF, PNG, WebP or SVG, ≤ 48 KB. Mini plays it in place of `icon` on the selected row and draws `icon` everywhere else, and always with motion reduced, so give both, and only on the row in front. |
 | `url?` | `string` | Tabs: the page URL (shown as the domain). |
 | `group?` | `{ id: string; title: string; color?: string; }` | Arc folder / Stacks pile. |
 | `parentId?` | `string` | Opener (lineage); agent tabs nest under their chat. |
@@ -699,7 +702,7 @@ Three more codes are raised by the SDK itself: `not_in_mini` (no shell around th
 <!-- sdk:end -->
 
 <!-- sdk:begin type:CapabilityId -->
-`"storage.kv"` · `"storage.docs"` · `"storage.person"` · `"host.fs"` · `"host.git"` · `"host.pty"` · `"host.process"` · `"net.fetch"` · `"host.webview"` · `"vault"` · `"model"` · `"condense"` · `"actions.invoke"` · `"notify"` · `"portal.api"` · `"shell.views"` · `"activity.read"` · `"browser.data"` · `"schedule"` · `"speech"` · `"device.microphone"` · `"shell.sidebar"` · `"host.service"` · `"host.metrics"` · `"system.read"` · `"collab.messages"` · `"channels.read"` · `"channels.send"` · `"host.desktop"` · `"skills.write"` · `"shell.launcher"` · `"web.pdf"` · `"net.listen"`
+`"storage.kv"` · `"storage.docs"` · `"storage.person"` · `"host.fs"` · `"host.git"` · `"host.pty"` · `"host.process"` · `"net.fetch"` · `"host.webview"` · `"vault"` · `"model"` · `"condense"` · `"actions.invoke"` · `"notify"` · `"portal.api"` · `"shell.views"` · `"activity.read"` · `"browser.data"` · `"schedule"` · `"speech"` · `"device.microphone"` · `"shell.sidebar"` · `"host.service"` · `"host.metrics"` · `"system.read"` · `"collab.messages"` · `"channels.read"` · `"channels.send"` · `"host.desktop"` · `"skills.write"` · `"shell.launcher"` · `"shell.settings"` · `"web.pdf"` · `"net.listen"`
 <!-- sdk:end -->
 
 ## The Vite preset
