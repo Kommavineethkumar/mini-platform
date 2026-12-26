@@ -179,7 +179,7 @@ import { OnTasksChip, useOnTasks, type OnBoard } from "./OnTasks";
 import { CardPlanChip, FollowUpChip, PlansProvider, usePlans } from "./PlanChips";
 import { nextLine, SCHEDULE_APP, type Plan as Planned } from "./plans";
 import { CardCover, CardDetailMarks, CardDetailsDialog, RecapDetails } from "./CardDetails";
-import { CARD_DETAILS_ROW, copiedText, detailLines, detailsOf, detailText, NO_DETAILS, searchText } from "./cardDetails";
+import { CARD_DETAILS_ROW, copiedText, detailLines, detailsOf, detailText, NO_DETAILS, searchText } from "./cardDetailRules";
 import { CardDetailsContext, useCardDetails } from "./useCardDetails";
 import { answerLines, NO_QUESTIONS, openIn, questionsOf } from "./answers";
 import { AnswersProvider, CardAnswers, CardTop, LaneOpen, startAnswer, useAnswers } from "./CardAnswers";

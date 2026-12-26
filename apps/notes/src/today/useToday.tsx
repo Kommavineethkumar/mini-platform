@@ -19,7 +19,7 @@ import type { Todo } from "../todos/model";
 import type { Announce, NotesRefs, Sel } from "../ui/types";
 import { DayRow, DayStrip } from "./DayParts";
 import { DayStart } from "./DayStart";
-import { bodyOfDay, readDay } from "./days";
+import { bodyOfDay, onThisDay, readDay, wrote, type Before, type Day } from "./days";
 import { DAY_KEY, addTodos, dayBook, dayBookOver, dayName, dayNotes, dayOf, dayOfTitle, dayTitle, dayWord, giveBack, markMoved, takeOut, takeTodos, type DayBook, type DayNote, type Moved } from "./model";
 import { moodOf, withMood, type Mood } from "./mood";
 import { withQuestion } from "./questions";
@@ -29,7 +29,8 @@ export const TODAY_LAB = "labsToday";
 
 export interface Today { row: ComponentChildren; strip: ComponentChildren }
 /** The Journal, in the editor's place while it is open. `close`: another page takes its place. */
-export interface TodayJournal extends Today { page: ComponentChildren; shown: boolean; close: () => void; /** Open the Journal, as a widget asks for. */ show: () => void }
+export interface TodayJournal extends Today { page: ComponentChildren; shown: boolean; close: () => void; /** Open the Journal, as a widget asks for. */ show: () => void; /** For the start page: today's note, and what was written on this day before. */ start?: ForStart }
+export interface ForStart { entry: Day | undefined; before: Before[]; open: (start?: Start) => void; openNote: (id: string) => void }
 /** How a day's note starts when it is made: its mood, a question to answer. */
 export interface Start { mood?: Mood; question?: string }
 interface Brought { noteId: string; oldId: string; name: string; moved: Moved[]; before: string; after: string }
@@ -261,11 +262,16 @@ export function useToday(
     list: () => api.list(undefined, LISTED_MOST),
   });
   if (!on) return { row: null, strip: null, page: null, shown: false, close: () => {}, show: () => {} };
+  const read = (): Pick<ForStart, "entry" | "before"> => {
+    const by = new Map(notes?.map((n) => [n.id, n])), all = new Map(days.flatMap((d) => { const n = by.get(d.id); return n ? [[d.day, readDay(d.day, n)] as const] : []; })), entry = all.get(today);
+    return { entry: wrote(entry) ? entry : undefined, before: onThisDay(today, all) };
+  };
   const openingOf = (d: DayNote): string => { const n = notes?.find((x) => x.id === d.id); return n ? readDay(d.day, n).opening : ""; };
   const moved = brought && brought.noteId === selId ? brought : null;
   const words = notice && notice.noteId === selId ? notice.text : null;
   const things = (n: number) => `${n} ${n === 1 ? "to-do" : "to-dos"}`;
   return {
+    start: sel.kind === "none" && notes ? { ...read(), open: (start) => void openDay(today, start), openNote: (id) => void openNote(id, true) } : undefined,
     page: journal.page, shown: journal.shown, close: journal.close, show: () => void journal.show(),
     row: notes && <><DayRow today={today} current={mine?.day === today} title="Open the note for today" onPress={() => void openDay(dayOf(new Date()))} />{journal.row}</>,
     strip: mine && (

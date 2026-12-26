@@ -1,6 +1,5 @@
 /* The Budgets place (BudgetsView.tsx) and the tabs that lead to it. It stands on the month's own layout, bars and tokens (styles.css). */
-.places { display: flex; margin-top: var(--sp-2); }
-.places > * { max-width: 100%; }
+.places { min-width: 0; margin-top: var(--sp-1); }
 
 /* A bar with a mark for today, which stands a little out of it so that it shows on a full one too. */
 .budget-bar { position: relative; display: block; padding-block: var(--sp-05); }

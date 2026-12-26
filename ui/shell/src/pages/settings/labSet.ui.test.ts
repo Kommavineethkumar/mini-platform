@@ -41,7 +41,7 @@ beforeEach(() => {
   refuse = () => null;
   apps.value = [app(TERMINAL_APP), app(EDITOR_APP), app(FILES_APP)];
   boot.value = { state: "ready" } as never;
-  props.toast.mockClear(); localStorage.clear(); openLabGroups.value = new Set();
+  props.toast.mockClear(); localStorage.clear(); localStorage.setItem("mini.labs.view", "list"); openLabGroups.value = new Set();
   vi.spyOn(api, "coreSettings").mockResolvedValue({});
   vi.spyOn(api, "settings").mockImplementation(async (id) => structuredClone(must(perApp[id], id)));
   vi.spyOn(api, "saveSettings").mockImplementation(async (id, patch) => {
