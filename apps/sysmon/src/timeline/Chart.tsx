@@ -40,13 +40,15 @@ interface Props {
   /** The moment being read, and the one it is compared with. */
   at: Slot | null; pin: Slot | null;
   label: string; words: string;
+  /** The moment is the latest one, which moves on by itself. */
+  latest: boolean;
   onPoint(t: number | null): void;
   /** Stay at a moment (a press). */
   onStay(t: number): void;
   onKey(key: string): boolean;
 }
 
-export function Chart({ slots, gaps, shown, metric, usual, unusual, at, pin, label, words, onPoint, onStay, onKey }: Props) {
+export function Chart({ slots, gaps, shown, metric, usual, unusual, at, pin, label, words, latest, onPoint, onStay, onKey }: Props) {
   const { box, w } = useWidth(260);
   const [left, setLeft] = useState(MIN_LEFT);
   const b: Box = { w, h: HEIGHT, left, right: 10, top: 24, bottom: 24 };
@@ -72,10 +74,13 @@ export function Chart({ slots, gaps, shown, metric, usual, unusual, at, pin, lab
     if (need !== left) setLeft(need);
   });
   const v = at ? amountOf(at, metric) : null, pv = pin ? amountOf(pin, metric) : null, inside = (s: Slot | null) => s !== null && midOf(s) >= shown.from && midOf(s) <= shown.to;
+  // While the keyboard is here, the latest moment moving on by itself is not a new value: a screen reader would read it every minute.
+  const [focused, setFocused] = useState(false), told = useRef(words);
+  if (!focused || !latest) told.current = words;
   const px = peak ? x(midOf(peak)) : 0, i = at ? here.indexOf(at) : -1;
   return (
-    <div class="lc tl-chart" ref={box} role="slider" tabIndex={0} aria-label={`${label}. Use the arrow keys to go from moment to moment.`}
-      aria-valuemin={0} aria-valuemax={100} aria-valuenow={i < 0 ? 100 : Math.round((i / Math.max(1, here.length - 1)) * 100)} aria-valuetext={words}
+    <div class="lc tl-chart" ref={box} role="slider" tabIndex={0} aria-label={`${label}. Use the arrow keys to go from moment to moment, and Enter to compare.`}
+      aria-valuemin={0} aria-valuemax={100} aria-valuenow={i < 0 ? 100 : Math.round((i / Math.max(1, here.length - 1)) * 100)} aria-valuetext={told.current} onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
       onPointerMove={(e) => { if (e.pointerType !== "touch") onPoint(timeOf(e.clientX)); }} onPointerLeave={() => onPoint(null)}
       onClick={(e) => { const t = timeOf(e.clientX); if (t !== null) onStay(t); }}
       onKeyDown={(e) => { if (!e.ctrlKey && !e.metaKey && !e.altKey && onKey(e.key)) e.preventDefault(); }}>

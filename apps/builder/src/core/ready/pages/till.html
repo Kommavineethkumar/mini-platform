@@ -1,0 +1,622 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Market till</title>
+<style>
+body { --c1: #b3372b; --c2: #a86100; --c3: #3d7a2c; --c4: #0b7580; --c5: #2f62b8; --c6: #8a3d9c; --on-c: #ffffff; --cash: #3d7a2c; --cardpay: #2f62b8; --groove: color-mix(in srgb, var(--text) 8%, transparent); }
+:root.dark body, :root[data-theme="dark"] body { --c1: #ff9285; --c2: #f0b352; --c3: #86cf74; --c4: #55cbd6; --c5: #8db6ff; --c6: #d6a0e6; --on-c: #16161a; --cash: #86cf74; --cardpay: #8db6ff; }
+section[data-tab] { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+.note { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding: 10px 14px; border-radius: 10px; background: var(--accent-soft); font-size: 13px; }
+.note span { flex: 1 1 200px; }
+
+/* The stall: an awning over the things on sale. */
+.counter { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-items: start; }
+.stall { overflow: hidden; border: 1px solid var(--border); border-radius: 14px; background: var(--card); }
+.awning { height: 30px; background: repeating-linear-gradient(90deg, var(--accent) 0 28px, color-mix(in srgb, var(--accent) 22%, var(--card)) 28px 56px); -webkit-mask: linear-gradient(currentColor, currentColor) 0 0 / 100% 17px no-repeat, radial-gradient(circle at 14px 0, currentColor 13px, transparent 14px) 0 16px / 28px 14px repeat-x; mask: linear-gradient(currentColor, currentColor) 0 0 / 100% 17px no-repeat, radial-gradient(circle at 14px 0, currentColor 13px, transparent 14px) 0 16px / 28px 14px repeat-x; }
+.goods { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; padding: 12px; }
+.good { position: relative; display: grid; align-content: space-between; gap: 8px; min-height: 112px; padding: 12px 14px 14px; border: 1px solid color-mix(in srgb, var(--c) 38%, var(--card)); border-bottom-width: 5px; border-bottom-color: var(--c); border-radius: 12px; background: color-mix(in srgb, var(--c) 11%, var(--card)); color: var(--text); font: inherit; text-align: start; cursor: pointer; touch-action: manipulation; transition: transform 100ms, background-color 150ms; }
+.good:hover { background: color-mix(in srgb, var(--c) 19%, var(--card)); }
+.good:active { transform: scale(.975); }
+.good .name { padding-inline-end: 26px; font-size: 15px; font-weight: 600; line-height: 1.25; overflow-wrap: anywhere; }
+.good .cost { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 8px; }
+.good .cost strong { font-size: 21px; letter-spacing: -.02em; }
+.good .cost span { color: var(--muted); font-size: 12px; }
+.good[aria-disabled="true"] { opacity: .6; cursor: default; }
+.good .many { position: absolute; top: 9px; inset-inline-end: 9px; display: grid; place-items: center; min-width: 26px; height: 26px; padding: 0 7px; border-radius: 13px; background: var(--c); color: var(--on-c); font-size: 14px; font-weight: 700; }
+.good.any { --c: var(--muted); border-style: dashed; background: transparent; }
+.good.any .name { padding: 0; }
+.hint { display: none; padding: 0 14px 12px; }
+
+/* The slip: what is sold now, on paper with a torn edge. */
+.slip { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; padding: 20px 20px 34px; border-radius: 14px 14px 0 0; background: var(--card); }
+.paper { position: relative; scroll-margin-top: 12px; filter: drop-shadow(0 0 1px color-mix(in srgb, var(--text) 45%, transparent)); }
+.paper .slip { -webkit-mask: conic-gradient(from -45deg at bottom, transparent, currentColor 1deg 89deg, transparent 90deg) 50% / 18px 100%; mask: conic-gradient(from -45deg at bottom, transparent, currentColor 1deg 89deg, transparent 90deg) 50% / 18px 100%; }
+.slip-head { display: flex; align-items: center; gap: 8px; min-height: 36px; }
+.slip-head h2 { flex: 1; }
+.sold { display: grid; }
+.sold-row { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(64px, auto); align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px dashed var(--border); }
+.sold-row > div:first-child { min-width: 0; overflow-wrap: anywhere; font-weight: 500; }
+.sold-row > span { text-align: end; }
+.amount-of { display: grid; grid-template-columns: 36px 28px 36px; align-items: center; text-align: center; font-weight: 600; }
+.amount-of .button { width: 36px; padding: 0; font-size: 17px; }
+.off-row { display: grid; grid-template-columns: minmax(0, 1fr) 96px 36px; gap: 8px; align-items: center; }
+.sum-row { display: flex; justify-content: space-between; gap: 12px; color: var(--muted); }
+.to-pay { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 12px; }
+.to-pay strong { font-size: clamp(44px, 12vw, 56px); line-height: 1.05; font-weight: 700; letter-spacing: -.035em; overflow-wrap: anywhere; }
+fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
+.either { display: grid; grid-template-columns: 1fr 1fr; padding: 3px; border-radius: 12px; background: var(--groove); }
+.either label { position: relative; display: grid; place-items: center; min-height: 36px; padding: 0 8px; border-radius: 9px; font-weight: 500; text-align: center; cursor: pointer; }
+.either input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.either label:has(:checked) { background: var(--card); box-shadow: 0 1px 3px rgba(0, 0, 0, .16); }
+.either label:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+.cash { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
+.notes { display: grid; grid-template-columns: repeat(auto-fit, minmax(62px, 1fr)); gap: 6px; }
+.notes .button { min-height: 42px; padding: 0 6px; font-weight: 600; }
+.given { display: flex; align-items: center; gap: 8px; }
+.given label { flex: 1; }
+.given .field { width: 120px; text-align: end; font-size: 17px; font-weight: 600; }
+.back { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 10px 14px; border-radius: 10px; background: var(--groove); }
+.back strong { font-size: 24px; letter-spacing: -.02em; }
+.back[data-enough] { background: color-mix(in srgb, var(--cash) 16%, transparent); }
+.finish { width: 100%; min-height: 50px; font-size: 16px; }
+.waiting { display: grid; justify-items: center; align-content: center; gap: 6px; min-height: 190px; padding: 12px; text-align: center; color: var(--muted); }
+.waiting strong { color: var(--text); font-size: 40px; line-height: 1.1; letter-spacing: -.03em; overflow-wrap: anywhere; }
+.waiting h3 { color: var(--text); font-size: 16px; }
+.quick-pay { position: sticky; bottom: 12px; z-index: 5; display: flex; align-items: center; gap: 12px; padding: 10px 10px 10px 18px; border-radius: 14px; background: var(--text); color: var(--page); box-shadow: 0 8px 28px rgba(0, 0, 0, .24); }
+.quick-pay[data-away] { visibility: hidden; }
+.quick-pay p { flex: 1; min-width: 0; font-size: 12px; }
+.quick-pay strong { display: block; font-size: 22px; line-height: 1.15; letter-spacing: -.02em; }
+
+/* The day's takings. */
+.day-bar { display: flex; align-items: center; gap: 8px; }
+.day-bar h2 { flex: 1; text-align: center; }
+.takings { display: grid; gap: 14px; }
+.takings .total { font-size: clamp(44px, 12vw, 64px); font-weight: 700; line-height: 1; letter-spacing: -.035em; overflow-wrap: anywhere; }
+.split { display: flex; gap: 3px; height: 16px; border-radius: 6px; overflow: hidden; background: var(--groove); }
+.split i { display: block; background: var(--c); }
+.ways { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.ways i { display: inline-block; width: 10px; height: 10px; margin-inline-end: 7px; border-radius: 3px; background: var(--c); }
+.ways strong { display: block; font-size: 20px; }
+.beside { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-items: start; }
+.beside h2 { margin-bottom: 10px; }
+.rank { display: grid; gap: 12px; }
+.rank div { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; overflow-wrap: anywhere; }
+.rank i { grid-column: 1 / -1; height: 8px; border-radius: 4px; background: var(--c); }
+.one-sale > div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.one-sale strong { font-size: 15px; }
+.days .button { width: 100%; justify-content: space-between; padding: 0 10px; }
+
+/* The products. */
+.dot { flex: none; width: 34px; height: 34px; border-radius: 9px; background: var(--c); }
+.colours { display: flex; flex-wrap: wrap; gap: 10px; }
+.colours label { position: relative; display: grid; width: 40px; height: 40px; border-radius: 11px; background: var(--c); cursor: pointer; }
+.colours input { position: absolute; opacity: 0; }
+.colours label:has(:checked) { box-shadow: 0 0 0 3px var(--card), 0 0 0 5px var(--text); }
+.colours label:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 7px; }
+legend { padding: 0; margin-bottom: 10px; color: var(--muted); font-size: 12px; }
+@media (min-width: 820px) {
+  .counter { grid-template-columns: minmax(0, 1.4fr) minmax(330px, 1fr); gap: 22px; }
+  .paper { position: sticky; top: 16px; }
+  .quick-pay { display: none; }
+  .hint { display: block; }
+  .beside { grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); }
+}
+</style>
+</head>
+<body>
+<main class="page">
+  <header><h1>Market till</h1><p class="sub" id="headline"></p></header>
+  <nav class="view-tabs" role="tablist" aria-label="Views">
+    <button type="button" role="tab" data-view="till" aria-selected="true">Till</button>
+    <button type="button" role="tab" data-view="takings" aria-selected="false">Takings</button>
+    <button type="button" role="tab" data-view="products" aria-selected="false">Products</button>
+  </nav>
+
+  <section data-tab="till" id="till">
+    <p class="note" id="example" hidden><span>These products are examples, so you can try a sale. Sales with them are left behind when you start your own.</span><button class="button" type="button" id="own">Start my own</button></p>
+    <div class="counter">
+      <section class="stall" aria-label="Products">
+        <div class="awning" aria-hidden="true"></div>
+        <div class="empty" id="no-goods" hidden><h2>Nothing on the stall yet</h2><p>Add what you sell, with a price, and it shows here as a large button.</p><button class="button primary" type="button" id="first">Add a product</button></div>
+        <div class="goods" id="goods"></div>
+        <p class="sub hint" id="hint">The keys 1 to 9 add the first nine products.</p>
+      </section>
+      <section class="paper" id="paper" aria-label="This sale">
+        <form class="slip" id="slip" autocomplete="off" novalidate>
+          <div class="slip-head"><h2 id="slip-title">This sale</h2><button class="button quiet" type="button" id="clear">Clear</button></div>
+          <div class="waiting" id="waiting" aria-live="polite"></div>
+          <div id="selling" class="cash">
+            <div class="sold" id="sold"></div>
+            <button class="button quiet" type="button" id="give-off" style="justify-self:start">Give a discount</button>
+            <div class="off-row" id="off-row">
+              <fieldset aria-label="How the discount is counted"><div class="either"><label><input type="radio" name="off" value="pct" id="off-pct">Per cent</label><label><input type="radio" name="off" value="amount" id="off-amount">Amount</label></div></fieldset>
+              <input class="field" id="off-value" inputmode="decimal" placeholder="0" aria-label="Discount">
+              <button class="button quiet icon" type="button" id="no-off" aria-label="No discount" title="No discount"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"></path></svg></button>
+            </div>
+            <div class="sum-row" id="before"><span id="before-word"></span><span id="before-sum"></span></div>
+            <div class="to-pay"><span>To pay</span><strong class="digits" id="total" aria-live="polite"></strong></div>
+            <fieldset aria-label="Paid by"><div class="either"><label><input type="radio" name="pay" value="cash" id="by-cash">Cash</label><label><input type="radio" name="pay" value="card" id="by-card">Card</label></div></fieldset>
+            <div class="cash" id="cash">
+              <div class="notes" id="notes" role="group" aria-label="Add to the money given"></div>
+              <div class="given"><label for="given">Money given</label><input class="field" id="given" inputmode="decimal"><button class="button quiet" type="button" id="no-given">Reset</button></div>
+              <p class="back" id="back" aria-live="polite"><span id="back-word"></span><strong class="digits" id="back-sum"></strong></p>
+            </div>
+            <p class="form-error" id="slip-error" role="alert" hidden></p>
+            <button class="button primary finish" id="finish"></button>
+          </div>
+        </form>
+      </section>
+    </div>
+    <div class="quick-pay" id="quick-pay" hidden><p><strong class="digits" id="quick-sum"></strong><span id="quick-count"></span></p><button class="button primary" type="button" id="go-pay">Take payment</button></div>
+  </section>
+
+  <section data-tab="takings" id="takings" hidden>
+    <div class="day-bar"><button class="button icon" type="button" id="day-before" aria-label="Earlier day with sales"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 6-6 6 6 6"></path></svg></button><h2 id="day-name" aria-live="polite"></h2><button class="button icon" type="button" id="day-after" aria-label="Later day with sales"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"></path></svg></button></div>
+    <div class="panel empty" id="no-sales" hidden>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6"></path></svg>
+      <h2>No sales on this day yet</h2><p>Finish a sale, and what came in shows here by payment and by product.</p><button class="button primary" type="button" id="to-till">Go to the till</button>
+    </div>
+    <div class="panel takings" id="day-total"></div>
+    <div class="beside" id="day-parts">
+      <section class="panel" aria-labelledby="sales-title"><h2 id="sales-title">Sales</h2><ul class="list" id="sales"></ul></section>
+      <section class="panel" aria-labelledby="rank-title"><h2 id="rank-title">By product</h2><div class="rank" id="rank"></div></section>
+    </div>
+    <section class="panel days" id="days-panel" aria-labelledby="days-title"><h2 id="days-title">All days</h2><ul class="list" id="days"></ul></section>
+  </section>
+
+  <section data-tab="products" id="products" hidden>
+    <div class="toolbar"><p class="sub grow" id="products-words"></p><button class="button primary" type="button" id="new">Add a product</button></div>
+    <div class="panel"><ul class="list" id="shelf"></ul><p class="sub" id="shelf-empty">No products yet. Add the first one, and it shows on the till.</p></div>
+    <div class="panel"><label class="label">Currency<select class="field" id="currency"></select></label></div>
+  </section>
+</main>
+
+<dialog class="dialog" id="edit" aria-labelledby="edit-title">
+  <form id="edit-form" autocomplete="off" novalidate>
+    <h2 id="edit-title"></h2>
+    <label class="label">Name<input class="field" id="p-name" maxlength="40"></label>
+    <div class="form-grid" style="grid-template-columns:1fr 1fr">
+      <label class="label">Price<input class="field" id="p-price" inputmode="decimal" placeholder="0"></label>
+      <label class="label" id="p-stock-label">How many you have<input class="field" id="p-stock" inputmode="numeric" placeholder="Not counted"></label>
+    </div>
+    <fieldset id="p-colours"><legend>Colour</legend><div class="colours" id="colours"></div></fieldset>
+    <p class="form-error" id="edit-error" role="alert" hidden></p>
+    <div class="toolbar"><button class="button danger" type="button" id="edit-remove">Remove</button><span class="grow"></span><button class="button quiet" type="button" id="edit-cancel">Cancel</button><button class="button primary" id="edit-save">Save</button></div>
+  </form>
+</dialog>
+
+<script>
+const CURRENCIES = ["USD", "EUR", "GBP", "CHF", "CAD", "AUD", "NZD", "SEK", "NOK", "DKK", "PLN", "CZK", "HUF", "RON", "TRY", "INR", "JPY", "CNY", "KRW", "SGD", "HKD", "THB", "PHP", "IDR", "AED", "ILS", "BRL", "MXN", "ARS", "COP", "NGN", "KES", "ZAR"];
+const REGIONS = { US: "USD", GB: "GBP", CH: "CHF", CA: "CAD", AU: "AUD", NZ: "NZD", SE: "SEK", NO: "NOK", DK: "DKK", PL: "PLN", CZ: "CZK", HU: "HUF", RO: "RON", TR: "TRY", IN: "INR", JP: "JPY", CN: "CNY", KR: "KRW", SG: "SGD", BR: "BRL", MX: "MXN", ZA: "ZAR", DE: "EUR", FR: "EUR", ES: "EUR", IT: "EUR", NL: "EUR", AT: "EUR", IE: "EUR", PT: "EUR", FI: "EUR", BE: "EUR" };
+// The notes people pay with, where they are not 5, 10, 20, 50 and 100.
+const NOTES = { USD: [1, 5, 10, 20, 50, 100], CHF: [10, 20, 50, 100, 200], SEK: [20, 50, 100, 200, 500], NOK: [50, 100, 200, 500], DKK: [50, 100, 200, 500], PLN: [10, 20, 50, 100, 200], CZK: [100, 200, 500, 1000, 2000], HUF: [500, 1000, 2000, 5000, 10000], TRY: [10, 20, 50, 100, 200], INR: [10, 20, 50, 100, 200, 500], JPY: [500, 1000, 5000, 10000], KRW: [1000, 5000, 10000, 50000], HKD: [20, 50, 100, 500], THB: [20, 50, 100, 500, 1000], PHP: [20, 50, 100, 500, 1000], IDR: [5000, 10000, 20000, 50000, 100000], ILS: [20, 50, 100, 200], MXN: [20, 50, 100, 200, 500], ARS: [1000, 2000, 10000, 20000], COP: [2000, 5000, 10000, 20000, 50000], NGN: [100, 200, 500, 1000], KES: [50, 100, 200, 500, 1000], ZAR: [10, 20, 50, 100, 200] };
+const COLOURS = ["Red", "Amber", "Green", "Teal", "Blue", "Purple"];
+const VIEWS = ["till", "takings", "products"];
+const EXAMPLES = [["Lemonade", 2.5, 2, 24], ["Apple cake", 3, 1, 12], ["Oat biscuits", 1.5, 2, null], ["Plum jam", 4.5, 6, 8], ["Herb pot", 5, 3, 10], ["Greeting card", 2, 5, null]];
+const $ = (id) => document.getElementById(id);
+
+let products = load("products", null);
+let sales = load("sales", []);
+let sale = load("sale", null);
+let currency = load("currency", null) || REGIONS[(/-([A-Z]{2})\b/.exec(navigator.language || "") || [])[1]] || "USD";
+let view = load("view", "till");
+let day = null, last = null, editing = null;
+
+function el(tag, attrs, ...kids) {
+  const node = document.createElement(tag);
+  node.append(...kids.flat().filter((k) => k !== null && k !== undefined && k !== false));
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v === null || v === undefined || v === false) continue;
+    if (k.startsWith("on")) node.addEventListener(k.slice(2), v);
+    else if (k === "value") node.value = v;
+    else node.setAttribute(k, v === true ? "" : v);
+  }
+  return node;
+}
+
+// ---- Money, days and words -------------------------------------------------------------------
+
+let digits = 2, moneyFormat = null, noteFormat = null;
+function setCurrency(code) {
+  currency = CURRENCIES.includes(code) ? code : "USD";
+  moneyFormat = new Intl.NumberFormat(undefined, { style: "currency", currency });
+  noteFormat = new Intl.NumberFormat(undefined, { maximumFractionDigits: 0 });
+  digits = moneyFormat.resolvedOptions().maximumFractionDigits;
+}
+/** Every sum is rounded to whole cents, so 0.1 + 0.2 is 0.30 on the slip and in the takings. */
+const cents = (n) => Math.round((n + 1e-9) * 10 ** digits) / 10 ** digits;
+const money = (n) => moneyFormat.format(cents(n));
+/** A typed number, with a point or a comma; null for what is not one. */
+function read(text) {
+  let t = String(text).replace(/[\s']/g, "");
+  if (t === "") return 0;
+  if (t.includes(",") && t.includes(".")) t = t.lastIndexOf(",") > t.lastIndexOf(".") ? t.replace(/\./g, "").replace(",", ".") : t.replace(/,/g, "");
+  else t = t.replace(",", ".");
+  const n = Number(t);
+  return Number.isFinite(n) && n >= 0 && n < 1e8 ? n : null;
+}
+const count = (n, one, many) => `${n} ${n === 1 ? one : many || `${one}s`}`;
+const dayOf = (ms) => { const d = new Date(ms); return [d.getFullYear(), String(d.getMonth() + 1).padStart(2, "0"), String(d.getDate()).padStart(2, "0")].join("-"); };
+const today = () => dayOf(Date.now());
+function dayWords(key) {
+  if (key === today()) return "Today";
+  const d = new Date(`${key}T12:00`), y = new Date();
+  y.setDate(y.getDate() - 1);
+  if (key === dayOf(y.getTime())) return "Yesterday";
+  return d.toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long", year: d.getFullYear() === new Date().getFullYear() ? undefined : "numeric" });
+}
+const timeWords = (ms) => new Date(ms).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+const colour = (n) => `--c:var(--c${n || 1})`;
+
+// ---- The sale --------------------------------------------------------------------------------
+
+const newSale = () => ({ lines: [], off: null, pay: (sale && sale.pay) || "cash", given: "" });
+if (!sale || !Array.isArray(sale.lines)) sale = newSale();
+if (!Array.isArray(sales)) sales = [];
+if (!Array.isArray(products)) products = EXAMPLES.map(([name, price, c, stock]) => ({ id: uid(), name, price, c, stock, demo: true }));
+
+/** What a sale comes to. The slip, the takings and the widget all read it from here. */
+function work(s) {
+  const before = cents(s.lines.reduce((n, l) => n + l.price * l.qty, 0));
+  const value = s.off ? s.off.value || 0 : 0;
+  const off = Math.min(before, cents(s.off && s.off.kind === "pct" ? before * Math.min(100, value) / 100 : value));
+  return { before, off, total: cents(before - off), things: s.lines.reduce((n, l) => n + l.qty, 0) };
+}
+const inSale = (id) => sale.lines.reduce((n, l) => n + (l.pid === id ? l.qty : 0), 0);
+const left = (p) => (p.stock === null || p.stock === undefined ? null : Math.max(0, p.stock - inSale(p.id)));
+
+function tellMini() {
+  const mine = sales.filter((s) => !s.demo && dayOf(s.at) === today());
+  const older = sales.filter((s) => !s.demo);
+  if (!older.length) { save("widget", null); return; }
+  const sum = (list, pay) => money(list.filter((s) => !pay || s.pay === pay).reduce((n, s) => n + s.total, 0));
+  save("widget", { label: "Taken today", value: sum(mine), caption: mine.length ? count(mine.length, "sale") : "No sales yet today", items: mine.length ? [{ title: "Cash", badge: sum(mine, "cash") }, { title: "Card", badge: sum(mine, "card") }] : [] });
+}
+function keep() {
+  save("products", products);
+  save("sales", sales);
+  save("sale", sale);
+  tellMini();
+}
+/** A copy of all of it, for Undo. */
+function before() {
+  const was = JSON.stringify([products, sales, sale]);
+  return () => { [products, sales, sale] = JSON.parse(was); last = null; keep(); draw(); };
+}
+function add(p) {
+  if (!products.includes(p)) return;
+  if (left(p) === 0) { undoToast(`No ${p.name} left. Change the number under Products if there are more`); return; }
+  const line = sale.lines.find((l) => l.pid === p.id);
+  if (line) line.qty += 1;
+  else sale.lines.push({ id: uid(), pid: p.id, name: p.name, price: p.price, c: p.c, qty: 1, demo: !!p.demo });
+  changed();
+}
+function changed() {
+  last = null;
+  keep();
+  drawGoods();
+  drawSlip();
+}
+function step(line, by) {
+  const p = products.find((x) => x.id === line.pid);
+  if (by > 0 && p && left(p) === 0) { undoToast(`No more ${p.name} left`); return; }
+  line.qty += by;
+  if (line.qty < 1) sale.lines = sale.lines.filter((l) => l !== line);
+  if (!sale.lines.length) sale = newSale();
+  changed();
+  const again = $("sold").querySelector(`[data-line="${line.id}"] [data-by="${by}"]`);
+  if (again) again.focus(); else if ($("goods").querySelector(".good")) $("goods").querySelector(".good").focus({ preventScroll: true });
+}
+$("clear").addEventListener("click", () => {
+  if (!sale.lines.length) return;
+  const undo = before();
+  sale = newSale();
+  changed();
+  undoToast("Sale cleared", undo);
+});
+$("slip").addEventListener("submit", (e) => {
+  e.preventDefault();
+  if (!sale.lines.length) return;
+  const w = work(sale), given = sale.pay === "cash" ? read(sale.given) : 0;
+  const say = (text, id) => { $("slip-error").textContent = text; $("slip-error").hidden = false; $(id).focus(); };
+  if (sale.off && $("off-value").getAttribute("aria-invalid") === "true") return say("The discount is not a number.", "off-value");
+  if (given === null) return say("The money given is not a number.", "given");
+  if (sale.pay === "cash" && String(sale.given).trim() !== "" && given < w.total) return say(`${money(w.total - given)} is still missing.`, "given");
+  const undo = before();
+  const paid = given > 0 ? cents(given) : null;
+  const done = { id: uid(), at: Date.now(), lines: sale.lines.map(({ pid, name, price, qty, c }) => ({ pid, name, price, qty, c })), off: w.off, total: w.total, pay: sale.pay, given: paid, demo: sale.lines.every((l) => l.demo) };
+  for (const l of sale.lines) { const p = products.find((x) => x.id === l.pid); if (p && typeof p.stock === "number") p.stock = Math.max(0, p.stock - l.qty); }
+  sales.push(done);
+  sale = newSale();
+  day = null;
+  keep();
+  last = { sale: done, change: paid ? cents(paid - done.total) : 0 };
+  draw();
+  undoToast(`${money(done.total)} by ${done.pay}`, undo);
+});
+
+function drawGoods() {
+  $("no-goods").hidden = products.length > 0;
+  $("goods").hidden = products.length === 0;
+  $("hint").hidden = products.length === 0;
+  $("example").hidden = !products.some((p) => p.demo);
+  const at = [...$("goods").children].indexOf(document.activeElement);
+  $("goods").replaceChildren(...products.map((p) => {
+    const n = inSale(p.id), rest = left(p);
+    return el("button", { class: "good", type: "button", style: colour(p.c), "aria-disabled": rest === 0 ? "true" : null, "aria-label": `${p.name}, ${money(p.price)}${rest === null ? "" : `, ${rest} left`}${n ? `, ${n} in this sale` : ""}`, onclick: () => add(p) },
+      el("span", { class: "name" }, p.name), n > 0 && el("span", { class: "many" }, String(n)),
+      el("span", { class: "cost" }, el("strong", { class: "digits" }, money(p.price)), rest !== null && el("span", null, rest === 0 ? "None left" : `${rest} left`)));
+  }), el("button", { class: "good any", type: "button", onclick: () => openEdit("other") }, el("span", { class: "name" }, "Something else"), el("span", { class: "sub" }, "A name and a price, for this sale only")));
+  if (at >= 0 && $("goods").children[at]) $("goods").children[at].focus({ preventScroll: true });
+}
+function drawSlip() {
+  const w = work(sale), some = sale.lines.length > 0;
+  $("selling").hidden = !some;
+  $("waiting").hidden = some;
+  $("clear").hidden = !some;
+  $("quick-pay").hidden = !some;
+  $("slip-title").textContent = some || !last ? "This sale" : "Sale finished";
+  if (!some) {
+    $("waiting").replaceChildren(...(last ? [
+      el("p", null, last.change > 0 ? "Change to give" : last.sale.pay === "card" ? "Paid by card" : "Paid, no change to give"),
+      el("strong", { class: "digits" }, money(last.change > 0 ? last.change : last.sale.total)),
+      el("p", null, last.change > 0 ? `${money(last.sale.given)} given for ${money(last.sale.total)}. ` : "", "Press a product to begin the next sale."),
+    ] : [el("h3", null, "Ready for the next customer"), el("p", null, products.length ? "Press a product, and it is written down here." : "Add a product first, or sell something else for one time.")]));
+    return;
+  }
+  $("sold").replaceChildren(...sale.lines.map((l) => el("div", { class: "sold-row", "data-line": l.id },
+    el("div", null, l.name, el("p", { class: "sub" }, `${money(l.price)} each`)),
+    el("div", { class: "amount-of" }, el("button", { class: "button", type: "button", "data-by": "-1", "aria-label": l.qty === 1 ? `Take out ${l.name}` : `One ${l.name} less`, onclick: () => step(l, -1) }, "\u2212"), el("span", null, String(l.qty)), el("button", { class: "button", type: "button", "data-by": "1", "aria-label": `One ${l.name} more`, onclick: () => step(l, 1) }, "+")),
+    el("span", { class: "digits" }, money(l.price * l.qty)))));
+  $("give-off").hidden = !!sale.off;
+  $("off-row").hidden = !sale.off;
+  if (sale.off) {
+    $("off-pct").checked = sale.off.kind === "pct";
+    $("off-amount").checked = sale.off.kind === "amount";
+    if (document.activeElement !== $("off-value")) { $("off-value").value = sale.off.value || ""; $("off-value").removeAttribute("aria-invalid"); }
+  }
+  $("by-cash").checked = sale.pay !== "card";
+  $("by-card").checked = sale.pay === "card";
+  $("cash").hidden = sale.pay === "card";
+  if (document.activeElement !== $("given")) $("given").value = sale.given;
+  $("notes").replaceChildren(
+    el("button", { class: "button", type: "button", onclick: () => setGiven(work(sale).total) }, "Exact"),
+    ...(NOTES[currency] || [5, 10, 20, 50, 100]).map((n) => el("button", { class: "button", type: "button", "aria-label": `Add ${money(n)}`, onclick: () => setGiven((read(sale.given) || 0) + n) }, `+${noteFormat.format(n)}`)));
+  figures(w);
+}
+/** The numbers alone, so typing in a field is never disturbed. */
+function figures(w = work(sale)) {
+  const things = count(w.things, "thing"), given = read(sale.given), rest = cents((given || 0) - w.total);
+  $("before").hidden = w.off === 0;
+  $("before-word").textContent = `${money(w.before)} less a discount of`;
+  $("before-sum").textContent = money(w.off);
+  $("total").textContent = money(w.total);
+  $("quick-sum").textContent = money(w.total);
+  $("quick-count").textContent = things;
+  $("given").placeholder = String(w.total);
+  $("given").setAttribute("aria-invalid", String(given === null));
+  $("no-given").hidden = String(sale.given) === "";
+  $("back").toggleAttribute("data-enough", !!given && rest >= 0);
+  $("back").hidden = !given;
+  $("back-word").textContent = rest < 0 ? "Still to pay" : "Change to give";
+  $("back-sum").textContent = money(Math.abs(rest));
+  $("slip-error").hidden = true;
+  $("finish").textContent = `Finish sale, ${things}`;
+}
+function setGiven(n) {
+  sale.given = String(cents(n));
+  $("given").value = sale.given;
+  save("sale", sale);
+  figures();
+}
+$("given").addEventListener("input", (e) => { sale.given = e.target.value; save("sale", sale); figures(); });
+$("no-given").addEventListener("click", () => { sale.given = ""; $("given").value = ""; save("sale", sale); figures(); $("given").focus(); });
+$("give-off").addEventListener("click", () => { sale.off = { kind: "pct", value: 0 }; save("sale", sale); drawSlip(); $("off-value").focus(); });
+$("no-off").addEventListener("click", () => { sale.off = null; $("off-value").removeAttribute("aria-invalid"); save("sale", sale); drawSlip(); $("give-off").focus(); });
+$("off-value").addEventListener("input", (e) => {
+  const n = read(e.target.value);
+  e.target.setAttribute("aria-invalid", String(n === null));
+  if (n === null || !sale.off) return;
+  sale.off.value = n;
+  save("sale", sale);
+  figures();
+});
+for (const id of ["off-pct", "off-amount"]) $(id).addEventListener("change", (e) => { if (!sale.off) return; sale.off.kind = e.target.value; save("sale", sale); figures(); });
+for (const id of ["by-cash", "by-card"]) $(id).addEventListener("change", (e) => { sale.pay = e.target.value; save("sale", sale); $("cash").hidden = sale.pay === "card"; figures(); });
+$("go-pay").addEventListener("click", () => { if ($("paper").scrollIntoView) $("paper").scrollIntoView({ behavior: "smooth", block: "start" }); $(sale.pay === "card" ? "by-card" : "by-cash").focus({ preventScroll: true }); });
+// The bar at the foot of a phone is there only while the slip is out of sight.
+if (typeof IntersectionObserver === "function") new IntersectionObserver((seen) => { $("quick-pay").toggleAttribute("data-away", seen[seen.length - 1].isIntersecting); }, { rootMargin: "0px 0px -90px" }).observe($("total"));
+
+// ---- Takings ---------------------------------------------------------------------------------
+
+function drawTakings() {
+  const keys = [...new Set([today(), ...sales.map((s) => dayOf(s.at))])].sort();
+  if (!keys.includes(day)) day = today();
+  const at = keys.indexOf(day), list = sales.filter((s) => dayOf(s.at) === day).sort((a, b) => b.at - a.at);
+  $("day-name").textContent = dayWords(day);
+  $("day-before").disabled = at === 0;
+  $("day-after").disabled = at === keys.length - 1;
+  $("day-before").onclick = () => { day = keys[at - 1] || day; drawTakings(); };
+  $("day-after").onclick = () => { day = keys[at + 1] || day; drawTakings(); };
+  $("no-sales").hidden = list.length > 0;
+  $("day-total").hidden = $("day-parts").hidden = list.length === 0;
+  const sum = (l) => cents(l.reduce((n, s) => n + s.total, 0));
+  if (list.length) {
+    const all = sum(list), ways = [["cash", "Cash"], ["card", "Card"]].map(([k, word]) => ({ k, word, list: list.filter((s) => s.pay === k) })), off = cents(list.reduce((n, s) => n + (s.off || 0), 0));
+    $("day-total").replaceChildren(
+      el("p", { class: "total digits" }, money(all)),
+      el("p", { class: "sub" }, `${count(list.length, "sale")}, ${money(all / list.length)} each on average${off ? `, ${money(off)} given as discounts` : ""}${list.some((s) => s.demo) ? ". Includes sales of the example products" : ""}`),
+      el("div", { class: "split", "aria-hidden": "true" }, ways.filter((w) => sum(w.list) > 0).map((w) => el("i", { style: `--c:var(--${w.k === "cash" ? "cash" : "cardpay"});flex:${sum(w.list)}` }))),
+      el("div", { class: "ways" }, ways.map((w) => el("div", null, el("i", { "aria-hidden": "true", style: `--c:var(--${w.k === "cash" ? "cash" : "cardpay"})` }), w.word, el("strong", { class: "digits" }, money(sum(w.list))), el("span", { class: "sub" }, count(w.list.length, "sale"))))));
+    $("sales").replaceChildren(...list.map((s) => el("li", { class: "item one-sale" },
+      el("div", null, el("strong", { class: "digits" }, money(s.total)), el("p", null, s.lines.map((l) => `${l.qty} ${l.name}`).join(", ")), el("p", { class: "sub" }, `${timeWords(s.at)}, by ${s.pay}${s.off ? `, ${money(s.off)} off` : ""}`)),
+      el("button", { class: "button quiet", type: "button", "aria-label": `Take back the sale of ${money(s.total)} at ${timeWords(s.at)}`, onclick: () => takeBack(s) }, "Take back"))));
+    const by = new Map();
+    for (const s of list) {
+      const share = s.total / (s.lines.reduce((n, l) => n + l.price * l.qty, 0) || 1);
+      for (const l of s.lines) { const r = by.get(l.name) || { name: l.name, c: l.c, qty: 0, sum: 0 }; r.qty += l.qty; r.sum += l.price * l.qty * share; by.set(l.name, r); }
+    }
+    const rows = [...by.values()].sort((a, b) => b.sum - a.sum), most = Math.max(...rows.map((r) => r.sum), 0.01);
+    $("rank").replaceChildren(...rows.map((r) => el("div", null, el("span", null, `${r.name} `, el("span", { class: "sub" }, `${r.qty} sold`)), el("strong", { class: "digits" }, money(r.sum)), el("i", { "aria-hidden": "true", style: `${colour(r.c)};width:${Math.max(2, r.sum / most * 100)}%` }))));
+  }
+  const past = keys.map((k) => ({ k, list: sales.filter((s) => dayOf(s.at) === k) })).filter((d) => d.list.length).reverse();
+  $("days-panel").hidden = past.length < 2;
+  $("days").replaceChildren(...past.map((d) => el("li", { class: "item", "aria-current": d.k === day ? "true" : null }, el("button", { class: "button quiet", type: "button", onclick: () => { day = d.k; drawTakings(); if ($("takings").scrollIntoView) $("takings").scrollIntoView({ block: "start" }); } }, el("span", null, dayWords(d.k)), el("span", { class: "digits" }, `${money(sum(d.list))} \u00b7 ${count(d.list.length, "sale")}`)))));
+}
+function takeBack(s) {
+  const undo = before();
+  sales = sales.filter((x) => x !== s);
+  for (const l of s.lines) { const p = products.find((x) => x.id === l.pid); if (p && typeof p.stock === "number") p.stock += l.qty; }
+  last = null;
+  keep();
+  draw();
+  undoToast(`Sale of ${money(s.total)} taken back`, undo);
+}
+$("to-till").addEventListener("click", () => openView("till"));
+
+// ---- Products --------------------------------------------------------------------------------
+
+function drawProducts() {
+  $("products-words").textContent = products.length ? `${count(products.length, "product")}, in the order they stand on the till` : "";
+  $("shelf-empty").hidden = products.length > 0;
+  $("shelf").replaceChildren(...products.map((p, i) => {
+    const up = el("button", { class: "button quiet icon", type: "button", disabled: i === 0, title: "Move up", "aria-label": `Move ${p.name} up`, onclick: () => {
+      const at = products.indexOf(p);
+      if (at < 1) return;
+      products.splice(at, 1);
+      products.splice(at - 1, 0, p);
+      keep();
+      draw();
+      const next = $("shelf").children[at - 1].querySelectorAll("button");
+      next[at - 1 === 0 ? 1 : 0].focus();
+    } });
+    up.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"></path></svg>';
+    return el("li", { class: "item one-sale" }, el("i", { class: "dot", style: colour(p.c), "aria-hidden": "true" }),
+      el("div", null, el("strong", null, p.name), el("p", { class: "sub" }, `${money(p.price)}${typeof p.stock === "number" ? `, ${p.stock} left` : ""}${p.demo ? ", example" : ""}`)),
+      up, el("button", { class: "button", type: "button", "aria-label": `Edit ${p.name}`, onclick: () => openEdit(p) }, "Edit"));
+  }));
+}
+$("colours").append(...COLOURS.map((word, i) => el("label", { style: colour(i + 1), title: word }, el("input", { type: "radio", name: "colour", value: String(i + 1), "aria-label": word }))));
+/** `what`: a product to change, null for a new one, "other" for a line of this sale only. */
+function openEdit(what) {
+  editing = { what };
+  const p = what && what !== "other" ? what : null, other = what === "other";
+  $("edit-title").textContent = other ? "Something else" : p ? "Edit product" : "New product";
+  $("p-name").value = p ? p.name : "";
+  $("p-name").placeholder = other ? "What it is, if you like" : "What is it called?";
+  $("p-price").value = p ? String(p.price) : "";
+  $("p-stock").value = p && typeof p.stock === "number" ? String(p.stock) : "";
+  $("p-stock-label").hidden = $("p-colours").hidden = other;
+  $("edit-remove").hidden = !p;
+  $("edit-save").textContent = other ? "Add to the sale" : "Save";
+  $("edit-error").hidden = true;
+  const c = p ? p.c : (products.length % COLOURS.length) + 1;
+  for (const r of $("colours").querySelectorAll("input")) r.checked = Number(r.value) === c;
+  if ($("edit").showModal && !$("edit").open) $("edit").showModal(); else $("edit").setAttribute("open", "");
+  $(other ? "p-price" : "p-name").focus();
+}
+function closeEdit() { editing = null; if ($("edit").close) $("edit").close(); else $("edit").removeAttribute("open"); }
+$("edit-form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  if (!editing) return;
+  const { what } = editing, name = $("p-name").value.trim(), price = read($("p-price").value), rawStock = $("p-stock").value.trim(), stock = rawStock === "" ? null : read(rawStock);
+  const say = (text, id) => { $("edit-error").textContent = text; $("edit-error").hidden = false; $(id).focus(); };
+  if (!name && what !== "other") return say("Give it a name, so you find it on the till.", "p-name");
+  if (price === null || $("p-price").value.trim() === "") return say("Write the price as a number, like 2.50.", "p-price");
+  if (what === "other") {
+    if (price === 0) return say("Write a price above zero.", "p-price");
+    sale.lines.push({ id: uid(), pid: null, name: name || "Something else", price: cents(price), c: 5, qty: 1 });
+    closeEdit();
+    changed();
+    return;
+  }
+  if (rawStock !== "" && (stock === null || stock !== Math.round(stock))) return say("How many you have is a whole number, or empty when you do not count.", "p-stock");
+  const picked = [...$("colours").querySelectorAll("input")].find((r) => r.checked), next = { name, price: cents(price), stock, c: Number(picked ? picked.value : 1) };
+  if (what) {
+    Object.assign(what, next);
+    delete what.demo;
+    // A sale that is open follows the change.
+    for (const l of sale.lines) if (l.pid === what.id) Object.assign(l, { name, price: next.price, c: next.c, demo: false });
+  } else products.push({ id: uid(), ...next });
+  closeEdit();
+  keep();
+  draw();
+});
+$("edit-cancel").addEventListener("click", closeEdit);
+$("edit-remove").addEventListener("click", () => {
+  const p = editing && editing.what;
+  closeEdit();
+  if (!products.includes(p)) return;
+  const undo = before();
+  products = products.filter((x) => x !== p);
+  sale.lines = sale.lines.filter((l) => l.pid !== p.id);
+  if (!sale.lines.length) sale = newSale();
+  keep();
+  draw();
+  undoToast(`${p.name} removed`, undo);
+});
+$("new").addEventListener("click", () => openEdit(null));
+$("first").addEventListener("click", () => openEdit(null));
+$("own").addEventListener("click", () => {
+  const undo = before();
+  products = products.filter((p) => !p.demo);
+  sales = sales.filter((s) => !s.demo);
+  sale.lines = sale.lines.filter((l) => !l.demo);
+  if (!sale.lines.length) sale = newSale();
+  last = null;
+  keep();
+  draw();
+  undoToast("Examples removed", undo);
+  $("first").focus();
+});
+$("currency").append(...CURRENCIES.map((c) => {
+  let word = c;
+  try { word = `${c}, ${new Intl.DisplayNames(undefined, { type: "currency" }).of(c)}`; } catch { /* The code says it too. */ }
+  return el("option", { value: c }, word);
+}));
+$("currency").addEventListener("change", (e) => { setCurrency(e.target.value); save("currency", currency); keep(); draw(); });
+
+// ---- Views and keys --------------------------------------------------------------------------
+
+function openView(name) {
+  view = VIEWS.includes(name) ? name : "till";
+  save("view", view);
+  for (const tab of document.querySelectorAll('[role="tab"]')) {
+    const on = tab.dataset.view === view;
+    tab.setAttribute("aria-selected", String(on));
+    tab.tabIndex = on ? 0 : -1;
+  }
+  for (const s of document.querySelectorAll("[data-tab]")) s.hidden = s.dataset.tab !== view;
+}
+for (const tab of document.querySelectorAll('[role="tab"]')) {
+  tab.addEventListener("click", () => openView(tab.dataset.view));
+  tab.addEventListener("keydown", (e) => {
+    const by = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
+    if (!by) return;
+    openView(VIEWS[(VIEWS.indexOf(view) + by + VIEWS.length) % VIEWS.length]);
+    document.querySelector(`[data-view="${view}"]`).focus();
+  });
+}
+document.addEventListener("keydown", (e) => {
+  if (view !== "till" || $("edit").open || e.ctrlKey || e.metaKey || e.altKey || !/^[1-9]$/.test(e.key)) return;
+  if (/^(INPUT|SELECT|TEXTAREA)$/.test((e.target && e.target.tagName) || "") && e.target.type !== "radio") return;
+  const p = products[Number(e.key) - 1];
+  if (p) { e.preventDefault(); add(p); }
+});
+function draw() {
+  const sold = sales.filter((s) => dayOf(s.at) === today());
+  $("headline").textContent = sold.length ? `${money(sold.reduce((n, s) => n + s.total, 0))} taken today, ${count(sold.length, "sale")}` : "For a small stall or a school fair";
+  $("currency").value = currency;
+  drawGoods();
+  drawSlip();
+  drawTakings();
+  drawProducts();
+}
+setCurrency(currency);
+draw();
+openView(view);
+</script>
+</body>
+</html>

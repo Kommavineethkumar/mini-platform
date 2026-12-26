@@ -100,3 +100,9 @@ it("reads the day something comes out, also without its year, and leaves â€œoutâ
   expect(at("Hamnet film comes out on 9 Jan")).toMatchObject({ name: "Hamnet", kind: "film", out: "2027-01-09" }); expect(at("Emma book, released 2026-03-01")).toMatchObject({ name: "Emma", out: "2026-03-01" });
   expect(at("Get Out, film, 2017")).toMatchObject({ name: "Get Out", year: 2017 }); expect(at("Get Out").name).toBe("Get Out"); expect(at("Inside Out 2").name).toBe("Inside Out 2"); expect(at("Out of Africa film").name).toBe("Out of Africa"); expect(at("Far Out 3 film").out).toBeUndefined();
 });
+
+it("reads a list from a word with a mark, and leaves a number in the title", () => {
+  const at = (line: string) => understand(line, { ...known, lists: ["Book club"] });
+  expect(at("Dune book from Ravi #bookclub")).toEqual({ name: "Dune", kind: "book", from: "Ravi", lists: ["Book club"] }); expect(at("Heat film #date_night")).toMatchObject({ kind: "film", lists: ["Date night"] });
+  expect(at("Dune #2 book").lists).toBeUndefined(); expect(at("https://example.org/a#part Heat").lists).toBeUndefined();
+});

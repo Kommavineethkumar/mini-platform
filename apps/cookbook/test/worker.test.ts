@@ -47,6 +47,8 @@ describe("dishes", () => {
     expect(r.message).toBe("Added Palak paneer with 2 ingredients and 1 step.");
     expect(r.dish).toMatchObject({ source: "https://example.com/x", steps: ["Cook for 20 minutes."], serves: 2 });
     expect(await names("paneer quick")).toEqual(["Palak paneer"]);
+    const us = await run("cookbook.dish.get.v1", { name: "palak", servings: 4, measures: "us" }); expect(us.dish.ingredients.map((i) => i.text)).toEqual(["14 oz paneer, cubed", "salt to taste"]);
+    expect(await refusal("cookbook.dish.get.v1", { name: "palak", measures: "old" })).toBe("measures must be metric or us.");
     const six = await run("cookbook.dish.get.v1", { name: "palak", servings: 6 });
     expect(six.dish).toMatchObject({ serves: 2, servings: 6, unscaled: false });
     expect(six.dish.ingredients.map((i) => i.text)).toEqual(["600 g paneer, cubed", "salt to taste"]);
