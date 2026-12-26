@@ -13,8 +13,11 @@
 use crate::orgdata;
 use crate::state::{HostState, S};
 use crate::portal;
+use agent_sites::AgentSites;
 use mini_contract::{now_ms, Actor, ApprovalRequest, Context, Decision, RequestStatus};
 use serde_json::{json, Map, Value};
+
+pub mod agent_sites;
 
 /// A fetch older than this is reported `stale` (the cached values still apply).
 pub const STALE_MS: i64 = 30 * 60 * 1000;
@@ -317,35 +320,9 @@ pub fn dashboard_proactive(eff: &Effective) -> bool {
 }
 
 /// `agent.domains`: the sites an agent may act on. `None` when the org has not published a non-empty list.
-pub fn agent_domains(eff: &Effective) -> Option<Vec<String>> {
+pub fn agent_domains(eff: &Effective) -> Option<AgentSites> {
     eff.org.as_ref()?;
-    let list: Vec<String> = eff
-        .area("agent")?
-        .get("domains")?
-        .as_array()?
-        .iter()
-        .filter_map(|v| v.as_str())
-        .map(|s| s.trim().to_ascii_lowercase())
-        .filter(|s| !s.is_empty())
-        .collect();
-    (!list.is_empty()).then_some(list)
-}
-
-/// Is `host` covered by a domain list (`example.com`, `*.example.com`, optionally with a `/path` that is ignored
-/// here: the host cannot see paths)? `example.com` is exactly that host and `*.example.com` its subdomains, like
-/// `net.fetch` hosts; with `plain_includes_subdomains` (block lists) `example.com` also covers its subdomains and
-/// `*.example.com` also covers the bare domain, because a blocked site must stay blocked one label down.
-pub fn domain_listed(list: &[String], host: &str, plain_includes_subdomains: bool) -> bool {
-    let host = host.trim().trim_end_matches('.').to_ascii_lowercase();
-    list.iter().any(|entry| {
-        let e = entry.trim().to_ascii_lowercase();
-        let e = e.split('/').next().unwrap_or("");
-        if let Some(rest) = e.strip_prefix("*.") {
-            host.ends_with(&format!(".{rest}")) || (plain_includes_subdomains && host == rest)
-        } else {
-            host == e || (plain_includes_subdomains && host.ends_with(&format!(".{e}")))
-        }
-    })
+    AgentSites::read(eff.area("agent")?.get("domains")?)
 }
 
 /// The policy that applies in `ctx`: empty outside an org.
@@ -567,6 +544,14 @@ pub fn warnings(eff: &Effective, version: &str) -> Vec<Value> {
     out
 }
 
+/// The entries of the policy that are not understood and so do nothing, by key: whoever looks at the policy learns of them here.
+fn unread(eff: &Effective) -> Value {
+    match agent_domains(eff) {
+        Some(list) if !list.unread().is_empty() => json!({ "agent.domains": list.unread() }),
+        _ => json!({}),
+    }
+}
+
 /// The body of `GET /api/v1/policy`.
 pub fn response(state: &HostState, ctx: &Context) -> Value {
     let eff = effective(state, ctx);
@@ -577,6 +562,7 @@ pub fn response(state: &HostState, ctx: &Context) -> Value {
         "fetchedAt": eff.fetched_at, "stale": stale,
         "policy": areas_value(&eff),
         "enforcement": enforcement,
+        "unread": unread(&eff),
         "warnings": warnings(&eff, env!("CARGO_PKG_VERSION")),
     })
 }
@@ -1067,7 +1053,7 @@ mod tests {
     }
 
     #[test]
-    fn agent_domains_and_domain_lists() {
+    fn agent_domains_are_a_list_only_when_the_org_published_one() {
         let eff = |list: Value| {
             let mut areas = Map::new();
             areas.insert("agent".into(), json!({ "domains": list }));
@@ -1075,17 +1061,13 @@ mod tests {
         };
         assert_eq!(agent_domains(&eff(json!([]))), None, "an empty list allows any site");
         assert_eq!(agent_domains(&Effective::default()), None, "outside an org nothing is enforced");
-        assert_eq!(agent_domains(&eff(json!([" Shop.Example ", "*.docs.example", 3]))), Some(vec!["shop.example".to_string(), "*.docs.example".to_string()]));
-        let allow = vec!["shop.example".to_string(), "*.docs.example/guides".to_string()];
-        assert!(domain_listed(&allow, "shop.example", false));
-        assert!(!domain_listed(&allow, "www.shop.example", false), "plain entries are that host only");
-        assert!(domain_listed(&allow, "a.docs.example", false));
-        assert!(!domain_listed(&allow, "docs.example", false), "a wildcard is for subdomains");
-        let block = vec!["bad.example".to_string(), "*.worse.example".to_string()];
-        assert!(domain_listed(&block, "bad.example", true));
-        assert!(domain_listed(&block, "cdn.bad.example", true), "a blocked site stays blocked one label down");
-        assert!(domain_listed(&block, "worse.example", true));
-        assert!(!domain_listed(&block, "notbad.example", true), "no accidental suffix matches");
+        let list = agent_domains(&eff(json!([" Shop.Example ", "*.docs.example", 3]))).unwrap();
+        assert!(list.allows("https://shop.example/").is_ok() && list.allows("https://a.docs.example/").is_ok());
+        assert!(list.allows("https://www.shop.example/").is_err() && list.allows("https://docs.example/").is_err());
+        // What allows nothing is named, and a list where nothing is understood is still a list.
+        assert_eq!(unread(&eff(json!(["shop.example", "shop.example:8443"]))), json!({ "agent.domains": ["shop.example:8443"] }));
+        assert_eq!(unread(&eff(json!(["shop.example"]))), json!({}));
+        assert!(agent_domains(&eff(json!(["not a site"]))).unwrap().allows("https://shop.example/").is_err());
     }
 
     #[test]

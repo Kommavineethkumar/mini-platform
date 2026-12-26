@@ -1,6 +1,7 @@
 // How a card is said on screen: its name, the line under it, the groups of the list, and the counts in plain words. Pure.
 import { dayWords } from "../core/days";
 import { SEARCH_MOST } from "../core/keepintouch";
+import type { Why } from "../core/find";
 import { compareNames } from "../core/keys";
 import type { ListRead } from "../core/list";
 import { LINKED_PHOTO } from "../core/vcard";
@@ -17,6 +18,11 @@ export function underName(c: Draft): string {
   const name = shownName(c);
   const work = [c.role, c.company].filter((s) => s && s !== name).join(", ");
   return work || [c.emails[0]?.value, c.phones[0]?.value].find((s) => s && s !== name) || "";
+}
+
+/** The same line for somebody a search found: what it found them by, when that is not in their name. */
+export function whySaid(why: Why): string {
+  return why.kind === "tag" ? `Tagged ${why.text}` : why.kind === "with" ? `Connected to ${why.text}` : why.text;
 }
 
 export const firstWord = (name: string): string => name.trim().split(/\s+/)[0] || name;
@@ -136,6 +142,12 @@ export function factsOf(c: Draft): Fact[] {
   if (c.tags.length) one("tag", c.tags.length === 1 ? "Tag" : "Tags", c.tags.join(", "));
   one("about", "About", c.about);
   return out;
+}
+/** The card as plain text, to pass on in a message. Tags and what was written about them stay here: they are the person's own words. */
+export function cardText(c: Draft): string {
+  const facts = factsOf(c).filter((f) => f.kind !== "tag" && f.kind !== "about" && f.kind !== "nickname" && f.kind !== "zone" && f.value !== shownName(c));
+  const kindOf = new Map([...c.phones, ...c.emails, ...c.addresses, ...c.links].map((d) => [d.value.trim(), d.label?.trim()]));
+  return [shownName(c), ...facts.map((f) => { const kind = kindOf.get(f.value); return `${f.label}${kind ? ` (${kind})` : ""}: ${f.value.replace(/\s*\n\s*/g, ", ")}`; })].join("\n");
 }
 /** How many details a card holds, its name among them; each tag counts. */
 export const detailCount = (c: Draft): number => factsOf(c).filter((f) => f.kind !== "tag").length + c.tags.length + (c.name.trim() ? 1 : 0);

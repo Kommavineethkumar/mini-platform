@@ -19,6 +19,7 @@ import { focusTry, isExample } from "./FirstDeck";
 import { ImportDialog } from "./ImportDialog";
 import { useSettled } from "./motion";
 import { ReviewView } from "./ReviewView";
+import { progress, type Sitting } from "./session";
 import { KeepPage, type ToKeep } from "./PageView";
 import { readSent, type Sent } from "./sent";
 import { RoundView } from "./RoundView";
@@ -35,7 +36,7 @@ import { Follow, useTeamDecks } from "./useTeamDecks";
 
 export interface Library { decks: DeckRow[]; latest: string | null; ready: number; next: string | null; changesAt: number }
 /** Say what was done, with a way back when there is one. */
-export type Tell = (text: string, undo?: () => Promise<unknown>) => void;
+export type Tell = (text: string, undo?: () => Promise<unknown>, /** What that way back is called when it is not an Undo. */ verb?: string) => void;
 
 type Page =
   | { at: "decks" }
@@ -50,7 +51,7 @@ type Page =
   /** The round of it that people take in their own time. */
   | { at: "own"; id: string; name: string; from?: string }
   /** `deck`: only this one. `all`: every card of it, due or not. `sitting` tells one review from the next. */
-  | { at: "review"; deck?: string; from?: string; all?: boolean; sitting: number };
+  | { at: "review"; deck?: string; from?: string; all?: boolean; sitting: number; /** Cards that were stopped halfway, to go on with. */ halfway?: Sitting };
 
 let ids = 0;
 
@@ -110,17 +111,17 @@ export function App() {
     window.scrollTo?.(0, 0);
   }, []);
   const toDecks = (from?: string) => { setLastDeck(from ?? ""); go({ at: "decks" }); void refresh(); };
-  const review = useCallback((deck?: string, from?: string, all?: boolean) => go({ at: "review", deck, from, all, sitting: ++ids }), [go]);
+  const review = useCallback((deck?: string, from?: string, all?: boolean, halfway?: Sitting) => go({ at: "review", deck, from, all, sitting: ++ids, halfway }), [go]);
 
-  const tell: Tell = useCallback((text, undo) => {
+  const tell: Tell = useCallback((text, undo, verb = "Undo") => {
     const id = ++ids;
     const drop = () => setToasts((list) => list.filter((t) => t.id !== id));
-    const actions = undo && [{ label: "Undo", run: async () => {
+    const actions = undo && [{ label: verb, run: async () => {
       try { await undo(); drop(); } catch (e) { drop(); tell(words(e)); }
       await refresh();
     } }];
     // Only the newest matters: an older line has been read, and two Undo buttons would be a guess.
-    setToasts([{ id, text, icon: undo ? "check" : "info", duration: UNDO_WINDOW_MS, actions }]);
+    setToasts([{ id, text, icon: undo && verb === "Undo" ? "check" : "info", duration: UNDO_WINDOW_MS, actions }]);
   }, [refresh]);
 
   useEffect(() => {
@@ -305,8 +306,11 @@ export function App() {
           }} />
       )}
       {page.at === "review" && (
-        <ReviewView key={page.sitting} deck={page.deck} all={page.all} library={library} team={team} tell={tell} refresh={refresh}
-          onLeave={() => (page.from ? go({ at: "deck", id: page.from }) : toDecks(page.deck))} onAgain={() => review(page.deck, page.from, page.all)} />
+        <ReviewView key={page.sitting} deck={page.deck} all={page.all} from={page.halfway} library={library} team={team} tell={tell} refresh={refresh}
+          onLeave={(halfway) => {
+            if (page.from) go({ at: "deck", id: page.from }); else toDecks(page.deck);
+            if (halfway) tell(`Stopped at card ${progress(halfway).at} of ${halfway.total}.`, async () => review(page.deck, page.from, page.all, halfway), "Go on");
+          }} onAgain={() => review(page.deck, page.from, page.all)} />
       )}
       </div>
       {files?.way === "import" && <ImportDialog decks={library?.decks ?? []} team={team} brought={files.brought} tell={tell} refresh={refresh} onClose={() => setFiles(null)} />}
