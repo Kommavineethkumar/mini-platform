@@ -1,6 +1,6 @@
 // A page that runs the real Dashboard (store, grid, catalog) with no host, for screenshots of the widget look and the catalog's drag
 // and drop: every widget of every app in apps/*/manifest.json is drawn from its static `preview`. Not part of the shipped bundle.
-// Query: ?dark=1 ?edit=1 ?pin=1 (one tile pinned to the other scheme) ?states=1 (stale, paused, failing tiles) ?transparency=reduced
+// Query: ?stacks=1 (widget stacks) ?dark=1 ?edit=1 ?pin=1 (one tile pinned to the other scheme) ?states=1 (stale, paused, failing tiles) ?transparency=reduced
 import "@mini/kit";
 import { render } from "preact";
 import { parseDecl, type HostApi } from "../src/client";
@@ -68,6 +68,13 @@ if (q.get("states")) {
   const key = (i: Instance) => (i.ref.t === "app" ? `${i.ref.app}/${i.ref.widget}` : "");
   items.splice(0, items.length, ...pick.map((k) => items.find((i) => key(i) === k)!).filter(Boolean));
   items[7]!.size = "l"; items[4]!.size = "l";
+}
+// ?stacks=1: the first app widgets share spots, three in one and two in the next, the second with a pin.
+if (q.get("stacks")) {
+  const apps = items.filter((i) => i.ref.t === "app");
+  apps.slice(0, 3).forEach((i) => { i.stack = "lab1"; i.size = "m"; });
+  apps.slice(3, 5).forEach((i, n) => { i.stack = "lab2"; i.size = "l"; if (n === 1) i.stackPin = true; });
+  apps.slice(5, 9).forEach((i) => { i.stack = "lab3"; i.size = "s"; });
 }
 mem.set(DOC_KEY, { v: 1, items: q.get("few") ? items.slice(0, Number(q.get("few"))) : items, customs: {}, edited: true, seeded: [] } satisfies Doc);
 const kv = { async get(k: string) { return mem.get(k) ?? null; }, async set(k: string, v: unknown) { mem.set(k, v); }, async delete(k: string) { mem.delete(k); } };

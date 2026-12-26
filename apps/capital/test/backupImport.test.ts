@@ -41,7 +41,7 @@ describe("a backup before anything changes", () => {
   });
   it("cuts a large one into parts that fit in one call", () => {
     const rows = Array.from({ length: 50 }, (_, i) => hour(`h${i}`, { output: "z".repeat(50_000) }));
-    const parts = partsOf(backup(rows, { note: "kept" }), { hours: rows, backlog: [], tasks: [], reviews: [] });
+    const parts = partsOf(backup(rows, { note: "kept" }), { hours: rows, backlog: [], tasks: [], reviews: [], projects: [] });
     expect(parts.length).toBeGreaterThan(5);
     expect(parts.every((p) => JSON.stringify(p).length < 500_000)).toBe(true);
     expect(parts.flatMap((p) => p.hours).map((r) => r.id)).toEqual(rows.map((r) => r.id));

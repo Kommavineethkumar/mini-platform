@@ -21,6 +21,7 @@ import { connectorsOf, descendants, edgePos, isBox, MAX_TEXT, removeOps, type Bo
 import { FRAME_GAP, GAP, layStickies, NOTE_MIN, NOTE_W } from "./stickyRows";
 import { heightFor } from "./textFit";
 import { TEXT_SIZE } from "./textLayout";
+import { settledMarks, wordLook } from "./wordStyle";
 
 export interface BoardRead {
   /** What it is called: the frame's name, or null for a whole board, whose name is not on it. */
@@ -132,8 +133,8 @@ export function boardOps(input: BoardOpsInput): BoardOps {
     const s = e.do === "words" ? box(e.shape) : undefined;
     if (e.do !== "words" || !s) continue;
     if (cardOf(s)) { ops.push({ op: "update", id: e.shape, patch: editCard(s, { title: line(e.words) }) }); continue; }
-    const text = newText(s, e.words, input.sourceOf(e.shape), input.over), h = heightFor(s.kind, text, s.w, s.h, measure);
-    ops.push({ op: "update", id: e.shape, patch: { text, ...(h > s.h ? { h } : {}) } });
+    const text = newText(s, e.words, input.sourceOf(e.shape), input.over), marks = settledMarks({ text, textMarks: s.textMarks }), h = heightFor(s.kind, text, s.w, s.h, measure, TEXT_SIZE, wordLook(s, text));
+    ops.push({ op: "update", id: e.shape, patch: { text, ...(s.textMarks === undefined ? {} : { textMarks: marks }), ...(h > s.h ? { h } : {}) } });
   }
 
   // What comes into each place, all at once, so a frame grows once.

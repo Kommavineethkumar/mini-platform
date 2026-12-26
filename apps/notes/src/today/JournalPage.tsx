@@ -8,10 +8,10 @@ import { useLabSwitch } from "../labSwitch";
 import { Markdown, type PictureDraw } from "../markdown";
 import { picturePath, pictureRow } from "../pictures/model";
 import { PictureBlock, PictureInLine } from "../pictures/PictureViews";
+import { LookBack } from "../lookback/LookBack";
+import { lookNote, lookTitle, periodOf, type BackTodo, type Span } from "../lookback/model";
 import type { Announce } from "../ui/types";
-import { LEVEL_WORDS, addDays, addMonths, dayInMonth, daysOfMonth, monthName, monthOf, onThisDay, runWords, sumOf, weekStart, weekdays, weeksOf, wrote, type Day } from "./days";
-import { LookBackView } from "./LookBack";
-import { count } from "./spans";
+import { LEVEL_WORDS, count, addDays, addMonths, dayInMonth, daysOfMonth, monthName, monthOf, onThisDay, runWords, sumOf, weekStart, weekdays, weeksOf, wrote, type Day } from "./days";
 import { dateOf, dayTitle, dayWord } from "./model";
 import { MOODS, withoutMood, type Mood } from "./mood";
 import { MoodFace, MoodPick } from "./MoodFace";
@@ -180,10 +180,11 @@ function DayPanel({ day, days, today, links, busy, onDay, onOpen, onMood }: {
   );
 }
 
-export function JournalPage({ days, reading, partly, today, compact, view, day, month, landing, links, go, openDay, setMood, saved, saveNote, announce, onBack, backLabel }: {
+export function JournalPage({ days, reading, partly, today, compact, view, day, month, span, landing, links, tick, openAt, openTag, go, openDay, setMood, saved, saveNote, announce, onBack, backLabel }: {
   days: ReadonlyMap<string, Day> | null; /** Older notes are still being read. */ reading: boolean; partly: boolean; today: string; compact: boolean;
-  view: JournalView; day: string; month: string; /** Back from a note opened here. */ landing: boolean; links: JournalLinks;
-  go: (to: { view?: JournalView; day?: string; month?: string }) => void;
+  view: JournalView; day: string; month: string; /** What is looked back over. */ span: Span; /** Back from a note opened here. */ landing: boolean; links: JournalLinks;
+  tick: (todo: BackTodo, done: boolean) => Promise<string | null>; /** Open a note at one of its lines. */ openAt: (id: string, line?: number) => void; openTag: (tag: string) => void;
+  go: (to: { view?: JournalView; day?: string; month?: string; span?: Span }) => void;
   openDay: (day: string, start?: Start) => Promise<boolean>; setMood: (day: string, mood: Mood | null) => Promise<string | null>;
   saved: (title: string) => boolean; saveNote: (title: string, text: string) => Promise<string | null>;
   announce: Announce; onBack: () => void; backLabel: string;
@@ -223,8 +224,9 @@ export function JournalPage({ days, reading, partly, today, compact, view, day, 
       {!notice && partly && !reading && <p class="journal-partly" role="note">Some older notes could not be read, so a day may look empty here.</p>}
       <div class="journal-scroll">
         {!days || reading ? <div class="journal-wait" role="status" aria-busy="true" aria-label="Loading your days"><Skeleton width="40%" height={20} /><Skeleton width="100%" height={260} radius={12} /></div>
-          : view === "look" ? <LookBackView days={days} day={day} today={today} first={first} saved={saved} onDay={(d) => go({ day: d, month: monthOf(d) })} onPick={pick}
-            onSave={(title, text) => run(() => saveNote(title, text))} />
+          : view === "look" ? <LookBack days={days} today={today} first={first} at={periodOf(span, day, first)}
+            setAt={(p) => { const d = p.from <= today && today <= p.to ? today : p.from; go({ span: p.span, day: d, month: monthOf(d) }); }} openDay={openAt} openTag={openTag} openTitle={links.onWikiLink} tick={tick}
+            saved={saved(lookTitle(periodOf(span, day, first)))} save={(look) => run(() => saveNote(lookTitle(look.period), lookNote(look, (id) => [...days.values()].find((d) => d.id === id)?.note.title ?? "")))} />
           : (
             <div class="journal-cols" data-view={view}>
               <div class="journal-cal">

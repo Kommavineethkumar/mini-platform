@@ -3,7 +3,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
-import { apps, paletteOpen, palettePress, paletteRow, paletteSeed, toasts } from "../../state/store";
+import { apps, layout, paletteOpen, palettePress, paletteRow, paletteSeed, toasts } from "../../state/store";
 import { protection } from "../../state/lock";
 import { rowWantsKey, runBinding, shortcutOs, shortcutPrefs } from "../../state/shortcuts";
 import { EMPTY_PREFS, formatChord } from "../../state/shortcutsModel";
@@ -233,14 +233,24 @@ describe("the Actions menu", () => {
 });
 
 describe("the person's own commands", () => {
-  it("are made in the launcher, and take what follows their alias", async () => {
+  it("are made on a page of their own, which the launcher opens", async () => {
     await type("new command"); await key("Enter");
-    const el = (k: string) => shown()!.querySelector<HTMLInputElement>(`[data-field="${k}"] :is(input,textarea,select)`)!;
-    await type("Docs", el("title"));
-    await act(async () => { el("do").value = "link"; el("do").dispatchEvent(new Event("change", { bubbles: true })); });
-    await type("example.com/?q={input}", el("text")); await type("d", el("alias"));
-    el("alias").focus(); await key("Enter", { ctrlKey: true }); await flush();
-    expect(saved.at(-1)).toEqual({ launcher: { ...NO_LAUNCHER_SETTINGS, aliases: { "own:docs": "d" }, commands: [{ id: "docs", title: "Docs", do: "link", url: "https://example.com/?q={input}" }] } });
+    expect(paletteOpen.value).toBe(false);
+    expect(layout.value.items.at(-1)).toMatchObject({ appId: "core", viewId: "commands", params: { sub: "new" } });
+  });
+
+  it("take what follows their name, and ask for what is still needed", async () => {
+    const asks = [{ key: "title", title: "Which book" }, { key: "day", title: "Day", kind: "day" }];
+    stored = { launcher: { ...NO_LAUNCHER_SETTINGS, aliases: { "own:shelf": "sb" }, commands: [{ id: "shelf", title: "Shelve one", asks, do: "run", action: "books.add.v1", input: { title: "{title} on {day}" } }] } };
+    const { loadLauncherSettings } = await import("../../state/launcherSettings");
+    await act(async () => { await loadLauncherSettings(); });
+    await type("sb Dune 2027-01-02"); await key("Enter"); await flush();
+    expect(calls).toEqual([{ action: "books.add.v1", input: { title: "Dune on 2027-01-02" } }]);
+    await act(async () => { paletteOpen.value = true; }); await flush();
+    await type("shelve one Emma"); await key("Enter"); await flush();
+    expect(calls).toHaveLength(1);
+    expect(shown()!.dataset.place).toBe("form");
+    expect([...shown()!.querySelectorAll<HTMLInputElement>("input")].map((e) => e.value)).toEqual(["Emma", ""]);
   });
 
   it("made by the agent: the first press says what it does and runs nothing until the person agrees", async () => {

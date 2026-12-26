@@ -1,12 +1,17 @@
 // A note as pages of paper (labs, setting `labsPrint`): its words as the web page an export writes draws them (portable.ts),
 // with a look made for paper. Pure: putting it in the page and opening the print window is print.ts.
 import { titleOf } from "../core";
+import { opened, richCss } from "../rich/html";
 import { exportFileName, markdownHtml } from "../portable";
 
 export interface Paper {
   /** What the print window offers as the name of a PDF. */
   name: string;
   html: string;
+  /** Pages drawn by the view itself (slides, present/) in place of `html`: put into `at`, and taken out again by what it answers. */
+  draw?: (at: HTMLElement) => () => void;
+  /** The page they go on, in place of PAGE_CSS. */
+  page?: string;
 }
 
 const BLOCK = /^\s*(?:#{1,6}\s|[-*+]\s|\d+[.)]\s|>|\||```|~~~|!\[|(?:[-*_]\s*){3,}$)/;
@@ -22,7 +27,7 @@ export function headed(text: string): string {
 
 /** `html`: the note's words drawn already, with its sources written another way (leave/). */
 export function paperOf(text: string, pictures?: ReadonlyMap<string, string>, html = markdownHtml(headed(text), pictures)): Paper {
-  return { name: exportFileName(titleOf(text), "html").replace(/\.html$/, ""), html: `<article>${html}</article>` };
+  return { name: exportFileName(titleOf(text), "html").replace(/\.html$/, ""), html: `<style>${richCss(html, "paper")}</style><article>${opened(html)}</article>` };
 }
 
 // Ink on paper is black on white whatever theme the note is written in, so none of Mini's own tokens belong here.
