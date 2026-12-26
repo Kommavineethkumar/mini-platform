@@ -14,6 +14,7 @@ const KEYS: [string[], string][] = [
   [["H"], "Highlight the chosen words"],
   [["L"], "Read the article aloud, or pause"],
   [["R"], "Look for new posts"],
+  [["T"], "Look: typeface, size, page colour"],
   [["+", "-"], "Text size"],
   [["?"], "Show these shortcuts"],
 ];

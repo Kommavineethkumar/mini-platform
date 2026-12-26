@@ -47,6 +47,14 @@ it("puts a style on a slide as PowerPoint has it, and a bar as a line of its own
   expect(lines).toHaveLength(2);
 });
 
+it("keeps a shadow on a slide from showing through a fill that is a wash, and leaves a see-through one as it was chosen", () => {
+  const at = { id: id(9), pos: "V" }, wash = { ...palette, fills: { ...palette.fills, ok: { fill: "#1785421a", stroke: "#178542" } } } as Palette;
+  const fillOf = (o: Partial<BoxShape>) => slideDeck(new Map<ShapeId, Shape>([[id(9), box({ kind: "frame", w: 500, h: 400 })], [id(1), box({ parent: at, fill: "ok", ...o })]]), [id(9)], "Deck", { palette: wash, text })?.slides[0]?.items.flatMap((i) => (i.kind === "box" ? [i.fill] : []))[0];
+  expect(fillOf({ shadow: true })).toMatch(/^#[0-9a-f]{6}$/i);
+  expect(fillOf({ shadow: true, sheer: true })).toBe("#1785421a");
+  expect(fillOf({})).toBe("#1785421a");
+});
+
 it("says a dot and a cross in a diagram's text, and any other end as an arrow", () => {
   const edge = (c: Partial<Connector>) => boardToGraph(docOf({}, c), buildTree(docOf({}, c)), [id(1), id(2), id(3)]).graph.edges[0];
   expect(edge({ toMark: "dot", fromHead: "arrow", fromMark: "cross" })).toMatchObject({ head: "circle", tail: "cross" });

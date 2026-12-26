@@ -1,0 +1,297 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Habits</title>
+<style>
+body { --off: color-mix(in srgb, var(--text) 9%, transparent); --c0: #35713b; --c1: #b0482e; --c2: #2f5fb0; --c3: #8a6600; --c4: #a63d64; --c5: #6a4bb0; }
+:root.dark body, :root[data-theme="dark"] body { --c0: #6cbf77; --c1: #e8906f; --c2: #82aaf0; --c3: #dcb64a; --c4: #e58aae; --c5: #b095ee; }
+section[data-tab] { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+.unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.example { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding: 10px 14px; border-radius: 10px; background: var(--accent-soft); font-size: 13px; }
+.example span { flex: 1 1 200px; }
+
+/* The day: a ring that fills, and the week beside it. */
+.hero { display: flex; flex-wrap: wrap; align-items: center; gap: 18px 28px; padding: 22px; border: 1px solid var(--border); border-radius: 18px; background: var(--card); }
+.ring { position: relative; flex: none; width: 116px; height: 116px; }
+.ring svg { width: 100%; height: 100%; transform: rotate(-90deg); }
+.ring circle { fill: none; stroke: var(--off); stroke-width: 10; }
+.ring .fill { stroke: var(--accent); stroke-linecap: round; transition: stroke-dashoffset .4s; }
+.ring div { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; line-height: 1.15; }
+.ring strong { font-size: 27px; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
+.hero > .grow { flex: 1 1 260px; min-width: 0; display: grid; gap: 12px; }
+.hero h2 { font-size: 21px; letter-spacing: -.01em; overflow-wrap: anywhere; }
+.week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 5px; }
+.week button { display: grid; justify-items: center; gap: 5px; min-height: 58px; padding: 6px 0; border: 1px solid transparent; border-radius: 11px; background: none; color: inherit; font: inherit; font-size: 12px; cursor: pointer; }
+.week button:hover:not(:disabled) { background: var(--off); }
+.week button[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); font-weight: 600; }
+.week button:disabled { opacity: .4; cursor: default; }
+.week i { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: conic-gradient(var(--accent) calc(var(--part) * 1%), var(--off) 0); font-style: normal; font-size: 11px; font-variant-numeric: tabular-nums; }
+.week i::before { content: attr(data-day); display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: var(--card); }
+
+/* One habit: a wide button to tick, with its last days. */
+.habits { display: grid; gap: 10px; }
+.habit { --me: var(--c0); display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px 10px; padding: 6px 10px 6px 6px; border: 1px solid var(--border); border-radius: 15px; background: var(--card); }
+.habit[data-on] { background: color-mix(in srgb, var(--me) 11%, var(--card)); border-color: color-mix(in srgb, var(--me) 38%, var(--border)); }
+.do { display: grid; grid-template-columns: 46px minmax(0, 1fr); align-items: center; gap: 13px; min-height: 56px; padding: 5px; border: 0; border-radius: 11px; background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; }
+.do:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.do .mark { display: grid; place-items: center; width: 44px; height: 44px; border: 2.5px solid var(--me); border-radius: 50%; color: transparent; transition: background .16s, transform .16s; }
+.do:active .mark { transform: scale(.92); }
+.do .mark svg { width: 22px; height: 22px; }
+.habit[data-on] .mark { background: var(--me); color: var(--card); }
+.do b { display: block; font-size: 15.5px; font-weight: 600; overflow-wrap: anywhere; }
+.run { display: grid; justify-items: end; line-height: 1.2; }
+.run strong { font-size: 19px; color: var(--me); font-variant-numeric: tabular-nums; }
+
+/* The year in small squares. */
+.year { display: grid; gap: 10px; padding: 16px 18px; --me: var(--c0); }
+.year header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 14px; }
+.year header h2 { flex: 1; min-width: 140px; overflow-wrap: anywhere; }
+.year header h2::before { content: ""; display: inline-block; width: 11px; height: 11px; margin-inline-end: 8px; border-radius: 4px; background: var(--me); }
+.squares { overflow-x: auto; padding-bottom: 4px; }
+.squares svg { display: block; margin-inline-start: auto; }
+.squares rect { fill: var(--off); }
+.squares .yes { fill: var(--me); }
+.squares .now { stroke: var(--text); stroke-width: 1.3; }
+.squares text { fill: var(--muted); font-size: 10px; }
+.facts { display: flex; flex-wrap: wrap; gap: 4px 20px; margin: 0; font-variant-numeric: tabular-nums; }
+
+/* Changing them. */
+.edit { --me: var(--c0); display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; padding: 14px 0; border-top: 1px solid var(--border); }
+.edit:first-child { border-top: 0; padding-top: 0; }
+.edit .rest { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; }
+.edit select { width: auto; }
+.tones { display: flex; gap: 6px; }
+.tones label { position: relative; display: block; width: 28px; height: 28px; border-radius: 50%; background: var(--me); cursor: pointer; }
+.tones input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
+.tones label:has(:checked) { box-shadow: 0 0 0 2px var(--card), 0 0 0 4px var(--me); }
+.tones label:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 5px; }
+#add { display: flex; flex-wrap: wrap; gap: 8px; }
+#add .field { flex: 1 1 200px; min-width: 0; }
+.ideas { display: flex; flex-wrap: wrap; gap: 8px; }
+@media (min-width: 820px) { .habits { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 460px) { .hero { padding: 16px; } .ring { width: 92px; height: 92px; } .ring strong { font-size: 22px; } }
+@media (prefers-reduced-motion: reduce) { .ring .fill, .do .mark { transition: none; } }
+</style>
+</head>
+<body>
+<main class="page">
+  <header class="toolbar"><div class="grow"><h1>Habits</h1><p class="sub" id="headline"></p></div></header>
+  <nav class="view-tabs" role="tablist" aria-label="Views">
+    <button type="button" role="tab" data-view="day" aria-selected="true">Today</button>
+    <button type="button" role="tab" data-view="year" aria-selected="false">Year</button>
+    <button type="button" role="tab" data-view="mine" aria-selected="false">My habits</button>
+  </nav>
+
+  <section data-tab="day">
+    <p class="example" id="example" hidden><span>These are examples with a few made-up weeks. Press one to see what happens.</span><button class="button" type="button" id="own">Start my own</button></p>
+    <div class="hero" id="hero">
+      <div class="ring"><svg viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="44"></circle><circle class="fill" id="fill" cx="50" cy="50" r="44" pathLength="100" stroke-dasharray="100" stroke-dashoffset="100"></circle></svg><div><strong id="done"></strong><span class="sub">done</span></div></div>
+      <div class="grow"><h2 id="day-name"></h2><div class="week" id="week" role="group" aria-label="The last seven days"></div></div>
+    </div>
+    <div class="habits" id="habits"></div>
+    <div class="panel empty" id="none" hidden><h2>What would you like to do more often?</h2><p>Start with one small thing. You can add more later.</p><button class="button primary" type="button" id="first">Add a habit</button></div>
+  </section>
+
+  <section data-tab="year" hidden><div id="years" style="display:grid;grid-template-columns:minmax(0,1fr);gap:14px"></div></section>
+
+  <section data-tab="mine" hidden>
+    <div class="panel"><form id="add" autocomplete="off"><input class="field" id="name" maxlength="60" placeholder="Read ten pages" aria-label="A new habit"><button class="button primary">Add</button></form>
+      <p class="sub" style="margin:14px 0 8px">Or start with one of these</p><div class="ideas" id="ideas"></div></div>
+    <div class="panel" id="edits"></div>
+  </section>
+  <p class="unseen" id="said" aria-live="polite"></p>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const VIEWS = ["day", "year", "mine"], TONES = 6;
+const IDEAS = ["Drink water first thing", "Walk outside", "Read ten pages", "Stretch", "No phone in bed", "Write three lines", "Practise an instrument", "Cook at home"];
+const count = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+
+// ---- Days, kept as 2026-03-31 ------------------------------------------------------------------
+const dayOf = (d) => [d.getFullYear(), String(d.getMonth() + 1).padStart(2, "0"), String(d.getDate()).padStart(2, "0")].join("-");
+const at = (day) => new Date(`${day}T12:00`);
+const move = (day, n) => { const d = at(day); d.setDate(d.getDate() + n); return dayOf(d); };
+const today = () => dayOf(new Date());
+const longDay = (day) => (day === today() ? "Today" : day === move(today(), -1) ? "Yesterday" : at(day).toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" }));
+/** The day a week begins on: Monday, so a week is the same for everyone who shares this. */
+const weekOf = (day) => move(day, -((at(day).getDay() + 6) % 7));
+
+// ---- What is kept -------------------------------------------------------------------------------
+// A habit has the days it was done on. `times` is how often in a week, 7 for every day.
+function examples() {
+  const made = (name, tone, times, miss) => {
+    const days = {};
+    for (let n = 1; n <= 96; n++) if (miss(n)) days[move(today(), -n)] = 1;
+    return { id: `example${tone}`, demo: true, name, tone, times, days };
+  };
+  return [made("Read ten pages", 2, 7, (n) => n < 13 || (n % 9 && n % 13)), made("Walk outside", 0, 7, (n) => n < 5 || (n % 4 && n % 11)), made("Swim", 1, 2, (n) => [2, 5].includes(at(move(today(), -n)).getDay())), made("No phone in bed", 5, 5, (n) => n % 7 > 1 && n < 60)];
+}
+let habits = load("habits", null), view = load("view", "day"), day = today(), known = today();
+if (!Array.isArray(habits)) habits = examples();
+
+function keep() {
+  save("habits", habits);
+  const mine = habits.filter((h) => !h.demo), done = mine.filter((h) => h.days[today()]).length;
+  save("widget", mine.length ? { value: `${done} of ${mine.length}`, label: "Done today", caption: done === mine.length ? "All of them" : `Next: ${mine.find((h) => !h.days[today()]).name}`, progress: done / mine.length } : null);
+}
+function before() { const was = JSON.stringify(habits); return () => { habits = JSON.parse(was); keep(); draw(); }; }
+
+// ---- What the days say --------------------------------------------------------------------------
+const doneIn = (h, week) => Array.from({ length: 7 }, (_, i) => move(week, i)).filter((d) => h.days[d]).length;
+/** How long it has gone on: days for an every-day habit, weeks that reached their number for the others. Today and this week only count once they are done. */
+function run(h) {
+  let n = 0;
+  if (h.times === 7) {
+    let d = h.days[today()] ? today() : move(today(), -1);
+    while (h.days[d]) { n++; d = move(d, -1); }
+    return { n, words: n === 1 ? "day" : "days" };
+  }
+  let w = weekOf(today());
+  if (doneIn(h, w) < h.times) w = move(w, -7);
+  while (doneIn(h, w) >= h.times) { n++; w = move(w, -7); }
+  return { n, words: n === 1 ? "week" : "weeks" };
+}
+function longest(h) {
+  const list = Object.keys(h.days).sort();
+  let most = 0, n = 0, last = "";
+  if (h.times === 7) for (const d of list) { n = last && move(last, 1) === d ? n + 1 : 1; last = d; most = Math.max(most, n); }
+  else if (list.length) for (let w = weekOf(list[0]); w <= today(); w = move(w, 7)) { n = doneIn(h, w) >= h.times ? n + 1 : 0; most = Math.max(most, n); }
+  return most;
+}
+const often = (h) => (h.times === 7 ? "Every day" : `${count(h.times, "time", "times")} a week, ${doneIn(h, weekOf(day))} so far`);
+
+function el(tag, attrs, ...kids) {
+  const node = document.createElement(tag);
+  node.append(...kids.flat().filter((k) => k !== null && k !== undefined && k !== false && k !== ""));
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v === null || v === undefined || v === false) continue;
+    if (k.startsWith("on")) node.addEventListener(k.slice(2), v);
+    else if (k === "value") node.value = v;
+    else node.setAttribute(k, v === true ? "" : v);
+  }
+  return node;
+}
+
+// ---- One day -------------------------------------------------------------------------------------
+function flip(h) {
+  if (h.days[day]) delete h.days[day]; else h.days[day] = 1;
+  const on = !!h.days[day], all = habits.every((x) => x.days[day]);
+  keep();
+  draw();
+  $("said").textContent = on ? `${h.name} is done${all ? ". That is all of them" : ""}` : `${h.name} is not done`;
+  const again = document.querySelector(`[data-id="${h.id}"] .do`);
+  if (again) again.focus({ preventScroll: true });
+}
+function drawDay() {
+  const n = habits.filter((h) => h.days[day]).length, part = habits.length ? n / habits.length : 0;
+  $("example").hidden = !habits.some((h) => h.demo);
+  $("hero").hidden = !habits.length;
+  $("none").hidden = habits.length > 0;
+  $("done").textContent = `${n}/${habits.length}`;
+  $("fill").setAttribute("stroke-dashoffset", String(100 - part * 100));
+  $("fill").style.visibility = n ? "visible" : "hidden";
+  $("day-name").textContent = habits.length && n === habits.length ? `${longDay(day)}, all done` : longDay(day);
+  $("week").replaceChildren(...Array.from({ length: 7 }, (_, i) => move(today(), i - 6)).map((d) => {
+    const of = habits.filter((h) => h.days[d]).length;
+    return el("button", { type: "button", "aria-pressed": String(d === day), "aria-label": `${longDay(d)}, ${of} of ${habits.length} done`, onclick: () => { day = d; draw(); $("week").querySelector('[aria-pressed="true"]').focus(); } },
+      el("span", null, at(d).toLocaleDateString(undefined, { weekday: "short" })), el("i", { "data-day": String(at(d).getDate()), style: `--part:${habits.length ? Math.round(of / habits.length * 100) : 0}` }));
+  }));
+  $("habits").replaceChildren(...habits.map((h) => {
+    const on = !!h.days[day], r = run(h), mark = el("span", { class: "mark", "aria-hidden": "true" });
+    mark.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.5 4.5L19 7.5"></path></svg>';
+    return el("div", { class: "habit", "data-on": on, "data-id": h.id, style: `--me:var(--c${h.tone % TONES})` }, el("button", { class: "do", type: "button", "aria-pressed": String(on), onclick: () => flip(h) }, mark, el("span", null, el("b", null, h.name), el("span", { class: "sub" }, often(h)))),
+      r.n > 1 ? el("span", { class: "run" }, el("strong", null, String(r.n)), el("span", { class: "sub" }, `${r.words} in a row`)) : "");
+  }));
+}
+
+// ---- The year --------------------------------------------------------------------------------------
+function squares(h) {
+  const size = 12, gap = 3, step = size + gap, start = move(weekOf(today()), -52 * 7), parts = [];
+  let month = "";
+  for (let w = 0; w < 53; w++) {
+    const first = move(start, w * 7), name = at(first).toLocaleDateString(undefined, { month: "short" });
+    if (name !== month && w < 51) { if (w) parts.push(`<text x="${w * step}" y="9">${name.replace(/[<&]/g, "")}</text>`); month = name; }
+    for (let i = 0; i < 7; i++) {
+      const d = move(first, i);
+      if (d > today()) break;
+      parts.push(`<rect x="${w * step}" y="${16 + i * step}" width="${size}" height="${size}" rx="3" class="${h.days[d] ? "yes" : ""}${d === today() ? " now" : ""}"></rect>`);
+    }
+  }
+  const width = 53 * step, height = 16 + 7 * step;
+  return `<svg width="${width}" height="${height}" viewBox="0 -1 ${width} ${height + 1}" role="img" aria-label="${count(Object.keys(h.days).filter((d) => d >= start).length, "day", "days")} in the last year">${parts.join("")}</svg>`;
+}
+function drawYear() {
+  $("years").replaceChildren(...(habits.length ? habits.map((h) => {
+    const box = el("div", { class: "squares", tabindex: 0, role: "group", "aria-label": `The year of ${h.name}` }), all = Object.keys(h.days), month = all.filter((d) => d > move(today(), -30)).length, r = run(h), word = h.times === 7 ? ["day", "days"] : ["week", "weeks"];
+    box.innerHTML = squares(h);
+    return el("section", { class: "panel year", style: `--me:var(--c${h.tone % TONES})` }, el("header", null, el("h2", null, h.name), el("span", { class: "sub" }, h.times === 7 ? "Every day" : `${count(h.times, "time", "times")} a week`)), box,
+      el("p", { class: "facts sub" }, el("span", null, r.n ? `${count(r.n, ...word)} in a row now` : "Starts again with the next one"), el("span", null, `Longest: ${count(longest(h), ...word)}`), el("span", null, `${count(month, "day", "days")} of the last 30`), el("span", null, `${count(all.length, "time", "times")} in all`)));
+  }) : [el("div", { class: "panel empty" }, el("h2", null, "No habits yet"), el("p", null, "Add one under My habits, and its year grows here square by square."))]));
+  // The newest weeks are at the end.
+  for (const box of $("years").querySelectorAll(".squares")) box.scrollLeft = box.scrollWidth;
+}
+
+// ---- The habits themselves -------------------------------------------------------------------------
+function add(name) {
+  const words = name.trim();
+  if (!words) return;
+  const undo = before(), demo = habits.some((h) => h.demo);
+  habits = habits.filter((h) => !h.demo);
+  habits.push({ id: uid(), name: words, tone: habits.length % TONES, times: 7, days: {} });
+  keep();
+  draw();
+  undoToast(demo ? `${words} added, and the examples are gone` : `${words} added`, undo);
+}
+function drawMine() {
+  $("ideas").replaceChildren(...IDEAS.filter((name) => !habits.some((h) => !h.demo && h.name === name)).slice(0, 6).map((name) => el("button", { class: "button", type: "button", onclick: () => { add(name); $("name").focus(); } }, name)));
+  $("edits").hidden = !habits.length;
+  $("edits").replaceChildren(...habits.map((h, i) => {
+    const row = el("div", { class: "edit", style: `--me:var(--c${h.tone % TONES})` },
+      el("input", { class: "field", value: h.name, maxlength: 60, "aria-label": `Name of ${h.name}`, onchange: (e) => { const name = e.target.value.trim(); if (!name) { e.target.value = h.name; return; } h.name = name; delete h.demo; keep(); drawDay(); } }),
+      el("button", { class: "button quiet", type: "button", "aria-label": `Remove ${h.name}`, onclick: () => { const undo = before(); habits = habits.filter((x) => x !== h); keep(); draw(); $("name").focus(); undoToast(`${h.name} removed, with its days`, undo); } }, "Remove"));
+    const pick = el("select", { class: "field", "aria-label": `How often: ${h.name}`, onchange: (e) => { h.times = Number(e.target.value); keep(); drawDay(); } }, ...[7, 6, 5, 4, 3, 2, 1].map((n) => el("option", { value: String(n) }, n === 7 ? "Every day" : `${count(n, "time", "times")} a week`)));
+    pick.value = String(h.times);
+    row.append(el("div", { class: "rest" }, pick,
+      el("div", { class: "tones", role: "radiogroup", "aria-label": `Colour of ${h.name}` }, ...Array.from({ length: TONES }, (_, t) => el("label", { style: `--me:var(--c${t})` }, el("input", { type: "radio", name: `tone-${h.id}`, checked: h.tone % TONES === t, "aria-label": `Colour ${t + 1}`, onchange: () => { h.tone = t; keep(); row.style.setProperty("--me", `var(--c${t})`); drawDay(); } })))),
+      i ? el("button", { class: "button quiet", type: "button", "aria-label": `Move ${h.name} up`, onclick: () => { habits.splice(i, 1); habits.splice(i - 1, 0, h); keep(); draw(); } }, "Move up") : ""));
+    return row;
+  }));
+}
+$("add").addEventListener("submit", (e) => { e.preventDefault(); add($("name").value); $("name").value = ""; $("name").focus(); });
+$("first").addEventListener("click", () => { openView("mine"); $("name").focus(); });
+$("own").addEventListener("click", () => { const undo = before(); habits = habits.filter((h) => !h.demo); keep(); draw(); undoToast("Examples removed", undo); if (!habits.length) { openView("mine"); $("name").focus(); } });
+
+// ---- Views --------------------------------------------------------------------------------------------
+function openView(name, focus) {
+  view = VIEWS.includes(name) ? name : "day";
+  save("view", view);
+  for (const tab of document.querySelectorAll('[role="tab"]')) {
+    const on = tab.dataset.view === view;
+    tab.setAttribute("aria-selected", String(on));
+    tab.tabIndex = on ? 0 : -1;
+    if (on && focus) tab.focus();
+  }
+  for (const s of document.querySelectorAll("[data-tab]")) s.hidden = s.dataset.tab !== view;
+  if (view === "year") drawYear();
+}
+for (const tab of document.querySelectorAll('[role="tab"]')) {
+  tab.addEventListener("click", () => openView(tab.dataset.view));
+  tab.addEventListener("keydown", (e) => { const by = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0; if (by) { e.preventDefault(); openView(VIEWS[(VIEWS.indexOf(view) + by + VIEWS.length) % VIEWS.length], true); } });
+}
+function draw() {
+  const left = habits.filter((h) => !h.days[today()]).length;
+  $("headline").textContent = !habits.length ? "Small things, done often" : left ? `${left} to go today` : "All done for today";
+  drawDay();
+  if (view === "year") drawYear();
+  drawMine();
+}
+// A page left open over midnight moves to the new day.
+document.addEventListener("visibilitychange", () => { if (document.hidden || known === today()) return; known = day = today(); keep(); draw(); });
+draw();
+openView(view);
+</script>
+</body>
+</html>

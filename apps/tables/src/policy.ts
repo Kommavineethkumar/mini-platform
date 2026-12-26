@@ -49,6 +49,13 @@ export function requireTable(input: unknown): string {
   return path;
 }
 
+/** As many letters from the front as fit in so many bytes: 80 Chinese ones are longer on disk than `copyName` lets a name be. */
+export function inBytes(s: string, most: number): string {
+  const letters = [...s], size = new TextEncoder();
+  let n = 0;
+  const end = letters.findIndex((c) => { n += size.encode(c).length; return n > most; });
+  return end < 0 ? s : letters.slice(0, end).join("").trimEnd();
+}
 /** A name for a copy as the person typed it, with the ending of the file it is a copy of. */
 export function copyName(typed: string, like: string): string {
   const name = typed.trim(), end = /\.[a-z]+$/i.exec(like)?.[0] ?? ".csv";

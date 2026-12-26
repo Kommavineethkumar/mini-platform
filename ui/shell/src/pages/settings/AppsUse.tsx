@@ -57,7 +57,7 @@ export function AppsUse({ navigate, client = api, notify = (t, o) => { toast(t, 
       <SettingGroup id="apps-use" title="What they may use" sub="Mini records what agents do through an app, not what the app does by itself.">
         <div class="au-bar">
           <Segmented<"app" | "permission"> label="List" value={by} onChange={setBy} items={[{ value: "app", label: "By app" }, { value: "permission", label: "By permission" }]} />
-          {by === "app" && rows.length > 1 && <Select<SortBy> ariaLabel="Order" width={170} value={sort} onChange={setSort} options={SORTS.filter((s) => s.value !== "space" || d.space)} />}
+          {by === "app" && rows.length > 1 && <Select<SortBy> ariaLabel="Order" width={220} value={sort} onChange={setSort} options={SORTS.filter((s) => s.value !== "space" || d.space)} />}
         </div>
         {!d.space && <div class="su au-none">Mini could not measure the space. What each app may use is shown.</div>}
         <ErrorNote error={act.error} />

@@ -35,7 +35,7 @@ export function underwayWidget(underway: readonly Row[], idea: Row | null, have:
     items: rows.slice(0, WIDGET_ROWS).map((r) => widgetRow(r, today)), add: ADD, ...(more > 0 ? { footer: { text: `${more} more`, open: { app: APP, view: "main" } } } : {}),
   };
   if (idea) return {
-    kind: "list", title, value: "", subtitle: "An idea", glance: { icon: "book", text: "Nothing under way" }, add: ADD,
+    kind: "list", title, value: "", subtitle: idea.next ? "Up next" : "An idea", glance: { icon: "book", text: "Nothing under way" }, add: ADD,
     items: [{ id: idea.id, title: idea.name, icon: KIND_ICON[idea.kind], subtitle: idea.line, open: open(idea.id), action: { id: "watchread.move.v1", label: "Start", icon: "play", input: { id: idea.id, to: "underway" }, done: "Under way" } }],
   };
   return { kind: "empty", title, glance: { icon: "book", text: "Nothing under way" }, add: ADD, empty: { text: have ? "Nothing under way and nothing on your list. Add what somebody tells you about." : "No titles yet. Add the first film, series or book somebody tells you about." } };

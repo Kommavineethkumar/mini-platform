@@ -25,3 +25,11 @@
 .pp-list[data-heads] .pp-letter { height: max(calc(var(--fs-sm) + var(--sp-4)), var(--hit-sm)); }
 /* A finger has no hover: the word is there from the start. */
 @media (hover: none) { .pp-head-do { opacity: 1; } }
+
+/* Saved groups (SavedGroups.tsx): the line over the list, and the page where one is made. */
+.pp-group-line { display: flex; align-items: center; gap: var(--sp-2); }
+.pp-group-line > p { flex: 1; min-width: 0; margin: 0; overflow-wrap: anywhere; }
+.pp-group-line b { color: var(--ink); font-weight: var(--fw-semibold); }
+.pp-group-form > p, .pp-group-who > p { margin: 0; }
+.pp-group-who { display: grid; gap: var(--sp-15); }
+.pp-group-who > p { overflow-wrap: anywhere; }

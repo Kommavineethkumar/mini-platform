@@ -6,7 +6,7 @@ import { mini } from "@mini/sdk";
 import { onBroughtFiles } from "@mini/sdk/broughtFile";
 import { mineId } from "@mini/sdk/linked";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { call, keepTextSize, openAddress, readTextSize } from "../api";
+import { call, openAddress } from "../api";
 import { articleId, type Highlight, type MarkedArticle } from "../core/highlights";
 import { marksIn } from "../core/match";
 import { articleKey, readingKeyOf, type TeamArticle } from "../core/teamReading";
@@ -34,6 +34,7 @@ import { FrontSkeleton } from "./front/FrontPage";
 import { useArranged, useLook } from "./front/look";
 import { noteOpened } from "./front/opened";
 import { inFrontOrder, inOrder, NewTab } from "./NewTab";
+import { type Setting, useSetting } from "./page/setting";
 import { readPlaces } from "./places";
 import { keyOf, placeOf, type Reading, type Tab } from "./params";
 import { SavedTab } from "./SavedTab";
@@ -98,7 +99,7 @@ export function App() {
   const [reading, setReading] = useState<Reading | null>(null);
   const [add, setAdd] = useState<{ url: string; page: boolean } | null>(null);
   const [keys, setKeys] = useState(false);
-  const [textStep, setTextStep] = useState(0);
+  const setting = useSetting();
   const from = useRef<From | null>(null);
   const acts = useRef<ArticleActs | null>(null);
   const now = useRef({ reading, tab, siteId, wide, paged, state, inShort, inSearch, under: underSaved, team });
@@ -293,7 +294,6 @@ export function App() {
   useLayoutEffect(() => { putBack.current?.(); putBack.current = null; }, [state.news, state.saved, state.sites]);
   const settled = () => !now.current.reading && (list.current?.scrollTop ?? 0) < 40;
   useEffect(() => {
-    void readTextSize().then(setTextStep);
     void readPlaces();
     void store.load().then(() => store.look(true, settled));
     const off = [
@@ -318,7 +318,7 @@ export function App() {
   const own = state.saved.find((p) => !p.auto && p.id === (reading?.kind === "post" ? post?.savedId : reading?.id));
   useLinkable(own?.id, own?.title);
 
-  const resize = useCallback((by: number) => setTextStep((s) => { const to = Math.max(-1, Math.min(3, s + by)); if (to !== s) keepTextSize(to); return to; }), []);
+  const setPage = (to: Partial<Setting>) => { acts.current?.hold(); setting.change(to); }, resize = (by: number) => setPage({ size: setting.now.size + by });
 
   // -------------------------------------------------- the keyboard
   useEffect(() => {
@@ -374,6 +374,7 @@ export function App() {
         case "f": case "F": { const p = inPane && reading?.kind === "post" ? postOf(reading) : focusedPost(); if (p) { done(); store.set({ fewer: p }); } break; }
         case "o": case "O": done(); acts.current?.open(); break;
         case "l": case "L": if (reading) { done(); acts.current?.listen(); } break;
+        case "t": case "T": if (reading) { done(); acts.current?.look(); } break;
         case "r": case "R": done(); void store.look(); break;
         case "+": case "=": done(); resize(1); break;
         case "-": done(); resize(-1); break;
@@ -450,7 +451,7 @@ export function App() {
         </div>
       </div>
       {reading
-        ? <ArticlePane key={`${keyOf(reading)} ${reading.find ?? ""}`} store={store} state={state} reading={reading} beside={wide} tight={size === "s"} from={from.current} next={next} last={!!post && !reading.find && state.news.some((p) => p.id === post.id) && !unread} textStep={textStep} onTextStep={resize} onBack={() => back()} onNext={() => { if (next) openPost(next); }} acts={acts} jump={jump} onHighlights={() => toSub("marks")} team={team} onTeam={() => toSub("team")} />
+        ? <ArticlePane key={`${keyOf(reading)} ${reading.find ?? ""}`} store={store} state={state} reading={reading} beside={wide} tight={size === "s"} from={from.current} next={next} last={!!post && !reading.find && state.news.some((p) => p.id === post.id) && !unread} setting={setting.now} onSetting={setPage} onBack={() => back()} onNext={() => { if (next) openPost(next); }} acts={acts} jump={jump} onHighlights={() => toSub("marks")} team={team} onTeam={() => toSub("team")} />
         : wide && !bare && known && !state.error && <Cover state={seen} tab={tab} onPost={openPost} onPage={openPage} />}
       {add && <AddDialog store={store} state={state} start={add.url} page={add.page} onClose={() => setAdd(null)}
         onSite={(id) => { setTab("sites"); setSiteId(id); setReading(null); }} onSaved={(id) => { setTab("saved"); setSiteId(null); openPage({ id }); }} />}
