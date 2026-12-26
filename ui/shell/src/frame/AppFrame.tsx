@@ -114,9 +114,10 @@ export const frameSandbox = (app: { firstParty?: boolean }) =>
 /**
  * What an app's page may ask the browser for. Filling the whole screen hides Mini's own bars, so only an app that came with Mini may:
  * another one could draw a window that is not Mini's (frameSandbox, above). Escape leaves it whatever the page does.
+ * Keeping the screen on is for Mini's own apps too (Cookbook, while someone cooks): it lasts as long as the page is in sight.
  */
 export const frameAllow = (app: { firstParty?: boolean }) =>
-  `clipboard-read; clipboard-write; microphone${app.firstParty === false ? "" : "; fullscreen"}`;
+  `clipboard-read; clipboard-write; microphone${app.firstParty === false ? "" : "; fullscreen; screen-wake-lock"}`;
 
 export function frameSrc(app: ShellApp, viewId: string, instance: string): string | null {
   const entry = app.manifest.entry?.ui;
