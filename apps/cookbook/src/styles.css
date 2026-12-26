@@ -268,8 +268,27 @@ body { color: var(--ink); }
 .use-by { display: flex; align-items: flex-end; gap: var(--sp-1); }
 .use-by > :first-child { flex: 1; min-width: 0; }
 
+/* ---------------------------------------------------------------- what was cooked */
+.made { display: grid; gap: var(--sp-2); }
+.made .mini-disc { margin-inline: calc(-1 * var(--sp-2)); }
+.how { display: grid; gap: var(--sp-2); }
+.made-ask { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2) var(--sp-4); padding: var(--sp-3); border-radius: var(--r-lg); background: color-mix(in srgb, var(--accent) 9%, var(--raised)); }
+.made-days li { display: flex; align-items: center; gap: var(--sp-2); min-height: var(--row); padding-block: var(--sp-1); }
+.made-text { flex: 1; display: grid; min-width: 0; line-height: var(--lh-tight); }
+.often-made { display: grid; gap: var(--sp-2); }
+.cookbook .often-made .mini-home-label { padding-inline: 0; }
+.often-tiles { display: grid; gap: var(--sp-2); }
+.often-tile { display: grid; grid-template-columns: auto minmax(0, 1fr); align-content: center; gap: 0 var(--sp-3); min-width: 0; padding: var(--sp-3); border: var(--bw) solid var(--hair-0); border-radius: var(--r-lg); background: var(--raised); box-shadow: var(--card-shadow); color: var(--ink); font: inherit; text-align: start; transition: background-color var(--dur-fast) var(--ease); }
+.often-tile:hover { background: var(--hover); }
+.often-tile:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.often-tile .mini-kind { grid-row: span 2; }
+.often-name { align-self: end; font-size: var(--fs-title); font-weight: var(--fw-semibold); line-height: var(--lh-tight); }
+
 @container (min-width: 420px) { .wide { display: inline; } }
 @container (min-width: 560px) {
+  .often-tiles { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+  .often-tile { grid-template-columns: minmax(0, 1fr); align-content: start; gap: var(--sp-1); }
+  .often-tile .mini-kind { grid-row: auto; margin-bottom: var(--sp-1); }
   .things { columns: 2; column-gap: var(--sp-4); }
   .dish { grid-template-columns: minmax(200px, 4fr) minmax(0, 7fr); gap: var(--sp-8); }
   .day { grid-template-columns: calc(170px * var(--text-scale)) minmax(0, 1fr); }
@@ -296,4 +315,4 @@ body { color: var(--ink); }
 :root:fullscreen .cook-text { font-size: calc(var(--fs-head) * 2.1); }
 :root:fullscreen .needs strong { font-size: calc(var(--fs-head) * 1.35); }
 :root:fullscreen .needs .need-item { font-size: var(--fs-head); }
-@media (forced-colors: active) { :is(.meal-main, .timer-main):focus-visible { outline-color: Highlight; } .marks i[data-on], .cook-needs li[data-now]::before { background: Highlight; } }
+@media (forced-colors: active) { :is(.meal-main, .timer-main, .often-tile):focus-visible { outline-color: Highlight; } .marks i[data-on], .cook-needs li[data-now]::before { background: Highlight; } }

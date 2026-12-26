@@ -25,7 +25,7 @@ export function AddFiles({ name, files, folders, looking, has, onAdd, onClose }:
     e.preventDefault();
     rows[Math.max(0, Math.min(rows.length - 1, at + (e.key === "ArrowDown" ? 1 : -1)))]?.focus();
   };
-  return <Dialog title={`Add to ${name}`} sub="They stay in their folders." width={520} class="coll-adding" onClose={onClose} first="input"
+  return <Dialog title={`Add to ${name}`} sub="They stay in their folders." width={520} class="coll-adding" typed={[...picked.keys()]} onClose={onClose} first="input"
     footer={<><Button onClick={onClose}>Cancel</Button><Button kind="primary" disabled={!picked.size} onClick={() => onAdd([...picked.values()])}>{picked.size ? `Add ${plural(picked.size, "item")}` : "Add"}</Button></>}>
     {/* biome-ignore lint/a11y/noStaticElementInteractions: the arrow keys go from the field into the list and along it; both are controls of their own. */}
     <div class="coll-choose" onKeyDown={onKey}>
@@ -36,7 +36,7 @@ export function AddFiles({ name, files, folders, looking, has, onAdd, onClose }:
         const entry = { kind: f.kind, name: f.fact.name }, inIt = has(f.path), on = picked.has(f.path);
         return <li key={f.path}><button type="button" aria-pressed={on || inIt} disabled={inIt} title={f.path} onClick={() => toggle(f)}>
           <span class="coll-tick" data-on={on || inIt ? "" : undefined} aria-hidden="true">{(on || inIt) && <Icon name="check" size={11} />}</span>
-          <span class={`ficon tone-${fileTone(entry)}`} aria-hidden="true"><Icon name={fileIcon(entry)} size={14} /></span>
+          <span class="coll-thumb" aria-hidden="true"><span class="coll-paper coll-mark" data-tone={fileTone(entry)}><Icon name={fileIcon(entry)} size={15} /></span></span>
           <span class="coll-row-what"><bdi class="coll-name">{f.fact.name}</bdi><span class="coll-sub"><span>{inIt ? "In it already" : placeOf(f)}</span></span></span></button></li>;
       })}</ul>
       {found.length > shown.length && <p class="coll-quiet">{(found.length - shown.length).toLocaleString("en-US")} more. Type part of a name to find one.</p>}
