@@ -4,7 +4,7 @@ import { BusyButton, Button, Checkbox, Chip, ChipGroup, Dialog, ErrorNote, Field
 import { useEffect, useRef, useState } from "preact/hooks";
 import { explain } from "./api";
 import { toKept } from "./money";
-import { faces, NOWHERE, noteText, type Place, placeProblem, sameName, thingsText } from "./places";
+import { faces, NOWHERE, noteText, type Place, placeProblem, sameName, thingsText } from "./placeList";
 import type { ThingRow } from "./rows";
 import { fold } from "./thing";
 import { Thumb } from "./ThingList";

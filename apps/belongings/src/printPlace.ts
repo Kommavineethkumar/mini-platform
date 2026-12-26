@@ -2,7 +2,7 @@
 // a shadow root, so neither the app's styles nor the paper's reach each other. The same way as Notes, Invoices and Check-in.
 import { fullDate } from "./days";
 import { toKept } from "./money";
-import { type Place, thingsText } from "./places";
+import { type Place, thingsText } from "./placeList";
 
 const PAPER = `
 .p{--i:#1c1f23;--m:#59616b;--h:#dfe3e7;box-sizing:border-box;color:var(--i);font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans",sans-serif;overflow-wrap:anywhere}

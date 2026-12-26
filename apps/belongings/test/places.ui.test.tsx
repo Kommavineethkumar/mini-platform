@@ -5,7 +5,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import manifest from "../manifest.json";
-import { faces, noteText, placeProblem, type Place, placesIn, placeText, sameName } from "../src/places";
+import { faces, noteText, placeProblem, type Place, placesIn, placeText, sameName } from "../src/placeList";
 import { placePaper } from "../src/printPlace";
 import type { ThingRow } from "../src/rows";
 import { fold as foldText } from "../src/thing";

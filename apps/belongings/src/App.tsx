@@ -25,7 +25,7 @@ import { AskDialog, BookDialog, BrokenDialog, CareDialog, CheckDialog, DayDialog
 import { sameHolder } from "./recall";
 import { someText } from "./together";
 import { MoveDialog, PlaceCards, PlaceHead, placeName, RenameDialog } from "./Places";
-import { type Place, placesIn, placeText, thingsText } from "./places";
+import { type Place, placesIn, placeText, thingsText } from "./placeList";
 import { placePaper, printPaper } from "./printPlace";
 import { sayMoney } from "./viewMoney";
 import { SharedList } from "./SharedList";
