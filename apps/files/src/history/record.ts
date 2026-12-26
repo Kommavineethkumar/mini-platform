@@ -75,6 +75,7 @@ const READERS: Record<string, Reader> = {
   "files.folder.create.v1": (_input, out) => ({ kind: "made", items: [{ to: str(out.path), kind: "dir", ...withUndo(out.undo) }] }),
   "files.copy.v1": (_input, out) => ({ kind: "copied", items: [{ ...file(str(out.path), out.undo), from: str(out.from) }] }),
   "files.picture.keep.v1": (_input, out) => ({ kind: "made", items: [file(str(out.path), away(str(out.path)))] }),
+  "files.recording.keep.v1": (_input, out) => ({ kind: "made", items: [file(str(out.path), away(str(out.path)))] }),
   "files.pdf.keep.v1": (_input, out) => ({ kind: "made", items: [file(str(out.path), away(str(out.path)))] }),
   "files.made.keep.v1": (_input, out) => ({ kind: out.replaced === true ? "changed" : "made", items: [file(str(out.path), out.undo)] }),
   "files.rename.v1": (_input, out) => { const from = str(out.from), to = str(out.path); return from === to ? undefined : { kind: "renamed", items: [{ ...file(to, out.undo ?? undoRename(from, to)), from }] }; },

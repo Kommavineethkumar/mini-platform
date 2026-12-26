@@ -26,6 +26,8 @@ export interface PageActs {
   onDetails: () => void;
   onRemind: (o: InvoiceOut) => void;
   onSchedule: (o: InvoiceOut) => void;
+  /** "Remind me": one reminder of Mini's own that opens this invoice again. */
+  onRemindMe: (o: InvoiceOut) => void;
   onRepeat: (o: InvoiceOut) => void;
   /** To the repeating invoice that made it. */
   onRepeating: (id: string) => void;
@@ -120,6 +122,7 @@ export function InvoicePage({ id, version, repeats, onGone, ...on }: PageActs & 
           <MenuItem icon="copy" onClick={pick(() => on.onCopyText(o))}>Copy as text</MenuItem>
           {!draft && !over && <MenuItem icon="edit" onClick={pick(() => on.onEdit(o))}>Edit…</MenuItem>}
           {open && o.due >= today && <MenuItem icon="cal" onClick={pick(() => on.onSchedule(o))}>Put the due day in Schedule</MenuItem>}
+          <MenuItem icon="bell" onClick={pick(() => on.onRemindMe(o))}>Remind me about it…</MenuItem>
           <MenuItem icon="plus" onClick={pick(() => on.onAgain(o, false))}>Use for a new invoice</MenuItem>
           {from ? <MenuItem icon="refresh" onClick={pick(() => on.onForNext(o))}>Use these for the ones that follow</MenuItem> : o.client && o.lines.length > 0 && <MenuItem icon="refresh" onClick={pick(() => on.onRepeat(o))}>Repeat this invoice…</MenuItem>}
           <MenuSep />

@@ -1,0 +1,52 @@
+/* Colours in code (colours/): the swatch before a colour, and its picker. --c is the colour; under a see-through one lies a checked ground. */
+.cm-colour, .cp { --chk-a: color-mix(in srgb, var(--ink) 6%, var(--ground-solid)); --chk-b: color-mix(in srgb, var(--ink) 24%, var(--ground-solid)); --chk: repeating-conic-gradient(var(--chk-b) 0 25%, var(--chk-a) 0 50%) 0 0 / 8px 8px; }
+.ed .cm-colour { display: inline-block; width: .82em; height: .82em; margin-inline: .08em .38em; vertical-align: -.08em; border-radius: var(--r-xs); background: linear-gradient(var(--c), var(--c)), var(--chk); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 26%, transparent); cursor: pointer; transition: transform var(--dur-fast) var(--ease); } /* style-ok: goes with the size of the text it stands in */
+.ed .cm-colour:hover, .ed .cm-colour.held { transform: scale(1.22); }
+.ed .cm-colour-now { border-radius: var(--r-2xs); background: color-mix(in srgb, var(--accent) 14%, transparent); }
+
+.cp { display: flex; flex-direction: column; gap: var(--sp-25); padding: var(--sp-25); outline: none; }
+.cp-plane { position: relative; height: 132px; border-radius: var(--r-md); background: linear-gradient(to top, black, transparent), linear-gradient(to right, white, transparent), var(--hue); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 14%, transparent); cursor: crosshair; touch-action: none; } /* style-ok: the colours of a colour space, or of a mark that shows on every one */
+.cp-knob { position: absolute; width: 14px; height: 14px; border: 2px solid white; border-radius: var(--r-round); background: var(--solid); outline: 1px solid color-mix(in srgb, black 45%, transparent); translate: -50% -50%; pointer-events: none; } /* style-ok: the colours of a colour space, or of a mark that shows on every one */
+:is(.cp-plane, .cp-was, .cp-dot):focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.cp-lines { display: flex; align-items: center; gap: var(--sp-25); }
+.cp-was { flex: none; display: flex; width: 38px; height: 38px; padding: 0; overflow: hidden; border: 0; border-radius: var(--r-md); background: var(--chk); box-shadow: 0 0 0 1px color-mix(in srgb, var(--ink) 16%, transparent); cursor: pointer; }
+.cp-was:disabled { cursor: default; opacity: 1; }
+/* The one it had on the left, the one it has on the right. */
+.cp-was span { flex: 1; background: linear-gradient(to right, var(--was) 50%, var(--c) 50%); }
+.cp-ranges { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-25); }
+.cp-ranges input { appearance: none; width: 100%; height: 12px; margin: 0; border-radius: var(--r-pill); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 14%, transparent); cursor: pointer; }
+.cp-hue { --at: var(--hue); background: linear-gradient(to right, red, yellow, lime, cyan, blue, magenta, red); } /* style-ok: the colours of a colour space, or of a mark that shows on every one */
+.cp-alpha { --at: var(--solid); background: linear-gradient(to right, transparent, var(--solid)), var(--chk); }
+.cp-ranges input::-webkit-slider-runnable-track { height: 100%; border: 0; background: none; }
+.cp-ranges input::-webkit-slider-thumb { appearance: none; width: 14px; height: 14px; margin-top: -1px; border: 2px solid white; border-radius: var(--r-round); background: var(--at); outline: 1px solid color-mix(in srgb, black 45%, transparent); } /* style-ok: the colours of a colour space, or of a mark that shows on every one */
+.cp-ranges input:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.cp .mini-seg { width: 100%; }
+.cp .mini-seg > button { flex: 1; justify-content: center; }
+
+.cp-reads { display: flex; align-items: center; gap: var(--sp-2); min-height: calc(34px * var(--text-scale)); }
+.cp-aa { flex: none; display: grid; place-items: center; width: 34px; height: 30px; border-radius: var(--r-sm); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 16%, transparent); font-size: var(--fs-title); font-weight: var(--fw-semibold); }
+.cp-aa.white { background: white; } /* style-ok: the colours of a colour space, or of a mark that shows on every one */
+.cp-aa.black { background: black; } /* style-ok: the colours of a colour space, or of a mark that shows on every one */
+.cp-words { flex: 1; min-width: 0; display: flex; flex-direction: column; font-size: var(--fs-sm); color: var(--ink); }
+.cp-sub { color: var(--muted); font-size: var(--fs-meta); }
+.cp-on { flex: 1; display: flex; align-items: center; gap: var(--sp-2); }
+.cp-grade { display: flex; flex-direction: column; font-size: var(--fs-body); font-weight: var(--fw-semibold); line-height: 1.2; font-variant-numeric: tabular-nums; }
+.cp-words + .cp-grade { align-items: flex-end; }
+.cp-grade small { font-size: var(--fs-micro); font-weight: var(--fw-normal, 400); white-space: nowrap; color: var(--muted); }
+.cp-grade.ok { color: var(--ok-ink); }
+.cp-grade.warn { color: var(--warn-ink); }
+.cp-grade.bad { color: var(--danger-ink); }
+
+.cp-label { margin-bottom: var(--sp-15); font-size: var(--fs-meta); color: var(--muted); }
+.cp-dots { display: grid; grid-template-columns: repeat(auto-fill, 22px); justify-content: space-between; gap: var(--sp-15) var(--sp-05); }
+/* Fills a short last row, so its dots stand under the ones above. */
+.cp-dot { width: 22px; height: 22px; padding: 0; border: 0; border-radius: var(--r-sm); background: linear-gradient(var(--c), var(--c)), var(--chk); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 18%, transparent); cursor: pointer; transition: transform var(--dur-fast) var(--ease); }
+.cp-dot:hover { transform: scale(1.12); }
+.cp-dot[aria-pressed="true"] { outline: 2px solid var(--accent); outline-offset: 1px; }
+:root[data-motion="reduced"] :is(.ed .cm-colour, .cp-dot) { transition: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) :is(.ed .cm-colour, .cp-dot) { transition: none; } }
+@media (forced-colors: active) {
+  .ed .cm-colour, .cp-plane, .cp-knob, .cp-was, .cp-was span, .cp-ranges input, .cp-dot, .cp-aa { forced-color-adjust: none; }
+  .ed .cm-colour, .cp-dot, .cp-was, .cp-plane { border: 1px solid CanvasText; }
+  .cp-dot[aria-pressed="true"], .ed .cm-colour-now { outline: 2px solid Highlight; }
+}

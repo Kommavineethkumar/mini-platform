@@ -10,17 +10,17 @@ import { GoalPage } from "./GoalPage";
 import { GoalSpark } from "./GoalChart";
 import { aimWords, amount, bareAmount, endWords, goalsHeadline, isOpen, isOver, isQuiet, isUnderWay, leftWords, longWords, daysQuiet, nowWords, periodWords, talkedWords, timeGone, type Goal } from "./goals";
 import { SurePill, Track } from "./GoalSays";
-import { pickable, thereOf, useOtherGoals } from "./otherGoals";
+import { pickable, standsFor, thereOf, useOtherGoals, type Other } from "./otherGoals";
 import type { Client } from "./service";
 import type { Goals, Outcome, TakeBack } from "./useGoals";
 import { usePeople } from "./usePeople";
 import "./goals.css";
 
-type Doing = { what: "add" } | { what: "edit" | "say" | "finish"; id: string };
+type Doing = { what: "add"; /** The goal that was handed over on Home. */ from?: Other } | { what: "edit" | "say" | "finish"; id: string };
 const capital = (s: string): string => s.charAt(0).toLocaleUpperCase() + s.slice(1);
 
 /** `opened`: the goal whose page shows, null for the list. `latest`: this person's newest check-in. `onOpenCheckin`: goes to it in the list. */
-export function GoalsPage({ goals, ctx, client, feed, opened, latest, start, onOpened, onOpenCheckin }: { goals: Goals; ctx: Context; client: Client; feed: Update[] | null; opened: string | null; latest: Update | null; /** Opened to say where the goal is. */ start?: "say"; onOpened(id: string | null): void; onOpenCheckin(id: string): void }) {
+export function GoalsPage({ goals, ctx, client, feed, opened, latest, start, handed, onHanded, onOpened, onOpenCheckin }: { goals: Goals; ctx: Context; client: Client; feed: Update[] | null; opened: string | null; latest: Update | null; /** Opened to say where the goal is. */ start?: "say"; /** A goal somebody wants to use here, from Home; `onHanded` once it is taken up. */ handed?: Other | null; onHanded?(): void; onOpened(id: string | null): void; onOpenCheckin(id: string): void }) {
   const [now] = useState(() => Date.now()), [doing, setDoing] = useState<Doing | null>(() => start && opened ? { what: start, id: opened } : null);
   const [said, setSaid] = useState(""), [undo, setUndo] = useState<{ back: TakeBack; to: string | null } | null>(null), [problem, setProblem] = useState<string | null>(null);
   const root = useRef<HTMLElement>(null), list = useRef<HTMLDivElement>(null), from = useRef<string | null>(null);
@@ -40,13 +40,20 @@ export function GoalsPage({ goals, ctx, client, feed, opened, latest, start, onO
     if (why) { setProblem(why); setUndo(what); return; }
     setSaid("It is as it was."); if (what.to !== opened) onOpened(what.to);
   };
+  // Used here already, it opens; else the form opens with it, and nothing is kept before Add goal.
+  useEffect(() => {
+    if (!handed || !goals.ready) return;
+    const there = standsFor(goals.goals, handed);
+    if (there) open(there.id); else if (goals.canWrite) { calm(); setDoing({ what: "add", from: handed }); }
+    onHanded?.();
+  }, [handed, goals.ready]);
   const status = <div class="goal-status-box"><p class="goal-status muted lab-small"><span role="status">{said}</span>{undo && <LinkButton onClick={() => void putBack()}>Undo</LinkButton>}</p><ErrorNote error={problem} />{goals.lost && <p class="muted" role="alert">{goals.lost}</p>}</div>;
 
   const way = goals.goals.filter(x => isUnderWay(x, today)), ahead = goals.goals.filter(x => isOpen(x) && !isUnderWay(x, today)), ended = goals.goals.filter(x => !isOpen(x)).sort((a, b) => (b.end?.at ?? 0) - (a.end?.at ?? 0));
   const groups = [...new Map(way.map(x => [`${x.from} ${x.to}`, x])).values()].map(p => ({ p, items: way.filter(x => x.from === p.from && x.to === p.to) }));
   useListMotion(list, goals.goals.map(x => x.id), { selector: "[data-goal]" });
   const at = doing && doing.what !== "add" ? goals.goals.find(x => x.id === doing.id) : undefined;
-  const dialog = doing?.what === "add" || (doing?.what === "edit" && at) ? <GoalEdit goals={goals} goal={at ?? null} others={pickable(others, goals.goals)} people={people} now={now} onClose={() => setDoing(null)} onDone={out => did(at ? "The goal is changed." : "The goal is added.", out, at ? opened : out.id)} />
+  const dialog = doing?.what === "add" || (doing?.what === "edit" && at) ? <GoalEdit goals={goals} goal={at ?? null} others={pickable(others, goals.goals)} handed={doing.what === "add" ? doing.from : undefined} people={people} now={now} onClose={() => setDoing(null)} onDone={out => did(at ? "The goal is changed." : "The goal is added.", out, at ? opened : out.id)} />
     : doing?.what === "say" && at ? <GoalSay goals={goals} goal={at} there={thereOf(at.link, others)} latest={latest} now={now} onClose={() => setDoing(null)} onDone={out => did("Saved.", out, opened)} />
     : doing?.what === "finish" && at ? <GoalFinish goals={goals} goal={at} now={now} onClose={() => setDoing(null)} onDone={out => did(out.id === at.id ? "The goal is finished." : "It goes on here.", out, out.id)} /> : null;
 

@@ -5,6 +5,7 @@ import { BOOKMARK_KEY, CHECKPOINT_PREFIX, MAX_CHECKPOINTS, MAX_CHECKPOINT_TOTAL,
 import { madeActions, type MadeActions } from "./made/actions";
 import { MAX_PDF_BYTES, isPdfHead, pdfName } from "./keepPdf";
 import { MAX_PICTURE_BYTES, PICTURES_FOLDER, type PictureType, bytesOf, firstBytes, isPictureType, kindWord, pictureName, pictureSource, pictureTypeOf } from "./pictures/keep";
+import { RECORDINGS_FOLDER, isRecordingType, recordingName, recordingTypeOf, type RecordingType } from "./recordings/keep";
 import { joinPath, parentPath, pathSafety, requireLeafName, requireSafePath, WORKSPACE } from "./policy";
 import { PINS_KEY, readPins } from "./start/pins";
 import { movedViews, VIEWS_KEY } from "./views/keep";
@@ -47,6 +48,8 @@ export type FilesActions = TidyActions & WriteManyActions & KeepActions & PageFi
   "files.trash.empty.v1": { input: undefined; output: { removed: number } };
   "files.copy.v1": { input: { path: string; to?: string; addToName?: string }; output: { path: string; from: string; files: number; bytes: number; skipped: number; undo?: FilesUndo } };
   "files.move.v1": { input: { path: string; to: string; name?: string; makeFolder?: boolean }; output: { path: string; from: string; text: string; trackingIncomplete?: true; undo?: FilesUndo } };
+  "files.recording.keep.v1": { input: { name: string; mediaType: RecordingType; data: string }; output: { path: string; name: string; bytes: number } };
+  "files.recording.read.v1": { input: { path: string }; output: { path: string; mediaType: RecordingType; data: string; bytes: number } };
   "files.picture.keep.v1": { input: { name: string; mediaType: PictureType; data: string; source?: { url?: string; title?: string } }; output: { path: string; name: string; bytes: number } };
   "files.pdf.keep.v1": { input: { beside: string; name: string; data: string }; output: { path: string; name: string; bytes: number } };
   "files.picture.read.v1": { input: { path: string }; output: { path: string; mediaType: PictureType; data: string; bytes: number } };
@@ -483,6 +486,27 @@ const collections = collectionActions({ stat, list: listWire, itemPath: (input) 
 const words = wordsActions({ stat, hostPath, outsideTrash: requireOutsideTrash });
 const searchInside = insideActions({ list: listWire, outsideTrash: requireOutsideTrash, leftOut: (path) => pathSafety(path).blocked || inTrash(path), fold: foldSearchCase, read: words.read });
 
+/** Writes a kept file into a folder at the top of the workspace under a free name. It never replaces one. */
+async function keepIn(ctx: WorkerCtx, at: string, what: string, name: string, data: string, source: unknown, damaged: () => Error): Promise<{ path: string; name: string; bytes: number }> {
+  const folder = await stat(ctx, at);
+  if (folder.exists && folder.kind !== "dir") throw coded("conflict", `${what} are kept in a folder named ${at}, but this workspace has a file with that name. Rename the file first.`);
+  if (!folder.exists) await ctx.cap("host.fs", "mkdir", { path: hostPath(at), recursive: true });
+  for (let attempt = 0; ; attempt++) {
+    const free = nextFreeName(name, (await listWire(ctx, at)).map((e) => e.name)), path = requireOutsideTrash(joinPath(at, free));
+    try {
+      // "create" never replaces, and the host decodes the whole file before it makes it.
+      await ctx.cap("host.fs", "create", { path: hostPath(path), content: data, encoding: "base64" });
+      await origins.note(ctx, { path, ...origins.page(source as never), by: keeper(ctx), size: bytesOf(data) });
+      return { path, name: free, bytes: bytesOf(data) };
+    } catch (error) {
+      const failure = error as { code?: unknown; message?: unknown } | null;
+      if (failure?.code === "invalid_input" && /base64/i.test(String(failure.message))) throw damaged();
+      // Something took the name first: nothing was written under it, so try the next one.
+      if (attempt >= 4 || !(await stat(ctx, path)).exists) throw error;
+    }
+  }
+}
+
 const files = defineWorker<Omit<FilesActions, keyof HistoryActions>>({
   ...handle.actions,
   ...words.actions,
@@ -905,25 +929,36 @@ const files = defineWorker<Omit<FilesActions, keyof HistoryActions>>({
     const head = data.length % 4 ? null : firstBytes(data, 16);
     if (!head) throw damaged();
     if (pictureTypeOf(head) !== type) throw coded("invalid_input", `This is not a ${kindWord(type)} picture, so it was not kept.`);
-    const folder = await stat(ctx, PICTURES_FOLDER);
-    if (folder.exists && folder.kind !== "dir") throw coded("conflict", `Pictures are kept in a folder named ${PICTURES_FOLDER}, but this workspace has a file with that name. Rename the file first.`);
-    if (!folder.exists) await ctx.cap("host.fs", "mkdir", { path: hostPath(PICTURES_FOLDER), recursive: true });
-    const name = pictureName(input.name, type, source.title);
-    for (let attempt = 0; ; attempt++) {
-      const free = nextFreeName(name, (await listWire(ctx, PICTURES_FOLDER)).map((e) => e.name));
-      const path = requireOutsideTrash(joinPath(PICTURES_FOLDER, free));
-      try {
-        // "create" never replaces, and the host decodes the whole picture before it makes the file.
-        await ctx.cap("host.fs", "create", { path: hostPath(path), content: data, encoding: "base64" });
-        await origins.note(ctx, { path, ...origins.page(input.source), by: keeper(ctx), size: bytesOf(data) });
-        return { path, name: free, bytes: bytesOf(data) };
-      } catch (error) {
-        const failure = error as { code?: unknown; message?: unknown } | null;
-        if (failure?.code === "invalid_input" && /base64/i.test(String(failure.message))) throw damaged();
-        // Something took the name first: nothing was written under it, so try the next one.
-        if (attempt >= 4 || !(await stat(ctx, path)).exists) throw error;
-      }
-    }
+    return keepIn(ctx, PICTURES_FOLDER, "Pictures", pictureName(input.name, type, source.title), data, input.source, damaged);
+  },
+
+  async "files.recording.keep.v1"(input, ctx) {
+    if (typeof input?.name !== "string") throw coded("invalid_input", "Give the recording a name.");
+    const type: unknown = input.mediaType, data: unknown = input.data;
+    if (!isRecordingType(type)) throw coded("invalid_input", "Files keeps WebM, Ogg and MP4 sound recordings. This is another kind of file.");
+    if (typeof data !== "string" || !data) throw coded("invalid_input", "There is no recording to keep.");
+    if (bytesOf(data) > MAX_PICTURE_BYTES) throw coded("invalid_input", `This recording is larger than ${formatBytes(MAX_PICTURE_BYTES)}, the most Files can keep.`);
+    const damaged = () => coded("invalid_input", "This recording arrived damaged, so it was not kept.");
+    const head = data.length % 4 ? null : firstBytes(data, 16);
+    if (!head) throw damaged();
+    if (recordingTypeOf(head) !== type) throw coded("invalid_input", "This is not the kind of recording it says it is, so it was not kept.");
+    return keepIn(ctx, RECORDINGS_FOLDER, "Recordings", recordingName(input.name, type), data, undefined, damaged);
+  },
+
+  async "files.recording.read.v1"(input, ctx) {
+    const path = requireOutsideTrash(input?.path);
+    if (!path) throw coded("invalid_input", "Name the recording to read.");
+    const meta = await stat(ctx, path);
+    if (!meta.exists) throw coded("not_found", `${path} no longer exists.`);
+    if (meta.kind !== "file") throw coded("invalid_input", `${path} is not a recording.`);
+    if ((meta.size ?? 0) > MAX_PICTURE_BYTES) throw coded("invalid_input", `${path} is larger than ${formatBytes(MAX_PICTURE_BYTES)}, the most Files can play here.`);
+    // The start first, so a file that is not a recording is never handed over, or read whole.
+    const start = await ctx.cap<{ data?: string; content?: string }>("host.fs", "read", { path: hostPath(path), offset: 0, length: 16, encoding: "base64" });
+    const mediaType = recordingTypeOf(firstBytes(start.data ?? start.content ?? "", 16));
+    if (!mediaType) throw coded("invalid_input", `${path} is not a WebM, Ogg or MP4 recording.`);
+    const { content } = await ctx.cap<{ content: string }>("host.fs", "read", { path: hostPath(path), encoding: "base64" });
+    if (recordingTypeOf(firstBytes(content, 16)) !== mediaType) throw coded("conflict", `${path} changed while it was being read. Try again.`);
+    return { path, mediaType, data: content, bytes: bytesOf(content) };
   },
 
   async "files.pdf.keep.v1"(input, ctx) {
