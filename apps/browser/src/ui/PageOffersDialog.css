@@ -18,7 +18,7 @@
 .po-group .po-note { padding-top: var(--sp-2); }
 .po-said { flex: 1; min-width: 0; color: var(--muted); font-size: var(--fs-sm); overflow-wrap: anywhere; }
 /* In a narrow pane the buttons go under the words, so names keep their room. */
-@container offers (max-width: 420px) {
+@container offers (max-width: 32.31em) {
   .po-row { flex-wrap: wrap; }
   .po-words { flex-basis: calc(100% - 40px); }
   .po-acts { flex: 1 1 100%; max-width: none; justify-content: flex-start; margin-left: var(--sp-4); padding-left: var(--sp-3); }

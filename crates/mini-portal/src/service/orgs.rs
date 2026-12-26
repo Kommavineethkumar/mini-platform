@@ -1254,6 +1254,9 @@ pub struct WorkspacePatch {
     pub description: Option<String>,
     #[serde(default, deserialize_with = "double_option")]
     pub lead_user_id: Option<Option<String>>,
+    /// What the sender saw in the fields it changes ([`super::still_as_shown`]).
+    #[serde(default)]
+    pub base: Option<Value>,
 }
 
 pub const WS_DESCRIPTION_MAX: usize = 2000;
@@ -1264,7 +1267,7 @@ pub use super::projects::{
 };
 use super::projects::list_projects_inner;
 
-pub fn patch_workspace(tx: &mut Tx<'_>, user: &User, id: &str, p: WorkspacePatch) -> MiniResult<Value> {
+pub fn patch_workspace(tx: &mut Tx<'_>, user: &User, id: &str, mut p: WorkspacePatch) -> MiniResult<Value> {
     let mut w = find_ws(tx, id)?;
     perm::require(
         tx,
@@ -1272,6 +1275,12 @@ pub fn patch_workspace(tx: &mut Tx<'_>, user: &User, id: &str, p: WorkspacePatch
         Perm::ManageWorkspace,
         &Target::Workspace(w.id.clone()),
     )?;
+    let description = super::merge_text(p.base.as_ref(), "description", &mut p.description, &w.description);
+    super::still_as_shown(p.base.as_ref(), "this workspace", [
+        ("name", p.name.as_ref().map(|v| json!(v.trim())), json!(w.name)),
+        ("description", description, json!(w.description)),
+        ("leadUserId", p.lead_user_id.as_ref().map(|v| json!(v)), json!(w.lead_user_id)),
+    ])?;
     if let Some(n) = p.name {
         w.name = clean_name(&n, "Workspace name")?;
     }

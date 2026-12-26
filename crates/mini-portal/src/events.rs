@@ -2148,6 +2148,12 @@ impl EventHub {
     pub fn publish_message_pinned(&self, d: MessageDraft) {
         self.publish_about_message("message.pinned", d);
     }
+
+    /// `message.polled`: a poll was voted on or closed. It says which message, never who or what they chose, and names no actor:
+    /// beside the totals before and after, a name would say how that person voted in a private poll.
+    pub fn publish_message_polled(&self, d: MessageDraft) {
+        self.publish_about_message("message.polled", MessageDraft { actor_id: String::new(), ..d });
+    }
     /// `message.changed`: its author corrected a message or took it back. It says which message, not what it says now. The
     /// old words also leave the log: whoever replays its `message.created` is told to read the message, as for a long one.
     pub fn publish_message_changed(&self, d: MessageDraft) {
@@ -2182,7 +2188,7 @@ impl EventHub {
             kind,
             audience: Audience::Message(d.conversation_id.clone(), d.seq),
             at: now_ms(),
-            actor_id: Some(d.actor_id),
+            actor_id: (!d.actor_id.is_empty()).then_some(d.actor_id),
             target_kind: std::borrow::Cow::Borrowed("conversation"),
             target_id: d.conversation_id,
             workspace_id: d.workspace_id,

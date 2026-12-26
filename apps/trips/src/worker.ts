@@ -5,7 +5,7 @@ import type { LauncherAnswer, WidgetChoice, WidgetData } from "@mini/types";
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import { isStill, leftAs } from "@mini/sdk/undo";
 import { type Also, besideChanged, besideGone, besideNew, follow, type Invoke, putOn, takeOff } from "./alongside";
-import { nextWidget, openScreen, tripChoices, type Glimpse } from "./cards";
+import { nextWidget, findScreen, openScreen, tripChoices, type Glimpse } from "./cards";
 import {
   compareTrips, duplicate, emptyContents, findTrip, full, isAhead, isTheirs, line, linkKey, movedAlong, NAME_MAX, parseDay, parsePackLine, parsePlanLine, noteChanged, pickByName, plural, problem, rowOf, setAside, takeOut, TRIPS_MAX, turnBack, withBooking, withPack, withPlan, withTrip, written,
   bringsOf, FOR_MAX, forSelf, type Booking, type BookingFields, type Contents, type PackFields, type PackItem, type PlanFields, type PlanItem, type Teammate, type Trip, type TripFields, type TripRow, type TripTeam, type Todo,
@@ -18,6 +18,7 @@ import { datesOut, type DatesOut } from "./dates";
 import { tripDates } from "./forSchedule";
 import { keptTrips } from "./kept";
 import { nextTrip, type NextOut } from "./nextTrip";
+import { nightsOf, type Nights } from "./nights";
 import { EXTRAS, groupsOf, missing, NIGHTS_MAX, progressOf, suggest, usualGroup, type Answers, type Packable, type PackGroup, type Progress } from "./packs";
 import { fromBrowser, linkPage, newsSeen, onlyItself, onlyPerson, type PageOut, pagesFor, tellOfPages } from "./pageStore";
 import { peopleOf, type Someone } from "./people";
@@ -55,7 +56,7 @@ type Covered = Omit<BookingOut, "code" | "place" | "phone" | "note">;
  *  and phone number stay with the person, and whom it is for (none for everyone who goes). `forMe` adds the person to those, or takes
  *  them off; `instead` takes it from somebody else who said that they will book it. */
 interface OnShared { onlyMe?: boolean; bookedBy?: string; willBook?: string; for?: string[]; freeSeats?: number }
-export interface TripOut extends Layout { today: string; trip: TripRow; bookings: BookingOut[]; packing: Progress & { groups: PackGroup[] }; /** What has to be done before it, when there is any. */ todo?: TodoOut[]; /** On a shared trip. */ people?: Someone[]; bring?: BringOut[]; /** On a shared trip that has none yet: the ones that were suggested. */ dates?: DatesOut[]; /** On a shared trip: how each of them gets there, or home. */ coming?: Coming }
+export interface TripOut extends Layout { today: string; trip: TripRow; bookings: BookingOut[]; packing: Progress & { groups: PackGroup[] }; /** Where the person sleeps, once a stay or a night on the way is booked. */ nights?: Nights[]; /** What has to be done before it, when there is any. */ todo?: TodoOut[]; /** On a shared trip. */ people?: Someone[]; bring?: BringOut[]; /** On a shared trip that has none yet: the ones that were suggested. */ dates?: DatesOut[]; /** On a shared trip: how each of them gets there, or home. */ coming?: Coming }
 export interface TripList { today: string; trips: TripRow[]; next?: { id: string; plan: Entry[]; packing: Progress; /** How many things the person still has to book. */ toBook?: number; /** The same for what has to be done before it. */ toDo?: number }; deleted: { id: string; name: string; when: string }[] }
 export interface Lists { lists: { id: string; name: string; count: number }[]; trips: { id: string; name: string; dates?: string; count: number }[] }
 export type StartFrom = { from: "questions"; nights?: number; weather?: Answers["weather"]; plane?: boolean; extras?: string[] } | { from: "trip" | "list"; source: string };
@@ -101,6 +102,7 @@ export type Actions = FileActions & {
   "trips.widget.next.v1": { input: { trip?: string }; output: WidgetData };
   "trips.widget.trips.v1": { input: { trip?: string }; output: { choices: WidgetChoice[]; none?: string } };
   "trips.launcher.open.v1": { input: { query?: string }; output: LauncherAnswer };
+  "trips.launcher.find.v1": { input: { query?: string }; output: LauncherAnswer };
 };
 
 const LISTS_MAX = 30;
@@ -282,11 +284,12 @@ export default defineWorker<Actions>({
     const day = today(), row = await which(ctx, input?.trip), open = input?.bookings === true;
     const { trip, contents: c } = await openTrip(ctx, row.id), self = trip.team?.self.id;
     // What the person put on the plan themselves goes without their name.
-    const coming = comingOf(trip, c, day), l = layOut(row, { ...c, plan: c.plan.map(({ by, ...p }) => (by && by.id !== self ? { ...p, by } : p)) }, day, self), show = open ? (e: Entry) => e : (e: Entry) => (e.kind === "item" ? e : bare(e));
+    const coming = comingOf(trip, c, day), nights = !trip.team || trip.team.going.some((g) => g.id === self) ? nightsOf(trip, c.bookings, self) : [], l = layOut(row, { ...c, plan: c.plan.map(({ by, ...p }) => (by && by.id !== self ? { ...p, by } : p)) }, day, self), show = open ? (e: Entry) => e : (e: Entry) => (e.kind === "item" ? e : bare(e));
     return {
       today: day, trip: row, days: l.days.map((d) => ({ ...d, entries: d.entries.map(show) })), outside: l.outside.map(show), ideas: l.ideas,
       bookings: [...c.bookings].sort(byStart).map((b) => outOf(b, day, self)).map((b) => (open ? b : covered(b))),
       packing: { ...progressOf(c.packing), groups: groupsOf(c.packing) },
+      ...(nights.length ? { nights } : {}),
       ...(c.todo.length ? { todo: [...c.todo].sort(byDue).map((t) => todoOut(t, trip.team)) } : {}),
       ...(trip.team ? { people: peopleOf(trip, c), bring: c.bring.map(({ by: _by, who, ...b }): BringOut => ({ ...b, ...(who ? { who: who.id } : {}) })), ...(!trip.from && c.dates.length ? { dates: datesOut(c.dates, trip.team.self.id, day) } : {}), ...(coming ? { coming } : {}) } : {}),
     };
@@ -597,5 +600,12 @@ export default defineWorker<Actions>({
     const day = today(), all = await readTrips(ctx), teams = teamsOf(all), rows = all.map((t) => rowOf(t, day)).sort(compareTrips).slice(0, RECENT);
     const inside = await readIn(ctx, rows.map((r) => r.id));
     return openScreen(rows.map((r) => glimpse(r, inside.get(r.id) ?? emptyContents(), day, teams.get(r.id))), day, ctx.actor.kind === "user");
+  },
+
+  // Every trip, however long ago, and what is in it.
+  async "trips.launcher.find.v1"(input, ctx) {
+    const day = today(), all = await readTrips(ctx), teams = teamsOf(all), rows = all.map((t) => rowOf(t, day)).sort(compareTrips), inside = await readIn(ctx, rows.map((r) => r.id));
+    const trips = rows.map((r) => { const c = inside.get(r.id) ?? emptyContents(); return { glimpse: glimpse(r, c, day, teams.get(r.id)), plan: c.plan }; });
+    return findScreen(trips, typeof input?.query === "string" ? input.query.slice(0, 200) : "", day, ctx.actor.kind === "user");
   },
 });

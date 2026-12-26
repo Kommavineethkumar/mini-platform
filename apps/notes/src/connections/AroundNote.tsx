@@ -118,7 +118,7 @@ export function AroundNote({ lib, about, trail, setTrail, go, back, openAt, setV
 
   if (!around) return <div class="center"><Empty icon="link" title="No notes yet" sub="Once you have a few notes, this shows how they link to each other." /></div>;
   const { note } = around;
-  const past = trail.slice(0, -1), crumbs = past.slice(-3), returns = past.length > 0 || !!stop?.tidy;
+  const past = trail.slice(0, -1), crumbs = past.slice(-3), returns = past.length > 0 || !!stop?.tidy || !!stop?.map;
 
   const card = (n: Neighbour, side: "into" | "out") => {
     const name = side === "out" && twice.has(n.note.id) ? `${n.note.id}:out` : n.note.id, tie = `${side}:${n.note.id}`, first = n.links[0];

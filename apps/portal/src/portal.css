@@ -1262,3 +1262,5 @@ details > summary:focus-visible { outline: 2px solid var(--focus-ring); outline-
 .pt-apps > .muted { font-size: var(--fs-meta); }
 .pt-apps > .chip.mini-chip { gap: var(--sp-1); }
 .pt-apps > .chip.pt-apps-more:not(:hover, :active) { background: transparent; color: var(--muted); }
+/* A project's name on its card. */
+.portal-cardname { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; max-width: 100%; font-weight: var(--fw-semibold); font-size: var(--fs-title); line-height: var(--lh-tight); overflow-wrap: anywhere; }

@@ -73,7 +73,9 @@ describe("What changed", () => {
     fx.appsAt.mockResolvedValue([{ id: NOTES, name: "Notes", enabled: false }]);
     room = [told(NOTES, "note:1", "ben", HOUR, [])];
     await show();
-    expect(rows()).toEqual([expect.stringMatching(/^not to press: note:1Ben changed it · Notes is turned off in this project/)]);
+    expect(rows()).toEqual([expect.stringMatching(/^not to press: note:1Ben changed it · Notes/)]);
+    // Why, once for the app, under the list.
+    expect(root.textContent).toContain("Notes is turned off in this project, so what changed in it does not open from here.");
   });
 
   it("says so when a list cannot be read, keeps the rest, and tries again", async () => {
