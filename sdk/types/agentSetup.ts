@@ -46,7 +46,7 @@ export type PanelPart = "targets" | "fill" | "indicators" | "choices" | "assumed
 export const PANEL_PARTS: readonly PanelPart[] = ["targets", "fill", "indicators", "choices", "assumed", "saw", "varies", "learned"];
 
 /** A part of the way from the request to the result: a station on the chat's canvas. The Agent says when it comes to one. */
-export interface Stage { id: string; label: string; /** What happens there, for the Agent and the person. */ about?: string }
+export interface Stage { id: string; label: string; /** What happens there, for the Agent and the person. */ about?: string; /** The object of the board kit that stands for it, by name: "dial", "wrench". */ art?: string }
 
 /** Something the person turns while the Agent works. It is an instruction in the setup's own words, and never a permission. */
 export type Control = { id: string; label: string; /** What it changes, in a few words. */ about?: string } & (
@@ -120,7 +120,7 @@ export function readIndicator(x: unknown, used: Set<string>): Indicator | undefi
 
 export function readStage(x: unknown, used: Set<string>): Stage | undefined {
   const label = line(isRecord(x) ? x.label : x, 28), about = isRecord(x) ? line(x.about, SPEC_LIMITS.how) : "";
-  return label ? { id: unique(slug(isRecord(x) && typeof x.id === "string" && x.id ? x.id : label), used), label, ...(about ? { about } : {}) } : undefined;
+  return label ? { id: unique(slug(isRecord(x) && typeof x.id === "string" && x.id ? x.id : label), used), label, ...(about ? { about } : {}), ...(isRecord(x) && typeof x.art === "string" && /^[a-z][a-z-]{1,19}$/.test(x.art) ? { art: x.art } : {}) } : undefined;
 }
 
 const finite = (x: unknown): number | undefined => (typeof x === "number" && Number.isFinite(x) ? x : undefined);

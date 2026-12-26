@@ -13,6 +13,8 @@ import type { Controller, UiState } from "../../controller";
 import { workSpec } from "../panelActions";
 import { DeckCardView, type CardHost } from "./Cards";
 import { Instruments } from "./Instruments";
+import { artOf } from "./kitArt";
+import { WorkPicture } from "./Picture";
 import { Rail } from "./Rail";
 import "../work.css";
 import "../together.css";
@@ -49,7 +51,7 @@ function useLines(world: { current: HTMLElement | null }, key: string): { w: num
 }
 
 function Post({ s, n, h, runs, onStop, onGo }: { s: Station; n: number; h: CardHost; runs: ReadonlyMap<string, Run>; onStop: (on: boolean) => void; onGo: () => void }) {
-  const [all, setAll] = useState(false), shown = all ? s.steps : s.steps.slice(-TRAIL), rest = s.steps.length - shown.length;
+  const name = h.w.art?.[s.stage.id] ?? s.stage.art, art = name ? artOf(name, h.w.kit) : "", [all, setAll] = useState(false), shown = all ? s.steps : s.steps.slice(-TRAIL), rest = s.steps.length - shown.length;
   return (
     <div class="dk-column" data-station={s.stage.id}>
       {n > 0 && (
@@ -57,6 +59,7 @@ function Post({ s, n, h, runs, onStop, onGo }: { s: Station; n: number; h: CardH
       )}
       <section class="dk-post" data-state={s.state} aria-label={`${s.stage.label}${WORDS[s.state] ? `, ${WORDS[s.state]}` : ""}`}>
         <div class="dk-post-top">
+          {art && <img class="dk-art" src={art} width={40} height={42} alt="" draggable={false} />}
           <span class="dk-mark" aria-hidden="true">{s.state === "done" ? <Icon name="check" size={12} /> : s.state === "asks" || s.state === "held" ? <Icon name="hand" size={12} /> : n + 1}</span>
           <h2>{s.stage.label}</h2>
           {s.times > 1 && <Pill>{s.times} times</Pill>}
@@ -88,17 +91,19 @@ export function DeckPage({ c, s, setup, onSay }: { c: Controller; s: UiState; se
   const seen = useMemo(() => (spec && at ? signsNow(spec, at.w) : []), [spec, at?.w]);
   const lines = useLines(world, `${deck?.stations.map((x) => `${x.state}${x.cards.map((k) => k.key).join()}${x.steps.length}`).join("|")}`);
   // The station it is at comes into sight when it moves on, and not while the person looks elsewhere on the same one.
-  const here = deck?.at, asks = deck?.now?.ask?.request ?? deck?.now?.review?.request;
+  const here = deck?.at, held = at?.w.heldAt, asks = deck?.now?.ask?.request ?? deck?.now?.review?.request;
   useEffect(() => {
     const g = ground.current, el = g?.querySelector<HTMLElement>(`[data-station="${here}"]`);
     if (!g || !el) return;
-    const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
-    g.scrollTo({ left: Math.max(0, el.offsetLeft * zoom - 72), behavior: still ? "auto" : "smooth" });
-  }, [here, asks]);
+    const still = matchMedia("(prefers-reduced-motion: reduce)").matches, top = Math.max(0, el.offsetTop * zoom - 60);
+    // Whoever looks at the picture goes on doing so, until something waits for them.
+    const stay = !asks && !held && top > 80 && g.scrollTop < top / 2;
+    g.scrollTo({ left: Math.max(0, el.offsetLeft * zoom - 72), top: stay ? g.scrollTop : top, behavior: still ? "auto" : "smooth" });
+  }, [here, asks, held]);
   // An empty place of the canvas is taken hold of and moved, as on any canvas.
   const hold = useRef<{ x: number; y: number; l: number; t: number } | null>(null);
   if (!spec || !at || at.setup !== setup.id || !deck) return <div class="dk" />;
-  const run = deck.run?.id, paused = !!deck.run?.paused || (!!run && s.tasks.pausing.includes(run)), held = at.w.heldAt;
+  const run = deck.run?.id, paused = !!deck.run?.paused || (!!run && s.tasks.pausing.includes(run));
   const go = () => { if (run) void c.requestResume(run); };
   const say = (on: string, about: string, text: string) => void (async () => {
     const id = await c.workPanel.sayAt(on, text), said = `[On the canvas, at “${about.slice(0, 120)}”, line ${id}] ${text}`;
@@ -110,29 +115,34 @@ export function DeckPage({ c, s, setup, onSay }: { c: Controller; s: UiState; se
     if (f && next) void c.workPanel.fill(spec, f.id, at.w.fill[f.id]!.replace(t.text, next));
   };
   const h: CardHost = { c, w: at.w, say, ...(onSay ? { onSay } : {}) }, byRun = new Map(runs.map((r) => [r.id, r]));
+  const now = deck.running ? deck.stations.findIndex((x) => x.stage.id === deck.at) : -1, calm = matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" as const : "smooth" as const;
+  const to = (top: number, left = 0) => ground.current?.scrollTo({ top, left, behavior: calm });
+  const toStep = () => { const el = ground.current?.querySelector<HTMLElement>(now >= 0 ? `[data-station="${deck.at}"]` : "[data-station]"); if (el) to(Math.max(0, el.offsetTop * zoom - 60), now >= 0 ? Math.max(0, el.offsetLeft * zoom - 72) : 0); };
   const near = (dir: 1 | -1) => { const i = ZOOMS.findIndex((z) => z >= zoom), n = ZOOMS[Math.min(ZOOMS.length - 1, Math.max(0, (i < 0 ? ZOOMS.length - 1 : i) + dir))]!; setZoom(n); };
   const fit = () => { const g = ground.current, w = world.current; if (g && w) setZoom(Math.max(0.35, Math.min(1, (g.clientWidth - 8) / w.offsetWidth, (g.clientHeight - 8) / w.offsetHeight))); };
   return (
     <div class="dk" data-rail={rail || undefined} data-running={running || undefined}>
-      {rail && <Rail c={c} s={s} spec={spec} w={at.w} about={spec.about} />}
+      {rail && <Rail c={c} s={s} spec={spec} w={at.w} about={spec.about} name={setup.name} />}
       <div class="dk-main">
         <Instruments spec={spec} w={at.w} seen={seen} begun={runs.length > 0} onGoal={onGoal} />
         <div class="dk-ground-wrap">
           <div class="dk-ground" ref={ground} tabIndex={-1} role="region" aria-label="The work, station by station"
-            onPointerDown={(e) => { if (e.button !== 0 || e.pointerType === "touch" || (e.target as HTMLElement).closest(".dk-card, .dk-post, .dk-stop")) return; const g = ground.current!; hold.current = { x: e.clientX, y: e.clientY, l: g.scrollLeft, t: g.scrollTop }; g.setPointerCapture(e.pointerId); g.dataset.held = ""; }}
+            onPointerDown={(e) => { if (e.button !== 0 || e.pointerType === "touch" || (e.target as HTMLElement).closest(".dk-card, .dk-post, .dk-stop, .dk-spot, .dk-picture-top")) return; const g = ground.current!; hold.current = { x: e.clientX, y: e.clientY, l: g.scrollLeft, t: g.scrollTop }; g.setPointerCapture(e.pointerId); g.dataset.held = ""; }}
             onPointerMove={(e) => { const m = hold.current; if (m) { ground.current!.scrollLeft = m.l - (e.clientX - m.x); ground.current!.scrollTop = m.t - (e.clientY - m.y); } }}
             onPointerUp={() => { hold.current = null; delete ground.current!.dataset.held; }} onPointerCancel={() => { hold.current = null; delete ground.current!.dataset.held; }}
             onWheel={(e) => { if (!e.ctrlKey && !e.metaKey) return; e.preventDefault(); near(e.deltaY < 0 ? 1 : -1); }}>
             <div class="dk-size" style={{ width: lines.w * zoom, height: lines.h * zoom }}>
               <div class="dk-world" ref={world} style={{ transform: `scale(${zoom})` }}>
                 <svg class="dk-lines" width={lines.w} height={lines.h} aria-hidden="true">{lines.paths.map((p, i) => <path key={i} d={p.d} class={p.k} />)}</svg>
-                {deck.stations.map((x, n) => <Post key={x.stage.id} s={x} n={n} h={h} runs={byRun} onStop={(on) => void c.workPanel.stopBefore(x.stage.id, on)} onGo={go} />)}
+                {at.w.picture && <WorkPicture h={h} w={at.w} />}
+                <div class="dk-way" data-way>{deck.stations.map((x, n) => <Post key={x.stage.id} s={x} n={n} h={h} runs={byRun} onStop={(on) => void c.workPanel.stopBefore(x.stage.id, on)} onGo={go} />)}</div>
               </div>
             </div>
           </div>
           <div class="dk-bar-top-left">
             <IconButton icon="sliders" label={rail ? "Hide the controls" : "Show the controls"} pressed={rail} onClick={() => setRail(!rail)} />
             {running && run && (held ? null : paused ? <Button size="sm" icon="play" onClick={go}>Go on</Button> : <Button size="sm" icon="pause" onClick={() => void c.requestPause(run)}>Pause</Button>)}
+            {at.w.picture && <div class="dk-jump" role="group" aria-label="Go to"><Button size="sm" kind="ghost" onClick={() => to(0)}>Picture</Button><Button size="sm" kind="ghost" onClick={() => toStep()}>{now >= 0 ? `${deck.stations[now]!.stage.label} · ${now + 1} of ${deck.stations.length}` : "Steps"}</Button></div>}
             {deck.steps > 0 && <span class="muted dk-small">{deck.steps} {deck.steps === 1 ? "step" : "steps"} in {sayTime(deck.ms)}</span>}
           </div>
           <div class="dk-zoom" role="group" aria-label="Size of the canvas">

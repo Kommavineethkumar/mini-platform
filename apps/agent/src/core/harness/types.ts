@@ -6,6 +6,7 @@
 // to; and the work of one chat (./work.ts). What a setup allows is only in the first, so nothing it learns can widen it.
 
 export * from "@mini/types/agentSetup";
+import type { BoardKit, Description } from "@mini/boardkit";
 import type { Basis, Control, ControlValue, FillRole, Indicator, Panel, WorkSpec } from "@mini/types/agentSetup";
 
 /** The part of a setup that says how to work. */
@@ -121,6 +122,16 @@ export interface WorkState {
   /** What was said at a card of the canvas: the person's line, and the Agent's answer to it (`to`). */
   talk?: { id: string; on: string; text: string; at: number; to?: string }[];
   panels?: (Panel & { at: number; /** It was made at this station. */ stage?: string })[];
+  /** The board kit its canvas is drawn with, and whose it is. Neither: Mini's own look, and the Agent may make one. */
+  kit?: BoardKit;
+  kitFrom?: "task" | "setup" | "you" | "mini";
+  /** The one the Agent made for this task, kept while the person looks at another. */
+  taskKit?: BoardKit;
+  /** The object that stands for each part of the work, by its name in the kit or among the ready ones. */
+  art?: Record<string, string>;
+  /** The picture of what is worked on (./picture.ts), and the targets whose readings its parts show. */
+  picture?: Description;
+  shows?: Record<string, string>;
   outcome?: Outcome;
   feedback?: Feedback;
   /** Why this setup was picked, when Mini picked it. */
@@ -130,7 +141,7 @@ export interface WorkState {
 }
 
 /** The panel of a chat that does not exist yet: it goes with the first message. */
-export interface HarnessStart { /** The canvas as it was set before the first message. */ canvas?: Pick<WorkState, "stops" | "turned" | "controls">; fill?: Record<string, string>; minutes?: number | null; added?: Indicator[]; picked?: string; /** The app that filled it in. */ by?: string }
+export interface HarnessStart { /** The canvas as it was set before the first message. */ canvas?: Pick<WorkState, "stops" | "turned" | "controls" | "kit" | "kitFrom">; fill?: Record<string, string>; minutes?: number | null; added?: Indicator[]; picked?: string; /** The app that filled it in. */ by?: string }
 
 // ---------------------------------------------------------------- what a setup learned
 
@@ -178,4 +189,6 @@ export interface Kept {
   changes: Change[];
   /** Tasks finished with it. Mini picks only a setup that was used or made by the person. */
   used: number;
+  /** The board kit for every canvas of this setup. Only the person puts one here. */
+  kit?: BoardKit;
 }

@@ -7,6 +7,7 @@ import { controlsOf, valueOf } from "../../../core/harness/work";
 import type { Control, ControlValue, Fill, WorkSpec, WorkState } from "../../../core/harness/types";
 import type { Controller, UiState } from "../../controller";
 import { Learned } from "../WorkPanel";
+import { Look } from "./Look";
 
 const ANY = "any", timeKey = (m: number | null | undefined): string => (m === null ? ANY : m === undefined ? "" : String(m));
 
@@ -61,7 +62,7 @@ function Box({ f, value, by, onKeep }: { f: Fill; value: string; by?: string; on
   return <button ref={btn} type="button" class="dk-box" onClick={() => { setText(value); setOpen(true); }}><span class="dk-cap">{f.label}{f.need && !value && <span class="dk-warn"> · helps most</span>}</span><span class={value ? "dk-box-text" : "dk-box-text muted"}>{value || (f.hint ? `For example: ${f.hint.charAt(0).toLowerCase()}${f.hint.slice(1)}` : "Nothing yet")}</span></button>;
 }
 
-export function Rail({ c, s, spec, w, about }: { c: Controller; s: UiState; spec: WorkSpec; w: WorkState; about: string }) {
+export function Rail({ c, s, spec, w, about, name }: { c: Controller; s: UiState; name: string; spec: WorkSpec; w: WorkState; about: string }) {
   const [adding, setAdding] = useState(false), own = new Set((w.controls ?? []).map((x) => x.id));
   return (
     <aside class="dk-rail" aria-label="Controls">
@@ -77,6 +78,7 @@ export function Rail({ c, s, spec, w, about }: { c: Controller; s: UiState; spec
       <section class="dk-part dk-boxes" aria-label="What it goes by">
         {spec.fill.map((f) => <Box key={f.id} f={f} value={w.fill[f.id] ?? ""} by={w.by?.[f.id]} onKeep={(t) => void c.workPanel.fill(spec, f.id, t)} />)}
       </section>
+      <Look c={c} s={s} w={w} setup={name} />
       <details class="ag-fold" open={!!s.workPanel?.kept.suggestions.length || undefined}><summary>What it learned</summary><Learned c={c} s={s} /></details>
       {w.closed && <p class="muted dk-small">This task read something private, so nothing it learned is carried on.</p>}
       <LinkButton tone="muted" onClick={() => void c.setups.open()}>Change the setup itself</LinkButton>

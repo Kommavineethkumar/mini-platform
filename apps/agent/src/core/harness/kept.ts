@@ -4,6 +4,7 @@
 // anew as a whole, because that wears knowledge away. Pure, but for `openKept` and `changeKept`, which store it.
 import { screen, webRisk } from "../memory/safety";
 import { K, updateKv } from "../store";
+import { readKit } from "./picture";
 import type { KvStore } from "../types";
 import type { Change, FillRole, Kept, Lesson, Met, Suggestion, SuggestionPart } from "./types";
 import { FILL_ROLES } from "./types";
@@ -37,7 +38,8 @@ function readChange(x: unknown): Change | undefined {
 }
 export function readKept(x: unknown): Kept {
   const r = isRecord(x) ? x : {}, list = <T>(v: unknown, f: (y: unknown) => T | undefined, max: number): T[] => (Array.isArray(v) ? v.flatMap((y) => f(y) ?? []).slice(-max) : []);
-  return { v: 1, lessons: list(r.lessons, readLesson, 80), suggestions: list(r.suggestions, readSuggestion, KEPT_LIMITS.suggestions), changes: list(r.changes, readChange, KEPT_LIMITS.changes), used: count(r.used) };
+  const kit = readKit(r.kit);
+  return { v: 1, lessons: list(r.lessons, readLesson, 80), suggestions: list(r.suggestions, readSuggestion, KEPT_LIMITS.suggestions), changes: list(r.changes, readChange, KEPT_LIMITS.changes), used: count(r.used), ...(kit ? { kit } : {}) };
 }
 
 /** The lessons in use, the ones that helped most first. */

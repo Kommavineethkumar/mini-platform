@@ -58,13 +58,38 @@
 .dk-ground { position: absolute; inset: 0; overflow: auto; cursor: grab; background-image: radial-gradient(circle, var(--hair) 1px, transparent 1.2px); background-size: 22px 22px; background-attachment: local; }
 .dk-ground[data-held] { cursor: grabbing; user-select: none; }
 .dk-size { position: relative; min-width: 100%; }
-.dk-world { position: relative; width: max-content; box-sizing: border-box; display: flex; align-items: flex-start; gap: 68px; padding: 60px 48px 72px 36px; transform-origin: 0 0; cursor: inherit; }
+.dk-world { position: relative; width: max-content; box-sizing: border-box; display: flex; flex-direction: column; align-items: flex-start; gap: 30px; padding: 60px 48px 72px 36px; transform-origin: 0 0; cursor: inherit; }
 .dk-lines { position: absolute; inset: 0; pointer-events: none; overflow: visible; }
 .dk-lines path { fill: none; stroke: var(--hair3); stroke-width: 1.5; }
 .dk-lines .cable { stroke-width: 3; stroke-linecap: round; }
 .dk-lines .lit { stroke: var(--agent-line); }
 .dk-lines .now { stroke: var(--agent); stroke-dasharray: 2 9; }
 .dk-lines .ask { stroke: var(--agent-line); }
+
+.dk-way { display: flex; align-items: flex-start; gap: 68px; }
+
+/* What is worked on, drawn with the board kit. */
+/* It stays in sight while the steps under it are moved along. */
+.dk-picture { position: sticky; inset-inline-start: 36px; z-index: 1; cursor: auto; }
+.dk-picture-top { display: flex; align-items: center; gap: var(--sp-2); min-height: 28px; }
+.dk-picture-top h2 { margin: 0; font-size: var(--fs-title); font-weight: var(--fw-semibold); }
+.dk-picture-row { display: flex; align-items: flex-start; gap: var(--sp-4); margin-inline-start: -14px; }
+.dk-drawing { position: relative; flex: none; }
+.dk-drawing > img { display: block; user-select: none; }
+.dk-spot { position: absolute; padding: 0; border: 0; border-radius: 14px; background: none; cursor: pointer; }
+.dk-spot:hover { box-shadow: 0 0 0 2px var(--hair3); }
+.dk-spot[aria-expanded="true"] { box-shadow: 0 0 0 2px var(--agent); }
+.dk-spot-n { position: absolute; top: -7px; inset-inline-end: -7px; min-width: 20px; height: 20px; display: grid; place-items: center; border-radius: 10px; background: var(--agent-ink); color: var(--ground-solid); font: var(--fw-semibold) var(--fs-meta) / 1 inherit; font-size: var(--fs-meta); }
+.dk-part-card { position: absolute; z-index: 3; width: 262px; }
+.dk-part-card > .dk-card { box-shadow: 0 0 0 1px var(--hair2), 0 16px 34px -12px var(--shadow-ink, rgb(0 0 0 / .3)); }
+.dk-jump { display: flex; padding: 2px; border-radius: var(--r-lg); background: var(--raised); box-shadow: var(--canvas-shadow); }
+.dk-art { flex: none; border-radius: var(--r-lg); }
+.dk-objects, .dk-swatches { display: flex; flex-wrap: wrap; gap: var(--sp-15); }
+.dk-objects > img { border-radius: var(--r-lg); }
+.dk-swatch { position: relative; width: 26px; height: 26px; border-radius: 50%; box-shadow: inset 0 0 0 1px var(--hair3); overflow: hidden; }
+.dk-swatch > input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.dk-swatch:focus-within { box-shadow: var(--focus-ring); }
+.dk-look { gap: var(--sp-2); }
 
 .dk-column { position: relative; flex: none; width: 236px; }
 .dk-post, .dk-card { box-sizing: border-box; border-radius: var(--c-card-r, var(--r-xl)); background: var(--raised); box-shadow: var(--canvas-shadow); cursor: auto; }

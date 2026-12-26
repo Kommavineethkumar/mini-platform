@@ -7,6 +7,9 @@ import { specOf } from "../../core/harness/builtin";
 import { withoutSuggestion, withSuggestion } from "../../core/harness/spec";
 import type { HarnessStart, Kept, Met, WorkSpec, WorkState } from "../../core/harness/types";
 import { sayAt, addControl, dropControl, dropPanel, setStop, turn, addIndicator, changeNote, changeWork, fillIn, newWork, openWork, setMinutes } from "../../core/harness/work";
+import type { BoardKit, Face } from "@mini/boardkit";
+import { wrongColor } from "@mini/boardkit";
+import { kitRefused, useKit } from "../../core/harness/picture";
 import type { Setup } from "../../core/setups";
 import type { KvStore } from "../../core/types";
 import type { UiState } from "../uiState";
@@ -66,7 +69,7 @@ export class PanelActions {
   start(): HarnessStart | undefined {
     const at = this.shown;
     if (!at || at.chat) return undefined;
-    const { fill, minutes, added, picked, stops, turned, controls } = at.w, canvas = { ...(stops?.length ? { stops } : {}), ...(turned ? { turned } : {}), ...(controls?.length ? { controls } : {}) }, by = Object.values(at.w.by ?? {})[0];
+    const { fill, minutes, added, picked, stops, turned, controls, kit, kitFrom } = at.w, canvas = { ...(kitFrom ? { ...(kit ? { kit } : {}), kitFrom } : {}), ...(stops?.length ? { stops } : {}), ...(turned ? { turned } : {}), ...(controls?.length ? { controls } : {}) }, by = Object.values(at.w.by ?? {})[0];
     const s: HarnessStart = { ...(Object.keys(fill).length ? { fill } : {}), ...(minutes === undefined ? {} : { minutes }), ...(added.length ? { added } : {}), ...(picked ? { picked } : {}), ...(Object.keys(canvas).length ? { canvas } : {}), ...(by && Object.keys(at.w.by!).length === Object.keys(fill).length ? { by } : {}) };
     return Object.keys(s).length ? s : undefined;
   }
@@ -128,6 +131,22 @@ export class PanelActions {
   }
   /** Kept at its card first; whoever calls this then sends the words to the Agent. */
   async sayAt(on: string, text: string): Promise<string> { const id = this.host.newId("talk"); await this.change((w) => sayAt(w, { id, on, text }, this.host.now())); return id; }
+  /** The look of the canvas. It changes nothing of the work, and the Agent draws with it from then on. */
+  useKit(kit: BoardKit | undefined, from: NonNullable<WorkState["kitFrom"]>): Promise<void> { return this.change((w) => useKit(w, kit, from)); }
+  /** Another colour behind a kind of part. Why not, when the lines of an object would not show on it. */
+  async kitColor(face: Face, hex: string): Promise<string | undefined> {
+    const at = this.shown;
+    if (!at) return undefined;
+    if (wrongColor(face, hex)) return "The lines of an object would not show on that color. Pick a lighter one.";
+    await this.change((w) => useKit(w, { v: 1, id: "my-colors", name: "Your colors", ...w.kit, colors: { ...w.kit?.colors, [face]: hex.toLowerCase() } }, "you"));
+    return undefined;
+  }
+  /** Keeps this kit for every task of the setup, or takes it off again. Why not, when it cannot stay. */
+  async keepKit(kit: BoardKit | undefined): Promise<string | undefined> {
+    const no = kit && kitRefused(kit);
+    if (!no) await this.keep((k) => { const { kit: _was, ...rest } = k; return kit ? { ...rest, kit } : rest; });
+    return no;
+  }
   dropControl(id: string): Promise<void> { return this.change((w) => dropControl(w, id)); }
   dropPanel(id: string): Promise<void> { return this.change((w) => dropPanel(w, id)); }
   /** Something else to watch. False when it needs two values, or there is no more room. */
