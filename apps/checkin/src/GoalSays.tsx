@@ -48,12 +48,18 @@ function TieLines({ title, all, picked, disabled, onTie }: { title: string; all:
   </fieldset>;
 }
 
-/** The step in the form: every goal on the way, mine first. Only those that were pressed go with the check-in. */
+/** The step in the form: every goal on the way, mine first. Only those that were pressed go with the check-in. Several are one row until
+ * it is pressed, so that a check-in without them is as short to write as before. */
 export function GoalSays({ goals, says, from, onChange, onAdd }: { goals: Goals; says: readonly Saying[]; from: { done: Tied[]; blockers: Tied[] }; onChange(next: Saying[]): void; /** Leads to the page where one is added. */ onAdd(): void }) {
-  const [open, setOpen] = useState<string | null>(null), [all, setAll] = useState(false), root = useRef<HTMLElement>(null), { focusOn } = useFocusNext(root);
+  const [open, setOpen] = useState<string | null>(null), [all, setAll] = useState(false), [unfolded, setUnfolded] = useState(false), root = useRef<HTMLElement>(null), { focusOn } = useFocusNext(root);
   const { current } = goals;
   if (!goals.ready || !goals.canWrite || !current.length) return null;
   const said = (id: string) => says.find(s => s.goal === id), shown = all || current.length <= FIRST + 1 ? current : current.filter((g, i) => i < FIRST || said(g.id));
+  if (current.length > 1 && !unfolded && !says.some(x => current.some(g => g.id === x.goal))) return <section ref={root} class="goal-says" aria-label="Goals">
+    <div class="goal-say"><button type="button" class="goal-say-head" aria-expanded={false} onClick={() => { setUnfolded(true); focusOn(".goal-say-head", true); }}>
+      <span class="goal-dot" aria-hidden="true"><Glyph of={target} size={15} /></span>
+      <span class="goal-say-words"><span class="goal-say-title">Goals</span><span class="muted lab-small">{`${current.length} on the way. Say how one moved, if you like.`}</span></span>
+      <Icon name="down" size={14} /></button></div></section>;
   const drop = (id: string) => { onChange(says.filter(s => s.goal !== id)); setOpen(null); focusOn(`[data-goal="${id}"] .goal-say-head`, true); };
   return <section ref={root} class="goal-says" aria-label="Goals">
     <div class="goal-says-head"><span class="lbl">Goals</span><LinkButton tone="muted" onClick={onAdd}>See all</LinkButton></div>

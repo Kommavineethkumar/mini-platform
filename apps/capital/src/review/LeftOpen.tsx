@@ -26,7 +26,7 @@ export function LeftOpen({ open, picks, places, setPicks, week, there, today, no
     <p class="quiet rv-sub">Choose what comes with you. It moves when you finish the review.</p>
     {open.map(h => {
       const name = text(h.intention) || "Untitled", pick = picks.get(h.id) ?? "leave", place = places.get(h.id), fixed = typeof h.updatedAt !== "string";
-      const goes = pick === "week" ? (place ? `Goes to ${dayInWords(place.date, today)} at ${clockWord(place.startTime)}` : "That week has no free hour, so it stays here") : pick === "backlog" ? "Goes to the backlog, with no day" : !isPast(h, now) ? ((hourStart(h) ?? Infinity) <= now.getTime() ? "Going on now" : "Still to come") : "";
+      const goes = pick === "week" ? (place ? `Goes to ${dayInWords(place.date, today)} at ${clockWord(place.startTime)}` : "That week has no free hour, so it stays here") : pick === "backlog" ? `Goes to the backlog, with no day${text(h.notes) || Array.isArray(h.steps) && h.steps.length > 0 ? " and without its steps and notes" : ""}` : !isPast(h, now) ? ((hourStart(h) ?? Infinity) <= now.getTime() ? "Going on now" : "Still to come") : "";
       const other = there(h), also = other ? `${pick === "week" ? "It is also" : `${week} has it already,`} planned for ${dayInWords(text(other.date), today)} at ${clockWord(other.startTime)}` : "";
       return <article key={h.id} data-row={h.id} class="cap-row rv-row">
         <div class="row-main"><strong>{name}</strong><p>{dayWord(text(h.date), today)} {clockWord(h.startTime)} · {categoryName(h.category)}<ProjectTag row={h}/></p>{(goes || also) && <p class="rv-goes">{[goes, also].filter(Boolean).join(". ")}</p>}</div>

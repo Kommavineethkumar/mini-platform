@@ -5,6 +5,7 @@ import { collabScopeKey } from "@mini/types";
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import { addIdea, type Idea, roomPrefix, takeIdeaBack } from "./box";
 import { KEPT_PREFIX } from "./keptPrefix";
+import { NO_SHELF, readShelf, SHELF_ROOM } from "./shelf";
 import { type Entry, type Item, itemProblem, roomOf, type SessionInfo, SESSIONS_ROOM } from "./model";
 import { ideaGoesTo, rowsOf, sessionsWidget } from "./widget";
 
@@ -50,13 +51,15 @@ async function look(ctx: WorkerCtx, now: number): Promise<WidgetData> {
   if (!isPerson(ctx)) return sessionsWidget({ rows: [], count: 0, cards: new Map(), own: false, idea: null, now });
   const scope = own ? collabScopeKey("personal", { workspaceId: workspace }) : collabScopeKey(project ? "project" : "workspace", { account, orgId: org, workspaceId: workspace, projectId: project });
   const at = (room: string): string => (own ? roomPrefix(room) : `collab/v1/t/${scope}/${room}`);
-  const [listed, looked] = await Promise.all([entriesAt<SessionInfo>(ctx, at(SESSIONS_ROOM), SESSIONS_MAX), lookedAt(ctx, scope).catch(() => new Map<string, number>())]);
-  const { rows, count } = rowsOf(listed, looked, now), cards = new Map<string, Entry<Item>[]>();
+  const [listed, shelf, looked] = await Promise.all([entriesAt<SessionInfo>(ctx, at(SESSIONS_ROOM), SESSIONS_MAX), entriesAt(ctx, at(SHELF_ROOM), SESSIONS_MAX).then(readShelf).catch(() => NO_SHELF), lookedAt(ctx, scope).catch(() => new Map<string, number>())]);
+  // What was archived is off this list too, unless it is planned again.
+  const shown = listed.filter((e) => !shelf.archived.has(e.id) || (e.value.ends ?? 0) > now);
+  const { rows, count } = rowsOf(shown, looked, now), cards = new Map<string, Entry<Item>[]>();
   await Promise.all(rows.slice(0, READ).map(async ({ listed: l }) => {
     const all = await entriesAt<Item>(ctx, at(roomOf(l.session)), ENTRIES_MAX).catch(() => null);
     if (all && all.length < ENTRIES_MAX) cards.set(l.session, all.filter((e) => itemProblem(e.value) === null));
   }));
-  return sessionsWidget({ rows, count, cards, own, idea: own ? ideaGoesTo(listed, looked, now) : null, now });
+  return sessionsWidget({ rows, count, cards, own, idea: own ? ideaGoesTo(shown, looked, now) : null, now });
 }
 
 export default defineWorker<CreativeActions>({

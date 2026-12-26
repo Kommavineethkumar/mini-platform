@@ -1,5 +1,5 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Checkbox, Dialog, ErrorNote, Field, Kbd, modKey } from "@mini/kit";
+import { Button, Checkbox, Dialog, ErrorNote, Field, Kbd, keyNow, modKey } from "@mini/kit";
 import type { Board, Task } from "./core";
 import type { BoardApi } from "./portal";
 import { CALENDAR_SHORTCUTS, PLAN_SHORTCUTS, SELECT_SHORTCUTS, SHORTCUTS, TABLE_SHORTCUTS, WEEK_SHORTCUTS } from "./keys";
@@ -15,7 +15,7 @@ export function ShortcutsDialog({ canWrite, select = false, plan = false, week =
         {[...SHORTCUTS, ...(table ? TABLE_SHORTCUTS : []), ...(calendar ? CALENDAR_SHORTCUTS : []), ...(select ? SELECT_SHORTCUTS : []), ...(plan ? PLAN_SHORTCUTS : []), ...(week ? WEEK_SHORTCUTS : []), { keys: [modKey(), "Enter"], label: "Save the open task, also while typing", write: true }].filter((s) => canWrite || !s.write).map((s) => (
           <div class="tb-key" key={s.label}>
             <dt>{s.label}</dt>
-            <dd>{s.keys.map((k) => <Kbd key={k}>{k}</Kbd>)}</dd>
+            <dd>{s.keys.map((k) => <Kbd key={k}>{s.keys.length === 1 ? keyNow(k) : k}</Kbd>)}</dd>
           </div>
         ))}
       </dl>
