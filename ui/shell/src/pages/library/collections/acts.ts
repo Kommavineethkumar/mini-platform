@@ -1,7 +1,7 @@
 // What a person does with a collection, with the words that say it and the way back. The forms are opened from many places (a card, an
 // app's details, Installed, a collection's page), so which one is up is one signal, drawn once by the Library (CollectionForms.tsx).
 import { signal } from "@preact/signals";
-import { changeCollections, heldWords, myCollections, newCollectionId, roomForMore, type Collection } from "../../../state/collections";
+import { allCollections, changeCollections, heldWords, myCollections, newCollectionId, roomForMore, type Collection } from "../../../state/collections";
 import { COLLECTION_APPS_MAX, COLLECTIONS_MAX, adding, collectionText, freeName, movingApp, moving, removing, withApps, withoutApp, type MyCollection } from "../../../state/collectionsModel";
 import { toast } from "../../../state/store";
 import { appsWord } from "./members";
@@ -24,8 +24,10 @@ export async function make(c: Omit<MyCollection, "id">): Promise<string | null> 
   const id = newCollectionId();
   return (await changeCollections((list) => adding({ ...c, id, name: freeName(c.name, list) })(list))) ? id : null;
 }
+/** A name for one Mini names by itself: no other has it, the ones that come with Mini included. */
+export const unusedName = (name: string): string => freeName(name, allCollections.peek());
 /** The person's own copy of a ready-made one, to change as they like. */
-export const copyOf = (c: Collection): Promise<string | null> => make({ name: c.name, icon: c.icon, tone: c.tone, apps: [...c.apps] });
+export const copyOf = (c: Collection): Promise<string | null> => make({ name: unusedName(c.name), icon: c.icon, tone: c.tone, apps: [...c.apps] });
 
 export function putApps(c: Pick<Collection, "id" | "name" | "apps">, ids: readonly string[], nameOf: (id: string) => string): void {
   const fresh = ids.filter((id) => !c.apps.includes(id)), room = COLLECTION_APPS_MAX - c.apps.length;

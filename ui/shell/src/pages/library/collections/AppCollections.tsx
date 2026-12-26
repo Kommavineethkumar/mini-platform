@@ -36,11 +36,14 @@ export function CollectionMenu({ ids, nameOf, at, first, onClose }: MenuFor & { 
 
 const under = (e: MouseEvent): Spot => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); return { x: Math.max(8, r.right - WIDTH), y: r.bottom + 4 }; };
 
-/** The small button of a card. It shows with the pointer or the keyboard on the card, and always for a finger. */
-export function CardCollections({ id, name, tabIndex, onDetails, at, setAt }: { id: string; name: string; tabIndex: 0 | -1; onDetails: () => void; at: Spot | undefined; setAt: (at: Spot | undefined) => void }) {
+/**
+ * The small button of a card. It shows with the pointer on the card, and always for a finger. The grid keeps its one Tab stop, so the keyboard
+ * has the same menu on the card itself (the menu key, Shift+F10), and a button in the app's details.
+ */
+export function CardCollections({ id, name, onDetails, at, setAt }: { id: string; name: string; onDetails: () => void; at: Spot | undefined; setAt: (at: Spot | undefined) => void }) {
   return (
     <span class="col-card-more" data-rest="hover">
-      <IconButton icon="more" label={`More for ${name}`} title="More" tabIndex={tabIndex} haspopup="menu" expanded={!!at} onClick={(e) => setAt(under(e))} />
+      <IconButton icon="more" label={`More for ${name}`} title="More" tabIndex={-1} haspopup="menu" expanded={!!at} onClick={(e) => setAt(under(e))} />
       {at && <CollectionMenu ids={[id]} nameOf={() => name} at={at} first={{ icon: "right", text: "Details", onClick: onDetails }} onClose={() => setAt(undefined)} />}
     </span>
   );

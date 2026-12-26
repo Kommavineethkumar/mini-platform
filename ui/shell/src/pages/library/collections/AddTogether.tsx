@@ -103,7 +103,9 @@ export function AddTogether({ name, entries, tree, targetOf, onChanged, onClose 
     if (some) onChanged();
   };
 
-  const close = () => { if (busy) return; if (early.length) onChanged(); onClose(); };
+  // While they go in, closing means no more after this one: what the host has begun can’t be called back.
+  const halt = () => { stop.current = true; setStopping(true); };
+  const close = () => { if (busy) { halt(); return; } if (early.length) onChanged(); onClose(); };
 
   if (single) {
     const done = (app?: InstalledApp) => {
@@ -136,6 +138,8 @@ export function AddTogether({ name, entries, tree, targetOf, onChanged, onClose 
 
   if (phase === "review") {
     const failed = plans.filter((p) => p.kind === "failed").map((p) => p.entry);
+    // Who made them and where they come from is said once when it is the same for all.
+    const from = [...new Set(plans.map((p) => madeBy(p.entry)))], same = plans.length > 1 && from.length === 1;
     return (
       <Dialog title={going.length === 1 ? `Add ${going[0]?.entry.name}?` : going.length ? `Add ${going.length} apps?` : "Add these apps?"} sub={`From “${name}”. Nothing is added until you press Add.`} width={620} onClose={close}
         footer={<>
@@ -144,8 +148,9 @@ export function AddTogether({ name, entries, tree, targetOf, onChanged, onClose 
           <Button kind="primary" disabled={!going.length} onClick={() => void run(going)}>{going.length === 1 ? `Add ${going[0]?.entry.name}` : `Add ${appsWord(going.length)}`}</Button>
         </>}>
         <fieldset class="col-pick"><legend class="sr-only">Apps to add</legend>
-          {plans.map((p) => <PickRow key={idOf(p)} plan={p} on={!out.has(idOf(p))} onToggle={(on) => setOut((was) => { const next = new Set(was); if (on) next.delete(idOf(p)); else next.add(idOf(p)); return next; })} onAlone={() => setSingle(p.entry)} />)}
+          {plans.map((p) => <PickRow key={idOf(p)} plan={p} on={!out.has(idOf(p))} onToggle={(on) => setOut((was) => { const next = new Set(was); if (on) next.delete(idOf(p)); else next.add(idOf(p)); return next; })} onAlone={() => setSingle(p.entry)} by={!same} />)}
         </fieldset>
+        {same && <p class="muted col-note">{from[0]}</p>}
         {failed.length > 0 && <div><Button size="sm" icon="refresh" onClick={() => void check(failed)}>Check {failed.length === 1 ? failed[0]?.name : `these ${failed.length}`} again</Button></div>}
         {going.length > 0 && <Asks groups={groups} going={going} onAllow={allow} />}
       </Dialog>
@@ -159,8 +164,8 @@ export function AddTogether({ name, entries, tree, targetOf, onChanged, onClose 
   const settled = last.filter((r) => r.at !== "waiting" && r.at !== "adding").length;
   return (
     <Dialog title={busy ? `Adding ${appsWord(shown.length)}` : inNow === shown.length ? `${appsWord(inNow)} added` : inNow ? `${inNow} of ${shown.length} added` : "Nothing was added"}
-      sub={busy ? "You can go on using Mini when they are in." : again.length || count("ask") ? "See below what is left." : "They are in your sidebar and in the Library."} width={520} onClose={close}
-      footer={busy ? <Button disabled={stopping} onClick={() => { stop.current = true; setStopping(true); }}>{stopping ? "Stopping…" : "Stop after this one"}</Button>
+      sub={busy ? "One after another. This takes a moment." : again.length || count("ask") ? "See below what is left." : "Open them from the collection, or from Installed."} width={520} onClose={close}
+      footer={busy ? <Button disabled={stopping} onClick={halt}>{stopping ? "Stopping…" : "Stop after this one"}</Button>
         : <>{again.length > 1 && <Button icon="refresh" onClick={() => void run(again)}>Try {again.length} again</Button>}<Button kind="primary" onClick={close}>Done</Button></>}>
       <ProgressLine value={settled / Math.max(1, shown.length)} label={`${settled} of ${shown.length} done`} color={busy ? "var(--progress)" : again.length ? "var(--warn)" : "var(--ok)"} />
       <p class="sr-only" role="status">{now ? `Adding ${now.entry.name}, ${settled + 1} of ${shown.length}` : busy ? "" : `${inNow} of ${shown.length} added`}</p>
@@ -182,12 +187,14 @@ export function AddTogether({ name, entries, tree, targetOf, onChanged, onClose 
   );
 }
 
-function PickRow({ plan: p, on, onToggle, onAlone }: { plan: Plan; on: boolean; onToggle: (on: boolean) => void; onAlone: () => void }) {
+const madeBy = (e: Entry) => `Made by ${e.publisher}. From ${sourceText(e.source)}.`;
+
+function PickRow({ plan: p, on, by, onToggle, onAlone }: { plan: Plan; on: boolean; /** Say who made it and where it comes from. */ by: boolean; onToggle: (on: boolean) => void; onAlone: () => void }) {
   const e = p.entry, version = p.kind === "ready" && p.review ? p.review.app.version : e.version;
   const words = <span class="col-pick-t">
     <AppIcon icon={e.icon} packId={e.packageId} name={e.name} category={e.category} size={28} />
     <span><b class="col-b">{e.name}</b> <span class="muted col-sm num">{version}</span>
-      <span class="muted col-sm col-line">{e.publisher}. Comes from {sourceText(e.source)}.</span></span>
+      {by && <span class="muted col-sm col-line">{madeBy(e)}</span>}</span>
   </span>;
   return (
     <div class="col-pick-row" data-plan={p.kind}>

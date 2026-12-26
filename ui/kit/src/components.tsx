@@ -127,15 +127,15 @@ export function Button<N extends string>(props: { children?: ComponentChildren; 
   );
 }
 
-type IconButtonProps<N extends string = string> = { icon: IconOf<N>; label: string; onClick?: (e: MouseEvent) => void; active?: boolean; color?: string; size?: number; disabled?: boolean; pressed?: boolean; expanded?: boolean; haspopup?: "menu" | "dialog" | "listbox" | true; title?: string; shortcut?: string };
+type IconButtonProps<N extends string = string> = { icon: IconOf<N>; label: string; onClick?: (e: MouseEvent) => void; active?: boolean; color?: string; size?: number; disabled?: boolean; pressed?: boolean; expanded?: boolean; haspopup?: "menu" | "dialog" | "listbox" | true; title?: string; shortcut?: string; /** -1 for one whose work the keyboard has another way to, in a grid with one Tab stop. */ tabIndex?: number };
 
-function KitIconButton({ icon, label, onClick, active, color, size = 16, disabled, pressed, expanded, haspopup, title, shortcut }: IconButtonProps) {
+function KitIconButton({ icon, label, onClick, active, color, size = 16, disabled, pressed, expanded, haspopup, title, shortcut, tabIndex }: IconButtonProps) {
   const { anchor, tip } = useTooltip({ label: title ?? label, shortcut, disabled });
   // The tooltip is a description only when it says more than the control's name: a shortcut, or a title that differs from the label.
   if (!shortcut && (title === undefined || title === label)) delete anchor["aria-describedby"];
   return (
     <>
-      <button type="button" class="ib mini-ib" aria-label={label} {...anchor} onClick={withRound(icon, onClick)} disabled={disabled} aria-pressed={pressed} aria-expanded={menuState(expanded, haspopup)} aria-haspopup={haspopup} data-active={active ? "1" : undefined}
+      <button type="button" class="ib mini-ib" aria-label={label} {...anchor} onClick={withRound(icon, onClick)} disabled={disabled} tabIndex={tabIndex} aria-pressed={pressed} aria-expanded={menuState(expanded, haspopup)} aria-haspopup={haspopup} data-active={active ? "1" : undefined}
         style={color ? { color } : undefined}>
         <ButtonIcon name={icon} size={size} />
       </button>
@@ -149,10 +149,10 @@ function KitIconButton({ icon, label, onClick, active, color, size = 16, disable
  *  it on, else the OS `title`; a disabled button always keeps the `title`. */
 export function IconButton<N extends string>(props: IconButtonProps<N>) {
   if (getTooltipMode() === "kit") return <KitIconButton {...(props as unknown as IconButtonProps)} />;
-  const { icon, label, onClick, active, color, size = 16, disabled, pressed, expanded, haspopup, title, shortcut } = props;
+  const { icon, label, onClick, active, color, size = 16, disabled, pressed, expanded, haspopup, title, shortcut, tabIndex } = props;
   const tipTitle = shortcut ? shortcutTitle(title ?? label, shortcut) : (title ?? label);
   return (
-    <button type="button" class="ib mini-ib" aria-label={label} title={tipTitle} onClick={withRound(icon, onClick)} disabled={disabled} aria-pressed={pressed} aria-expanded={menuState(expanded, haspopup)} aria-haspopup={haspopup} data-active={active ? "1" : undefined}
+    <button type="button" class="ib mini-ib" aria-label={label} title={tipTitle} onClick={withRound(icon, onClick)} disabled={disabled} tabIndex={tabIndex} aria-pressed={pressed} aria-expanded={menuState(expanded, haspopup)} aria-haspopup={haspopup} data-active={active ? "1" : undefined}
       style={color ? { color } : undefined}>
       <ButtonIcon name={icon} size={size} />
     </button>

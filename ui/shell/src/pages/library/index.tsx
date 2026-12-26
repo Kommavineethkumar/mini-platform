@@ -574,7 +574,7 @@ export function LibraryPage(props: PageProps) {
             <span style={{ flex: 1 }} />
             {installedApps.length > 2 && <Button size="sm" kind="ghost" label="Pick apps for a collection" onClick={() => setPicked(new Set())}>Pick</Button>}
             <CollectionFilter list={narrow} value={only?.id ?? ""} onChange={setOnlyCollection} />
-            <span class="lib-sort"><span class="muted" aria-hidden="true">Sort</span><Select<InstalledSort> width={140} ariaLabel="Sort installed apps" value={installedSort} onChange={setInstalledSort} options={INSTALLED_SORT_OPTIONS} /></span>
+            {installedApps.length > 2 && <span class="lib-sort"><span class="muted" aria-hidden="true">Sort</span><Select<InstalledSort> width={140} ariaLabel="Sort installed apps" value={installedSort} onChange={setInstalledSort} options={INSTALLED_SORT_OPTIONS} /></span>}
           </div>}
           <div class={`lib-installed${installedApps.every((x) => x.installs.length === 1) ? " is-plain" : ""}`}><Table rows={installedApps}
             empty={installedEmpty}
@@ -904,7 +904,7 @@ function CatalogCard({ list, entry: e, engine, all, sources, tree, installedApp,
       <AddsToFoot entry={e} all={all} />
       {/* What it can reach is the card's foot, so the line sits level across a row however long the summaries are. */}
       {can && <div class="lib-can muted" data-testid="lib-can"><Icon name="shield" size={13} /><span title={can}>{can}</span></div>}
-      {!engine && <CardCollections id={e.packageId} name={e.name} tabIndex={tabIndex} onDetails={onOpen} at={menu} setAt={setMenu} />}
+      {!engine && <CardCollections id={e.packageId} name={e.name} onDetails={onOpen} at={menu} setAt={setMenu} />}
     </div>
   );
 }

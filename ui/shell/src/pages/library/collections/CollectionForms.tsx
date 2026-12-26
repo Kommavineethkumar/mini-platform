@@ -2,13 +2,13 @@
 import { useMemo, useState } from "preact/hooks";
 import { Button, Checkbox, Dialog, Field, HOME_TONES, Icon, KindTile, RadioGroup, TextArea, toneOf, type HomeTone } from "@mini/kit";
 import { changeCollections, myCollections } from "../../../state/collections";
-import { COLLECTION_APPS_MAX, COLLECTION_NAME_MAX, PASTE_MAX, cleanName, freeName, looking, readCollectionText, sameName, type CollectionIcon, type MyCollection } from "../../../state/collectionsModel";
+import { COLLECTION_APPS_MAX, COLLECTION_NAME_MAX, PASTE_MAX, cleanName, looking, readCollectionText, sameName, type CollectionIcon, type MyCollection } from "../../../state/collectionsModel";
 import { READY_COLLECTIONS } from "../../../state/collectionsReady";
 import { toast } from "../../../state/store";
 import { AppIcon } from "../../common/ui";
 import { findIn } from "../findApps";
 import { isEnginePack, isThemePack } from "../logic";
-import { collectionForm, make } from "./acts";
+import { collectionForm, make, unusedName } from "./acts";
 import { CoverArt } from "./CollectionCover";
 import { ICON_CHOICES, TONE_CHOICES, pictureOfIcon } from "./looks";
 import { appsWord } from "./members";
@@ -95,7 +95,7 @@ function PasteForm({ around, onClose, onOpen }: { around: CollectionsHere; onClo
   const ok = read.kind === "ok" ? read : undefined;
   // A copy of one that comes with Mini looks as it does.
   const ready = ok && READY_COLLECTIONS.find((r) => sameName(r.name, ok.name));
-  const name = cleanName(named ?? (ok ? freeName(ok.name, myCollections.value) : ""));
+  const name = cleanName(named ?? (ok ? unusedName(ok.name) : ""));
   const look = { icon: ready?.icon ?? "star" as const, tone: ready?.tone ?? toneOf(name || "Collection"), apps: ok?.found ?? [] };
   const save = async () => {
     if (!ok?.found.length || busy) return;

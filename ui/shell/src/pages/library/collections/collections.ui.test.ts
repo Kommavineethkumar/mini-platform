@@ -103,7 +103,7 @@ describe("a collection's page", () => {
     await press("Try Reader again");
     await vi.waitFor(() => expect(text()).toContain("4 apps added"));
     await press("Done");
-    expect(text()).toContain("You have all of them");
+    expect(text()).toContain("4 apps, all installed");
   });
 
   it("asks who they are for when there is a choice, and says which app an admin blocked", async () => {

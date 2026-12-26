@@ -1,7 +1,7 @@
 // One collection as a page of the Library (`library {collection: id}`), and all of them (`{collection: "all"}`).
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { ComponentChildren } from "preact";
-import { Button, Empty, IconButton, MenuItem, MenuSep, Pill, Popover, formatShortcut } from "@mini/kit";
+import { Button, Empty, IconButton, MenuItem, MenuSep, Popover, formatShortcut } from "@mini/kit";
 import type { ShellApp } from "../../../api/client";
 import { menuAt } from "../../../frame/HomeSection";
 import { heldWords, storedCollections, type Collection } from "../../../state/collections";
@@ -94,7 +94,7 @@ export function CollectionPage({ id, ...p }: { id: string } & Common) {
 }
 
 function One({ c, around, ...p }: { c: Collection } & Common) {
-  const members = c.apps.map((id) => memberOf(id, around)), toAdd = members.filter((m) => m.state === "add"), stuck = members.filter((m) => m.state === "unable");
+  const members = c.apps.map((id) => memberOf(id, around)), toAdd = members.filter((m) => m.state === "add");
   // The apps the window was opened with: it stays as it is while they go in and the list behind it changes.
   const [adding, setAdding] = useState<readonly Entry[]>();
   const [menu, setMenu] = useState<Spot>();
@@ -115,7 +115,7 @@ function One({ c, around, ...p }: { c: Collection } & Common) {
         <div class="col-hero-acts">
           {toAdd.length > 0 ? <Button kind="primary" icon="plus" onClick={() => setAdding(toAdd.flatMap((m) => m.entry ?? []))}>{toAdd.length === 1 ? `Add ${toAdd[0]?.name}` : `Add ${appsWord(toAdd.length)}`}</Button>
             : !c.apps.length ? <Button kind="primary" icon="plus" onClick={() => { collectionForm.value = { kind: "apps", id: c.id }; }}>Choose apps</Button>
-            : !stuck.length && <Pill kind="ok" dot>You have all of them</Pill>}
+            : c.mine && <Button icon="plus" onClick={() => { collectionForm.value = { kind: "apps", id: c.id }; }}>Choose apps</Button>}
           <IconButton icon="more" label={`More for ${c.name}`} title="More" haspopup="menu" expanded={!!menu} onClick={(e) => setMenu(under(e, 230))} />
         </div>
       </header>
