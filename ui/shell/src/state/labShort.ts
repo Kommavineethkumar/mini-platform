@@ -446,6 +446,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   unfold: "Mini opens with a short animation, and its icon moves while it works.",
   versions: "See every version of your app as a picture, and go back to any of them.",
   videonotes: "Write notes beside a long video, each with the time to go back to.",
+  voice: "A screen reader hears what others do in a live session, in short lines that never overlap.",
   wakelater: "A bot can come back later by itself to check on something.",
   walkboard: "Go through the board one person at a time in a stand-up, then copy a summary.",
   walkcheckin: "End a stand-up on the board with a check-in to edit and post, filled in from the walk.",
