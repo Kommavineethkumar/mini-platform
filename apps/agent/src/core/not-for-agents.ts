@@ -61,7 +61,7 @@ export const NOT_FOR_AGENTS: ReadonlySet<string> = new Set([
   "reader.notes.beside.v1", "recipes.note.run.v1", "recipes.note.runs.v1", "recipes.note.schedule.v1",
   "recipes.note.stop.v1", "recipes.run.stop.v1", "tables.remember.v1", "teamboard.today.pick.v1",
   "teamboard.today.todo.tick.v1", "terminal.last.ask.v1", "terminal.last.repeat.v1", "terminal.last.run.v1",
-  "recipes.routine.again.v1", "recipes.run.answer.v1", "recipes.run.undo.v1", "recipes.run.undo.delete.v1",
+  "recipes.routine.again.v1", "recipes.run.answer.v1", "recipes.run.retry.v1", "recipes.run.undo.v1", "recipes.run.undo.delete.v1",
   "testing.watch.run.v1", "texttools.kept.get.v1", "texttools.kept.set.v1", "trips.page.seen.v1", "trips.page.set.v1",
   "trips.pages.keep.v1", "trips.pages.list.v1",
   "terminal.scripts.v1", "voice.message.heard.v1", "voice.message.send.v1",

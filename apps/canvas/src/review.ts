@@ -4,6 +4,7 @@
 //
 // Everything here is pure: what an Inspect edit may write, which frame holds a shape, and where comment markers sit.
 // Edits go through the canvas room like any other change, so they are undoable and everyone on the board sees them live.
+import { artName } from "./art";
 import { cardName, cardOf } from "./cards";
 import { thingName, thingOf } from "./things";
 import { kindName } from "./kinds";
@@ -24,8 +25,9 @@ export function shapeName(s: { kind: string; text?: unknown } | undefined): stri
   if (!s) return "a removed shape";
   const card = cardOf(s as Shape);
   if (card) return `${cardName(card)}: ${card.title.slice(0, 40)}`;
-  const thing = thingOf(s as Shape, false);
+  const thing = thingOf(s as Shape, false), art = artName(s);
   if (thing) return thingName(thing, undefined, 40);
+  if (art) return `${kindName(s.kind)}: ${art}`;
   const line = s.kind === "text" ? (textOf(s)?.trim().split("\n")[0] ?? "").slice(0, 40) : "";
   return line ? `Text: ${line}` : kindName(s.kind);
 }
@@ -55,6 +57,8 @@ export function layerName(s: { kind: string; text?: unknown; notInApp?: unknown 
   const line = firstLine(s);
   // Keeping the board in step (Labs): a part no longer in the app says so here too, not only in its colour.
   const gone = s.notInApp && isKnown(s) ? ", not in the app now" : "";
+  const art = artName(s);
+  if (art) return `${kindName(s.kind)}: ${art}`;
   if (!line) return `${kindName(s.kind)}${gone}`;
   // A card of another app's thing: by what the board holds. The board on screen says how it is now too (useThings.tsx `name`).
   const thing = thingOf(s as Shape, false);

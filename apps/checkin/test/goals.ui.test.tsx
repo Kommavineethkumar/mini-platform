@@ -224,32 +224,53 @@ it("keeps one's own goals on this device, takes a check-in back with what it sai
   expect(button("Add a goal")).toBeUndefined();
 });
 
-it("uses a goal the project has on Home, shows how it stands there, and lets it go again", async () => {
+it("uses a goal the project has on the Dashboard, shows how it stands there, and lets it go again", async () => {
   const { cap, call } = mini as { cap: (n: string, op: string, a?: unknown) => Promise<unknown>; call: unknown };
-  const home = { goals: [{ goal: "h1", title: "Open the beta", due: "2027-01-15", done: 3, total: 7, left: [] }, { goal: "h2", title: "Win back Harbor", done: 0, total: 0, left: [] }], reached: [] };
-  mini.cap = async (n: string, op: string, a?: unknown) => n === "actions.invoke" ? { actions: [{ id: "platform.team.goals.v1" }] } : cap(n, op, a);
-  mini.call = async (action: string) => action === "platform.team.goals.v1" ? home : {};
+  const board = { place: "Launch", goals: [{ goal: "d1", title: "Paying customers", at: "12 of 28 customers", percent: 42, due: "2027-01-15", reached: false }, { goal: "d2", title: "Win back Harbor", at: "Not done yet", reached: false }] };
+  mini.cap = async (n: string, op: string, a?: unknown) => n === "actions.invoke" ? { actions: [{ id: "dashboard.team.list.v1" }] } : cap(n, op, a);
+  mini.call = async (action: string) => action === "dashboard.team.list.v1" ? { ...board, place: room.scope.label.project } : {};
   try {
     await mount(App);
     await click("Goals"); await settle();
     await press("Add a goal");
-    expect([...document.querySelectorAll(".goal-other")].map(b => b.textContent)).toEqual(["Open the betaOn Home. 3 of 7 doneUse it", "Win back HarborOn Home. No work linked yetUse it"]);
-    await press(/^Open the beta/);
-    expect(field("What do you want to reach?").value).toBe("Open the beta");
-    expect(document.querySelector(".goal-linked")?.textContent).toContain("sees what is said of it here on Home too");
+    expect([...document.querySelectorAll(".goal-other")].map(b => b.textContent)).toEqual(["Paying customersOn the Dashboard. 12 of 28 customersUse it", "Win back HarborOn the Dashboard. Not done yetUse it"]);
+    await press(/^Paying customers/);
+    expect(field("What do you want to reach?").value).toBe("Paying customers");
+    expect(document.querySelector(".goal-linked")?.textContent).toContain("Its number there is still moved there.");
     await press("Add goal");
-    expect(room.entries().map(e => e.value)).toEqual([expect.objectContaining({ title: "Open the beta", link: { app: "home", id: "h1", title: "Open the beta" }, measure: { type: "percent", start: 0, target: 100 }, from: "2026-12-10", to: "2027-01-15" })]);
-    expect(root.querySelector(".goal-there")?.textContent).toContain("On Home: 3 of 7 done.");
+    expect(room.entries().map(e => e.value)).toEqual([expect.objectContaining({ title: "Paying customers", link: { app: "dashboard", id: "d1", title: "Paying customers" }, measure: { type: "percent", start: 0, target: 100 }, from: "2026-12-10", to: "2027-01-15" })]);
+    expect(root.querySelector(".goal-there")?.textContent).toContain("On the Dashboard: 12 of 28 customers.");
     await press("Say where it is"); await press("Take 42%");
     expect(field("Where is it now?").value).toBe("42");
     await press("Cancel");
     // It is not offered twice, and it can be let go.
     await press("All goals"); await press("Add a goal");
     expect(document.querySelectorAll(".goal-other")).toHaveLength(1);
-    await press("Cancel"); await press("Open the beta"); await press(/^More for/); await item("Change this goal"); await press(/^Do not link it/); await press("Save");
+    await press("Cancel"); await press("Paying customers"); await press(/^More for/); await item("Change this goal"); await press(/^Do not link it/); await press("Save");
     expect(room.entries()[0]?.value).not.toHaveProperty("link");
     expect(root.querySelector(".goal-there")).toBeNull();
   } finally { Object.assign(mini, { cap, call }); }
+});
+
+it("takes a goal handed over on Home into the form, and opens it when it is used here already", async () => {
+  let hand: (p: unknown) => void = () => {};
+  const was = mini.onViewParams;
+  mini.onViewParams = (cb: typeof hand) => { const before = hand; hand = p => { before(p); cb(p); }; return () => {}; };
+  const give = async (at: number) => { await act(async () => { hand({ goalFromHome: { id: "h1", title: "Open the beta", day: "2027-01-15" }, at }); }); await settle(); };
+  try {
+    await mount(App);
+    await give(NOW);
+    expect(document.querySelector(".goal-linked")?.textContent).toContain("Open the beta on Home");
+    expect(room.entries()).toEqual([]);
+    await press("Add goal");
+    expect(room.entries()[0]?.value).toMatchObject({ link: { app: "home", id: "h1" }, to: "2027-01-15" });
+    expect(root.querySelector(".goal-there")?.textContent).toContain("It is on Home too. Home counts the finished work. What is said here is shown beside it.");
+    await click("Check-ins");
+    await give(NOW + 1);
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(root.querySelector("h2")?.textContent).toBe("Open the beta");
+    expect(room.entries()).toHaveLength(1);
+  } finally { mini.onViewParams = was; }
 });
 
 it("keeps several goals to one row in the form, and opens it again for a check-in that says something of one", async () => {
@@ -264,4 +285,24 @@ it("keeps several goals to one row in the form, and opens it again for a check-i
   await type("Completed", "- One");
   await postIt();
   expect(room.entries().filter(e => e.value.kind === "said")).toHaveLength(1);
+});
+
+it("opens at the place a row of the launcher or of a widget names, and not again when a window is put back", async () => {
+  put();
+  let go: (p: unknown, h?: unknown) => void = () => {};
+  const was = mini.onViewParams;
+  mini.onViewParams = (cb: typeof go) => { const before = go; go = (p, h) => { before(p, h); cb(p, h); }; return () => {}; };
+  const send = async (p: unknown, h?: unknown) => { await act(async () => { go(p, h); }); await settle(); };
+  const tab = () => root.querySelector('.viewbar [aria-selected="true"]')?.textContent;
+  try {
+    await mount(App);
+    await send({ place: "goals", goal: "a" });
+    expect([tab(), root.querySelector("h2")?.textContent]).toEqual(["Goals", "Finish the sign-up"]);
+    await send({ place: "highlights" }); expect(tab()).toBe("Highlights");
+    await send({ place: "calendar" }); expect(tab()).toBe("Calendar");
+    await send({ place: "page" }); expect(tab()).toBe("Page to share");
+    await send({ place: "goals" }, { resume: true }); expect(tab()).toBe("Page to share");
+    await send({ place: "write" }); await vi.waitFor(() => expect(document.activeElement?.tagName).toBe("TEXTAREA"));
+    expect(tab()).toBe("Check-ins");
+  } finally { mini.onViewParams = was; }
 });

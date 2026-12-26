@@ -116,10 +116,10 @@ They are one choice, **Try it** or **Edit**, in the header (on the stage bar in 
 - **Try it:** the app works as it will in Mini. Its tools are what matters while trying: Empty or With sample data, Compare
   once there is a version before, the size, and Reload.
 - **Edit:** a press on the app picks what to change and never presses the app's own buttons. Its tools are Select a part (on to
-  start with), Edit text, Style, Fields for what the app keeps (`builder-fields.md`), and Screens (`builder-screens.md`). One line under the app says what to do now. Esc goes back to Try it.
+  start with; it opens the panel of [Click to edit](builder-click-to-edit.md), which changes words too, so Edit text has no button here), Style, Fields for what the app keeps (`builder-fields.md`), and Screens (`builder-screens.md`). One line under the app says what to do now. Esc goes back to Try it.
 
-A selected part sits in the chat box's frame with a few quick changes, on a narrow window too, while the app is shown. A change
-does not end Edit, since one small change is often followed by another. While a change runs, Edit text and Style wait and the
+A part selected with Shift, to talk about it, sits in the chat box's frame with a few quick changes, on a narrow window too, while the app is shown. A change
+does not end Edit, since one small change is often followed by another. While a change runs, changes by hand and Style wait and the
 line says so; parts can still be selected, and what is asked for them waits in line. Opening another app starts from Try it.
 
 A menu of tools under one button was there before. It hid the tools behind a press each time and gave no sign that pressing the

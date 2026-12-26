@@ -36,10 +36,14 @@ export function Hatch({ id }: { id: string }) {
 }
 
 interface Props {
-  slots: readonly Slot[]; gaps: readonly Gap[]; shown: Stretch; metric: Metric; usual: Usual | null; unusual: readonly Unusual[];
+  slots: readonly Slot[]; /** `why`: written over it instead of "Nothing recorded" (part/model.ts). */ gaps: readonly (Gap & { why?: string })[]; shown: Stretch; metric: Metric; usual: Usual | null; unusual: readonly Unusual[];
   /** The moment being read, and the one it is compared with. */
   at: Slot | null; pin: Slot | null;
+  /** The person's limit for this figure, and the times it was passed (alerts/). */
+  limit?: number | null; over?: readonly { from: number; to: number | null }[];
   label: string; words: string;
+  /** What the keys do, for somebody who hears it. */
+  hint?: string;
   /** The moment is the latest one, which moves on by itself. */
   latest: boolean;
   onPoint(t: number | null): void;
@@ -48,16 +52,18 @@ interface Props {
   onKey(key: string): boolean;
 }
 
-export function Chart({ slots, gaps, shown, metric, usual, unusual, at, pin, label, words, latest, onPoint, onStay, onKey }: Props) {
+export function Chart({ slots, gaps, shown, metric, usual, unusual, at, pin, limit = null, over = [], label, hint = "Use the arrow keys to go from moment to moment, and Enter to compare.", words, latest, onPoint, onStay, onKey }: Props) {
   const { box, w } = useWidth(260);
   const [left, setLeft] = useState(MIN_LEFT);
   const b: Box = { w, h: HEIGHT, left, right: 10, top: 24, bottom: 24 };
   const here = useMemo(() => slotsIn(slots, shown), [slots, shown.from, shown.to]);
   const holes = cutTo(gaps, shown), peak = metric === "disk" ? null : highest(here, metric), letters = Math.max(1, textScaleNow());
   const top = useMemo(() => {
-    const most = here.reduce((n, s) => Math.max(n, amountOf(s, metric) ?? 0), usual?.high ?? 0);
+    const used = here.reduce((n, s) => Math.max(n, amountOf(s, metric) ?? 0), usual?.high ?? 0);
+    // The limit is in the picture while that leaves the line itself room to be read.
+    const most = limit !== null && limit <= used * 2.5 ? Math.max(used, limit) : used;
     return metric === "cpu" ? niceMax(most * 1.04, 10) : niceBytes(most * 1.04, 64 * 1024 ** 2);
-  }, [here, metric, usual?.high]);
+  }, [here, metric, usual?.high, limit]);
   const x = (t: number) => b.left + ((t - shown.from) / Math.max(1, shown.to - shown.from)) * innerW(b), y = (v: number) => yAt(b, v, top), base = b.top + innerH(b);
   const lines = runs(here, gaps).map((run) => ({ run, ...pathOf(run, metric, x, y, base) }));
   const timeOf = (clientX: number) => {
@@ -79,7 +85,7 @@ export function Chart({ slots, gaps, shown, metric, usual, unusual, at, pin, lab
   if (!focused || !latest) told.current = words;
   const px = peak ? x(midOf(peak)) : 0, i = at ? here.indexOf(at) : -1;
   return (
-    <div class="lc tl-chart" ref={box} role="slider" tabIndex={0} aria-label={`${label}. Use the arrow keys to go from moment to moment, and Enter to compare.`}
+    <div class="lc tl-chart" ref={box} role="slider" tabIndex={0} aria-label={`${label}. ${hint}`}
       aria-valuemin={0} aria-valuemax={100} aria-valuenow={i < 0 ? 100 : Math.round((i / Math.max(1, here.length - 1)) * 100)} aria-valuetext={told.current} onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
       onPointerMove={(e) => { if (e.pointerType !== "touch") onPoint(timeOf(e.clientX)); }} onPointerLeave={() => onPoint(null)}
       onClick={(e) => { const t = timeOf(e.clientX); if (t !== null) onStay(t); }}
@@ -95,7 +101,7 @@ export function Chart({ slots, gaps, shown, metric, usual, unusual, at, pin, lab
         ))}
         {holes.map((g) => {
           const x0 = x(g.from), wide = Math.max(1.5, x(g.to) - x0);
-          return <g key={g.from}><rect class="tl-gap" x={x0} width={wide} y={b.top} height={innerH(b)} fill="url(#tl-gap)" />{wide > 112 * letters && <text class="axis tl-gap-t" x={x0 + wide / 2} y={b.top + innerH(b) / 2 + 3} text-anchor="middle">Nothing recorded</text>}</g>;
+          return <g key={g.from}><rect class={g.why ? "tl-away" : "tl-gap"} x={x0} width={wide} y={b.top} height={innerH(b)} fill={g.why ? undefined : "url(#tl-gap)"} />{wide > (g.why ? 140 : 112) * letters && <text class="axis tl-gap-t" x={x0 + wide / 2} y={b.top + innerH(b) / 2 + 3} text-anchor="middle">{g.why ?? "Nothing recorded"}</text>}</g>;
         })}
         {timeTicks(shown, innerW(b) / (78 * letters), innerW(b) / (42 * letters)).map((k) => {
           const tx = x(k.t), side = tx < b.left + 22 ? "start" : tx > w - b.right - 22 ? "end" : "middle";
@@ -108,6 +114,11 @@ export function Chart({ slots, gaps, shown, metric, usual, unusual, at, pin, lab
           const part = here.filter((s) => s.from >= u.from && s.to <= u.to), { line } = pathOf(part, metric, x, y, base);
           const one = part.length === 1 ? part[0] : undefined;
           return line ? <path key={`u${u.from}`} class="line tl-odd" d={line} /> : one ? <circle key={`u${u.from}`} class="tl-odd-1" cx={x(midOf(one))} cy={y(amountOf(one, metric) ?? 0)} r={3.5} /> : null;
+        })}
+        {limit !== null && limit <= top && <line class="tl-limit" x1={b.left} x2={w - b.right} y1={y(limit)} y2={y(limit)} />}
+        {over.map((e) => {
+          const x0 = Math.max(b.left, x(e.from)), x1 = Math.min(w - b.right, x(e.to ?? shown.to));
+          return x1 >= b.left && x0 <= w - b.right ? <g key={`a${e.from}`} class="tl-over"><rect x={x0} width={Math.max(4, x1 - x0)} y={base - 4} height={4} rx={2} /><circle cx={x0 + 2} cy={base - 2} r={4.5} /></g> : null;
         })}
         {pin && inside(pin) && <g class="tl-pin"><line x1={x(midOf(pin))} x2={x(midOf(pin))} y1={b.top} y2={base} />{pv !== null && <circle cx={x(midOf(pin))} cy={y(pv)} r={4} />}</g>}
         {at && inside(at) && <g><line class="cross" x1={x(midOf(at))} x2={x(midOf(at))} y1={b.top} y2={base} />{v !== null && <circle class="dot" cx={x(midOf(at))} cy={y(v)} r={4.5} fill="var(--s1)" />}</g>}

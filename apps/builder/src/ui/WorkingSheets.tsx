@@ -26,6 +26,7 @@ export const KEYS: readonly { what: string; keys: string }[] = [
   { what: "Write a change", keys: "/" },
   { what: "Undo the last change", keys: "Mod+Z" },
   { what: "Redo", keys: "Shift+Mod+Z" },
+  { what: "Look at every version", keys: "H" },
   { what: "Keep the draft now", keys: "Mod+S" },
   { what: "Show these shortcuts", keys: "?" },
 ];

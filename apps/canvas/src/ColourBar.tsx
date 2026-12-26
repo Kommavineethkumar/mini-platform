@@ -12,6 +12,7 @@ import { FILL_LABEL } from "./review";
 import { ZOOM_EASE_MS } from "./motion";
 import { onGlide } from "./glideSignal";
 import { FRAME_LABEL } from "./textLayout";
+import { isArtKind } from "./art";
 import { cardOf } from "./cards";
 import { pictureOf } from "./pictures";
 import { thingOf } from "./things";
@@ -54,6 +55,8 @@ export interface ColourBarProps {
   keepKeys?(e: MouseEvent): void;
   /** The shapes whose boxes may meet a board rect (the board's spatial index), so the bar can keep clear of them. */
   near?(r: Rect): readonly ShapeId[];
+  /** Room taken right under the selection by a bar of its own (StackTools.tsx), in pixels. */
+  foot?: number;
 }
 
 /** True while the board is moving under the bar: a press on the canvas until it lifts, a wheel, a zoom that eases, a glide. */
@@ -148,7 +151,7 @@ const ADD_TEXT = 82;
 /** The one shape selected, when it can hold words and has none: a press on it selects, so how to write in it is said here. */
 export function wordless(doc: Doc, selection: readonly ShapeId[]): ShapeId | null {
   const id = selection.length === 1 ? selection[0] : undefined, s = id === undefined ? undefined : doc.get(id);
-  return id !== undefined && isBox(s) && s.kind !== "frame" && s.kind !== "text" && s.kind !== "table" && s.kind !== "drawing" && !s.text?.trim() && !isLocked(s) && !cardOf(s) && !thingOf(s, false) && !pageOf(s) && !pictureOf(s) ? id : null;
+  return id !== undefined && isBox(s) && s.kind !== "frame" && s.kind !== "text" && s.kind !== "table" && s.kind !== "drawing" && !isArtKind(s.kind) && !s.text?.trim() && !isLocked(s) && !cardOf(s) && !thingOf(s, false) && !pageOf(s) && !pictureOf(s) ? id : null;
 }
 
 export function ColourBar(p: ColourBarProps) {
@@ -163,7 +166,7 @@ export function ColourBar(p: ColourBarProps) {
   const box = screenBounds(rects, p.vp);
   // A frame's title sits just above it (the same size at any zoom): the bar keeps clear of it rather than covering it.
   const title = p.selection.some((id) => p.doc.get(id)?.kind === "frame") ? TITLE : 0;
-  const sel = box && title ? { ...box, y: box.y - title, h: box.h + title } : box;
+  const foot = p.foot ?? 0, sel = box && (title || foot) ? { ...box, y: box.y - title, h: box.h + title + foot } : box;
   const stage = p.stageRef.current;
   if (!sel || !stage || !inSight(sel, { w: stage.clientWidth, h: stage.clientHeight })) return null;
   const empty = p.addText ? wordless(p.doc, p.selection) : null;

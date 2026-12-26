@@ -3,7 +3,7 @@
 import { Button, EmptyPanel, Icon, KindTile, LinkButton, listStep, Skeleton, useListMotion } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { type Asked, BudgetDialog, FillDialog } from "./BudgetDialogs";
-import { basisWords, leftOf, leftWords, paceWords, type Standing } from "./budgets";
+import { basisWords, leftOf, leftWords, paceWords, spentWords, type Standing } from "./budgets";
 import type { BudgetOut, BudgetsOut, StandingOut } from "./budgetsOut";
 import { lookOf } from "./categoryLook";
 import { dayNumber, daysInMonth, monthName } from "./days";
@@ -86,7 +86,7 @@ export function BudgetsView({ desk, month, version, askWhole, onAsked, showEntri
           <span class="budget-words">
             <span class="budget-top"><span class="budget-name">{b.category}</span><span class="budget-left num">{leftWords(s, money.say)}</span></span>
             <Bar s={s} today={day} days={days} />
-            <span class="budget-line muted"><span class="num">{`${money.say(s.spent)} of ${money.say(s.limit + s.carried)}`}</span>{" · "}<span class="budget-pace">{pace(s)}</span></span>
+            <span class="budget-line muted"><span class="num">{spentWords(s, money.say)}</span>{" · "}<span class="budget-pace">{pace(s)}</span></span>
             {b.carryOver && <span class="budget-line muted num">{basisWords(s.limit, s.carried, true, data.month, today, money.say)}</span>}
           </span>
         </button>
@@ -125,7 +125,7 @@ export function BudgetsView({ desk, month, version, askWhole, onAsked, showEntri
         <div class="month">
           <section class="side" aria-label={`${name}, all together`} data-over={left < 0 || undefined}>
             <p class="total"><b class="num"><Sum key={data.month} money={money} minor={Math.abs(left)} /></b> <span class="muted">{left < 0 ? "over" : "left"}</span></p>
-            <p class="side-line muted">{whole ? `of ${money.say(sum.limit)} for everything${aDay}` : `of ${money.say(sum.limit + sum.carried)} in ${budgets.length === 1 ? "1 budget" : `${budgets.length} budgets`}`}</p>
+            <p class="side-line muted">{whole ? `of ${money.say(sum.limit)} for everything${aDay}` : `${sum.limit + sum.carried > 0 ? `of ${money.say(sum.limit + sum.carried)} ` : ""}in ${budgets.length === 1 ? "1 budget" : `${budgets.length} budgets`}`}</p>
             <Bar s={sum} today={day} days={days} />
             {whole && <p class="side-line budget-pace">{pace(whole)}</p>}
             {look && <p class="side-line">{look}</p>}
