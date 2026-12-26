@@ -25,7 +25,7 @@ import { readPasted } from "./paste";
 import { copyName, folderOf, suggestCopy } from "./policy";
 import { useSaveFolder } from "./SaveFolder";
 import { RowPanel } from "./row/Panel";
-import { useOpenRow } from "./row/useOpenRow";
+import { stopIn, useOpenRow } from "./row/useOpenRow";
 import { useRows } from "./rows";
 import { openSource } from "./openSource";
 import { OutDialog } from "./out/Out";
@@ -387,7 +387,7 @@ export function App() {
       <input ref={fileInput} type="file" multiple accept=".csv,.tsv,.xlsx,text/csv,text/tab-separated-values,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" class="sr-only" tabIndex={-1} aria-hidden="true"
         onChange={(e) => { const i = e.currentTarget, files = [...(i.files ?? [])]; i.value = ""; void openFiles(files); }} />
       {file && <Bar desk={desk} file={file} onBoards={onBoards} unsaved={unsaved} canSave={!gate.closed} words={view?.words ?? ""} onWords={(w) => desk.setWords(w)} finding={finding} onFinding={(on) => { if (on) startFind(); else { setFinding(false); desk.setWords(""); } }} findRef={findInput}
-        onLeaveFind={() => { if (!desk.view()?.words) setFinding(false); grid.current?.focus(); }} onSave={saveNow} onCopy={() => setCopying(file)} onHome={home} onNew={() => void begin()} onTidy={() => tidy()} onClose={close} onPut={() => { asker.drop(); setFinding(false); }} onUndo={now.current.undo} onRedo={now.current.redo} onMakeApp={makeApp} shareWith={team?.mayWrite && !file.made?.example ? team.place : undefined} onShare={() => setSharing(true)} onBring={(what) => void bring(what)} onOut={() => setOuting(true)} />}
+        onLeaveFind={() => { if (!desk.view()?.words) setFinding(false); (grid.current ?? stopIn(area.current))?.focus(); }} onSave={saveNow} onCopy={() => setCopying(file)} onHome={home} onNew={() => void begin()} onTidy={() => tidy()} onClose={close} onPut={() => { asker.drop(); setFinding(false); }} onUndo={now.current.undo} onRedo={now.current.redo} onMakeApp={makeApp} shareWith={team?.mayWrite && !file.made?.example ? team.place : undefined} onShare={() => setSharing(true)} onBring={(what) => void bring(what)} onOut={() => setOuting(true)} />}
       {ready && file && <SheetTabs file={file} onSheet={(i) => void desk.setSheet(i)} />}
       <div ref={lineBox} class="line">{news}</div>
       {/* The work area: asking first, then the table, which gives way to an answer (beside it where there is room, below it where not). */}
@@ -407,7 +407,7 @@ export function App() {
                       : <Grid key={cells.remade} cell={cells.cell} onOpenCell={cells.onOpenCell} sheet={view.shown} rows={view.rows} sort={view.sort} onSort={(s) => desk.setSort(s)} name={file.name} which={JSON.stringify([view.words, view.only, view.chosen])} words={view.words.trim() || undefined} lit={lit} gridRef={grid} rowLink={fileOf} roomy={file.made && view.base.columns.some((c) => c.unnamed) ? 120 : undefined}
                         place={view.at} onPlace={(p) => desk.scrolled(p.top, p.left)} widths={view.widths} onWidths={(w) => desk.setWidths(w)} layout={layout} onLayout={(change, said) => desk.layOut(change, said)} onColumn={(column, anchor) => setHeading({ column, anchor, at: performance.now() })}
                         {...(desk.canType(file) ? { onEdit: (r: number, c: number, t: string) => desk.type(r, c, t), onEdits: (cells: { row: number; col: number; text: string }[]) => desk.typeAll(cells), onRename: (c: number, n: string) => void desk.renameColumn(c, n), onAddColumn: (anchor: HTMLElement) => setAdding(anchor), onRows: (rows: number[], row: number, at: { x: number; y: number }, more: GridRowsMore) => setRowMenu({ rows, row, at, more, key: performance.now() }), onAddRow: () => { const row = desk.addRow(); if (row !== null) go({ row, col: 0 }); } } : { onRows: (rows: number[], row: number, at: { x: number; y: number }, more: GridRowsMore) => setRowMenu({ rows, row, at, more, key: performance.now() }) })} />}
-                    {opened.at && <RowPanel desk={desk} view={view} at={opened.at} row={opened.row} onRow={(r) => { opened.turnTo(r); grid.current?.reveal(r); }} onTable={seen ? () => { opened.close(); goRow(opened.row); } : undefined} onClose={opened.close} kept={cells.kept} say={{ toast: (t) => mini.ui.toast(t), error: (t) => mini.ui.toastError(t) }} />}
+                    {opened.at && <RowPanel desk={desk} view={view} at={opened.at} row={opened.row} onRow={(r) => { opened.turnTo(r); if (grid.current) grid.current.reveal(r); else requestAnimationFrame(() => area.current?.querySelector(`[data-row="${r}"]:not(.rowp *)`)?.scrollIntoView?.({ block: "nearest", inline: "nearest" })); }} onTable={seen ? () => { opened.close(); goRow(opened.row); } : undefined} onClose={opened.close} kept={cells.kept} say={{ toast: (t) => mini.ui.toast(t), error: (t) => mini.ui.toastError(t) }} />}
                   </div>
                 </div>
                 {heading && view.shown.columns[heading.column] && <ColumnMenu key={heading.at} sheet={view.shown} column={heading.column} anchor={heading.anchor} sort={view.sort} onSort={(s) => desk.setSort(s)} only={view.only} onOnly={(only) => desk.setOnly(only)} onAsk={(q) => { asker.drop(); desk.start(q); }} rows={view.rows} layout={layout} onLayout={(change, said) => desk.layOut(change, said)} {...cells.menuFor(heading.column, heading.anchor)}

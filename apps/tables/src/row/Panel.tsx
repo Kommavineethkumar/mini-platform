@@ -50,6 +50,10 @@ export function RowPanel({ desk, view, at, row, onRow, onTable, onClose, kept, s
   };
   // Whatever closes the panel or puts another row in it, what was typed is kept first: these run with the row it was typed for.
   useEffect(() => { const mine = keep; return () => mine(); }, [id]);
+  // So it is before another file or sheet takes the place of this one, or the file is read anew (desk.ts).
+  const latest = useRef(keep);
+  latest.current = keep;
+  useEffect(() => { const mine = () => latest.current(); desk.finish = mine; return () => { if (desk.finish === mine) desk.finish = null; }; }, [desk]);
   const fields = () => [...(body.current?.querySelectorAll<HTMLElement>("[data-field]") ?? [])];
   const acts: FieldActs = {
     draft: (col, text) => { drafts.current = text === null ? null : { col, text }; }, keep,

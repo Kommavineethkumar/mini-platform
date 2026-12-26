@@ -25,7 +25,8 @@ const TOP = 4;
 
 export function CardsView(p: ViewProps) {
   const by = useMemo(() => colOf(p.view.shown, p.set.group), [p.view.shown, p.set.group]);
-  return <Gallery key={by < 0 ? "" : `${by}\n${p.view.shown.columns[by].name}`} {...p} by={by} />;
+  // With its first row there is a box to measure and to listen to, so it begins anew.
+  return <Gallery key={!p.view.shown.rows ? "none" : by < 0 ? "" : `${by}\n${p.view.shown.columns[by].name}`} {...p} by={by} />;
 }
 
 function Gallery({ by, ...p }: ViewProps & { by: number }) {

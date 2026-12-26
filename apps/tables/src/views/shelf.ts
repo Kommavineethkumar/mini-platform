@@ -146,7 +146,15 @@ export class Shelf {
     const line = leftOut(one.name, fit);
     if (line) this.d.toast(line);
   }
-  /** The table with every row, in the order of the file: no saved view. */
-  plain(): void { const v = this.desk.view(); if (v) this.desk.seeAs({ look: { ...v.look, kind: TABLE }, sort: null, only: [], words: "" }); }
+  /**
+   * The table with every row, in the order of the file: no saved view. A layout that came with a saved table goes with it, all but the
+   * widths; one the person gave the table stays, without the groups, which put rows in another order and may have some closed.
+   */
+  plain(): void {
+    const f = this.desk.front, v = this.desk.view();
+    if (!f || !v) return;
+    const { groups: _, shut: __, ...own } = v.look.sets[TABLE] ?? {}, set = this.on(f, v)?.kind === TABLE ? (own.widths ? { widths: own.widths } : {}) : own;
+    this.desk.seeAs({ look: { kind: TABLE, sets: { ...v.look.sets, [TABLE]: set } }, sort: null, only: [], words: "" });
+  }
 }
 const heldOf = ({ kind, set, sort, only, words }: SavedView): Held => ({ kind, set, only, words, ...(sort ? { sort } : {}) });
