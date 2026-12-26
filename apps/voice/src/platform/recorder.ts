@@ -1,5 +1,6 @@
 // Microphone capture: a stream, a level meter (AnalyserNode) and a MediaRecorder. Browser-only; the controller reaches it through a Platform interface.
 import { rms, smooth, toMeter } from "../core/level";
+import type { PartsOptions, PartsRecording } from "./shellmic";
 
 export interface Clip {
   /** MIME type of the recording, e.g. `audio/webm;codecs=opus`. */
@@ -113,6 +114,38 @@ export async function startRecording(o: { deviceId: string; onLevel: (v: number)
     for (const t of stream.getTracks()) t.stop();
     throw e;
   }
+}
+
+/** A recording in parts where this frame has the microphone itself: the next recorder starts on the same stream before the last one stops. */
+export async function startPartsDirect(o: PartsOptions): Promise<PartsRecording> {
+  const stream = await openMic(o.deviceId), mime = pickMime(), began = Date.now();
+  const begin = () => {
+    const rec = new MediaRecorder(stream, { ...(mime ? { mimeType: mime } : {}), audioBitsPerSecond: 32_000 }), chunks: Blob[] = [];
+    rec.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
+    rec.start(250);
+    return { rec, chunks, at: Date.now(), peak: 0 };
+  };
+  let now = begin(), order: Promise<void> = Promise.resolve(), over = false;
+  const hand = (r: typeof now) => {
+    const durationMs = Date.now() - r.at, type = r.rec.mimeType || mime || "audio/webm";
+    const done = new Promise<void>((ok) => { r.rec.onstop = () => ok(); try { r.rec.stop(); } catch { ok(); } });
+    order = order.then(async () => { await done; o.onPart({ mime: type, audio: await blobToBase64(new Blob(r.chunks, { type: type.split(";")[0] })), durationMs, peak: r.peak }); });
+    return order;
+  };
+  const meter = startMeter(stream, () => {}, (raw) => {
+    if (over) return;
+    now.peak = Math.max(now.peak, raw);
+    o.onRaw(raw);
+    const long = Date.now() - now.at;
+    if (Date.now() - began >= o.maxMs) end("max");
+    else if (long >= o.partMs && (raw <= Math.max(0.006, now.peak * 0.12) || long >= o.partMs * 1.6)) { const was = now; now = begin(); void hand(was); }
+  });
+  const end = (why: "stop" | "max") => {
+    if (over) return;
+    over = true;
+    void hand(now).then(() => o.onEnd(why), (e) => o.onEnd("error", e as Error)).finally(() => { meter.stop(); for (const t of stream.getTracks()) t.stop(); });
+  };
+  return { stop: () => end("stop") };
 }
 
 export async function blobToBase64(blob: Blob): Promise<string> {

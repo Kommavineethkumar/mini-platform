@@ -270,7 +270,7 @@ describe("Live screen at rest", () => {
     const lists = el.querySelectorAll('[role="tablist"]');
     expect(lists).toHaveLength(1);
     expect(must(lists[0]).getAttribute("aria-label")).toBe("Voice mode");
-    expect(tabs(el).map((t) => t.textContent?.trim())).toEqual(["Talk", "Read aloud", "Debrief"]);
+    expect(tabs(el).map((t) => t.textContent?.trim())).toEqual(["Talk", "Recordings", "Read aloud", "Debrief"]);
     expect(el.querySelectorAll('[aria-label="Voice settings"]')).toHaveLength(1);
     expect(el.querySelector('[aria-label="Voice status"]')).toBeNull();
     expect(el.textContent).not.toMatch(/Change provider|Change shortcut/);

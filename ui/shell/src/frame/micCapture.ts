@@ -31,13 +31,22 @@ export async function openCapture(deviceId: string): Promise<MicCapture> {
     an.fftSize = 1024;
     ctx.createMediaStreamSource(stream).connect(an);
     const mime = MIMES.find((t) => MediaRecorder.isTypeSupported(t));
-    const rec = new MediaRecorder(stream, { ...(mime ? { mimeType: mime } : {}), audioBitsPerSecond: 32000 });
-    const chunks: Blob[] = [];
-    rec.ondataavailable = (ev) => { if (ev.data.size) chunks.push(ev.data); };
+    const begin = () => {
+      const rec = new MediaRecorder(stream, { ...(mime ? { mimeType: mime } : {}), audioBitsPerSecond: 32000 });
+      const chunks: Blob[] = [];
+      rec.ondataavailable = (ev) => { if (ev.data.size) chunks.push(ev.data); };
+      rec.start(250);
+      return { rec, chunks };
+    };
+    let now = begin();
     const buf = new Uint8Array(an.fftSize);
-    rec.start(250);
-    const type = rec.mimeType || mime || "audio/webm";
+    const type = now.rec.mimeType || mime || "audio/webm";
     let ended = false;
+    const clipOf = async ({ rec, chunks }: typeof now) => {
+      await new Promise<void>((ok) => { if (rec.state === "inactive") return ok(); rec.onstop = () => ok(); try { rec.stop(); } catch { ok(); } });
+      const blob = new Blob(chunks, { type: type.split(";")[0] });
+      return { audio: toBase64(new Uint8Array(await blob.arrayBuffer())), mime: type };
+    };
     const end = () => { if (!ended) { ended = true; release(ctx); } };
     return {
       mime: type,
@@ -48,13 +57,19 @@ export async function openCapture(deviceId: string): Promise<MicCapture> {
         return Math.sqrt(s / buf.length);
       },
       async finish() {
-        await new Promise<void>((ok) => { if (rec.state === "inactive") return ok(); rec.onstop = () => ok(); try { rec.stop(); } catch { ok(); } });
+        const clip = clipOf(now);
+        await clip.catch(() => {});
         end();
-        const blob = new Blob(chunks, { type: type.split(";")[0] });
-        return { audio: toBase64(new Uint8Array(await blob.arrayBuffer())), mime: type };
+        return clip;
+      },
+      // The next recorder listens to the same stream before this one stops, so nothing said in between is lost.
+      cut() {
+        const was = now;
+        now = begin();
+        return clipOf(was);
       },
       abort() {
-        try { if (rec.state !== "inactive") rec.stop(); } catch { /* already stopped */ }
+        try { if (now.rec.state !== "inactive") now.rec.stop(); } catch { /* already stopped */ }
         end();
       },
     };

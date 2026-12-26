@@ -14,6 +14,8 @@ import { Row } from "./Row";
 import { Rows } from "./Rows";
 import { RowSkeletons } from "./Skeletons";
 import type { State, Store } from "./store";
+import { topicsOfSite } from "./topics/model";
+import { TopicNames } from "./topics/TopicBar";
 import { siteSays } from "./wordWords";
 import { FROM_PAGE, hostOf, longAgo, rhythmWords } from "./words";
 
@@ -44,7 +46,7 @@ export function SitesTab({ store, state, onSite }: { store: Store; state: State;
         <ul role="list" class="group sites">
           {sites.map((s) => (
             <Row key={s.id} id={`site:${s.id}`} title={s.title} side={<Rhythm posts={state.bySite[s.id]} />} onOpen={() => onSite(s)}>
-              <p class="row-facts"><KindOf posts={state.bySite[s.id]} /><span>{rhythmWords(s, state.bySite[s.id])}</span>{s.offline && <span>Ready offline</span>}</p>
+              <p class="row-facts"><KindOf posts={state.bySite[s.id]} /><span>{rhythmWords(s, state.bySite[s.id])}</span>{s.offline && <span>Ready offline</span>}<TopicNames topics={state.topics} ids={topicsOfSite(state.topics, s.id)} /></p>
               <Problem site={s} />
             </Row>
           ))}
@@ -80,6 +82,7 @@ export function SitePage({ store, state, site, reading, onOpen, onBack }: { stor
           <MenuItem icon="check" disabled={!posts?.some((p) => !p.readAt)} onClick={() => { close(); void store.markAll(posts); }}>Mark all as read</MenuItem>
           <MenuItem icon="globe" onClick={() => { close(); void openAddress(site.home); }}>Open the site</MenuItem>
           <MenuItem icon="edit" onClick={() => { close(); setRenaming(true); }}>Rename</MenuItem>
+          <MenuItem icon="tag" onClick={() => { close(); store.set({ filing: { kind: "sites", id: site.id, title: site.title } }); }}>Put in a topic</MenuItem>
           <MenuItem icon="filter" onClick={() => { close(); store.go({ at: "words", siteId: site.id }); }}>Choose posts by words</MenuItem>
           <MenuSep />
           <MenuItem icon="x" onClick={() => { close(); onBack(); void store.unfollow(site); }}>Unfollow</MenuItem>
@@ -89,7 +92,7 @@ export function SitePage({ store, state, site, reading, onOpen, onBack }: { stor
         <div class="head-side"><Rhythm posts={posts} /></div>
         <div>
           <h2 class="site-title" dir="auto">{site.title}</h2>
-          <p class="row-facts"><KindOf posts={posts} /><span>{hostOf(site.home)}</span><span>{rhythmWords(site, posts)}</span></p>
+          <p class="row-facts"><KindOf posts={posts} /><span>{hostOf(site.home)}</span><span>{rhythmWords(site, posts)}</span><TopicNames topics={state.topics} ids={topicsOfSite(state.topics, site.id)} /></p>
           <Problem site={site} />
           {site.via === "page" && !site.problem && <p class="muted">{FROM_PAGE}</p>}
           {says && <p class="site-words">{says} <Button kind="ghost" size="sm" class="to-words words-link" onClick={() => store.go({ at: "words", siteId: site.id })}>Change the words</Button></p>}

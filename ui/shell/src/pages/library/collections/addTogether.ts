@@ -1,4 +1,4 @@
-// Adding several apps with one yes (AddTogether.tsx): what is asked, as one list by what it reaches, and which apps go. Nothing is left
+// Adding several apps with one yes (AddTogetherDialog.tsx): what is asked, as one list by what it reaches, and which apps go. Nothing is left
 // out of what a single install shows: every permission of every app has its own line and its own Allow. Pure, unit tested.
 import type { CapabilityRequest } from "@mini/types";
 import type { InstallReview } from "../../../api/client";
