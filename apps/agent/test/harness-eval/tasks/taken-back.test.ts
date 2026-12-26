@@ -74,6 +74,10 @@ const OTHERS: Record<string, Step[]> = {
     ["invoices.create.v1", { client: "Acorn", lines: [{ what: "Design", price: 50 }] }], ["invoices.sent.v1", { number: "Acorn" }], ["invoices.paid.v1", { number: "Acorn", amount: 20 }], ["invoices.payment.remove.v1", { number: "Acorn", payment: "$2.invoice.payments.0.id" }],
     ["invoices.copy.v1", { number: "2026-001", corrected: true }], ["invoices.sent.v1", { number: "2026-002" }], ["invoices.cancel.v1", { number: "2026-002" }],
   ],
+  "Invoices, with quotes": [
+    ["invoices.quote.create.v1", { client: "Acorn", lines: [{ what: "Design", price: 50 }] }], ["invoices.quote.update.v1", { id: "$0.quote.id", set: { until: "2026-06-30" } }], ["invoices.quote.status.v1", { number: "Acorn", status: "sent" }], ["invoices.quote.status.v1", { number: "Acorn", status: "accepted", reason: "Fine" }],
+    ["invoices.quote.invoice.v1", { id: "$0.quote.id" }], ["invoices.quote.copy.v1", { id: "$0.quote.id" }],
+  ],
   "Keep in touch": [["keepintouch.person.add.v1", { name: "Mia" }], ["keepintouch.promise.add.v1", { name: "Mia", text: "Photo" }], ["keepintouch.promise.update.v1", { id: "$0.person.id", promise: "$1.promise", done: "today" }], ["keepintouch.promise.update.v1", { id: "$0.person.id", promise: "$1.promise", text: "The photo" }], ["keepintouch.entry.remove.v1", { id: "$0.person.id", entry: "$1.promise" }]],
   Notes: [
     ["notes.create.v1", { text: "One\n- [ ] Post" }], ["notes.todo.set.v1", { id: "$0.id", line: 1, text: "Post", done: true }], ["notes.update.v1", { id: "$0.id", pinned: true }], ["notes.update.v1", { id: "$0.id", text: "One\n- [x] Post\nMore" }], ["notes.update.v1", { id: "$0.id", text: "Two\n- [ ] Post" }],

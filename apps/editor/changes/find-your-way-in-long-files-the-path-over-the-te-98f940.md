@@ -1,0 +1,1 @@
+minor: Find your way in long files: the path over the text opens lists of folders, files and functions, the lines you are inside of stay at the top, an overview beside the scroll bar shows changes, problems and found words, and bookmarks stay on their lines

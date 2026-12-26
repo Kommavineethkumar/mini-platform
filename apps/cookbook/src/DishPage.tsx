@@ -3,6 +3,8 @@ import { Button, ErrorNote, IconButton, LinkButton, NumberField, Skeleton, useDe
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { DishOut } from "./answers";
 import { call, copyText, type Desk, linesOf, words } from "./api";
+import type { CookedOut } from "./cooked";
+import { HowWasIt, Made, MadeDialog } from "./CookedPage";
 import { dishText, LIMITS, minutesText } from "./dish";
 import { Dots, More, Top, useEscape, Words } from "./parts";
 import { useCook } from "./unfinished";
@@ -46,12 +48,12 @@ export const Steps = ({ steps }: { steps: readonly string[] }) => <ol role="list
 export const textOfDish = (dish: DishOut): string => dishText({ v: 1, id: dish.id, name: dish.name, serves: dish.servings, ingredients: linesOf(dish), steps: dish.steps, tags: [], at: 0, ...(dish.minutes ? { minutes: dish.minutes } : {}), ...(dish.notes ? { notes: dish.notes } : {}), ...(dish.source ? { source: dish.source } : {}) });
 export const copying = (desk: Desk) => async (text: string, done: string): Promise<void> => { if (await copyText(text)) desk.tell(done); else desk.fail(new Error("This window could not copy it.")); };
 
-export function DishPage({ id, name, servings, stamp, when = "", missing = "", desk, onBack }: { id: string; name: string; servings?: number; stamp: number; /** When it is planned, or was last. */ when?: string; /** What of it is not at home, once something is written down there. */ missing?: string; desk: Desk; onBack: () => void }) {
+export function DishPage({ id, name, servings, stamp, when = "", missing = "", made = [], desk, onBack }: { id: string; name: string; servings?: number; stamp: number; /** When it is planned, or was last. */ when?: string; /** What of it is not at home, once something is written down there. */ missing?: string; /** The days it was cooked, the newest first. */ made?: readonly CookedOut[]; desk: Desk; onBack: () => void }) {
   const [dish, setDish] = useState<DishOut | null>(null), [error, setError] = useState("");
   /** For how many the person asked, or null for as many as the dish is saved for. */
   const [asked, setAsked] = useState<number | null>(servings ?? null);
   const valid = asked !== null && Number.isInteger(asked) && asked >= 1 && asked <= LIMITS.serves ? asked : undefined;
-  const cook = useCook(id, desk.today);
+  const cook = useCook(id, desk.today), [cooked, setCooked] = useState(false);
   useEscape(onBack);
 
   useEffect(() => {
@@ -79,6 +81,7 @@ export function DishPage({ id, name, servings, stamp, when = "", missing = "", d
         <More label="More" items={[
           { label: "Add to shopping", icon: "plus", sub: other ? `For ${dish.servings}` : undefined, onSelect: () => void desk.shopFor(dish, valid) },
           ...(desk.shareDish ? [{ label: "Share with the team", icon: "share" as const, onSelect: () => desk.shareDish?.(dish) }] : []),
+          { label: "I cooked this", icon: "check", onSelect: () => setCooked(true) },
           { label: "Edit dish", icon: "edit", onSelect: () => desk.editDish(id) },
           { label: "Copy as text", icon: "copy", onSelect: () => void copy(textOfDish(dish), `Copied ${dish.name}.`) },
           { label: "Export", icon: "download", onSelect: () => desk.takeOut({ id, name: dish.name }) },
@@ -86,6 +89,7 @@ export function DishPage({ id, name, servings, stamp, when = "", missing = "", d
         ]} />
       </Top>
       <About dish={dish} first={when} copy={copy} />
+      <HowWasIt days={made} desk={desk} />
       <div class="dish">
         <section class="dish-needs" aria-labelledby="needs">
           <h2 id="needs">Ingredients</h2>
@@ -102,8 +106,10 @@ export function DishPage({ id, name, servings, stamp, when = "", missing = "", d
           <h2 id="steps">Steps</h2>
           {dish.steps.length > 0 ? <Steps steps={dish.steps} /> : <p class="muted">None written down. <LinkButton size="inline" onClick={() => desk.editDish(id)}>Add them</LinkButton></p>}
           {dish.notes && <div class="notes"><h2>Notes</h2><p dir="auto" class="words lines">{dish.notes}</p></div>}
+          <Made days={made} desk={desk} />
         </section>
       </div>
+      {cooked && <MadeDialog dish={{ id, name: dish.name, serves: dish.servings }} desk={desk} onClose={() => setCooked(false)} />}
     </>
   );
 }

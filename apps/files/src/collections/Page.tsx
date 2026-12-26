@@ -8,6 +8,8 @@ import { fileIcon, fileTone, formatBytes, relativeTime } from "../core";
 import type { Clock } from "../finder/dates";
 import { kindOf, kindWord, type FileFact } from "../finder/model";
 import { fold } from "../finder/words";
+import { carriedFile } from "../drag/useCarry";
+import { carryImage } from "../drag/sheet";
 import { FolderPicker } from "../FolderPicker";
 import type { Names } from "../flags/model";
 import { seek, type Trail } from "../flags/seek";
@@ -91,7 +93,9 @@ export function Page({ host }: { host: PageHost }) {
 
   // ---- what shows
   const by = sortOf(c), rows = useMemo(() => rowsOf(c, seen, host.found ?? NONE), [c, seen, host.found]), wanted = fold(query.trim()).split(/\s+/).filter(Boolean);
-  const shown = useMemo(() => sortRows(wanted.length ? rows.filter((r) => { const at = fold(`${r.from ?? r.path} ${r.note ?? ""}`); return wanted.every((w) => at.includes(w)); }) : rows, by, (name) => kindWord(kindOf(name))), [rows, by, wanted.join(" ")]);
+  const listed = useMemo(() => sortRows(wanted.length ? rows.filter((r) => { const at = fold(`${r.from ?? r.path} ${r.note ?? ""}`); return wanted.every((w) => at.includes(w)); }) : rows, by, (name) => kindWord(kindOf(name))), [rows, by, wanted.join(" ")]);
+  // Among tiles, what is lost has a line across: after the others, so it leaves no holes between them.
+  const away = (r: Row) => r.state === "gone" || r.state === "trash", shown = useMemo(() => c.view === "tiles" ? [...listed.filter((r) => !away(r)), ...listed.filter(away)] : listed, [listed, c.view]);
   const chosen = shown.filter((r) => picked.has(r.path)), lost = rows.filter((r) => r.state === "gone"), byRules = useMemo(() => new Set(rows.filter((r) => !r.hand).map((r) => r.path)), [rows]);
   const byHand = by === "hand" && !wanted.length, tiles = c.view === "tiles", bytes = rows.reduce((n, r) => n + (r.kind === "file" && r.state !== "gone" ? r.size : 0), 0), at = cursor && shown.some((r) => r.path === cursor) ? cursor : shown[0]?.path;
   const adding = (r: Row): Adding => ({ path: r.path, kind: r.kind, size: r.size });
@@ -99,7 +103,13 @@ export function Page({ host }: { host: PageHost }) {
   // ---- the keyboard
   const items = () => [...(box.current?.querySelectorAll<HTMLElement>(".coll-row") ?? [])];
   const focusOn = (path: string | undefined) => setTimeout(() => { const row = items().find((r) => r.dataset.flipKey === path) ?? items()[0]; (row?.querySelector<HTMLElement>(".coll-open, .btn") ?? box.current?.querySelector<HTMLElement>(".btn.primary, button"))?.focus(); }, 40);
-  useEffect(() => { (box.current?.querySelector<HTMLElement>(".coll-open") ?? box.current?.querySelector<HTMLElement>(".btn.primary, button"))?.focus({ preventScroll: true }); }, []);
+  useEffect(() => {
+    const first = () => (box.current?.querySelector<HTMLElement>(".coll-open") ?? box.current?.querySelector<HTMLElement>(".btn.primary, button"))?.focus({ preventScroll: true });
+    first();
+    // The form a new one was made in gives its focus back as it goes, to a button that went with the page before this one.
+    const again = setTimeout(() => { if (document.activeElement === document.body) first(); }, 400);
+    return () => clearTimeout(again);
+  }, []);
   const next = (path: string) => { const n = shown.findIndex((r) => r.path === path); return shown[n + 1]?.path ?? shown[n - 1]?.path; };
   const tick = (path: string) => setPicked((p) => { const to = new Set(p); if (!to.delete(path)) to.add(path); return to; });
   const takeOut = (gone: readonly Row[]) => {
@@ -136,13 +146,14 @@ export function Page({ host }: { host: PageHost }) {
   const menu = useRowMenu<Row>({
     workspace: host.workspace, shown, point: setCursor,
     rows: (r) => {
-      const out: MoreRow = { key: "take-out", label: "Take out of this collection", icon: "minus", shortcut: "Delete", onSelect: () => takeOut([r]) }, words: MoreRow = { key: "note", label: r.note ? "Change the note…" : "Add a note…", icon: "note", onSelect: () => note(r) };
+      const out: MoreRow = { key: "take-out", label: "Take out", icon: "minus", shortcut: "Delete", onSelect: () => takeOut([r]) }, words: MoreRow = { key: "note", label: r.note ? "Change the note…" : "Add a note…", icon: "note", onSelect: () => note(r) };
       if (r.state === "gone" || r.state === "trash") return [[words, out]];
-      const n = shown.indexOf(r), rest = host.wired()?.rows(r) ?? [], theirs = rest.map((g) => g.filter((x) => ["quick-look", "rename", "mark", "trash", "copy-path"].includes(x.key)));
+      const n = shown.indexOf(r), rest = host.wired()?.rows(r) ?? [], theirs = rest.flat().filter((x) => ["quick-look", "rename", "mark", "copy-path", "trash"].includes(x.key)).sort((x, y) => Number(x.key === "trash") - Number(y.key === "trash"));
       return [
         [{ key: "open", label: "Open", icon: fileIcon(r), onSelect: () => host.open(r) }, { key: "show", label: "Show in its folder", icon: "folder", onSelect: () => host.show(r.path) }],
         [words, ...(byHand ? [{ key: "up", label: "Move up", icon: "up", disabled: n === 0, onSelect: () => move(r.path, -1) }, { key: "down", label: "Move down", icon: "down", disabled: n === shown.length - 1, onSelect: () => move(r.path, 1) }] : []), out],
-        ...theirs,
+        // Their keys are the list's own: Delete takes a file out here, and never to Trash.
+        theirs.map(({ shortcut: _shortcut, ...x }) => x),
       ];
     },
   });
@@ -161,6 +172,7 @@ export function Page({ host }: { host: PageHost }) {
       const going = picked.has(r.path) ? chosen : [r];
       dragged.current = going.map((x) => x.path);
       e.dataTransfer.setData(MARK, "1"); e.dataTransfer.effectAllowed = "copyMove";
+      carryImage(e.dataTransfer, going.map(carriedFile), document);
       host.lift(going.map(adding));
     },
     onDragEnd: () => { dragged.current = []; setDrop(undefined); },
@@ -218,18 +230,18 @@ export function Page({ host }: { host: PageHost }) {
   const line = (r: Row) => {
     const entry = { kind: r.kind, name: r.name }, on = picked.has(r.path), date = relativeTime(r.mtime), busy = seeking.includes(r.path), trail = trails.get(r.path);
     if (r.state === "gone" || r.state === "trash") return <li key={r.path} class="coll-row coll-lost" data-flip-key={r.path}>
-      <span class="ficon" aria-hidden="true"><Icon name={r.state === "trash" ? "trash" : fileIcon(entry)} size={14} /></span>
+      <span class="coll-thumb" aria-hidden="true"><span class="coll-paper coll-mark"><Icon name={r.state === "trash" ? "trash" : fileIcon(entry)} size={15} /></span></span>
       <div class="coll-row-what"><bdi class="coll-name" title={r.from ?? r.path}>{r.name}</bdi><span class="coll-sub coll-away">{r.state === "trash" ? <span>In Trash, from <bdi>{placeOf(r)}</bdi></span> : <span>No longer in <bdi>{placeOf(r)}</bdi></span>}</span>{r.note && <span class="coll-note"><bdi>{r.note}</bdi></span>}
         {trail && !trail.leads.length && <span class="coll-sub">Nothing here has its name or its size.</span>}
-        {trail && trail.leads.length > 0 && <ul class="coll-leads">{trail.leads.map((l) => <li key={l.path}><span><bdi title={l.path}>{leaf(l.path) === r.name ? placeOf({ path: l.path }) : l.path}</bdi><small>{l.why}</small></span><Button size="sm" label={`Use ${l.path}`} onClick={() => void use(new Map([[r.path, l.path]]), `It is “${short(l.path)}” now`)}>Use this one</Button></li>)}</ul>}
+        {trail && trail.leads.length > 0 && <ul class="coll-leads">{trail.leads.map((l) => <li key={l.path}><span><bdi title={l.path}>{leaf(l.path) === r.name ? placeOf({ path: l.path }) : l.path}</bdi><small>{l.why}</small></span><Button size="sm" label={`Use ${l.path}`} onClick={() => void use(new Map([[r.path, l.path]]), `It is “${short(l.path)}” now`)}>Use this one</Button></li>)}</ul>}</div>
         <div class="coll-acts">{busy ? <span class="coll-busy"><Spinner size={12} label="" /> Looking…</span> : r.state === "trash" ? <Button size="sm" onClick={host.openTrash}>Open Trash</Button> : !trail && <Button size="sm" label={`Find ${r.name}`} onClick={() => void find([r])}>Find it</Button>}
-          <Button size="sm" label={`Take out ${r.name}`} onClick={() => takeOut([r])}>Take out</Button></div></div>
+          <Button size="sm" label={`Take out ${r.name}`} onClick={() => takeOut([r])}>Take out</Button></div>
     </li>;
     return <li key={r.path} class={`coll-row${host.selection === r.path ? " open" : ""}${on ? " picked" : ""}`} data-flip-key={r.path} data-drop={drop === r.path ? "" : undefined}>
       <button type="button" class="coll-pick" aria-pressed={on} aria-label={`Pick ${r.name}`} tabIndex={-1} onClick={() => tick(r.path)}><span class="coll-tick" data-on={on ? "" : undefined} aria-hidden="true">{on && <Icon name="check" size={11} />}</span></button>
       <button type="button" class="coll-open" {...drag(r)} title={r.path} tabIndex={r.path === at ? 0 : -1} aria-current={host.selection === r.path ? "true" : undefined} aria-keyshortcuts={byHand ? "Alt+ArrowUp Alt+ArrowDown Delete" : "Delete"} onFocus={() => setCursor(r.path)}
         onClick={(e) => { if (e.metaKey || e.ctrlKey) tick(r.path); else if (e.shiftKey && at) { const a = shown.findIndex((x) => x.path === at), b = shown.indexOf(r); setPicked(new Set([...picked, ...shown.slice(Math.min(a, b), Math.max(a, b) + 1).map((x) => x.path)])); } else host.open(r); }}>
-        {tiles ? <span class="coll-tile-face" aria-hidden="true"><Leaf of={r} /></span> : <span class={`ficon tone-${fileTone(entry)}`} aria-hidden="true"><Icon name={fileIcon(entry)} size={14} /></span>}
+        <span class={tiles ? "coll-tile-face" : "coll-thumb"} aria-hidden="true"><Leaf of={r} plain={!tiles} /></span>
         <span class="coll-row-what"><bdi class="coll-name">{r.name}</bdi><span class="coll-sub"><span class="coll-where"><span class="sr-only">in </span><bdi>{placeOf(r)}</bdi></span>{!tiles && r.kind === "file" && r.size > 0 && <span>{formatBytes(r.size)}</span>}{!tiles && date && <span>{date}</span>}</span>
           {r.note && <span class="coll-note"><bdi>{r.note}</bdi></span>}</span></button>
       <span class="coll-row-more"><IconButton icon="more" size={14} label={`More for ${r.name}`} haspopup="menu" onClick={menu.onMenu} /></span>
@@ -238,7 +250,7 @@ export function Page({ host }: { host: PageHost }) {
   const waiting = !!c.rules && !host.found;
   return <><section ref={box} class={`coll-page${host.covered ? " hidden-narrow" : ""}`} aria-label={c.name} data-colour={c.colour} data-mini-region="collection" data-mini-region-label="Collection" onKeyDown={onKey}>
     <header class="coll-head"><IconButton icon="left" label="All collections" onClick={host.back} /><Cover colour={c.colour} icon={c.icon} shown={[]} size="chip" />
-      <div class="coll-title"><h2 title={c.name}><bdi>{c.name}</bdi></h2><p>{waiting ? "Looking for what fits…" : countWords(rows)}{bytes > 0 && `, ${formatBytes(bytes)}`}{host.looking && !waiting && <Spinner size={10} label="Looking again" />}</p></div>
+      <div class="coll-title"><h2 title={c.name}><bdi>{c.name}</bdi></h2><p><span>{waiting ? "Looking for what fits…" : countWords(rows)}{bytes > 0 && `, ${formatBytes(bytes)}`}</span>{host.looking && !waiting && <Spinner size={10} label="Looking again" />}</p></div>
       <Button kind="primary" size="sm" icon="plus" haspopup="dialog" onClick={choose}>Add files</Button><MoreMenu label={`More for ${c.name}`} menuLabel="Collection" groups={actions} /></header>
     {(c.words || c.rules) && <div class="coll-about">{c.words && <p><bdi>{c.words}</bdi></p>}{c.rules && <button type="button" class="coll-rule" title="Change what goes in" onClick={() => acts.edit(c)}><Icon name="wand" size={12} /><span>{rulesWords(c.rules, clock, host.names)}</span></button>}</div>}
     {rows.length > 0 && <div class="coll-tools"><Field icon="search" ariaLabel="Find in this collection" placeholder="Find in this collection" value={query} onInput={(v) => { setQuery(v); setMore(ROWS); }} />
@@ -248,7 +260,7 @@ export function Page({ host }: { host: PageHost }) {
     {/* biome-ignore lint/a11y/noStaticElementInteractions: a row let go below the last one goes to the end; the keyboard has Alt with the arrows, and the menu Move up and Move down. */}
     <div class="coll-body mini-scroll-fade" onContextMenu={menu.onMenu} onDragOver={(e) => { if (!dragged.current.length || !byHand) return; const to = dropAt(e); if (to === undefined && !(e.target instanceof Element && e.target.closest(".coll-rows"))) { setDrop(undefined); return; } e.preventDefault(); if (e.dataTransfer) e.dataTransfer.dropEffect = "move"; if (to !== undefined) setDrop(to); }} onDrop={onDrop}>
       {!rows.length ? waiting ? <div class="loading"><Spinner /> Looking through your files</div>
-        : <EmptyPanel size="compact" fill art={<Cover colour={c.colour} icon={c.icon} shown={[]} art />} title={c.rules ? "Nothing fits right now" : "Nothing in it yet"} body={c.rules ? "Files that fit come in by themselves. You can add others too." : "Add files from any folder. They stay where they are."} action={{ label: "Add files", icon: "plus", onClick: choose }} secondary={c.rules ? { label: "Change what fits", onClick: () => acts.edit(c) } : undefined} />
+        : <EmptyPanel size="compact" fill art={<span class="coll-empty-art"><Cover colour={c.colour} icon={c.icon} shown={[]} art /></span>} title={c.rules ? "Nothing fits right now" : "Nothing in it yet"} body={c.rules ? "Files that fit come in by themselves. You can add others too." : "Add files from any folder. They stay where they are."} action={{ label: "Add files", icon: "plus", onClick: choose }} secondary={c.rules ? { label: "Change what fits", onClick: () => acts.edit(c) } : undefined} />
         : !shown.length ? <EmptyPanel size="compact" fill icon="search" title="Nothing here fits" body="Names, folders and notes were looked at." action={{ label: "Clear search", onClick: () => setQuery("") }} announce />
         : <ul class={tiles ? "coll-rows coll-tiles" : "coll-rows"} data-drop-end={drop === null ? "" : undefined}>{shown.slice(0, more).map(line)}</ul>}
       {shown.length > more && <p class="coll-quiet"><Button size="sm" onClick={() => setMore((n) => n + ROWS)}>Show {Math.min(ROWS, shown.length - more)} more</Button></p>}
@@ -274,5 +286,7 @@ function foldersOf(files: readonly FileFact[] | undefined): string[] {
 }
 function NoteForm({ start, onSave }: { start: string; onSave: (text: string) => void }) {
   const [text, setText] = useState(start);
-  return <form class="coll-noting" onSubmit={(e) => { e.preventDefault(); onSave(text); }}><TextArea label="Note" rows={3} value={text} maxLength={MAX_NOTE} placeholder="Why it is here" onInput={setText} /><div>{start && <Button size="sm" kind="ghost" onClick={() => onSave("")}>Remove note</Button>}<span class="toolbar-grow" /><Button size="sm" kind="primary" type="submit">Save note</Button></div></form>;
+  // Enter keeps it, as it does a name. Shift+Enter is a new line, and Enter that picks a word in an input method is not ours.
+  const enter = (e: KeyboardEvent) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing && e.target instanceof HTMLTextAreaElement) { e.preventDefault(); onSave(text); } };
+  return <form class="coll-noting" onKeyDown={enter} onSubmit={(e) => { e.preventDefault(); onSave(text); }}><TextArea label="Note" rows={3} value={text} maxLength={MAX_NOTE} placeholder="Why it is here" onInput={setText} /><div>{start && <Button size="sm" kind="ghost" onClick={() => onSave("")}>Remove note</Button>}<span class="toolbar-grow" /><Button size="sm" kind="primary" type="submit">Save note</Button></div></form>;
 }

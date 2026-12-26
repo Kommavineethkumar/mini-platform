@@ -5,7 +5,10 @@ import { cableOf, cardOf, drawCable, drawCard, drawRing, ringsOf } from "./cards
 import { codeOf, drawCode } from "./codemap/look";
 import { hintOf, saidOf } from "./codemap/looked";
 import { NO_CLIP, cornersOf, sameClips, type Clip } from "./clip";
-import { ARROW, arrowhead, type ConnectorPath } from "./connector";
+import type { ConnectorPath } from "./connector";
+import { curveBetweenMarks, type Curve } from "./curve";
+import { LINE_PX, SHADOW, dashOf, edgeDash, edgePx, hasShadow, isSheer, lineDashOf, linePx, markOf, radiusOf, sheerAlpha } from "./drawStyle";
+import { markInset, markParts, markSize } from "./marks";
 import { FLOW_HUSH } from "./flow";
 import { isSourceLine } from "./fromLine";
 import { glow, type Lantern } from "./lantern";
@@ -86,7 +89,7 @@ export interface Scene {
    * A connector being drawn, not in the doc yet: its line so far, and the shape its loose end would attach to. Once let
    * go, the same dashed line fades (`alpha`, 0..1) as the drawn connector grows over it, so the line never pulls back.
    */
-  link?: { path: ConnectorPath | null; over: ShapeId | null; alpha?: number } | null;
+  link?: { path: ConnectorPath | null; over: ShapeId | null; alpha?: number; /** How it will be drawn once it is on the board (styling.ts `lastLine`). */ look?: Partial<Connector> } | null;
   /** The text shape under the text field: the field draws its text. */
   editing: ShapeId | null;
   handles: boolean;
@@ -322,9 +325,10 @@ export const OUTLINES: Record<BoxKind, Outline> = {
   },
 };
 
-/** Starts a path with the kind's outline; a kind this build does not know is outlined as a rectangle. */
-function path(g: CanvasRenderingContext2D, kind: BoxKind, r: Rect) {
+/** Starts a path with the kind's outline, its corners rounded by `round`; a kind this build does not know is outlined as a rectangle. */
+function path(g: CanvasRenderingContext2D, kind: BoxKind, r: Rect, round = 0) {
   g.beginPath();
+  if (round > 0 && typeof g.roundRect === "function") { g.roundRect(r.x, r.y, r.w, r.h, Math.min(round, r.w / 2, r.h / 2)); return; }
   (Object.hasOwn(OUTLINES, kind) ? OUTLINES[kind] : OUTLINES.rect)(g, r);
 }
 
@@ -454,10 +458,17 @@ function drawLoopMark(g: CanvasRenderingContext2D, at: Pt, colour: string, pal: 
   g.closePath(); g.fill();
 }
 
-/** How many plain widths a connector's line is drawn at: a thick one is twice a plain one. */
-export const lineWeight = (line: Connector["line"]): number => (line === "thick" ? 2 : 1);
-/** A dashed connector's dash and gap, in line widths, on the canvas and in an exported SVG alike. */
-export const LINE_DASH: readonly number[] = [4, 3];
+/** The curved line of a connector, added to the current path. */
+function traceCurve(g: CanvasRenderingContext2D, [a, b, c, d]: Curve) {
+  g.moveTo(a.x, a.y);
+  g.bezierCurveTo(b.x, b.y, c.x, c.y, d.x, d.y);
+}
+/** The whole of a connector's line, from end to end, added to the current path. */
+function traceLine(g: CanvasRenderingContext2D, line: ConnectorPath) {
+  if (line.curve) traceCurve(g, line.curve); else trace(g, line.points);
+}
+/** The dash of the box drawn round a kind this build does not know, and round a selection of several. */
+const LINE_DASH: readonly number[] = [4, 3];
 
 const textWidths = new Map<string, number>();
 const TEXT_WIDTH_CACHE_MAX = 2000;
@@ -498,30 +509,34 @@ function labelBox(g: CanvasRenderingContext2D, text: string, mid: Pt, size: numb
   return { x: mid.x - w / 2, y: mid.y - h / 2, w, h };
 }
 
-/** `points` with an end that has an arrowhead drawn back inside it, so the stroke never blunts the arrow's point. */
-export function shaftOf(points: readonly Pt[], from: boolean, to: boolean): Pt[] {
+/** `points` with `from` and `to` taken off its ends, where a mark stands (marks.ts `markInset`), so the stroke never blunts an arrow's point. */
+export function shaftOf(points: readonly Pt[], from: number, to: number): Pt[] {
   const out = points.map((p) => ({ ...p }));
-  const pull = (tip: Pt | undefined, prev: Pt | undefined) => {
+  const pull = (tip: Pt | undefined, prev: Pt | undefined, most: number) => {
     if (!tip || !prev) return;
-    const len = Math.hypot(tip.x - prev.x, tip.y - prev.y), by = Math.min(ARROW * 0.7, len);
+    const len = Math.hypot(tip.x - prev.x, tip.y - prev.y), by = Math.min(most, len);
     if (!len) return;
     tip.x -= ((tip.x - prev.x) / len) * by; tip.y -= ((tip.y - prev.y) / len) * by;
   };
-  if (to) pull(out[out.length - 1], out[out.length - 2]);
-  if (from) pull(out[0], out[1]);
+  if (to) pull(out[out.length - 1], out[out.length - 2], to);
+  if (from) pull(out[0], out[1], from);
   return out;
 }
 
-/** A connector along its line: the stroke, an arrowhead at each end that has one, and its label on a patch of ground at the middle. */
-function drawConnector(g: CanvasRenderingContext2D, c: Pick<Connector, "stroke" | "fromHead" | "toHead" | "text" | "textSize" | "line">, line: ConnectorPath, pal: Palette, zoom: number, editing: boolean, loop = false, patch = pal.ground) {
-  const { stroke } = pal.fills[c.stroke], width = crispWidth(Math.max(1.5, 1 / zoom) * lineWeight(c.line));
-  const pts = px ? line.points.map((p) => ({ x: crispAt(p.x, "x", width), y: crispAt(p.y, "y", width) })) : line.points;
+/** What of a connector its drawing looks at. */
+type DrawnLine = Pick<Connector, "stroke" | "fromHead" | "toHead" | "fromMark" | "toMark" | "text" | "textSize" | "line" | "weight" | "dash">;
+
+/** A connector along its line: the stroke, the mark at each end that has one, and its label on a patch of ground at the middle. */
+function drawConnector(g: CanvasRenderingContext2D, c: DrawnLine, line: ConnectorPath, pal: Palette, zoom: number, editing: boolean, loop = false, patch = pal.ground) {
+  const { stroke } = pal.fills[c.stroke], width = crispWidth((Math.max(LINE_PX.regular, 1 / zoom) * linePx(c)) / LINE_PX.regular);
+  // A curve has no straight part to put on whole pixels: moved there, its pieces would only wobble.
+  const pts = px && !line.curve ? line.points.map((p) => ({ x: crispAt(p.x, "x", width), y: crispAt(p.y, "y", width) })) : line.points;
   const lowDetail = zoom < 0.2;
   if (lowDetail) {
     // Low-LOD fast path: skip save/restore, arrowheads, dashes, and illegible sub-3px labels.
     g.strokeStyle = stroke; g.lineWidth = width;
     g.beginPath();
-    trace(g, pts);
+    if (line.curve) traceCurve(g, line.curve); else trace(g, pts);
     g.stroke();
     return;
   }
@@ -533,21 +548,27 @@ function drawConnector(g: CanvasRenderingContext2D, c: Pick<Connector, "stroke" 
   const words = c.text && !editing;
   if (words) {
     g.font = `${textPx(c)}px ${pal.font}`;
-    const b = labelBox(g, c.text!, line.mid, textPx(c)), r = line.bounds, out = 8 / zoom + ARROW;
+    const b = labelBox(g, c.text!, line.mid, textPx(c)), r = line.bounds, out = 8 / zoom + markSize(width);
     g.save(); g.beginPath(); g.rect(r.x - out, r.y - out, r.w + out * 2, r.h + out * 2); g.rect(b.x, b.y, b.w, b.h); g.clip("evenodd");
   }
   g.beginPath();
-  const shaft = shaftOf(pts, c.fromHead === "arrow", c.toHead === "arrow");
-  if (loop) traceRound(g, shaft, LOOP_ROUND / zoom); else trace(g, shaft);
-  const dashed = c.line === "dashed" || loop;
-  if (dashed) g.setLineDash(LINE_DASH.map((n) => n * width));
+  const size = markSize(linePx(c)), ends = { from: markOf(c, "from"), to: markOf(c, "to") }, inset = { from: markInset(ends.from, size), to: markInset(ends.to, size) };
+  if (line.curve) traceCurve(g, curveBetweenMarks(line.curve, inset.from, inset.to));
+  else if (loop) traceRound(g, shaftOf(pts, inset.from, inset.to), LOOP_ROUND / zoom);
+  else trace(g, shaftOf(pts, inset.from, inset.to));
+  const style = lineDashOf(c), dashed = style !== "solid" || loop;
+  if (dashed) g.setLineDash(dashOf(style === "solid" ? "dashed" : style, width));
   g.stroke();
   if (words) g.restore();
   if (dashed) g.setLineDash([]);
   for (const end of ["from", "to"] as const) {
-    const barbs = c[`${end}Head`] === "arrow" ? arrowhead(pts, end) : null, tip: Pt | undefined = end === "to" ? pts[pts.length - 1] : pts[0];
-    if (!barbs || !tip) continue;
-    g.beginPath(); g.moveTo(tip.x, tip.y); g.lineTo(barbs[0].x, barbs[0].y); g.lineTo(barbs[1].x, barbs[1].y); g.closePath(); g.fill();
+    for (const part of markParts(pts, end, ends[end], size)) {
+      g.beginPath();
+      if ("r" in part) g.arc(part.at.x, part.at.y, part.r, 0, Math.PI * 2);
+      else { trace(g, part.points); if (part.closed) g.closePath(); }
+      if (part.paint === "fill") g.fill();
+      else { if (part.paint === "ground") { g.fillStyle = patch; g.fill(); g.fillStyle = stroke; } g.setLineDash([]); g.stroke(); }
+    }
   }
   if (c.text && !editing) {
     g.font = `${textPx(c)}px ${pal.font}`;
@@ -581,6 +602,25 @@ function drawShape(g: CanvasRenderingContext2D, s: BoxShape, m: Mat, pal: Palett
   drawShapeBody(g, s, m, pal, zoom, editing, dpr, up, tally, patch, marked, checked);
   g.restore();
   drawNotInApp(g, s, m, pal, zoom);
+}
+
+/**
+ * The soft shadow a shape was given (`shadow`), round it and not under it, so it is the same under a solid fill, a see-through one
+ * and none. It belongs to the shape, so it grows and shrinks with the zoom.
+ */
+function drawShadow(g: CanvasRenderingContext2D, outline: () => void, box: Rect, pal: Palette, zoom: number, dpr: number) {
+  const shade = pal.shadow ?? pal.hair;
+  if (!shade) return;
+  const out = (SHADOW.blur + SHADOW.drop) * 2;
+  g.save();
+  outline();
+  g.rect(box.x - out, box.y - out, box.w + out * 2, box.h + out * 2);
+  g.clip("evenodd");
+  g.shadowColor = shade; g.shadowBlur = SHADOW.blur * zoom * dpr; g.shadowOffsetX = 0; g.shadowOffsetY = SHADOW.drop * zoom * dpr;
+  g.fillStyle = pal.ink;
+  outline();
+  g.fill();
+  g.restore();
 }
 
 /** What a timeline is drawn with: this frame's hairline, its whole screen pixels (not for a turned frame) and its measured words. */
@@ -679,19 +719,23 @@ function drawShapeBody(g: CanvasRenderingContext2D, s: BoxShape, m: Mat, pal: Pa
     g.save();
     g.transform(m[0], m[1], m[2], m[3], m[4], m[5]);
   }
-  const line = crispWidth(hairline(1, zoom, dpr)), exact: Rect = { x: plain ? m[4] : 0, y: plain ? m[5] : 0, w: s.w, h: s.h };
-  const box = plain ? crispRect(exact, s.stroke === "none" ? 0 : line) : exact;
   // A picture keeps its box, whatever shape a build that does not know pictures made of it.
-  const picture = pictureOf(s);
-  path(g, picture ? PICTURE_KIND : s.kind, box);
-  if (up >= 0 && s.fill !== "none" && pal.shadow) {
+  const picture = pictureOf(s), wide = picture ? 1 : edgePx(s), round = picture ? 0 : radiusOf(s), sheer = !picture && isSheer(s);
+  const line = crispWidth(wide === 1 ? hairline(1, zoom, dpr) : Math.max(wide, 1 / zoom)), exact: Rect = { x: plain ? m[4] : 0, y: plain ? m[5] : 0, w: s.w, h: s.h };
+  const box = plain ? crispRect(exact, s.stroke === "none" ? 0 : line) : exact;
+  const outlineOf = () => path(g, picture ? PICTURE_KIND : s.kind, box, round);
+  // In hand every shape casts the board's own shadow; a see-through one cannot, as that is cast by a patch of ground under it.
+  const shaded = !picture && maxPx >= 16 && (up > 0 ? sheer : hasShadow(s));
+  if (shaded) drawShadow(g, outlineOf, box, pal, zoom, dpr);
+  outlineOf();
+  if (!shaded && !sheer && up >= 0 && s.fill !== "none" && pal.shadow) {
     // The board's depth (the live board): the shadow is cast by a patch of ground under the fill, not by the fill
     // itself, as a see-through wash would otherwise show its own shadow through it. A shape in hand casts it longer.
     g.save();
     castShadow(g, pal.shadow, Math.min(1, up), zoom, dpr);
     g.fillStyle = pal.stage ?? pal.ground; g.fill();
     g.restore();
-  } else if (s.kind === "sticky" && s.fill !== "none" && pal.hair && maxPx >= 40) {
+  } else if (!shaded && !sheer && s.kind === "sticky" && s.fill !== "none" && pal.hair && maxPx >= 40) {
     // Without depth (a picture, an export, or a theme with no shade), a sticky note still sits a little above the
     // board: a soft shadow in the theme's hairline colour (the screen's own pixels, so it is as soft at any zoom).
     // Only where it is big enough to see, as drawing a shadow costs more than a fill. Cast by ground, as on the board:
@@ -701,12 +745,27 @@ function drawShapeBody(g: CanvasRenderingContext2D, s: BoxShape, m: Mat, pal: Pa
     g.fillStyle = pal.stage ?? pal.ground; g.fill();
     g.restore();
   }
-  else if (px && s.fill !== "none" && s.fill !== "neutral") {
+  else if (!sheer && px && s.fill !== "none" && s.fill !== "neutral") {
     // A coloured fill is a see-through wash: a patch of what it stands on keeps the words of a shape below from showing through this one's.
     g.fillStyle = patch; g.fill();
   }
-  if (s.fill !== "none") { g.fillStyle = fill; g.fill(); }
-  if (s.stroke !== "none") { g.lineWidth = line; g.strokeStyle = stroke; g.stroke(); }
+  if (s.fill !== "none") {
+    const thin = sheer ? sheerAlpha(s) : 1, was = g.globalAlpha;
+    if (thin < 1) g.globalAlpha = (typeof was === "number" ? was : 1) * thin;
+    g.fillStyle = fill; g.fill();
+    if (thin < 1) g.globalAlpha = was;
+  }
+  const dash = picture || s.stroke === "none" ? [] : edgeDash(s, line, 1.5 / zoom);
+  if (s.stroke !== "none") {
+    if (dash.length) { g.setLineDash(dash); g.lineCap = s.dash === "dotted" ? "round" : "butt"; }
+    g.lineWidth = line; g.strokeStyle = stroke; g.stroke();
+    if (s.kind === "cylinder" && !picture) {
+      // The front half of the top cap: what makes it read as a cylinder and not a rounded box.
+      const cap = capOf(box);
+      g.beginPath(); g.ellipse(box.x + box.w / 2, box.y + cap, box.w / 2, cap, 0, 0, Math.PI); g.stroke();
+    }
+    if (dash.length) { g.setLineDash([]); g.lineCap = "butt"; }
+  }
   const look = s.text && showText && s.kind !== "frame" && !picture ? wordLook(s) : null, own = !!s.text && showText && s.kind !== "frame" && !picture && laidHere(s.kind, s.text, look);
   if (s.kind === "text" && own) drawWords(g, s, box, pal, look);
   else if (s.kind === "text" && s.text && showText) {
@@ -745,11 +804,6 @@ function drawShapeBody(g: CanvasRenderingContext2D, s: BoxShape, m: Mat, pal: Pa
       g.fillStyle = pal.muted;
       g.fillText(said, at, foot);
     }
-  }
-  if (s.kind === "cylinder" && s.stroke !== "none" && !picture) {
-    // The front half of the top cap: what makes it read as a cylinder and not a rounded box.
-    const cap = capOf(box);
-    g.beginPath(); g.ellipse(box.x + box.w / 2, box.y + cap, box.w / 2, cap, 0, 0, Math.PI); g.stroke();
   }
   if (picture) {
     g.save();
@@ -1017,7 +1071,7 @@ function cellOf(layout: Layout, id: ShapeId, cell: string): [Pt, Pt, Pt, Pt] | n
 function traceMark(g: CanvasRenderingContext2D, line: ConnectorPath, color: string, zoom: number) {
   g.save();
   g.strokeStyle = color; g.globalAlpha = 0.45; g.lineWidth = 5 / zoom; g.lineJoin = "round"; g.lineCap = "round";
-  g.beginPath(); trace(g, line.points); g.stroke();
+  g.beginPath(); traceLine(g, line); g.stroke();
   g.restore();
 }
 
@@ -1343,7 +1397,9 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
   const growing = scene.growing;
   const lineOf = (id: ShapeId): ConnectorPath | null | undefined => {
     const p = hasMoved ? moved.get(id) : undefined, line = p ? ("path" in p ? p.path : null) : layout.path(id), part = growing?.get(id);
-    return line && part !== undefined ? { ...line, points: partLine(line.points, part) } : line;
+    if (!line || part === undefined) return line;
+    const { curve: _whole, ...rest } = line;
+    return { ...rest, points: partLine(line.points, part) };
   };
   const list: ShapeId[] = [];
   if (layout.index.isFullView(view)) {
@@ -1493,7 +1549,7 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
     const c = doc.get(id);
     if (!c || !isConnector(c) || !c.text || id === editing || zoom < 0.2) return;
     g.font = `${textPx(c)}px ${pal.font}`;
-    const b = labelBox(g, c.text, line.mid, textPx(c)), r = line.bounds, out = 8 / zoom + ARROW;
+    const b = labelBox(g, c.text, line.mid, textPx(c)), r = line.bounds, out = 8 / zoom + markSize(linePx(c));
     g.beginPath(); g.rect(r.x - out, r.y - out, r.w + out * 2, r.h + out * 2); g.rect(b.x, b.y, b.w, b.h); g.clip("evenodd");
     // The words' own box takes the mark too, as a long label can cover the whole of a short line.
     g.beginPath(); g.rect(b.x, b.y, b.w, b.h); g.stroke();
@@ -1505,8 +1561,8 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
     g.save();
     g.strokeStyle = pal.accent; g.globalAlpha = UNDER_ALPHA; g.lineWidth = (line ? 5 : 3) / zoom; g.lineJoin = "round";
     cutTo(layout.clipOf(pointed));
-    if (line) { aroundLabel(pointed, line); g.beginPath(); trace(g, line.points); g.stroke(); }
-    else if (s && m) { g.transform(m[0], m[1], m[2], m[3], m[4], m[5]); path(g, at && !isConnector(at) && !isOpaque(at) ? at.kind : "rect", ownBox(s)); g.stroke(); }
+    if (line) { g.lineWidth = Math.max(5 / zoom, linePx(at as Connector) + 3 / zoom); aroundLabel(pointed, line); g.beginPath(); traceLine(g, line); g.stroke(); }
+    else if (s && m) { g.transform(m[0], m[1], m[2], m[3], m[4], m[5]); path(g, at && !isConnector(at) && !isOpaque(at) ? at.kind : "rect", ownBox(s), isBox(at) ? radiusOf(at) : 0); g.stroke(); }
     g.restore();
     cutTo(NO_CLIP);
   }
@@ -1515,7 +1571,7 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
       // A selected connector: its line again in the selection colour, and a round grip on each end to drag it elsewhere.
       g.save(); g.strokeStyle = pal.accent; g.lineWidth = 3 / zoom; g.globalAlpha = 0.5 * alpha;
       aroundLabel(id, line);
-      g.beginPath(); trace(g, line.points);
+      g.beginPath(); traceLine(g, line);
       g.stroke(); g.restore();
       if (scene.handles && scene.selection.length === 1) for (const p of [line.from.p, line.to.p]) grip(g, p, pal, zoom);
       return;
@@ -1590,14 +1646,14 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
       g.save();
       g.strokeStyle = pal.accent; g.lineWidth = JOIN_LINE / zoom; g.lineJoin = "round";
       g.transform(turned[0], turned[1], turned[2], turned[3], turned[4], turned[5]);
-      path(g, joins && !isConnector(joins) && !isOpaque(joins) ? joins.kind : "rect", ownBox(own));
+      path(g, joins && !isConnector(joins) && !isOpaque(joins) ? joins.kind : "rect", ownBox(own), isBox(joins) ? radiusOf(joins) : 0);
       g.stroke();
       g.restore();
     } else if (over) outline(g, over, pal.accent, zoom, true, dpr);
     if (line) {
       g.save(); g.setLineDash([4 / zoom, 4 / zoom]);
       if (scene.link.alpha !== undefined) g.globalAlpha = Math.max(0, Math.min(1, scene.link.alpha));
-      drawConnector(g, { stroke: "accent", fromHead: "none", toHead: "arrow" }, line, pal, zoom, false);
+      drawConnector(g, { stroke: "accent", fromHead: "none", toHead: "arrow", ...scene.link.look }, line, pal, zoom, false);
       g.restore();
     }
   }

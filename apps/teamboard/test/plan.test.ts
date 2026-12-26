@@ -265,7 +265,8 @@ describe("views", () => {
   it("cycles board, table, timeline and round again; unknown stored views fall back to the board", () => {
     expect(nextView("board")).toBe("table");
     expect(nextView("table")).toBe("timeline");
-    expect(nextView("timeline")).toBe("board");
+    expect(nextView("timeline")).toBe("calendar");
+    expect(nextView("calendar")).toBe("board");
     expect(parsePrefs({ view: "timeline", sort: { key: "milestone", dir: "asc" } })).toEqual({ view: "timeline", sort: { key: "milestone", dir: "asc" } });
     expect(parsePrefs({ view: "gantt" })).toEqual(DEFAULT_PREFS);
   });
