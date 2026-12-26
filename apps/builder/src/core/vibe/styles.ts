@@ -155,7 +155,7 @@ export const inLineAsk = (house: Pick<HouseStyle, "name" | "rules">): string =>
 
 /** In a few words, for a row under a style's name. */
 export function lookWords(s: Pick<HouseStyle, "look">): string {
-  const l = fullLook(s), colour = isHex(l.accent) ? l.accent : l.accent[0]?.toUpperCase() + l.accent.slice(1);
+  const l = fullLook(s), colour = isHex(l.accent) ? "Its own colour" : l.accent[0]?.toUpperCase() + l.accent.slice(1);
   return [colour, l.density === "compact" ? "compact" : "", l.display === "book" ? "bookish headings" : l.display === "rounded" ? "round headings" : ""].filter(Boolean).join(", ");
 }
 

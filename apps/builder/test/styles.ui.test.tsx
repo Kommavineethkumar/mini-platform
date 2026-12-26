@@ -49,7 +49,7 @@ describe("the window", () => {
     await press("New style");
     type("Name", "House style"); type("Rules, one on each line", "Say technician, not user\n\nsay technician, not user\nOne main button");
     await press("Add style");
-    expect(onSave).toHaveBeenCalledExactlyOnceWith("workspace", { styles: [expect.objectContaining({ id: "house-style", name: "House style", rules: ["Say technician, not user", "One main button"] })] });
+    expect(onSave).toHaveBeenCalledExactlyOnceWith("workspace", { styles: [expect.objectContaining({ id: "house-style", name: "House style", rules: ["Say technician, not user", "One main button"] })], first: "house-style" });
   });
 
   it("a removed style can be brought back, and people no longer start in it", async () => {
@@ -72,6 +72,20 @@ describe("the window", () => {
   it("without a Portal in reach nothing can be changed, and it says why", async () => {
     await dialog({ place: place({}), levels: [], stale: true });
     expect(text()).toContain("can't be reached"); expect(button("New style")).toBeUndefined();
+  });
+
+  it("a bot that is given the check has it at once, with an admin's yes after it until that is changed", async () => {
+    const onSave = await dialog(admin({}), { bots: async () => [{ address: "bot:u1/a", name: "Taste bot" }] });
+    act(() => { const s = [...document.querySelectorAll("select")].find((x) => x.textContent?.includes("A bot runs the check")) as HTMLSelectElement; s.value = "bot"; s.dispatchEvent(new Event("change", { bubbles: true })); });
+    await settle();
+    expect(onSave).toHaveBeenCalledExactlyOnceWith("workspace", { check: { mode: "bot", bot: "bot:u1/a", botName: "Taste bot", whenClear: "wait" } });
+  });
+
+  it("with no bot that takes work nothing is saved, and it says what to do", async () => {
+    const onSave = await dialog(admin({}));
+    act(() => { const s = [...document.querySelectorAll("select")].find((x) => x.textContent?.includes("A bot runs the check")) as HTMLSelectElement; s.value = "bot"; s.dispatchEvent(new Event("change", { bubbles: true })); });
+    await settle();
+    expect(onSave).not.toHaveBeenCalled(); expect(text()).toContain("Can take work");
   });
 
   it("a save that fails says so", async () => {
@@ -129,7 +143,7 @@ describe("where they are kept", () => {
   });
 
   it("only the person's own bots can be given the check", async () => {
-    const host: PlaceHost = { where: () => at, kv: kv(), request: async (_m, p) => (p.endsWith("/me") ? { user: { id: "u1" } } : { bots: [{ address: "bot:u1/a", name: "Mine" }, { address: "bot:u2/b", name: "Theirs" }] }) };
+    const host: PlaceHost = { where: () => at, kv: kv(), request: async (_m, p) => (p.endsWith("/me") ? { user: { id: "u1" } } : { bots: [{ address: "bot:u1/a", name: "Mine", workspaceId: "w1" }, { address: "bot:u1/c", name: "Elsewhere", workspaceId: "w2" }, { address: "bot:u2/b", name: "Theirs" }] }) };
     expect(await myBots(host)).toEqual([{ address: "bot:u1/a", name: "Mine" }]);
   });
 });

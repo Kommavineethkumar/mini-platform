@@ -6,3 +6,4 @@
 .bd-style-two { display: grid; grid-template-columns: repeat(auto-fit, minmax(12em, 1fr)); gap: var(--sp-3); }
 .bd-style-rules { margin: var(--sp-1) 0 0; padding-inline-start: var(--sp-4); }
 .bd-vibe-wait { display: flex; flex-direction: column; gap: var(--sp-2); }
+.bd-look-set > .bd-look-swatches { justify-content: flex-start; gap: var(--sp-3); }

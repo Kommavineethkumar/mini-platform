@@ -22,7 +22,7 @@ const press = async (label: string) => { const b = [...root.querySelectorAll("bu
 
 it("shows what the check found, and a yes says that the app is clear", async () => {
   await show({ check: { mode: "admin" }, waitsFor: "admin", checks: [{ kind: "maker", by: { id: "u", name: "Ravi" }, note: "On purpose", verdict: "look", style: { id: "house", name: "House" }, items: [{ rule: "Say technician", state: "off", why: "It says user.", by: "model" }] }] });
-  expect(root.textContent).toContain("Ravi checked it. Against the style House. They say: “On purpose”");
+  expect(root.textContent).toContain("Ravi checked it against House. They say: “On purpose”");
   expect(root.textContent).toContain("It says user.");
   await press("Approve");
   expect(decide).toHaveBeenCalledExactlyOnceWith("l1", { decision: "approve", note: undefined, vibe: "cleared" });

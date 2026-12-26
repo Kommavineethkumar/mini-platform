@@ -88,7 +88,9 @@ export function StylesDialog({ now, names, onSave, bots, onClose }: StylesDialog
   if (edit && level) {
     const taken = [...now.place.styles, ...level.place.styles].map((s) => s.id);
     return <StyleForm was={edit === "new" ? undefined : edit} error={error} busy={busy} onCancel={() => { setEdit(null); setError(undefined); }}
-      onKeep={(s) => { const next = edit === "new" ? { ...s, id: idFor(s.name, taken) } : { ...s, id: edit.id }; void save({ styles: edit === "new" ? [...level.place.styles, next] : level.place.styles.map((x) => (x.id === next.id ? next : x)) }).then((ok) => { if (ok) { setEdit(null); setGone(undefined); } }); }} />;
+      onKeep={(s) => { const next = edit === "new" ? { ...s, id: idFor(s.name, taken) } : { ...s, id: edit.id }; void save({ styles: edit === "new" ? [...level.place.styles, next] : level.place.styles.map((x) => (x.id === next.id ? next : x)),
+        // A place's first style is what people there start with, until its admin says otherwise.
+        ...(edit === "new" && !now.place.styles.length && !level.has.first ? { first: next.id } : {}) }).then((ok) => { if (ok) { setEdit(null); setGone(undefined); } }); }} />;
   }
   const own = level?.place.styles ?? [], first = level?.has.first ? level.place.first : "";
   const starts = choices(now.place), known = [...now.place.styles, ...OWN_STYLES];
@@ -147,7 +149,7 @@ function Readable({ now, starts, nameOf }: { now: PlaceNow; starts: readonly Hou
 function CheckForm({ rule, now, at, nameOf, busy, bots, onSave }: { rule: VibeRule; now: PlaceNow; at: PlaceLevel["level"]; nameOf: (l: PlaceLevel["level"]) => string; busy: boolean; bots: () => Promise<MyBot[]>; onSave: (r: VibeRule) => Promise<boolean> }) {
   const [mode, setMode] = useState<VibeMode>(rule.mode);
   const [mine, setMine] = useState<MyBot[] | null>(null), [failed, setFailed] = useState(false);
-  const asking = useRef(false);
+  const asking = useRef(false), wants = useRef(false);
   useEffect(() => { setMode(rule.mode); }, [rule.mode]);
   useEffect(() => {
     if (mode !== "bot" || asking.current) return;
@@ -157,20 +159,22 @@ function CheckForm({ rule, now, at, nameOf, busy, bots, onSave }: { rule: VibeRu
   // Somebody else's bot, chosen before, stays until this person chooses one of theirs.
   const others = rule.mode === "bot" && rule.bot && mine && !mine.some((b) => b.address === rule.bot) ? [{ address: rule.bot, name: rule.botName || "Another person's bot" }] : [];
   const rows = [...others, ...(mine ?? [])], bot = rows.find((b) => b.address === rule.bot) ?? rows[0];
-  const set = (next: VibeMode) => { setMode(next); if (next !== "bot") void onSave({ mode: next }).then((ok) => { if (!ok) setMode(rule.mode); }); };
-  const keep = (b: MyBot, whenClear: "publish" | "wait") => void onSave({ mode: "bot", bot: b.address, botName: b.name, whenClear });
+  const back = (ok: boolean) => { if (!ok) setMode(rule.mode); };
+  const keep = (b: MyBot, whenClear: "publish" | "wait") => void onSave({ mode: "bot", bot: b.address, botName: b.name, whenClear }).then(back);
+  const set = (next: VibeMode) => { setMode(next); if (next !== "bot") void onSave({ mode: next }).then(back); else if (bot) keep(bot, "wait"); else wants.current = true; };
+  // Chosen before the bots were read: the first of them has it, and an admin still says yes.
+  useEffect(() => { if (wants.current && mode === "bot" && bot) { wants.current = false; keep(bot, "wait"); } }, [mine]);
   const wider = now.checkFrom && now.checkFrom !== at && now.place.check.mode !== "off" ? now.checkFrom : undefined;
   return (
     <section class="bd-styles-set" aria-label="Before an app is shared">
       <Select label="Before an app is shared" value={mode} options={MODES} disabled={busy} onChange={set} hint={HINTS[mode]} />
       {mode === "bot" && (mine === null ? <Skeleton height={36} /> : rows.length === 0 ? (
-        <p class="small" role="status">{failed ? "Your bots could not be read. Try again in a moment." : "You have no bot in this workspace yet. Make one in the Agent and share it with the workspace, then choose it here."}</p>
+        <p class="small" role="status">{failed ? "Your bots could not be read. Try again in a moment." : "No bot of yours takes work here yet. Make one in the Agent, turn on “Can take work” in its settings, then choose it here."}</p>
       ) : (
         <>
-          <Select label="The bot" value={bot?.address ?? ""} disabled={busy} options={rows.map((b) => ({ value: b.address, label: b.name }))} onChange={(v) => { const b = rows.find((x) => x.address === v); if (b) keep(b, rule.whenClear ?? "wait"); }} />
+          <Select label="The bot" value={bot?.address ?? ""} disabled={busy} options={rows.map((b) => ({ value: b.address, label: b.name }))} onChange={(v) => { const b = rows.find((x) => x.address === v); if (b) keep(b, rule.mode === "bot" ? rule.whenClear ?? "wait" : "wait"); }} />
           <Select label="When it finds the app clear" value={rule.mode === "bot" ? rule.whenClear ?? "wait" : "wait"} disabled={busy} options={[{ value: "wait", label: "Ask an admin" }, { value: "publish", label: "Share it" }]} onChange={(v) => { if (bot) keep(bot, v); }}
             hint="An app that wants to reach something new, or that isn't clear, always goes to an admin." />
-          {rule.mode !== "bot" && bot && <Button size="sm" kind="primary" disabled={busy} onClick={() => keep(bot, "wait")}>Use {bot.name}</Button>}
         </>
       ))}
       {wider && <p class="muted small">{nameOf(wider)} asks for more: {ruleWords(now.place.check)}. The stricter one counts.</p>}
@@ -231,7 +235,7 @@ export interface VibeDialogProps {
 export function VibeDialog({ name, style, result, onAgain, onFix, onClose }: VibeDialogProps) {
   const fix = onFix && result?.items.some((i) => i.state !== "ok" && i.by === "model");
   return (
-    <Dialog title="Vibe check" width={460} onClose={onClose} sub={`${name || "This app"} against the style ${style.name}.`}
+    <Dialog title="Vibe check" width={460} onClose={onClose} sub={`${name || "This app"}, checked against ${style.name}.`}
       footer={<><Button onClick={onClose}>Close</Button>{result && <Button onClick={onAgain}>Check again</Button>}{fix && <Button kind="primary" onClick={onFix}>Ask Builder to fix it…</Button>}</>}>
       {result ? <VibeLines result={result} /> : <div role="status" class="bd-vibe-wait"><p class="muted small">Reading the app…</p><Skeleton height={16} /><Skeleton height={16} /><Skeleton height={16} /></div>}
     </Dialog>

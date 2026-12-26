@@ -181,6 +181,8 @@ fn a_bot_shares_a_clear_app_and_leaves_the_rest_to_an_admin() {
     assert!(t.gets(&p, &t.ravi.0));
     assert!(t.work(&p, &t.asha.0).is_empty());
     assert_eq!(t.told(&p, &t.ravi.0), ["app_decided"], "whoever asked hears of it");
+    let told = p.ok(p.get(&format!("/orgs/{}/notifications?apps=1", t.w.org), &t.ravi.0));
+    assert_eq!(told["notifications"].as_array().unwrap().iter().find(|n| n["kind"] == "app_decided").unwrap()["sender"], "Style bot", "and that it was the bot, not its owner");
 
     // something to look at, or no check at all, is left to an admin, who is told now
     for (v, verdict, why) in [("1.0.2", "look", "look"), ("1.0.3", "unchecked", "unchecked")] {

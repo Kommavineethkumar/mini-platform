@@ -60,7 +60,7 @@ export function VibeCard({ listing }: { listing: Pick<Listing, "vibe" | "status"
   return (
     <div class="pt-facts-card">
       <div class="cap">Vibe check</div>
-      {last ? <VibeLines result={last} by={[heldWords(waits ? vibe.held : undefined, vibe.check.botName) ?? `${lookedAt(last)}.`, last.style.name ? `Against the style ${last.style.name}.` : "", last.note ? `They say: “${last.note}”` : ""].filter(Boolean).join(" ")} />
+      {last ? <VibeLines result={last} by={[heldWords(waits ? vibe.held : undefined, vibe.check.botName) ?? lookedAt(last), last.note ? `They say: “${last.note}”` : ""].filter(Boolean).join(" ")} />
         : <div class="muted pt-facts-small">Nobody has checked it against {vibe.guide?.name || "the style there"} yet.</div>}
       {waits && vibe.waitsFor === "bot" && <div class="muted pt-facts-small" role="status">{vibe.check.botName || "The bot"} has not looked at it yet.</div>}
       {waits && <div class="muted pt-facts-small">To run the check yourself, open this request from your inbox in Mini.</div>}

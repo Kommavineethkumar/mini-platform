@@ -62,7 +62,7 @@ const withCheck = (vibe: object) => { pending = [{ ...asked, packageId: "com.rav
 it("shows the check that came with an app, and a yes to one with something to look at says so", async () => {
   withCheck({ check: { mode: "admin" }, waitsFor: "admin", checks: [LOOK], guide: { id: "house", name: "House style" } });
   await open();
-  expect(text()).toContain("Ravi checked it"); expect(text()).toContain("The button says Submit."); expect(text()).toContain("It is what we say");
+  expect(text()).toContain("Ravi checked it against House style."); expect(text()).toContain("The button says Submit."); expect(text()).toContain("It is what we say");
   await press("It’s fine, share it");
   expect(sent()).toEqual([["listings/lst_1/decide", { decision: "approve", acknowledged: ["net.fetch", "storage.kv"], vibe: "cleared" }]]);
 });
@@ -77,7 +77,7 @@ it("an admin runs the check here, and it is kept with the request", async () => 
   await press("Run the check");
   expect(api.vibeCheck).toHaveBeenCalledExactlyOnceWith({ account: "acc", scope: { kind: "workspace", id: "ws_1" }, listing: { packageId: "com.ravi.lunch", version: "1.0.1" } });
   expect(sent()).toEqual([["listings/lst_1/vibe", { as: "admin", sha256: "abc", result: CLEAR }]]);
-  expect(text()).toContain("Asha checked it");
+  expect(text()).toContain("Asha checked it against House style.");
   await press("Let them share it");
   expect(sent().at(-1)?.[1]).toMatchObject({ vibe: "cleared" });
 });

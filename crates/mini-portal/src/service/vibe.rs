@@ -474,6 +474,12 @@ pub fn bot_owner(rule: &CheckRule) -> Option<String> {
     rule.bot.as_deref().and_then(Address::parse).map(|a| a.owner().into_owned())
 }
 
+/// The name of the bot whose clear check let this app in, where one did.
+pub fn shared_by_bot(tx: &mut Tx<'_>, l: &Listing) -> MiniResult<Option<String>> {
+    Ok(tx.vibe_checks(&l.id)?.into_iter().find(|c| c.kind == "bot" && c.result["verdict"] == "clear" && c.result["held"].is_null())
+        .map(|c| c.bot_name.filter(|n| !n.is_empty()).unwrap_or_else(|| "A bot".into())))
+}
+
 /// What a listing says of its check: what is asked for, who is on it, and the answers so far, newest first.
 pub fn view(tx: &mut Tx<'_>, l: &Listing) -> MiniResult<Value> {
     let mut checks = Vec::new();

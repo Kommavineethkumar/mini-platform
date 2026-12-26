@@ -224,6 +224,12 @@ pub fn notices(tx: &mut Tx<'_>, user: &User, org: &str) -> MiniResult<Vec<Value>
         };
         row["title"] = json!(tx.package_by_id(&l.package_id)?.map(|p| p.name));
         row["body"] = json!(if row["kind"] == "app_decided" { l.note.clone().unwrap_or_default() } else { String::new() });
+        // The bot's answer is not its owner's: the row says who really looked.
+        if row["kind"] == "app_decided" && l.status == ListingStatus::Approved {
+            if let Some(bot) = vibe::shared_by_bot(tx, &l)? {
+                row["sender"] = json!(bot);
+            }
+        }
         row["packageId"] = json!(l.package_id);
         row["version"] = json!(l.version);
         row["status"] = json!(l.status);

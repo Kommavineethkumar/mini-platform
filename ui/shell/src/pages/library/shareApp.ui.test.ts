@@ -216,7 +216,7 @@ it("a place that asks for a vibe check has the app read, and the yes goes with w
   asks = MAKER; const check = reads(CLEAR);
   await open();
   expect(check).toHaveBeenCalledExactlyOnceWith({ account: "acc", scope: { kind: "workspace", id: "ws_1" }, pkg: pkg.base64 });
-  expect(text()).toContain("Vibe check"); expect(text()).toContain("Clear"); expect(text()).toContain("Against the style House style");
+  expect(text()).toContain("Vibe check"); expect(text()).toContain("Clear"); expect(text()).toContain("Checked against House style.");
   await press("Share"); await says("Shared with everyone in Sales");
   expect(publish.mock.calls[0]?.[0]).toMatchObject({ vibe: { result: CLEAR, confirmed: true } });
 });

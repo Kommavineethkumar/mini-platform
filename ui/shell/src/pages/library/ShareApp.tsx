@@ -219,7 +219,7 @@ function InPlace({ pkg, tree, place, places, onPlace, stopping, show, onClose, t
         {checked && <div class="sha-part" role="group" aria-labelledby="sha-vibe"><div class="sha-ask" id="sha-vibe">Vibe check</div>
           {others && <p class="sha-line">{whoLooks(asks, place)}</p>}
           {vibe === null ? <p class="sha-line muted" role="status">Reading the app against the style here…</p>
-            : vibe ? <><VibeLines result={vibe} by={vibe.style.name ? `Against the style ${vibe.style.name}` : undefined} />
+            : vibe ? <><VibeLines result={vibe} by={vibe.style.name ? `Checked against ${vibe.style.name}.` : undefined} />
               <div class="sha-again"><Button size="sm" kind="ghost" disabled={busy} onClick={() => void look()}>Check again</Button></div>
               {off && <Field label={others ? "Tell them why it is different (optional)" : "Why it is different (optional)"} value={note} onInput={(v) => setNote(v.slice(0, 500))} placeholder="Two main buttons on purpose: people do both" />}</>
             : others && <div class="sha-again"><Button size="sm" disabled={busy} onClick={() => void look()}>Check it yourself first</Button></div>}

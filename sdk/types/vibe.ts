@@ -76,8 +76,9 @@ export function countLine(r: Pick<VibeResult, "verdict" | "items" | "reason">): 
   return [off ? `${off} to look at` : "", unsure ? `${unsure} not sure` : ""].filter(Boolean).join(", ");
 }
 
-/** Who looked, for the line over a result. */
-export const lookedAt = (c: KeptVibe): string => (c.kind === "bot" ? `${c.botName || "A bot"} checked it` : `${c.by?.name || (c.kind === "maker" ? "Whoever shared it" : "An admin")} checked it`);
+/** Who looked and what it was held against, for the line over a result. */
+export const lookedAt = (c: KeptVibe): string =>
+  `${c.kind === "bot" ? c.botName || "A bot" : c.by?.name || (c.kind === "maker" ? "Whoever shared it" : "An admin")} checked it${c.style.name ? ` against ${c.style.name}` : ""}.`;
 
 /** Why a bot left an app to an admin, in a sentence. Undefined for a plain one, which the result says by itself. */
 export function heldWords(held: string | undefined, bot = "The bot"): string | undefined {

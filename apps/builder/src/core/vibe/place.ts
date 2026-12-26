@@ -69,7 +69,7 @@ export async function saveHere(host: PlaceHost, level: PlaceLevel["level"], chan
   await host.request("PUT", `/api/v1/portal/${enc(at.account)}/${level === "org" ? "orgs" : level === "workspace" ? "workspaces" : "projects"}/${enc(id)}/apps/${APP}/config`, { values });
 }
 
-/** The bots that the person has put in this workspace, which a check can be given to. */
+/** The person's bots that take work in this workspace, which a check can be given to. */
 export async function myBots(host: PlaceHost): Promise<MyBot[]> {
   const at = host.where();
   if (!at) return [];
@@ -80,6 +80,8 @@ export async function myBots(host: PlaceHost): Promise<MyBot[]> {
   const mine = isRecord(me) && isRecord(me.user) ? me.user.id : undefined, rows = isRecord(list) && Array.isArray(list.bots) ? list.bots.filter(isRecord) : [];
   return rows.flatMap((b): MyBot[] => {
     const address = line(b.address, 200), name = line(b.name, 80);
+    // It lives in one workspace on its owner's computer.
+    if (typeof b.workspaceId === "string" && at.workspace && b.workspaceId !== at.workspace) return [];
     return typeof mine === "string" && address.startsWith(`bot:${mine}/`) && name ? [{ address, name }] : [];
   });
 }

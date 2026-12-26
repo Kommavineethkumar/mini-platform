@@ -111,11 +111,11 @@ export function ListingDecision({ listing, onDecided, isCurrent = () => true, bo
   return (
     <div ref={panel} class="pt-queue-detail">
       <ListRow class="adm-queue-title" wrap lead={<Tile icon="box" size={32} svg={listing.icon ?? undefined} />} title={title} sub={`${listingSub(listing, s.nameOf)} · asked ${ago(listing.requestedAt)}`} />
+      <VibeCard listing={listing} />
       <div class="pt-queue-split">
         <ScanCard listing={listing} />
         <CapabilitiesCard listing={listing} />
       </div>
-      <VibeCard listing={listing} />
       <ChangesCard listing={listing} />
       {own && <Note icon="user">{own}</Note>}
       <div ref={decline.reason}><Field label="Reason" value={reason} disabled={busy} onInput={editReason} onEnter={decline.declining ? () => void decide("sendBack") : undefined}
