@@ -28,6 +28,8 @@ export class SharedWords {
   private base: string;
   /** While offline: the text the first of the waiting changes was written from, for when the room says somebody else was first. */
   private before: string | null = null;
+  /** While a write is under way: the text it was written from. Until it is stored, these words are only here. */
+  private from: string | null = null;
   private timer: ReturnType<typeof setTimeout> | undefined;
   private going: Promise<void> | null = null;
 
@@ -42,10 +44,10 @@ export class SharedWords {
   }
 
   /** What to keep for another visit while it is not stored. */
-  get left(): LeftWords { return { base: this.before ?? this.base, text: this.text }; }
+  get left(): LeftWords { return { base: this.before ?? this.from ?? this.base, text: this.text }; }
 
   /** Whether there are words here that the room does not have. */
-  get unsaved(): boolean { return this.text !== this.base || this.going !== null || this.before !== null; }
+  get unsaved(): boolean { return this.text !== this.base || this.from !== null || this.before !== null; }
 
   type(text: string): void {
     if (text === this.text) return;
@@ -111,14 +113,17 @@ export class SharedWords {
       const from = this.base, sent = this.text;
       this.state = "saving";
       this.base = sent;
+      this.from = from;
       this.place.changed(this);
       try {
         const { pending } = await this.place.write(sent);
+        this.from = null;
         if (pending) this.before ??= from; else this.before = null;
         this.state = this.text !== sent ? "saving" : pending ? "offline" : "saved";
         this.place.changed(this);
         return;
       } catch (e) {
+        this.from = null;
         this.base = from;
         if (e instanceof Overtaken) continue;
         this.state = "failed";

@@ -178,7 +178,7 @@ import { useSessionWhere } from "./SessionWhereChip";
 import { OnTasksChip, useOnTasks, type OnBoard } from "./OnTasks";
 import { CardPlanChip, FollowUpChip, PlansProvider, usePlans } from "./PlanChips";
 import { nextLine, SCHEDULE_APP, type Plan as Planned } from "./plans";
-import { CardCover, CardDetailMarks, CardDetailsDialog } from "./CardDetails";
+import { CardCover, CardDetailMarks, CardDetailsDialog, RecapDetails } from "./CardDetails";
 import { CARD_DETAILS_ROW, copiedText, detailLines, detailsOf, detailText, NO_DETAILS, searchText } from "./cardDetails";
 import { CardDetailsContext, useCardDetails } from "./useCardDetails";
 import { answerLines, NO_QUESTIONS, openIn, questionsOf } from "./answers";
@@ -2295,7 +2295,7 @@ function RecapLine({ c, veiled = false, taken, task }: { c: RecapCard; veiled?: 
       {c.lane && <span>{c.lane}{!veiled && c.votes > 0 ? " · " : ""}</span>}
       {!veiled && c.votes > 0 && <span class="recap-votes"><RecapN n={c.votes} />{c.votes === 1 ? " vote" : " votes"}</span>}
     </span>}
-    {c.details && <ul class="recap-details">{c.details.map((d, i) => <li key={i} dir="auto">{shortLinks(d)}</li>)}</ul>}
+    {c.details && <RecapDetails lines={c.details} />}
     {c.answers && <ul class="recap-answers">{c.answers.map((a, i) => <li key={i}>{a}</li>)}</ul>}
   </>;
 }
@@ -4566,10 +4566,16 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   const [keysLine, setKeysLine] = useState(false);
   useEffect(() => {
     const onKey = () => { keyed.current = true; };
-    const onPointer = () => { keyed.current = false; setKeysLine(false); };
+    const onPointer = () => { keyed.current = false; };
+    // Once the press is over: the line's place closes, and what is being pressed (Undo) must not move from under the pointer.
+    const onLetGo = () => { setTimeout(() => { if (!keyed.current) setKeysLine(false); }, 0); };
     document.addEventListener("keydown", onKey, true);
     document.addEventListener("pointerdown", onPointer, true);
-    return () => { document.removeEventListener("keydown", onKey, true); document.removeEventListener("pointerdown", onPointer, true); };
+    for (const end of ["pointerup", "pointercancel"]) document.addEventListener(end, onLetGo, true);
+    return () => {
+      document.removeEventListener("keydown", onKey, true); document.removeEventListener("pointerdown", onPointer, true);
+      for (const end of ["pointerup", "pointercancel"]) document.removeEventListener(end, onLetGo, true);
+    };
   }, []);
   const onLanesFocus = (e: FocusEvent) => {
     if (keyed.current && (e.target as HTMLElement | null)?.classList?.contains("card")) setKeysLine(true);

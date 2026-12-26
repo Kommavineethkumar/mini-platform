@@ -11,7 +11,7 @@ import { COVER_NAME, COVERS, DETAIL_LIMITS, NO_DETAIL, pastedSteps, progressText
 import { CardAnswers } from "./CardAnswers";
 import { CardMedia } from "./CardMedia";
 import { TASK_ICON } from "./addToTask";
-import { CardWords } from "./CardWords";
+import { CardWords, shortLinks } from "./CardWords";
 import { moveCaret } from "./mergeWords";
 import { dateText, isLabel, LABEL_ICON, LABEL_TEXT, oneLine, writerOf, type CardView } from "./model";
 import { answerTime } from "./answers";
@@ -46,6 +46,26 @@ export function CardDetailMarks({ id, text }: { id: string; text: string }) {
       {steps && <><Icon name={all ? "check" : "list"} size={12} /><span class="num">{d.done}/{d.steps.length}</span><Bar d={d} /></>}
       {notes && <span class="detail-notes-mark"><Icon name="note" size={12} />Notes</span>}
     </button>
+  );
+}
+
+const STEP_LINE = /^\[([ x])\] /, RECAP_STEPS = 6;
+/** What a card's details say, under it in the recap: its notes, short, and its steps with their ticks. The copies have all of it. */
+export function RecapDetails({ lines }: { lines: readonly string[] }) {
+  const notes = lines.filter((l) => !STEP_LINE.test(l)).join(" "), steps = lines.filter((l) => STEP_LINE.test(l)), more = steps.length > RECAP_STEPS + 1 ? steps.length - RECAP_STEPS : 0;
+  return (
+    <div class="recap-details">
+      {notes && <p dir="auto">{shortLinks(notes)}</p>}
+      {steps.length > 0 && (
+        <ul>
+          {steps.slice(0, more ? RECAP_STEPS : undefined).map((l, i) => {
+            const done = l.startsWith("[x]");
+            return <li key={i} data-done={done ? "" : undefined}><span class="recap-tick">{done ? <Icon name="check" size={12} /> : null}<span class="sr-only">{done ? "Done:" : "To do:"}</span></span><span dir="auto">{shortLinks(l.replace(STEP_LINE, ""))}</span></li>;
+          })}
+          {more > 0 && <li><span class="recap-tick none" aria-hidden="true" />{more} more steps</li>}
+        </ul>
+      )}
+    </div>
   );
 }
 
