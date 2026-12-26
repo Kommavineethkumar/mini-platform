@@ -14,7 +14,9 @@ import { CLOSING_WARN_MS } from "./core/liveBits";
 import { acknowledgement, echoesSpoken, isNonSpeech, StepNarration, type Spoken } from "./core/narration";
 import { CALL_ANSWER_MS, CALL_SAY, CALL_STILL_MS, hungUpNote, MAIN_AGENT, MISSES_BEFORE_TAP, pickUpLine, RING_MAX_MS, type CallWith } from "./core/call";
 import type { AskResult, DictateResult } from "./core/ownCalls";
-import { applyAllFixes, type WordFix } from "./core/wordFixes";
+import type { WordFix } from "./core/wordFixes";
+import { NOTHING, type Taught } from "./words/lexicon";
+import { make, type Made } from "./words/made";
 import type { Face, Session, VoiceError, VoiceSettings } from "./core/types";
 import { talkPointMessage, type HeardSample, type TalkAgentTarget, type TalkMark, type TalkMarksMessage } from "@mini/types/talkPoint";
 import type { Clip, Meter, Recording } from "./platform/recorder";
@@ -47,6 +49,8 @@ export interface Platform {
   wordFixes?(): Promise<WordFix[]>;
   /** The ones a team shares and this person did not turn off (core/teamWords.ts). */
   teamWords?(): Promise<WordFix[]>;
+  /** The terms, saved texts and writing styles they taught Voice (words/lexicon.ts). */
+  taught?(): Promise<Taught>;
   /** One run. `card`: also its card (the plan's step titles and the current one), for per-step narration (VOI-04). */
   getRun?(id: string, o?: { card?: boolean }): Promise<{ status: string; text?: string; card?: unknown }>;
   /** Stop a headless run nobody waits for any more (`agent.run.cancel.v1`). */
@@ -83,6 +87,10 @@ export const SPEECH_ON = 0.22;
 export const SPEECH_OFF = 0.16;
 /** Words are sent as they were heard rather than wait longer than this for the list of corrections. */
 const FIXES_WAIT_MS = 500;
+/** Where nothing was taught, or it cannot be read: words go on as they were said. */
+const PLAIN: Taught = { ...NOTHING, styles: { agent: "said", notes: "said", board: "said", messages: "said" } };
+/** How many of the last things said can still be looked at and undone. */
+const MADE_KEPT = 20;
 const SENDING_MIN_MS = 600;
 /** How long Voice waits to say an answer before it leaves it to the Agent's own view. */
 const ANSWER_MS = 25_000;
@@ -176,7 +184,9 @@ export class VoiceController {
   /** A voice message has just been kept: the session is over, whatever "After Mini answers" says. */
   private messageKept = false;
   /** What was said to `dictate`, until the view that asked takes it. In memory only. */
-  private written: { n: number; text: string } | null = null;
+  private written: { n: number; text: string; made?: Made } | null = null;
+  /** What was made of the last things said, newest first (words/made.ts), so it can be shown and undone. In memory only. */
+  private lately: { at: number; made: Made }[] = [];
   /** The person hung up: work already asked for goes on without them (any other interruption stops it). */
   private hangingUp = false;
 
@@ -279,12 +289,14 @@ export class VoiceController {
     void this.begin("toggle");
     return { n: this.s.n };
   }
-  takeWritten(n: unknown): string {
-    if (this.written?.n !== n) return "";
-    const { text } = this.written ?? { text: "" };
+  takeWritten(n: unknown): { text: string; made?: Made } {
+    const w = this.written;
+    if (!w || w.n !== n) return { text: "" };
     this.written = null;
-    return text;
+    return { text: w.text, ...(w.made ? { made: w.made } : {}) };
   }
+  /** What was made of the words heard at `at`: the exact words, and what was changed in them. */
+  madeAt(at: number): Made | undefined { return this.lately.find((x) => x.at === at)?.made; }
 
   /** The shortcut went down. Hold to talk, tap to keep listening; with a recording running in `toggle` mode it sends. */
   async press(source: string): Promise<void> {
@@ -677,21 +689,24 @@ export class VoiceController {
     if ((this.p.settings().noiseGate && echoesSpoken(text, this.spoken, now)) || echoesSpoken(text, this.spoken.filter((e) => e.fromApp), now)) { if (this.missed()) return; this.dispatch({ type: "ready" }); this.level = 0; return; }
     this.misses = 0;
     this.heardAt = now;
-    const fixed = this.p.wordFixes || this.p.teamWords ? await this.withFixes(text) : text;
+    const made = await this.withFixes(text);
     if (mine !== this.session) return;
-    if (this.s.dictating) { this.written = { n: this.s.n, text: fixed }; this.end(); return; }
-    await this.send(fixed, mine);
+    if (this.s.dictating) { this.written = { n: this.s.n, text: made.plain.text, made }; this.end(); return; }
+    if (!this.sayIt) this.lately = [{ at: now, made }, ...this.lately].slice(0, MADE_KEPT);
+    await this.send((this.sayIt ? made.plain : made.as[this.s.leaving ? "messages" : "agent"]).text, mine);
   }
 
   /**
-   * What was heard with the person's own corrections made, and then the team's; as it was heard when they cannot be read. The command
-   * bar runs a plan on words alone ("do it"), so while it listens a teammate's fix has no part in them.
+   * What was heard with the person's own corrections, terms and saved texts, then the team's fixes, and the writing style of each place
+   * it may go to; as it was heard when none of that can be read. The command bar runs a plan on words alone ("do it"), so while it
+   * listens only names are spelled right: no saved text, no style and no teammate's fix has a part in them.
    */
-  private async withFixes(text: string): Promise<string> {
-    const late = this.p.sleep(FIXES_WAIT_MS).then((): WordFix[] => []);
-    const read = (list?: () => Promise<WordFix[]>) => (list ? Promise.race([list().catch((): WordFix[] => []), late]) : []);
-    const [own, team] = await Promise.all([read(this.p.wordFixes), read(this.p.teamWords)]);
-    return applyAllFixes(text, own, this.sayIt ? [] : team);
+  private async withFixes(text: string): Promise<Made> {
+    const late = this.p.sleep(FIXES_WAIT_MS);
+    const read = <T,>(list: (() => Promise<T>) | undefined, none: T): Promise<T> => (list ? Promise.race([list().catch(() => none), late.then(() => none)]) : Promise.resolve(none));
+    const [fixes, team, taught] = await Promise.all([read(this.p.wordFixes, []), read(this.p.teamWords, []), read(this.p.taught, PLAIN)]);
+    const words = this.sayIt ? { fixes, terms: taught.terms, snippets: [], styles: PLAIN.styles } : { fixes, team, terms: taught.terms, snippets: taught.snippets, styles: taught.styles };
+    return make(text, words, this.p.settings().language, new Date(this.p.now()));
   }
 
   /** Send words on: to the command bar, to the voice message they are for, or to the Agent. */

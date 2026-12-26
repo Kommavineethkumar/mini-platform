@@ -1,0 +1,33 @@
+/* The rows of a table as cards beside each other. Every card is as high as the others (layout.ts counts it: `--ch`), so what is not near
+   the screen is not drawn. The heights here and the lines of type there go together. */
+.cg { flex: 1 1 0; display: flex; flex-direction: column; min-width: 0; min-height: 0; color: var(--ink); }
+.cg-scroll { position: relative; flex: 1 1 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.cg-group { position: relative; box-sizing: border-box; padding: 0 var(--sp-35); }
+.cg-grid { display: grid; grid-template-columns: repeat(var(--cols), minmax(0, 1fr)); gap: var(--sp-25); }
+.cg-h { position: sticky; top: 0; z-index: 1; /* style-ok: over the cards that scroll under it */ display: flex; align-items: center; gap: var(--sp-2); min-width: 0; height: calc(40px * var(--text-scale)); margin: 0 calc(-1 * var(--sp-35)); padding: 0 var(--sp-35); box-sizing: border-box; background: var(--cover, var(--ground)); }
+.cg-fold { display: inline-flex; align-items: center; gap: var(--sp-15); min-width: 0; min-height: var(--hit-sm); padding: 0 var(--sp-15); border: 0; border-radius: var(--r-sm); background: none; color: var(--ink); font: inherit; }
+.cg-fold > svg { flex: none; color: var(--muted); }
+.cg-fold:hover { background: var(--hover); }
+.cg-none { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink2); font-size: var(--fs-sm); font-weight: var(--fw-medium); }
+.cg-sum { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: var(--fs-sm); }
+.cg-sum > b { color: var(--ink); font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; }
+.cg-plus { flex: none; display: grid; place-items: center; width: var(--hit-sm); height: var(--hit-sm); padding: 0; border: 0; border-radius: var(--r-sm); background: none; color: var(--muted); }
+.cg-plus:hover { background: var(--hover); color: var(--ink); }
+.cg :is(.cg-fold, .cg-plus):focus-visible { outline: var(--bw-strong) solid var(--focus-ring); outline-offset: -1px; }
+.cg-end { padding: 0 var(--sp-25) var(--sp-35); }
+
+.rc[data-even] > .rc-card { height: calc(var(--ch) * var(--text-scale)); }
+.rc[data-even] .rc-t { flex: none; min-height: calc(17px * var(--lines, 1) * var(--text-scale)); line-height: calc(17px * var(--text-scale)); -webkit-line-clamp: var(--lines, 1); line-clamp: var(--lines, 1); }
+.rc[data-even] .rc-sort { flex: none; align-items: center; height: calc(18px * var(--text-scale)); }
+.rc[data-even] .rc-fields { gap: 0; }
+.rc[data-even] .rc-f { height: calc(21px * var(--text-scale)); align-items: center; }
+.rc[data-even] .rc-fig { flex: none; height: calc(26px * var(--text-scale)); }
+.rc[data-even] .rc-fig > b { flex: 0 1 auto; line-height: calc(26px * var(--text-scale)); }
+.cg[data-size="small"] .rc-fig { height: calc(23px * var(--text-scale)); }
+.cg[data-size="small"] .rc-fig > b { font-size: var(--fs-lg); line-height: calc(23px * var(--text-scale)); }
+.cg[data-size="large"] .rc-t { min-height: calc(20px * var(--lines, 1) * var(--text-scale)); font-size: var(--fs-lead); line-height: calc(20px * var(--text-scale)); }
+.cg[data-size="large"] .rc-fig { height: calc(36px * var(--text-scale)); }
+.cg[data-size="large"] .rc-fig > b { font-size: calc(var(--fs-head) * 1.4); line-height: calc(36px * var(--text-scale)); }
+
+.cg [data-drop][data-over] { background: var(--a-drop); outline: 1px dashed var(--a-drop-edge); outline-offset: -2px; }
+@media (forced-colors: active) { .cg [data-drop][data-over] { outline: var(--bw-strong) solid Highlight; } }

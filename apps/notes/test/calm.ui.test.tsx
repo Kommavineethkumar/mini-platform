@@ -28,7 +28,7 @@ const start = async () => { mocks.api.list.mockResolvedValue([{ id: "n_1", text:
 const box = () => host.querySelector<HTMLTextAreaElement>("textarea.body") as HTMLTextAreaElement;
 const calm = () => !!host.querySelector(".editor.calm");
 const key = async (o: KeyboardEventInit, at: EventTarget = window) => { const e = new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...o }); await act(async () => { at.dispatchEvent(e); }); await tick(); return e.defaultPrevented; };
-const enter = () => key({ key: "*", code: "Digit8", ctrlKey: true, shiftKey: true });
+const enter = () => key({ key: ">", code: "Period", ctrlKey: true, shiftKey: true });
 const press = async (el: Element | null | undefined) => { expect(el).toBeTruthy(); await act(async () => { (el as HTMLElement).click(); }); await tick(); };
 
 beforeEach(() => { mocks.kv.clear(); mocks.badKv = false; });
