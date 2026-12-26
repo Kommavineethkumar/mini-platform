@@ -39,6 +39,15 @@ const regionName = (v: unknown): string => {
   return [new Intl.DisplayNames(["en"], { type: "region" }).of(r.country) ?? r.country, Object.keys(r).length > 1 ? "with your own clock or week" : ""].filter(Boolean).join(", ");
 };
 
+const CANNOT_UNDO = "Undo cannot bring that back.";
+/** Mini's own settings that delete something when they are turned off (`loses` in the launcher's settingRows.ts). */
+const EMPTIES: Readonly<Record<string, string>> = {
+  "command:setting.clipboard": `Turning it off clears your clipboard history. ${CANNOT_UNDO}`,
+  "command:setting.pick-up": `Turning it off empties the list of what you opened. ${CANNOT_UNDO}`,
+};
+/** An app says it in the description of the setting: "Turning it off deletes that text." */
+const deletesWhenOff = (d: SettingDef) => d.type === "boolean" && /\b(turning|switching) (it|this) off (also )?(deletes|clears|empties|forgets)\b/i.test(d.description ?? "");
+
 export interface Gathered { here: Map<string, HereSetting>; /** Apps that are here, by id. */ apps: ReadonlySet<string> }
 
 /** Every setting of this Mini that a file can hold, as it is now. `file`: settings whose keys may be put on an action that has its own now. */
@@ -49,7 +58,7 @@ export async function gatherSettings(file: readonly FileSetting[] = []): Promise
   const kept = new Map(await Promise.all(on.map(async (a) => [a.id, await api.settings(a.id).catch(() => undefined)] as const)));
   const here = new Map<string, HereSetting>(), add = (h: HereSetting) => { here.set(h.id, h); };
 
-  for (const s of settingsToKeep(facts, keys)) add({ id: `mini/${s.id}`, part: sectionPath(s.section) ?? "General", title: s.title, value: s.value, text: (v) => s.text(v as never), takes: (v) => typeof v !== "object" && s.takes(v), set: (v) => s.set(v as never) });
+  for (const s of settingsToKeep(facts, keys)) add({ id: `mini/${s.id}`, part: sectionPath(s.section) ?? "General", title: s.title, value: s.value, text: (v) => s.text(v as never), takes: (v) => typeof v !== "object" && s.takes(v), set: (v) => s.set(v as never), loses: (v) => (v === "off" ? EMPTIES[s.id] : undefined) });
   if (region.value) add({ id: "more/region", part: "General", title: "Country", value: { ...region.value }, text: regionName, takes: (v) => !!parseRegion(v), set: async (v) => { const r = parseRegion(v); if (!r) return false; await saveSetting(REGION_KEY, r); chooseRegion(r); return true; } });
   add({ id: "more/quicklinks", part: "General", title: "Quicklinks", value: parseQuicklinks(readSetting<unknown>(core, "palette.quicklinks", [])), text: quicklinksText, takes: (v) => Array.isArray(v) && parseQuicklinks(v).length === v.length, set: async (v) => { await saveSetting("palette.quicklinks", parseQuicklinks(v)); return true; } });
 
@@ -59,7 +68,7 @@ export async function gatherSettings(file: readonly FileSetting[] = []): Promise
     for (const d of libraryFormDefs(a.id, a.manifest.settings ?? [])) {
       const value = values[d.key] ?? d.default;
       if (!travels(a.id, d) || value === undefined || value === null) continue;
-      add({ id: `app/${a.id}/${d.key}`, part: a.manifest.name, title: d.title, value: value as Kept, text: appText(d), takes: appTakes(d), set: async (v) => { await api.saveSettings(a.id, { [d.key]: v }); return true; } });
+      add({ id: `app/${a.id}/${d.key}`, part: a.manifest.name, title: d.title, value: value as Kept, text: appText(d), takes: appTakes(d), loses: deletesWhenOff(d) ? (v) => (v === false ? `Turning it off deletes what it kept here. ${CANNOT_UNDO}` : undefined) : undefined, set: async (v) => { await api.saveSettings(a.id, { [d.key]: v }); return true; } });
     }
   }
   const labValue = (l: Lab): boolean | undefined => {

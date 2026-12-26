@@ -2353,7 +2353,7 @@ App frames have an opaque origin, so Chrome refuses `getUserMedia` inside them. 
 
 | app → shell | fields | shell does |
 | --- | --- | --- |
-| `mic.start` | `id`, `deviceId?`, `maxMs?`, `levelHz?` | records until `mic.stop`, `mic.cancel` or `maxMs` (120 000 ms when left out, at most 1 800 000, at least 500). `levelHz` (10–60, rounded; default 25, other values are clamped) sets how often `mic.level` is sent; Voice asks for 60 |
+| `mic.start` | `id`, `deviceId?`, `maxMs?`, `levelHz?`, `partMs?` | records until `mic.stop`, `mic.cancel` or `maxMs` (120 000 ms when left out, at most 1 800 000, at least 500). `levelHz` (10–60, rounded; default 25, other values are clamped) sets how often `mic.level` is sent; Voice asks for 60. `partMs` (5 000–60 000) asks for a long recording in parts: the shell sends `mic.part` about that often, at a quiet moment, keeps nothing it has sent, and the cap on `maxMs` becomes 2 hours |
 | `mic.stop` | `id` | ends the recording and sends the clip |
 | `mic.cancel` | `id` | throws the recording away, no answer |
 | `mic.devices` | `id` | lists audio inputs |
@@ -2361,7 +2361,8 @@ App frames have an opaque origin, so Chrome refuses `getUserMedia` inside them. 
 | shell → app | fields | when |
 | --- | --- | --- |
 | `mic.pending` | `re` | at once for `mic.start` and `mic.devices`, so the app can tell a slow permission prompt from a shell that has no bridge |
-| `mic.started` | `re`, `mime` | recording; then unsolicited `mic.level` |
+| `mic.started` | `re`, `mime`, `partMs?` | recording; then unsolicited `mic.level`. `partMs` only when it records in parts; without it an app that asked for parts gets one clip of at most 120 000 ms (an older shell, or a talk recorded in the menu bar window) |
+| `mic.part` | `re`, `n`, `mime`, `audio` (base64), `durationMs`, `peak` | a finished part of a recording that goes on: a file that plays by itself, numbered from 0. The rest comes with `mic.clip`, whose `durationMs` and `peak` are then of that last part |
 | `mic.level` | `value` (raw RMS 0..1) | `levelHz` a second (25 unless asked) while recording; measured 58.8 Hz delivered for `levelHz: 60` in headless Chrome |
 | `mic.clip` | `re`, `mime`, `audio` (base64), `durationMs`, `peak`, `reason` | once, after `mic.stop` (`stop`), at `maxMs` (`max`), when the window went to the background (`hidden`) or the person pressed the indicator (`user`) |
 | `mic.devices` | `re`, `devices: [{id, label}]` | answer to `mic.devices` |

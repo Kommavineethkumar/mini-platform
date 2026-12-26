@@ -23,6 +23,7 @@ export interface QuoteActs {
   onAgain: (q: QuoteOut) => void;
   onDelete: (q: QuoteOut) => void;
   onDetails: () => void;
+  onClient: (name: string) => void;
 }
 
 /** What is missing before it can go out, the most important first, and where it is filled in. */
@@ -71,7 +72,7 @@ export function QuotePage({ id, version, onGone, ...on }: QuoteActs & { id: stri
     <div ref={box} class="column paper-column" onKeyDown={(e) => { if (e.key === "Escape" && !e.defaultPrevented && !menu) on.onBack(); }}>
       <header class="page-head">
         <IconButton icon="left" label="All quotes" onClick={on.onBack} />
-        <div class="page-name"><h2 ref={title} tabIndex={-1}>{q.number}{q.client && <span class="muted"> {q.client}</span>}</h2>
+        <div class="page-name"><h2 ref={title} tabIndex={-1}>{q.number}{q.client && <> <LinkButton size="inline" tone="muted" title={`Everything for ${q.client}`} onClick={() => on.onClient(q.client)}>{q.client}</LinkButton></>}</h2>
           <p ref={stands}>{draft ? "Draft, not sent yet" : <><b>{quoteStands(standsIn(q), today)}</b><span class="muted">{facts.map((f) => ` · ${f}`).join("")}</span></>}</p></div>
         <IconButton icon="more" label={`More for ${q.number}`} haspopup="menu" expanded={!!menu} onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMenu({ x: r.right - 230, y: r.bottom + 4 }); }} />
       </header>

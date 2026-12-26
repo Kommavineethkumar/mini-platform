@@ -1969,6 +1969,13 @@
     {
       "id": "storage.kv",
       "reason": "Keep your countdowns on this device"
+    },
+    {
+      "id": "actions.invoke",
+      "reason": "Set the reminders you choose for a countdown, only when you press Remind me",
+      "actions": [
+        "platform.reminder.set.v1"
+      ]
     }
   ],
   "roles": [

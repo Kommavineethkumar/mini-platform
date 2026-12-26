@@ -9,6 +9,7 @@ import { readAbout, type ReminderAbout } from "@mini/types/reminderAbout";
 export const TIMER_OWNER = "core.timer";
 export const REMINDERS_APP = MINI.platform;
 export const REMINDER_LIST = "platform.reminder.list.v1", REMINDER_SET = "platform.reminder.set.v1", REMINDER_REMOVE = "platform.reminder.remove.v1", REMINDER_FIRE = "platform.reminder.fire.v1";
+export const REMINDER_MOVE = "platform.reminder.move.v1";
 export const REMINDER_DONE = "platform.reminder.done.v1", REMINDER_RESTORE = "platform.reminder.restore.v1", TIMER_START = "platform.timer.start.v1", TIMER_CHANGE = "platform.timer.change.v1", STOPWATCH_SET = "platform.stopwatch.set.v1";
 export const ADD_TIME = "more", CANCEL = "cancel", PAUSE = "pause", RESUME = "resume", ADD_MINUTE = "minute";
 export const ADD_MS = 5 * 60_000;
@@ -70,9 +71,13 @@ export const NOTICE_MS = 60_000;
 /** What a reminder that has just come says, when a notice from `appId` is one; anything else is null. */
 export const remindedOf = (appId: string | undefined, text: string): string | null => (appId === REMINDERS_APP && text.startsWith("Reminder: ") && text.length > 10 ? text.slice(10) : null);
 
+/** True for the one notice that tells of several reminders that came while Mini was closed. */
+export const missedOf = (appId: string | undefined, text: string): boolean => appId === REMINDERS_APP && /^While Mini was closed, \d+ reminders came: /.test(text);
+
 export const HOUR_MS = 60 * 60_000;
 /** What "Again in 10 min" and "In 1 hour" set. An unnamed timer is called after its length, so it takes the new one. */
-export const againInput = (text: string, now: number, about?: ReminderAbout, wait: number = AGAIN_MS) => ({ ...(about ? { about } : {}), text: text.replace(/^\d+-(?:minute|hour) timer is up$/, wait === HOUR_MS ? "1-hour timer is up" : "10-minute timer is up"), at: new Date(now + wait).toISOString() });
+/** `keep`: it was kept until done, and stays so. */
+export const againInput = (text: string, now: number, about?: ReminderAbout, wait: number = AGAIN_MS, keep = false) => ({ ...(about ? { about } : {}), ...(keep && !/ timer is up$/.test(text) ? { keep: true } : {}), text: text.replace(/^\d+-(?:minute|hour) timer is up$/, wait === HOUR_MS ? "1-hour timer is up" : "10-minute timer is up"), at: new Date(now + wait).toISOString() });
 
 /** True for the event that says a reminder, a timer or the stopwatch was changed or shown, whoever did it. */
 export function remindersChanged(ev: MiniEvent): boolean {
