@@ -564,9 +564,10 @@ pub fn view(tx: &mut Tx<'_>, l: &Listing) -> MiniResult<Value> {
         if rule.must_pass {
             out["passes"] = json!(passed(tx, l, &rule)?);
         }
-        if let Some(why) = kept.iter().find(|c| c.kind == "bot").and_then(|c| c.result["held"].as_str()) {
-            out["held"] = json!(why);
-        }
+    }
+    // Once it is answered, only that it went back: whoever asked hears that a check did, and no person.
+    if let Some(why) = kept.iter().find(|c| c.kind == "bot").and_then(|c| c.result["held"].as_str()).filter(|w| waits || *w == FAILED) {
+        out["held"] = json!(why);
     }
     Ok(out)
 }

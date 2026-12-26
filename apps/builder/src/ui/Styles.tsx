@@ -177,7 +177,7 @@ function CheckForm({ rule, now, at, nameOf, busy, bots, onSave }: { rule: VibeRu
         <>
           <Select label="The bot" value={bot?.address ?? ""} disabled={busy} options={rows.map((b) => ({ value: b.address, label: b.name }))} onChange={(v) => { const b = rows.find((x) => x.address === v); if (b) keep(b, rule.mode === "bot" ? rule.whenClear ?? "wait" : "wait"); }} />
           <Select label="When it finds the app clear" value={rule.mode === "bot" ? rule.whenClear ?? "wait" : "wait"} disabled={busy} options={[{ value: "wait", label: "Ask an admin" }, { value: "publish", label: "Share it" }]} onChange={(v) => { if (bot) keep(bot, v); }}
-            hint="An app that wants to reach something new, or that isn't clear, always goes to an admin." />
+            hint={must.mustPass ? "An app that doesn't pass goes back to whoever made it. One that wants to reach something new goes to an admin." : "An app that wants to reach something new, or that isn't clear, always goes to an admin."} />
         </>
       ))}
       {rule.mode !== "off" && rule.mode === mode && (
@@ -231,13 +231,13 @@ function StyleForm({ was, busy, error, onKeep, onCancel }: { was?: HouseStyle; b
 /** What the last check said, for the version on screen. */
 export type VibeNow = { state: "none" } | { state: "checking" } | { state: "done"; result: VibeResult };
 
-/** Beside Share and Publish. It says what the last check of this version found, and opens it. */
-export function VibeButton({ now, disabled, onClick }: { now: VibeNow; disabled?: boolean; onClick: () => void }) {
+/** Beside Share and Publish. It says what the last check of this version found, and opens it. Never off: the keyboard comes back here when that closes. */
+export function VibeButton({ now, onClick }: { now: VibeNow; onClick: () => void }) {
   const r = now.state === "done" ? now.result : null, word = now.state === "checking" ? "checking" : r ? verdictWord(r.verdict).toLowerCase() : "";
   return (
     <Button size="sm" class="bd-work-vibe" label={word ? `Vibe check, ${word}` : "Vibe check"} title={r ? `${verdictWord(r.verdict)}. ${countLine(r)}` : "See whether this app keeps to its style"} haspopup="dialog"
-      busy={now.state === "checking"} disabled={disabled} onClick={onClick}>
-      <span class="bd-vibe-mark" data-says={r?.verdict}><Icon name={r?.verdict === "clear" ? "check" : r ? "info" : "eye"} size={14} /></span><span class="bd-work-vibe-word">Vibe check</span>
+      busy={now.state === "checking"} onClick={onClick}>
+      <span class="bd-vibe-mark" data-says={r?.verdict}><Icon name={r?.verdict === "clear" ? "check" : r?.verdict === "look" ? "warn" : r ? "info" : "eye"} size={14} /></span><span class="bd-work-vibe-word">Vibe check</span>
     </Button>
   );
 }

@@ -324,6 +324,8 @@ fn a_bot_sends_back_what_does_not_pass_and_the_next_version_is_not_held_for_it()
     let n = told["notifications"].as_array().unwrap().iter().find(|n| n["kind"] == "app_decided").unwrap();
     assert_eq!((&n["sender"], &n["status"]), (&json!("Style bot"), &json!("rejected")));
     assert!(t.told(&p, &t.asha.0).is_empty(), "the admin has nothing to do");
+    let mine = p.ok(p.get(&format!("/packages/{ID}/versions"), &t.ravi.0));
+    assert_eq!(mine["versions"][0]["listings"][0]["vibe"]["held"], "failed", "whoever asked is not told that a person said no");
     // the next version passes and goes out
     let l = t.share(&p, &t.ravi.0, &app("1.0.1", None), None);
     let a = p.ok(t.answer(&p, &t.asha.0, &l, "bot", result("clear")));

@@ -34,7 +34,7 @@ export interface StylesUi {
   /** The line over the box of an app. */
   line(d: Draft, onPick: (s: HouseStyle) => void, busy: boolean): ComponentChildren;
   /** The button beside Share: the last check of this version, or a new one. */
-  button(d: Draft, busy: boolean): ComponentChildren;
+  button(d: Draft): ComponentChildren;
   /** Runs the check in its window. `fix`: what it finds is put right at once, for a press elsewhere that asked for that. */
   check(d: Draft, how?: { fix?: boolean }): void;
   /** Checks a version that was just put right, without a window over the app, and says how it came out. */
@@ -47,7 +47,7 @@ const NAMES = { org: "", workspace: "", project: "" };
 /** Puts right what a check found in the open app: App makes the change, then calls `again`. */
 export type PutRight = (style: HouseStyle, found: VibeResult) => void;
 
-export function useStyles(host: StylesHost, label: () => { org?: string; workspace?: string; project?: string } | undefined, putRight: { current: PutRight }): StylesUi {
+export function useStyles(host: StylesHost, label: () => { org?: string; workspace?: string; project?: string } | undefined, putRight: { current: PutRight }, busy: boolean): StylesUi {
   const [now, setNow] = useState<PlaceNow>(ALONE);
   const [open, setOpen] = useState(false);
   const [picked, setPicked] = useState<string>();
@@ -90,6 +90,7 @@ export function useStyles(host: StylesHost, label: () => { org?: string; workspa
     const style = of(d);
     setTold(null); setQuiet(null);
     setRun({ draft: d, style, result: null });
+    void load(); // what an admin asks for now, for the line under the answer
     void read(d, style).then((result) => {
       if (!result) return;
       if (how?.fix && canFix(result)) { setRun(null); putRight.current(style, result); }
@@ -112,9 +113,9 @@ export function useStyles(host: StylesHost, label: () => { org?: string; workspa
     return s?.rules.length && s !== STANDARD ? { name: s.name, rules: s.rules } : undefined;
   };
   const closeCheck = () => { ctl.current?.abort(); setRun(null); };
-  const button: StylesUi["button"] = (d, busy) => {
+  const button: StylesUi["button"] = (d) => {
     const version = versionOf(d), here = last?.of === version ? last.result : null;
-    return <VibeButton now={quiet === version ? { state: "checking" } : here ? { state: "done", result: here } : { state: "none" }} disabled={busy || !d.app}
+    return <VibeButton now={quiet === version ? { state: "checking" } : here ? { state: "done", result: here } : { state: "none" }}
       onClick={() => { if (here) { setTold(null); setRun({ draft: d, style: of(d), result: here }); } else check(d); }} />;
   };
   const names = { ...NAMES, ...(host.styles?.where() ? label() : {}) };
@@ -130,8 +131,8 @@ export function useStyles(host: StylesHost, label: () => { org?: string; workspa
           onSave={async (level, change) => { await saveHere(host.styles as PlaceHost, level, change); await load(); }} />}
         {run && <VibeDialog name={run.draft.name} style={run.style} result={run.result} onClose={closeCheck} onAgain={() => check(run.draft)}
           {...(now.place.check.mustPass ? { mustPass: names.project || names.workspace || names.org || "this workspace" } : {})}
-          onFix={() => { const { style, result } = run; closeCheck(); if (result) putRight.current(style, result); }} />}
-        {told && !run && <ToastStack label="Vibe check" center items={[{
+          {...(busy /* one change at a time */ ? {} : { onFix: () => { const { style, result } = run; closeCheck(); if (result) putRight.current(style, result); } })} />}
+        {told && !run && <ToastStack label="Vibe check" items={[{
           id: "vibe", icon: told.result.verdict === "clear" ? "check" : "info", text: told.result.verdict === "clear" ? "Fixed. The vibe check is clear" : `The vibe check: ${countLine(told.result)}`, duration: 8000,
           actions: [{ label: "Show", run: () => { setRun({ draft: told.draft, style: of(told.draft), result: told.result }); setTold(null); } }],
         }]} onDismiss={() => setTold(null)} pauseOnHover />}

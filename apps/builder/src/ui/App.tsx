@@ -585,7 +585,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const [notesOpen, setNotesOpen] = useState(false);
   // The styles of the place that apps are made in, and the vibe check (useStyles.tsx).
   const putRight = useRef<PutRight>(() => {});
-  const styles = useStyles(host, () => host.placeNames?.(), putRight);
+  const styles = useStyles(host, () => host.placeNames?.(), putRight, Boolean(running));
   const [rulesOpen, setRulesOpen] = useState(false);
   /** What Builder keeps in mind with an ask in this app: the person's own notes for it, and their team's rules. */
   const minded = (d: Draft): Minded | undefined => {
@@ -2638,7 +2638,7 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
           onUndo={() => moveTurn("undo")} onRedo={() => moveTurn("redo")}
           scope={{ ...(madeFrom && openOrigin(madeFrom) ? { from: KIND_WORD[madeFrom.kind] } : {}), visual: Boolean(draft.visual), bot: draft.surfaces.includes("bot"), org: hasWorkshop && Boolean(host.inProject), send: Boolean(draft.app && view), carry: canCarry && Boolean(draft.projectId), app: Boolean(draft.app) && !draft.visual, ...(team && draft.app && draft.projectId ? { team: teamUi.card ? "shown" as const : "show" as const, ...(origin ? { suggestTo: origin.by } : {}) } : {}), empty: !draft.app && !draft.visual }}
           onOpen={openMore} onSend={(to) => { void sendApp(to); }} {...(host.addToTask && draft.projectId ? { onToTask: () => { void appOnTask(); } } : {})}
-          {...(draft.app && host.model ? { vibe: styles.button(draft, Boolean(running)) } : {})}
+          {...(draft.app && host.model ? { vibe: styles.button(draft) } : {})}
           {...(host.share ? { share: <ShareButton draft={draft} busy={Boolean(running)} check={smokeOnce} keep={(d) => { void keepPublished(d); }} share={host.share} onFix={send} onAsk={askInBox} go={shareGo} /> } : {})}
           publish={<PublishMenu draft={draft} {...(teamWord ? { team: teamWord } : {})} {...(noCode && draft.app ? { pictures: pictures0, at: views.at, onShow: setPublishOpen } : {})} busy={Boolean(running)} check={smokeOnce} keep={(d) => { void keepPublished(d); }}
             install={host.install && ((name, base64, how) => host.install?.(name, base64, { ...how, ...(draft.projectId ? { row: rowOf(draft.projectId) } : {}) }))} installed={host.installed} {...(host.settle ? { settle: host.settle } : {})} onFix={send} onAsk={askInBox} onPutBack={putBackVersion}

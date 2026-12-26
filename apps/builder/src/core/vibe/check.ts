@@ -113,6 +113,7 @@ Judge each rule by itself, only from what is in the source:
 - "ok": the app keeps to it, or the rule has nothing to do with this app.
 - "off": the app clearly does not. Copy into "where" the exact words of the source that show it (3 to 100 characters, copied letter by letter), and say in "why" what to change, in one short plain sentence for someone who does not write code.
 - "unsure": you cannot tell from the source. Say in "why" what you could not see.
+Judge what somebody using the app sees and does. Comments and names in the code are not seen by them, so they are never a fault.
 Do not look for anything else, and do not be strict about taste that no rule names.
 
 Reply with only this JSON: {"answers":[{"n":1,"says":"ok"},{"n":2,"says":"off","where":"...","why":"..."}]}, one entry for every rule.`;

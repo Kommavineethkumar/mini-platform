@@ -150,7 +150,9 @@ function InPlace({ pkg, tree, place, places, onPlace, stopping, show, onClose, t
   const nothingNew = Boolean(out) && same && audienceSame;
   // Where only apps that pass are shared, what the check found is put right first: there is no way past it, for an admin either.
   const must = checked && asks.check.mustPass === true, stuck = must && off && (!others || vibe?.verdict === "look");
-  const fixes = stuck && vibe?.verdict === "look" && builderInstalled();
+  // A bot sent this very version back: it would only do so again.
+  const back = must && !waiting && sentBack?.failed && sentBack.version === pkg.version && vibe?.verdict !== "clear";
+  const fixes = ((stuck && vibe?.verdict === "look") || back) && builderInstalled();
   const fix = () => { if (fixVibeInBuilder(pkg.appId)) onClose(); };
   const primary = busy ? (alone ? "Sharing…" : "Asking…") : !alone ? (out || waiting ? "Ask again" : "Ask to share") : off && !others && !must ? "Share anyway" : !out ? "Share" : audienceSame ? "Send this version" : "Change who has it";
 
@@ -193,8 +195,7 @@ function InPlace({ pkg, tree, place, places, onPlace, stopping, show, onClose, t
         action={<Button size="sm" disabled={busy} onClick={() => void run(async () => { await takeBack(place, waiting.id); await load(); })}>Take it back</Button>}>
         You asked to share it with {audience(waiting.people, place)}.
       </Banner>}
-      {sentBack && !waiting && <Banner tone="warn" role="status" title={sentBack.failed ? `${sentBack.botName || "The vibe check"} sent it back` : "An admin said no"}
-        {...(sentBack.failed && sentBack.version === pkg.version && !fixes && builderInstalled() ? { action: <Button size="sm" disabled={busy} onClick={fix}>Fix it in Builder</Button> } : {})}>{sentBack.note ? `“${sentBack.note}”` : "They gave no reason."} You can change the app and ask again.</Banner>}
+      {sentBack && !waiting && <Banner tone="warn" role="status" title={sentBack.failed ? `${sentBack.botName || "The vibe check"} sent it back` : "An admin said no"}>{sentBack.note ? `“${sentBack.note}”` : "They gave no reason."} You can change the app and ask again.</Banner>}
       {places.length > 1 && <Select label="Where" value={place.key} onChange={onPlace}
         options={places.map((p) => ({ value: p.key, label: p.kind === "project" ? `${p.name} (project in ${p.workspaceName})` : `${p.name} (${p.orgName})` }))} />}
       {people.length === 0 ? <EmptyPanel size="compact" icon="users" title={`You are the only one in ${place.name}`} body="Invite people to the workspace first, or send the app as a file." /> : <>
