@@ -131,7 +131,7 @@ const ICON_NOW = "__miniIconNow";
  * Nothing runs in the page between two asks. `doc` names the document and `n` the icon: 0 is the page's first icon, any other number
  * changes with it. A page that opens with a count on its icon has no first icon, so what it shows is always read.
  */
-export const iconNowScript = (origin: string) => String.raw`(function(){
+export const iconNowScript = (origin: string) => `(function(){
 if(location.origin!==${lit(origin)}||!document.head)return null;
 const drawn=${DRAWN_ICON}, sel='link[rel~="icon" i][href]';
 let all=document.head.querySelectorAll(sel);
