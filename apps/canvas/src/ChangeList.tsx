@@ -38,7 +38,6 @@ export function ChangeList({ against, onAgainst, changes, first, picked, canPick
         <Segmented kind="choice" label="Compared with" value={against} onChange={onAgainst} items={[{ value: "step", label: "The one before" }, { value: "since", label: "The board now" }]} />
         {hint && <p>{hint}</p>}
       </div>
-      {/* biome-ignore lint/a11y/noStaticElementInteractions: the pointer leaving the list only puts out the light on the board */}
       <div class="hv-scroll" onPointerLeave={() => onLit(null)}>
         {!changes.length && (
           <p class="hv-none">{since ? "The board is as it was in this version." : first ? "This is the first version, so there is none before it. Compare it with the board now instead." : "Nothing changed from the version before."}</p>

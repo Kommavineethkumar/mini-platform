@@ -107,12 +107,13 @@ export function VersionList({ versions, current, counts, docAt, live, ahead, nam
   useEffect(() => {
     const box = list.current, row = box?.querySelector<HTMLElement>('[aria-current="true"]')?.closest<HTMLElement>("li");
     if (!box || !row) return;
-    const top = row.offsetTop - box.offsetTop, room = 34;
+    const top = row.offsetTop, room = 34;
     if (top < box.scrollTop + room) box.scrollTop = Math.max(0, top - room); else if (top + row.offsetHeight > box.scrollTop + box.clientHeight) box.scrollTop = top + row.offsetHeight - box.clientHeight + 8;
   }, [current, only]);
   const move = (e: KeyboardEvent) => {
-    if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
-    const i = shown.findIndex((v) => v.id === current), to = shown[Math.max(0, Math.min(shown.length - 1, i + (e.key === "ArrowDown" ? 1 : -1)))];
+    const by = { ArrowDown: 1, ArrowUp: -1, ArrowLeft: 1, ArrowRight: -1, Home: -Infinity, End: Infinity }[e.key];
+    if (by === undefined || (e.target as HTMLElement).tagName === "INPUT") return;
+    const i = shown.findIndex((v) => v.id === current), to = shown[Math.max(0, Math.min(shown.length - 1, i + by))];
     if (!to) return;
     e.preventDefault();
     onPick(to.id);

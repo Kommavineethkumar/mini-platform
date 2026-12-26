@@ -460,6 +460,30 @@ describe("versions with names", () => {
     await click("Named only 1");
     expect(rows()).toEqual(["Kick off"]);
   });
+  it("the arrows go through the list, and end there", async () => {
+    await seed(THREE, [ONE, TWO, THREE]);
+    await mount();
+    await click("Board history");
+    const press = async (k: string) => {
+      const on = need(view()?.querySelector<HTMLElement>('.hv-pick[aria-current="true"]'), "the version on show");
+      on.focus();
+      await act(async () => { on.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); });
+      await tick(20);
+    };
+    const heard = vi.fn();
+    window.addEventListener("keydown", heard);
+    try {
+      await press("ArrowDown");
+      expect(status()).toContain("Version 2 of 3");
+      await press("End");
+      expect(status()).toContain("Version 1 of 3");
+      await press("ArrowRight");
+      expect(status()).toContain("Version 2 of 3");
+      await press("Home");
+      expect(status()).toContain("Version 3 of 3");
+      expect(heard).not.toHaveBeenCalled();
+    } finally { window.removeEventListener("keydown", heard); }
+  });
   it("Escape in the name's field leaves the field, not the history", async () => {
     await seed(ONE, [ONE]);
     await mount();

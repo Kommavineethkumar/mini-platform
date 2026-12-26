@@ -41,5 +41,5 @@ export function VersionThumb({ read, stamp, theme }: { read: () => Doc | null; s
     const vp = fitViewport(b, { width: THUMB.w, height: THUMB.h, pad: 5, zoomMin: 0.005, zoomMax: 0.5 });
     draw(g, { layout, moved: new Map(), selection: [], peers: [], marquee: null, draft: null, editing: null, handles: false }, vp, { w: THUMB.w, h: THUMB.h, dpr }, { ...readPalette(c), stage: "transparent" });
   }, [near, stamp, theme]);
-  return <canvas ref={ref} class="hv-thumb" aria-hidden="true" style={{ width: THUMB.w, height: THUMB.h }} />;
+  return <span aria-hidden="true" class="hv-thumb" style={{ width: THUMB.w, height: THUMB.h }}><canvas ref={ref} /></span>;
 }

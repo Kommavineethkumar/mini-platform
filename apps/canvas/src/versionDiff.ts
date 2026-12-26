@@ -2,7 +2,7 @@
 // words what about it changed. History marks these on the board and lists them (HistoryMode.tsx, ChangeList.tsx), and the
 // ones somebody picks can be put back (putBack.ts). Pure: no DOM, no room.
 import { sameShape } from "./history";
-import { isConnector, isKnown, isOpaque, textOf, type Doc, type End, type Shape, type ShapeId } from "./model";
+import { isConnector, isKnown, isOpaque, type Doc, type End, type Shape, type ShapeId } from "./model";
 import { layerRowName } from "./review";
 
 export type ChangeKind = "added" | "moved" | "changed" | "removed";

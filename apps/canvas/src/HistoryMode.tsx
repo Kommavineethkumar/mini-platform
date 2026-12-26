@@ -202,6 +202,9 @@ export function HistoryMode({ timeline, state, problem, offline, restoreBlocked,
       const mod = e.metaKey || e.ctrlKey;
       if (mod && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "j") return;
       if (!mod && !e.altKey && e.key === "/" && t?.tagName !== "INPUT" && t?.tagName !== "TEXTAREA") return;
+      // The arrows belong to the list of versions and to the switches over it while the keys are there. They end at the
+      // section (below), so none of them reaches the board either.
+      if (!mod && !e.altKey && /^(Arrow|Home$|End$)/.test(e.key) && t?.closest?.('.hv-scroll, [role="tablist"], [role="radiogroup"]')) return;
       e.stopPropagation();
       const control = !!t?.closest?.("button, input, select, a[href]");
       if (e.key === "Escape") { e.preventDefault(); n.exit(); return; }
@@ -318,7 +321,7 @@ export function HistoryMode({ timeline, state, problem, offline, restoreBlocked,
     if (box.x >= vp.x + edge && box.y >= vp.y + edge && box.x + box.w <= vp.x + w - edge && box.y + box.h <= vp.y + h - edge) return;
     goTo(fitViewport(box, { width: el.clientWidth, height: el.clientHeight, pad: 72, zoomMin: zoom.min, zoomMax: Math.max(zoom.min, Math.min(vp.zoom, 1)) }));
   };
-  const fit = (glides = true) => {
+  const showWhole = (glides = true) => {
     const el = stage.current, b = boundsOfAll(layout, doc.keys());
     if (!el || !b || !el.clientWidth || !el.clientHeight) return;
     // Above the figures at the foot of the board, which are there whenever something is marked.
@@ -329,11 +332,11 @@ export function HistoryMode({ timeline, state, problem, offline, restoreBlocked,
   // of it: what changed is seldom only where somebody was standing.
   const settled = useRef(false);
   useEffect(() => {
-    if (settled.current && whole.current) { fit(false); return; }
+    if (settled.current && whole.current) { showWhole(false); return; }
     const el = stage.current, b = moment && !settled.current ? boundsOfAll(layout, doc.keys()) : null;
     if (!el || !b || !el.clientWidth) return;
     settled.current = true;
-    if (b.x < vp.x || b.y < vp.y || b.x + b.w > vp.x + el.clientWidth / vp.zoom || b.y + b.h > vp.y + el.clientHeight / vp.zoom) fit();
+    if (b.x < vp.x || b.y < vp.y || b.x + b.w > vp.x + el.clientWidth / vp.zoom || b.y + b.h > vp.y + el.clientHeight / vp.zoom) showWhole();
   }, [moment?.id, size]);
   const restore = async () => {
     if (!reviewedMoment || !confirming || pendingRestore.current !== confirming) return;
@@ -369,7 +372,8 @@ export function HistoryMode({ timeline, state, problem, offline, restoreBlocked,
   const newer = unreadWords(timeline);
   const cannot = readOnly ? "You can view this board but not change it." : undefined;
   return (
-    <section class="canvas-history" ref={root} tabIndex={-1} aria-label="Board history">
+    // The key handler only keeps the arrows of the controls inside from the board underneath.
+    <section class="canvas-history" ref={root} tabIndex={-1} aria-label="Board history" onKeyDown={(e) => { if (/^(Arrow|Home$|End$)/.test(e.key)) e.stopPropagation(); }}>
       <div class="canvas-history-head">
         <strong>Board history</strong>
         <span class="canvas-history-what" role="status" aria-live={playing ? "off" : "polite"}>
@@ -426,10 +430,11 @@ export function HistoryMode({ timeline, state, problem, offline, restoreBlocked,
               : state === "problem" ? <Empty icon="history" title="The history did not open" sub={problem ?? "This board's history could not be opened."} />
               : offline ? <p>Reconnect to check this board’s history.</p>
               : timeline.stored.entries > 0 ? <p>No versions are available to view here.</p>
-              : <Empty icon="history" title="No history yet" sub="Mini records the board every so often while people change it. You can also save a version yourself." />}
+              : <Empty icon="history" title="No history yet" sub="Mini records the board every so often while people change it." />}
           </div>
         )}
         {moment && changes.length > 0 && (
+          // biome-ignore lint/a11y/useSemanticElements: a row of switches over the board; a fieldset brings a frame and a legend of its own
           <div class="hv-legend" role="group" aria-label={since ? "What is different on the board now" : "What this version changed"}>
             {(since ? SINCE_ORDER : CHANGE_KINDS).filter((k) => legend[k]).map((k) => (
               <button key={k} type="button" data-kind={k} aria-pressed={!hiddenKinds.has(k)} title={hiddenKinds.has(k) ? "Show on the board" : "Hide on the board"}
@@ -439,7 +444,7 @@ export function HistoryMode({ timeline, state, problem, offline, restoreBlocked,
             ))}
           </div>
         )}
-        {moment && <div class="hv-corner"><IconButton icon="fit" label="Zoom to fit" onClick={() => fit()} /></div>}
+        {moment && <div class="hv-corner"><IconButton icon="fit" label="Zoom to fit" onClick={() => showWhole()} /></div>}
         {unnamed && (
           <div class="mini-toast hv-toast" role="status">
             <span class="tt">{unnamed.alone ? `“${unnamed.name}” was removed` : `The name “${unnamed.name}” was taken off`}</span>
@@ -447,7 +452,7 @@ export function HistoryMode({ timeline, state, problem, offline, restoreBlocked,
           </div>
         )}
       </div>
-      {panel && (moment || state === "loading" || (state === "ready" && names.can)) && (
+      {panel && (moment || state === "loading" || (state === "ready" && names.can && live.size > 0)) && (
         <aside class="hv-panel" aria-label="Versions and changes">
           {state === "loading" && !moment ? <VersionListLoading /> : (
             <>
