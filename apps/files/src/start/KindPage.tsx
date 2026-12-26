@@ -37,7 +37,7 @@ export function KindPage({ host, of, state, clock, heading }: { host: PageHost; 
     {shown.length ? of === "picture"
       ? <ul class="start-pictures">{shown.map((f) => <li key={f.path}><button type="button" class="start-file" title={f.path} onClick={() => host.open(f.path, "file")}><Peek file={f} plain /><span class="start-file-words"><Name path={f.path} /><span>{by === "size" ? formatBytes(f.size) : relativeTime(f.mtime, clock.now)} · {placeWords(f.path)}</span></span></button></li>)}</ul>
       : by === "date" ? <div class="start-card">{byDay(shown, clock).map((day) => <div key={day.key} class="start-day"><h3>{day.label}</h3>{day.files.map((f) => line(f, true))}</div>)}</div>
-      : <div class="start-card">{shown.map((f) => line(f, false))}</div>
+      : <div class="start-card" data-by={by}>{shown.map((f) => line(f, false))}</div>
       : !looking && <div class="start-card"><EmptyPanel size="compact" kind={state.failed ? "error" : "empty"} icon="search" title={state.failed ? "Files could not look through this workspace" : typed ? "No file fits what you typed" : "None here any more"}
           action={state.failed ? { label: "Try again", icon: "refresh", onClick: () => void host.count.run() } : typed ? { label: "Clear filter", onClick: () => setTyped("") } : undefined} /></div>}
     {fits.length > shown.length && <Button onClick={() => setMost((n) => n + AT_ONCE)}>Show {Math.min(AT_ONCE, fits.length - shown.length).toLocaleString("en-US")} more</Button>}
