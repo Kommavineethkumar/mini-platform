@@ -33,8 +33,9 @@ export interface TextBody {
 }
 
 export type BoxShape = "rect" | "ellipse" | "diamond" | "pill" | "round" | "hexagon" | "cylinder";
+export type PathStep = readonly ["M" | "L", number, number] | readonly ["C", number, number, number, number, number, number] | readonly ["Z"];
 export type Item =
-  | (Rect & { kind: "box"; shape: BoxShape; /** Degrees, clockwise, about its middle. */ turn?: number; fill?: string; line?: string; lineWidth?: number; text?: TextBody; name?: string })
+  | (Rect & { kind: "box"; shape: BoxShape; /** Degrees, clockwise, about its middle. */ turn?: number; fill?: string; line?: string; lineWidth?: number; text?: TextBody; name?: string; /** An outline of its own in place of `shape`, in points from its corner: moves, lines, curves and closes. */ path?: readonly PathStep[]; /** The part of it that holds its text; all of it without one. */ within?: Rect })
   | { kind: "line"; points: Pt[]; color: string; width: number; dashed?: boolean; start?: boolean; end?: boolean; name?: string }
   | (Rect & { kind: "picture"; png: Uint8Array; alt: string })
   | (Rect & { kind: "table"; head: string[]; rows: string[][]; align?: ("left" | "center" | "right" | undefined)[]; size: number; accent?: string; ink?: string });
@@ -77,6 +78,19 @@ const PRESET: Record<BoxShape, string> = {
   pill: '<a:prstGeom prst="roundRect"><a:avLst><a:gd name="adj" fmla="val 50000"/></a:avLst></a:prstGeom>', round: '<a:prstGeom prst="roundRect"><a:avLst><a:gd name="adj" fmla="val 6000"/></a:avLst></a:prstGeom>',
   hexagon: '<a:prstGeom prst="hexagon"><a:avLst/></a:prstGeom>', cylinder: '<a:prstGeom prst="can"><a:avLst/></a:prstGeom>',
 };
+
+/** A shape drawn by its own path. */
+function pathGeom(w: number, h: number, path: readonly PathStep[], within?: Rect): string {
+  const pt = (x: number, y: number) => `<a:pt x="${emu(x)}" y="${emu(y)}"/>`, r = within;
+  const steps = path.map((s) => {
+    if (s[0] === "Z") return "<a:close/>";
+    if (s[0] === "C") return `<a:cubicBezTo>${pt(s[1], s[2])}${pt(s[3], s[4])}${pt(s[5], s[6])}</a:cubicBezTo>`;
+    const at = pt(s[1], s[2]);
+    return s[0] === "M" ? `<a:moveTo>${at}</a:moveTo>` : `<a:lnTo>${at}</a:lnTo>`;
+  }).join("");
+  const box = r ? `l="${emu(r.x)}" t="${emu(r.y)}" r="${emu(r.x + r.w)}" b="${emu(r.y + r.h)}"` : 'l="0" t="0" r="r" b="b"';
+  return `<a:custGeom><a:avLst/><a:gdLst/><a:ahLst/><a:cxnLst/><a:rect ${box}/><a:pathLst><a:path w="${Math.max(1, emu(w))}" h="${Math.max(1, emu(h))}">${steps}</a:path></a:pathLst></a:custGeom>`;
+}
 
 const ALIGN = { left: "l", center: "ctr", right: "r" } as const;
 const ANCHOR = { top: "t", middle: "ctr", bottom: "b" } as const;
@@ -154,7 +168,7 @@ function itemXml(it: Item, id: number, pics: Pictures): string {
     case "picture": return picture(id, pics.id(it.png), it, it.alt);
     case "box": {
       const line = solid(it.line), plain = !solid(it.fill) && !line;
-      return `<p:sp><p:nvSpPr><p:cNvPr id="${id}" name="${xml(it.name || `${plain ? "Text" : "Shape"} ${id}`)}"/><p:cNvSpPr${plain ? ' txBox="1"' : ""}/><p:nvPr/></p:nvSpPr><p:spPr>${place(it, it.turn)}${PRESET[it.shape]}${fillOf(solid(it.fill))}<a:ln w="${emu(it.lineWidth ?? 1)}">${fillOf(line)}</a:ln></p:spPr>${textBody(it.text)}</p:sp>`;
+      return `<p:sp><p:nvSpPr><p:cNvPr id="${id}" name="${xml(it.name || `${plain ? "Text" : "Shape"} ${id}`)}"/><p:cNvSpPr${plain ? ' txBox="1"' : ""}/><p:nvPr/></p:nvSpPr><p:spPr>${place(it, it.turn)}${it.path?.length ? pathGeom(it.w, it.h, it.path, it.within) : PRESET[it.shape]}${fillOf(solid(it.fill))}<a:ln w="${emu(it.lineWidth ?? 1)}"${it.path ? ' cap="rnd"' : ""}>${fillOf(line)}${it.path ? "<a:round/>" : ""}</a:ln></p:spPr>${textBody(it.text)}</p:sp>`;
     }
   }
 }

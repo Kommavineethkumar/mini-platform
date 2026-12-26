@@ -3,7 +3,7 @@
 // teammates), the bounds of each scope, and a kind this build does not know left out.
 import { describe, expect, it } from "vitest";
 import { exportSvg, fontStack, num, paint, SHAPE_WRITERS, xmlAttr, xmlText, type SvgOptions } from "../src/exportSvg";
-import type { BoxShape, Connector, Doc, ShapeId } from "../src/model";
+import { BOX_KINDS, type BoxShape, type Connector, type Doc, type ShapeId } from "../src/model";
 import type { Palette } from "../src/render";
 import type { TextMeasure } from "../src/textLayout";
 
@@ -69,7 +69,7 @@ describe("each kind", () => {
     expect(body(svg(doc))).toEqual(['<rect x="0" y="0" width="100" height="50" fill="#eeeeee" stroke="#999999" stroke-width="1"/>']);
   });
   it("has a writer for every kind of the model", () => {
-    expect(Object.keys(SHAPE_WRITERS).sort()).toEqual(["cylinder", "diamond", "ellipse", "frame", "hexagon", "pill", "rect", "sticky", "table", "text"]);
+    expect(Object.keys(SHAPE_WRITERS).sort()).toEqual([...BOX_KINDS].sort());
   });
   it("the newer outlines are drawn as their own shapes, not as boxes", () => {
     const paint = 'fill="#eeeeee" stroke="#999999" stroke-width="1"';

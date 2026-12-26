@@ -34,6 +34,9 @@ import { CHECKED_SIZE, type Checked, checkedWidth, checkedWords, checkLeft, chec
 import { FRAME_LABEL, LINE, TEXT_SIZE, labelPad, textPx, wrapLines } from "./textLayout";
 import { drawTable, TABLE_ROUND, tableParts } from "./tableDraw";
 import { layoutOf, tableOf } from "./table";
+import { drawArt, isArtKind } from "./art";
+import { innerOf, isMoreKind, MORE_KINDS, outlineOf, wordBox, type MoreKind } from "./moreShapes";
+import { traceSegs } from "./segs";
 import { drawAim, drawTimeline, type Pen, type TimelineAim } from "./timelineDraw";
 import type { Handle, Viewport } from "./tools";
 import { apply, boxBounds, isTranslation, multiply, type Mat, type Pt } from "./transform";
@@ -289,9 +292,11 @@ export const capOf = (r: Rect) => Math.min(r.h * 0.15, r.w / 2);
 /** Adds one kind's outline to the current path. */
 export type Outline = (g: CanvasRenderingContext2D, r: Rect) => void;
 const box: Outline = (g, r) => g.rect(r.x, r.y, r.w, r.h);
+/** The library's shapes (moreShapes.ts), each by its own outline. */
+const MORE_OUTLINES = Object.fromEntries(MORE_KINDS.map((k) => [k, (g: CanvasRenderingContext2D, r: Rect) => traceSegs(g, outlineOf(k, r.w, r.h), r.x, r.y)])) as Record<MoreKind, Outline>;
 /** The outline of each kind of box. `spatial.ts` `contains` hit-tests the same outlines. */
 export const OUTLINES: Record<BoxKind, Outline> = {
-  rect: box, text: box, frame: box, sticky: box, table: box,
+  rect: box, text: box, frame: box, sticky: box, table: box, icon: box, sticker: box, ...MORE_OUTLINES,
   ellipse: (g, r) => g.ellipse(r.x + r.w / 2, r.y + r.h / 2, r.w / 2, r.h / 2, 0, 0, Math.PI * 2),
   diamond: (g, r) => {
     const cx = r.x + r.w / 2, cy = r.y + r.h / 2, x1 = r.x + r.w, y1 = r.y + r.h;
@@ -637,6 +642,15 @@ function drawShapeBody(g: CanvasRenderingContext2D, s: BoxShape, m: Mat, pal: Pa
   const box = plain ? crispRect(exact, s.stroke === "none" ? 0 : line) : exact;
   // A picture keeps its box, whatever shape a build that does not know pictures made of it.
   const picture = pictureOf(s);
+  if (isArtKind(s.kind)) {
+    // An icon's own colour is the strong one of its fill; plain, it is the ink.
+    const ink = s.fill === "none" || s.fill === "neutral" ? pal.ink : pal.fills[s.fill].stroke, lift = up >= 0 && pal.shadow ? () => castShadow(g, pal.shadow as string, Math.min(1, up), zoom, dpr) : undefined;
+    if (!drawArt(g, s, plain ? m[4] : 0, plain ? m[5] : 0, ink, lift)) {
+      g.save(); g.setLineDash([4 / zoom, 4 / zoom]); g.strokeStyle = pal.muted; g.lineWidth = line; g.strokeRect(box.x, box.y, box.w, box.h); g.restore();
+    }
+    if (!plain) g.restore();
+    return;
+  }
   path(g, picture ? PICTURE_KIND : s.kind, box);
   if (up >= 0 && s.fill !== "none" && pal.shadow) {
     // The board's depth (the live board): the shadow is cast by a patch of ground under the fill, not by the fill
@@ -698,6 +712,10 @@ function drawShapeBody(g: CanvasRenderingContext2D, s: BoxShape, m: Mat, pal: Pa
       g.fillText(said, at, foot);
     }
   }
+  if (isMoreKind(s.kind) && s.stroke !== "none") {
+    const inner = innerOf(s.kind, box.w, box.h);
+    if (inner.length) { g.beginPath(); traceSegs(g, inner, box.x, box.y); g.stroke(); }
+  }
   if (s.kind === "cylinder" && s.stroke !== "none" && !picture) {
     // The front half of the top cap: what makes it read as a cylinder and not a rounded box.
     const cap = capOf(box);
@@ -717,7 +735,7 @@ function drawShapeBody(g: CanvasRenderingContext2D, s: BoxShape, m: Mat, pal: Pa
   } else if (s.kind !== "text" && s.kind !== "frame" && s.text && showText) {
     g.font = `${textPx(s)}px ${pal.font}`;
     const list = checkText(s);
-    label(g, list ?? s.text, box, pal, textPx(s), list !== null);
+    label(g, list ?? s.text, wordBox(s.kind, box), pal, textPx(s), list !== null);
   }
   if (!plain) g.restore();
 }
@@ -1372,7 +1390,7 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
     }
     const at = p ? p.m : layout.transform(id)!;
     if (isOpaque(s)) { const b = boxed(s); if (b) drawPlaceholder(g, s.kind, b.w, b.h, at, pal, zoom, dpr); return; }
-    const held = lifted?.get(id), up = held ?? (resting && (s.kind === "sticky" || s.kind === "table" || s.card || s.thing) ? 0 : -1), m = leaning(at, s, held, scene.sway);
+    const held = lifted?.get(id), up = held ?? (resting && (s.kind === "sticky" || s.kind === "sticker" || s.kind === "table" || s.card || s.thing) ? 0 : -1), m = leaning(at, s, held, scene.sway);
     const a = arriving?.get(id);
     if (a) {
       g.save();

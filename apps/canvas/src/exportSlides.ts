@@ -14,12 +14,17 @@ import { notesOf } from "./speakerNotes";
 import { checkText } from "./checklist";
 import { FRAME_LABEL, labelPad, LINE, textPx, type TextMeasure } from "./textLayout";
 import { tableInk, tableParts } from "./tableDraw";
+import { artLayers, artName, isArtKind } from "./art";
+import { innerOf, isMoreKind, MORE_KINDS, MORE_SHAPES, outlineOf, wordBox, type MoreKind } from "./moreShapes";
+import { STICKER_PAPER } from "./stickers";
 import { timelineItems } from "./timelineDraw";
 import { apply, invert, multiply, turnOf, type Mat, type Pt } from "./transform";
 
 /** What each kind is on a slide. */
 export const SLIDE_SHAPES: Record<BoxKind, SlideShape> = {
   rect: "rect", table: "rect", sticky: "rect", text: "rect", frame: "rect", ellipse: "ellipse", diamond: "diamond", pill: "pill", hexagon: "hexagon", cylinder: "cylinder",
+  // These go by their own outline (below); the preset is what holds their words.
+  icon: "rect", sticker: "rect", ...(Object.fromEntries(MORE_KINDS.map((k) => [k, "rect"])) as Record<MoreKind, SlideShape>),
 };
 
 /** Frames that all have one shape keep it; frames of different shapes go on a wide slide, whole, with room at the sides. */
@@ -70,6 +75,13 @@ function slideOf(layout: Layout, frame: ShapeId, f: BoxShape, m: Mat, size: { w:
     const mid = at(apply(world, { x: s.w / 2, y: s.h / 2 })), w = s.w * k, h = s.h * k, turn = (turnOf(multiply(back, world)) * 180) / Math.PI;
     const r = { x: mid.x - w / 2, y: mid.y - h / 2, w, h };
     const fill = s.fill === "none" ? undefined : pal.fills[s.fill]?.fill, line = s.stroke === "none" ? undefined : pal.fills[s.stroke]?.stroke;
+    // An icon and a sticker are their layers, each a shape in one colour that can be changed on the slide.
+    if (isArtKind(s.kind)) {
+      const ink = s.fill === "none" || s.fill === "neutral" ? pal.ink : line ?? pal.fills[s.fill]?.stroke ?? pal.ink, art = artLayers({ ...s, w, h }, ink), name = artName(s) ?? undefined;
+      for (const l of art?.edge ? art.layers : []) items.push({ kind: "box", shape: "rect", ...r, turn, path: l.segs, line: STICKER_PAPER, lineWidth: (art?.edge ?? 0) + (l.w ?? 0), ...(name ? { name } : {}) });
+      for (const l of art?.layers ?? []) items.push({ kind: "box", shape: "rect", ...r, turn, path: l.segs, ...(l.fill ? { fill: l.fill } : {}), ...(l.line ? { line: l.line, lineWidth: l.w ?? 1 } : {}), ...(name ? { name } : {}) });
+      continue;
+    }
     // A table is its cells: coloured boxes, lines and words that can each be changed on the slide (tableDraw.ts).
     const cells = turn ? null : tableParts(s);
     if (cells) {
@@ -87,7 +99,8 @@ function slideOf(layout: Layout, frame: ShapeId, f: BoxShape, m: Mat, size: { w:
     const list = checkText(s), words = s.kind === "frame" ? "" : list ?? s.text ?? "";
     items.push({
       kind: "box", shape, ...r, turn, ...(fill ? { fill } : {}), ...(line ? { line, lineWidth: k } : {}),
-      ...(words ? { text: { paragraphs: words, size: textPx(s) * k, color: isSourceLine(s) ? pal.muted : pal.ink, ...(s.kind === "text" ? {} : { align: list === null ? "center" as const : "left" as const, anchor: "middle" as const, inset: labelPad(s.w) * k }) } } : {}),
+      ...(isMoreKind(s.kind) ? { path: [...outlineOf(s.kind, w, h), ...innerOf(s.kind, w, h)], within: wordBox(s.kind, { x: 0, y: 0, w, h }), name: MORE_SHAPES[s.kind].name } : {}),
+      ...(words ? { text: { paragraphs: words, size: textPx(s) * k, color: isSourceLine(s) ? pal.muted : pal.ink, ...(s.kind === "text" ? {} : { align: list === null ? "center" as const : "left" as const, anchor: "middle" as const, inset: labelPad(wordBox(s.kind, { x: 0, y: 0, w: s.w, h: s.h }).w) * k }) } } : {}),
     });
     if (s.kind === "frame" && s.timeline !== undefined && !turn) items.push(...timelineItems(s, k, (p) => ({ x: r.x + p.x * k, y: r.y + p.y * k }), pal, width));
     if (s.kind === "frame" && !turn) {

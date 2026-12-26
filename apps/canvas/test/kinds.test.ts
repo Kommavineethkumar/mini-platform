@@ -7,7 +7,7 @@ import { OUTLINES } from "../src/render";
 import { DEFAULT_SIZE } from "../src/tools";
 
 it("keeps today's names, fills and sizes", () => {
-  expect(BOX_KINDS).toEqual(["rect", "ellipse", "text", "frame", "diamond", "pill", "hexagon", "cylinder", "sticky", "table"]);
+  expect(BOX_KINDS.slice(0, 10)).toEqual(["rect", "ellipse", "text", "frame", "diamond", "pill", "hexagon", "cylinder", "sticky", "table"]);
   expect(KIND_NAME.sticky).toBe("Sticky note");
   expect(KIND_NAME.connector).toBe("Connector");
   expect(DEFAULT_FILL.sticky).toEqual({ fill: "progress", stroke: "none" });

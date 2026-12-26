@@ -2,6 +2,7 @@
 // app uses (names, a new shape's colours and size, the tool that draws it) are read from it, so adding a kind is
 // one entry here. A board can hold a kind this build does not know; the lookups below answer for those too.
 import type { Fill } from "./model";
+import { MORE_KINDS, MORE_SHAPES, type MoreKind } from "./moreShapes";
 import { recallStickyColour } from "./stickyColour";
 
 export interface KindDef {
@@ -12,9 +13,12 @@ export interface KindDef {
   stroke: Fill;
   /** The size a click (not a drag) of the tool gives. */
   size: { w: number; h: number };
-  /** The tool that draws it: its label and its one-key shortcut. */
+  /** The tool that draws it: its label and its one-key shortcut. A kind of the library (LibraryPanel.tsx) has no key and no place in the toolbar's menu. */
   tool: { label: string; key: string };
 }
+
+/** The library's own shapes, as kinds. */
+const MORE = Object.fromEntries(MORE_KINDS.map((k) => { const { name, colour, size } = MORE_SHAPES[k]; return [k, { name, fill: colour, stroke: colour, size, tool: { label: name, key: "" } }]; })) as Record<MoreKind, KindDef>;
 
 /** Kinds that are a box: placed at x, y with a size and a turn. Their order here is the order the app lists them. */
 export const KINDS = {
@@ -29,6 +33,10 @@ export const KINDS = {
   sticky: { name: "Sticky note", fill: "progress", stroke: "none", size: { w: 160, h: 160 }, tool: { label: "Sticky note", key: "s" } },
   // Its cells are in a field of its own, and its size follows from them (table.ts).
   table: { name: "Table", fill: "neutral", stroke: "neutral", size: { w: 420, h: 152 }, tool: { label: "Table", key: "g" } },
+  ...MORE,
+  // A picture by name (art.ts): an icon is drawn in its fill's own colour, a sticker in its own.
+  icon: { name: "Icon", fill: "neutral", stroke: "none", size: { w: 56, h: 56 }, tool: { label: "Icon", key: "" } },
+  sticker: { name: "Sticker", fill: "none", stroke: "none", size: { w: 88, h: 88 }, tool: { label: "Sticker", key: "" } },
 } satisfies Record<string, KindDef>;
 
 export type BoxKind = keyof typeof KINDS;
@@ -54,9 +62,9 @@ export const defaultFillOf = (kind: string): { fill: Fill; stroke: Fill } => BAS
 
 /** One button of the toolbar: what it selects, what it is called, and its one-key shortcut. */
 export interface ToolEntry { value: "select" | BoxKind | "connector"; label: string; key: string }
-/** The toolbar, in order: select, each kind of box, then the connector. */
+/** The toolbar, in order: select, each kind of box that has a key, then the connector. */
 export const TOOL_ENTRIES: ToolEntry[] = [
   { value: "select", label: "Select", key: "v" },
-  ...BOX_KINDS.map((value) => ({ value, ...KINDS[value].tool })),
+  ...BOX_KINDS.filter((value) => KINDS[value].tool.key).map((value) => ({ value, ...KINDS[value].tool })),
   { value: "connector", label: KIND_NAME.connector, key: "l" },
 ];
