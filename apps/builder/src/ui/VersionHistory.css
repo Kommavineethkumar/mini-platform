@@ -66,8 +66,8 @@
 .bd-vh-said { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); margin: 0; color: var(--muted); font-size: var(--fs-sm); }
 .bd-vh-said.bad { color: var(--danger-ink); }
 
-/* The notice after a restore stands over the box to ask, which opens to say what happened. */
-.bd-vh-back { --toast-bottom: calc(var(--sp-12) * 4); }
+/* The notice after a restore stands at the top of the app: the box to ask opens at the bottom to say what happened, and may be tall. */
+.bd-vh-back .mini-toasts { top: calc(var(--sp-12) * 2); bottom: auto; }
 
 @media (max-width: 760px) {
   .mini-dialog.bd-vh { --dlg-top: max(var(--sp-2), var(--traffic-clear)); width: calc(100vw - var(--sp-4)) !important; max-width: none; height: calc(100 * var(--dvh)); max-height: calc(100% - var(--dlg-top) - var(--sp-2) - var(--bottom-inset)); } /* style-ok: the width is the dialog's inline one */
