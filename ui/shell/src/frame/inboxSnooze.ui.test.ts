@@ -109,6 +109,8 @@ it("the opened list of what is snoozed stays open as a row is brought back, and 
   }
   const calm = () => [...panel().querySelectorAll<HTMLElement>(".inbox-body > div")].find((el) => el.textContent?.includes("All clear for now"));
   expect(calm()?.className).toBe("mini-settle-sm");
+  const group = () => must(document.getElementById("inbox-snoozed"));
+  expect(group().classList.contains("came")).toBe(true);
   const fold = () => must(document.querySelector<HTMLElement>("#inbox-snoozed [aria-expanded]"));
   await click(fold());
   expect(fold().getAttribute("aria-expanded")).toBe("true");
@@ -120,4 +122,5 @@ it("the opened list of what is snoozed stays open as a row is brought back, and 
   await open(false);
   await open(true);
   expect(calm()?.className).toBe("");
+  expect(group().classList.contains("came")).toBe(false);
 });
