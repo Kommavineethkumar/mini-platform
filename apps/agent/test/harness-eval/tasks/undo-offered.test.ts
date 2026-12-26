@@ -21,7 +21,7 @@ const APPS: Record<string, Step[]> = {
   Flashcards: [["flashcards.cards.add.v1", { deck: "Verbs", cards: Array.from({ length: 200 }, (_, i) => ({ front: `Front ${i}`, back: long(300) })) }], ["flashcards.deck.delete.v1", { deck: "Verbs" }]],
   Invoices: [["invoices.create.v1", { client: "Acorn", lines: Array.from({ length: 40 }, () => ({ what: long(200), price: 50 })) }], ["invoices.update.v1", { id: "$id", set: { lines: Array.from({ length: 40 }, () => ({ what: long(200, "b"), price: 50 })) } }]],
   "Keep in touch": [["keepintouch.person.add.v1", { name: "Mia", address: long(300) }], ["keepintouch.note.add.v1", { id: "$id", text: long(1000) }], ["keepintouch.person.delete.v1", { id: "$id" }]],
-  Notes: [["notes.create.v1", { text: long(50000) }], ["notes.update.v1", { id: "$id", text: long(50000, "b") }], ["notes.append.v1", { id: "$id", text: long(20000, "c") }], ["notes.delete.v1", { id: "$id" }]],
+  Notes: [["notes.create.v1", { text: long(50000) }], ["notes.update.v1", { id: "$id", text: long(50000, "b") }], ["notes.append.v1", { id: "$id", text: long(20000, "c") }], ["notes.day.add.v1", { text: long(20000, "d") }], ["notes.delete.v1", { id: "$id" }]],
   "QR codes": [["qrcodes.save.v1", { name: "Site", text: long(250) }], ["qrcodes.change.v1", { id: "$id", text: long(250, "b") }], ["qrcodes.delete.v1", { id: "$id" }]],
   Recipes: [["recipes.save.v1", { recipe: { title: "Look", prompt: long(8000) } }], ["recipes.save.v1", { recipe: { id: "$id", title: "Look", prompt: long(8000, "b") } }], ["recipes.delete.v1", { id: "$id" }]],
   Reminders: [["platform.reminder.set.v1", { id: "tea", text: long(300), daily: "09:00", days: [1, 2] }], ["platform.reminder.set.v1", { id: "tea", text: long(300, "b"), at: "2026-04-01T09:00Z" }]],

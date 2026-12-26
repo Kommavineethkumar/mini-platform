@@ -54,7 +54,7 @@ the view out of sight when the app is closed. Three rules keep it honest, as in 
 
 | App | Covered | Missing for the agent (most needed first) | State |
 | --- | --- | --- | --- |
-| Notes | Write, find, tick, tags in the text, versions, Trash | Rename or remove a tag everywhere; "Bring back" on a day; own templates | open |
+| Notes | Write, find, tick, tags in the text, versions, Trash; write on a day of the journal and read the days back | Rename or remove a tag everywhere; "Bring back" on a day; own templates | open |
 | Board | Create, change, comment, plan, import, read comments, any project here, milestone, risk, who has room; list request forms and send one | "Waits on"; make or change a request form | open |
 | Schedule | List, create for one day, type a line, open times | Change and remove (being added with the trip work); repeat; ids of private events; answer an invite; event reminders on | open |
 | People | Look one person up when asked | Everything else is refused on purpose ([the rule](../design/people.md)) | stays |
@@ -66,10 +66,10 @@ the view out of sight when the app is closed. Three rules keep it honest, as in 
 | Shared costs | Groups on this computer; a cost or payment in a group shared with others, which asks first | Other changes in a shared group: a question, a confirmation, a delete | open |
 | Belongings | Things, loans, warranties; the morning reminder on or off | Photos from a file; the team's things | open |
 | Chores | A person's own chores, the morning reminder; the team's shared chores, which asks first | Change what a shared chore is, or take it off the list | open |
-| Habits | A person's own habits, the evening reminder | Habits kept together | open |
-| Check-ins | Draft, post, read earlier ones, change or delete one's own in a personal workspace | Answer the team's questions | open |
+| Habits | A person's own habits, how they go over time, one day that has been, days off, the evening reminder | Habits kept together | open |
+| Check-ins | Draft, post, read earlier ones, change or delete one's own in a personal workspace; read highlights and thanks, mark one's own line | Answer the team's questions. Thanks and marks in a team's project stay with the person | open |
 | Focus | Start, pause, extend, end, totals | Weekly goal | open |
-| Capital | Plan, rename or move, tick off, backlog, agent tasks | Change a queued agent task's words | open |
+| Capital | Plan, rename or move, tick off, backlog, agent tasks, look back on a week and write its review | Change a queued agent task's words | open |
 | Flashcards | Decks and cards | Bring back cards it deleted itself. Reviewing stays the learner's | open |
 | Recipes | Make, change, run, pause, delete a routine | What a routine waits for, and what it may do without asking, stay with the person ([the rule](../../apps/recipes/src/routineUpdate.ts)) | stays |
 | Dashboard | See which widgets there are; add, take off, put back, resize and move them; apply a layout | A widget's own settings, like the links in Quick links | open |
