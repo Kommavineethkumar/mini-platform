@@ -13,7 +13,8 @@ const FACE: Record<VibeVerdict, IconName> = { clear: "check", look: "warn", unch
 
 function Lines({ items }: { items: readonly VibeItem[] }) {
   return (
-    <ul class="mini-vibe-lines">
+    // biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none
+    <ul role="list" class="mini-vibe-lines">
       {items.map((i, n) => (
         <li key={`${n}-${i.rule}`} data-state={i.state}>
           <Icon name={MARK[i.state].icon} size={14} />

@@ -1899,6 +1899,7 @@ pub async fn apply_templates(state: &S, ctx: &Context) -> MiniResult<Value> {
 }
 
 /// `POST /api/v1/packages/publish` → portal `POST /packages` (multipart).
+#[allow(clippy::too_many_arguments)] // one field of the form each
 pub async fn publish(
     state: &S,
     account_id: &str,
