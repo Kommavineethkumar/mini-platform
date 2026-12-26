@@ -374,7 +374,7 @@ export async function startDevHost({ folder = arg("app"), noWorkspace = false, p
         const rows = sidebar.get(app.manifest.id) ?? new Map();
         sidebar.set(app.manifest.id, rows);
         if (op === "set") { rows.clear(); for (const e of a.entries ?? []) rows.set(e.id, e); return { count: rows.size }; }
-        if (op === "upsert") { for (const e of a.entries ?? []) rows.set(e.id, e); return { count: (a.entries ?? []).length }; }
+        if (op === "upsert") { for (const e of a.entries ?? []) rows.set(e.id, e.kind ? e : { ...rows.get(e.id), ...e }); for (const id of a.remove ?? []) rows.delete(id); return { count: rows.size, ...(a.remove ? { removed: a.remove.length } : {}) }; }
         if (op === "remove") { let n = 0; for (const id of a.ids ?? []) n += rows.delete(id) ? 1 : 0; return { count: n }; }
         return { entries: [...rows.values()] };
       }

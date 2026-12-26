@@ -62,7 +62,7 @@ describe("Capital worker", () => {
   });
   it("preserves unknown backup fields and skips existing IDs", async () => {
     const {ctx} = fake();
-    const backup = {version: 1, exportedAt: "original", extra: {nested: true}, hours: [{id:"a", unknown:{x:1}}], backlog: [], tasks: [], reviews: []};
+    const backup = {version: 1, exportedAt: "original", extra: {nested: true}, hours: [{id:"a", unknown:{x:1}}], backlog: [], tasks: [], reviews: [], projects: []};
     await worker["capital.backup.import.v1"]({backup, expectedWorkspace:"local:one"},ctx);
     expect(await worker["capital.backup.export.v1"]({},ctx)).toEqual({...backup, exportedAt: expect.any(String)});
     expect(await worker["capital.backup.import.v1"]({backup, expectedWorkspace:"local:one"},ctx)).toEqual({imported:{hours:0,backlog:0,tasks:0,reviews:0},skipped:{hours:1,backlog:0,tasks:0,reviews:0}});

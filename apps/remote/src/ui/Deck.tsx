@@ -10,6 +10,8 @@ import { AppGlyph, FeedbackIcon, FeedbackOver, agoWithin, sentence, useHoldFocus
 import { useNoFiles } from "./fileDrop";
 import { useAbout, useCame } from "./motion";
 import { type Answer, answerOf } from "../answer";
+import { PagesSection } from "../pages/PagesSection";
+import type { Pages } from "../pages/usePages";
 import { NeedsList } from "./Requests";
 import type { RemoteCtl } from "./state";
 import { TopbarList } from "./Topbar";
@@ -490,7 +492,7 @@ function OptionRow({ ctl, f, value, onSet, appId }: { ctl: RemoteCtl; f: RemoteS
 const NEEDS_SEC = ":scope > .deck-sec:has(> .sec-head > #needs-h)";
 
 /** `top`: what was sent to the phone (SentToPhone), above the rest. */
-export function Deck({ ctl, top }: { ctl: RemoteCtl; top?: ComponentChildren }) {
+export function Deck({ ctl, top, pages }: { ctl: RemoteCtl; top?: ComponentChildren; pages?: Pages }) {
   const app = ctl.target.app;
   const needs = ctl.snapshot.requests.length;
   // The bar's app pill picks the app, so the deck shows only the open views, and only when there are some.
@@ -505,6 +507,7 @@ export function Deck({ ctl, top }: { ctl: RemoteCtl; top?: ComponentChildren }) 
     <div class="deck" ref={deck}>
       {top}
       {needs > 0 && <Section id="needs" title="Needs you" icon="bell" right={<Badge kind="warn">{needs}</Badge>}><NeedsList ctl={ctl} /></Section>}
+      {pages && <PagesSection ctl={ctl} pages={pages} />}
       {/* Its own head names the app, so the section has no title that says it again. */}
       {app && <section class="deck-sec" aria-label={app.name}><FocusedApp ctl={ctl} /></section>}
       {app && <Section id="actions" title="Actions" icon="zap"><ActionsList ctl={ctl} /></Section>}

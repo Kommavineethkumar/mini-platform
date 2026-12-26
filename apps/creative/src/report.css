@@ -1,0 +1,79 @@
+/* "Make a report…" (ReportDialog.tsx): the report on a desk, and what is chosen for it beside it. The report itself has its own look
+   (reportPaper.ts) in a shadow root; everything here is the app around it and uses the kit's tokens. */
+
+.creative-app .mini-dialog.report-dialog { --dlg-top: max(calc(4 * var(--dvh)), var(--traffic-clear)); height: calc(100 * var(--dvh) - var(--dlg-top) * 2); max-height: calc(100% - var(--dlg-top) - var(--sp-3) - var(--bottom-inset)); }
+.creative-app .report-dialog > .db.db { padding: 0; overflow: hidden; gap: 0; margin-top: var(--sp-3); border-top: 1px solid var(--hair); -webkit-mask-image: none; mask-image: none; }
+.creative-app .report-desk { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 320px; }
+.creative-app .report-view { min-height: 0; overflow: auto; padding: var(--sp-6); background: var(--wash); outline-offset: -2px; }
+.creative-app .report-paper { max-width: 840px; margin-inline: auto; border-radius: var(--r-md); overflow: hidden; box-shadow: var(--pop-shadow); }
+.creative-app .report-choices { min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: var(--sp-5); padding: var(--sp-4) var(--sp-5) var(--sp-6); border-inline-start: 1px solid var(--hair); }
+.creative-app .report-choices > * { flex: none; }
+.creative-app .report-h { margin: 0 0 var(--sp-2); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+.creative-app .report-tabs { display: none; }
+
+.creative-app .report-note { display: flex; align-items: flex-start; gap: var(--sp-2); margin: 0; padding: var(--sp-2) var(--sp-3); border-radius: var(--r-md); background: var(--wash); color: var(--muted); font-size: var(--fs-sm); }
+.creative-app .report-note > :first-child { flex: none; margin-top: var(--sp-05); }
+
+/* A look is chosen from a small drawing of it. */
+.creative-app .report-looks { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--sp-2); }
+.creative-app .report-look { display: flex; flex-direction: column; align-items: center; gap: var(--sp-1); padding: 0; border: 0; background: none; color: var(--muted); font: inherit; font-size: var(--fs-sm); cursor: pointer; }
+.creative-app .report-look:hover { color: var(--ink); }
+.creative-app .report-look[aria-checked="true"] { color: var(--ink); font-weight: var(--fw-semibold); }
+.creative-app .report-mini { box-sizing: border-box; position: relative; display: block; width: 100%; aspect-ratio: 3 / 4; padding: 10%; border-radius: var(--r-sm); background: white; /* style-ok: a small sheet of white paper */ box-shadow: 0 0 0 1px var(--hair), var(--pill-shadow); overflow: hidden; transition: box-shadow var(--dur-fast) var(--ease); }
+.creative-app .report-look:hover .report-mini { box-shadow: 0 0 0 1px var(--line), var(--hover-shadow); }
+.creative-app .report-look[aria-checked="true"] .report-mini { outline: 2px solid var(--accent); outline-offset: 1px; }
+.creative-app .report-mini i { display: block; border-radius: 1px; /* style-ok: a drawing a few pixels wide */ background: var(--rp-wash); }
+.creative-app .report-mini .c { display: none; }
+.creative-app .report-mini .t { width: 74%; height: 9%; background: var(--rp); }
+.creative-app .report-mini .p { height: 4%; margin-top: 8%; }
+.creative-app .report-mini .s { width: 70%; margin-top: 5%; }
+.creative-app .report-mini .k { float: inline-start; width: 46%; height: 26%; margin-top: 12%; border-radius: 2px; /* style-ok: a drawing a few pixels wide */ }
+.creative-app .report-mini .k + .k { float: inline-end; }
+.creative-app .report-mini[data-look="bright"] .c { display: block; position: absolute; inset: 0 0 auto; height: 38%; border-radius: 0; background: var(--rp); }
+.creative-app .report-mini[data-look="bright"] .t { position: relative; margin: 10% 0 26%; background: white; /* style-ok: a small sheet of white paper */ }
+.creative-app .report-mini[data-look="classic"] .t { margin: 6% auto 0; width: 60%; height: 7%; }
+.creative-app .report-mini[data-look="classic"] .p { margin-top: 12%; }
+.creative-app .report-mini[data-look="classic"] .s { margin-inline: auto; margin-top: 6%; }
+.creative-app .report-mini[data-look="classic"] .k { width: 100%; height: 1px; margin-top: 18%; background: var(--rp); }
+.creative-app .report-mini[data-look="bold"] .t { width: 96%; height: 20%; margin-top: 4%; }
+.creative-app .report-mini[data-look="bold"] .k { background: var(--rp); }
+.creative-app .report-mini[data-look="compact"] .t { width: 52%; height: 6%; }
+.creative-app .report-mini[data-look="compact"] .p { height: 3%; margin-top: 5%; }
+.creative-app .report-mini[data-look="compact"] .k { height: 50%; margin-top: 8%; background: repeating-linear-gradient(var(--rp-wash) 0 2px, transparent 2px 5px); }
+
+.creative-app .report-colours { display: flex; align-items: center; gap: var(--sp-3); margin-top: var(--sp-3); }
+.creative-app .report-dots { display: flex; gap: var(--sp-1); }
+.creative-app .report-dot { display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: var(--r-round); background: none; cursor: pointer; }
+.creative-app .report-dot i { width: 18px; height: 18px; border-radius: var(--r-round); background: var(--rp); box-shadow: inset 0 0 0 1px var(--hair); transition: transform var(--dur-fast) var(--ease); }
+.creative-app .report-dot:hover i { transform: scale(1.1); }
+.creative-app .report-dot[aria-checked="true"] { outline: 2px solid var(--accent); outline-offset: -2px; }
+.creative-app .report-colour { font-size: var(--fs-sm); }
+
+.creative-app .report-parts .mini-fieldset-in { display: flex; flex-direction: column; gap: var(--sp-2); }
+.creative-app .report-part { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); }
+.creative-app .report-part > .num { font-size: var(--fs-sm); }
+
+.creative-app .report-said { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--sp-15); color: var(--muted); font-size: var(--fs-sm); }
+.creative-app .report-said.bad { color: var(--danger-ink); }
+
+/* A narrow pane shows one of the two at a time. */
+@media (max-width: 820px) {
+  .creative-app .mini-dialog.report-dialog { --dlg-top: max(var(--sp-3), var(--traffic-clear)); max-width: calc(100vw - var(--sp-4)); }
+  .creative-app .report-tabs { display: flex; justify-content: center; flex: none; padding: var(--sp-2) var(--sp-4); border-bottom: 1px solid var(--hair); }
+  .creative-app .report-desk { grid-template-columns: minmax(0, 1fr); }
+  .creative-app .report-desk[data-side="preview"] > .report-choices, .creative-app .report-desk[data-side="choices"] > .report-view { display: none; }
+  .creative-app .report-view { padding: var(--sp-3); }
+  .creative-app .report-choices { border: 0; }
+  .creative-app .report-looks { max-width: 420px; }
+  .creative-app .report-said:not(:empty) { flex-basis: 100%; }
+}
+@media (pointer: coarse) { .creative-app .report-dot { width: 44px; height: 44px; } .creative-app .report-dots { gap: 0; } }
+
+@media (prefers-reduced-motion: reduce) { .creative-app .report-dot i, .creative-app .report-mini { transition: none; } .creative-app .report-dot:hover i { transform: none; } }
+:root[data-motion="reduced"] .creative-app .report-dot i, :root[data-motion="reduced"] .creative-app .report-mini { transition: none; }
+:root[data-motion="reduced"] .creative-app .report-dot:hover i { transform: none; }
+@media (forced-colors: active) {
+  .creative-app .report-mini, .creative-app .report-paper { border: 1px solid CanvasText; }
+  .creative-app .report-look[aria-checked="true"] .report-mini, .creative-app .report-dot[aria-checked="true"] { outline: 2px solid Highlight; }
+  .creative-app .report-mini i, .creative-app .report-dot i { forced-color-adjust: none; }
+}

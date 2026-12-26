@@ -1,12 +1,15 @@
 // The block of properties many Markdown files begin with (YAML between two `---` lines), read as far as people use it: plain
 // values and simple lists. It is never run or resolved: no anchors, no types. What is not understood is kept as it was written. Pure.
 import { dayOrder, readDay } from "@mini/bring/day";
+import { LOOK_KEYS, hasLook, isPictureCover, lookFromHeader, type NoteLook } from "../look/model";
 
 export interface FrontMatter {
   title?: string;
   tags: string[];
   createdAt?: number;
   updatedAt?: number;
+  /** An icon and a cover Notes can show; any other stays in `rest`. */
+  look?: NoteLook;
   /** Everything else in it, as Markdown for the note, or "". */
   rest: string;
   body: string;
@@ -74,9 +77,13 @@ export function readFrontMatter(text: string): FrontMatter {
   if (!props.length) return none;
   const out: FrontMatter = { tags: [], rest: "", body: text.slice(m[0].length).replace(/^\n+/, "") };
   const lines: string[] = [], odd: string[] = [];
+  const { look, whole } = lookFromHeader((key) => props.find((p) => p.plain && p.name === key)?.values[0]);
+  // A picture of another program is not in the Pictures folder here: its line stays where it can be read.
+  if (whole && hasLook(look) && (!isPictureCover(look.cover) || look.cover.startsWith("Pictures/"))) out.look = look;
   for (const p of props) {
     const key = keyOf(p.name), value = p.values[0];
     if (p.plain && key === "title" && value) out.title = value;
+    else if (p.plain && out.look && LOOK_KEYS.includes(p.name)) continue;
     else if (p.plain && (key === "tags" || key === "tag")) out.tags.push(...p.values.flatMap((v) => (p.values.length === 1 && !/^\s*"/.test(p.raw[0]?.split(":")[1] ?? "") ? v.split(/[,\s]+/) : [v])).filter(Boolean));
     else if (p.plain && CREATED.has(key) && timeOf(value) !== undefined) out.createdAt ??= timeOf(value);
     else if (p.plain && UPDATED.has(key) && timeOf(value) !== undefined) out.updatedAt ??= timeOf(value);
