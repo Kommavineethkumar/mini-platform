@@ -77,10 +77,12 @@ export interface EventMenuProps {
   onDelete?: (() => void) | undefined;
   /** The person's own labels (labels.ts): on any event they see, also one they cannot change. Left out while they are not read. */
   label?: { labels: Labels; now: Label | undefined; onPick: (label: string | null) => unknown; onManage: () => void } | undefined;
+  /** Picks it, to move, copy or delete it together with others (PickEvents.tsx). */
+  onPick?: (() => void) | undefined;
   onClose: () => void;
 }
 
-export function EventMenu({ at, occ, now, onOpen, onDuplicate, onMove, onDelete, label, onClose }: EventMenuProps) {
+export function EventMenu({ at, occ, now, onOpen, onDuplicate, onMove, onDelete, label, onPick, onClose }: EventMenuProps) {
   const [page, setPage] = useState<"event" | "labels" | "new">("event");
   const then = (run: () => void) => () => { onClose(); run(); };
   const cardAgain = () => { onClose(); document.querySelector<HTMLElement>(`button[data-occ="${CSS.escape(occ.id)}"]`)?.focus({ preventScroll: true }); };
@@ -95,6 +97,7 @@ export function EventMenu({ at, occ, now, onOpen, onDuplicate, onMove, onDelete,
       <MenuItem icon="cal" shortcut="Enter" onClick={then(onOpen)}>Open</MenuItem>
       {onDuplicate && <MenuItem icon="copy" onClick={then(onDuplicate)}>Duplicate</MenuItem>}
       {label && <MenuItem icon="tag" sub={label.now?.name} onClick={() => setPage(label.labels.kept.labels.length ? "labels" : "new")}>Label…</MenuItem>}
+      {onPick && <MenuItem icon="check" shortcut="X" onClick={then(onPick)}>Select</MenuItem>}
       {onMove && <><MenuSep />
         {movesFor(occ.value, now).map((m) => <MenuItem key={m.label} icon="right" sub={dayOf(m.day)} onClick={then(() => onMove(m.to))}>{m.label}</MenuItem>)}</>}
       {onDelete && <><MenuSep /><MenuItem icon="trash" danger shortcut="Delete" onClick={then(onDelete)}>{occ.repeating ? "Delete this day only" : "Delete"}</MenuItem></>}

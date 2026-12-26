@@ -78,6 +78,11 @@ import { findSaid } from "./saidFound";
 import { SaidFound } from "./SaidLines";
 import { eventsWord, weekWords, type Goes } from "./repeatWeek";
 import { homeDates } from "@mini/types/region";
+import { FIRST_USUAL, dateKey, ownFromText, ownOf, ownText, ownFor, timesSaid, usualOf as usualTimes } from "./ownRemind";
+import { keepOwn, keepUsual, useMinds } from "./ownRemindStore";
+import { UsualDialog } from "./RemindLine";
+import { PickBar, PickDialog, usePicked, type PickAct } from "./PickEvents";
+import { nOf, planCopies, planDelete, planMove, reach, type PickPlan, type Row } from "./pickPlan";
 import { REMIND_ASK, useRemindOffer } from "./remindOffer";
 import { StartLine, readsEnglish } from "./StartLine";
 import { begunId, begunNow, isBegun } from "./begun";
@@ -129,7 +134,7 @@ import { useBring } from "./useBring";
 import { useTravel } from "./useTravel";
 import { ClashesDialog, type ClashRow } from "./ClashesDialog";
 import { CLASH_DAYS, LEFT_KEY, MOVE_DAYS, clashPairs, clashesSaid, freeTimeFor, movesOf, readLeft, takenAround, withLeft } from "./clashList";
-import { WAY_MOST, dateKey, isLeaving, isWay, keptClear, leaveSaid, leavingSaid, legsOf, sameWay, wayFor, type Leg, type Way } from "./travel";
+import { WAY_MOST, isLeaving, isWay, keptClear, leaveSaid, leavingSaid, legsOf, sameWay, wayFor, type Leg, type Way } from "./travel";
 import { usedPlaces, whereOf } from "./where";
 import { WhereLink } from "./WhereView";
 import { ReadyForDialog } from "./ReadyForDialog";
@@ -336,7 +341,7 @@ function SearchSaid({ query, count, elsewhere }: { query: string; count: number;
 }
 
 /** `talk`: how many points are still to be talked about there (talk.ts); said only while the event is ahead or going on. */
-function Marks({ occ, who, talk, leads, now, leave, clash }: { occ: Occurrence; who: Turnout | undefined; talk: number; /** This person leads it (turns.ts). */ leads: boolean; now: number; /** When to set out for it (travel.ts). */ leave?: string | null; /** What it clashes with in another workspace. */ clash?: string | undefined }) {
+function Marks({ occ, who, talk, leads, now, leave, clash, bell }: { /** It has reminders of its own, in words (ownRemind.ts). */ bell?: string | null; occ: Occurrence; who: Turnout | undefined; talk: number; /** This person leads it (turns.ts). */ leads: boolean; now: number; /** When to set out for it (travel.ts). */ leave?: string | null; /** What it clashes with in another workspace. */ clash?: string | undefined }) {
   const repeat = repeatSaid(occ.value);
   const asks = !!who?.asks && occ.value.end > now;
   const cant = who?.mine?.answer === "no";
@@ -344,7 +349,7 @@ function Marks({ occ, who, talk, leads, now, leave, clash }: { occ: Occurrence; 
   const points = occ.value.end > now ? talk : 0;
   const leading = leads && occ.value.end > now;
   const where = whereOf(occ.value);
-  if (!where && !leave && !repeat && !leading && !occ.private && !occ.value.live && !asks && !cant && coming === null && points === 0 && !clash) return null;
+  if (!where && !leave && !repeat && !leading && !occ.private && !occ.value.live && !asks && !cant && coming === null && points === 0 && !clash && !bell) return null;
   return (
     <span class="marks-text">
       {where && <span class="mark mark-where"><Icon name="map" size={12} /><span class="sr-only">Place: </span><bdi>{where}</bdi></span>}
@@ -352,6 +357,7 @@ function Marks({ occ, who, talk, leads, now, leave, clash }: { occ: Occurrence; 
       {leading && <span class="mark">{YOU_LEAD}</span>}
       {repeat && <span class="mark"><Icon name="sync" size={12} />{repeat}</span>}
       {occ.private && <span class="mark"><Icon name="lock" size={12} />Only me</span>}
+      {bell && <span class="mark"><Icon name="bell" size={12} /><span><span class="sr-only">Reminds you </span>{bell.replace("Reminds you ", "")}</span></span>}
       {occ.value.live && <span class="mark"><Icon name="play" size={12} />Live in Mini</span>}
       {asks && who && <span class="mark ask"><Icon name="mail" size={12} />{askWords(who)}</span>}
       {cant && <span class="mark">{CANT}</span>}
@@ -757,6 +763,30 @@ export function App() {
     } catch { /* not hosted yet */ }
   }, [remind, selfId, scopeKey, !!room]);
   const remindOffer = useRemindOffer(remind, { done: (text) => toast(text), failed: setNotice });
+
+  // Reminders of an event's own (ownRemind.ts): beside the schedule on this device, for this person alone.
+  const minds = useMinds(scopeKey ?? null);
+  const [usualOpen, setUsualOpen] = useState(false);
+  /** What the open form holds for the event it is about to write; null when no form is writing. */
+  const mindAsked = useRef<{ remind: string | undefined } | null>(null);
+  /** Kept for events that were just written: what the form held, else what the event they come from (`of`, on a day) had. */
+  const keepMind = (ids: readonly string[], of?: { id: string; day?: string }) => {
+    const asked = mindAsked.current, was = of && minds ? ownOf(minds, of.id, of.day) : undefined;
+    if (!asked && !was) return;
+    const own = asked ? ownFromText(asked.remind) : was, chosen = ids.filter((id) => own || minds?.own.has(id));
+    if (chosen.length) keepOwn(chosen.map((id) => [id, own] as const)).catch((e) => setNotice(explain(e)));
+  };
+  const setUsual = async (usual: Parameters<typeof keepUsual>[0]) => { await keepUsual(usual); };
+  /** The small bell: only for times of its own, and only while they would come. */
+  const bellOf = (o: Occurrence): string | null => {
+    if (!remind || !minds?.own.size) return null;
+    const whole = isWholeDays(o.value), own = ownFor(ownOf(minds, o.eventId, o.repeating ? o.day : undefined), whole);
+    return own?.times.length ? `Reminds you ${timesSaid(own.times, whole, hour12)}` : null;
+  };
+  const usualTimed = minds ? usualTimes(minds).timed : [LEAD_MIN];
+  const usualWords = usualTimed.length === 1 && usualTimed[0] ? timesSaid(usualTimed, false, hour12) : null;
+  /** What the switch in More turns on, in words: nothing is said of all events where only chosen ones remind. */
+  const remindsOf = usualTimed.length > 0 || (minds && usualTimes(minds).whole.length > 0) ? "of my events" : "of events I choose";
 
   // Who the person is on a shared schedule, kept on this device for the worker (openTime.ts), which is not told: the open times it
   // offers go by the events they are on.
@@ -1208,6 +1238,7 @@ export function App() {
     return () => bindStarter(null);
   }, []);
   // Header shortcuts (keys.ts): read through a ref so the listener stays put while the handler sees this render's state.
+  const [pickAct, setPickAct] = useState<PickAct | null>(null);
   const onShortcut = useRef<((s: Shortcut) => void) | null>(null);
   useEffect(() => {
     const listen = (e: KeyboardEvent) => {
@@ -1510,7 +1541,7 @@ export function App() {
     portfolio.close();
     setAnchor((current) => (view === "month" ? addMonths(current, direction) : view === "year" ? sameDayMonthsOn(current, 12 * direction) : view === "week" ? weekStep(current, direction, weekStart, looks) : addDays(startOfDay(current), direction * (oneDay ? 1 : 7))));
   };
-  onShortcut.current = open || labelsOpen || moving || sharing || copyingWeek || teamAwayOpen || meetsOpen || keptOpen || (repeating && repeatShown) || wentOpen ? null : (s) => {
+  onShortcut.current = open || labelsOpen || moving || usualOpen || pickAct || sharing || copyingWeek || teamAwayOpen || meetsOpen || keptOpen || (repeating && repeatShown) || wentOpen ? null : (s) => {
     if (s === "search") searchRegion.current?.querySelector("input")?.focus();
     else if (s === "today") goToday();
     else if (s === "date") setDating(true);
@@ -1966,6 +1997,7 @@ export function App() {
     await keepWay([newId], o.way ?? wayFor(travel.ways, { eventId: o.id, day: dayKey(o.at), value: o.value }));
     if (o.room.scope.kind !== "personal") keepOrigin(newId, o.from);
     void labels.follow([[o.id, newId]]);
+    keepMind([newId], { id: o.id, ...(o.rest ? {} : { day: there.day }) });
     // A date of a series in the project is an event of its own from here on: it stays in sight with the rest.
     if (project.has({ eventId: o.id, private: o.private })) project.made({ id: newId, private: o.private, title: o.value.title });
     const said = (o.rest ? laterChangedSaid : oneChangedSaid)(o.at, Date.now());
@@ -1988,7 +2020,7 @@ export function App() {
   const saveOne = async (s: Stored, seq: number, at: Span, value: ScheduleEvent) => {
     const source = reviewedRoom(s, seq);
     // Nothing was changed: the date stays part of the series. Its own travel time does not take it out of there.
-    if (eventFingerprint(keptIn(source, value)) === eventFingerprint(oneOf(s.value, at))) { await keepWay([dateKey(s.id, dayKey(at.start))]); return; }
+    if (eventFingerprint(keptIn(source, value)) === eventFingerprint(oneOf(s.value, at))) { const date = [dateKey(s.id, dayKey(at.start))]; await keepWay(date); keepMind(date); return; }
     await changeOne({ room: source, private: s.private, id: s.id, series: s.value, before: seq, seq, at: at.start, value, from: value.from, way: askedWay.current });
   };
   /** Save in the form with "This and later" chosen: the series ends before this date, and another goes on from it. */
@@ -1998,7 +2030,7 @@ export function App() {
     const [rest, from] = [endBefore(s.value, dayKey(at.start)), fromDate(s.value, at)];
     if (!rest || !from) throw new Error("This date cannot be changed together with the later ones. Change every time instead.");
     // With nothing else changed the event stays one, and its travel time is that of every date.
-    if (eventFingerprint(keptIn(source, value)) === eventFingerprint(from)) { await keepWayOf([s.id]); return; }
+    if (eventFingerprint(keptIn(source, value)) === eventFingerprint(from)) { await keepWayOf([s.id]); keepMind([s.id]); return; }
     await changeOne({ room: source, private: s.private, id: s.id, series: s.value, before: seq, seq, at: at.start, value, from: value.from, way: askedWay.current, rest });
   };
   /** A new form like the one that is open, which closes without saving. */
@@ -2037,6 +2069,7 @@ export function App() {
     project.made({ id: request.id, private: target !== room, title: value.title });
     await keepWay([request.id]);
     if (target.scope.kind !== "personal") keepOrigin(request.id, made.from);
+    keepMind([request.id]);
     if (saved?.pending) throw new Error(awaitingSync);
     daysAway.added(request.id, value);
     remindOffer.made(value);
@@ -2098,9 +2131,9 @@ export function App() {
     // Out of a shared schedule, or into one: neither carries what the time was set aside for.
     const value = !toPrivate ? keptIn(room, edited) : s.private ? edited : withoutAbout(edited);
     // Where it was made from is on the event only while nobody else sees it; else this device keeps it.
-    const remember = () => keepOrigin(s.id, !toPrivate && room.scope.kind !== "personal" ? edited.from : undefined);
-    // Only the travel time is another one: that is this person's own, so the event stays as it is and nobody hears of a change.
-    if (toPrivate === s.private && askedWay.current && eventFingerprint(value) === eventFingerprint(s.value)) { await keepWayOf([s.id]); setSpoken(`Saved “${value.title}”.`); return; }
+    const remember = () => { keepOrigin(s.id, !toPrivate && room.scope.kind !== "personal" ? edited.from : undefined); keepMind([s.id]); };
+    // Only the travel time (and the reminders) is another one: that is this person's own, so the event stays as it is and nobody hears of a change.
+    if (toPrivate === s.private && askedWay.current && eventFingerprint(value) === eventFingerprint(s.value)) { await keepWayOf([s.id]); keepMind([s.id]); setSpoken(`Saved “${value.title}”.`); return; }
     if (toPrivate === s.private) {
       const currentEdit = () => !!check && check.id === s.id && timingWatch.current?.edit === check &&
         timingWatch.current.room === source && roomFor(false) === source && timingScope() === check.scope &&
@@ -2190,6 +2223,7 @@ export function App() {
     project.made({ id: request.id, private: target !== room, title: value.title });
     await keepWay(rows.map((r) => r.id));
     if (target.scope.kind !== "personal") keepOrigins(rows.map((r) => [r.id, request.draft.from]));
+    keepMind(rows.map((r) => r.id));
     daysAway.added(request.id, value);
     remindOffer.made(value);
     if (request.follows && labs.bring) await bringAlong(request.follows, bringTo(request.id, target !== room, false, "").event);
@@ -2209,11 +2243,12 @@ export function App() {
     const changes = changeDays(days, value, on, weekStart, (id) => !!source.get(id) || !!target.get(id));
     void labels.follow(changes.filter((c) => !c.before).map((c) => [s.id, c.id] as const));
     if (source === target) {
-      if (changes.length === 0) { await keepWayOf(days.map((d) => d.id)); return; }
+      if (changes.length === 0) { await keepWayOf(days.map((d) => d.id)); keepMind(days.map((d) => d.id)); return; }
       if (changes.some((c) => !c.before || !c.after)) wantsOnline(source, "You can change the days it is on");
       const written = await writeDays(source, s.private, changes);
       await keepWayOf([...new Set([...days.map((d) => d.id), ...changes.flatMap((c) => (c.after ? [c.id] : []))])]);
       if (!s.private && room.scope.kind !== "personal") keepOrigins(changes.map((c) => [c.id, c.after ? edited.from : undefined]));
+      keepMind([...new Set([...days.map((d) => d.id), ...changes.filter((c) => c.after).map((c) => c.id)])], { id: first.id });
       if (edited.start !== first.value.start || edited.end !== first.value.end) daysAway.added(first.id, edited);
       offerDays(source, s.private, written, savedSaid(first.value, value, Date.now(), hour12), `Saved “${value.title}”.`);
       return;
@@ -2228,6 +2263,7 @@ export function App() {
     if (roomFor(toPrivate) !== target || roomFor(s.private) !== source) throw new Error("The destination copy could not be confirmed. The original event was kept.");
     await keepWayOf(rows.map((r) => r.id));
     keepOrigins(rows.map((r) => [r.id, !toPrivate && room.scope.kind !== "personal" ? edited.from : undefined]));
+    keepMind(rows.map((r) => r.id), { id: first.id });
     const { written, error } = await write(source, deleteAll(days));
     if (error !== undefined) throw new Error(`The event was copied, but the old one could not be removed: ${explain(error)}`);
     for (const d of days) {
@@ -2241,7 +2277,7 @@ export function App() {
   const saveLaterDays = async (s: Stored, source: Room, days: DayKept[], at: Span, edited: ScheduleEvent, on: string) => {
     reviewedDays(s, days);
     const value = keptIn(source, edited), before = laterAsOne(days, s.value, at), day = dayKey(at.start);
-    if (before && on === onOfDays(days) && eventFingerprint(value) === eventFingerprint(before)) { await keepWayOf(days.map((d) => d.id)); return; }
+    if (before && on === onOfDays(days) && eventFingerprint(value) === eventFingerprint(before)) { await keepWayOf(days.map((d) => d.id)); keepMind(days.map((d) => d.id)); return; }
     wantsOnline(source, "You can change this and later dates");
     const newId = crypto.randomUUID(), { changes, moved } = changeLater(days, day, value, on, weekStart, newId);
     const made = new Map(changes.map((c) => [c.id, c.after]));
@@ -2255,6 +2291,7 @@ export function App() {
     const written = await writeDays(source, s.private, changes);
     await keepWay(changes.flatMap((c) => (!c.before && c.after ? [c.id] : [])), askedWay.current ?? wayFor(travel.ways, { eventId: s.id, day, value: s.value }));
     if (source.scope.kind !== "personal") keepOrigins(changes.filter((c) => !c.before).map((c) => [c.id, edited.from]));
+    keepMind(changes.filter((c) => !c.before).map((c) => c.id), { id: s.id });
     if (project.has({ eventId: s.id, private: s.private })) project.made({ id: newId, private: s.private, title: value.title });
     const said = laterChangedSaid(at.start, Date.now());
     offerDays(source, s.private, written, said, `${said}.`);
@@ -2546,7 +2583,8 @@ export function App() {
   creator.current = async (input) => {
     if ((planWhere === "private" ? ps.status : rs.status) === "loading") return null;
     return createAsked(input, {
-      me, now: Date.now(), remindersOn: remind, newId: () => crypto.randomUUID(), inScope: ownsOverlayRoom, roomFor,
+      me, now: Date.now(), remindersOn: remind, newId: () => crypto.randomUUID(), inScope: ownsOverlayRoom,
+      keepRemind: (ids, own) => { keepOwn(ids.map((id) => [id, own] as const)).catch((e) => setNotice(explain(e))); }, roomFor,
       plan: { hasPrivate: privateRoom !== null, privateReadOnly: ps.readOnly, scopeKind: scope.kind, roomReadOnly: rs.readOnly },
     });
   };
@@ -2743,6 +2781,77 @@ export function App() {
   /** On how many events here each label is. */
   const labelsUsed = () => { const n = new Map<string, number>(); for (const s of stored) { const l = labels.of(s.id); if (l) n.set(l.id, (n.get(l.id) ?? 0) + 1); } return n; };
   const eventMenu = useEventMenu(page, onShortcut.current !== null, deleteHere);
+  // Several events at once (PickEvents.tsx): picked in the week, the month or the agenda, then moved, copied or deleted together.
+  const picked = usePicked(page, shown, onShortcut.current !== null && !eventMenu.at && view !== "river");
+  const pickedDays = (days: number) => { const { first, last } = reach(picked.items, days), day = (at: number) => new Date(at).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" }); return dayKey(first) === dayKey(last) ? day(first) : `${day(first)} to ${day(last)}`; };
+  /** Everything of the plan or nothing: what went through before a refusal is taken back. */
+  const writePicked = async (p: PickPlan, said: string) => {
+    if (p.changes.length === 0) throw new Error(p.cannot.join(" ") || "There is nothing to change.");
+    const parts = [false, true].map((own) => ({ own, target: roomFor(own), list: p.changes.filter((c) => c.private === own) })).filter((x) => x.list.length > 0);
+    for (const { target } of parts) { if (!target) throw new Error("That schedule is not available right now."); wantsOnline(target, "You can change several events at once"); }
+    const undo: Undoable<Room>[] = [];
+    let failure: unknown;
+    for (const { own, target, list } of parts) {
+      if (!target || failure !== undefined) continue;
+      const { written, error } = await write(target, list);
+      undo.push(...written.map((w): Undoable<Room> => ({ ...dayUndo(target, own, w), noun: p.made.length ? "weekday" : "event" })));
+      if (error !== undefined || written.length < list.length) failure = error ?? new Error("The change is queued for syncing and has not been confirmed.");
+    }
+    const [first, ...others] = undo, all = first && { ...first, also: others };
+    if (failure !== undefined) {
+      const back = all ? await takeBackAll({ ...all, noun: "event" }) : null;
+      throw new Error(back && (back.rest || back.changed || back.queued) ? `Only some of them were changed. Look at each of them. ${explain(failure)}` : `${explain(failure)} Nothing was changed.`);
+    }
+    if (all) offerUndo(all, said, `${said}.`);
+    // What is kept beside a date that is an event by itself now goes along; it is changed either way.
+    void labels.follow(p.made.map(({ from, id }) => [from.eventId, id] as const));
+    for (const { from, id } of p.made) {
+      const of = { id: from.eventId, day: from.day }, own = minds ? ownOf(minds, of.id, of.day) : undefined, series = p.changes.find((c) => c.before && c.id === from.eventId && c.private === from.private)?.before;
+      if (own) keepOwn([[id, own]]).catch(() => { /* the usual reminders come */ });
+      if (project.has({ eventId: from.eventId, private: from.private })) project.made({ id, private: from.private, title: from.value.title });
+      await bring.follow(bringTo(from.eventId, from.private, false, "").event, bringTo(id, from.private, false, "").event, { day: from.day, onwards: false }).catch(() => { /* it is still with the series */ });
+      const there = { event: from.eventId, day: from.day };
+      if (!from.private && series && (talk.points(there).length > 0 || !isEmpty(talk.left(there)))) await talk.follow({ event: from.eventId, start: from.value.start, of: series.start }, id).catch(() => { /* it is still with the series */ });
+    }
+    if (p.cannot.length) setInfo(p.cannot.join(" "));
+  };
+  const doPicked = async (act: PickAct, days: number, keep: boolean) => {
+    setNotice(null); setInfo(null); setSpoken(""); offerOnly(null);
+    const items = act === "copy" ? picked.items : picked.items.filter((o) => !o.readOnly), newId = () => crypto.randomUUID();
+    if (act === "copy") {
+      const { asks, cannot } = planCopies(items, days, { me, keep, goes: (own) => (own ? ownCopies : sharedCopies), allMine: scope.kind === "personal", newId });
+      if (asks.length === 0) throw new Error(cannot.join(" "));
+      const answer = await addAll(asks.map((a) => ({ ...a, from: a.from.eventId })), "the events", (n) => `Copied ${nOf(n)} to ${pickedDays(days)}`), there = new Set([...answer.added, ...answer.queued]);
+      const own = minds ? asks.flatMap((a) => { const o = there.has(a.id) ? ownOf(minds, a.from.eventId, a.from.repeating ? a.from.day : undefined) : undefined; return o ? [[a.id, o] as const] : []; }) : [];
+      void labels.follow(asks.flatMap((a) => (there.has(a.id) ? [[a.from.eventId, a.id] as const] : [])));
+      if (own.length) keepOwn(own).catch(() => { /* the usual reminders come */ });
+      if (answer.why || there.size < asks.length) throw new Error(`${there.size} of ${nOf(asks.length)} were copied. ${answer.why}`);
+      if (cannot.length) setInfo(cannot.join(" "));
+    } else {
+      const rows = stored.flatMap((s): Row[] => { const e = (s.private ? ps : rs).entries.find((x) => x.id === s.id); return e && !roomFor(s.private)?.get(s.id)?.pending ? [{ ...s, seq: e.seq }] : []; });
+      if (act === "delete") {
+        const plan = planDelete(items, rows);
+        // A date that has begun had its leader: without a word about it, everyone after it would move up.
+        for (const o of items) if (!o.private && turns.series(o.eventId)?.kept) await turns.held(o.eventId, o.day).catch(() => { /* whoever leads after it may move up by one */ });
+        await writePicked(plan, `Deleted ${nOf(items.length - plan.cannot.length)}`);
+        if (scope.kind !== "personal") for (const c of plan.changes) if (!c.private && !c.after) eventGone(c.id);
+      } else {
+        // Whose turn it is goes by the dates of the series, which one date at a time can settle and several at once cannot.
+        const turning = items.filter((o) => o.repeating && !o.private && turns.series(o.eventId)?.kept), plan = planMove(items.filter((o) => !turning.includes(o)), rows, days, newId);
+        for (const title of new Set(turning.map((o) => o.value.title))) plan.cannot.push(`People take turns leading “${title}”. Open the date to move it.`);
+        await writePicked(plan, `Moved ${nOf(items.length - plan.cannot.length)} to ${pickedDays(days)}`);
+        portfolio.close();
+        setAnchor(reach(items, days).first);
+      }
+    }
+    picked.clear();
+    setPickAct(null);
+  };
+  const actPicked = (act: PickAct, days?: number) => {
+    // Straight away where a drag would do it too, or where they are nobody else's; an Undo takes it back.
+    const alone = act === "delete" && picked.items.every((o) => o.readOnly || o.private || scope.kind === "personal");
+    if (days !== undefined || alone) void doPicked(act, days ?? 0, false).catch((e) => setNotice(explain(e))); else setPickAct(act);
+  };
   const menuOn = eventMenu.at ? occurrences.find((o) => o.id === eventMenu.at?.id) : undefined;
   // An event that somebody else deletes takes its menu with it.
   useEffect(() => { if (eventMenu.at && !menuOn) eventMenu.close(); }, [eventMenu, menuOn]);
@@ -2765,7 +2874,7 @@ export function App() {
     setNotice(null); setInfo(null); setMoving(null);
     const going = fromToday ? stored.filter((s) => !isPast(s.value, todayStart)) : stored;
     const name = `schedule-${dayKey(Date.now())}.ics`;
-    const text = toIcs(going.map((s) => ({ id: s.id, value: s.value })), { now: Date.now() });
+    const text = toIcs(going.map((s) => { const own = minds?.own.get(s.id); return { id: s.id, value: s.value, ...(own ? { remind: own } : {}) }; }), { now: Date.now() });
     if (!downloadText(name, text, ICS_MIME)) { setNotice("Schedule could not save a file here."); return; }
     const mine = scope.kind !== "personal" && going.some((s) => s.private);
     setInfo(`Exported ${eventsSaid(going.length)} to ${name}.${mine ? " The file includes your Only me events." : ""}`);
@@ -2862,7 +2971,30 @@ export function App() {
     const on = !remind;
     try { await mini.updateSettings({ [REMINDER_KEY]: on }); } catch (e) { toast(`Could not change the reminder: ${explain(e)}`, true); return; }
     setRemind(on);
-    toast(on ? `Mini reminds you ${LEAD_MIN} minutes before your events, while it is open.` : "Reminders are off.");
+    toast(on ? `Mini reminds you ${usualWords ? `${usualWords} your events` : remindsOf.replace("my", "your").replace("I", "you")}, while it is open.` : "Reminders are off.");
+  };
+  /** From the form of one event: for every event as in More, or only for those with times of their own, so that the others stay quiet. */
+  const turnOnReminders = async (every: boolean) => {
+    if (!every) await keepUsual({ timed: [], whole: [] });
+    // "For all my events" has to mean it, also where nothing was left as the usual.
+    else if (minds && usualTimes(minds).timed.length === 0) await keepUsual({ ...usualTimes(minds), timed: FIRST_USUAL.timed });
+    try { await mini.updateSettings({ [REMINDER_KEY]: true }); } catch (e) { throw new Error(`Could not turn reminders on: ${explain(e)}`); }
+    setRemind(true);
+  };
+  /** The reminders in the form. `s`: the event that is open; its choice stands on the first of its weekdays when it is on several. */
+  const remindFor = (s?: Stored, day?: string, days?: DayKept[]): EventDialogProps["remind"] => minds && {
+    minds, on: remind, hour12, mine: !s || s.private || scope.kind === "personal" || [s.value.host, ...s.value.attendees].some((p) => p.id === me.id),
+    onTurnOn: turnOnReminders, onUsual: setUsual,
+    of: (which) => (s ? ownText((which === "one" && day ? minds.own.get(dateKey(s.id, day)) : undefined) ?? minds.own.get(days?.[0]?.id ?? s.id)) : undefined),
+    take: (chosen) => { mindAsked.current = chosen; },
+    only: async (text, which) => {
+      if (!s) return;
+      const whole = isWholeDays(s.value), usual = usualTimes(minds)[whole ? "whole" : "timed"];
+      // The usual for one date of a series that has times of its own is said for that date: without it the date would go with the series.
+      const own = ownFromText(text) ?? (which === "one" && minds.own.has(s.id) ? { times: usual, ...(whole ? { whole: true as const } : {}) } : undefined), ids = which === "one" && day ? [dateKey(s.id, day)] : days?.map((d) => d.id) ?? [s.id];
+      await keepOwn(ids.map((id) => [id, own] as const));
+      setSpoken(own?.times.length ? `Mini reminds you ${timesSaid(own.times, !!own.whole, hour12)}.` : own ? "No reminder for this event." : "The usual reminders, as for your other events.");
+    },
   };
   const moreRow = (run: () => void) => {
     setMoreAt(null);
@@ -3338,7 +3470,7 @@ export function App() {
           </>}
           {(offered.length > 0 || labs.appDates || portfolio.applies) && <MenuSep />}
           {labelRow && <MenuItem icon="tag" onClick={() => moreRow(() => setLabelsOpen(true))}>Labels…</MenuItem>}
-          <MenuItem icon="bell" check={remind} onClick={() => moreRow(() => void switchRemind())}>{`Remind me ${LEAD_MIN} minutes before`}</MenuItem>
+          <MenuItem icon="bell" check={remind} onClick={() => moreRow(() => void switchRemind())}>{`Remind me ${usualWords ?? remindsOf}`}</MenuItem>
           {(view === "week" || view === "day" || view === "month") && <MenuSep />}
           {(view === "week" || view === "day" || view === "month") && <ViewOptionsRows view={view} options={{ ...looks, change: (next) => {
             // Without the weekend the schedule can not stay at one of its days, and three days begin with today where it is on screen.
@@ -3346,6 +3478,7 @@ export function App() {
             if (next.few && showsToday) setAnchor(todayStart);
             looks.change(next);
           } }} groups={moreGroups} run={moreRow} />}
+          {remind && minds && <MenuItem icon="clock" onClick={() => { setMoreAt(null); setUsualOpen(true); }}>Usual reminders…</MenuItem>}
           {(canExport || importTo !== null || canCreate || copiesWeek) && <>
             <MenuSep />
             {canExport && <MenuItem icon="download" onClick={() => moreRow(() => (stored.some((s) => isPast(s.value, todayStart)) ? setMoving("export") : exportEvents(false)))}>Export to a calendar file</MenuItem>}
@@ -3419,7 +3552,7 @@ export function App() {
                 <button type="button" class="card-open" onClick={() => openOccurrence(o)}>
                   <span class="card-title"><span class="card-kind" title={kindSaid(v)}><Icon name={iconFor(v)} size={14} /></span><span class="sr-only">{kindSaid(v)}{labelOf(o) ? `, ${labelSaid(labelOf(o))}` : ""}, </span><span class="t">{v.title}</span></span>
                   <span class="card-when">{dayWord(v.start, now)} · {rangeLabel(v.start, v.end, hour12)}</span>
-                  <Marks occ={o} who={whoOf(o)} talk={talkOf(o)} leads={leadsOf(o)} now={now} leave={leaving || status === "live" ? null : leaveSaid(v, way, hour12)} />
+                  <Marks occ={o} who={whoOf(o)} talk={talkOf(o)} leads={leadsOf(o)} now={now} leave={leaving || status === "live" ? null : leaveSaid(v, way, hour12)} bell={bellOf(o)} />
                 </button>
                 <div class="card-foot">
                   {status === "live" ? <Pill kind="ok" dot>Live now · {timeLeft(v.end - now)}</Pill>
@@ -3508,7 +3641,7 @@ export function App() {
                     <li key={o.id} data-flip-key={agendaKey(o.id)} class={`row ${v.kind} ${status}${whoOf(o)?.mine?.answer === "no" ? " cant" : ""}${labelOf(o) ? " labelled" : ""}`} style={paint(labelOf(o))}>
                       <button type="button" class="row-open" data-event={o.eventId} data-occ={o.id} onClick={() => openOccurrence(o)}>
                         <span class="row-time">{agendaTime(v, g.day, hour12)}</span>
-                        <span class="row-title"><Icon name={iconFor(v)} size={14} /><span class="sr-only">{kindSaid(v)}, </span><span class="t">{v.title}</span><LabelTag label={labelOf(o)} /><Marks occ={o} who={whoOf(o)} talk={talkOf(o)} leads={leadsOf(o)} now={now} leave={status === "past" || status === "live" ? null : leaveSaid(v, travelOf(o), hour12)} clash={clash.get(o.id)} /></span>
+                        <span class="row-title"><Icon name={iconFor(v)} size={14} /><span class="sr-only">{kindSaid(v)}, </span><span class="t">{v.title}</span><LabelTag label={labelOf(o)} /><Marks occ={o} who={whoOf(o)} talk={talkOf(o)} leads={leadsOf(o)} now={now} leave={status === "past" || status === "live" ? null : leaveSaid(v, travelOf(o), hour12)} bell={bellOf(o)} clash={clash.get(o.id)} /></span>
                         {v.end - v.start < DAY_MS && !isWholeDays(v) && <span class="row-len">{shortLength(v.end - v.start)}</span>}
                         {!(scope.kind === "personal" && v.attendees.length === 0) && <span class="row-who">{v.host.name}{v.attendees.length ? ` + ${v.attendees.length}` : ""}</span>}
                       </button>
@@ -3559,6 +3692,7 @@ export function App() {
           {!labelEmpty && stored.length > 0 && q && shown.length === 0 && away.length === 0 && overlays.length === 0 && elsewhereFound.length === 0 && <p class="hint">No event this month matches “{query.trim()}”.</p>}
           <KeptMonth times={kept.times} hour12={hour12} onOpen={openKeptTimes} />
           <MonthGrid
+            remindSaid={bellOf}
             rootRef={viewRoot}
             search={byLabel ? `${q}/${[...onlyLabels].join(" ")}` : q}
             weeks={weeks}
@@ -3602,6 +3736,7 @@ export function App() {
               canCreate={canCreate} secondClock={secondClock} turnout={whoOf} whoIsAway={awayLine} awayDays={teamAway.all} kept={keptShown} onOpen={openOccurrence}
               onCreate={(span, people) => openNew({ ...newDraft(now, span, defaultVisibility), people: people.map((p) => p.name).join(", ") })} />
           ) : <WeekGrid
+            remindSaid={bellOf}
             rootRef={viewRoot}
             search={byLabel ? `${q}/${[...onlyLabels].join(" ")}` : q}
             toNow={toNow}
@@ -3665,7 +3800,8 @@ export function App() {
           onDuplicate={canCreate && storedOf(menuOn) ? () => { const s = storedOf(menuOn); if (s) { setNotice(null); duplicate(s, menuOn.value)(withTravelOf(s, menuOn.day, draftOf(withFrom(s), s.private ? "me" : "everyone"))); } } : undefined}
           onMove={menuOn.readOnly || menuOn.repeating ? undefined : (to) => change(menuOn.id, to)}
           onDelete={mayDelete(menuOn) ? () => deleteHere(menuOn.id) : undefined}
-          label={labels.state !== "ready" ? undefined : { labels, now: labelOf(menuOn), onManage: () => setLabelsOpen(true), onPick: (label) => { const s = storedOf(menuOn); return s && putLabel(s, label).catch((e) => setNotice(explain(e))); } }} />
+          label={labels.state !== "ready" ? undefined : { labels, now: labelOf(menuOn), onManage: () => setLabelsOpen(true), onPick: (label) => { const s = storedOf(menuOn); return s && putLabel(s, label).catch((e) => setNotice(explain(e))); } }}
+          onPick={view === "river" ? undefined : () => picked.toggle(menuOn.id)} />
       )}
       {awayAt && awayOpen && <AwayCard item={awayOpen} at={awayAt} hour12={hour12} clash={clash.get(awayOpen.key)} onClose={() => setAwayAt(null)} onOpen={() => { setAwayAt(null); others.open(awayOpen); }} />}
       {labelsOpen && <LabelsDialog labels={labels} used={labelsUsed()} onUndo={labelBack} onClose={() => setLabelsOpen(false)} />}
@@ -3732,6 +3868,12 @@ export function App() {
         held={(isPrivate) => (isPrivate ? ps : rs).entries.length} explain={explain} say={(text, wrong) => { setNotice(wrong ? text : null); setInfo(wrong ? null : text); }} />
       {printing && <PrintDialog view={view === "river" ? "day" : view} at={showsToday ? now : anchor} stored={stored} shared={scope.kind !== "personal"} away={teamAway.all}
         keep={printKeep} filtered={q ? `Only events that match “${query.trim()}”` : only ? "Only this project’s events" : undefined} place={scope.label.project ?? scope.label.workspace} now={now} hour12={hour12} weekStart={weekStart} onClose={() => setPrinting(false)} />}
+      {picked.items.length > 0 && <PickBar items={picked.items} canCopy={canCreate} onAct={actPicked} onClear={picked.clear} />}
+      {pickAct && picked.items.length > 0 && <PickDialog key={pickAct} act={pickAct} items={picked.items} now={now} hour12={hour12}
+        hasPeople={scope.kind !== "personal" && sharedCopies === "everyone" && picked.items.some((o) => !o.private && o.value.attendees.length > 0)}
+        audience={scope.kind !== "personal" && picked.items.some((o) => !o.private && !o.readOnly) ? everyone : null}
+        onDo={(days, keep) => doPicked(pickAct, days, keep)} onClose={() => setPickAct(null)} />}
+      {usualOpen && minds && <UsualDialog minds={minds} hour12={hour12} onUsual={setUsual} onClose={() => setUsualOpen(false)} />}
       {moving === "export" && <ExportDialog all={stored.length} coming={stored.filter((s) => !isPast(s.value, todayStart)).length} onExport={exportEvents} onClose={() => setMoving(null)} />}
       {open?.mode === "line" && labs.typeEvent && (
         <TypeEventLine base={plainDraft} names={otherNames} now={now} weekStart={weekStart} hour12={hour12}
@@ -3757,6 +3899,7 @@ export function App() {
           elsewhere={elsewhere}
           several={several(open)} said={open.sent?.said} sent={!!open.sent || !!open.follows} apps={apps} onOpenOrigin={openOrigin} onReadyThere={readyThere(open)}
           alsoThen={alsoThen(false)}
+          remind={remindFor()}
           keptThen={keptThen}
           onClose={() => closeNew(open)}
         />
@@ -3826,6 +3969,7 @@ export function App() {
           onSend={(value, on) => void sendEvent(editing, value, open.day, on)} onToTask={taskLine ? undefined : (value) => void eventOnTask(editing, value.title, open.day)}
           onToProject={canAddToProject ? () => { if (addToProject([{ id: projectKey(editing), title: editing.value.title }])) setNotice("This event can’t go in a project."); } : undefined}
           keptThen={editing.private ? undefined : keptThen}
+          remind={remindFor(editing, open.day, open.days)}
           manyAway={manyThen ? `${mostAwaySaid(manyThen)} on ${dayLabel(meeting.start)}.` : undefined}
           alsoThen={askingWho?.mine?.answer === "no" ? undefined : alsoThen(editing.private)}
           onClose={() => setOpen(null)}

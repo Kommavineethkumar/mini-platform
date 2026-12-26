@@ -43,6 +43,8 @@ export interface Draft {
   visibility: Visibility;
   /** Where the event came from, when another app sent it. The person can take it out. */
   from?: Origin | undefined;
+  /** When this person is reminded of it, as ownRemind.ts writes it ("none", "10,1440"); left out for the usual. Never on the event itself, which others may see. */
+  remind?: string | undefined;
 }
 
 const two = (n: number) => String(n).padStart(2, "0");

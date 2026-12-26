@@ -104,6 +104,8 @@ export interface WeekGridProps {
   turnout?: ((o: Occurrence) => Turnout | undefined) | undefined;
   /** Blocks being chosen and not added yet ("Block out my week"): drawn where they would be, and the first one brought into sight. */
   planned?: readonly Ghost[] | undefined;
+  /** What an event with reminders of its own says (ownRemind.ts); null for any other. */
+  remindSaid?: ((o: Occurrence) => string | null) | undefined;
   /** This person leads it (turns.ts). */
   leads?: ((o: Occurrence) => boolean) | undefined;
   /** The person's own label for it (labels.ts). */
@@ -151,7 +153,7 @@ function Load({ of: load }: { of: DayLoad | undefined }) {
   );
 }
 
-export function WeekGrid({ days, hourPx = HOUR_PX, entries: events, toNow, overlays, marks, onOpenMark, away, onOpenAway, clash, sharedMilestones, now, hour12, readOnly, solo, draftAudience, onOpen, onOpenItem, onOpenDay, onCreate, onChange, onTimingConflict, secondClock, loads, hours, turnout, leads, labelOf, travel, whoIsAway, kept = [], rootRef, search = "", ghosts, moving, planned, onLeaveOut, taskSaid }: WeekGridProps) {
+export function WeekGrid({ remindSaid, days, hourPx = HOUR_PX, entries: events, toNow, overlays, marks, onOpenMark, away, onOpenAway, clash, sharedMilestones, now, hour12, readOnly, solo, draftAudience, onOpen, onOpenItem, onOpenDay, onCreate, onChange, onTimingConflict, secondClock, loads, hours, turnout, leads, labelOf, travel, whoIsAway, kept = [], rootRef, search = "", ghosts, moving, planned, onLeaveOut, taskSaid }: WeekGridProps) {
   const px = (minutes: number) => (minutes / 60) * hourPx;
   const entries = useMemo(() => (ghosts?.length ? [...events, ...ghosts] : events), [events, ghosts]);
   const proposed = useMemo(() => new Set(ghosts?.map((g) => g.id)), [ghosts]);
@@ -469,7 +471,8 @@ export function WeekGrid({ days, hourPx = HOUR_PX, entries: events, toNow, overl
     // The marks are drawn as icons; what they mean is in the label, so the grid never says it with a symbol alone.
     const leading = status !== "past" && !!leads?.(occ), label = labelOf?.(occ);
     const { way } = b.value, where = whereOf(v);
-    const said = [labelSaid(label), where ? `at ${where}` : null, way ? waySaid(v, way, hour12) : null, leading ? "you lead this one" : null, repeatSaid(v), occ.private ? "only you can see it" : null, v.live ? "live in Mini" : null, task?.words.toLowerCase() ?? null, other ? spanIn(v, other, hour12) : null, coming, cant ? CANT.toLowerCase() : null, asks && who ? askSaid(who) : null, clashes ? `${clashes.charAt(0).toLowerCase()}${clashes.slice(1)}` : null].filter(Boolean);
+    const bell = ghost || status === "past" ? null : remindSaid?.(occ) ?? null;
+    const said = [labelSaid(label), where ? `at ${where}` : null, way ? waySaid(v, way, hour12) : null, leading ? "you lead this one" : null, repeatSaid(v), occ.private ? "only you can see it" : null, v.live ? "live in Mini" : null, bell?.toLowerCase() ?? null, task?.words.toLowerCase() ?? null, other ? spanIn(v, other, hour12) : null, coming, cant ? CANT.toLowerCase() : null, asks && who ? askSaid(who) : null, clashes ? `${clashes.charAt(0).toLowerCase()}${clashes.slice(1)}` : null].filter(Boolean);
     const marks = [repeatSaid(v), occ.private ? "Only me" : null, v.live ? "Live in Mini" : null].filter(Boolean);
     return (
       <div
@@ -506,11 +509,12 @@ export function WeekGrid({ days, hourPx = HOUR_PX, entries: events, toNow, overl
         >
           <span class="ev-title">
             <Icon name={ghost && !goes ? "kanban" : iconFor(v)} size={12} /><span class="t">{v.title}</span>
-            {!ghost && (occ.repeating || occ.private || v.live || task || clashes || (asks && size !== "md")) && (
+            {!ghost && (occ.repeating || occ.private || v.live || bell || task || clashes || (asks && size !== "md")) && (
               <span class="marks" aria-hidden="true">
                 {occ.repeating && <Icon name="sync" size={12} />}
                 {occ.private && <Icon name="lock" size={12} />}
                 {v.live && <Icon name="play" size={12} />}
+                {bell && <span class="task-mark" title={bell}><Icon name="bell" size={12} /></span>}
                 {clashes && <ClashMark words={clashes} />}
                 {task && <span class="task-mark" title={task.words}><Icon name={task.done ? "check" : "kanban"} size={12} /></span>}
                 {asks && who && size !== "md" && <span class="ask-mark" title={askWords(who)}><Icon name="mail" size={12} /></span>}
@@ -589,7 +593,8 @@ export function WeekGrid({ days, hourPx = HOUR_PX, entries: events, toNow, overl
   const wholeBar = ({ o, from, to, row, before, after }: Bar) => {
     const v = o.value, locked = o.readOnly, who = turnout?.(o), cant = who?.mine?.answer === "no", label = labelOf?.(o);
     const dragging = gesture?.kind === "move" && gesture.live && gesture.id === o.id;
-    const more = [labelSaid(label), repeatSaid(v), o.private ? "only you can see it" : null, cant ? CANT.toLowerCase() : null, who?.asks && v.end > now ? askSaid(who) : null].filter(Boolean).join(", ");
+    const bell = v.end > now ? remindSaid?.(o) ?? null : null;
+    const more = [labelSaid(label), repeatSaid(v), bell?.toLowerCase() ?? null, o.private ? "only you can see it" : null, cant ? CANT.toLowerCase() : null, who?.asks && v.end > now ? askSaid(who) : null].filter(Boolean).join(", ");
     return (
       <button key={o.id} type="button" class={`whole-ev ${v.kind} ${statusOf(v, now)}${cant ? " cant" : ""}${label ? " labelled" : ""}${dragging ? " dragging" : ""}${before ? " from-before" : ""}${after ? " runs-on" : ""}`}
         style={{ ...paint(label), gridColumn: `${from + 1} / ${to + 2}`, gridRow: row + 1 }} data-event={o.eventId} data-occ={o.id}
@@ -607,7 +612,7 @@ export function WeekGrid({ days, hourPx = HOUR_PX, entries: events, toNow, overl
           onChange(o.id, movedDays(v, e.key === "ArrowLeft" ? -1 : 1));
         }}>
         {v.kind !== "meeting" && <Icon name={KIND_ICON[v.kind]} size={11} />}<span class="t">{v.title}</span>
-        {(o.repeating || o.private) && <span class="marks" aria-hidden="true">{o.repeating && <Icon name="sync" size={10} />}{o.private && <Icon name="lock" size={10} />}</span>}
+        {(o.repeating || o.private || bell) && <span class="marks" aria-hidden="true">{bell && <Icon name="bell" size={10} />}{o.repeating && <Icon name="sync" size={10} />}{o.private && <Icon name="lock" size={10} />}</span>}
       </button>
     );
   };

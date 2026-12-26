@@ -1481,3 +1481,44 @@ a.where-map:hover { color: var(--ink); }
 .clash-done { display: flex; align-items: center; gap: var(--sp-15); margin: 0; padding: var(--sp-1) var(--sp-2); border-radius: var(--r-sm); background: var(--fill); font-size: var(--fs-sm); }
 .clash-done:empty { display: none; }
 .clash-done span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+/* ---------------------------------------------------------------- reminders of an event's own (RemindLine.tsx) */
+.remind-said { display: inline-flex; align-items: center; gap: var(--sp-1); min-width: 0; font-variant-numeric: tabular-nums; }
+.remind-said > svg { flex: none; }
+.remind-body { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-25); min-width: 0; }
+.remind-body > .mini-seg { max-width: 100%; }
+.event-form .remind-body .when-said, .remind-dialog .when-said { margin: 0; color: var(--muted); font-size: var(--fs-sm); }
+.remind-times { display: flex; flex-direction: column; gap: var(--sp-2); width: 100%; min-width: 0; }
+.remind-picks { display: flex; flex-wrap: wrap; gap: var(--sp-15); font-variant-numeric: tabular-nums; }
+.remind-picks .btn[aria-pressed="true"] { font-weight: var(--fw-semibold); }
+.remind-picks .btn[aria-pressed="false"] { color: var(--ink2); }
+.remind-other { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 9em), 1fr)); gap: var(--sp-2); align-items: end; padding: var(--sp-25); border: 1px solid var(--hair); border-radius: var(--r-md); }
+.remind-add { display: inline-flex; gap: var(--sp-1); padding-block-end: var(--sp-05); }
+.remind-usual { display: flex; flex-direction: column; gap: var(--sp-2); width: 100%; box-sizing: border-box; padding-inline-start: var(--sp-3); border-inline-start: 2px solid var(--hair); }
+.remind-off { display: flex; flex-direction: column; gap: var(--sp-2); width: 100%; box-sizing: border-box; padding: var(--sp-25) var(--sp-3); border-radius: var(--r-md); background: var(--hover); font-size: var(--fs-sm); }
+.remind-off p { margin: 0; }
+.remind-off > span { display: flex; flex-wrap: wrap; gap: var(--sp-15); }
+.remind-dialog { display: flex; flex-direction: column; gap: var(--sp-4); }
+.remind-dialog section { display: flex; flex-direction: column; gap: var(--sp-2); }
+.remind-dialog h3 { margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); }
+.remind-now button { padding: 0; border: 0; border-radius: var(--r-sm); background: none; font: inherit; color: var(--ink); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.remind-now button:hover { background: var(--hover); }
+.remind-now button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+/* ---------------------------------------------------------------- several events at once (PickEvents.tsx)
+   Picked is a ring and a tick, not a colour alone. The bar stands under the schedule, so it covers no event. */
+.schedule-app button[data-picked="true"] { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.schedule-app button[data-picked="true"]::after { content: "✓"; position: absolute; inset-block-start: 2px; inset-inline-end: 2px; display: grid; place-items: center; width: 16px; height: 16px; border-radius: var(--r-round); background: var(--ink); color: var(--ground); font-size: var(--fs-micro); line-height: 1; }
+.schedule-app.picking button[data-occ] { position: relative; cursor: pointer; }
+.schedule-app.picking button[data-picked="true"] .marks { visibility: hidden; }
+.schedule-app .pick-bar { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); width: fit-content; max-width: calc(100% - 2 * var(--sp-3)); box-sizing: border-box; margin: var(--sp-2) auto; padding: var(--sp-15) var(--sp-2) var(--sp-15) var(--sp-3); border: 1px solid var(--hair); border-radius: var(--r-lg); background: var(--ground); color: var(--ink); box-shadow: var(--pop-shadow); }
+.pick-n { display: inline-flex; align-items: center; gap: var(--sp-1); margin-inline-end: var(--sp-1); font-size: var(--fs-sm); font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; }
+.pick-locked { color: var(--muted); font-weight: var(--fw-regular); }
+.pick-form { display: flex; flex-direction: column; gap: var(--sp-3); }
+.pick-form p { margin: 0; font-size: var(--fs-sm); }
+.pick-to { font-variant-numeric: tabular-nums; }
+.pick-list { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; border: 1px solid var(--hair); border-radius: var(--r-md); font-size: var(--fs-sm); }
+.pick-list li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 var(--sp-2); padding: var(--sp-15) var(--sp-25); }
+.pick-list li + li { border-top: 1px solid var(--hair); }
+.pick-list .t { min-width: 0; overflow-wrap: anywhere; font-weight: var(--fw-semibold); }
+.pick-list .when { color: var(--muted); font-variant-numeric: tabular-nums; }
+.pick-all { display: flex; align-items: center; gap: var(--sp-1); color: var(--ink2); }
+@container sched-app (max-width: 440px) { .schedule-app .pick-bar { gap: var(--sp-1); padding-inline-start: var(--sp-2); } .schedule-app .pick-bar :is(.btn, .pick-n) > svg { display: none; } }

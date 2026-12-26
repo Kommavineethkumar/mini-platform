@@ -8,14 +8,16 @@
 //  - a series keeps its clock time across a daylight-saving change, so it is written in this device's time zone by
 //    name (`TZID`). No VTIMEZONE block is written: the name is an IANA one, which the calendars people use know.
 import {
-  KINDS, LIMITS, addDays, atMinute, dayFromKey, dayKey, daysBetween, eventProblem, isJoinLink, isWeekend, lastDay, minuteOfDay, startOfDay,
+  DAY_MINUTES, KINDS, LIMITS, MINUTE, addDays, atMinute, dayFromKey, dayKey, daysBetween, eventProblem, isJoinLink, isWeekend, lastDay, minuteOfDay, startOfDay,
   type EventKind, type Person, type ScheduleEvent,
 } from "./model";
 import { cleanWhere, splitWhere } from "./where";
+import { cleanTimes, ownFor, type Own } from "./ownRemind";
+import { isWholeDays } from "./wholeDays";
 import { ianaZone } from "./zoneNames";
 import { zonedInstant } from "./zoneTime";
 
-export interface IcsEvent { id: string; value: ScheduleEvent }
+export interface IcsEvent { id: string; value: ScheduleEvent; /** When to be reminded (VALARM). For the person whose calendar it is alone, so it is not on the event. */ remind?: Own }
 export interface IcsSkipped { title: string; reason: string }
 export interface IcsRead {
   events: IcsEvent[];
@@ -105,11 +107,43 @@ function personLine(name: "ORGANIZER" | "ATTENDEE", p: Person): string {
   return `${name};CN=${param(p.name)}:${PERSON_URN}${encodeURIComponent(p.id)}`;
 }
 
+/** A VALARM for each reminder of its own. "None" has no word in a calendar file, and what is usual is not said. */
+function alarmLines(e: ScheduleEvent, remind: Own | undefined): string[] {
+  return (ownFor(remind, isWholeDays(e))?.times ?? []).flatMap((n) => {
+    const m = Math.abs(n), days = Math.floor(m / DAY_MINUTES), hours = Math.floor((m % DAY_MINUTES) / 60), left = m % 60;
+    const clock = `${hours ? `${hours}H` : ""}${left ? `${left}M` : ""}`;
+    return ["BEGIN:VALARM", "ACTION:DISPLAY", `DESCRIPTION:${escapeText(e.title)}`, `TRIGGER:${n > 0 ? "-" : ""}P${days ? `${days}D` : ""}${clock ? `T${clock}` : days ? "" : "T0M"}`, "END:VALARM"];
+  });
+}
+/** The reminders a VEVENT asks for; undefined when it asks for none, or in a way that means nothing here (after the start, by the second). */
+function remindFrom(alarms: readonly Line[][], e: ScheduleEvent): Own | undefined {
+  const whole = isWholeDays(e), times = alarms.flatMap((lines) => {
+    const t = lines.find((l) => l.name === "TRIGGER"), action = lines.find((l) => l.name === "ACTION")?.value.trim().toUpperCase();
+    // Apple writes one that never rings, far in the past, for an event without a reminder.
+    if (!t || action === "NONE") return [];
+    let before: number;
+    if (/^\d{8}T/.test(t.value.trim())) {
+      let at: Moment | null = null;
+      try { at = momentOf(t.value, t.params); } catch { /* a zone nobody here knows */ }
+      if (!at) return [];
+      before = (e.start - at.ts) / MINUTE;
+    } else {
+      const value = t.value.trim(), length = durationOf(value.replace(/^[-+]/, ""));
+      if (length === null) return [];
+      const from = (t.params.RELATED ?? "").toUpperCase() === "END" ? (e.end - e.start) / MINUTE : 0;
+      before = (value.startsWith("-") ? 1 : -1) * (length / MINUTE) - from;
+    }
+    return [Math.round(before)];
+  });
+  const kept = cleanTimes(times, whole);
+  return kept.length ? { times: kept, ...(whole ? { whole: true as const } : {}) } : undefined;
+}
+
 /** The events as one calendar file. `now` stamps each event (DTSTAMP). */
 export function toIcs(events: IcsEvent[], o: { now: number }): string {
   const zone = localZone();
   const lines: string[] = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Mini//Schedule//EN", "CALSCALE:GREGORIAN"];
-  for (const { id, value: e } of events) {
+  for (const { id, value: e, remind } of events) {
     const series = (e.repeat ?? "none") !== "none";
     const allDay = isMidnight(e.start) && isMidnight(e.end);
     const zoned = series && !allDay && zone !== undefined;
@@ -128,7 +162,7 @@ export function toIcs(events: IcsEvent[], o: { now: number }): string {
     if (where) lines.push(`LOCATION:${escapeText(where)}`);
     if (notes) lines.push(`DESCRIPTION:${escapeText(notes)}`);
     if (e.link) lines.push(`URL:${e.link}`);
-    lines.push(personLine("ORGANIZER", e.host), ...e.attendees.map((p) => personLine("ATTENDEE", p)), `X-MINI-KIND:${e.kind}`, "END:VEVENT");
+    lines.push(personLine("ORGANIZER", e.host), ...e.attendees.map((p) => personLine("ATTENDEE", p)), `X-MINI-KIND:${e.kind}`, ...alarmLines(e, remind), "END:VEVENT");
   }
   lines.push("END:VCALENDAR");
   return `${lines.map(foldLine).join("\r\n")}\r\n`;
@@ -480,6 +514,9 @@ export function parseIcs(text: string, o: { host: Person }): IcsRead | { problem
   const oneDates: Line[][] = [];
   const titleOf = (lines: Line[]) => unescapeText(lines.find((l) => l.name === "SUMMARY")?.value ?? "").replace(/\s+/g, " ").trim().slice(0, LIMITS.title) || "Untitled event";
   let current: Line[] | null = null;
+  /** The alarms of the event being read, and the one that is open. */
+  let alarms: Line[][] = [], alarm: Line[] | null = null;
+  const alarmsOf = new Map<Line[], Line[][]>();
   /** Inside a VALARM or another part of an event: its lines are not the event's. */
   let nested = 0;
   let found = 0;
@@ -489,14 +526,16 @@ export function parseIcs(text: string, o: { host: Person }): IcsRead | { problem
     const what = line.value.trim().toUpperCase();
     if (current === null) {
       if (line.name === "X-WR-CALNAME" && out.name === undefined) out.name = unescapeText(line.value).replace(/\s+/g, " ").trim().slice(0, 120) || undefined;
-      if (line.name === "BEGIN" && what === "VEVENT") { current = []; nested = 0; }
+      if (line.name === "BEGIN" && what === "VEVENT") { current = []; nested = 0; alarms = []; alarm = null; }
       continue;
     }
-    if (line.name === "BEGIN") { nested++; continue; }
-    if (line.name === "END" && nested > 0) { nested--; continue; }
-    if (line.name !== "END") { if (nested === 0) current.push(line); continue; }
+    if (line.name === "BEGIN") { nested++; if (what === "VALARM" && nested === 1 && alarms.length < 20) { alarm = []; alarms.push(alarm); } continue; }
+    if (line.name === "END" && nested > 0) { nested--; if (nested === 0) alarm = null; continue; }
+    if (line.name !== "END") { if (nested === 0) current.push(line); else if (nested === 1) alarm?.push(line); continue; }
     const lines = current;
     current = null;
+    if (alarms.length) alarmsOf.set(lines, alarms);
+    const reminds = (value: ScheduleEvent, of = lines) => { const remind = remindFrom(alarmsOf.get(of) ?? [], value); return remind ? { remind } : {}; };
     if (what !== "VEVENT") { out.skipped.push({ title: titleOf(lines), reason: "The file ends in the middle of it." }); continue; }
     if (++found > ICS_LIMITS.events) {
       out.skipped.push({ title: titleOf(lines), reason: `The file has more than ${ICS_LIMITS.events} events. Import the rest from a smaller file.` });
@@ -516,7 +555,7 @@ export function parseIcs(text: string, o: { host: Person }): IcsRead | { problem
           const value = { ...read.value, start: daysLater(read.value.start, d.shift), end: daysLater(read.value.end, d.shift) };
           // A day that would first come round after the last one never happens.
           if (eventProblem(value)) continue;
-          out.events.push({ id: `${read.id}-${d.code.toLowerCase()}`, value });
+          out.events.push({ id: `${read.id}-${d.code.toLowerCase()}`, value, ...reminds(value) });
           series.set(uid, { all: [...(series.get(uid)?.all ?? []), value], start: read.value.start, written: lines.find((l) => l.name === "DTSTART") });
         }
         continue;
@@ -526,7 +565,7 @@ export function parseIcs(text: string, o: { host: Person }): IcsRead | { problem
     if ("reason" in read) { found--; out.skipped.push({ title: titleOf(lines), reason: read.reason }); continue; }
     if (seen.has(read.id)) { found--; out.skipped.push({ title: read.value.title, reason: "The file lists it more than once." }); continue; }
     seen.add(read.id);
-    out.events.push({ id: read.id, value: read.value });
+    out.events.push({ id: read.id, value: read.value, ...reminds(read.value) });
     if (read.value.repeat) series.set(unescapeText(lines.find((l) => l.name === "UID")?.value ?? "").trim(), { all: [read.value], start: read.value.start, written: lines.find((l) => l.name === "DTSTART") });
     if (read.shortened) out.shortened++;
   }
@@ -546,7 +585,8 @@ export function parseIcs(text: string, o: { host: Person }): IcsRead | { problem
     if (day !== null) for (const e of whole) e.skipped = [...new Set([...(e.skipped ?? []), day])].sort();
     if (!read) continue;
     seen.add(id);
-    out.events.push({ id, value: read.value });
+    const remind = remindFrom(alarmsOf.get(lines) ?? [], read.value);
+    out.events.push({ id, value: read.value, ...(remind ? { remind } : {}) });
     if (read.shortened) out.shortened++;
   }
   if (current !== null) out.skipped.push({ title: titleOf(current), reason: "The file ends in the middle of it." });
