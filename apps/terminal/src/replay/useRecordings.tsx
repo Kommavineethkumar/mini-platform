@@ -127,6 +127,8 @@ export function useRecordings(deps: RecordingsDeps): Recordings {
       const rec = new Recorder(term.cols, term.rows, () => performance.now(), (why) => finish(id, why));
       const box = document.createElement("div");
       box.className = "rec-box";
+      // A press on it is not the start of a selection in the terminal below.
+      for (const e of ["mousedown", "click", "contextmenu"]) box.addEventListener(e, (ev) => { ev.stopPropagation(); });
       s.el.appendChild(box);
       running.set(id, { rec, box, session: s, timer: setInterval(() => { if (!rec.check()) draw(id); }, 1000) });
       s.tap = { output: (b) => rec.output(b), wipe: () => rec.wipe(), resized: (c, r) => rec.resize(c, r), over: (why) => finish(id, why) };

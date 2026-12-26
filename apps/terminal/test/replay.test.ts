@@ -2,6 +2,7 @@ import { Terminal } from "@xterm/xterm";
 import { describe, expect, it } from "vitest";
 import { EVENTS_MAX, readCast, writeCast } from "../src/replay/cast";
 import { covered } from "../src/replay/cover";
+import { Player } from "../src/replay/player";
 import { dataKey, dropKept, KEPT_MAX, KEPT_SIZE, keep, LIST_KEY, listKept, type Meta, renameKept } from "../src/replay/kept";
 import { Recorder, SIZE_MAX, TIME_MAX } from "../src/replay/record";
 import { drawScreen } from "../src/replay/snapshot";
@@ -12,6 +13,7 @@ import { clock, coveredWords, fileName, spoken } from "../src/replay/words";
 const TOKEN = "ghp_abcdefghijklmnopqrstuvwxyz0123456789";
 const o = (...parts: string[]): Event[] => parts.map((p, i) => [i / 10, "o", p]);
 const all = (e: readonly Event[]) => e.filter((x) => x[1] === "o").map((x) => x[2]).join("");
+// biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are what it looks for
 const plain = (s: string) => s.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, "");
 const cut = (s: string, n = 1) => s.match(new RegExp(`[\\s\\S]{1,${n}}`, "g")) ?? [];
 const cover = async (events: Event[], cols = 80, rows = 24) => covered(cleaned(events), cols, rows);
@@ -191,4 +193,42 @@ it("says time, and what was covered", () => {
   expect([spoken(0), spoken(65), spoken(3600)]).toEqual(["0 seconds", "1 minute 5 seconds", "1 hour"]);
   expect(coveredWords(2)).toBe("2 values that look like secrets are covered. This check can miss some, so look through the recording before you share it.");
   expect(fileName("~/shop: npm test", new Date(2026, 11, 26, 9, 5).getTime())).toBe("shop-npm-test-20261226-0905.cast");
+});
+
+describe("the player", () => {
+  const run = async (events: Event[], length: number) => {
+    const term = new Terminal({ cols: 80, rows: 5, allowProposedApi: true });
+    let now = 0, next: (() => void) | null = null;
+    const held: boolean[] = [];
+    const p = new Player(term, events, { cols: 20, rows: 5 }, timeline(events, length, false), { changed: () => {}, hold: (on) => held.push(on) }, { now: () => now, frame: (fn) => { next = fn; return 1; }, cancel: () => { next = null; } });
+    const settle = () => new Promise<void>((r) => { const wait = () => (p.busy ? setTimeout(wait, 1) : r()); wait(); });
+    const pass = async (ms: number) => { for (let t = 0; t < ms; t += 100) { now += 100; const fn = next; next = null; fn?.(); await settle(); } };
+    const screen = () => Array.from({ length: term.rows }, (_, y) => term.buffer.active.getLine(term.buffer.active.baseY + y)?.translateToString(true)).join("|").replace(/\|+$/, "");
+    await settle();
+    return { p, term, pass, settle, screen, held };
+  };
+  it("plays at its speed, stops at the end, and starts over from there", async () => {
+    const { p, pass, screen } = await run([[0, "o", "a"], [1, "o", "b"], [2, "o", "c"]], 3);
+    expect(screen()).toBe("a");
+    p.play(); await pass(1100); expect(screen()).toBe("ab");
+    p.speed = 4; await pass(600); expect([screen(), p.playing, p.at]).toEqual(["abc", false, 3]);
+    p.play(); expect(p.at).toBe(0); await pass(100); expect(screen()).toBe("a");
+    p.dispose();
+  });
+  it("goes back and forth, through a new size, always to the last place asked for", async () => {
+    const e: Event[] = [[0, "o", "\x1b[31mone\r\n"], [1, "r", "30x4"], [1, "m", "two"], [1, "o", "two\r\n"], [2, "o", "\x1b[2J\x1b[Hthree"]];
+    const { p, term, settle, screen } = await run(e, 3);
+    p.seek(3); p.seek(0.5); p.seek(1.5); await settle();
+    expect([screen(), term.cols, term.rows]).toEqual(["one|two", 30, 4]);
+    p.seek(0); await settle(); expect([screen(), term.cols, term.rows]).toEqual(["one", 20, 5]);
+    const c = timeline(e, 3, false).commands[0];
+    if (c) p.seekTo(c);
+    await settle(); expect([screen(), p.at]).toEqual(["one", 1]);
+  });
+  it("keeps the picture while a long stretch is drawn", async () => {
+    const { p, settle, held, screen } = await run([[0, "o", "a\r\n"], [1, "o", "line\r\n".repeat(60_000)], [2, "o", "end"]], 3);
+    p.seek(3); await settle();
+    expect(held).toEqual([true, false]);
+    expect(screen()).toContain("end");
+  });
 });

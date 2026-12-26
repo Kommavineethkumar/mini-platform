@@ -38,6 +38,7 @@ export function RecordingsList({ app, from }: { app: RecordingsApp; from?: strin
   const line = (i: Item) => [sizeWords(i.size), agoInline(i.at), i.foreign ? "from a file" : ""].filter(Boolean).join(" · ");
 
   return (
+    <>
     <Dialog class="recs" title="Recordings" sub="Play back what a terminal showed, or save it as a file to share." width={640} onClose={app.close} first={from ? `[data-rec="${from}"]` : "[data-rec], .mini-empty-panel .btn"}>
       <div class="recs-body" ref={body}>
         {app.gone && (
@@ -92,12 +93,13 @@ export function RecordingsList({ app, from }: { app: RecordingsApp; from?: strin
           <MenuItem icon="trash" danger onClick={() => { setMenu(null); void app.remove(pick.id); }}>Delete</MenuItem>
         </Popover>
       )}
-      {toSave && (
-        <Dialog title="Save this recording as a file?" width={440} onClose={() => { setSaving(null); goTo(toSave.id); }}
-          footer={<><Button onClick={() => app.show({ kind: "play", id: toSave.id })}>Look through it first</Button><span class="recs-gap" /><Button kind="primary" onClick={() => { setSaving(null); void app.save(toSave.id); goTo(toSave.id); }}>Save file</Button></>}>
-          <p class="recs-ask">{toSave.covered === null ? "This recording came from a file. Look through it before you share it." : coveredWords(toSave.covered)}</p>
-        </Dialog>
-      )}
     </Dialog>
+    {toSave && (
+      <Dialog title="Save this recording as a file?" width={440} onClose={() => { setSaving(null); goTo(toSave.id); }}
+        footer={<><Button onClick={() => app.show({ kind: "play", id: toSave.id })}>Look through it first</Button><span class="recs-gap" /><Button kind="primary" onClick={() => { setSaving(null); void app.save(toSave.id); goTo(toSave.id); }}>Save file</Button></>}>
+        <p class="recs-ask">{toSave.covered === null ? "This recording came from a file. Look through it before you share it." : coveredWords(toSave.covered)}</p>
+      </Dialog>
+    )}
+    </>
   );
 }

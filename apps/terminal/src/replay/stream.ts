@@ -13,7 +13,9 @@ export interface Heard {
   osc?(data: string): void;
 }
 
+// biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are what it looks for
 const TEXT = /[^\x00-\x1f\x7f-\x9f]+/y;
+// biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are what it looks for
 const TILL_END = /[^\x07\x18\x1a\x1b\x9c]+/y;
 const CSI_MAX = 256;
 const OSC_MAX = 16 * 1024;
@@ -115,6 +117,7 @@ function decode(b64: string): string | null {
 }
 
 /** What a mark in the player's list may be: one line, not too long, nothing that draws. */
+// biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are what it looks for
 export const oneLine = (s: string, max = 200): string => { const t = s.replace(/[\x00-\x1f\x7f-\x9f\u200b-\u200f\u2028-\u202e\u2066-\u2069]+/g, " ").trim(); return t.length > max ? `${t.slice(0, max - 1)}…` : t; };
 
 /** Output as it came, in; output that only draws, out. A command that starts (OSC 133 C) becomes a mark, with its words where the shell told them (OSC 7771). */

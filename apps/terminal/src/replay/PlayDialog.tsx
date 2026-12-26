@@ -33,20 +33,20 @@ export function PlayDialog({ app, id, note }: { app: RecordingsApp; id: string; 
   const when = item ? new Date(item.at).toLocaleString(undefined, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }) : "";
   const cast = got && "cast" in got ? got.cast : null;
   return (
-    <Dialog class="rply" title={item?.name ?? "Recording"} sub={item ? `${spoken(item.length)}, ${when}` : undefined} width={1040} onClose={app.close} first=".rply-play"
+    <Dialog class="rply" title={item?.name ?? "Recording"} sub={item ? `${spoken(item.length)}, ${when}` : undefined} width={1160} onClose={app.close} first=".rply-play"
       footer={<>
+        {item && cast && (note || item.covered !== null) && <p class="rply-note"><Icon name={note ? "info" : "shield"} size={16} /><span>{note ?? coveredWords(item.covered ?? 0)}</span></p>}
         <Button kind="ghost" onClick={back}>All recordings</Button>
         <span class="recs-gap" />
         {item && cast && (item.kept
           ? <span class="rply-kept" role="status"><Icon name="check" size={14} /> Kept in Terminal</span>
-          : <Button icon="box" disabled={item.size > KEPT_SIZE} title={item.size > KEPT_SIZE ? `Too large to keep in Terminal: over ${KEPT_SIZE / 1000} KB. Save it as a file.` : undefined} onClick={() => void app.keep(id)}>Keep in Terminal</Button>)}
+          : item.size > KEPT_SIZE
+            ? <span class="rply-kept">Too large to keep in Terminal</span>
+            : <Button icon="box" onClick={() => void app.keep(id)}>Keep in Terminal</Button>)}
         {item && cast && <Button icon="download" onClick={() => { setSaved(true); void app.save(id); }}>{saved ? "Save again" : "Save as file"}</Button>}
       </>}>
       {!got ? <EmptyPanel kind="loading" title="Opening the recording" /> : !cast ? <EmptyPanel kind="error" title="This recording can't be played" body={"error" in got ? got.error : ""} action={{ label: "All recordings", onClick: back }} announce /> : (
-        <>
-          {(note || item?.covered !== null) && <p class="rply-note" data-any={item?.covered ? "" : undefined}><Icon name={note ? "info" : "shield"} size={16} /><span>{note ?? coveredWords(item?.covered ?? 0)}</span></p>}
-          <Stage app={app} cast={cast} name={item?.name ?? "Recording"} theme={item?.theme ?? ""} />
-        </>
+        <Stage app={app} cast={cast} name={item?.name ?? "Recording"} theme={item?.theme ?? ""} />
       )}
     </Dialog>
   );
@@ -56,7 +56,7 @@ function Stage({ app, cast, name, theme }: { app: RecordingsApp; cast: Cast; nam
   const [skip, setSkip] = useState(chosen.skip);
   const line = useMemo(() => timeline(cast.events, cast.length, skip), [cast, skip]);
   const waits = useMemo(() => (skip ? line : timeline(cast.events, cast.length, true)).skipped >= 1, [cast, line, skip]);
-  const box = useRef<HTMLDivElement>(null), view = useRef<HTMLDivElement>(null), all = useRef<HTMLDivElement>(null);
+  const box = useRef<HTMLDivElement>(null), view = useRef<HTMLElement>(null), all = useRef<HTMLDivElement>(null);
   const player = useRef<Player | null>(null);
   const [, tick] = useState(0);
   const [said, setSaid] = useState("");
@@ -73,14 +73,29 @@ function Stage({ app, cast, name, theme }: { app: RecordingsApp; cast: Cast; nam
     // Nothing is typed here: the keys are the player's, and Tab goes past.
     term.attachCustomKeyEventHandler(() => false);
     if (term.textarea) { term.textarea.tabIndex = -1; term.textarea.setAttribute("aria-label", `Recording of ${name}`); }
-    const fit = () => {
-      const screen = host.querySelector<HTMLElement>(".xterm-screen"), w = screen?.offsetWidth ?? 0, h = screen?.offsetHeight ?? 0, size = term.options.fontSize ?? o.fontSize;
-      if (!w || !h) return;
-      const best = Math.min(o.fontSize, (size * (stage.clientWidth - 32)) / w, (size * (stage.clientHeight - 24)) / h), next = Math.max(FONT_MIN, Math.floor(best * 2) / 2);
-      if (next !== size) term.options.fontSize = next;
+    // As large as the person's own text, or as much smaller as it takes to show all of it. A cell is a whole number of pixels, so it is tried.
+    const measure = () => { const el = host.querySelector<HTMLElement>(".xterm-screen"); return { w: el?.offsetWidth ?? 0, h: el?.offsetHeight ?? 0 }; };
+    const fitIn = () => {
+      const style = getComputedStyle(stage), wide = stage.clientWidth - parseFloat(style.paddingLeft) * 2, tall = stage.clientHeight - parseFloat(style.paddingTop) * 2;
+      let size = term.options.fontSize ?? o.fontSize, is = measure();
+      if (!is.w || !is.h || !(wide > 0 && tall > 0)) return;
+      const best = Math.min((size * wide) / is.w, (size * tall) / is.h);
+      size = Math.max(FONT_MIN, Math.min(o.fontSize, Math.ceil(best * 2) / 2 + 0.5));
+      for (term.options.fontSize = size, is = measure(); size > FONT_MIN && (is.w > wide || is.h > tall); is = measure()) term.options.fontSize = size = Math.max(FONT_MIN, size - 0.5);
     };
-    fit();
-    const sized = term.onResize(fit), ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(fit);
+    fitIn();
+    // xterm draws no cursor before it has once had the keyboard, which then goes to Play.
+    term.focus();
+    all.current?.querySelector<HTMLElement>(".rply-play")?.focus({ preventScroll: true });
+    // A terminal too large to show whole: the row being written stays in sight, and the person can scroll while it is paused.
+    const follow = () => {
+      if (stage.scrollHeight <= stage.clientHeight + 1) return;
+      const row = host.offsetHeight / term.rows, y = host.offsetTop + term.buffer.active.cursorY * row;
+      if (y < stage.scrollTop) stage.scrollTop = Math.max(0, y - row);
+      else if (y + row * 2 > stage.scrollTop + stage.clientHeight) stage.scrollTop = y + row * 2 - stage.clientHeight;
+    };
+    const drawn = term.onWriteParsed(follow);
+    const sized = term.onResize(fitIn), ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(fitIn);
     ro?.observe(stage);
     let shown = 0, was = "", still: HTMLElement | null = null;
     const p = new Player(term, cast.events, cast, line, {
@@ -99,7 +114,7 @@ function Stage({ app, cast, name, theme }: { app: RecordingsApp; cast: Cast; nam
     player.current = p;
     tick((n) => n + 1);
     if (!reduced()) p.play();
-    return () => { p.dispose(); player.current = null; sized.dispose(); ro?.disconnect(); term.dispose(); };
+    return () => { p.dispose(); player.current = null; sized.dispose(); drawn.dispose(); ro?.disconnect(); term.dispose(); };
   }, [cast, colors]);
   useEffect(() => { player.current?.setLine(line); }, [line]);
 
@@ -140,11 +155,10 @@ function Stage({ app, cast, name, theme }: { app: RecordingsApp; cast: Cast; nam
   }, []);
 
   return (
-    <div class="rply-all" data-list={commands.length ? "" : undefined}>
+    <div class="rply-all" ref={all} data-list={commands.length ? "" : undefined}>
       <div class="rply-main">
         <div class="rply-stage" ref={box} style={{ background: colors.background }}>
-          <div class="rply-term" ref={view} role="group" aria-label={`What the terminal showed in ${name}`} />
-          {ended && at > 0 && <div class="rply-over"><Button kind="primary" icon="refresh" onClick={() => { setSaid(""); p?.restart(); all.current?.closest("[role=dialog]")?.querySelector<HTMLElement>(".rply-play")?.focus(); }}>Play again</Button></div>}
+          <section class="rply-term" ref={view} aria-label={`What the terminal showed in ${name}`} />
         </div>
         <div class="rply-time">
           <span aria-hidden="true">{clock(at)}</span>
@@ -155,7 +169,7 @@ function Stage({ app, cast, name, theme }: { app: RecordingsApp; cast: Cast; nam
         <div class="rply-keys">
           <div class="rply-go">
             {commands.length > 0 && <IconButton icon="left" label="Command before" shortcut="Shift+←" onClick={() => jump(-1)} />}
-            <Button kind="primary" icon={playing ? "pause" : "play"} class="rply-play" onClick={() => { setSaid(""); p?.toggle(); }}>{playing ? "Pause" : "Play"}</Button>
+            <Button kind="primary" icon={playing ? "pause" : "play"} class="rply-play" onClick={() => { setSaid(""); p?.toggle(); }}>{playing ? "Pause" : ended ? "Play again" : "Play"}</Button>
             {commands.length > 0 && <IconButton icon="right" label="Next command" shortcut="Shift+→" disabled={!p || !nextCommand(line, p.done, at, 1)} onClick={() => jump(1)} />}
             <IconButton icon="refresh" label="Start again" onClick={() => { setSaid(""); p?.restart(); }} />
           </div>
@@ -165,7 +179,7 @@ function Stage({ app, cast, name, theme }: { app: RecordingsApp; cast: Cast; nam
         <span class="sr-only" role="status">{said}</span>
       </div>
       {commands.length > 0 && (
-        <section class="rply-cmds" aria-label="Commands in this recording" ref={all}>
+        <section class="rply-cmds" aria-label="Commands in this recording">
           <h3>Commands</h3>
           <ol>
             {commands.map((c, i) => (

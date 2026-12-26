@@ -18,8 +18,7 @@ export interface PlayerHooks { changed(): void; /** A long stretch is being draw
 
 export class Player {
   at = 0;
-  /** How many events are on the screen. */
-  done = 0;
+  private drawn = 0;
   playing = false;
   speed = 1;
   private pending = 0;
@@ -35,6 +34,8 @@ export class Player {
   }
   get length(): number { return this.line.length; }
   get ended(): boolean { return this.at >= this.line.length; }
+  /** How many events are on the screen, or will be as soon as it is drawn. */
+  get done(): number { return this.want?.done ?? this.drawn; }
   get busy(): boolean { return this.pending > 0 || this.want !== null; }
 
   /** Long waits as they were, or shortened: the same moment, on another clock. */
@@ -72,7 +73,7 @@ export class Player {
       this.at = Math.min(this.line.length, this.at + passed * this.speed);
       const to = this.ended ? this.events.length : countAt(this.line, this.at);
       // A command gone to starts from its first line, though its output may have the same time.
-      if (to > this.done) this.go(to);
+      if (to > this.drawn) this.go(to);
       if (this.ended) this.playing = false;
       this.hooks.changed();
     }
@@ -82,12 +83,12 @@ export class Player {
   private go(done: number): void { this.want = { done }; this.run(); }
   private run(): void {
     if (this.pending || !this.want || this.over) return;
-    const to = this.want.done, back = to < this.done;
+    const to = this.want.done, back = to < this.drawn;
     this.want = null;
     let amount = 0;
-    for (let i = back ? 0 : this.done; i < to; i++) amount += this.events[i]?.[2].length ?? 0;
+    for (let i = back ? 0 : this.drawn; i < to; i++) amount += this.events[i]?.[2].length ?? 0;
     if (amount > LONG && !this.holding) { this.holding = true; this.hooks.hold?.(true); }
-    if (back) { this.term.reset(); this.term.resize(this.size.cols, this.size.rows); this.done = 0; }
+    if (back) { this.term.reset(); this.term.resize(this.size.cols, this.size.rows); this.drawn = 0; }
     let text = "";
     const flush = (then?: () => void) => {
       for (let i = 0; i < text.length || (then && i === 0); i += PIECE) {
@@ -97,8 +98,8 @@ export class Player {
       }
       text = "";
     };
-    for (; this.done < to; this.done++) {
-      const [, kind, data] = this.events[this.done] ?? [0, "m", ""];
+    for (; this.drawn < to; this.drawn++) {
+      const [, kind, data] = this.events[this.drawn] ?? [0, "m", ""];
       if (kind === "o") text += data;
       const size = kind === "r" ? sizeOf(data) : null;
       if (size) flush(() => this.term.resize(size.cols, size.rows));

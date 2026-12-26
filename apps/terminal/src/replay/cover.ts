@@ -15,7 +15,7 @@ const BLOCK = "█";
 const AGAIN_MIN = 8;
 const AGAIN_MAX = 100;
 
-const NONE = /^[\p{M}\u200b-\u200d\u2060\ufe00-\ufe0f]$/u;
+const NONE = /^(?:\p{M}|\p{Cf})$/u;
 const WIDE = /^(?:[\u1100-\u115f\u2e80-\u303e\u3041-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe6f\uff00-\uff60\uffe0-\uffe6]|\p{Emoji_Presentation})$/u;
 const widthOf = (ch: string): 0 | 1 | 2 => { const c = ch.charCodeAt(0); return c < 0x300 ? 1 : NONE.test(ch) ? 0 : WIDE.test(ch) ? 2 : 1; };
 
