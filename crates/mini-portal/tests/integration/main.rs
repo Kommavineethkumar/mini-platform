@@ -56,6 +56,7 @@ mod member_password_reset;
 mod member_restore;
 mod message_later;
 mod message_polls;
+mod thanks;
 mod messages;
 mod migrate_from_branches;
 mod migrate_from_main;

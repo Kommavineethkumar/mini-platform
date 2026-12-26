@@ -32,18 +32,37 @@ The side panels (`Layers`, `Comments`, `Chat`) share one header: the title and a
 
 ### Starting a board
 
-An empty board shows a card in the middle titled `Start your board`, with one main button and a row of starter layouts. `Add a sticky note` puts a sticky note in the middle of the view and opens it for typing. When shapes were copied or cut on this Canvas, `Paste 3 shapes` (or however many) stands beside it and puts them in the middle of the view; pressing `Mod+V` when nothing comes of it brings up a plain `Paste`, which reads the clipboard or says why it cannot. The four layout cards each add a ready-made arrangement made of ordinary shapes:
+An empty board shows a card in the middle titled `Start your board`, with one main button and a row of starter layouts. `Add a sticky note` puts a sticky note in the middle of the view and opens it for typing. When shapes were copied or cut on this Canvas, `Paste 3 shapes` (or however many) stands beside it and puts them in the middle of the view; pressing `Mod+V` when nothing comes of it brings up a plain `Paste`, which reads the clipboard or says why it cannot. The four layout cards each add a ready-made arrangement made of ordinary shapes, and `All 32 layouts…` opens the rest:
 
 | Layout | What it adds |
 | --- | --- |
 | `Brainstorm` | A `Brainstorm` title and six sticky notes in a grid. |
 | `Look back` | Three frames, `Went well`, `To improve` and `Next steps`, with two sticky notes in each. |
-| `Flow chart` | A short flowchart: `Start`, `First step`, `Decision`, `Next step` and `Done`, joined by arrows. |
+| `Flow chart` | A short flowchart: `Start`, `First step`, `Decision`, `Next step` and `Done`, joined by arrows, with `Another way` when the answer is `No`. |
 | `User journey` | Four stage headings (`Discover`, `Try`, `Buy`, `Use`) over three lanes (`Doing`, `Thinking`, `Feeling`), with a sticky note for each stage in each lane. |
 
 A layout goes in the middle of the view, or beside what is already there when the middle is taken, in front of everything else. It is added as one step (one `Undo` takes all of it away), it is shared with everyone on the board like anything drawn by hand, and its shapes are selected and brought into view once it is in. A layout that would take the board past its limit is refused whole with the board's usual message. Under the cards, a quiet line lists the keys for `Sticky note`, `Rectangle`, `Text` and the command menu.
 
-The layouts stay available after the first shape: `Start from a layout…` in `More` opens the same cards in a dialog, and the command menu has `Start from a layout…` and one `Add layout: …` command for each (`Add layout: Brainstorm` and so on). None of them is offered on a view-only board.
+The layouts stay available after the first shape: `Start from a layout…` in `More`, in the right-click menu of empty ground and in the command menu opens all of them. The command menu also has one `Add layout: …` command for each; the four above are always listed, and the others show when you type their name or another word for them. None of them is offered on a view-only board.
+
+#### All the layouts
+
+`Start from a layout…` shows every layout with a picture of what it puts on the board, drawn from its own shapes in the colours of the page.
+
+| Group | Layouts |
+| --- | --- |
+| Planning | `Week plan`, `Roadmap`, `Project brief`, `What to do first`, `Goals`, `What could go wrong` |
+| Workshops | `Brainstorm`, `Sort the ideas`, `From a problem to ideas`, `Where we stand`, `Choose together`, `Workshop plan` |
+| Diagrams | `Flow chart`, `Who does what`, `System map`, `Team chart`, `Decision tree`, `Loop`, `Why did it happen?` |
+| Research | `User journey`, `Who we make it for`, `What people told us`, `From facts to ideas`, `Compare with others`, `Try it out` |
+| Team rituals | `Look back`, `Daily check`, `How was your week?`, `First meeting`, `How we work together`, `Thank you`, `What we decided` |
+
+- Pick a group on the left, or type in the search. It finds a layout by its name and by other words people use for it, such as `swot`, `okr` or `standup`.
+- Press a card to see it larger beside the list, then `Add to the board`. A double press, or `Enter` on a card, adds it at once. The arrow keys go from card to card, and `Arrow down` in the search goes to the first one.
+- `Used last` on top has up to four layouts you used on this device.
+- On a narrow pane the groups are a menu, and a card opens its picture over the list, with `All layouts` to go back.
+
+The layouts your team shares are in the same dialog, at the top and under their own name on the left.
 
 #### Layouts your team shares
 
@@ -597,7 +616,7 @@ There are no section headings. The menu is one list. When the search box is empt
 | `Cut selection` (`Mod+X`) | You can edit and something is selected. |
 | `Paste` (`Mod+V`) | You can edit the board. |
 | `Select all` (`Mod+A`), `Select the next shape` (`Page Down`), `Select the previous shape` (`Page Up`) | The board has shapes. |
-| `Start from a layout…`, `Add layout: Brainstorm`, `Add layout: Look back`, `Add layout: Flow chart`, `Add layout: User journey` | You can edit the board. |
+| `Start from a layout…`, `Add layout: Brainstorm`, `Add layout: Look back`, `Add layout: Flow chart`, `Add layout: User journey`, and one for each other layout once you type a word for it | You can edit the board. |
 | `Save as a team layout…` (`Save as a layout…` in a personal workspace) | You can edit and something is selected. |
 | `Zoom to fit`, `Zoom in`, `Zoom out` | Always (except while presenting). |
 | `Make an app from this`, `Start a session about this`, `Ask the Agent about this`, `Send to…` | Something is selected (not while presenting). See [Hand-offs](#hand-offs-to-builder-and-creative-and-from-them). |
@@ -2098,6 +2117,7 @@ Canvas 0.3.0 added the line style of a connector, stored only on a connector tha
 | Save to Files | `apps/canvas/src/useSaveToFiles.tsx`, `SaveToFiles.tsx`, `saveFiles.ts`, `apps/files/src/made/` |
 | The right-click menu | `apps/canvas/src/BoardContextMenu.tsx`, `BoardView.tsx` |
 | Changing a shape's kind | `apps/canvas/src/reshape.ts` |
+| Layouts to start from | `apps/canvas/src/starterSet.ts` (what each is made of; add one there), `starters.ts` (finding them, putting one on the board), `LayoutGallery.tsx`, `LayoutPicture.tsx`, `recentLayouts.ts`; a team's own: `teamLayouts.ts`, `KeptLayouts.tsx` |
 | Text style | `apps/canvas/src/wordStyle.ts` (the fields), `wordLayout.ts` (where each word goes, lists), `wordOps.ts` (the choices), `WordsBar.tsx`, `WordsField.tsx`, `wordDraft.ts`, `wordCommands.ts` |
 | A frame round shapes, and off again | `apps/canvas/src/framing.ts`, `edits.ts` (`mixedStages`) |
 | Frame names | `apps/canvas/src/frameLabel.ts`, `usePointerInput.ts` (`shapeAt`), `BoardView.tsx` |

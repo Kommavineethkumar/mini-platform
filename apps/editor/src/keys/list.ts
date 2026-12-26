@@ -32,6 +32,7 @@ export const EDIT_KEYS: Groups = [
     { does: "Bookmark the line, or take the bookmark off", keys: "Shift+Alt+B" },
     { does: "Next bookmark, or the one before", keys: "Alt+F2 Shift+Alt+F2" },
     { does: "All bookmarks", keys: "Shift+F2" },
+    { does: "Focus reading: only the part you are in", keys: "Shift+Alt+R" },
     { does: "Pick another colour for the one at the cursor", keys: "Shift+Alt+P" },
     { does: "Go to the matching bracket", keys: "Mod+Shift+\\" },
     { does: "Fold or show the lines inside", keys: "Ctrl+Shift+[ Ctrl+Shift+]", mac: "Mod+Alt+[ Mod+Alt+]" },
