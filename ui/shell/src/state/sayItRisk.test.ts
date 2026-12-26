@@ -23,12 +23,12 @@ describe("a command that throws something away", () => {
     expect(commandRisky({ keywords: [] })).toBe(false);
   });
 
-  it("is planned as a review, says so, and confirming opens it in the bar instead of running it", () => {
+  it("is planned as a review, says so, and confirming puts its question instead of running it", () => {
     const plan = planFor("forget today's tape", cat);
     expect(plan?.kind).toBe("command");
     expect(plan?.gate).toBe("review");
     if (!plan) return;
-    expect(confirmLabel(plan)).toBe("Review in the bar");
+    expect(confirmLabel(plan)).toBe("Check it first");
     expect(gateLine(plan)).toContain("Voice alone never runs this");
     expect(stepOf(plan, cat)).toEqual({ kind: "review", action: "tape.forgetToday", title: "Forget today's desk history" });
   });

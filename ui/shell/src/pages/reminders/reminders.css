@@ -32,7 +32,7 @@
 .rem-again { flex: none; display: flex; align-items: center; gap: var(--sp-1); }
 .rem-edit { flex: 1; min-width: 0; display: grid; gap: var(--sp-2); padding: var(--sp-1) 0; }
 .rem-edit-when { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
-.rem-edit-when > .inp { flex: 0 1 164px; width: 164px; }
+.rem-edit-when > :is(.inp, .rem-day) { flex: 0 1 164px; width: 164px; }
 .rem-edit-when > .inp[type="time"] { flex-basis: 124px; width: 124px; }
 .rem-edit-when > .inp.rem-many { flex-basis: 76px; width: 76px; }
 /* One round button a day; the chosen ones are filled and heavier, so they are not told by their colour alone. */

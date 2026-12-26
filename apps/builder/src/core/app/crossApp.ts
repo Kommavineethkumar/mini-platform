@@ -174,12 +174,18 @@ const USE_RE = /(?<![\w$.])mini\s*(?:\?\.|\.)\s*(?:use|watch)\b/g;
 const USE_ONCE_RE = new RegExp(USE_RE.source);
 /** After `mini.use` or `mini.watch`: an opening bracket and one quoted string with no escapes or `${}`, then `,` or `)`. */
 const LITERAL_RE = /^\s*(?:\?\.)?\(\s*(?:"([^"\\\n]*)"|'([^'\\\n]*)'|`([^`\\$\n]*)`)\s*[,)]/;
+const QUOTED = "\\s*(?:\"([^\"\\\\\\n/]*)\"|'([^'\\\\\\n/]*)'|`([^`\\\\$\\n/]*)`)\\s*";
+const PAIR_RE = new RegExp(`^\\s*(?:\\?\\.)?\\(${QUOTED},${QUOTED}[,)]`);
 
 /** The actions `html` (an app's page) reads from. Derived from its script, as its capabilities are (permissions.ts). */
 export const usedActions = (html: string): UsedActions => namedCalls(html, USE_RE);
 
 /** What the calls that `call` (a global pattern) finds in the page's scripts, jobs and tools name first, as plain quoted text. Website data (webData.ts) is read the same way. */
-export function namedCalls(html: string, call: RegExp): UsedActions {
+export const namedCalls = (html: string, call: RegExp): UsedActions => named(html, call, LITERAL_RE);
+/** The same for calls that name two things, as `one/two`: a website API and its call (siteCalls.ts). */
+export const namedPairs = (html: string, call: RegExp): UsedActions => named(html, call, PAIR_RE);
+
+function named(html: string, call: RegExp, plain: RegExp): UsedActions {
   const ids: string[] = [];
   let dynamic = false;
   for (const script of html.matchAll(SCRIPT_RE)) {
@@ -190,8 +196,8 @@ export function namedCalls(html: string, call: RegExp): UsedActions {
       const rest = body.slice(m.index + m[0].length);
       // `mini.use` on its own (a test that it is there, as with `mini.notify`) reaches nothing.
       if (!/^\s*(?:\?\.)?\(/.test(rest)) continue;
-      const literal = LITERAL_RE.exec(rest);
-      const id = literal ? (literal[1] ?? literal[2] ?? literal[3] ?? "") : null;
+      const literal = plain.exec(rest);
+      const id = literal ? literal.slice(1).filter((x) => x !== undefined).join("/") : null;
       if (id === null) dynamic = true;
       else if (!ids.includes(id)) ids.push(id);
     }
@@ -272,8 +278,10 @@ export interface AskedUse {
   id: string;
   /** "List notes" when the catalog knows it, else the id. */
   title: string;
-  /** "Notes", or the site of website data (webCatalog.ts); empty when it is not known. */
+  /** "Notes", or the site of website data (webCatalog.ts) or of a website API (siteCalls.ts); empty when it is not known. */
   app: string;
+  /** It changes something there, and Mini asks each time. */
+  changes?: true;
 }
 
 /** The actions `next` reads from that `prev` (the app's page before this turn; absent for a new app) did not. */
@@ -298,10 +306,11 @@ export function usesSentence(asked: readonly AskedUse[]): string {
 
 /** The whole question before the app is kept: what it may read, and what an app with a setup for the Agent does there. */
 export function usesLine(asked: readonly AskedUse[]): string {
-  const reads = asked.filter((u) => !AGENT_WORK_IDS.includes(u.id)), agent = reads.length < asked.length;
+  const others = asked.filter((u) => !AGENT_WORK_IDS.includes(u.id)), agent = others.length < asked.length, reads = others.filter((u) => !u.changes), does = others.filter((u) => u.changes);
   return [
-    reads.length ? `This lets the app ${usesSentence(reads)}. It can only read, never change anything there.` : "",
-    agent ? `This lets the app show the Agent's work panel when it works by ${reads.length ? "the app's" : "this app's"} setup, with what you fill in and what came out, and fill in its boxes. It does not see the chat itself.` : "",
+    reads.length ? `This lets the app ${usesSentence(reads)}.${does.length ? "" : " It can only read, never change anything there."}` : "",
+    does.length ? `It ${reads.length ? "also " : ""}lets the app ${does.map((u) => `do "${u.title}"${u.app ? ` on ${u.app}` : ""}`).join(" and ")}. Mini asks you each time before that.` : "",
+    agent ? `This lets the app show the Agent's work panel when it works by ${others.length ? "the app's" : "this app's"} setup, with what you fill in and what came out, and fill in its boxes. It does not see the chat itself.` : "",
   ].filter(Boolean).join(" ");
 }
 

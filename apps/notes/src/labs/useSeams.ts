@@ -27,7 +27,7 @@ export function useSeamSources({ shownSel, taRef }: Pick<NotesRefs, "shownSel" |
 
 /** A paste, drop or quote that lands in the open note, and the seam's Undo / "Take the change" for it. */
 export function useSeamLandings(
-  { selRef, shownSel, draftRef, notesRef, taRef, readOnlyRef, conflictRef, deletingRef }: NotesRefs,
+  { selRef, shownSel, draftRef, notesRef, taRef, readOnlyRef, conflictRef, deletingRef, navigation }: NotesRefs,
   { viewScope, onInput, announce, sources }: { viewScope: "notes" | "trash"; onInput: (text: string) => void; announce: Announce; sources: Sources },
 ) {
   // Living seams, Undo one item (labs; src/seams.ts): a paste or drop that lands in the note being written is kept here,
@@ -111,10 +111,10 @@ export function useSeamLandings(
       const ta = taRef.current;
       const open = selRef.current;
       if (!ta || e.target !== ta || open.kind !== "note" || readOnlyRef.current) return null;
-      const noteId = open.id, before = ta.value;
+      const noteId = open.id, before = ta.value, nav = navigation.current;
       return () => {
-        const now = selRef.current;
-        if (taRef.current !== ta || now.kind !== "note" || now.id !== noteId) return null;
+        // If more than one edit or a note change intervened, the diff is not a safe Undo for this landing.
+        if (taRef.current !== ta || !ta.isConnected || selRef.current !== open || navigation.current !== nav + 1) return null;
         const edit = landedEdit(before, ta.value);
         return edit ? landings.current.add({ noteId, ...edit }) : null;
       };

@@ -306,6 +306,7 @@ describe("PourMenu", () => {
     act(() => back?.click());
     await frames(2);
     expect(poured).toHaveBeenCalledWith("the data");
+    expect(q('[role="status"]').textContent).toBe("Poured back Sticky note.");
     act(() => q<HTMLButtonElement>(".pour-pill").click());
     await frames(1);
     act(() => [...host.querySelectorAll<HTMLButtonElement>(".pour-chip")].find((b) => b.textContent === "Empty the pocket")?.click());

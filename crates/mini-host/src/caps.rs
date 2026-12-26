@@ -12,7 +12,7 @@ use mini_contract::{
 use serde_json::{json, Value};
 use std::sync::Arc;
 
-const BUILTIN: &[&str] = &["actions.invoke", "shell.views", "activity.read", "portal.api", "browser.data", "skills.write", crate::launcher::CAPABILITY, crate::everyday::CAPABILITY, crate::webdata::CAPABILITY];
+const BUILTIN: &[&str] = &["actions.invoke", "shell.views", "activity.read", "portal.api", "browser.data", "skills.write", crate::launcher::CAPABILITY, crate::everyday::CAPABILITY, crate::webdata::CAPABILITY, crate::webapi::CAPABILITY];
 const CAP_WAIT_MS: u64 = 120_000;
 pub(crate) const OPEN_HERE_EVENT: &str = "view.open.here";
 
@@ -306,6 +306,7 @@ async fn call_as(
         crate::launcher::CAPABILITY => crate::launcher::call(state, &app, &call, relay_session),
         crate::everyday::CAPABILITY => crate::everyday::call(state, &app, &call),
         crate::webdata::CAPABILITY => crate::webdata::call(state, &app, call).await,
+        crate::webapi::CAPABILITY => crate::webapi::call(state, &app, call).await,
         "browser.data" => Err(MiniError::new(
             ErrorCode::UnsupportedRole,
             "browser.data is reserved for the first-party Browser app and is not available yet.",
@@ -1009,7 +1010,7 @@ fn open_view_here(
 
 /// Validate and emit `view.open`.
 /// Core pages the shell can open for `appId: "core"` (settings may carry a sub-route, e.g. `settings/accounts`).
-const CORE_PAGES: [&str; 10] = ["commands", "settings", "library", "requests", "activity", "onboarding", "map", "reminders", "vault", "widgets"];
+const CORE_PAGES: [&str; 11] = ["commands", "settings", "library", "requests", "activity", "onboarding", "map", "progress", "reminders", "vault", "widgets"];
 
 /// The context a `view.open` targets (`args.context`, CONTRACT § 5 `openView`). Without one it is the caller's context.
 /// With one it must be a workspace the person has: a local workspace, or an account/org/workspace/project from the

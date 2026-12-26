@@ -264,6 +264,8 @@ export const SIDEBAR_GO = "sidebar.go";
 export const TOAST_GO = "toasts.go";
 /** Every widget as a sheet of cards (labs.widgetglance; frame/widgetGlanceCommands.ts). Bound only while the lab is on (state/shortcuts.ts). No app or system uses its key. */
 export const WIDGET_GLANCE = "widgetglance.toggle";
+/** The command bar listening for a spoken command (frame/sayItCommands.ts). Bound only while that is on (state/shortcuts.ts). No app or system uses its key. */
+export const SAY_COMMAND_KEY = "sayit.open";
 /** Back comes the pane closed last. The Browser, the Editor and the Terminal have the same key for a tab, and keep it (frame/runKeys.ts). */
 export const REOPEN_PANE = "reopenPane";
 export function platformKeys(os: Os): Readonly<Record<string, string>> {
@@ -284,6 +286,7 @@ export function platformKeys(os: Os): Readonly<Record<string, string>> {
     [TOAST_GO]: "Mod+Shift+,",
     [REOPEN_PANE]: "Mod+Shift+T",
     [WIDGET_GLANCE]: "Mod+Shift+'",
+    [SAY_COMMAND_KEY]: "Mod+Alt+Y",
     // The workspaces' keys with one more held: Alt on a Mac, Shift elsewhere.
     [PREV_SPACE]: mac ? "Ctrl+Alt+," : "Alt+Shift+,",
     [NEXT_SPACE]: mac ? "Ctrl+Alt+." : "Alt+Shift+.",
@@ -613,7 +616,7 @@ export const EXTRA_COMMANDS: CommandLike[] = [
   { name: "togglePalette", title: "Open the bar", sub: "Search every action, app and setting", keywords: ["palette", "command", "bar", "search"] },
   { name: "openLauncher", title: "All apps", sub: "Every installed app", keywords: ["apps", "launcher"] },
   { name: "openSettings", title: "Open Settings", sub: "Every setting, with search", keywords: ["settings", "preferences"] },
-  { name: "openShortcuts", title: "Keyboard shortcuts", sub: "The sheet of keys", keywords: ["keys", "shortcuts", "help"] },
+  { name: "openShortcuts", title: "Keyboard shortcuts", sub: "The map of every key that works where you are", keywords: ["keys", "shortcuts", "help", "map", "cheat sheet"] },
   { name: "toggleSidebar", title: "Show or hide the sidebar", keywords: ["sidebar", "hide", "show"] },
   { name: SIDEBAR_GO, title: "Go to the sidebar", sub: "Then the arrow keys and Enter; the same key goes back", keywords: ["sidebar", "side bar", "focus", "keyboard", "tabs", "list"] },
   { name: TOAST_GO, title: "Go to the notification", sub: "To its Undo or other button; the same key goes back", keywords: ["notification", "toast", "undo", "focus", "keyboard"] },

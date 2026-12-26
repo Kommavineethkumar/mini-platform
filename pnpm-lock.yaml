@@ -59,6 +59,9 @@ importers:
       '@mini/sdk':
         specifier: workspace:*
         version: link:../../sdk/js
+      '@mini/tables':
+        specifier: workspace:*
+        version: link:../../ui/tables
       '@mini/types':
         specifier: workspace:*
         version: link:../../sdk/types
@@ -449,6 +452,9 @@ importers:
       '@mini/kit':
         specifier: workspace:*
         version: link:../../ui/kit
+      '@mini/past':
+        specifier: workspace:*
+        version: link:../../ui/past
       '@mini/sdk':
         specifier: workspace:*
         version: link:../../sdk/js
@@ -1026,6 +1032,9 @@ importers:
       '@mini/types':
         specifier: workspace:*
         version: link:../../sdk/types
+      jsqr:
+        specifier: 1.4.0
+        version: 1.4.0
       preact:
         specifier: 10.29.8
         version: 10.29.8
@@ -1518,6 +1527,9 @@ importers:
       '@mini/types':
         specifier: workspace:*
         version: link:../../sdk/types
+      jsqr:
+        specifier: 1.4.0
+        version: 1.4.0
       preact:
         specifier: 10.29.8
         version: 10.29.8
@@ -1531,6 +1543,9 @@ importers:
       typescript:
         specifier: 5.9.3
         version: 5.9.3
+      uqr:
+        specifier: 0.1.3
+        version: 0.1.3
       vite:
         specifier: 7.3.7
         version: 7.3.7(@types/node@26.6.6)
@@ -1546,6 +1561,9 @@ importers:
       '@mini/kit':
         specifier: workspace:*
         version: link:../../ui/kit
+      '@mini/past':
+        specifier: workspace:*
+        version: link:../../ui/past
       '@mini/sdk':
         specifier: workspace:*
         version: link:../../sdk/js

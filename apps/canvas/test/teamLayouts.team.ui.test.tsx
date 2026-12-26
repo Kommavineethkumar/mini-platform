@@ -121,7 +121,7 @@ it("puts a teammate's layout on the board as plain shapes in one undo step, with
   await herLayouts("Sprint review");
   await mount();
   await openPicker();
-  expect(dialog()?.querySelectorAll(".starter-card")).toHaveLength(4);
+  expect(dialog()?.querySelectorAll(".gallery-card").length).toBeGreaterThan(4);
   expect(names()).toEqual(["Sprint review"]);
   expect(picks()[0]?.textContent).toMatch(/Asha · /);
   expect(picks()[0]?.querySelectorAll(".starter-sketch rect")).toHaveLength(2);
@@ -134,6 +134,20 @@ it("puts a teammate's layout on the board as plain shapes in one undo step, with
   await press(el.querySelector('.bar button[aria-label="Undo"]'), "Undo");
   expect(label()).toContain("3 shapes");
   expect(kept()).toHaveLength(1);
+});
+
+it("finds them by name in the same search as the built-in ones", async () => {
+  await seedBoard();
+  await herLayouts("Sprint review", "Zebra crossing");
+  await mount();
+  await openPicker();
+  await type(dialog()?.querySelector("input"), "zebra");
+  expect(names()).toEqual(["Zebra crossing"]);
+  expect(dialog()?.querySelectorAll(".gallery-card")).toHaveLength(0);
+  expect(dialog()?.textContent).not.toContain("No layout has these words");
+  await press([...(dialog()?.querySelectorAll(".gallery-views button") ?? [])].find((b) => b.textContent === "Your team’s layouts"), "the group");
+  expect(names()).toEqual(["Zebra crossing"]);
+  expect(dialog()?.querySelector(".gallery-look")).toBeNull();
 });
 
 it("offers them on an empty board once there are some, and shows a new one without a reload", async () => {
@@ -230,7 +244,7 @@ it("keeps them on this device for somebody on their own, without a word about a 
   await press(button("Save layout"), "Save layout");
   await openPicker();
   expect(dialog()?.textContent).toContain("Your layouts");
-  expect(dialog()?.textContent).not.toMatch(/team/i);
+  expect(dialog()?.querySelector(".layouts")?.textContent).not.toMatch(/team/i);
   expect(names()).toEqual(["My week"]);
   expect(net.room(LAYOUTS_ROOM).entries.size).toBe(0);
 });

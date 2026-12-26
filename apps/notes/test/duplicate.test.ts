@@ -11,7 +11,7 @@ function setup(over: Partial<DuplicateDeps> = {}) {
     open: async () => ({ id: "n_1", text: notes.get("n_1") as string }),
     create: vi.fn(async (text: string, _forkOf: string) => { const id = `n_copy${++seq}`; notes.set(id, text); return { id }; }),
     read: async (id) => notes.get(id) ?? null,
-    trash: vi.fn(async (id: string) => { notes.delete(id); }),
+    trash: vi.fn(async (id: string) => notes.delete(id)),
     ...over,
   };
   return { notes, deps, dup: makeNotesDuplicate(() => deps) };
@@ -79,6 +79,20 @@ describe("a duplicate for Passing paper", () => {
     notes.set("n_copy1", "# Copy of Queue notes\nring buffers");
     expect(await dup.discard({ params: a?.params ?? null })).toEqual({ deleted: true });
     expect(deps.trash).toHaveBeenCalledWith("n_copy1");
+    expect(notes.has("n_copy1")).toBe(false);
+  });
+
+  it("reports a refused discard without retiring the copy receipt", async () => {
+    const { dup, deps, notes } = setup();
+    const a = await dup.duplicate({ params: null });
+    const trash = vi.mocked(deps.trash);
+    trash.mockResolvedValueOnce(false).mockRejectedValueOnce(new Error("Not confirmed"));
+    for (let i = 0; i < 2; i++) {
+      expect(await dup.discard({ params: a?.params ?? null })).toMatchObject({ deleted: false, reason: expect.stringMatching(/couldn't confirm/) });
+      expect(dup.made.has("n_copy1")).toBe(true);
+      expect(notes.has("n_copy1")).toBe(true);
+    }
+    expect(await dup.discard({ params: a?.params ?? null })).toEqual({ deleted: true });
     expect(notes.has("n_copy1")).toBe(false);
   });
 

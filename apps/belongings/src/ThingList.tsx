@@ -17,7 +17,7 @@ interface RowActions { version: number; openId: string | null; /** `keyboard`: o
 export const NamedTile = ({ name }: { name: string }) => <KindTile text={[...name][0]?.toUpperCase()} tone={toneOf(name)} {...pictureOf(name)} />;
 
 /** The thing's photo, or a picture from its name. */
-function Thumb({ row, version }: { row: ThingRow; version: number }) {
+export function Thumb({ row, version }: { row: ThingRow; version: number }) {
   const url = useCover(row.id, row.photos, version);
   return url ? <span class="bl-thumb" aria-hidden="true"><img src={url} alt="" /></span> : <NamedTile name={row.name} />;
 }

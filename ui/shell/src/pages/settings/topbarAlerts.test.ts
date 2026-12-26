@@ -34,11 +34,11 @@ describe("several apps at once", () => {
     expect(alertsToChange(apps, true)).toEqual(["b"]);
   });
   it("mutes them and puts each back as it was, with other choices kept", () => {
-    const was = { a: { muted: false, urgent: true, off: ["x/y"] }, b: { muted: true, urgent: false, off: [] } };
+    const was = { a: { muted: false, urgent: true, live: true, off: ["x/y"] }, b: { muted: true, urgent: false, live: true, off: [] } };
     const off = withMuted(was, ["a", "c"], () => true);
-    expect(off).toEqual({ a: { muted: true, urgent: true, off: ["x/y"] }, b: { muted: true, urgent: false, off: [] }, c: { muted: true, urgent: false, off: [] } });
-    const since = { ...off, d: { muted: true, urgent: false, off: [] } };
-    expect(muteBack(since, was, ["a", "c"])).toEqual({ ...was, d: { muted: true, urgent: false, off: [] } });
+    expect(off).toEqual({ a: { muted: true, urgent: true, live: true, off: ["x/y"] }, b: { muted: true, urgent: false, live: true, off: [] }, c: { muted: true, urgent: false, live: true, off: [] } });
+    const since = { ...off, d: { muted: true, urgent: false, live: true, off: [] } };
+    expect(muteBack(since, was, ["a", "c"])).toEqual({ ...was, d: { muted: true, urgent: false, live: true, off: [] } });
   });
   it("says how many", () => {
     expect(alertsLine(1, true)).toBe("Top bar alerts from 1 app are on.");

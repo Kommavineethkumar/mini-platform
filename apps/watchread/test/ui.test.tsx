@@ -9,13 +9,14 @@ import manifest from "../manifest.json";
 import worker from "../src/worker";
 
 type Listener = (v: unknown) => void;
-const shell = vi.hoisted(() => ({ call: (_action: string, _input: unknown): Promise<unknown> => Promise.resolve(), listeners: new Map<string, Set<Listener>>(), ticks: [] as (() => void)[], setTitle: vi.fn(), send: vi.fn(async (_: unknown) => ({ ok: true })), view: { params: {} as Record<string, unknown> } }));
+const shell = vi.hoisted(() => ({ call: (_action: string, _input: unknown): Promise<unknown> => Promise.resolve(), listeners: new Map<string, Set<Listener>>(), ticks: [] as (() => void)[], linkable: [] as unknown[], showLinked: 0, open: undefined as ((key: string) => void) | undefined, setTitle: vi.fn(), send: vi.fn(async (_: unknown) => ({ ok: true })), view: { params: {} as Record<string, unknown> } }));
 vi.mock("@mini/sdk", () => {
   const call = (action: string, input: unknown) => shell.call(action, input);
   return { mini: {
     app: { id: "dev.mini.watchread" }, context: { workspace: "local:ws_1" }, view: shell.view, ui: { setTitle: shell.setTitle }, intents: { send: (i: unknown) => shell.send(i) }, typed: () => ({ call }), call,
     onViewParams: (fn: Listener) => { fn(shell.view.params); const set = shell.listeners.get("params") ?? new Set(); shell.listeners.set("params", set.add(fn)); return () => set.delete(fn); },
     on: (name: string, fn: Listener) => { const set = shell.listeners.get(name) ?? new Set(); shell.listeners.set(name, set.add(fn)); return () => set.delete(fn); },
+    shared: { linkable: (i: unknown) => { shell.linkable.push(i); }, showLinked: () => { shell.showLinked++; }, onOpen: (fn: (key: string) => void) => { shell.open = fn; return () => { shell.open = undefined; }; } },
     activeInterval: (fn: () => void) => { shell.ticks.push(fn); return () => {}; },
   } };
 });
@@ -64,7 +65,7 @@ beforeEach(() => {
   host = createTestHost({ manifest, now: new Date(2026, 11, 24, 20) });
   restore = host.clock.install();
   shell.call = (action, input) => run(action, input);
-  shell.listeners.clear(); shell.ticks.length = 0; shell.setTitle.mockClear(); wide = false;
+  shell.listeners.clear(); shell.ticks.length = 0; shell.linkable.length = 0; shell.showLinked = 0; shell.setTitle.mockClear(); wide = false;
   vi.stubGlobal("matchMedia", (q: string) => ({ matches: q.includes("860") && wide, addEventListener() {}, removeEventListener() {} }));
   root = document.createElement("div"); document.body.append(root);
 });
@@ -253,6 +254,19 @@ describe("staying true", () => {
     expect(root.querySelector("aside")).toBeNull(); expect(document.activeElement?.closest("li")?.getAttribute("data-id")).toBe(id);
     await send("params", { title: await idOf("Heat") }); expect(root.querySelector("aside")?.getAttribute("aria-label")).toBe("Heat");
   });
+  it("says which title is open for its links, opens one from a link, and says so when it is gone", async () => {
+    wide = true; await seed("Dune book\nHeat film"); await mount();
+    const id = await idOf("Dune");
+    expect(shell.linkable.at(-1)).toBeNull();
+    await act(async () => { shell.open?.(`mine:${id}`); }); await settle(80);
+    expect(root.querySelector("aside")?.getAttribute("aria-label")).toBe("Dune");
+    expect(shell.linkable.at(-1)).toEqual({ key: `mine:${id}`, title: "Dune" });
+    await press("More for Dune"); await press("Linked items…");
+    expect(shell.showLinked).toBe(1);
+    await act(async () => { shell.open?.("mine:nope"); }); await settle(80);
+    expect(text()).toContain("That title is gone, or you can’t open it.");
+    expect(root.querySelector("aside")?.getAttribute("aria-label")).toBe("Dune");
+  });
   it("moves with the arrow keys between rows, and one Tab stop holds a list", async () => {
     await seed("Dune book\nHeat film\nEmma book"); await mount();
     const names = () => document.activeElement?.closest("li")?.querySelector(".mini-lr-title")?.textContent, first = root.querySelector<HTMLElement>('li [data-col="open"]'); first?.focus();
@@ -426,7 +440,7 @@ describe("sent from another app", () => {
   const page = { intent: "share.url", data: { url: "https://www.imdb.com/title/tt1/", title: "Heat (1995) - IMDb" } };
   it("opens the form with what the page says, and adds nothing before Add", async () => {
     await seed("Dune book"); await mount(page);
-    expect(field("Title").value).toBe("Heat"); expect(field("Year").value).toBe("1995"); expect(field("Notes").value).toBe(page.data.url); expect(rows("Not started")).not.toContain("Heat");
+    expect(field("Title").value).toBe("Heat"); expect(field("Year").value).toBe("1995"); expect(field("Notes").value).toBe(page.data.url); expect(rows("To watch or read")).not.toContain("Heat");
     await press("Add title", top() as HTMLElement); expect(text()).toContain("Added: Heat"); expect(await idOf("Heat")).not.toBe("");
   });
   it("comes on the empty page too, with one form", async () => {
@@ -443,7 +457,7 @@ describe("a last day", () => {
   it("puts what is not there for long first, and what is finished stays until it was given back", async () => {
     await seed("Dune book, library, due 9 Jan\nHeat film, Netflix, until 31 Dec\nAlien film\nEmma book"); await mount();
     // Nine January is more than two weeks away.
-    expect(rows("Not for long")).toEqual(["Heat"]); expect(line("Heat")).toContain("until 31 Dec"); expect(line("Dune")).toContain("due back 9 Jan"); expect(rows("Not started")).not.toContain("Heat");
+    expect(rows("Not for long")).toEqual(["Heat"]); expect(line("Heat")).toContain("until 31 Dec"); expect(line("Dune")).toContain("due back 9 Jan"); expect(rows("To watch or read")).not.toContain("Heat");
     const id = await idOf("Dune"); await run("watchread.move.v1", { id, to: "finished" }); await run("watchread.move.v1", { id: await idOf("Heat"), to: "finished" }); await send("events.change", {}); await act(async () => { render(null, root); }); await mount();
     expect(rows("To give back")).toEqual(["Dune"]); await press("Dune was given back"); await settle(20); expect(section("To give back")).toBeUndefined(); expect(text()).toContain("Given back: Dune");
     await press("Undo"); await settle(20); expect(rows("To give back")).toEqual(["Dune"]);
@@ -452,4 +466,11 @@ describe("a last day", () => {
   it("is asked for in the form, and read out of a line", async () => {
     await seed("Emma book"); await mount(); await press("Add title"); await type(BOX, "Persuasion book from the library until 9 Jan"); expect(field("You have it until").value).toBe("2027-01-09"); await press("Add title", top() as HTMLElement); expect(line("Persuasion")).toContain("due back 9 Jan");
   });
+});
+
+it("puts titles up next from their page, in the person's order", async () => {
+  await seed("Dune book\nHeat film, Netflix, until 31 Dec\nAlien film"); await mount();
+  const next = async (name: string, item: string) => { await act(async () => { root.querySelector<HTMLElement>(`li[data-id="${await idOf(name)}"] button`)?.click(); }); await settle(); await press(`More for ${name}`); await press(item); await settle(20); await act(async () => { [...(top()?.querySelectorAll<HTMLElement>("button") ?? [])].find((b) => nameOf(b) === "Close")?.click(); }); await settle(); };
+  await next("Heat", "Put up next"); await next("Dune", "Put up next"); expect(rows("Up next")).toEqual(["Heat", "Dune"]); expect(section("Not for long")).toBeUndefined(); expect(rows("To watch or read")).toEqual(["Alien"]);
+  await next("Dune", "Put first in “Up next”"); expect(rows("Up next")).toEqual(["Dune", "Heat"]); await next("Heat", "Take out of “Up next”"); expect(rows("Up next")).toEqual(["Dune"]); expect(rows("Not for long")).toEqual(["Heat"]);
 });

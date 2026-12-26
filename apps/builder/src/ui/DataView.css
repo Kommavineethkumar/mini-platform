@@ -134,7 +134,7 @@
 
 /* The dialogs: they stand in the overlay, outside .bd-dv. */
 .bd-dv-imp { display: grid; gap: var(--sp-3); }
-.bd-dv-imp :is(ul, p, h4), .bd-dv-gone p, .bd-dv-many-form p { margin: 0; padding: 0; list-style: none; }
+.bd-dv-imp :is(ul, p, h4), .bd-dv-gone :is(ul, p), .bd-dv-many-form p { margin: 0; padding: 0; list-style: none; }
 .bd-dv-gone, .bd-dv-many-form { display: grid; gap: var(--sp-3); }
 .bd-dv-bad { display: flex; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3) !important; border-radius: var(--r-lg); background: var(--danger-wash); color: var(--danger-ink); }
 .bd-dv-drop { display: grid; justify-items: center; gap: var(--sp-1); padding: var(--sp-8) var(--sp-4); border: 1.5px dashed var(--hair3); border-radius: var(--r-xl); background: var(--fill); text-align: center; }

@@ -163,6 +163,60 @@ describe("serveWorkFeedback: the provider side", () => {
     serveWorkFeedback(link, "creative", { notes: () => null, answered: () => new Promise<boolean>(() => {}) }, { deadlineMs: 5 });
     expect(await served[0]?.opts.onCall?.(WORK_FEEDBACK_ANSWER_CALL, { project: "p1", id: "n1", done: true }, { appId: "a" })).toEqual({ ok: false });
   });
+  it.each([true, false])("only a confirmed late mark (%s) invalidates that project's kept notes", async (confirmed) => {
+    vi.useFakeTimers();
+    try {
+      const { link, served } = fakeProvide();
+      let done = false;
+      let finish = () => {};
+      const notes = vi.fn((project: string) => ({
+        notes: [project === "p1" && done ? note(1, { answered: true }) : note(1)],
+        place: PLACE,
+      }));
+      serveWorkFeedback(link, "creative", {
+        notes,
+        answered: () => new Promise<boolean>((resolve) => { finish = () => { done = confirmed; resolve(confirmed); }; }),
+      }, { deadlineMs: 5 });
+      const call = (name: string, args: unknown) => served[0]?.opts.onCall?.(name, args, { appId: "a" });
+      const ask = (project: string) => call(WORK_FEEDBACK_CALL, { project });
+      await ask("p1");
+      await ask("p2");
+      const reply = call(WORK_FEEDBACK_ANSWER_CALL, { project: "p1", id: "n1", done: true });
+      await vi.advanceTimersByTimeAsync(5);
+      expect(await reply).toEqual({ ok: false });
+      expect(await ask("p1")).toMatchObject({ notes: [note(1)] });
+      finish();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(await ask("p1")).toEqual({ notes: [confirmed ? note(1, { answered: true }) : note(1)], place: PLACE });
+      expect(await ask("p2")).toEqual({ notes: [note(1)], place: PLACE });
+      expect(notes.mock.calls).toEqual(confirmed ? [["p1"], ["p2"], ["p1"]] : [["p1"], ["p2"]]);
+    } finally { vi.useRealTimers(); }
+  });
+  it("does not reuse or cache an older in-flight read after a confirmed mark", async () => {
+    vi.useFakeTimers();
+    try {
+      const { link, served } = fakeProvide();
+      let releaseOld = () => {};
+      const old = { notes: [note(1)], place: PLACE };
+      const fresh = { notes: [note(1, { answered: true })], place: PLACE };
+      const notes = vi.fn(() => Promise.resolve(fresh))
+        .mockImplementationOnce(() => new Promise((resolve) => { releaseOld = () => resolve(old); }));
+      serveWorkFeedback(link, "canvas", { notes, answered: () => true }, { deadlineMs: 5 });
+      const call = (name: string, args: unknown) => served[0]?.opts.onCall?.(name, args, { appId: "a" });
+      const ask = () => call(WORK_FEEDBACK_CALL, { project: "p1" });
+      const before = ask();
+      await vi.advanceTimersByTimeAsync(5);
+      expect(await before).toBeNull();
+      expect(await call(WORK_FEEDBACK_ANSWER_CALL, { project: "p1", id: "n1", done: true })).toEqual({ ok: true });
+      const after = ask();
+      await vi.advanceTimersByTimeAsync(5);
+      releaseOld();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(await after).toEqual(fresh);
+      expect(await ask()).toEqual(fresh);
+      expect(notes).toHaveBeenCalledTimes(2);
+    } finally { vi.useRealTimers(); }
+  });
   it("a slow read answers with the last answer now and keeps the new one for the next call", async () => {
     const { link, served } = fakeProvide();
     let release: (v: unknown) => void = () => {};
@@ -309,6 +363,59 @@ describe("1.2, keeping the board in step: the `update` call", () => {
     expect(await call(WORK_FEEDBACK_UPDATE_CALL, { project: "p1", outline: { ...OUTLINE, title: "No" } })).toEqual({ ok: false, added: 0, gone: 0 });
     expect(await call(WORK_FEEDBACK_UPDATE_CALL, { project: "../p1", outline: OUTLINE })).toEqual({ ok: false, added: 0, gone: 0 });
     expect(seen).toEqual([{ project: "p1", outline: OUTLINE }, { project: "p1", outline: { ...OUTLINE, title: "No" } }]);
+  });
+  it.each([true, false])("only a confirmed late update (%s) invalidates its project's notes", async (confirmed) => {
+    vi.useFakeTimers();
+    try {
+      const { link, served } = fakeProvide();
+      let changed = false;
+      let finish = () => {};
+      const notes = vi.fn((project: string) => ({ notes: [note(project === "p1" && changed ? 2 : 1)], place: PLACE }));
+      serveWorkFeedback(link, "creative", {
+        notes,
+        update: () => new Promise<{ added: number; gone: number } | null>((resolve) => {
+          finish = () => { changed = confirmed; resolve(confirmed ? { added: 1, gone: 0 } : null); };
+        }),
+      }, { deadlineMs: 5 });
+      const call = (name: string, args: unknown) => served[0]?.opts.onCall?.(name, args, { appId: "a" });
+      const ask = (project: string) => call(WORK_FEEDBACK_CALL, { project });
+      await ask("p1");
+      await ask("p2");
+      const reply = call(WORK_FEEDBACK_UPDATE_CALL, { project: "p1", outline: OUTLINE });
+      await vi.advanceTimersByTimeAsync(5);
+      expect(await reply).toEqual({ ok: false, added: 0, gone: 0 });
+      expect(await ask("p1")).toEqual({ notes: [note(1)], place: PLACE });
+      finish();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(await ask("p1")).toEqual({ notes: [note(confirmed ? 2 : 1)], place: PLACE });
+      expect(await ask("p2")).toEqual({ notes: [note(1)], place: PLACE });
+      expect(notes.mock.calls).toEqual(confirmed ? [["p1"], ["p2"], ["p1"]] : [["p1"], ["p2"]]);
+    } finally { vi.useRealTimers(); }
+  });
+  it("does not reuse or cache an older in-flight read after a confirmed update", async () => {
+    vi.useFakeTimers();
+    try {
+      const { link, served } = fakeProvide();
+      let releaseOld = () => {};
+      const old = { notes: [note(1)], place: PLACE };
+      const fresh = { notes: [note(2)], place: PLACE };
+      const notes = vi.fn(() => Promise.resolve(fresh))
+        .mockImplementationOnce(() => new Promise((resolve) => { releaseOld = () => resolve(old); }));
+      serveWorkFeedback(link, "canvas", { notes, update: () => ({ added: 1, gone: 0 }) }, { deadlineMs: 5 });
+      const call = (name: string, args: unknown) => served[0]?.opts.onCall?.(name, args, { appId: "a" });
+      const ask = () => call(WORK_FEEDBACK_CALL, { project: "p1" });
+      const before = ask();
+      await vi.advanceTimersByTimeAsync(5);
+      expect(await before).toBeNull();
+      expect(await call(WORK_FEEDBACK_UPDATE_CALL, { project: "p1", outline: OUTLINE })).toEqual({ ok: true, added: 1, gone: 0 });
+      const after = ask();
+      await vi.advanceTimersByTimeAsync(5);
+      releaseOld();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(await after).toEqual(fresh);
+      expect(await ask()).toEqual(fresh);
+      expect(notes).toHaveBeenCalledTimes(2);
+    } finally { vi.useRealTimers(); }
   });
   it("without an update handler claims no such feature and answers the call with nothing, as 1.1 did", async () => {
     const { link, served } = fakeProvide();

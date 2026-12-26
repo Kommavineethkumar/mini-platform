@@ -34,3 +34,12 @@ The change set is kept on the run record (`Run.changeSet`: the proposal, the lat
 ## Parser boundary
 
 The first release uses bounded UTF-8 previews and no native document parser dependencies. Phase 2 can add native Rust document extraction for PDF (`lopdf`), spreadsheets (`calamine`) and DOCX (ZIP plus XML), behind a host service or a versioned document-preview action. Those parsers must retain byte, page/row and execution-time limits, treat embedded strings as untrusted data, and preserve the current policy guard before dispatch.
+
+## Two folders side by side
+
+In a folder's More menu, behind More…. The code is in `apps/files/src/twofolders/`; `App.tsx` only draws `two.view` in place of its own header, list and preview.
+
+- **A job** goes one item at a time through Files' own actions (`jobs.ts`) in the one runner that Files has (`pick/useJobs.ts`), so it has that runner's progress, stop and Undo. Each step keeps what takes it back, and one Undo runs them newest first. A copied folder is whole or not there: a stop or a failure part way moves what was copied to Trash and brings back what it replaced.
+- **What differs** comes from `files.folders.compare.v1`. A copy does not keep the time of its file, so two files of one size with different times are read and compared byte by byte. Pairs found the same are remembered by path, size and time. What was not read within 45 seconds is said to be not known, never to be the same.
+- **Make them match** writes each file with `files.folders.put.v1` and the state both files had when they were compared: one that changed since is left alone and named. What is replaced goes to Trash first. Extras go to Trash only when the person asks.
+- What it showed last is kept on the device for each workspace, under `files:two-folders`.

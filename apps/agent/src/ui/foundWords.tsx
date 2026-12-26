@@ -3,9 +3,12 @@ import type { ComponentChildren } from "preact";
 import { searchWords } from "../core/store";
 
 /** `text` with each word of `query` in a `mark`, whatever its case. The text itself is unchanged. */
-export function foundWords(text: string, query: string): ComponentChildren {
+export const foundWords = (text: string, query: string): ComponentChildren => markWords(text, searchWords(query));
+
+/** The same for words, or words that belong together, that are known already. */
+export function markWords(text: string, found: readonly string[]): ComponentChildren {
   // The longest first, so "plan plans" marks the whole of "plans".
-  const words = searchWords(query).sort((a, b) => b.length - a.length).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  const words = [...found].sort((a, b) => b.length - a.length).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
   if (!words.length) return text;
   // Split on a captured group: every second part is a match.
   return text.split(new RegExp(`(${words.join("|")})`, "gi")).map((part, i) => (i % 2 ? <mark key={i}>{part}</mark> : part));

@@ -73,7 +73,7 @@ the view out of sight when the app is closed. Three rules keep it honest, as in 
 | Flashcards | Decks and cards | Bring back cards it deleted itself. Reviewing stays the learner's | open |
 | Recipes | Make, change, run, pause, delete a routine | What a routine waits for, and what it may do without asking, stay with the person ([the rule](../../apps/recipes/src/routineUpdate.ts)) | stays |
 | Dashboard | See which widgets there are; add, take off, put back, resize and move them, on any of the person's dashboards; apply a layout | A widget's own settings, like the links in Quick links; make a dashboard | open |
-| Files | Find, read, write, move, tidy, Trash, kept versions, and (Labs) list, read, make and add to collections | Rename many at once; zip and unzip. Office files are being added with the folder work | open |
+| Files | Find, read, write, move, tidy, Trash, kept versions, compare two folders, copy a file to an exact place, and (Labs) list, read, make and add to collections | Rename many at once; zip and unzip. Office files are being added with the folder work | open |
 | Tables | Open, ask, log rows | Change cells, rows and columns | open |
 | Reader | Read, search, go to, cite | Bookmark a page. The list of recent PDFs is private on purpose | open |
 | Editor | Open, read, guarded write | Nothing people need daily | stays |
@@ -86,7 +86,7 @@ the view out of sight when the app is closed. Three rules keep it honest, as in 
 | Creative | Once the person allows it in Creative's settings (`Let Mini's Agent work with my sessions`, off by default), and only in a personal workspace: find and read sessions, list decisions and what is open, start a session, add cards, move or label a card | Change a card's words; everything in a shared session. The worker cannot reach a team's room, and what a shared one may tell the Agent is still to be decided | open |
 | Builder | Find a ready-made app or a starter of one's own and make an app from it, start one from a description, ask for a change | Rename; publishing stays with the person | open |
 | Moldable | Pages, search, scripts | Rename and delete a page; writing a page loses its pin | open |
-| Browser | Tabs, pages, fill, watch, website data (look at a page, save, read again) | Change bookmarks, save for later, collections (the Browser work owns these) | open |
+| Browser | Tabs, pages, fill, watch, website data (look at a page, save, read again), website APIs (learn a page, save a call, read with it, do something with it) | Change bookmarks, save for later, collections (the Browser work owns these) | open |
 | Articles | Reads what the person keeps, when they allow it | Follows Articles' own rule | stays |
 | Remote | Status, and the button pages by name | Pairing stays with the person | stays |
 | Vault | Status only | Passwords stay with the person | stays |
@@ -99,6 +99,7 @@ the view out of sight when the app is closed. Three rules keep it honest, as in 
 | --- | --- | --- |
 | "Remind me at five" | `platform.reminder.set.v1` | `<app>.remind.v1`, which only Mini's own timer may call |
 | "What is the euro today", with such data saved | `browser.sitedata.list.v1`, then `browser.sitedata.read.v1` | opening the page again, or `browser.watch` which waits for a change |
+| "Cancel order 1042 at that shop", with an API of it | `browser.siteapi.list.v1`, then `browser.siteapi.send.v1`, once | opening the site and clicking through it, or sending again after `done: unknown` |
 | "Remind me each morning about my bills" | `bills.reminder.set.v1`, and the same in the other everyday apps | a reminder with fixed words |
 | "What is due before payday", "can I cover the bills until I am paid" | `bills.payday.v1` | `bills.upcoming.v1`, which goes by a number of days |
 | "Do that routine at nine instead" | `recipes.routine.update.v1`, which keeps its history | `recipes.routine.create.v1`, which makes a second one |

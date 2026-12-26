@@ -13,10 +13,10 @@ import { emptyHistory } from "../../state/layoutHistory";
 import { labLanes, resetLabsForTest } from "../../state/labs";
 import { addLaneTo, currentLanes, dropIntoLane, lanesPeek, moveItemToLane, openLane, peekedLanes, removeLaneWithUndo, setLanesShown, toggleLanes, togglePeek } from "../../state/lanesStore";
 import { __resetRoomsForTests, currentRoom, flushRooms, leaveRoom, moveEntryToRoom, roomsKey, roomsState, saveAsRoom } from "../../state/roomsStore";
-import { roomOfEntry } from "../../state/rooms";
+import { roomOfEntry, serializeRooms } from "../../state/rooms";
 import { folded, sidebarEntries, sidebarLayout } from "../../state/sidebar";
 import { keyOf, type SbEntry } from "../../state/sidebarModel";
-import { apps, focusedId, layout, layoutHistory, setLayout, sidebarCollapsed, swapItems, toasts, winW } from "../../state/store";
+import { apps, contexts, focusedId, layout, layoutHistory, setLayout, sidebarCollapsed, swapItems, toasts, winW } from "../../state/store";
 import { LANES_LIST, LANES_PREFIX, LANES_SHOW, lanesPaletteCommands, runLanesCommand } from "../lanesCommands";
 import { sidebarCommand } from "./commands";
 import { RoomsList } from "./Rooms";
@@ -452,6 +452,98 @@ describe("a room you are not in, as lanes (read only)", () => {
     expect(toasts.value).toEqual([]);
     expect(must(roomsState.value.rooms.find((r) => r.id === w.id)).lanes).toEqual(w.lanes);
     expect(layout.value).toEqual({ mode: 1, items: [v("e", "editor")] });
+  });
+
+  it.each(["preview", "queued Done", "queued Done across a round trip"] as const)("keeps %s in its own workspace when room ids match", (scenario) => {
+    const previous = contexts.peek();
+    const a = "local:peek-a", b = "local:peek-b";
+    const space = (workspace: string) => ({ local: [{ id: a, name: "A" }, { id: b, name: "B" }], accounts: [], active: { workspace } });
+    const switchTo = (workspace: string) => act(() => { contexts.value = space(workspace); });
+    const frames: FrameRequestCallback[] = [];
+    vi.stubGlobal("requestAnimationFrame", (frame: FrameRequestCallback) => frames.push(frame));
+    vi.stubGlobal("cancelAnimationFrame", () => {});
+    const flushFrames = () => act(() => { for (const frame of frames.splice(0)) frame(0); });
+    try {
+      switchTo(a);
+      __resetRoomsForTests(a);
+      const { w } = twoRooms();
+      flushRooms();
+      const saved = roomsState.peek(), arrangement = layout.peek();
+      localStorage.setItem(roomsKey(b), serializeRooms({
+        ...saved, rooms: saved.rooms.map(r => r.id === w.id ? { ...r, name: "Other Write" } : r),
+      }));
+      draw();
+      flushFrames();
+      const row = () => must(root.querySelector<HTMLElement>(`[data-room-row="${w.id}"]`));
+      const open = () => {
+        row().focus();
+        press(row(), "l");
+        expect(lanesPeek.peek()).toBe(w.id);
+        expect(root.querySelector(".rm-peek")?.getAttribute("aria-label")).toBe("Write in lanes, read only");
+      };
+      // A normal Escape still returns to its own room's row without editing its arrangement.
+      open();
+      const chip = must(root.querySelector<HTMLElement>(".rm-peek .rm-chip-b"));
+      chip.focus();
+      press(chip, "Escape");
+      flushFrames();
+      expect(document.activeElement).toBe(row());
+      expect(roomsState.peek()).toBe(saved);
+      expect(layout.peek()).toBe(arrangement);
+
+      open();
+      if (scenario !== "preview") {
+        const done = must(root.querySelector<HTMLButtonElement>('.rm-peek button[aria-label^="Done"]'));
+        done.focus();
+        act(() => done.click());
+        expect(lanesPeek.peek()).toBeNull();
+      }
+      if (scenario === "queued Done across a round trip") {
+        act(() => { contexts.value = space(b); contexts.value = space(a); });
+      } else {
+        switchTo(b);
+      }
+      // The destination actually contains a different room with the same id: it isn't a missing-row case.
+      expect(row().textContent).toContain(scenario === "queued Done across a round trip" ? "Write" : "Other Write");
+      (document.activeElement as HTMLElement | null)?.blur();
+      flushFrames();
+      expect(lanesPeek.peek()).toBeNull();
+      expect(root.querySelector(".rm-peek")).toBeNull();
+      expect(document.activeElement).not.toBe(row());
+      if (scenario === "preview") {
+        switchTo(a);
+        expect(root.querySelector(".rm-peek")).toBeNull();
+      }
+    } finally {
+      act(() => { contexts.value = previous; });
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("moves Peek chip focus immediately without reclaiming it from another control", () => {
+    const frames: FrameRequestCallback[] = [];
+    vi.stubGlobal("requestAnimationFrame", (frame: FrameRequestCallback) => frames.push(frame));
+    vi.stubGlobal("cancelAnimationFrame", () => {});
+    const elsewhere = document.createElement("button");
+    elsewhere.textContent = "Outside Rooms";
+    document.body.append(elsewhere);
+    try {
+      const { w } = twoRooms();
+      draw();
+      const row = must(root.querySelector<HTMLElement>(`[data-room-row="${w.id}"]`));
+      press(row, "l");
+      const [first, second] = root.querySelectorAll<HTMLButtonElement>(".rm-peek .rm-chip-b");
+      must(first).focus();
+      press(must(first), "ArrowRight");
+      expect(document.activeElement).toBe(second);
+      expect(second?.tabIndex).toBe(0);
+      elsewhere.focus();
+      act(() => { for (const frame of frames.splice(0)) frame(0); });
+      expect(document.activeElement).toBe(elsewhere);
+    } finally {
+      elsewhere.remove();
+      vi.unstubAllGlobals();
+    }
   });
 
   it("an item that is not open is listed by the title the room saved, dimmed, and the gaps are said", () => {

@@ -82,6 +82,7 @@ import {
   labRemoteHand,
   labRim,
   labRunCard,
+  SPOKEN_COMMANDS_KEY,
   labSayIt,
   labSayLand,
   labSeams,
@@ -259,9 +260,11 @@ export type LabId =
   | "filedrag"
   | "filefinder"
   | "fileflags"
+  | "filehistory"
   | "filelines"
   | "filemake"
   | "filenames"
+  | "fileovertime"
   | "filepreviews"
   | "fileproblems"
   | "filerules"
@@ -522,7 +525,6 @@ export type LabId =
   | "saidanddone"
   | "sametab"
   | "sayedit"
-  | "sayit"
   | "sayitshort"
   | "sayland"
   | "scripts"
@@ -710,9 +712,6 @@ export const FOCUS_APP = MINI.focus;
 export const TEAMBOARD_APP = MINI.teamboard;
 export const CHECKIN_APP = MINI.checkin;
 export const DASHBOARD_APP = MINI.dashboard;
-
-// The keys in a lab's words, as the platform writes them: a Mac reads what it always did, everyone else reads "Ctrl+Shift+D".
-const MAC = isApplePlatform();
 
 /** Builder's id under the name First look uses (FirstLook.tsx). */
 export const BUILDER_LAB_APP = BUILDER_APP;
@@ -3268,6 +3267,13 @@ export const LABS: readonly Lab[] = [
     switch: { kind: "app", app: FILES_APP, key: "labsCollections" },
   },
   {
+    id: "filehistory",
+    name: "History of what was done",
+    sentence: "See what was moved, renamed, copied, made, changed or put in Trash through Files, by day, and whether you, the Agent or another app did it. Take back any of it, not only the last, as long as the file was not changed since.",
+    where: "Files: the folder's More, \"History\", or a file's own menu",
+    switch: { kind: "app", app: FILES_APP, key: "labsHistory" },
+  },
+  {
     id: "foldersetup",
     name: "Start a folder the way you always do",
     sentence: "Keep the layout of a folder, its subfolders and the files you always start with. Next time, make a new one in a press, with the name, date and client filled in where you want them.",
@@ -3280,6 +3286,13 @@ export const LABS: readonly Lab[] = [
     sentence: "Files opens on one page with your last files, your bookmarks, what changed lately and how much each kind of file takes. Go back and forward between folders, and type part of a path to go to a folder. You choose which parts show.",
     where: "Files: the house button in the bar",
     switch: { kind: "app", app: FILES_APP, key: "labsStart" },
+  },
+  {
+    id: "fileovertime",
+    name: "How the space changed in Files",
+    sentence: "See how much room your files take over time, all together and by kind, and which folders and files grew since a day you choose. Files keeps one small count a day, only on this device, and you can clear it.",
+    where: "Files: \"Over time\" on the start page, \"What takes up space\", and the folder's More",
+    switch: { kind: "app", app: FILES_APP, key: "labsOverTime" },
   },
   {
     id: "fileviews",
@@ -3675,14 +3688,6 @@ export const LABS: readonly Lab[] = [
     where: "The home page (the first empty pane)",
     switch: { kind: "core", key: "labs.deskhour" },
     place: "history",
-  },
-  {
-    id: "sayit",
-    name: "Speak a command",
-    get sentence() { return `Fix the parts Mini got wrong, then say "do it" or press ${keyWord("Enter")}. Anything that sends, deletes or spends only opens for review. Speech is heard the way Voice is set up, which can be an online service; its words are matched on this device. Undo works for 10 minutes, where a step allows it.`; },
-    where: "The command bar's microphone, or the command bar: \"Say a command\" and \"Undo what I said\" (needs the Voice app)",
-    switch: { kind: "core", key: "labs.sayit" },
-    place: "commands",
   },
   // Portal hub: Apps that grow (portal.html "Apps that grow"; CRITIQUE row 2/2/4). Library › Installed shows each app as a tile
   // whose size follows how often it is opened and how long it has your focus on this device, fading after two unused weeks and
@@ -5275,7 +5280,6 @@ const CORE_SIGNALS: Partial<Record<LabId, typeof labKin>> = {
   remotehand: labRemoteHand,
   rim: labRim,
   runcard: labRunCard,
-  sayit: labSayIt,
   sayland: labSayLand,
   seams: labSeams,
   seasons: labSeasons,
@@ -5313,6 +5317,8 @@ export function coreLabsFrom(settings: Record<string, unknown> | undefined): Par
 function applyCore(settings: Record<string, unknown>, saved: ReadonlySet<LabId>): void {
   const vals = coreLabsFrom(settings);
   for (const [id, sig] of Object.entries(CORE_SIGNALS)) if (sig && !saved.has(id as LabId)) sig.value = vals[id as LabId] === true;
+  // Spoken commands left Labs and are on for everyone; whoever had turned the switch off keeps it off (Settings › General).
+  labSayIt.value = labOn(readSetting<unknown>(settings, SPOKEN_COMMANDS_KEY, undefined), true);
   labsKnown.value = true;
 }
 
@@ -5403,5 +5409,6 @@ export function resetLabsForTest(): void {
   savedDuringRead = undefined;
   followed.clear();
   for (const sig of Object.values(CORE_SIGNALS)) if (sig) sig.value = false;
+  labSayIt.value = false;
   labsKnown.value = false;
 }

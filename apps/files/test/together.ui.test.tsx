@@ -148,3 +148,22 @@ it("keeps a file in its collection and among the bookmarks when a rule moves it,
   await worker["files.rules.undo.v1"]({ id }, ctx);
   expect(where()).toEqual(["In/bill.pdf", "In/bill.pdf"]);
 });
+
+it("has the sign of the rules in every view: on the row, on its picture, and in the columns beside the list", async () => {
+  sdk.settings = { labsRules: true, labsViews: true, labsNewHere: true };
+  disk.fake = fakeCtx(FILES); disk.fake.ctx.settings = sdk.settings; disk.fake.store.set(RULES_KEY, { v: 1, rules: [RULE] });
+  await act(async () => { render(<App />, root); });
+  const row = (name: string, within = ".file-list") => [...root.querySelectorAll<HTMLElement>(`${within} .file-row`)].find((el) => el.textContent?.startsWith(name));
+  const signed = (name: string, within?: string) => !!row(name, within)?.querySelector(".rules-dot");
+  await until(() => expect(signed("In")).toBe(true));
+  expect(signed("Trip")).toBe(false);
+  await key("2", { altKey: true, code: "Digit2" });
+  await until(() => expect(root.querySelector(".file-row[data-flip-key='In'] .rules-dot")).toBeTruthy());
+  await key("1", { altKey: true, code: "Digit1" });
+  await press(row("Trip"));
+  await until(() => expect(row("plan.md")).toBeTruthy());
+  await key("3", { altKey: true, code: "Digit3" });
+  await until(() => expect(signed("In", ".views-column")).toBe(true));
+  expect(row("In", ".views-column")?.textContent).toContain("1 rule sorts new files here");
+  expect(signed("Trip", ".views-column")).toBe(false);
+}, 20_000);

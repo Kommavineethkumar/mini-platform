@@ -1,5 +1,6 @@
 import type { LauncherAnswer, WidgetData, WidgetItem } from "@mini/types";
 import { linkedItems, mineKey, whoAsksLinked, type LinkedItem } from "@mini/sdk/linked";
+import type { HistoryActions } from "@mini/sdk/history";
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import {
   type Book, bookOf, checkOdometer, type DueState, ENTRIES_MAX, type Entry, type EntryType, type Fill, findVehicle, type Given, makeFill, makePaper, makeVehicle, makeWork, odometerNow, type Paper, paperRows,
@@ -9,11 +10,13 @@ import { guessCurrency } from "@mini/types/currencies";
 import { bookCsv } from "./fromFile";
 import { type FileInput, type Hands, type ImportedOut, type LastImport, lastImport, preview, type PreviewOut, run, takeBack } from "./importActions";
 import { localDay } from "./days";
+import { past } from "./past";
+import { type CostsOut, costsOut } from "./overAnswer";
 import { findScreen } from "./launcher";
 
 /** How to take a change back: one of these actions with its input. The view's toast runs it too. */
 export interface Undo { action: string; input: Record<string, unknown>; title: string }
-export interface Changed { id: string; vehicle: string; text: string; undo: Undo }
+export interface Changed { id: string; vehicle: string; text: string; undo: Undo; /** This change in its history, for Undo and Redo (@mini/past). */ version?: string }
 /** What a call that adds answers: `already` when it was there, and nothing was added. */
 export type Added = Omit<Changed, "undo"> & { undo: Undo | null; already?: true };
 export interface Coming { id: string; vehicle: string; what: string; state: DueState; text: string }
@@ -30,6 +33,7 @@ export type Actions = {
   "vehicles.paper.v1": { input: PaperIn; output: Added };
   "vehicles.list.v1": { input: Record<string, never>; output: { today: string; vehicles: VehicleRow[]; coming: Coming[] } };
   "vehicles.get.v1": { input: { vehicle?: string }; output: { today: string } & Book };
+  "vehicles.costs.v1": { input: { vehicle?: string; year?: number }; output: CostsOut };
   "vehicles.delete.v1": { input: { id: string }; output: Changed };
   "vehicles.restore.v1": { input: { id: string }; output: { id: string } };
   "vehicles.linked.items.v1": { input: { keys?: string[]; query?: string; limit?: number }; output: { items: LinkedItem[] } };
@@ -40,7 +44,7 @@ export type Actions = {
   "vehicles.import.last.v1": { input: Record<string, never>; output: { last?: LastImport } };
   "vehicles.launcher.find.v1": { input: { query?: string }; output: LauncherAnswer };
   "vehicles.widget.next.v1": { input: Record<string, never>; output: WidgetData };
-};
+} & { [K in keyof HistoryActions<"vehicles">]: { input: Parameters<HistoryActions<"vehicles">[K]>[0]; output: Awaited<ReturnType<HistoryActions<"vehicles">[K]>> } };
 
 // A record's id is its key: `car:<vehicle>`, and `fill:`, `work:` or `paper:<vehicle>:<own>`, so one vehicle's are read in one go.
 const CAR = "car:", PAPERS = "paper:";
@@ -94,11 +98,8 @@ function over(raw: unknown, was: Entry | Vehicle | undefined, now: Entry | Vehic
 async function write(ctx: WorkerCtx, key: string, was: unknown, now: Entry | Vehicle | null, vehicle: string, text: string, title: string): Promise<Changed> {
   await prune(ctx);
   const back = `${BIN}${newId()}`, kept: Kept = { v: 1, at: Date.now(), key, was, now };
-  const { swapped } = await ctx.cap<{ swapped: boolean }>("storage.kv", "compareExchangeMany", {
-    checks: { [key]: was === null ? { present: false } : { present: true, value: was } }, entries: { [back]: kept, ...(now ? { [key]: now } : {}) }, deleteKeys: now ? [] : [key],
-  });
-  if (!swapped) throw problem("This is being changed somewhere else. Try again in a moment.", "conflict");
-  return { id: key, vehicle, text, undo: { action: "vehicles.restore.v1", input: { id: back }, title } };
+  const { versions: [version] } = await past.change(ctx, [{ key, was, now }], { entries: { [back]: kept } });
+  return { id: key, vehicle, text, ...(version ? { version } : {}), undo: { action: "vehicles.restore.v1", input: { id: back }, title } };
 }
 
 /** The entry an input means, when it changes one, and its vehicle. */
@@ -129,6 +130,7 @@ const hands = (ctx: WorkerCtx): Hands => ({
 });
 
 export default defineWorker<Actions>({
+  ...past.actions("vehicles"),
   async "vehicles.vehicle.v1"(i, ctx) {
     const cars = await vehiclesIn(ctx), was = i.id ? cars.find((c) => c.id === i.id) : undefined;
     if (i.id && !was) throw notThere();
@@ -173,6 +175,10 @@ export default defineWorker<Actions>({
     const v = findVehicle(await vehiclesIn(ctx), i?.vehicle), day = today();
     return { today: day, ...bookOf(v, await fillsOf(ctx, v), await worksOf(ctx, v), await papersOf(ctx, v), day) };
   },
+  async "vehicles.costs.v1"(i, ctx) {
+    const v = findVehicle(await vehiclesIn(ctx), i?.vehicle), day = today();
+    return costsOut(bookOf(v, await fillsOf(ctx, v), await worksOf(ctx, v), [], day), i?.year, day);
+  },
   async "vehicles.delete.v1"(i, ctx) {
     const id = typeof i?.id === "string" ? i.id : "", car = `${CAR}${id.split(":")[1] ?? ""}`;
     const raw = /^(car|fill|work|paper):/.test(id) ? await get(ctx, id) : null;
@@ -187,10 +193,9 @@ export default defineWorker<Actions>({
     if (typeof kept.key !== "string" || kept.was === undefined || kept.now === undefined) throw problem("What was there before could not be read. Nothing was changed, and what was kept is still there. An update of Car and bike may bring it back.", "conflict");
     // Taking back a vehicle just added must not take along what was written down about it since.
     if (kept.was === null && kept.key.startsWith(CAR) && (await Promise.all(["fill:", "work:", PAPERS].map((type) => prefix(ctx, `${type}${part(kept.key)}:`)))).some((e) => e.length)) throw problem("Something is written down about this vehicle now. Delete the vehicle instead.", "conflict");
-    const { swapped } = await ctx.cap<{ swapped: boolean }>("storage.kv", "compareExchangeMany", {
-      checks: { [kept.key]: kept.now === null ? { present: false } : { present: true, value: kept.now } }, entries: kept.was === null ? {} : { [kept.key]: kept.was }, deleteKeys: kept.was === null ? [kept.key, id] : [id],
-    });
-    if (!swapped) throw changedSince();
+    const here = await get(ctx, kept.key);
+    if (JSON.stringify(here) !== JSON.stringify(kept.now)) throw changedSince();
+    await past.change(ctx, [{ key: kept.key, was: here, now: kept.was }], { deleteKeys: [id] });
     return { id: kept.key };
   },
   async "vehicles.linked.items.v1"(input, ctx) {

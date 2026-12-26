@@ -1,0 +1,162 @@
+/* biome-ignore-all lint/style/noDescendingSpecificity: the parts stand in the order they are drawn; a state is always more specific than what it changes */
+/* Two folders side by side. Two sheets of paper on Files' side ground, the one in use lifted; between them what goes across. */
+.two { position: relative; display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; background: var(--side); }
+/* One colour for each way two files can differ, the same in the bar, the filters and the rows. */
+.two { --two-left: var(--accent); --two-right: var(--agent); --two-newer-left: color-mix(in srgb, var(--two-left) 55%, var(--ok)); --two-newer-right: color-mix(in srgb, var(--two-right) 55%, var(--warn)); --two-differs: var(--danger); --two-same: var(--hair3); }
+.two [data-state="onlyLeft"] { --state: var(--two-left); }
+.two [data-state="onlyRight"] { --state: var(--two-right); }
+.two [data-state="newerLeft"] { --state: var(--two-newer-left); }
+.two [data-state="newerRight"] { --state: var(--two-newer-right); }
+.two [data-state="differs"] { --state: var(--two-differs); }
+.two [data-state="same"] { --state: var(--two-same); }
+
+.two-top { display: flex; align-items: center; gap: var(--sp-1); flex: none; min-height: 44px; padding: 0 var(--sp-3); }
+.two-switch { flex: none; padding: 0 var(--sp-3) var(--sp-2); }
+.two-switch .mini-seg { width: 100%; }
+.two-switch .mini-seg button { flex: 1; min-width: 0; }
+.two-tab { display: flex; align-items: center; justify-content: center; gap: var(--sp-15); min-width: 0; border-radius: var(--r-xs); }
+.two-tab b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: inherit; }
+
+/* ---- The two sides ---- */
+.two-body { position: relative; display: grid; grid-template-columns: calc((100% - var(--sp-3)) * var(--two-part)) var(--sp-3) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); flex: 1; min-height: 0; padding: 0 var(--sp-3) var(--sp-3); }
+.two.narrow .two-body { grid-template-columns: minmax(0, 1fr); }
+.two-pane { container-type: inline-size; display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; border-radius: var(--r-lg); background: var(--ground); box-shadow: 0 0 0 1px var(--hair); transition: opacity var(--dur-fast) var(--ease); }
+.two-pane.active { box-shadow: var(--card-lift); }
+.two-place { display: flex; align-items: center; gap: var(--sp-1); flex: none; padding: var(--sp-25) var(--sp-2) var(--sp-2) var(--sp-3); }
+.two-tile { display: grid; place-items: center; flex: none; width: 32px; height: 32px; margin-right: var(--sp-1); border-radius: var(--r-sm); background: var(--hover); color: var(--muted); }
+.two-pane.active .two-tile { background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent); }
+.two-where { flex: 1; min-width: 0; }
+.two-where strong { display: block; overflow: hidden; font-size: var(--fs-md); font-weight: var(--fw-semibold); line-height: 1.3; text-overflow: ellipsis; white-space: nowrap; }
+.two-crumbs { display: flex; align-items: center; min-width: 0; margin-left: calc(-1 * var(--sp-1)); overflow: hidden; color: var(--muted); font-size: var(--fs-meta); white-space: nowrap; }
+.two-crumbs .crumb { gap: 0; flex: 0 1 auto; }
+.two-crumbs button { min-width: 0; max-width: 100%; overflow: hidden; border: 0; padding: 1px var(--sp-1); border-radius: var(--r-xs); background: transparent; color: inherit; font: inherit; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+.two-crumbs button:hover { background: var(--hover); color: var(--ink); }
+.two-crumbs button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+
+.two-list { position: relative; flex: 1; min-height: 0; overflow: auto; margin: 0 var(--sp-15); border-top: 1px solid var(--hair); padding: var(--sp-1) 0; outline: none; }
+.two-rows { position: relative; }
+.two-probe { position: absolute; visibility: hidden; width: 1px; pointer-events: none; }
+.two-list > .two-probe { height: 32px; }
+.two-rows > .file-row { position: absolute; left: 0; right: 0; width: auto; margin: 0; content-visibility: visible; user-select: none; }
+.two-pane.active .two-list:focus-visible .at-cursor { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.two-pane.active .file-row.at-cursor:not(.picked) { background: var(--hover); }
+.two-pane:not(.active) .file-row.picked { background: var(--hover); }
+/* The box marks the row the keys are on in the side that has them; in the other it waits for the pointer. */
+@media (hover: hover) { .two-pane:not(.active) .two-list:not(.picking) .at-cursor:not(:hover) > .pick-box { opacity: 0; } .two-pane:not(.active) .two-list:not(.picking) .at-cursor:not(:hover) > .ficon { visibility: visible; } }
+.two-date { min-width: 6em; /* style-ok: the width of "59 min ago", in its own type size */ text-align: end; }
+@container (max-width: 380px) { .two-date { display: none; } }
+.two-list > .loading, .two-list > .mini-empty-panel { height: 100%; }
+.two-sum { flex: none; margin: 0; padding: var(--sp-15) var(--sp-3) var(--sp-2); color: var(--muted); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; }
+
+.two-divider { position: relative; cursor: col-resize; touch-action: none; outline: none; }
+.two-divider::before { content: ""; position: absolute; top: 50%; left: 50%; width: 4px; height: 36px; border-radius: var(--r-pill); background: var(--hair3); transform: translate(-50%, -50%); transition: transform var(--dur-base) var(--ease); }
+.two-divider:is(:hover, :active, :focus-visible)::before { background: var(--muted); transform: translate(-50%, -50%) scaleY(1.6); }
+.two-divider:focus-visible::before { background: var(--focus-ring); }
+@media (pointer: coarse) { .two-divider::after { content: ""; position: absolute; inset: 0 calc(-1 * var(--sp-2)); } .two-list > .two-probe { height: 44px; } }
+
+/* Where a drag would land. */
+.two-pane[data-two-over] { outline: 2px solid var(--a-drop-edge); }
+.two-pane[data-two-over] .two-list { background: var(--a-drop-rest); }
+.two .file-row[data-two-over] { background: var(--a-drop); outline: 2px solid var(--a-drop-edge); outline-offset: -2px; }
+.two :is(.two-crumbs button, .two-tab)[data-two-over] { background: var(--a-drop); color: var(--ink); }
+.two .drag-move small { margin-left: var(--sp-2); color: var(--muted); font-size: var(--fs-meta); }
+
+/* ---- Under the lists: what is picked, and the job ---- */
+.two-under { flex: none; }
+.two-under > .pick-bar { margin: 0 var(--sp-3) var(--sp-3); border: 0; border-radius: var(--r-lg); background: var(--ground); box-shadow: var(--card-shadow); }
+.two-act { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; margin: 0 var(--sp-3) var(--sp-3); border: 0; border-radius: var(--r-lg); padding: var(--sp-2) var(--sp-2) var(--sp-2) var(--sp-35); background: var(--ground); box-shadow: var(--card-lift); animation: mini-line-in var(--dur-enter) var(--ease) backwards; }
+.two-count { display: flex; align-items: baseline; gap: var(--sp-15); flex: 1 1 auto; min-width: 0; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.two-count strong { font-weight: var(--fw-semibold); }
+.two-count .muted { font-size: var(--fs-meta); }
+.two-act .btn { min-width: 0; }
+.two-to { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.two.narrow .two-act { flex-wrap: wrap; }
+.two.narrow .two-count { flex: 1 0 calc(100% - 80px); }
+.two.narrow .two-act > .btn { order: 1; flex: 1 1 0; }
+
+/* ---- What differs ---- */
+.two-compare { display: flex; flex-direction: column; flex: 1; min-height: 0; margin: 0 var(--sp-3) var(--sp-3); overflow: hidden; border-radius: var(--r-lg); background: var(--ground); box-shadow: var(--card-lift); }
+.two-tally { flex: none; padding: var(--sp-3) var(--sp-3) var(--sp-2); }
+.two-bar { display: flex; gap: var(--sp-05); height: 8px; margin-bottom: var(--sp-25); overflow: hidden; border-radius: var(--r-pill); }
+.two-bar > i { flex: 1 1 0; min-width: 4px; border-radius: var(--r-2xs); background: var(--state); }
+.two-tally-row { display: flex; align-items: flex-start; gap: var(--sp-2); }
+.two-filters { margin: 0; border: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--sp-15); min-width: 0; }
+.two-dot { display: block; width: 8px; height: 8px; border-radius: var(--r-pill); background: var(--state); }
+.two-heads, .two-diff { display: grid; grid-template-columns: minmax(0, 1fr) 96px minmax(0, 1fr); align-items: center; }
+.two-heads { flex: none; padding: var(--sp-1) var(--sp-6) var(--sp-15); border-bottom: 1px solid var(--hair); color: var(--muted); font-size: var(--fs-sm); }
+.two-heads > span { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; }
+.two-heads svg { flex: none; }
+.two-heads b { overflow: hidden; color: var(--ink); font-weight: var(--fw-semibold); text-overflow: ellipsis; white-space: nowrap; }
+.two-heads small { overflow: hidden; font-size: var(--fs-meta); text-overflow: ellipsis; white-space: nowrap; }
+.two-diffs { position: relative; flex: 1; min-height: 0; overflow: auto; padding: var(--sp-1) var(--sp-2); outline: none; }
+.two-diffs .two-probe { height: 48px; }
+.two-rows > .two-diff { position: absolute; left: 0; right: 0; height: 48px; border-radius: var(--r-sm); padding: 0 var(--sp-2); box-sizing: border-box; cursor: default; }
+.two-rows > .two-diff:hover { background: var(--hover); }
+.two-diffs:focus-visible .two-diff.at-cursor { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.two-cell { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; padding: var(--sp-05) var(--sp-2); }
+.two-cell.none > i { display: block; width: 100%; height: 0; border-top: 1px dashed var(--hair2); }
+.two-text { min-width: 0; flex: 1; }
+.two-name { display: flex; min-width: 0; line-height: 1.35; }
+.two-name > small { flex: 0 1 auto; min-width: 0; overflow: hidden; color: var(--muted); font-size: inherit; text-overflow: ellipsis; white-space: nowrap; }
+.two-name > .file-name { flex: 0 0 auto; max-width: 100%; }
+.two-facts { display: block; overflow: hidden; color: var(--muted); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; line-height: 1.35; text-overflow: ellipsis; white-space: nowrap; }
+.two-facts b { margin-right: var(--sp-15); color: var(--ink2); font-weight: var(--fw-medium); }
+.two-facts b:empty { display: none; }
+.two-facts b:is([data-word="Newer"], [data-word="comes"]) { color: var(--ok-ink); }
+.two-facts b[data-word="replaced"] { color: var(--warn-ink); }
+.two-facts b[data-word="goes"] { color: var(--danger-ink); }
+.two-diff[data-state="same"] .two-name { color: var(--muted); }
+/* What the plan brings, before it is there. */
+.two-cell.ghost { border-radius: var(--r-sm); outline: 1.5px dashed color-mix(in srgb, var(--ok) 50%, transparent); outline-offset: -1px; background: color-mix(in srgb, var(--ok) 7%, transparent); }
+.two-cell.goes .file-name { color: var(--muted); text-decoration: line-through; }
+.two-mid { display: flex; align-items: center; justify-content: center; }
+.two-mark { display: grid; place-items: center; width: 24px; height: 24px; border-radius: var(--r-pill); background: color-mix(in srgb, var(--state) 16%, transparent); color: color-mix(in srgb, var(--state) 70%, var(--ink)); font-style: normal; font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+.two-mark[data-state="same"] { background: transparent; color: var(--faint); }
+.two-pickway { gap: var(--sp-05); }
+.two-pickway > button { display: grid; place-items: center; width: 26px; height: 26px; border: 0; padding: 0; border-radius: var(--r-pill); background: transparent; color: var(--faint); cursor: pointer; }
+.two-pickway > button:hover { background: var(--hover); color: var(--ink); }
+.two-pickway > button[data-on] { background: var(--ink-fill); color: var(--on-ink); }
+.two-pickway > button[data-on][data-way="leave"] { background: var(--sel); color: var(--ink); }
+.two-pickway > button[data-on][data-way="trash"] { background: color-mix(in srgb, var(--danger) 16%, transparent); color: var(--danger-ink); }
+
+.two-foot { flex: none; border-top: 1px solid var(--hair); padding: var(--sp-25) var(--sp-3); }
+.two-ways { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); margin-bottom: var(--sp-25); }
+.two-go { display: flex; align-items: center; gap: var(--sp-2); }
+.two-go > span { flex: 1; min-width: 0; color: var(--ink2); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+
+/* In a narrow window the two sides of a file stand under each other. */
+.two-heads em { display: none; }
+.two.narrow .two-heads { display: flex; flex-direction: column; align-items: stretch; gap: var(--sp-05); padding: var(--sp-05) var(--sp-4) var(--sp-15); }
+.two.narrow .two-heads em { display: inline; margin-left: auto; font-style: normal; font-size: var(--fs-meta); }
+.two.narrow .two-diffs .two-probe, .two.narrow .two-rows > .two-diff { height: 92px; }
+.two.narrow .two-diff { grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: 1fr 1fr; column-gap: var(--sp-2); border-bottom: 1px solid var(--hair-0, var(--hair)); border-radius: 0; }
+.two.narrow .two-diff > .two-mid { grid-column: 2; grid-row: 1 / 3; }
+.two.narrow .two-diff > [data-side="left"] { grid-column: 1; grid-row: 1; }
+.two.narrow .two-diff > [data-side="right"] { grid-column: 1; grid-row: 2; }
+.two.narrow .two-pickway { flex-direction: column; }
+.two.narrow .two-go { flex-wrap: wrap; }
+.two.narrow .two-go > span { flex: 1 0 100%; }
+.two.narrow .two-go > .btn { flex: 1; }
+
+/* ---- A name that is taken ---- */
+.two-taken-all { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); margin-bottom: var(--sp-2); color: var(--ink2); font-size: var(--fs-sm); }
+.two-taken { margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--hair); }
+.two-taken li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-25); padding: var(--sp-25) 0; border-bottom: 1px solid var(--hair); }
+.two-taken-what { display: flex; flex-direction: column; gap: var(--sp-05); flex: 1 1 200px; min-width: 0; font-size: var(--fs-sm); }
+.two-taken-what strong { overflow-wrap: anywhere; font-size: var(--fs-body); font-weight: var(--fw-medium); }
+.two-taken-what > span { color: var(--muted); font-variant-numeric: tabular-nums; }
+.two-taken-what b { display: inline-block; min-width: 5.6em; /* style-ok: the width of "There now", in its own type size */ font-weight: var(--fw-regular); color: var(--ink2); }
+.two-taken-what em { margin-left: var(--sp-15); color: var(--ok-ink); font-style: normal; }
+.two-taken-foot { flex: 1; min-width: 0; color: var(--muted); font-size: var(--fs-sm); text-align: start; }
+
+:root[data-motion="reduced"] .two-act { animation-name: mini-fade; }
+:root[data-motion="reduced"] .two-divider::before { transition: none; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .two-act { animation-name: mini-fade; } :root:not([data-motion="full"]) .two-divider::before { transition: none; } }
+@media (forced-colors: active) {
+  .two-pane, .two-compare, .two-act { border: 1px solid CanvasText; }
+  .two-pane.active { border-color: Highlight; }
+  .two-divider::before { background: CanvasText; }
+  .two-bar > i, .two-dot { forced-color-adjust: none; }
+  .two-pickway > button[data-on] { background: Highlight; color: HighlightText; forced-color-adjust: none; }
+  .two-pane[data-two-over], .two .file-row[data-two-over] { outline: 2px solid Highlight; }
+}

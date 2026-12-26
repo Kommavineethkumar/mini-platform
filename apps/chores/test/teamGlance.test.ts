@@ -138,7 +138,7 @@ const linked = async (input: object, caller: object = HERE, actor: object = { ki
 };
 it("can be linked to items of other apps by the key a teammate's link has, beside my own", async () => {
   const { chore: lawn } = await run<{ chore: { id: string } }>("chores.add.v1", HERE, { name: "Water the lawn", rhythm: "1 month", lastDone: "today" });
-  const mine = { key: `mine:${lawn.id}`, title: "Water the lawn", kind: "Chore", detail: "Due 24 Jan" }, theirs = { key: "plants", title: "Water the plants", kind: "Chore", detail: "Shared in Studio" };
+  const mine = { key: `mine:${lawn.id}`, title: "Water the lawn", kind: "Chore", detail: "Due 24 Jan", state: { label: "Later" }, facts: [{ label: "How often", value: "Every month" }] }, theirs = { key: "plants", title: "Water the plants", kind: "Chore", detail: "Shared in Studio" };
   expect(await linked({ keys: ["plants", mine.key, "oldone", "mine:plants", lawn.id, "c:plants"] })).toEqual([mine, theirs]);
   expect(await linked({ query: "water" }, HERE, { kind: "agent" })).toEqual([mine, theirs]);
   await expect(linked({ query: "water" }, HERE, { kind: "app", appId: "dev.acme.spy" })).rejects.toMatchObject({ code: "forbidden" });

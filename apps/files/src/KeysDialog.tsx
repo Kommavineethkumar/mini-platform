@@ -21,6 +21,12 @@ const GROUPS: readonly (readonly [string, readonly Row[]])[] = [
     ["Filter and search", ["/", "Mod+P"], "find"],
     ["Open checkpoints", ["Mod+Shift+Z"], "kept versions history rewind"],
   ]],
+  ["Two folders side by side", [
+    ["Go to the other side", ["ArrowLeft", "ArrowRight"], "switch panes left right"],
+    ["Copy to the other side", ["F5", "Mod+Enter"], "send across"],
+    ["Move to the other side", ["F6", "Mod+Shift+Enter"], "send across"],
+    ["Undo the whole job", ["Mod+Z"], "take back"],
+  ]],
   ["In an open file", [
     ["Find in this file", ["Mod+F"], "search"],
     ["Save", ["Mod+S"], "keep"],
