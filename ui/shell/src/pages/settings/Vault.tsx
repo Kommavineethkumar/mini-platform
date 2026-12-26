@@ -12,7 +12,7 @@ import "./settingsPages.css";
 import { makePassword } from "./passwordMaker";
 import { useSlashFind } from "./slashFind";
 import { copyFromVault } from "./vaultCopy";
-import { KINDS, SHOWN_MS, countedPlural, emptyItem, filterItems, foundLine, hidesIn, itemBody, kindOf, searchItems, mask, revealedFields, validateItem, type ItemForm, type VaultKind } from "./vaultLogic";
+import { KINDS, SHOWN_MS, countedPlural, earlierPasswords, emptyItem, filterItems, foundLine, hidesIn, itemBody, kindOf, searchItems, mask, revealedFields, validateItem, type ItemForm, type VaultKind } from "./vaultLogic";
 
 export function Vault(props: PageProps) {
   const status = useLoad(() => api.vaultStatus(), []);
@@ -162,9 +162,9 @@ function Items(props: PageProps & { count: number; onChanged: () => void }) {
       </div>
       {dialog}
       {del && (
-        <ConfirmDialog title={`Delete ${del.title}?`} sub="This removes it from the vault on this computer." confirm="Delete" danger busy={delAct.busy} error={delAct.error} onClose={() => setDel(undefined)}
-          onConfirm={async () => { const ok = await delAct.run(() => api.vaultDelete(del.id)); if (ok !== undefined) { deleted.current = del.id; setDel(undefined); setSel(undefined); props.toast("Item deleted"); changed(); } }}>
-          <div style={{ fontSize: "var(--fs-body)" }}>Anything that uses it, like a model provider, stops working until you add a new key.</div>
+        <ConfirmDialog title={`Delete ${del.title}?`} sub="Vault keeps it in Recently deleted for 30 days, so you can bring it back there." confirm="Delete" danger busy={delAct.busy} error={delAct.error} onClose={() => setDel(undefined)}
+          onConfirm={async () => { const ok = await delAct.run(() => api.vaultDelete(del.id)); if (ok !== undefined) { deleted.current = del.id; setDel(undefined); setSel(undefined); props.toast("Moved to Recently deleted in Vault"); changed(); } }}>
+          <div style={{ fontSize: "var(--fs-body)" }}>Anything that uses it, like a model provider, stops working until you bring it back or add a new key.</div>
         </ConfirmDialog>
       )}
     </div>
@@ -203,7 +203,7 @@ function Detail({ item, onEdit, onDelete, toast }: { item: VaultItemMeta; onEdit
   const reveal = async () => {
     const r = await act.run(() => api.vaultReveal(item.id));
     if (!r) return;
-    setSecrets(revealedFields(r));
+    setSecrets([...revealedFields(r), ...earlierPasswords(r)]);
     clearTimeout(hideTimer.current);
     hideTimer.current = setTimeout(() => setSecrets(undefined), SHOWN_MS);
     setHidesAt(Date.now() + SHOWN_MS);
