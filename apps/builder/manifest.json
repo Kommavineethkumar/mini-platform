@@ -16,7 +16,7 @@
     { "id": "storage.kv", "reason": "Keep your drafts and the blueprint you were working on." },
     { "id": "host.fs", "roots": ["${workspace}"], "mode": "rw", "reason": "Write the app folder you export into your workspace folder. Without it, Builder offers a download instead." },
     { "id": "actions.invoke", "reason": "Ask Mini's agent to draft an app from your description, when Agent is installed, and keep the board kits you make with Canvas. Without it, Builder drafts from its own templates and saves a kit as a file." },
-    { "id": "portal.api", "reason": "Share drafts with your project's private workshop: submit an app for review, list what is waiting and approved, and download approved apps to install. Only used when you open Builder inside a team project; nothing is sent from a personal copy." },
+    { "id": "portal.api", "reason": "Share drafts with your project's private workshop: submit an app for review, list what is waiting and approved, and download approved apps to install. It also reads the styles your team's apps are made in, and keeps the ones an admin sets there. Only used when you open Builder in a team's workspace or project; nothing is sent from a personal copy." },
     { "id": "model", "reason": "Write and change your app from what you describe." },
     { "id": "shell.views", "reason": "Open Creative or Canvas when you choose Get feedback in a session or Put on a board, with your app's name and outline, and open the board or session an idea came from. Open the Browser when you make a live card for a website." },
     { "id": "shell.sidebar", "create": "New app", "reason": "List your apps in Mini's sidebar, so you can go from one to another and see which one is building." }
@@ -712,7 +712,7 @@
       "key": "vibeCheck",
       "type": "json",
       "title": "Before an app is shared",
-      "description": "The vibe check: {\"mode\": \"off\" | \"maker\" | \"admin\" | \"bot\", \"bot\": \"bot:<you>/<botId>\", \"then\": \"publish\" | \"wait\"}.",
+      "description": "The vibe check: {\"mode\": \"off\" | \"maker\" | \"admin\" | \"bot\", \"bot\": \"bot:<you>/<botId>\", \"whenClear\": \"publish\" | \"wait\"}.",
       "default": { "mode": "off" }
     }
   ],

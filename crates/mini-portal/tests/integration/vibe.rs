@@ -45,7 +45,7 @@ impl Team {
         p.ok(self.set(p, &self.asha.0, json!({"vibeCheck": check})));
     }
     fn bot_mode(&self, p: &TestPortal, then: &str) {
-        self.mode(p, json!({"mode": "bot", "bot": self.bot, "botName": "Style bot", "then": then}));
+        self.mode(p, json!({"mode": "bot", "bot": self.bot, "botName": "Style bot", "whenClear": then}));
     }
     fn share(&self, p: &TestPortal, who: &str, package: &[u8], vibe: Option<Value>) -> Value {
         let v = vibe.map(|v| v.to_string());
@@ -165,7 +165,7 @@ fn where_an_admin_clears_it_nobody_else_can() {
 fn a_bot_shares_a_clear_app_and_leaves_the_rest_to_an_admin() {
     let p = start();
     let t = team(&p);
-    assert_eq!(t.set(&p, &t.w.op, json!({"vibeCheck": {"mode": "bot", "bot": t.bot, "then": "publish"}})).0, 403, "somebody else's bot cannot be given work");
+    assert_eq!(t.set(&p, &t.w.op, json!({"vibeCheck": {"mode": "bot", "bot": t.bot, "whenClear": "publish"}})).0, 403, "somebody else's bot cannot be given work");
     assert_eq!(t.set(&p, &t.asha.0, json!({"vibeCheck": {"mode": "bot", "bot": format!("bot:{}/none", t.asha.1)}})).0, 400, "nor one that is not here");
     t.bot_mode(&p, "publish");
     let l = t.share(&p, &t.ravi.0, &app("1.0.1", None), Some(json!({"result": result("clear"), "confirmed": true})));

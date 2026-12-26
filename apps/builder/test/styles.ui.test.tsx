@@ -62,7 +62,7 @@ describe("the window", () => {
   });
 
   it("somebody who may not change them reads them, and what is asked", async () => {
-    const values = { styles: { items: [{ ...HOUSE, from: "workspace" }] }, vibeCheck: { mode: "bot", bot: "bot:u/1", botName: "Taste bot", then: "publish" } };
+    const values = { styles: { items: [{ ...HOUSE, from: "workspace" }] }, vibeCheck: { mode: "bot", bot: "bot:u/1", botName: "Taste bot", whenClear: "publish" } };
     await dialog({ place: place(values), levels: [{ level: "workspace", can: false, place: place(values), has: { first: false, check: true } }] });
     expect(text()).toContain("Say technician, not user");
     expect(text()).toContain("Taste bot runs the check and shares what is clear");

@@ -83,7 +83,7 @@ export function readCheck(raw: unknown): VibeRule {
   const r = isRecord(raw) ? raw : {}, mode = oneOf(r.mode, ["off", "maker", "admin", "bot"] as const) ?? "off";
   if (mode !== "bot") return { mode };
   const bot = line(r.bot, 200), botName = line(r.botName, 80);
-  return bot ? { mode, bot, ...(botName ? { botName } : {}), then: r.then === "publish" ? "publish" : "wait" } : { mode: "admin" };
+  return bot ? { mode, bot, ...(botName ? { botName } : {}), whenClear: r.whenClear === "publish" ? "publish" : "wait" } : { mode: "admin" };
 }
 
 /** Builder's settings of a place: `values` of the config that applies there, or of one level. */
@@ -129,7 +129,7 @@ const COLOUR = /#[0-9a-f]{6}\b|\b(?:colou?r(?:s|ful|ed)?|dark|light|bright|paste
 const SIZE = /\b(?:compact|dense|tight|small(?:er)?|condensed|spacious|roomy|airy|large(?:r)?|big(?:ger)?|more on (?:the )?screen)\b/i;
 const FACE = /\b(?:fonts?|typefaces?|lettering|serif|sans|book(?:ish)?|rounded|elegant|classic|playful|editorial|newspaper)\b/i;
 /** Written in letters that the lists above cannot read: then the plan is believed about what the person named. */
-const OTHER_SCRIPT = /[^\u0000-\u024F\u2000-\u2BFF\uFE0F\u{1F000}-\u{1FAFF}]/u;
+const OTHER_SCRIPT = /(?!\p{Script=Latin})\p{L}/u;
 
 /**
  * The look of a new app: the layout its plan chose for the job, and everything else from the style, except what the person named

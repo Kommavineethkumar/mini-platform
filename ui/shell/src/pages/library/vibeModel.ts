@@ -12,10 +12,10 @@ const MODES = ["off", "maker", "admin", "bot"] as const;
 
 /** Nothing is asked by a Portal from before the vibe check, or by one that can't say. It holds the share by itself then. */
 export async function placeAsks(place: SharePlace): Promise<PlaceAsks> {
-  const r = await api.portal<{ check?: { mode?: unknown; bot?: unknown; botName?: unknown; then?: unknown }; decides?: unknown }>(place.account, "GET", `vibe?scopeKind=${place.kind}&scopeId=${encodeURIComponent(place.id)}`).catch(() => undefined);
+  const r = await api.portal<{ check?: { mode?: unknown; bot?: unknown; botName?: unknown; whenClear?: unknown }; decides?: unknown }>(place.account, "GET", `vibe?scopeKind=${place.kind}&scopeId=${encodeURIComponent(place.id)}`).catch(() => undefined);
   const mode = MODES.find((m) => m === r?.check?.mode);
   if (!mode || mode === "off") return OFF;
-  return { check: { mode, ...(typeof r?.check?.botName === "string" && r.check.botName ? { botName: r.check.botName } : {}), ...(r?.check?.then === "publish" ? { then: "publish" as const } : {}) }, decides: r?.decides === true };
+  return { check: { mode, ...(typeof r?.check?.botName === "string" && r.check.botName ? { botName: r.check.botName } : {}), ...(r?.check?.whenClear === "publish" ? { whenClear: "publish" as const } : {}) }, decides: r?.decides === true };
 }
 
 /** Whether the person's own look at the check is what the place waits for. Elsewhere somebody else looks too. */
@@ -38,5 +38,5 @@ export async function checkWaiting(account: string, l: { id: string; packageId: 
 /** Who looks at the app before anyone gets it, for somebody whose own word is not enough. */
 export const whoLooks = (asks: PlaceAsks, place: Pick<SharePlace, "workspaceName">): string =>
   asks.check.mode === "bot"
-    ? `${asks.check.botName || "A bot"} checks how it looks and reads first${asks.check.then === "publish" ? ", and shares it when that is clear" : `, and an admin of ${place.workspaceName} says yes`}.`
+    ? `${asks.check.botName || "A bot"} checks how it looks and reads first${asks.check.whenClear === "publish" ? ", and shares it when that is clear" : `, and an admin of ${place.workspaceName} says yes`}.`
     : `An admin of ${place.workspaceName} checks how it looks and reads before anyone gets it.`;

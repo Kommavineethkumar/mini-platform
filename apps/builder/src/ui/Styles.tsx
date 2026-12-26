@@ -126,7 +126,7 @@ export function StylesDialog({ now, names, onSave, bots, onClose }: StylesDialog
   );
 }
 
-const ruleWords = (r: VibeRule): string => (r.mode === "bot" ? `${r.botName || "A bot"} runs the check${r.then === "publish" ? " and shares what is clear" : ", and an admin decides"}` : (MODES.find((m) => m.value === r.mode)?.label ?? ""));
+const ruleWords = (r: VibeRule): string => (r.mode === "bot" ? `${r.botName || "A bot"} runs the check${r.whenClear === "publish" ? " and shares what is clear" : ", and an admin decides"}` : (MODES.find((m) => m.value === r.mode)?.label ?? ""));
 
 /** For somebody who can't change them: what they are, and what is asked. */
 function Readable({ now, starts, nameOf }: { now: PlaceNow; starts: readonly HouseStyle[]; nameOf: (l: PlaceLevel["level"]) => string }) {
@@ -158,7 +158,7 @@ function CheckForm({ rule, now, at, nameOf, busy, bots, onSave }: { rule: VibeRu
   const others = rule.mode === "bot" && rule.bot && mine && !mine.some((b) => b.address === rule.bot) ? [{ address: rule.bot, name: rule.botName || "Another person's bot" }] : [];
   const rows = [...others, ...(mine ?? [])], bot = rows.find((b) => b.address === rule.bot) ?? rows[0];
   const set = (next: VibeMode) => { setMode(next); if (next !== "bot") void onSave({ mode: next }).then((ok) => { if (!ok) setMode(rule.mode); }); };
-  const keep = (b: MyBot, then: "publish" | "wait") => void onSave({ mode: "bot", bot: b.address, botName: b.name, then });
+  const keep = (b: MyBot, whenClear: "publish" | "wait") => void onSave({ mode: "bot", bot: b.address, botName: b.name, whenClear });
   const wider = now.checkFrom && now.checkFrom !== at && now.place.check.mode !== "off" ? now.checkFrom : undefined;
   return (
     <section class="bd-styles-set" aria-label="Before an app is shared">
@@ -167,8 +167,8 @@ function CheckForm({ rule, now, at, nameOf, busy, bots, onSave }: { rule: VibeRu
         <p class="small" role="status">{failed ? "Your bots could not be read. Try again in a moment." : "You have no bot in this workspace yet. Make one in the Agent and share it with the workspace, then choose it here."}</p>
       ) : (
         <>
-          <Select label="The bot" value={bot?.address ?? ""} disabled={busy} options={rows.map((b) => ({ value: b.address, label: b.name }))} onChange={(v) => { const b = rows.find((x) => x.address === v); if (b) keep(b, rule.then ?? "wait"); }} />
-          <Select label="When it finds the app clear" value={rule.mode === "bot" ? rule.then ?? "wait" : "wait"} disabled={busy} options={[{ value: "wait", label: "Ask an admin" }, { value: "publish", label: "Share it" }]} onChange={(v) => { if (bot) keep(bot, v); }}
+          <Select label="The bot" value={bot?.address ?? ""} disabled={busy} options={rows.map((b) => ({ value: b.address, label: b.name }))} onChange={(v) => { const b = rows.find((x) => x.address === v); if (b) keep(b, rule.whenClear ?? "wait"); }} />
+          <Select label="When it finds the app clear" value={rule.mode === "bot" ? rule.whenClear ?? "wait" : "wait"} disabled={busy} options={[{ value: "wait", label: "Ask an admin" }, { value: "publish", label: "Share it" }]} onChange={(v) => { if (bot) keep(bot, v); }}
             hint="An app that wants to reach something new, or that isn't clear, always goes to an admin." />
           {rule.mode !== "bot" && bot && <Button size="sm" kind="primary" disabled={busy} onClick={() => keep(bot, "wait")}>Use {bot.name}</Button>}
         </>

@@ -19,7 +19,7 @@ import { lookAtDrawing, type DrawingLookInput, type DrawingLookOutput } from "./
 import { addDraft, type KvLike } from "./core/persist";
 import { makeScreen, type MakeInput, readyFound } from "./core/ready/launcher";
 import { type VibeCheckInput, checkFromRequest } from "./core/vibe/action";
-import { type Ask, type VibeResult } from "./core/vibe/check";
+import type { Ask, VibeResult } from "./core/vibe/check";
 import { uniqueId } from "./core/visual";
 import type { LauncherAnswer } from "@mini/types/launcher";
 import { appsFound, MAX_ROWS, PROJECTS_KEY, draftsWidget, projectKey, projectRows, type BuilderWidget } from "./widgets";

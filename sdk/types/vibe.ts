@@ -25,7 +25,7 @@ export interface KeptVibe extends VibeResult { kind: "maker" | "admin" | "bot"; 
 
 export type VibeMode = "off" | "maker" | "admin" | "bot";
 /** What a place asks for before an app is shared there. */
-export interface VibeRule { mode: VibeMode; bot?: string; botName?: string; then?: "publish" | "wait" }
+export interface VibeRule { mode: VibeMode; bot?: string; botName?: string; whenClear?: "publish" | "wait" }
 /** A listing's `vibe`, as the portal says it. */
 export interface ListingVibe { check?: VibeRule; waitsFor?: "bot" | "admin"; checks: KeptVibe[]; /** Why the bot left a request to an admin. */ held?: string; guide?: { id: string; name?: string } }
 
@@ -58,7 +58,7 @@ export function readListingVibe(raw: unknown): ListingVibe | null {
   const check = isRecord(raw.check) ? raw.check : null, held = text(raw.held, 40);
   return {
     checks,
-    ...(check && (["off", "maker", "admin", "bot"] as unknown[]).includes(check.mode) ? { check: { mode: check.mode as VibeMode, ...(typeof check.bot === "string" ? { bot: check.bot } : {}), ...(typeof check.botName === "string" ? { botName: check.botName } : {}), ...(check.then === "publish" || check.then === "wait" ? { then: check.then } : {}) } } : {}),
+    ...(check && (["off", "maker", "admin", "bot"] as unknown[]).includes(check.mode) ? { check: { mode: check.mode as VibeMode, ...(typeof check.bot === "string" ? { bot: check.bot } : {}), ...(typeof check.botName === "string" ? { botName: check.botName } : {}), ...(check.whenClear === "publish" || check.whenClear === "wait" ? { whenClear: check.whenClear } : {}) } } : {}),
     ...(raw.waitsFor === "bot" || raw.waitsFor === "admin" ? { waitsFor: raw.waitsFor } : {}),
     ...(held ? { held } : {}),
     ...(isRecord(raw.guide) && typeof raw.guide.id === "string" ? { guide: { id: raw.guide.id, ...(typeof raw.guide.name === "string" ? { name: raw.guide.name } : {}) } } : {}),

@@ -225,7 +225,7 @@ impl CheckRule {
         }
         let bot = v["bot"].as_str().filter(|b| Address::parse(b).is_some_and(|a| a.is_bot() && a.is_local())).ok_or_else(|| MiniError::invalid("Choose a bot for the vibe check."))?;
         let bot_name = line(v.get("botName"), 80).map_err(|e| MiniError::invalid(format!("The bot's name {e}.")))?;
-        let publish = match v["then"].as_str() {
+        let publish = match v["whenClear"].as_str() {
             Some("publish") => true,
             Some("wait") | None => false,
             _ => return Err(MiniError::invalid("After the check, an app is shared (publish) or waits for an admin (wait).")),
@@ -243,7 +243,7 @@ impl CheckRule {
             Mode::Off => json!({"mode": "off"}),
             Mode::Maker => json!({"mode": "maker"}),
             Mode::Admin => json!({"mode": "admin"}),
-            Mode::Bot => json!({"mode": "bot", "bot": self.bot, "botName": self.bot_name, "then": if self.publish { "publish" } else { "wait" }}),
+            Mode::Bot => json!({"mode": "bot", "bot": self.bot, "botName": self.bot_name, "whenClear": if self.publish { "publish" } else { "wait" }}),
         }
     }
 
@@ -686,7 +686,7 @@ mod tests {
     #[test]
     fn the_strictest_check_counts_and_a_damaged_one_asks_an_admin() {
         let m = |v: Value| Map::from_iter([(CHECK.to_string(), v)]);
-        let bot = json!({"mode": "bot", "bot": "bot:usr_a/b1", "botName": "Style bot", "then": "publish"});
+        let bot = json!({"mode": "bot", "bot": "bot:usr_a/b1", "botName": "Style bot", "whenClear": "publish"});
         let of = |org: Value, ws: Value, project: Option<Value>| {
             let layers = Layers { org: m(org), workspace: Some(m(ws)), project: project.map(m) };
             let mut e = Effective::default();

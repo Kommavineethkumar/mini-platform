@@ -246,7 +246,7 @@ it("a check that can't run says why, and is never called clear", async () => {
 });
 
 it("where a bot looks first, the window says so and the share waits, also for someone who may share alone", async () => {
-  asks = { check: { mode: "bot", bot: "b1", botName: "Taste bot", then: "publish" }, decides: false }; mayShare = true; status = "pending"; const check = reads(CLEAR);
+  asks = { check: { mode: "bot", bot: "b1", botName: "Taste bot", whenClear: "publish" }, decides: false }; mayShare = true; status = "pending"; const check = reads(CLEAR);
   await open(tree("member"));
   expect(check).not.toHaveBeenCalled();
   expect(text()).toContain("Taste bot checks how it looks and reads first, and shares it when that is clear.");

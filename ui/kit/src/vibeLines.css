@@ -3,11 +3,11 @@
 .mini-vibe p { margin: 0; }
 .mini-vibe-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); }
 .mini-vibe-head > svg { flex: none; color: var(--muted); }
-.mini-vibe[data-verdict="clear"] .mini-vibe-head > svg { color: var(--ok-ink); }
-.mini-vibe[data-verdict="look"] .mini-vibe-head > svg { color: var(--warn-ink); }
+.mini-vibe[data-verdict="clear"] > .mini-vibe-head > svg { color: var(--ok-ink); }
+.mini-vibe[data-verdict="look"] > .mini-vibe-head > svg { color: var(--warn-ink); }
 .mini-vibe-by { color: var(--muted); font-size: var(--fs-sm); }
 .mini-vibe-lines { display: flex; flex-direction: column; gap: var(--sp-2); margin: 0; padding: 0; list-style: none; }
 .mini-vibe-lines > li { display: flex; align-items: flex-start; gap: var(--sp-2); min-width: 0; overflow-wrap: anywhere; }
-.mini-vibe-lines > li > svg { flex: none; margin-top: 3px; color: var(--muted); }
+.mini-vibe-lines > li > svg { flex: none; margin-top: var(--sp-05); color: var(--muted); }
 .mini-vibe-lines > li[data-state="off"] > svg { color: var(--warn-ink); }
 .mini-vibe-why { display: block; color: var(--muted); font-size: var(--fs-sm); }

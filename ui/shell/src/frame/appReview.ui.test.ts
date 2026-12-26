@@ -83,7 +83,7 @@ it("an admin runs the check here, and it is kept with the request", async () => 
 });
 
 it("says why a bot left an app to an admin", async () => {
-  withCheck({ check: { mode: "bot", bot: "b1", botName: "Taste bot", then: "publish" }, waitsFor: "admin", held: "access", checks: [{ ...CLEAR, kind: "bot", botName: "Taste bot" }] });
+  withCheck({ check: { mode: "bot", bot: "b1", botName: "Taste bot", whenClear: "publish" }, waitsFor: "admin", held: "access", checks: [{ ...CLEAR, kind: "bot", botName: "Taste bot" }] });
   await open();
   expect(text()).toContain("Taste bot found nothing to change, but the app can reach something new.");
 });
