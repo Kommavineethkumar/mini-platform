@@ -87,7 +87,7 @@ export function howEnded(e: EndedEntry): { text: string; icon: string; tone: "ok
   if (e.how === "cut") return { text: "Mini closed before it finished", icon: "warn", tone: "muted" };
   if (e.how === "lost") return { text: "Stopped sending updates", icon: "warn", tone: "muted" };
   if (e.how === "timeUp") return { text: "Time was up", icon: "clock", tone: "ok" };
-  if (e.tint === "danger") return { text: "Did not finish", icon: "warn", tone: "danger" };
+  if (e.tint === "danger") return { text: e.subtitle ? `Did not finish · ${e.subtitle}` : "Did not finish", icon: "warn", tone: "danger" };
   return { text: e.subtitle ?? "Finished", icon: e.icon ?? "check", tone: e.tint === "ok" || !e.tint ? "ok" : "muted" };
 }
 /** "7:41 PM", or "Yesterday, 7:41 PM". */

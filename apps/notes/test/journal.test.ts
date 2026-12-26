@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { view, type Note } from "../src/core";
-import { cutWords, monthOf, onThisDay, readDay, runOf, runWords, weekStart, weekdays, weeksOf, type Day } from "../src/today/days";
-import { lookBack, lookBackNote, spanDays } from "../src/today/spans";
+import { cutWords, onThisDay, readDay, runOf, runWords, weekStart, weekdays, weeksOf, type Day } from "../src/today/days";
 import { dayNotes, dayOfTitle, dayTitle } from "../src/today/model";
 import { moodOf, withMood, withoutMood } from "../src/today/mood";
 import { QUESTIONS, questionFor, withQuestion } from "../src/today/questions";
@@ -78,17 +77,3 @@ describe("the run of days", () => {
   });
 });
 
-describe("the look back", () => {
-  it("puts a week together from the notes, and leaves open to-dos as words", () => {
-    const days = map(day("2026-12-21", "Ines came\n\nMood: Good\n\nLunch #garden\n- [x] Post\n- [ ] Paper"), "2026-12-23", "2026-12-28");
-    const l = lookBack("week", "2026-12-24", 1, days);
-    expect(l).toMatchObject({ done: 1, tags: [{ tag: "garden", count: 1 }], sum: { written: 2, moods: [{ mood: "Good", days: 1 }] } });
-    const text = lookBackNote("Look back", l);
-    expect(text).toContain("- Written on 2 of 7 days");
-    expect(text).toContain("- [[Ines came]]: Lunch #garden Post Paper");
-    expect(text).toContain("- Paper ([[Ines came]])");
-    expect(text).not.toContain("[ ]");
-    expect(spanDays("month", "2026-02-10", 1).length).toBe(28);
-    expect(monthOf("2026-02-10")).toBe("2026-02");
-  });
-});

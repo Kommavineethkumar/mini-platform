@@ -7,6 +7,8 @@ import { Icon, SETTLE_SM, useMakesRoom, useSettle } from "@mini/kit";
 import type { LinkSource } from "../client";
 import { AppGlyph, ConnBanner, ConnPill, Pops } from "./bits";
 import { ActionsList, AppOptions, AppRail, FocusedApp } from "./Deck";
+import { PagesSection } from "../pages/PagesSection";
+import type { Pages } from "../pages/usePages";
 import { NeedsList } from "./Requests";
 import type { RemoteCtl } from "./state";
 import { Capture } from "./Capture";
@@ -42,10 +44,10 @@ import { updatesCommand, type UpdatesWire } from "../pageupdates";
 import { PageUpdates, usePageUpdates } from "./PageUpdates";
 import { Kept, KeptWords } from "./kept";
 
-type Tab = "controls" | "needs" | "apps" | "capture" | "hand";
+type Tab = "controls" | "buttons" | "needs" | "apps" | "capture" | "hand";
 
 /** `top`: inside Mini in a narrow pane, what was sent to the phone (SentToPhone), above the rest. */
-export function Mobile({ ctl, onPair, top }: { ctl: RemoteCtl; onPair?: () => void; top?: ComponentChildren }) {
+export function Mobile({ ctl, onPair, top, pages }: { ctl: RemoteCtl; onPair?: () => void; top?: ComponentChildren; pages?: Pages }) {
   const [tab, setTab] = useState<Tab>("controls");
   // Labs, Pocket Mini: a one-thumb fan of the bar's own commands, floating above the strip or docked into it.
   const [pocketPrefs, setPocketPrefs] = usePocketPrefs();
@@ -107,6 +109,8 @@ export function Mobile({ ctl, onPair, top }: { ctl: RemoteCtl; onPair?: () => vo
   const went = useWentOff(ctl, phone);
   const tabs: { id: Tab; label: string; icon: string; badge?: number }[] = [
     { id: "controls", label: "Controls", icon: "keyboard", badge: tab === "controls" ? 0 : from.fresh + went.list.length + updates.fresh },
+    // The person's own pages: on a phone once there is one, in a narrow Remote inside Mini always, since that is where they are made.
+    ...(pages && (pages.canEdit || pages.doc.pages.length > 0) ? [{ id: "buttons" as const, label: "My buttons", icon: "dock", badge: 0 }] : []),
     // Needs you only while something does (or while it is the open tab, so answering the last one does not jump away).
     ...(needs > 0 || tab === "needs" ? [{ id: "needs" as const, label: "Needs you", icon: "bell", badge: needs }] : []),
     { id: "apps", label: "Apps", icon: "grid" },
@@ -163,6 +167,7 @@ export function Mobile({ ctl, onPair, top }: { ctl: RemoteCtl; onPair?: () => vo
             <AppOptions ctl={ctl} />
           </>
         )}
+        {shownTab === "buttons" && pages && <PagesSection ctl={ctl} pages={pages} phone={phone} onNeeds={() => pick("needs")} />}
         {shownTab === "needs" && (
           <>
             <NeedsList ctl={ctl} empty={!team?.count} />
@@ -187,7 +192,7 @@ export function Mobile({ ctl, onPair, top }: { ctl: RemoteCtl; onPair?: () => vo
       </main>
 
       <div class={`m-strip${pocket && pocketPrefs.docked ? ` pocket-docked hand-${pocketPrefs.hand}` : ""}`}>
-        <TouchBar ctl={ctl} layout="mobile" />
+        <TouchBar ctl={ctl} layout="mobile" pages={pages} />
         {pocket && <Pocket ctl={ctl} prefs={pocketPrefs} setPrefs={setPocketPrefs} />}
       </div>
 

@@ -1,0 +1,694 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Score keeper</title>
+<style>
+body { --p1: #c0362c; --p2: #1f63c4; --p3: #237a3b; --p4: #a15c00; --p5: #7b3fc0; --p6: #0b7580; --p7: #b92d76; --p8: #55606e; --on-p: #ffffff; --groove: color-mix(in srgb, var(--text) 9%, transparent); }
+:root.dark body, :root[data-theme="dark"] body { --p1: #ff8a7d; --p2: #7fb0ff; --p3: #74cf8c; --p4: #f0b352; --p5: #c39bff; --p6: #55cbd6; --p7: #ff8fc4; --p8: #b6c0cd; --on-p: #16161a; }
+section[data-tab] { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--gap, 20px); }
+.disc { flex: none; display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--c); color: var(--on-p); font-size: 12px; font-weight: 700; line-height: 1; }
+.short { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+
+/* The race: everyone's counter on a track of their own. */
+.race { display: grid; gap: 18px; }
+.race-head { display: flex; align-items: flex-start; gap: 12px; }
+.race-head > div:first-child { flex: 1; min-width: 0; }
+#lead { font-size: 24px; line-height: 1.2; overflow-wrap: anywhere; }
+.lanes-list { display: grid; gap: 10px; }
+.lane-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(56px, auto); gap: 2px 14px; align-items: center; }
+.lane-name { display: flex; align-items: center; gap: 8px; min-height: 22px; font-weight: 500; }
+.lane-total { grid-column: 2; grid-row: 1 / 3; text-align: end; font-size: 30px; font-weight: 650; line-height: 1; letter-spacing: -.02em; }
+.lane-row[data-best] .lane-total { color: var(--c); }
+.track { position: relative; height: 28px; margin-inline: 14px; }
+.track::before { content: ""; position: absolute; inset: 9px -14px; border-radius: 5px; background: var(--groove); }
+.track i { position: absolute; top: 9px; left: -14px; height: 10px; width: calc(var(--at) + 14px); border-radius: 5px; background: var(--c); opacity: .35; transition: width 400ms cubic-bezier(.2, .8, .2, 1); }
+.track .disc { position: absolute; top: 0; left: var(--at); margin-left: -14px; box-shadow: 0 0 0 3px var(--card); transition: left 400ms cubic-bezier(.2, .8, .2, 1); }
+.track b { position: absolute; top: 4px; bottom: 4px; left: var(--goal); width: 2px; border-radius: 1px; background: var(--text); opacity: .55; }
+
+/* This round. */
+.play { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--gap, 20px); align-items: start; }
+.entry { display: grid; gap: 14px; }
+.entry-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px; }
+.entry-row > label { display: flex; align-items: center; gap: 8px; min-width: 0; font-weight: 500; }
+.keys { display: flex; gap: 4px; }
+.keys .button { min-width: 40px; padding: 0 6px; font-variant-numeric: tabular-nums; }
+.keys .button[aria-pressed="true"] { border-color: var(--danger); color: var(--danger); }
+.keys .field { width: 62px; padding: 0 6px; text-align: center; font-size: 16px; font-weight: 600; }
+.wide-button { width: 100%; min-height: 44px; }
+
+/* The end. */
+.won { display: grid; justify-items: center; gap: 12px; text-align: center; padding-block: 28px; }
+.won .medals { display: flex; }
+.won .disc { width: 76px; height: 76px; font-size: 28px; box-shadow: 0 0 0 4px var(--card), 0 0 0 7px var(--c); }
+.won .disc + .disc { margin-left: 6px; }
+.won h2 { font-size: 26px; overflow-wrap: anywhere; }
+.won .toolbar { justify-content: center; }
+
+/* The table and the lines. */
+.panel-head { display: flex; align-items: center; gap: 8px; min-height: 36px; margin-bottom: 8px; }
+.panel-head h2 { flex: 1; }
+.rounds th .disc { margin-inline-start: auto; }
+.rounds th { text-align: end; }
+.rounds th:first-child { text-align: start; }
+.rounds th span.short { display: block; max-width: 72px; margin-inline-start: auto; }
+.rounds td { padding-block: 6px; white-space: nowrap; }
+.rounds td, .rounds th { padding-inline: 8px; }
+.rounds td:first-child, .rounds th:first-child { padding-inline-start: 0; }
+.rounds td small { display: block; color: var(--muted); font-size: 12px; }
+.rounds .button { padding: 0 10px; }
+.lines svg { display: block; width: 100%; overflow: visible; }
+.lines text { fill: var(--muted); font-size: 11px; }
+.lines text.mark { fill: var(--on-p); font-size: 10px; font-weight: 700; }
+.lines .rule { stroke: var(--border); }
+.lines .goal { stroke: var(--text); stroke-dasharray: 3 4; opacity: .5; }
+.lines polyline { fill: none; stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; }
+
+/* Who is playing. */
+.setup { display: grid; gap: 20px; }
+.people { display: grid; gap: 8px; }
+.person { display: flex; align-items: center; gap: 8px; }
+.person .swatch { width: 44px; height: 44px; padding: 0; border: 0; border-radius: 50%; background: var(--c); color: var(--on-p); font: inherit; font-size: 16px; font-weight: 700; cursor: pointer; transition: transform 150ms; }
+.person .swatch:hover { transform: scale(1.06); }
+.person .field { flex: 1; min-height: 44px; font-size: 16px; }
+.pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; align-items: start; }
+fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
+legend { padding: 0; margin-bottom: 6px; color: var(--muted); font-size: 12px; }
+.either { display: grid; grid-template-columns: 1fr 1fr; padding: 3px; border-radius: 12px; background: var(--groove); }
+.either label { position: relative; display: grid; place-items: center; min-height: 34px; padding: 0 8px; border-radius: 9px; text-align: center; font-weight: 500; cursor: pointer; }
+.either input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.either label:has(:checked) { background: var(--card); box-shadow: 0 1px 3px rgba(0, 0, 0, .16); }
+.either label:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* Past games. */
+.wins { display: grid; gap: 8px; }
+.win-row { display: grid; grid-template-columns: 28px minmax(60px, 120px) minmax(0, 1fr) auto; align-items: center; gap: 10px; }
+.win-row i { height: 10px; min-width: 10px; border-radius: 5px; background: var(--c); }
+.game > summary { display: flex; align-items: center; gap: 12px; padding: 12px 0; cursor: pointer; list-style: none; border-radius: 8px; }
+.game > summary::-webkit-details-marker { display: none; }
+.game > summary > div { flex: 1; min-width: 0; }
+.game > summary svg { flex: none; color: var(--muted); transition: transform 150ms; }
+.game[open] > summary svg { transform: rotate(90deg); }
+.game + .game { border-top: 1px solid var(--border); }
+.game .title { font-weight: 500; overflow-wrap: anywhere; }
+.standing { display: grid; grid-template-columns: 24px 28px minmax(0, 1fr) auto; align-items: center; gap: 8px; padding: 4px 0; }
+.game .toolbar { padding: 10px 0 16px; }
+@media (min-width: 820px) {
+  .play { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); }
+  .race { padding-block: 24px; }
+}
+</style>
+</head>
+<body>
+<main class="page">
+  <header><h1>Score keeper</h1><p class="sub" id="headline">For any board or card game, 2 to 8 players</p></header>
+  <nav class="view-tabs" role="tablist" aria-label="Views">
+    <button type="button" role="tab" data-view="play" aria-selected="true">Play</button>
+    <button type="button" role="tab" data-view="past" aria-selected="false">Past games</button>
+  </nav>
+
+  <section data-tab="play" id="play">
+    <form class="panel setup" id="setup" hidden autocomplete="off" novalidate>
+      <div><h2 id="setup-title">Who is playing?</h2><p class="sub" id="setup-help">Press a circle to change its colour.</p></div>
+      <div class="people" id="people"></div>
+      <div class="toolbar"><button class="button" type="button" id="add-person">Add a player</button><button class="button quiet" type="button" id="same-people" hidden>Same people as last time</button></div>
+      <datalist id="known"></datalist>
+      <div class="pair">
+        <fieldset><legend>Who wins</legend><div class="either">
+          <label><input type="radio" name="low" value="0" id="high-wins" checked>Highest score</label>
+          <label><input type="radio" name="low" value="1" id="low-wins">Lowest score</label>
+        </div></fieldset>
+        <label class="label">The game ends when someone reaches<input class="field" id="target" type="number" min="1" step="any" inputmode="numeric" placeholder="No target"></label>
+        <label class="label">What you play<input class="field" id="game-name" maxlength="40" placeholder="Name of the game, if you like"></label>
+      </div>
+      <p class="form-error" id="setup-error" role="alert" hidden></p>
+      <div class="toolbar"><button class="button primary" id="setup-go">Start the game</button><button class="button quiet" type="button" id="setup-cancel" hidden>Cancel</button></div>
+    </form>
+
+    <div id="table-top" class="play" hidden>
+      <section class="panel race" aria-label="Where everyone stands">
+        <div class="race-head">
+          <div><p class="sub" id="game-title"></p><h2 id="lead" aria-live="polite"></h2><p class="sub" id="lead-more"></p></div>
+          <div class="menu-anchor"><button class="button" type="button" id="more" aria-haspopup="menu" aria-expanded="false">More</button>
+            <div class="menu-list" id="more-list" role="menu" hidden>
+              <button type="button" role="menuitem" id="change-game">Change players or target</button>
+              <button type="button" role="menuitem" id="end-game">End the game now</button>
+              <button type="button" role="menuitem" id="new-game">Start a new game</button>
+            </div></div>
+        </div>
+        <div class="lanes-list" id="lanes" role="list"></div>
+      </section>
+
+      <form class="panel entry" id="entry" autocomplete="off" aria-labelledby="entry-title">
+        <div><h2 id="entry-title"></h2><p class="sub">Add up or type the points. Enter goes to the next person.</p></div>
+        <div class="people" id="entry-rows"></div>
+        <p class="form-error" id="entry-error" role="alert" hidden></p>
+        <button class="button primary wide-button" id="add-round"></button>
+      </form>
+
+      <section class="panel won" id="won" hidden aria-label="Result">
+        <div class="medals" id="won-medals"></div>
+        <div><h2 id="won-title"></h2><p class="sub" id="won-sub"></p></div>
+        <div class="toolbar"><button class="button primary" type="button" id="again">Play again</button><button class="button" type="button" id="other">New game</button><button class="button quiet" type="button" id="keep-on">Keep playing</button></div>
+      </section>
+    </div>
+
+    <div class="play" id="table-more" hidden>
+      <section class="panel" aria-labelledby="rounds-title">
+        <div class="panel-head"><h2 id="rounds-title">Rounds</h2><button class="button quiet" type="button" id="undo">Undo</button></div>
+        <div class="table-wrap" id="rounds"></div>
+      </section>
+      <section class="panel lines" aria-labelledby="lines-title"><div class="panel-head"><h2 id="lines-title">Totals by round</h2></div><div id="lines"></div></section>
+    </div>
+  </section>
+
+  <section data-tab="past" id="past" hidden>
+    <div class="panel empty" id="past-empty" hidden>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 4h10v5a5 5 0 0 1-10 0z"></path><path d="M7 6H4a3 3 0 0 0 3 4M17 6h3a3 3 0 0 1-3 4M12 14v4M8 20h8"></path></svg>
+      <h2>No past games yet</h2><p>When a game ends, it is kept here with who won.</p><button class="button primary" type="button" id="past-start">Go to the game</button>
+    </div>
+    <section class="panel" id="wins-panel" aria-labelledby="wins-title" hidden><div class="panel-head"><h2 id="wins-title">Games won</h2></div><div class="wins" id="wins"></div></section>
+    <section class="panel" id="games-panel" aria-label="Past games" hidden><div id="games"></div></section>
+  </section>
+</main>
+
+<dialog class="dialog" id="fix" aria-labelledby="fix-title">
+  <form id="fix-form" autocomplete="off">
+    <div><h2 id="fix-title"></h2><p class="sub">Every total after it follows.</p></div>
+    <div class="form-grid" id="fix-fields"></div>
+    <p class="form-error" id="fix-error" role="alert" hidden></p>
+    <div class="toolbar"><button class="button danger" type="button" id="fix-remove">Remove round</button><span class="grow"></span><button class="button quiet" type="button" id="fix-cancel">Cancel</button><button class="button primary">Save</button></div>
+  </form>
+</dialog>
+
+<script>
+const COLOURS = ["Red", "Blue", "Green", "Amber", "Purple", "Teal", "Pink", "Grey"];
+const STEPS = [1, 5, 10];
+const MOST = 8;
+const $ = (id) => document.getElementById(id);
+const number = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });
+const show = (n) => number.format(Math.round(n * 100) / 100).replace("-", "\u2212");
+const plain = (n) => String(Math.round(n * 100) / 100).replace("-", "\u2212");
+const signed = (n) => (n > 0 ? "+" : "") + show(n);
+const dateWords = (ms) => new Intl.DateTimeFormat(undefined, { weekday: "short", day: "numeric", month: "short", year: "numeric" }).format(new Date(ms));
+const list = typeof Intl.ListFormat === "function" ? new Intl.ListFormat(undefined, { type: "conjunction" }) : { format: (a) => a.join(", ") };
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+const colour = (p) => `--c:var(--p${p.c})`;
+
+let games = load("games", []);
+let currentId = load("current", null);
+let view = load("view", "play");
+let draft = load("draft", null);
+let setup = null;
+let steps = [];
+let fixing = null;
+
+/** An element with its attributes, listeners (onclick) and children. */
+function el(tag, attrs, ...kids) {
+  const node = document.createElement(tag);
+  node.append(...kids.flat().filter((k) => k !== null && k !== undefined && k !== false));
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v === null || v === undefined || v === false) continue;
+    if (k.startsWith("on")) node.addEventListener(k.slice(2), v);
+    else if (k === "value") node.value = v;
+    else node.setAttribute(k, v === true ? "" : v);
+  }
+  return node;
+}
+
+// ---- What the points come to -----------------------------------------------------------------
+
+const current = () => games.find((g) => g.id === currentId) || null;
+const total = (game, id, upTo = game.rounds.length) => Math.round(game.rounds.slice(0, upTo).reduce((sum, r) => sum + (r.points[id] || 0), 0) * 100) / 100;
+function standings(game) {
+  const rows = game.players.map((p) => ({ ...p, total: total(game, p.id) })).sort((a, b) => (game.low ? a.total - b.total : b.total - a.total));
+  return rows.map((r) => ({ ...r, place: 1 + rows.filter((o) => (game.low ? o.total < r.total : o.total > r.total)).length }));
+}
+const leaders = (game) => standings(game).filter((r) => r.place === 1);
+/** One letter for each person, two where the first is taken. */
+function marks(players) {
+  const first = (p, n) => Array.from(p.name.trim() || "?").slice(0, n).join("");
+  return new Map(players.map((p) => {
+    const one = first(p, 1).toUpperCase();
+    return [p.id, players.some((o) => o.id !== p.id && first(o, 1).toUpperCase() === one) ? one + first(p, 2).slice(one.length) : one];
+  }));
+}
+/** A game with a target ends by itself, and goes on when a correction takes the last point away. */
+function settle(game) {
+  const reached = game.target && game.rounds.length > 0 && game.players.some((p) => total(game, p.id) >= game.target);
+  if (reached && !game.ended) { game.ended = Date.now(); game.by = "target"; }
+  else if (!reached && game.ended && game.by === "target") { game.ended = null; game.by = null; }
+}
+function leadWords(game) {
+  if (!game.rounds.length) return ["No points yet", "Add the first round to begin."];
+  const rows = standings(game), top = rows.filter((r) => r.place === 1), next = rows.find((r) => r.place > 1);
+  const names = list.format(top.map((r) => r.name));
+  const most = Math.max(...rows.map((r) => r.total));
+  const left = game.target && !game.ended ? `${show(Math.max(0, game.target - most))} to go until someone reaches ${show(game.target)}.` : "";
+  if (game.ended) return [top.length === 1 ? `${names} won` : `${names} share the win`, `${show(top[0].total)} points after ${count(game.rounds.length, "round")}.`];
+  if (!next) return ["Everyone is level", left || `All on ${show(top[0].total)}.`];
+  if (top.length > 1) return [`${names} share the lead`, left || `${next.name} is ${show(Math.abs(next.total - top[0].total))} behind.`];
+  return [`${names} leads by ${show(Math.abs(next.total - top[0].total))}`, left || `${next.name} is next.`];
+}
+const count = (n, one) => `${show(n)} ${one}${n === 1 ? "" : "s"}`;
+function rulesWords(game) {
+  return `${game.low ? "Lowest score wins" : "Highest score wins"}${game.target ? `, ends at ${show(game.target)}` : ""}`;
+}
+
+// ---- Keeping it, and going back --------------------------------------------------------------
+
+function tellMini() {
+  const game = current() || games.filter((g) => g.rounds.length).sort((a, b) => b.start - a.start)[0];
+  if (!game) { save("widget", null); return; }
+  save("widget", {
+    label: game.name || (game.ended ? "Last game" : "This game"),
+    caption: leadWords(game)[0],
+    items: standings(game).map((r) => ({ title: r.name, badge: show(r.total) })),
+  });
+}
+function keep() {
+  save("games", games);
+  save("current", currentId);
+  save("draft", draft);
+  tellMini();
+}
+/** Every change goes through here, so each can be taken back. */
+function change(what, act) {
+  steps.push({ what, games: JSON.stringify(games), currentId, draft: JSON.stringify(draft) });
+  steps = steps.slice(-40);
+  act();
+  const game = current();
+  if (game) settle(game);
+  keep();
+  draw();
+}
+function undo() {
+  const step = steps.pop();
+  if (!step) return;
+  games = JSON.parse(step.games);
+  currentId = step.currentId;
+  draft = JSON.parse(step.draft);
+  setup = null;
+  keep();
+  draw();
+}
+const freshDraft = (game) => ({ game: game.id, rows: Object.fromEntries(game.players.map((p) => [p.id, { text: "", minus: false }])) });
+
+// ---- Who is playing --------------------------------------------------------------------------
+
+const lastGame = () => [...games].sort((a, b) => b.start - a.start)[0];
+function openSetup(mode) {
+  if (!current()) mode = "new";
+  const game = mode === "change" ? current() : null, last = lastGame();
+  setup = {
+    mode,
+    players: game ? game.players.map((p) => ({ ...p })) : [1, 2, 3].map((c) => ({ id: uid(), name: "", c })),
+    low: game ? game.low : last ? last.low : false,
+    target: game ? game.target : last ? last.target : null,
+    name: game ? game.name : "",
+  };
+  drawSetup();
+  $("high-wins").checked = !setup.low;
+  $("low-wins").checked = !!setup.low;
+  $("target").value = setup.target || "";
+  $("game-name").value = setup.name || "";
+}
+function readPeople() {
+  for (const input of $("people").querySelectorAll("input")) {
+    const p = setup.players.find((x) => x.id === input.dataset.id);
+    if (p) p.name = input.value;
+  }
+}
+function drawSetup() {
+  const changing = setup.mode === "change", last = lastGame();
+  $("setup-title").textContent = changing ? "Change the game" : "Who is playing?";
+  $("setup-go").textContent = changing ? "Save" : "Start the game";
+  $("setup-cancel").hidden = !changing && !current();
+  $("add-person").hidden = setup.players.length >= MOST;
+  $("same-people").hidden = changing || !last || setup.players.some((p) => p.name.trim());
+  $("setup-error").hidden = true;
+  const names = [...new Set(games.flatMap((g) => g.players.map((p) => p.name)))];
+  $("known").replaceChildren(...names.map((n) => el("option", { value: n })));
+  $("people").replaceChildren(...setup.players.map((p, i) => {
+    const swatch = el("button", { type: "button", class: "swatch", style: colour(p), title: "Change the colour" });
+    const label = () => {
+      swatch.textContent = Array.from(p.name.trim())[0]?.toUpperCase() || String(i + 1);
+      swatch.setAttribute("aria-label", `Colour of player ${i + 1}: ${COLOURS[p.c - 1]}`);
+    };
+    swatch.addEventListener("click", () => {
+      const used = setup.players.filter((o) => o !== p).map((o) => o.c);
+      do p.c = (p.c % COLOURS.length) + 1; while (used.includes(p.c) && used.length < COLOURS.length - 1);
+      swatch.setAttribute("style", colour(p));
+      label();
+    });
+    label();
+    return el("div", { class: "person" }, swatch,
+      el("input", { class: "field", "data-id": p.id, value: p.name, maxlength: 24, list: "known", placeholder: `Player ${i + 1}`, "aria-label": `Name of player ${i + 1}`, oninput: (e) => { p.name = e.target.value; label(); } }),
+      setup.players.length > 2 && el("button", { class: "button quiet icon", type: "button", "aria-label": `Take out player ${i + 1}`, title: "Take out", onclick: () => { readPeople(); setup.players.splice(i, 1); drawSetup(); $("people").querySelectorAll("input")[Math.max(0, i - 1)].focus(); } }, cross()));
+  }));
+}
+function cross() {
+  const box = el("span", { style: "display:grid" });
+  box.innerHTML = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"></path></svg>';
+  return box;
+}
+/** Names as they will show: an empty one gets a number, and two of the same are told apart. */
+function named(players) {
+  const used = new Set();
+  return players.map((p, i) => {
+    const base = p.name.trim() || `Player ${i + 1}`;
+    let name = base;
+    for (let n = 2; used.has(name.toLowerCase()); n++) name = `${base} ${n}`;
+    used.add(name.toLowerCase());
+    return { ...p, name };
+  });
+}
+function startGame(from) {
+  change("starting this game", () => {
+    // A game that never had a round is not worth keeping.
+    games = games.filter((g) => g.rounds.length > 0);
+    const game = { id: uid(), name: from.name || "", players: from.players.map((p) => ({ id: p.id, name: p.name, c: p.c })), low: !!from.low, target: from.target || null, rounds: [], start: Date.now(), ended: null, by: null };
+    games.push(game);
+    currentId = game.id;
+    draft = freshDraft(game);
+    setup = null;
+  });
+  openView("play");
+}
+$("setup").addEventListener("submit", (e) => {
+  e.preventDefault();
+  if (!setup) return;
+  readPeople();
+  const raw = $("target").value.trim(), target = raw === "" ? null : Number(raw);
+  if (target !== null && !(target > 0)) {
+    $("setup-error").textContent = "The target has to be a number above zero, or empty for no target.";
+    $("setup-error").hidden = false;
+    $("target").focus();
+    return;
+  }
+  // With two names or more, a line left empty is nobody.
+  const known = setup.players.filter((p) => p.name.trim()), players = setup.mode === "new" && known.length > 1 ? known : setup.players;
+  const next = { name: $("game-name").value.trim(), low: $("low-wins").checked, target, players: named(players) };
+  if (setup.mode !== "change") { startGame(next); return; }
+  if (!current()) return;
+  const gone = current().players.some((p) => !next.players.some((n) => n.id === p.id));
+  change("the change to the game", () => {
+    const game = current();
+    Object.assign(game, next);
+    if (!draft || draft.game !== game.id) draft = freshDraft(game);
+    for (const p of game.players) if (!draft.rows[p.id]) draft.rows[p.id] = { text: "", minus: false };
+    setup = null;
+  });
+  if (gone) undoToast("Game changed. A player left the table", undo);
+});
+$("add-person").addEventListener("click", () => {
+  if (!setup) return;
+  readPeople();
+  const free = COLOURS.map((_, i) => i + 1).find((c) => !setup.players.some((p) => p.c === c)) || 1;
+  setup.players.push({ id: uid(), name: "", c: free });
+  drawSetup();
+  $("people").querySelector(".person:last-child input").focus();
+});
+$("same-people").addEventListener("click", () => {
+  if (!setup || !lastGame()) return;
+  setup.players = lastGame().players.map((p) => ({ ...p }));
+  drawSetup();
+  $("setup-go").focus();
+});
+$("setup-cancel").addEventListener("click", () => { setup = null; draw(); $("more").focus(); });
+
+// ---- The race and this round -----------------------------------------------------------------
+
+function disc(p, mark, extra = "") {
+  return el("span", { class: "disc", style: colour(p) + extra, "aria-hidden": "true" }, mark);
+}
+function drawRace(game) {
+  const words = leadWords(game), mark = marks(game.players), rows = standings(game);
+  $("game-title").textContent = [game.name, rulesWords(game)].filter(Boolean).join(" \u00b7 ");
+  $("lead").textContent = words[0];
+  $("lead-more").textContent = words[1];
+  const totals = rows.map((r) => r.total);
+  const low = Math.min(0, ...totals), high = Math.max(game.target || 0, ...totals, low + 1);
+  const at = (n) => `${Math.round(((n - low) / (high - low)) * 1000) / 10}%`;
+  // Kept from one draw to the next, so a counter slides to its new place.
+  const old = new Map([...$("lanes").children].map((n) => [n.dataset.id, n]));
+  $("lanes").replaceChildren(...game.players.map((p) => {
+    const row = rows.find((r) => r.id === p.id), best = game.rounds.length > 0 && row.place === 1;
+    const node = old.get(p.id) || el("div", { class: "lane-row", role: "listitem", "data-id": p.id }, el("div", { class: "lane-name" }), el("strong", { class: "lane-total digits" }), el("div", { class: "track", "aria-hidden": "true" }, el("i"), disc(p, ""), el("b")));
+    node.setAttribute("style", colour(p));
+    node.toggleAttribute("data-best", best);
+    node.children[0].replaceChildren(el("span", { class: "short" }, p.name), best && el("span", { class: "tag" }, game.ended ? "Won" : "Leads"));
+    node.children[1].textContent = show(row.total);
+    const [fill, counter, goal] = node.children[2].children;
+    fill.style.setProperty("--at", at(row.total));
+    counter.style.setProperty("--at", at(row.total));
+    counter.textContent = mark.get(p.id);
+    goal.hidden = !game.target;
+    goal.style.setProperty("--goal", at(game.target || 0));
+    return node;
+  }));
+}
+/** What was typed as a number: 0 for nothing, null for what is not one. */
+function points(text) {
+  const t = String(text).trim().replace(/[\u2212\u2013]/g, "-").replace(/,(?=\d{3}\b)/g, "").replace(",", ".");
+  if (t === "" || t === "-") return 0;
+  const n = Number(t);
+  return Number.isFinite(n) && Math.abs(n) < 1e7 ? n : null;
+}
+function drawEntry(game) {
+  if (!draft || draft.game !== game.id) draft = freshDraft(game);
+  const mark = marks(game.players), n = game.rounds.length + 1;
+  $("entry-title").textContent = `Round ${n}`;
+  $("add-round").textContent = `Add round ${n}`;
+  $("entry-error").hidden = true;
+  $("entry-rows").replaceChildren(...game.players.map((p) => {
+    const row = draft.rows[p.id] || (draft.rows[p.id] = { text: "", minus: false });
+    const input = el("input", { class: "field digits", id: `pts-${p.id}`, inputmode: "decimal", maxlength: 8, placeholder: "0", value: row.text });
+    const sign = el("button", { type: "button", class: "button", "aria-label": `Take points away from ${p.name}`, title: "Take points away" }, "\u2212");
+    const quick = STEPS.map((s) => el("button", { type: "button", class: "button", onclick: () => set(plain((points(row.text) || 0) + (row.minus ? -s : s))) }));
+    const label = () => {
+      sign.setAttribute("aria-pressed", String(row.minus));
+      quick.forEach((b, i) => { b.textContent = (row.minus ? "\u2212" : "+") + STEPS[i]; b.setAttribute("aria-label", `${row.minus ? "Take" : "Give"} ${p.name} ${STEPS[i]}`); });
+    };
+    const set = (text) => { row.text = text === "0" ? "" : text; input.value = row.text; save("draft", draft); $("entry-error").hidden = true; asked = false; };
+    sign.addEventListener("click", () => {
+      row.minus = !row.minus;
+      const v = points(row.text) || 0;
+      if (v !== 0) set(plain(-v));
+      label();
+    });
+    input.addEventListener("input", () => { const v = points(input.value); if (v) row.minus = v < 0; row.text = input.value; save("draft", draft); label(); asked = false; });
+    input.addEventListener("keydown", (e) => {
+      if (e.key !== "Enter") return;
+      const all = [...$("entry-rows").querySelectorAll("input")], next = all[all.indexOf(input) + 1];
+      if (next) { e.preventDefault(); next.focus(); next.select(); }
+    });
+    label();
+    return el("div", { class: "entry-row" }, el("label", { for: `pts-${p.id}` }, disc(p, mark.get(p.id)), el("span", { class: "short" }, p.name)), el("div", { class: "keys" }, sign, input, quick));
+  }));
+}
+let asked = false;
+$("entry").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const game = current();
+  if (!game || game.ended) return;
+  const say = (text) => { $("entry-error").textContent = text; $("entry-error").hidden = false; };
+  const got = {};
+  for (const p of game.players) {
+    const v = points(draft.rows[p.id].text);
+    if (v === null) { say(`The points for ${p.name} are not a number.`); $(`pts-${p.id}`).focus(); return; }
+    got[p.id] = v;
+  }
+  if (!asked && Object.values(got).every((v) => v === 0)) { asked = true; say("Nobody has points in this round yet. Press again to add it as it is."); return; }
+  asked = false;
+  const typing = document.activeElement && document.activeElement.tagName === "INPUT";
+  change(`round ${game.rounds.length + 1}`, () => {
+    game.rounds.push({ id: uid(), points: got });
+    draft = freshDraft(game);
+  });
+  if (current().ended) $("again").focus();
+  else if (typing) $("entry-rows").querySelector("input").focus();
+});
+function drawWon(game) {
+  const top = leaders(game), mark = marks(game.players);
+  $("won-medals").replaceChildren(...top.slice(0, 4).map((p) => disc(p, mark.get(p.id))));
+  $("won-title").textContent = leadWords(game)[0];
+  $("won-sub").textContent = game.rounds.length ? leadWords(game)[1] : "";
+}
+
+// ---- The table and the lines -----------------------------------------------------------------
+
+function drawRounds(game) {
+  const mark = marks(game.players);
+  $("undo").hidden = steps.length === 0;
+  if (steps.length) $("undo").title = `Undo ${steps[steps.length - 1].what}`;
+  if (!game.rounds.length) { $("rounds").replaceChildren(el("p", { class: "sub" }, "Each round shows here. Press one to correct it.")); return; }
+  const head = el("tr", null, el("th", { scope: "col" }, "Round"), game.players.map((p) => el("th", { scope: "col", title: p.name }, disc(p, mark.get(p.id)), el("span", { class: "short" }, p.name))));
+  const body = game.rounds.map((r, i) => el("tr", null,
+    el("td", null, el("button", { type: "button", class: "button", "aria-label": `Correct round ${i + 1}`, title: "Correct this round", onclick: () => openFix(r.id) }, String(i + 1))),
+    game.players.map((p) => el("td", { class: "cell-number" }, signed(r.points[p.id] || 0), el("small", null, show(total(game, p.id, i + 1))))))).reverse();
+  $("rounds").replaceChildren(el("table", { class: "data-table rounds" }, el("thead", null, head), el("tbody", null, body)));
+}
+function drawLines(game) {
+  const box = $("lines"), n = game.rounds.length;
+  if (n < 2) { box.replaceChildren(el("p", { class: "sub" }, "The lines start after two rounds.")); return; }
+  const W = Math.max(260, box.clientWidth || 440), H = 230, L = 34, R = 34, T = 12, B = 24;
+  const mark = marks(game.players);
+  const runs = game.players.map((p) => ({ p, at: Array.from({ length: n + 1 }, (_, i) => total(game, p.id, i)) }));
+  const all = runs.flatMap((r) => r.at);
+  const min = Math.min(0, ...all), max = Math.max(game.target || 0, ...all), step = ticks(max - min, 4).values[1];
+  const least = Math.floor(min / step) * step, top = Math.max(least + step, Math.ceil(max / step) * step);
+  const rules = Array.from({ length: Math.round((top - least) / step) + 1 }, (_, i) => least + i * step);
+  const x = (i) => L + (i / n) * (W - L - R), y = (v) => T + ((top - v) / (top - least)) * (H - T - B);
+  const every = Math.ceil(n / Math.max(3, Math.floor(W / 60)));
+  let svg = rules.map((v) => `<line class="rule" x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}"></line><text x="${L - 6}" y="${y(v) + 4}" text-anchor="end">${esc(show(v))}</text>`).join("");
+  for (let i = 0; i <= n; i += every) svg += `<text x="${x(i)}" y="${H - 6}" text-anchor="middle">${i === 0 ? "Start" : i}</text>`;
+  if (game.target) svg += `<line class="goal" x1="${L}" x2="${W - R}" y1="${y(game.target)}" y2="${y(game.target)}"></line>`;
+  svg += runs.map((r) => `<polyline style="stroke:var(--p${r.p.c})" points="${r.at.map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(" ")}"><title>${esc(r.p.name)}: ${esc(show(r.at[n]))}</title></polyline>`).join("");
+  // The letters at the ends are moved apart, so each can be read.
+  const ends = runs.map((r) => ({ p: r.p, y: y(r.at[n]) })).sort((a, b) => a.y - b.y);
+  const gap = Math.min(20, (H - T - B) / ends.length);
+  for (let i = 1; i < ends.length; i++) ends[i].y = Math.max(ends[i].y, ends[i - 1].y + gap);
+  for (let i = ends.length - 1, floor = H - B; i >= 0; i--, floor -= gap) ends[i].y = Math.min(ends[i].y, floor);
+  svg += ends.map((e) => `<circle cx="${W - R + 16}" cy="${e.y}" r="9.5" style="fill:var(--p${e.p.c})"></circle><text class="mark" x="${W - R + 16}" y="${e.y + 3.5}" text-anchor="middle">${esc(mark.get(e.p.id))}</text>`).join("");
+  box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" height="${H}" role="img" aria-label="Line chart of the totals after each round">${svg}</svg>`;
+}
+function openFix(id) {
+  const game = current(), at = game.rounds.findIndex((r) => r.id === id);
+  fixing = id;
+  $("fix-title").textContent = `Round ${at + 1}`;
+  $("fix-error").hidden = true;
+  $("fix-fields").replaceChildren(...game.players.map((p) => el("label", { class: "label" }, p.name, el("input", { class: "field", "data-id": p.id, inputmode: "text", maxlength: 8, value: plain(game.rounds[at].points[p.id] || 0) }))));
+  $("fix").showModal();
+  const first = $("fix-fields").querySelector("input");
+  first.focus();
+  first.select();
+}
+$("fix-form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const got = {};
+  for (const input of $("fix-fields").querySelectorAll("input")) {
+    const v = points(input.value);
+    if (v === null) { $("fix-error").textContent = "Use a number, like 12 or -5."; $("fix-error").hidden = false; input.focus(); return; }
+    got[input.dataset.id] = v;
+  }
+  $("fix").close();
+  change("the correction", () => { const r = current().rounds.find((x) => x.id === fixing); if (r) r.points = got; });
+});
+$("fix-remove").addEventListener("click", () => {
+  $("fix").close();
+  change("removing the round", () => { const g = current(); g.rounds = g.rounds.filter((r) => r.id !== fixing); });
+  undoToast("Round removed", undo);
+});
+$("fix-cancel").addEventListener("click", () => $("fix").close());
+
+// ---- Past games ------------------------------------------------------------------------------
+
+function drawPast() {
+  const rows = games.filter((g) => g.ended || (g.id !== currentId && g.rounds.length)).sort((a, b) => (b.ended || b.start) - (a.ended || a.start));
+  $("past-empty").hidden = rows.length > 0;
+  $("games-panel").hidden = rows.length === 0;
+  const wins = new Map();
+  for (const g of rows) if (g.ended && g.rounds.length) for (const p of leaders(g)) {
+    const key = p.name.toLowerCase(), had = wins.get(key);
+    wins.set(key, { name: had ? had.name : p.name, c: had ? had.c : p.c, id: key, n: (had ? had.n : 0) + 1 });
+  }
+  const best = [...wins.values()].sort((a, b) => b.n - a.n).slice(0, 8), mark = marks(best);
+  $("wins-panel").hidden = best.length === 0;
+  $("wins").replaceChildren(...best.map((p) => el("div", { class: "win-row", style: colour(p) }, disc(p, mark.get(p.id)), el("span", { class: "short" }, p.name), el("i", { style: `width:${(p.n / best[0].n) * 100}%` }), el("strong", { class: "digits" }, show(p.n)))));
+  const open = new Set([...$("games").querySelectorAll("details[open]")].map((d) => d.dataset.id));
+  $("games").replaceChildren(...rows.map((g) => {
+    const m = marks(g.players), top = leaders(g);
+    const sum = el("summary", null, disc(top[0], m.get(top[0].id)), el("div", null, el("p", { class: "title" }, g.ended ? (g.rounds.length ? leadWords(g)[0] : "Ended with no points") : "Not finished"), el("p", { class: "sub" }, [g.name, dateWords(g.start), count(g.rounds.length, "round")].filter(Boolean).join(" \u00b7 "))));
+    sum.insertAdjacentHTML("beforeend", '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"></path></svg>');
+    return el("details", { class: "game", "data-id": g.id, open: open.has(g.id) }, sum,
+      standings(g).map((r) => el("div", { class: "standing" }, el("span", { class: "sub digits" }, String(r.place)), disc(r, m.get(r.id)), el("span", { class: "short" }, r.name), el("strong", { class: "digits" }, show(r.total)))),
+      el("div", { class: "toolbar" },
+        el("button", { class: "button", type: "button", onclick: () => { currentId = g.id; setup = null; draft = freshDraft(g); keep(); draw(); openView("play"); } }, g.ended ? "See every round" : "Go on with it"),
+        el("button", { class: "button", type: "button", onclick: () => startGame(g) }, "Play again"),
+        el("button", { class: "button quiet danger", type: "button", onclick: () => {
+          change("removing the game", () => { games = games.filter((x) => x.id !== g.id); if (currentId === g.id) currentId = null; });
+          undoToast("Game removed", undo);
+        } }, "Remove")));
+  }));
+}
+$("past-start").addEventListener("click", () => openView("play"));
+
+// ---- Views, the menu and the keys ------------------------------------------------------------
+
+function openView(name) {
+  view = name === "past" ? "past" : "play";
+  save("view", view);
+  for (const tab of document.querySelectorAll('[role="tab"]')) {
+    const on = tab.dataset.view === view;
+    tab.setAttribute("aria-selected", String(on));
+    tab.tabIndex = on ? 0 : -1;
+  }
+  for (const s of document.querySelectorAll("[data-tab]")) s.hidden = s.dataset.tab !== view;
+  if (view === "play" && current() && !setup) drawLines(current());
+}
+for (const tab of document.querySelectorAll('[role="tab"]')) {
+  tab.addEventListener("click", () => openView(tab.dataset.view));
+  tab.addEventListener("keydown", (e) => {
+    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+    openView(view === "play" ? "past" : "play");
+    document.querySelector(`[data-view="${view}"]`).focus();
+  });
+}
+function menu(open) {
+  $("more-list").hidden = !open;
+  $("more").setAttribute("aria-expanded", String(open));
+}
+$("more").addEventListener("click", () => { menu($("more-list").hidden); if (!$("more-list").hidden) $("change-game").focus(); });
+$("more-list").addEventListener("click", () => menu(false));
+$("more-list").addEventListener("keydown", (e) => {
+  const all = [...$("more-list").children].filter((b) => !b.hidden), at = all.indexOf(document.activeElement);
+  if (e.key === "Escape") { menu(false); $("more").focus(); }
+  else if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); all[(at + (e.key === "ArrowDown" ? 1 : all.length - 1)) % all.length].focus(); }
+});
+document.addEventListener("click", (e) => { if (!e.target.closest || !e.target.closest(".menu-anchor")) menu(false); });
+document.addEventListener("keydown", (e) => {
+  if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === "z" && !/INPUT|TEXTAREA/.test(e.target.tagName || "") && !$("fix").open) { e.preventDefault(); undo(); }
+});
+$("change-game").addEventListener("click", () => { openSetup("change"); draw(); $("people").querySelector("input").focus(); });
+$("new-game").addEventListener("click", () => { openSetup("new"); draw(); $("people").querySelector("input").focus(); });
+$("other").addEventListener("click", () => { openSetup("new"); draw(); $("people").querySelector("input").focus(); });
+$("end-game").addEventListener("click", () => {
+  if (!current()) return;
+  change("ending the game", () => { const g = current(); g.ended = Date.now(); g.by = "hand"; });
+  undoToast("Game ended", undo);
+});
+$("again").addEventListener("click", () => { if (current()) startGame(current()); });
+$("keep-on").addEventListener("click", () => {
+  if (!current()) return;
+  change("going on", () => { const g = current(); if (g.by === "target") g.target = null; g.ended = null; g.by = null; draft = freshDraft(g); });
+  undoToast("The game goes on without an end", undo);
+});
+$("undo").addEventListener("click", undo);
+let sized = 0;
+window.addEventListener("resize", () => { clearTimeout(sized); sized = setTimeout(() => { if (current() && !setup && view === "play") drawLines(current()); }, 120); });
+
+function draw() {
+  const game = current();
+  if (!game && !setup) openSetup("new");
+  const playing = !!game && !setup;
+  $("setup").hidden = playing;
+  $("table-top").hidden = !playing;
+  $("table-more").hidden = !playing;
+  if (playing) {
+    $("entry").hidden = !!game.ended;
+    $("won").hidden = !game.ended;
+    $("end-game").hidden = !!game.ended || !game.rounds.length;
+    drawRace(game);
+    if (game.ended) drawWon(game); else drawEntry(game);
+    drawRounds(game);
+    drawLines(game);
+  } else if (setup) drawSetup();
+  drawPast();
+}
+draw();
+openView(view);
+</script>
+</body>
+</html>

@@ -95,9 +95,9 @@ export interface Hide {
   contacts?: boolean;
 }
 
-const EMAIL = /(?<![\w.+-])[\w.+-]{1,64}@(?:[\w-]+\.)+[a-z]{2,}(?![\w-])/gi;
-const PHONE = /(?<![\w./:+-])(?:\+\d{1,3}[ .-]?(?:\(\d{1,4}\)[ .-]?)?\d(?:[ .-]?\d){6,12}|\(\d{2,4}\)[ .-]?\d{3}[ .-]?\d{3,4}|\d{3}[-.]\d{3}[-.]\d{4})(?![\w-])/g;
-const HOME = /((?:\/Users|\/home|[A-Z]:\\+Users)[\\/]+)([^\\/\s"':]+)/g;
+export const EMAIL = /(?<![\w.+-])[\w.+-]{1,64}@(?:[\w-]+\.)+[a-z]{2,}(?![\w-])/gi;
+export const PHONE = /(?<![\w./:+-])(?:\+\d{1,3}[ .-]?(?:\(\d{1,4}\)[ .-]?)?\d(?:[ .-]?\d){6,12}|\(\d{2,4}\)[ .-]?\d{3}[ .-]?\d{3,4}|\d{3}[-.]\d{3}[-.]\d{4})(?![\w-])/g;
+export const HOME = /((?:\/Users|\/home|[A-Z]:\\+Users)[\\/]+)([^\\/\s"':]+)/g;
 const PHONE_FIELD = /(?:phone|mobile|tel|telephone|whatsapp)$/i;
 const PLACE_FIELD = /(?:street|postcode|postal_?code|zip(?:_?code)?|home_?address|birth_?(?:day|date)|date_?of_?birth|dob)$/i;
 
