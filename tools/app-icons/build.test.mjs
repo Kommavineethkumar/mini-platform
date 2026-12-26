@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { APPLE_CAR, APPLE_ICNS, APPLE_RECORD } from "./apple.mjs";
-import { BRAND_DOCUMENT, MARK_DIR, PACK_DIR, REPO, brandFiles, brandSvgFiles, build, check } from "./build.mjs";
+import { BRAND_DOCUMENT, MARK_DIR, HOST_LIST, PACK_DIR, REPO, brandFiles, brandSvgFiles, build, check } from "./build.mjs";
 import { composerFiles } from "./composer.mjs";
 import { APP_RULES, checkLayers, flatten, readLayers } from "./layers.mjs";
 import { ramp, toneProblems } from "./ramp.mjs";
@@ -183,7 +183,7 @@ function repoCopy() {
   temps.push(root);
   // Every file `--check` reads, Apple's compiled icon and its record among them: only a Mac can make those again, so a copy
   // without them never passes anywhere else.
-  for (const path of [PACK_DIR, MARK_DIR, BRAND_DOCUMENT, APPLE_RECORD, APPLE_CAR, APPLE_ICNS, ...Object.keys(brandSvgFiles(REPO))]) cpSync(join(REPO, path), join(root, path), { recursive: true });
+  for (const path of [PACK_DIR, HOST_LIST, MARK_DIR, BRAND_DOCUMENT, APPLE_RECORD, APPLE_CAR, APPLE_ICNS, ...Object.keys(brandSvgFiles(REPO))]) cpSync(join(REPO, path), join(root, path), { recursive: true });
   return root;
 }
 const run = (root, ...args) => spawnSync(process.execPath, [CLI, "--root", root, ...args], { encoding: "utf8" });
