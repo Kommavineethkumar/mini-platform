@@ -1,5 +1,6 @@
 // Sharing an app a person made (docs/design/builder-share.md): where it can go, who is there, what is shared now, and the calls
 // that change it. The Portal decides who may; this only asks. No DOM here (ShareApp.tsx draws it).
+import { readListingVibe } from "@mini/types/vibe";
 import { effectiveRole, isTeamWorkspace, type ContextsTree } from "@mini/types";
 import type { VibeResult } from "@mini/types/vibe";
 import { api, HostError } from "../../api/client";
@@ -54,7 +55,7 @@ export async function peopleIn(place: SharePlace): Promise<{ people: Member[]; a
   return { people, alone: place.decides || r?.mayShareAlone === true };
 }
 
-interface Listing { id: string; version: string; status: string; at: number; people: Member[] | null; note?: string }
+interface Listing { id: string; version: string; status: string; at: number; people: Member[] | null; note?: string; /** A bot sent it back after its vibe check: nobody said no. */ failed?: true; botName?: string }
 
 /** What this person shares of the app in one place. */
 export interface ShareState {
@@ -72,10 +73,12 @@ export interface ShareState {
 
 type Row = Record<string, unknown>;
 const rowsOf = (v: unknown): Row[] => (Array.isArray(v) ? v.filter((x): x is Row => Boolean(x) && typeof x === "object") : []);
+const failedIn = (raw: unknown): Pick<Listing, "failed" | "botName"> => { const v = readListingVibe(raw); return v?.held === "failed" ? { failed: true, botName: v.check?.botName ?? v.checks[0]?.botName } : {}; };
 const listingOf = (l: Row): Listing => ({
   id: String(l.id), version: String(l.version), status: String(l.status), at: Number(l.decidedAt ?? l.requestedAt ?? 0),
   people: Array.isArray(l.people) ? rowsOf(l.people).map((p) => ({ id: String(p.id), name: String(p.name || p.email || "Someone"), email: String(p.email ?? "") })) : null,
   ...(typeof l.note === "string" && l.note ? { note: l.note } : {}),
+  ...failedIn(l.vibe),
 });
 
 /** Reads `GET /packages/{id}/versions` for one place. */

@@ -269,3 +269,38 @@ it("a version people here already have is not read again when only the people ch
   await open();
   expect(check).not.toHaveBeenCalled(); expect(text()).not.toContain("Vibe check");
 });
+
+const PASS = { check: { mode: "maker", mustPass: true }, decides: true };
+/** Builder is here and switched on; what is opened is written down. */
+const withBuilder = () => { apps.value = [{ id: "dev.mini.builder", enabled: true, source: "bundled", manifest: { views: [{ id: "main" }] } }] as never; return vi.spyOn(store, "openView").mockReturnValue("v1" as never); };
+
+it("where only apps that pass are shared, an admin has no way past what the check found, and Builder fixes it", async () => {
+  asks = PASS; reads(LOOK); const opened = withBuilder();
+  await open();
+  expect(text()).toContain("Only apps that pass can be shared in Sales."); expect(text()).toContain("Two buttons are filled.");
+  expect(button("Share")).toBeUndefined(); expect(button("Share anyway")).toBeUndefined();
+  expect(text()).not.toContain("Why it is different");
+  await press("Fix it in Builder");
+  expect(opened).toHaveBeenCalledWith(expect.objectContaining({ appId: "dev.mini.builder", params: { fixVibe: pkg.appId } }));
+  expect(publish).not.toHaveBeenCalled(); expect(onClose).toHaveBeenCalled();
+});
+
+it("one that could not be checked is not shared there either, and can be checked again", async () => {
+  asks = PASS; const check = reads(new Error("Your model is not set up yet."));
+  await open();
+  expect(button("Share anyway")).toBeUndefined();
+  reads(CLEAR); await press("Check again");
+  expect(check).toHaveBeenCalled(); expect(text()).not.toContain("Only apps that pass");
+  await press("Share"); await says("Shared with everyone in Sales");
+});
+
+it("a bot sent it back: the window says so, and offers the fix for that version", async () => {
+  asks = { check: { mode: "bot", bot: "b1", botName: "Taste bot", whenClear: "publish", mustPass: true }, decides: false }; mayShare = true; const opened = withBuilder();
+  const back = (version: string) => listing("l1", "rejected", { version, decidedAt: 2, note: "It does not pass the vibe check: One main button", vibe: { check: { mode: "bot", botName: "Taste bot", mustPass: true }, held: "failed", checks: [{ ...LOOK, kind: "bot", botName: "Taste bot" }] } });
+  versions = [{ version: "1.0.2", listings: [back("1.0.2")] }];
+  await open(tree("member"));
+  expect(text()).toContain("Taste bot sent it back"); expect(text()).not.toContain("An admin said no");
+  expect(text()).toContain("What does not pass comes back to you.");
+  await press("Fix it in Builder");
+  expect(opened).toHaveBeenCalledWith(expect.objectContaining({ params: { fixVibe: pkg.appId } }));
+});

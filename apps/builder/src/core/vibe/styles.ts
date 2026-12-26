@@ -81,9 +81,10 @@ export const NO_PLACE: Place = { styles: [], first: STANDARD.id, check: { mode: 
 
 export function readCheck(raw: unknown): VibeRule {
   const r = isRecord(raw) ? raw : {}, mode = oneOf(r.mode, ["off", "maker", "admin", "bot"] as const) ?? "off";
-  if (mode !== "bot") return { mode };
+  const must = mode !== "off" && r.mustPass === true ? { mustPass: true as const } : {};
+  if (mode !== "bot") return { mode, ...must };
   const bot = line(r.bot, 200), botName = line(r.botName, 80);
-  return bot ? { mode, bot, ...(botName ? { botName } : {}), whenClear: r.whenClear === "publish" ? "publish" : "wait" } : { mode: "admin" };
+  return bot ? { mode, bot, ...(botName ? { botName } : {}), whenClear: r.whenClear === "publish" ? "publish" : "wait", ...must } : { mode: "admin", ...must };
 }
 
 /** Builder's settings of a place: `values` of the config that applies there, or of one level. */

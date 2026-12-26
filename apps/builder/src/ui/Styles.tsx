@@ -1,9 +1,10 @@
 // App styles in Builder (docs/design/builder-styles.md): the button that says which style an app is made in, the window where a
 // place's admins (or somebody working alone) keep its styles and what is asked before an app is shared, and what a vibe check found.
-import { Banner, Button, Dialog, Field, Icon, IconButton, MenuItem, MenuSep, Popover, Segmented, Select, Skeleton, TextArea, VibeLines } from "@mini/kit";
-import type { VibeMode, VibeResult, VibeRule } from "@mini/types/vibe";
+import { Banner, Button, Checkbox, Dialog, Field, Icon, IconButton, MenuItem, MenuSep, Popover, Segmented, Select, Skeleton, TextArea, VibeLines } from "@mini/kit";
+import { countLine, type VibeMode, type VibeResult, type VibeRule, verdictWord } from "@mini/types/vibe";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { ACCENT_COLOURS, type Accent, ACCENTS, type Hex, isHex } from "../core/app/look";
+import { canFix } from "../core/vibe/fix";
 import type { MyBot, PlaceChange, PlaceLevel, PlaceNow } from "../core/vibe/place";
 import { choices, fullLook, type HouseLook, type HouseStyle, idFor, lookWords, MAX_ABOUT, MAX_NAME, MAX_RULE, MAX_RULES, MAX_STYLES, OWN_STYLES, readRules, STANDARD } from "../core/vibe/styles";
 import "./Styles.css";
@@ -128,7 +129,8 @@ export function StylesDialog({ now, names, onSave, bots, onClose }: StylesDialog
   );
 }
 
-const ruleWords = (r: VibeRule): string => (r.mode === "bot" ? `${r.botName || "A bot"} runs the check${r.whenClear === "publish" ? " and shares what is clear" : ", and an admin decides"}` : (MODES.find((m) => m.value === r.mode)?.label ?? ""));
+const ruleWords = (r: VibeRule): string => `${modeWords(r)}${r.mustPass ? ", and only apps that pass are shared" : ""}`;
+const modeWords = (r: VibeRule): string => (r.mode === "bot" ? `${r.botName || "A bot"} runs the check${r.whenClear === "publish" ? " and shares what is clear" : ", and an admin decides"}` : (MODES.find((m) => m.value === r.mode)?.label ?? ""));
 
 /** For somebody who can't change them: what they are, and what is asked. */
 function Readable({ now, starts, nameOf }: { now: PlaceNow; starts: readonly HouseStyle[]; nameOf: (l: PlaceLevel["level"]) => string }) {
@@ -160,14 +162,15 @@ function CheckForm({ rule, now, at, nameOf, busy, bots, onSave }: { rule: VibeRu
   const others = rule.mode === "bot" && rule.bot && mine && !mine.some((b) => b.address === rule.bot) ? [{ address: rule.bot, name: rule.botName || "Another person's bot" }] : [];
   const rows = [...others, ...(mine ?? [])], bot = rows.find((b) => b.address === rule.bot) ?? rows[0];
   const back = (ok: boolean) => { if (!ok) setMode(rule.mode); };
-  const keep = (b: MyBot, whenClear: "publish" | "wait") => void onSave({ mode: "bot", bot: b.address, botName: b.name, whenClear }).then(back);
-  const set = (next: VibeMode) => { setMode(next); if (next !== "bot") void onSave({ mode: next }).then(back); else if (bot) keep(bot, "wait"); else wants.current = true; };
+  const must = rule.mode !== "off" && rule.mustPass ? { mustPass: true as const } : {};
+  const keep = (b: MyBot, whenClear: "publish" | "wait") => void onSave({ mode: "bot", bot: b.address, botName: b.name, whenClear, ...must }).then(back);
+  const set = (next: VibeMode) => { setMode(next); if (next !== "bot") void onSave({ mode: next, ...(next === "off" ? {} : must) }).then(back); else if (bot) keep(bot, "wait"); else wants.current = true; };
   // Chosen before the bots were read: the first of them has it, and an admin still says yes.
   useEffect(() => { if (wants.current && mode === "bot" && bot) { wants.current = false; keep(bot, "wait"); } }, [mine]);
   const wider = now.checkFrom && now.checkFrom !== at && now.place.check.mode !== "off" ? now.checkFrom : undefined;
   return (
     <section class="bd-styles-set" aria-label="Before an app is shared">
-      <Select label="Before an app is shared" value={mode} options={MODES} disabled={busy} onChange={set} hint={HINTS[mode]} />
+      <Select label="Before an app is shared" value={mode} options={MODES} disabled={busy} onChange={set} hint={mode === "maker" && must.mustPass ? "They see what the check found, and Builder can put it right." : HINTS[mode]} />
       {mode === "bot" && (mine === null ? <Skeleton height={36} /> : rows.length === 0 ? (
         <p class="small" role="status">{failed ? "Your bots could not be read. Try again in a moment." : "No bot of yours takes work here yet. Make one in the Agent, turn on “Can take work” in its settings, then choose it here."}</p>
       ) : (
@@ -177,6 +180,10 @@ function CheckForm({ rule, now, at, nameOf, busy, bots, onSave }: { rule: VibeRu
             hint="An app that wants to reach something new, or that isn't clear, always goes to an admin." />
         </>
       ))}
+      {rule.mode !== "off" && rule.mode === mode && (
+        <Checkbox checked={Boolean(rule.mustPass)} disabled={busy} onChange={(on) => { const { mustPass: _, ...rest } = rule; void onSave(on ? { ...rest, mustPass: true } : rest); }}
+          label="Only apps that pass can be shared" sub="This counts for admins too. Builder can put right what the check finds." />
+      )}
       {wider && <p class="muted small">{nameOf(wider)} asks for more: {ruleWords(now.place.check)}. The stricter one counts.</p>}
     </section>
   );
@@ -221,23 +228,41 @@ function StyleForm({ was, busy, error, onKeep, onCancel }: { was?: HouseStyle; b
 
 // ---------------------------------------------------------------- what a check found
 
+/** What the last check said, for the version on screen. */
+export type VibeNow = { state: "none" } | { state: "checking" } | { state: "done"; result: VibeResult };
+
+/** Beside Share and Publish. It says what the last check of this version found, and opens it. */
+export function VibeButton({ now, disabled, onClick }: { now: VibeNow; disabled?: boolean; onClick: () => void }) {
+  const r = now.state === "done" ? now.result : null, word = now.state === "checking" ? "checking" : r ? verdictWord(r.verdict).toLowerCase() : "";
+  return (
+    <Button size="sm" class="bd-work-vibe" label={word ? `Vibe check, ${word}` : "Vibe check"} title={r ? `${verdictWord(r.verdict)}. ${countLine(r)}` : "See whether this app keeps to its style"} haspopup="dialog"
+      busy={now.state === "checking"} disabled={disabled} onClick={onClick}>
+      <span class="bd-vibe-mark" data-says={r?.verdict}><Icon name={r?.verdict === "clear" ? "check" : r ? "info" : "eye"} size={14} /></span><span class="bd-work-vibe-word">Vibe check</span>
+    </Button>
+  );
+}
+
 export interface VibeDialogProps {
   name: string;
   style: HouseStyle;
   /** Null while it runs. */
   result: VibeResult | null;
   onAgain: () => void;
-  /** Puts the ask that fixes it in the box. */
+  /** Builder puts right what was found, and checks again. */
   onFix?: () => void;
+  /** Where the app is shared, when only apps that pass can be. */
+  mustPass?: string;
   onClose: () => void;
 }
 
-export function VibeDialog({ name, style, result, onAgain, onFix, onClose }: VibeDialogProps) {
-  const fix = onFix && result?.items.some((i) => i.state !== "ok" && i.by === "model");
+export function VibeDialog({ name, style, result, onAgain, onFix, mustPass, onClose }: VibeDialogProps) {
+  const fix = onFix && canFix(result);
   return (
     <Dialog title="Vibe check" width={460} onClose={onClose} sub={`${name || "This app"}, checked against ${style.name}.`}
-      footer={<><Button onClick={onClose}>Close</Button>{result && <Button onClick={onAgain}>Check again</Button>}{fix && <Button kind="primary" onClick={onFix}>Ask Builder to fix it…</Button>}</>}>
+      footer={<><Button onClick={onClose}>Close</Button>{result && <Button onClick={onAgain}>Check again</Button>}{fix && <Button kind="primary" onClick={onFix}>Fix it</Button>}</>}>
       {result ? <VibeLines result={result} /> : <div role="status" class="bd-vibe-wait"><p class="muted small">Reading the app…</p><Skeleton height={16} /><Skeleton height={16} /><Skeleton height={16} /></div>}
+      {fix && <p class="muted small">Builder changes the app and checks it again. Undo brings this version back.</p>}
+      {mustPass && result && result.verdict !== "clear" && <p class="small">Only apps that pass can be shared in {mustPass}.</p>}
     </Dialog>
   );
 }

@@ -25,9 +25,9 @@ export interface KeptVibe extends VibeResult { kind: "maker" | "admin" | "bot"; 
 
 export type VibeMode = "off" | "maker" | "admin" | "bot";
 /** What a place asks for before an app is shared there. */
-export interface VibeRule { mode: VibeMode; bot?: string; botName?: string; whenClear?: "publish" | "wait" }
+export interface VibeRule { mode: VibeMode; bot?: string; botName?: string; whenClear?: "publish" | "wait"; /** Only an app that passes is shared, whoever shares it. */ mustPass?: true }
 /** A listing's `vibe`, as the portal says it. */
-export interface ListingVibe { check?: VibeRule; waitsFor?: "bot" | "admin"; checks: KeptVibe[]; /** Why the bot left a request to an admin. */ held?: string; guide?: { id: string; name?: string } }
+export interface ListingVibe { check?: VibeRule; waitsFor?: "bot" | "admin"; checks: KeptVibe[]; /** Why the bot left a request to an admin. */ held?: string; /** Where only apps that pass are shared: whether this one does. */ passes?: boolean; guide?: { id: string; name?: string } }
 
 const WORDS = { clear: "Clear", look: "Worth a look", unchecked: "Not checked" } as const satisfies Record<VibeVerdict, string>;
 export const verdictWord = (v: VibeVerdict): string => WORDS[v];
@@ -58,9 +58,10 @@ export function readListingVibe(raw: unknown): ListingVibe | null {
   const check = isRecord(raw.check) ? raw.check : null, held = text(raw.held, 40);
   return {
     checks,
-    ...(check && (["off", "maker", "admin", "bot"] as unknown[]).includes(check.mode) ? { check: { mode: check.mode as VibeMode, ...(typeof check.bot === "string" ? { bot: check.bot } : {}), ...(typeof check.botName === "string" ? { botName: check.botName } : {}), ...(check.whenClear === "publish" || check.whenClear === "wait" ? { whenClear: check.whenClear } : {}) } } : {}),
+    ...(check && (["off", "maker", "admin", "bot"] as unknown[]).includes(check.mode) ? { check: { mode: check.mode as VibeMode, ...(typeof check.bot === "string" ? { bot: check.bot } : {}), ...(typeof check.botName === "string" ? { botName: check.botName } : {}), ...(check.whenClear === "publish" || check.whenClear === "wait" ? { whenClear: check.whenClear } : {}), ...(check.mustPass === true ? { mustPass: true as const } : {}) } } : {}),
     ...(raw.waitsFor === "bot" || raw.waitsFor === "admin" ? { waitsFor: raw.waitsFor } : {}),
     ...(held ? { held } : {}),
+    ...(typeof raw.passes === "boolean" ? { passes: raw.passes } : {}),
     ...(isRecord(raw.guide) && typeof raw.guide.id === "string" ? { guide: { id: raw.guide.id, ...(typeof raw.guide.name === "string" ? { name: raw.guide.name } : {}) } } : {}),
   };
 }
@@ -88,8 +89,18 @@ export function heldWords(held: string | undefined, bot = "The bot"): string | u
     case "required": return `${bot} found nothing to change, but everyone here would get this app. That is yours to decide.`;
     case "own": return `${bot} found nothing to change, but its owner made this app, so someone else decides.`;
     case "wait": return `${bot} found nothing to change. It is yours to share.`;
+    case "failed": return `${bot} sent it back: only apps that pass can be shared there.`;
     default: return undefined;
   }
+}
+
+/** Whether nobody can let the app in as it is: the place shares only apps that pass, and this one has not. */
+export const mustPassFirst = (v: ListingVibe | null | undefined): boolean => v?.check?.mustPass === true && v.passes !== true;
+
+/** What an admin asks for with their no, from the last check that found something. Empty when none did. */
+export function toChange(v: ListingVibe | null | undefined): string {
+  const last = v?.checks.find((c) => c.verdict === "look");
+  return last ? `To change first: ${inOrder(last.items).filter((i) => i.state !== "ok").slice(0, 3).map((i) => i.why ? `${i.rule} (${i.why.replace(/[.\s]+$/, "")})` : i.rule).join("; ")}.` : "";
 }
 
 /** What an admin's yes says of the check: that the app is clear, or that they let it in without one. Undefined where none is asked. */

@@ -87,3 +87,13 @@ it("says why a bot left an app to an admin", async () => {
   await open();
   expect(text()).toContain("Taste bot found nothing to change, but the app can reach something new.");
 });
+
+it("where only apps that pass are shared, there is no yes to one that does not, and the no says what to change", async () => {
+  const check = { mode: "admin", mustPass: true };
+  withCheck({ check, waitsFor: "admin", passes: false, checks: [{ ...CLEAR, verdict: "look", items: [{ rule: "One main button", state: "off", why: "The list has two.", by: "model" }], kind: "admin", by: { name: "Asha" } }] });
+  await open();
+  expect(text()).toContain("Only apps that pass can be shared in Sales.");
+  expect(button("It’s fine, share it")).toBeUndefined(); expect(button("Share without a check")).toBeUndefined();
+  await press("Send it back…"); await press("Say no");
+  expect(sent()).toEqual([["listings/lst_1/decide", { decision: "reject", note: "To change first: One main button (The list has two)." }]]);
+});

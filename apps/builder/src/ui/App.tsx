@@ -104,7 +104,7 @@ import type { TaskLink } from "@mini/sdk/taskLink";
 import { askTitle, neverBuilt, neverMade, wantedArrival } from "../core/neverMade";
 import { buildingIn } from "../core/sideRows";
 import {
-  APP_ID as HANDOFF_APP, APP_NAME, addSeen, changeAppParam, suggestParam, handoffId, nameAppParam, nameProjectParam, projectParam, readyParam, startParam, readPromptArrival, readSeen, screenOf, sendTo, toCanvas, toCreative, toTask, type Back, type PromptArrival,
+  APP_ID as HANDOFF_APP, APP_NAME, addSeen, changeAppParam, suggestParam, handoffId, fixVibeParam, nameAppParam, nameProjectParam, projectParam, readyParam, startParam, readPromptArrival, readSeen, screenOf, sendTo, toCanvas, toCreative, toTask, type Back, type PromptArrival,
 } from "../core/handoff";
 import { type ForProject, forProjectParam, projectBackground } from "../core/forProject";
 import { rowOf } from "../core/sideRows";
@@ -147,7 +147,8 @@ import { teamKeyFor } from "../core/app/team";
 import { otherPreferred } from "../core/teamPicks";
 import { IN_LINE_ASK, keepsLine } from "../core/teamRules";
 import type { PlaceHost } from "../core/vibe/place";
-import { useStyles } from "./useStyles";
+import { fixOf, lookTurn } from "../core/vibe/fix";
+import { type PutRight, useStyles } from "./useStyles";
 import { inLineAsk, restyled, type HouseStyle } from "../core/vibe/styles";
 import { applyStyle, readStyle } from "../core/app/look";
 import { aheadOf, baseOf, keptPage, newSince, suggestTo, takenOut, whatChanged, withNewer, withSuggested } from "../core/teamSuggest";
@@ -583,7 +584,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   const [notesLab, setNotesLab] = useState(() => { try { return notesOn(labs()); } catch { return false; } });
   const [notesOpen, setNotesOpen] = useState(false);
   // The styles of the place that apps are made in, and the vibe check (useStyles.tsx).
-  const styles = useStyles(host, () => host.placeNames?.());
+  const putRight = useRef<PutRight>(() => {});
+  const styles = useStyles(host, () => host.placeNames?.(), putRight);
   const [rulesOpen, setRulesOpen] = useState(false);
   /** What Builder keeps in mind with an ask in this app: the person's own notes for it, and their team's rules. */
   const minded = (d: Draft): Minded | undefined => {
@@ -1383,6 +1385,26 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
   };
   // The chat's own sends carry what is pinned on the stage (Point at your app); a fix or a retry is sent as it was.
   const sendPointed = (ask: string) => void sendWithModel(withPointed(ask, pointLab ? pinsRef.current : []));
+  // What a vibe check found, put right: the look by code, as a step of its own, and the rest as one change. Once that is kept the
+  // app is checked again, one time: what is still found then is the person's to press for.
+  putRight.current = async (house, found) => {
+    const base = currentDraft.current ?? draft;
+    if (!base.app || runCtl.current) return;
+    const fix = fixOf(base.app.html, house, found);
+    if (fix.html !== base.app.html) {
+      try {
+        const app = await commit(base.app, { ...lookTurn(house), html: fix.html });
+        if ((currentDraft.current ?? draft) !== base) return;
+        setProblem(undefined);
+        update(withApp(base, app));
+      } catch (e) { setProblem(e instanceof Error ? e.message : String(e)); return; }
+    }
+    if (!fix.ask) { styles.again(currentDraft.current ?? draft); return; }
+    setSide("chat");
+    await runAsk(fix.ask, currentDraft.current ?? draft);
+    const now = currentDraft.current, made = now?.app?.turns[now.app.head];
+    if (now && made?.ask === fix.ask && made.status === "done") styles.again(now);
+  };
   // Line up changes (Labs): when a change is over and was kept, the first one in line starts by itself; anything else holds
   // the line until the person says Go on. Each lined-up change runs as its own turn, so each has its own Undo step.
   useEffect(() => {
@@ -2003,6 +2025,21 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
       setAppsNotice(NOT_HERE);
       return;
     }
+    // Mini's Share window, where only apps that pass the vibe check are shared: Fix it. The app opens, is checked, and what is
+    // found is put right.
+    const fixed = fixVibeParam(params);
+    if (fixed) {
+      await catchUp.current();
+      if (currentDraft.current?.id !== fixed || atStart || !working) {
+        if (runCtl.current && host.another) { host.another({ fixVibe: fixed }); return; }
+        const id = currentDraft.current?.id === fixed ? currentDraft.current.projectId : await host.store.projectOf(fixed).catch(() => null);
+        if (id) await openApp(id);
+      }
+      if (currentDraft.current?.id === fixed) { if (!runCtl.current) styles.check(currentDraft.current, { fix: true }); return; }
+      if (host.model) { setWorking(false); setAtStart(true); }
+      setAppsNotice(NOT_HERE);
+      return;
+    }
     const project = projectParam(params);
     if (project) {
       const back = backArrived(params, trailLabNow.current);
@@ -2601,10 +2638,11 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
           onUndo={() => moveTurn("undo")} onRedo={() => moveTurn("redo")}
           scope={{ ...(madeFrom && openOrigin(madeFrom) ? { from: KIND_WORD[madeFrom.kind] } : {}), visual: Boolean(draft.visual), bot: draft.surfaces.includes("bot"), org: hasWorkshop && Boolean(host.inProject), send: Boolean(draft.app && view), carry: canCarry && Boolean(draft.projectId), app: Boolean(draft.app) && !draft.visual, ...(team && draft.app && draft.projectId ? { team: teamUi.card ? "shown" as const : "show" as const, ...(origin ? { suggestTo: origin.by } : {}) } : {}), empty: !draft.app && !draft.visual }}
           onOpen={openMore} onSend={(to) => { void sendApp(to); }} {...(host.addToTask && draft.projectId ? { onToTask: () => { void appOnTask(); } } : {})}
+          {...(draft.app && host.model ? { vibe: styles.button(draft, Boolean(running)) } : {})}
           {...(host.share ? { share: <ShareButton draft={draft} busy={Boolean(running)} check={smokeOnce} keep={(d) => { void keepPublished(d); }} share={host.share} onFix={send} onAsk={askInBox} go={shareGo} /> } : {})}
           publish={<PublishMenu draft={draft} {...(teamWord ? { team: teamWord } : {})} {...(noCode && draft.app ? { pictures: pictures0, at: views.at, onShow: setPublishOpen } : {})} busy={Boolean(running)} check={smokeOnce} keep={(d) => { void keepPublished(d); }}
             install={host.install && ((name, base64, how) => host.install?.(name, base64, { ...how, ...(draft.projectId ? { row: rowOf(draft.projectId) } : {}) }))} installed={host.installed} {...(host.settle ? { settle: host.settle } : {})} onFix={send} onAsk={askInBox} onPutBack={putBackVersion}
-            onOut={(version, to) => { void keepOut(draft.id, version, to); if (to === "mini") void keptRows.bring(currentDraft.current ?? draft); }} onName={() => { void naming.open(); }} onVibe={() => styles.check(currentDraft.current ?? draft, askInBox)} {...(host.share ? { onShare: () => shareGo.current?.() } : {})}
+            onOut={(version, to) => { void keepOut(draft.id, version, to); if (to === "mini") void keptRows.bring(currentDraft.current ?? draft); }} onName={() => { void naming.open(); }} {...(host.share ? { onShare: () => shareGo.current?.() } : {})}
             open={view ? (app, v) => view({ app, view: v }) : undefined} />} />
         {/* Build together (Labs, work.together 1.1): who made this app, when a Creative session finished it here. */}
         {togetherLab && madeBy && madeBy.project === draft.projectId && <MadeTogether names={madeBy.names} />}

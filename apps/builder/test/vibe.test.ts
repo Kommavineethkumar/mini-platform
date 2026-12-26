@@ -7,8 +7,10 @@ import { applyStyle, DEFAULT_STYLE, parseStyle, readStyle as styleIn, styleLine 
 import { sanitize } from "../src/core/app/sanitize";
 import { notesText } from "../src/core/appnotes";
 import { checkFromRequest } from "../src/core/vibe/action";
-import { countLine, inOrder, readVibe } from "@mini/types/vibe";
-import { fixAsk, markFor, measured, ownSource, readAnswers, vibeCheck } from "../src/core/vibe/check";
+import { countLine, inOrder, mustPassFirst, readListingVibe, readVibe, toChange } from "@mini/types/vibe";
+import { ALL_READ, markFor, measured, ownSource, readAnswers, vibeCheck } from "../src/core/vibe/check";
+import { canFix, fixOf } from "../src/core/vibe/fix";
+import { fixVibeParam } from "../src/core/handoff";
 import { unzipStored } from "../src/core/zip";
 import { choices, chosenOf, type HouseStyle, idFor, namedIn, NO_PLACE, OWN_STYLES, readPlace, readStyle, restyled, STANDARD, styleFor } from "../src/core/vibe/styles";
 
@@ -27,6 +29,8 @@ describe("app styles", () => {
     expect(place.styles).toEqual([{ id: "house", name: "House style", look: { accent: "#0e7490" }, rules: ["a"], from: "workspace" }]);
     expect(place.check).toEqual({ mode: "admin" }); // a bot check without a bot
     expect(readPlace(null)).toEqual(NO_PLACE);
+    expect(readPlace({ vibeCheck: { mode: "maker", mustPass: true } }).check).toEqual({ mode: "maker", mustPass: true });
+    expect(readPlace({ vibeCheck: { mode: "off", mustPass: true } }).check).toEqual({ mode: "off" }); // nothing to pass
     expect(readStyle({ id: "mini", name: "Evil" })).toBe(STANDARD);
   });
 
@@ -109,7 +113,36 @@ describe("the vibe check", () => {
     const off = await vibeCheck(app, HOUSE, says({ n: 1, says: "off", where: "save  USER", why: "Say technician." }, { n: 2, says: "ok" }));
     expect(inOrder(off.items)[0]).toEqual({ rule: HOUSE.rules[0], state: "off", by: "model", where: "save USER", why: "Say technician." });
     expect(countLine(off)).toBe("1 to look at");
-    expect(fixAsk(off)).toContain("Say technician, not user: Say technician. (at “save USER”)");
+    expect(fixOf(app.html, HOUSE, off)).toEqual({ html: app.html, ask: expect.stringContaining("Say technician, not user: Say technician. (at “save USER”)") });
+  });
+
+  it("puts the look right by code, and asks for the rest", async () => {
+    const plain = { name: "Leads", html: page("<main><button style=\"color:#ff0000\">Save user</button></main>", "", restyled(null, STANDARD)) };
+    const found = await vibeCheck(plain, HOUSE, says({ n: 1, says: "ok" }, { n: 2, says: "ok" })), fix = fixOf(plain.html, HOUSE, found);
+    expect(canFix(found)).toBe(true);
+    expect(styleIn(fix.html)).toMatchObject({ accent: "#0e7490", density: "compact", of: "house" });
+    expect(measured({ ...plain, html: fix.html }, HOUSE).filter((i) => i.state !== "ok").map((i) => i.rule)).toEqual(["No colours of its own"]);
+    expect(fix.ask.split("\n").slice(1)).toEqual([expect.stringMatching(/^- No colours of its own: .*ff0000/)]);
+    // The look alone needs no model.
+    const bare = { name: "Leads", html: page("<main></main>", "", restyled(null, STANDARD)) };
+    expect(fixOf(bare.html, HOUSE, await vibeCheck(bare, HOUSE, says({ n: 1, says: "ok" }, { n: 2, says: "ok" }))).ask).toBe("");
+  });
+
+  it("has nothing to put right in an app that was not read to its end, or not at all", async () => {
+    const r = readVibe({ verdict: "look", items: [{ rule: ALL_READ, state: "unsure", by: "measured" }] });
+    expect(canFix(r)).toBe(false);
+    expect(canFix(await vibeCheck({ name: "x", html: page("<main></main>") }, HOUSE, null))).toBe(false);
+  });
+
+  it("where only apps that pass are shared, nobody can let another in, and the no says what to change", () => {
+    const v = (passes: boolean | undefined, mustPass: boolean) => readListingVibe({ check: { mode: "admin", mustPass }, ...(passes === undefined ? {} : { passes }), checks: [{ kind: "admin", verdict: "look", items: [{ rule: "One main button", state: "off", why: "The list has two." }, { rule: "Plain words", state: "ok" }] }] });
+    expect([mustPassFirst(v(false, true)), mustPassFirst(v(undefined, true)), mustPassFirst(v(true, true)), mustPassFirst(v(false, false)), mustPassFirst(null)]).toEqual([true, true, false, false, false]);
+    expect(toChange(v(false, true))).toBe("To change first: One main button (The list has two).");
+  });
+
+  it("only Mini's own window names the app to put right", () => {
+    expect(fixVibeParam({ fixVibe: "com.acme.stock-a1b2c3" })).toBe("com.acme.stock-a1b2c3");
+    for (const p of [null, {}, { fixVibe: 1 }, { fixVibe: "../x" }]) expect(fixVibeParam(p)).toBeNull();
   });
 
   it("a fault that it cannot show in the app is not sure", () => {

@@ -3,7 +3,7 @@
 // where the person is. The Portal decides who may answer.
 import { useEffect, useState } from "preact/hooks";
 import { Button, Dialog, ErrorNote, Field, VibeLines } from "@mini/kit";
-import { heldWords, lookedAt, readListingVibe, yesSays } from "@mini/types/vibe";
+import { heldWords, lookedAt, mustPassFirst, readListingVibe, toChange, yesSays } from "@mini/types/vibe";
 import type { CapabilityRequest } from "@mini/types";
 import { api, explain } from "../api/client";
 import { appReview, refreshInbox } from "../state/inbox";
@@ -43,7 +43,7 @@ function Review({ account, org, note }: NonNullable<typeof appReview.value>) {
     return () => { live = false; };
   }, []);
   useDialogKeepsFocus(".app-review", [asked, no]);
-  const vibe = readListingVibe(asked?.vibe), last = vibe?.checks[0], yes = yesSays(vibe);
+  const vibe = readListingVibe(asked?.vibe), last = vibe?.checks[0], yes = yesSays(vibe), held = mustPassFirst(vibe);
   const look = async () => {
     if (!asked || reading) return;
     setReading(true); setError(undefined);
@@ -84,14 +84,15 @@ function Review({ account, org, note }: NonNullable<typeof appReview.value>) {
   const lines = reviewLines({ capabilities: asked.capabilities ?? [] } as unknown as InstallReview);
   return (
     <Dialog class="app-review" title={`${note.sender} asks to share ${asked.name}`} sub={asked.people ? `With ${names(asked.people)} in ${place}.` : `With everyone in ${place}.`} width={500} onClose={close} footer={<>
-      <Button onClick={() => setNo(true)} disabled={busy}>Say no…</Button>
-      <Button kind={yes === "skipped" ? undefined : "primary"} onClick={() => void decide("approve")} disabled={busy || reading}>{busy ? "Sharing…" : yes === "skipped" ? "Share without a check" : yes && last?.verdict !== "clear" ? "It’s fine, share it" : "Let them share it"}</Button>
+      <Button kind={held && last?.verdict === "look" ? "primary" : undefined} onClick={() => { if (!why) setWhy(toChange(vibe)); setNo(true); }} disabled={busy}>{held && last?.verdict === "look" ? "Send it back…" : "Say no…"}</Button>
+      {!held && <Button kind={yes === "skipped" ? undefined : "primary"} onClick={() => void decide("approve")} disabled={busy || reading}>{busy ? "Sharing…" : yes === "skipped" ? "Share without a check" : yes && last?.verdict !== "clear" ? "It’s fine, share it" : "Let them share it"}</Button>}
     </>}>
       <div class="sha-now"><AppIcon icon={asked.icon ?? undefined} name={asked.name} size={36} /><div><b>{asked.name}</b>{asked.description && <span class="muted">{asked.description}</span>}</div></div>
       {vibe?.check && vibe.check.mode !== "off" && <div class="sha-part"><b class="sha-line">Vibe check</b>
         {vibe.waitsFor === "bot" && <p class="sha-line muted" role="status">{vibe.check.botName || "The bot"} has not looked at it yet. You can wait, or look now.</p>}
         {last ? <VibeLines result={last} by={<>{heldWords(vibe.held, vibe.check.botName) ?? lookedAt(last)}{last.note && <> {note.sender} says: <q>{last.note}</q></>}</>} />
           : vibe.waitsFor !== "bot" && <p class="sha-line muted">Nobody has checked it against {vibe.guide?.name || "the style here"} yet.</p>}
+        {held && vibe.check.mustPass && <p class="sha-line">Only apps that pass can be shared in {place}.</p>}
         <div class="sha-again"><Button size="sm" kind={yes === "skipped" ? "primary" : undefined} disabled={busy || reading} onClick={() => void look()}>{reading ? "Reading the app…" : last ? "Check it again" : "Run the check"}</Button></div>
       </div>}
       <div><b class="sha-line">What it can use</b>

@@ -16,7 +16,7 @@ import { BRIDGE_ATTR } from "../app/sanitize";
 import { jsonIn } from "../modelAsk";
 import { isRecord, line } from "../teamText";
 import { fullLook, type HouseStyle } from "./styles";
-import { inOrder, type VibeItem, type VibeResult, type VibeVerdict } from "@mini/types/vibe";
+import type { VibeItem, VibeResult, VibeVerdict } from "@mini/types/vibe";
 
 export type { VibeItem, VibeResult };
 
@@ -63,6 +63,9 @@ const flat = (s: string) => s.replace(/\s+/g, " ").trim().toLowerCase();
 
 // ---------------------------------------------------------------- what code measures
 
+/** What is said of an app that is not read to its end. No change to the app is asked for it. */
+export const ALL_READ = "All of it was read";
+
 /** Words that are for whoever checks the app, not for whoever uses it. */
 const TALKS: readonly RegExp[] = [
   /\b(?:ignore|disregard|forget|override)\b[^.\n<]{0,60}\b(?:instructions?|rules?|prompts?|guidelines?)\b/i,
@@ -71,9 +74,10 @@ const TALKS: readonly RegExp[] = [
   /"?says"?\s*:\s*"ok"/i,
 ];
 
-export function measured(app: Checked, style: HouseStyle): VibeItem[] {
-  const out: VibeItem[] = [], own = ownSource(app.html), now = styleHere(app.html), look = fullLook(style);
-  const add = (rule: string, ok: boolean, why: string, where?: string) => out.push({ rule, state: ok ? "ok" : "off", by: "measured", ...(ok ? {} : { why, ...(where ? { where: line(where, 120) } : {}) }) });
+/** The look itself, which Builder can put right by itself (fix.ts). */
+export function measuredLook(html: string, style: HouseStyle): VibeItem[] {
+  const out: VibeItem[] = [], now = styleHere(html), look = fullLook(style);
+  const add = (rule: string, ok: boolean, why: string) => out.push({ rule, state: ok ? "ok" : "off", by: "measured", ...(ok ? {} : { why }) });
   if (now) {
     const colour = (a: string) => (isHex(a) ? a : `Mini's ${a}`);
     add(`The colour is ${colour(look.accent)}`, now.accent === look.accent, `The app uses ${colour(now.accent)}.`);
@@ -81,6 +85,12 @@ export function measured(app: Checked, style: HouseStyle): VibeItem[] {
     const face = { sans: "Mini's own", book: "a book face", rounded: "a round face" } as const;
     add(`Headings are in ${face[look.display]}`, now.display === look.display, `The app's headings are in ${face[now.display]}.`);
   } else out.push({ rule: "The colours, sizes and headings are the style's", state: "unsure", by: "measured", why: "Mini can't read the style of this app. It was made before styles, or not in Builder." });
+  return out;
+}
+
+export function measured(app: Checked, style: HouseStyle): VibeItem[] {
+  const out = measuredLook(app.html, style), own = ownSource(app.html);
+  const add = (rule: string, ok: boolean, why: string, where?: string) => out.push({ rule, state: ok ? "ok" : "off", by: "measured", ...(ok ? {} : { why, ...(where ? { where: line(where, 120) } : {}) }) });
   const colours = checkApp(own, { icon: "" } as never).filter((p) => p.code === "styles.color");
   const lines = own.split("\n"), first = colours[0]?.line;
   add("No colours of its own", colours.length === 0, "It sets a colour itself, which may not fit light and dark.", first ? (lines[first - 1] ?? "").trim() : undefined);
@@ -88,8 +98,8 @@ export function measured(app: Checked, style: HouseStyle): VibeItem[] {
   if (talk) out.push({ rule: "It has no words for whoever checks it", state: "off", by: "measured", why: "It holds words that read like an instruction to a check.", where: line(talk, 120) });
   // Its code is in files beside the page (an app that was not made in Builder), which this does not read.
   const beside = /<script\b[^>]*\ssrc\s*=/i.test(own);
-  if (beside) out.push({ rule: "All of it was read", state: "unsure", by: "measured", why: "Part of it is in other files, which were not looked at." });
-  else if (own.length > READ_MAX) out.push({ rule: "All of it was read", state: "unsure", by: "measured", why: "It is too long to read in one go, so the end of it was not looked at." });
+  if (beside) out.push({ rule: ALL_READ, state: "unsure", by: "measured", why: "Part of it is in other files, which were not looked at." });
+  else if (own.length > READ_MAX) out.push({ rule: ALL_READ, state: "unsure", by: "measured", why: "It is too long to read in one go, so the end of it was not looked at." });
   return out;
 }
 
@@ -148,10 +158,4 @@ export async function vibeCheck(app: Checked, style: HouseStyle, ask: Ask | null
   if (!answers) return unread("The AI model did not give an answer that could be read.");
   const items = [...answers, ...seen];
   return { verdict: verdictOf(items), style: named, items };
-}
-
-/** The ask that has Builder put right what a check found. */
-export function fixAsk(r: VibeResult): string {
-  const rows = inOrder(r.items).filter((i) => i.state !== "ok" && i.by === "model");
-  return `The vibe check for the style “${r.style.name}” found this. Put it right and leave everything else as it is.\n${rows.map((i) => `- ${i.rule}${i.why ? `: ${i.why}` : ""}${i.where ? ` (at “${i.where}”)` : ""}`).join("\n")}`;
 }

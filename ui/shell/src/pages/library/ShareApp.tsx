@@ -5,7 +5,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/ho
 import type { ContextsTree } from "@mini/types";
 import { Avatar, Banner, Button, Checkbox, Dialog, EmptyPanel, ErrorNote, Field, Radio, Select, useMakesRoom, VibeLines } from "@mini/kit";
 import { explain } from "../../api/client";
-import { tellBuilderSent } from "../../state/builderHook";
+import { builderInstalled, fixVibeInBuilder, tellBuilderSent } from "../../state/builderHook";
 import { appById, openView } from "../../state/store";
 import { focusIsLost, useKeepPlaceInDialog } from "../common/keepPlace";
 import { SaidWhenSettled } from "../common/said";
@@ -148,7 +148,11 @@ function InPlace({ pkg, tree, place, places, onPlace, stopping, show, onClose, t
   const audienceSame = Boolean(out) && JSON.stringify(wanted) === JSON.stringify(told);
   // Nothing to press when the people and the version are what is out already.
   const nothingNew = Boolean(out) && same && audienceSame;
-  const primary = busy ? (alone ? "Sharing…" : "Asking…") : !alone ? (out || waiting ? "Ask again" : "Ask to share") : off && !others ? "Share anyway" : !out ? "Share" : audienceSame ? "Send this version" : "Change who has it";
+  // Where only apps that pass are shared, what the check found is put right first: there is no way past it, for an admin either.
+  const must = checked && asks.check.mustPass === true, stuck = must && off && (!others || vibe?.verdict === "look");
+  const fixes = stuck && vibe?.verdict === "look" && builderInstalled();
+  const fix = () => { if (fixVibeInBuilder(pkg.appId)) onClose(); };
+  const primary = busy ? (alone ? "Sharing…" : "Asking…") : !alone ? (out || waiting ? "Ask again" : "Ask to share") : off && !others && !must ? "Share anyway" : !out ? "Share" : audienceSame ? "Send this version" : "Change who has it";
 
   const share = () => run(async () => {
     const sha256 = pkg.sha256 ?? await fingerprint(pkg.base64);
@@ -178,7 +182,9 @@ function InPlace({ pkg, tree, place, places, onPlace, stopping, show, onClose, t
       {out ? <Button onClick={() => show({ kind: "stop" })} disabled={busy}>Stop sharing</Button> : <Button onClick={onClose} disabled={busy}>Cancel</Button>}
       {people.length > 0 && (nothingNew && !records ? <Button kind="primary" onClick={onClose}>Done</Button>
         : nothingNew ? <Button kind="primary" onClick={() => { onClose(); openView({ appId: pkg.appId, params: { shareRecords: Date.now() } }); }}>Share its records</Button>
-        : <Button kind="primary" onClick={() => void share()} disabled={busy || unlooked || (some && !chosen.length)}>{primary}</Button>)}
+        : fixes ? <Button kind="primary" onClick={fix} disabled={busy}>Fix it in Builder</Button>
+        : stuck && vibe?.verdict === "unchecked" ? <Button kind="primary" onClick={() => void look()} disabled={busy}>Check again</Button>
+        : <Button kind="primary" onClick={() => void share()} disabled={busy || unlooked || stuck || (some && !chosen.length)}>{primary}</Button>)}
     </>}>
       {out && <div class="sha-now" role="status">
         <div><b>Shared with {audience(out.people, place)}</b><span class="muted">{same ? "They can get this version." : "They have an earlier version. This one is not sent yet."}</span></div>
@@ -187,7 +193,8 @@ function InPlace({ pkg, tree, place, places, onPlace, stopping, show, onClose, t
         action={<Button size="sm" disabled={busy} onClick={() => void run(async () => { await takeBack(place, waiting.id); await load(); })}>Take it back</Button>}>
         You asked to share it with {audience(waiting.people, place)}.
       </Banner>}
-      {sentBack && !waiting && <Banner tone="warn" role="status" title="An admin said no">{sentBack.note ? `“${sentBack.note}”` : "They gave no reason."} You can change the app and ask again.</Banner>}
+      {sentBack && !waiting && <Banner tone="warn" role="status" title={sentBack.failed ? `${sentBack.botName || "The vibe check"} sent it back` : "An admin said no"}
+        {...(sentBack.failed && sentBack.version === pkg.version && !fixes && builderInstalled() ? { action: <Button size="sm" disabled={busy} onClick={fix}>Fix it in Builder</Button> } : {})}>{sentBack.note ? `“${sentBack.note}”` : "They gave no reason."} You can change the app and ask again.</Banner>}
       {places.length > 1 && <Select label="Where" value={place.key} onChange={onPlace}
         options={places.map((p) => ({ value: p.key, label: p.kind === "project" ? `${p.name} (project in ${p.workspaceName})` : `${p.name} (${p.orgName})` }))} />}
       {people.length === 0 ? <EmptyPanel size="compact" icon="users" title={`You are the only one in ${place.name}`} body="Invite people to the workspace first, or send the app as a file." /> : <>
@@ -218,10 +225,11 @@ function InPlace({ pkg, tree, place, places, onPlace, stopping, show, onClose, t
         {/* biome-ignore lint/a11y/useSemanticElements: a fieldset's legend is what is measured twice, see above */}
         {checked && <div class="sha-part" role="group" aria-labelledby="sha-vibe"><div class="sha-ask" id="sha-vibe">Vibe check</div>
           {others && <p class="sha-line">{whoLooks(asks, place)}</p>}
+          {must && !others && vibe?.verdict !== "clear" && <p class="sha-line">Only apps that pass can be shared in {place.name}.</p>}
           {vibe === null ? <p class="sha-line muted" role="status">Reading the app against the style here…</p>
             : vibe ? <><VibeLines result={vibe} by={vibe.style.name ? `Checked against ${vibe.style.name}.` : undefined} />
-              <div class="sha-again"><Button size="sm" kind="ghost" disabled={busy} onClick={() => void look()}>Check again</Button></div>
-              {off && <Field label={others ? "Tell them why it is different (optional)" : "Why it is different (optional)"} value={note} onInput={(v) => setNote(v.slice(0, 500))} placeholder="Two main buttons on purpose: people do both" />}</>
+              {!(stuck && !fixes && vibe.verdict === "unchecked") && <div class="sha-again"><Button size="sm" kind="ghost" disabled={busy} onClick={() => void look()}>Check again</Button></div>}
+              {off && !must && <Field label={others ? "Tell them why it is different (optional)" : "Why it is different (optional)"} value={note} onInput={(v) => setNote(v.slice(0, 500))} placeholder="Two main buttons on purpose: people do both" />}</>
             : others && <div class="sha-again"><Button size="sm" disabled={busy} onClick={() => void look()}>Check it yourself first</Button></div>}
         </div>}
         {!alone && !others && <p class="sha-line muted">An admin of {place.workspaceName} says yes before anyone gets it.</p>}

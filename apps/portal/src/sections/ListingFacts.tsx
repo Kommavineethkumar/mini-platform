@@ -3,7 +3,7 @@
 // signature line here. With What it can touch on (Labs), the permissions card draws the access map instead (ListingTouch.tsx).
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Chip, Icon, VibeLines } from "@mini/kit";
-import { heldWords, lookedAt, readListingVibe } from "@mini/types/vibe";
+import { heldWords, lookedAt, mustPassFirst, readListingVibe } from "@mini/types/vibe";
 import * as api from "../portal";
 import { sizeWords, versionChanges, type ChangeKind, type ChangeRow, type VersionChanges } from "../listingChanges";
 import type { Listing, ScanFinding } from "../types";
@@ -60,9 +60,10 @@ export function VibeCard({ listing }: { listing: Pick<Listing, "vibe" | "status"
   return (
     <div class="pt-facts-card">
       <div class="cap">Vibe check</div>
-      {last ? <VibeLines result={last} by={[heldWords(waits ? vibe.held : undefined, vibe.check.botName) ?? lookedAt(last), last.note ? `They say: “${last.note}”` : ""].filter(Boolean).join(" ")} />
+      {last ? <VibeLines result={last} by={[heldWords(waits || vibe.held === "failed" ? vibe.held : undefined, vibe.check.botName) ?? lookedAt(last), last.note ? `They say: “${last.note}”` : ""].filter(Boolean).join(" ")} />
         : <div class="muted pt-facts-small">Nobody has checked it against {vibe.guide?.name || "the style there"} yet.</div>}
       {waits && vibe.waitsFor === "bot" && <div class="muted pt-facts-small" role="status">{vibe.check.botName || "The bot"} has not looked at it yet.</div>}
+      {waits && mustPassFirst(vibe) && <div class="pt-facts-small" role="status">Only apps that pass can be shared there.</div>}
       {waits && <div class="muted pt-facts-small">To run the check yourself, open this request from your inbox in Mini.</div>}
     </div>
   );

@@ -107,8 +107,6 @@ export interface PublishMenuProps {
   onName?: () => void;
   /** What the team thinks of the version on screen, when it is shown to them (core/teamAnswers.ts). */
   team?: string;
-  /** Runs the vibe check of the version on screen (Styles.tsx). */
-  onVibe?: () => void;
   /** Share the version on screen, as the Share button does: offered here once people have an earlier one. */
   onShare?: () => void;
   /** The 6 hex digits of a new app id. Tests pass a fixed one. */
@@ -405,9 +403,6 @@ export function PublishMenu(p: PublishMenuProps) {
                 </div>
                 {shared && p.onShare && !isOnScreen(p.draft, shared) && (
                   <Button kind="ghost" size="sm" class="bd-pub-settle" haspopup="dialog" disabled={p.busy || working} onClick={() => { close(); p.onShare?.(); }}>Share this version</Button>
-                )}
-                {p.onVibe && app && (
-                  <Button kind="ghost" size="sm" class="bd-pub-settle" haspopup="dialog" disabled={p.busy || working} onClick={() => { close(); p.onVibe?.(); }}>Vibe check</Button>
                 )}
                 {have && p.settle && (
                   <Button kind="ghost" size="sm" class="bd-pub-settle" onClick={() => { close(); p.settle?.(have.id); }}>Make it part of your day</Button>

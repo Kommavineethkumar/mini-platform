@@ -81,6 +81,21 @@ describe("the window", () => {
     expect(onSave).toHaveBeenCalledExactlyOnceWith("workspace", { check: { mode: "bot", bot: "bot:u1/a", botName: "Taste bot", whenClear: "wait" } });
   });
 
+  it("an admin lets only apps that pass be shared, whoever looks", async () => {
+    const box = () => [...document.querySelectorAll("label")].find((l) => l.textContent?.startsWith("Only apps that pass can be shared"))?.querySelector("input");
+    let onSave = await dialog(admin({}));
+    expect(box()).toBeUndefined(); // nothing is asked, so there is nothing to pass
+    act(() => render(null, root));
+    onSave = await dialog(admin({ vibeCheck: { mode: "maker" } }));
+    act(() => box()?.click()); await settle();
+    expect(onSave).toHaveBeenLastCalledWith("workspace", { check: { mode: "maker", mustPass: true } });
+    act(() => render(null, root));
+    onSave = await dialog(admin({ vibeCheck: { mode: "admin", mustPass: true } }));
+    expect(box()?.checked).toBe(true);
+    act(() => box()?.click()); await settle();
+    expect(onSave).toHaveBeenLastCalledWith("workspace", { check: { mode: "admin" } });
+  });
+
   it("with no bot that takes work nothing is saved, and it says what to do", async () => {
     const onSave = await dialog(admin({}));
     act(() => { const s = [...document.querySelectorAll("select")].find((x) => x.textContent?.includes("A bot runs the check")) as HTMLSelectElement; s.value = "bot"; s.dispatchEvent(new Event("change", { bubbles: true })); });
@@ -108,7 +123,7 @@ it("a check shows that it runs, then what it found, and offers the fix", async (
   expect(text()).toContain("Reading the app…");
   act(() => render(<VibeDialog {...props} onFix={onFix} result={{ verdict: "look", style: STANDARD, items: [{ rule: "Say it plainly", state: "off", why: "It says Submit.", by: "model" }] }} />, root));
   expect(text()).toContain("It says Submit.");
-  await press("Ask Builder to fix it…");
+  await press("Fix it");
   expect(onFix).toHaveBeenCalledOnce();
 });
 

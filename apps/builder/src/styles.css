@@ -492,7 +492,7 @@ ul.bd-changes { display: flex; flex-direction: column; gap: var(--sp-1); margin:
 .bd-narrow[data-side="chat"] .bd-work > .bd-thread { flex: 1; }
 .bd-narrow[data-side="chat"] .bd-work-stage, .bd-narrow[data-side="app"] :is(.bd-thread-log, .bd-newest, .bd-versions) { display: none; }
 .bd-narrow .bd-thread-composer { margin: var(--sp-2); }
-.bd-narrow .bd-work-version, .bd-narrow .bd-work-apps-word, .bd-narrow .bd-work-share-word { display: none; }
+.bd-narrow .bd-work-version, .bd-narrow .bd-work-apps-word, .bd-narrow .bd-work-share-word, .bd-narrow .bd-work-vibe-word { display: none; }
 /* The words keep their size and give up their side room, so more of the app's name shows. */
 .bd-narrow .bd-work-head { gap: var(--sp-05); padding-right: var(--sp-2); }
 .bd-narrow .bd-work-head > .btn.ghost.sm { padding-inline: var(--sp-1); }

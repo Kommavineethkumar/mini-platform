@@ -2,15 +2,17 @@
 // window that keeps them, the vibe check of the open app, and which style a new app is made in.
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import type { ComponentChildren } from "preact";
-import type { VibeResult } from "@mini/types/vibe";
+import { ToastStack } from "@mini/kit";
+import { countLine, type VibeResult } from "@mini/types/vibe";
 import { applyStyle, readStyle } from "../core/app/look";
 import type { HostModel } from "../core/app/model";
 import type { Draft } from "../core/types";
-import { fixAsk, vibeCheck } from "../core/vibe/check";
+import { vibeCheck } from "../core/vibe/check";
+import { canFix } from "../core/vibe/fix";
 import { ALONE, myBots, type PlaceHost, type PlaceNow, readHere, saveHere } from "../core/vibe/place";
 import { chosenOf, type HouseStyle, madeIn, namedIn, restyled, STANDARD } from "../core/vibe/styles";
 import { askModel, modelRefusal } from "../core/modelAsk";
-import { StylePick, StylesDialog, VibeDialog } from "./Styles";
+import { StylePick, StylesDialog, VibeButton, VibeDialog } from "./Styles";
 
 export interface StylesHost {
   styles?: PlaceHost;
@@ -31,17 +33,29 @@ export interface StylesUi {
   start: ComponentChildren;
   /** The line over the box of an app. */
   line(d: Draft, onPick: (s: HouseStyle) => void, busy: boolean): ComponentChildren;
-  check(d: Draft, onFix: (ask: string) => void): void;
+  /** The button beside Share: the last check of this version, or a new one. */
+  button(d: Draft, busy: boolean): ComponentChildren;
+  /** Runs the check in its window. `fix`: what it finds is put right at once, for a press elsewhere that asked for that. */
+  check(d: Draft, how?: { fix?: boolean }): void;
+  /** Checks a version that was just put right, without a window over the app, and says how it came out. */
+  again(d: Draft): void;
   windows: ComponentChildren;
 }
 
 const NAMES = { org: "", workspace: "", project: "" };
 
-export function useStyles(host: StylesHost, label: () => { org?: string; workspace?: string; project?: string } | undefined): StylesUi {
+/** Puts right what a check found in the open app: App makes the change, then calls `again`. */
+export type PutRight = (style: HouseStyle, found: VibeResult) => void;
+
+export function useStyles(host: StylesHost, label: () => { org?: string; workspace?: string; project?: string } | undefined, putRight: { current: PutRight }): StylesUi {
   const [now, setNow] = useState<PlaceNow>(ALONE);
   const [open, setOpen] = useState(false);
   const [picked, setPicked] = useState<string>();
-  const [run, setRun] = useState<{ draft: Draft; style: HouseStyle; result: VibeResult | null; onFix: (ask: string) => void } | null>(null);
+  const [run, setRun] = useState<{ draft: Draft; style: HouseStyle; result: VibeResult | null } | null>(null);
+  // The last answer, and the version and style that it is of. Without a window: `quiet` while it is read, `told` once it is.
+  const [last, setLast] = useState<{ of: string; result: VibeResult } | null>(null);
+  const [quiet, setQuiet] = useState<string | null>(null);
+  const [told, setTold] = useState<{ draft: Draft; result: VibeResult } | null>(null);
   const seq = useRef(0), ctl = useRef<AbortController | null>(null);
   const load = useCallback(async () => {
     if (!host.styles) return;
@@ -55,21 +69,42 @@ export function useStyles(host: StylesHost, label: () => { org?: string; workspa
   useEffect(() => () => ctl.current?.abort(), []);
 
   const of: StylesUi["of"] = (d) => chosenOf(now.place, (d?.app && readStyle(d.app.html)?.of) || d?.style || picked);
-  const check = (d: Draft, onFix: (ask: string) => void) => {
-    if (!d.app) return;
+  const versionOf = (d: Draft) => JSON.stringify([d.projectId, d.app?.turns[d.app.head]?.sha, of(d)]);
+  const read = async (d: Draft, style: HouseStyle): Promise<VibeResult | null> => {
     ctl.current?.abort();
-    const mine = new AbortController(), style = of(d), model = host.model;
+    const mine = new AbortController(), model = host.model, version = versionOf(d);
     ctl.current = mine;
-    setRun({ draft: d, style, result: null, onFix });
     const ask = async (system: string, user: string, maxTokens: number) => {
       if (!model) throw new Error("no model");
       return askModel(model, system, user, { maxTokens, temperature: 0, signal: mine.signal });
     };
-    void (async () => {
-      const no = model ? await modelRefusal(model) : "Your model is not set up yet.";
-      const got = await vibeCheck({ name: d.name, html: d.app?.html ?? "" }, style, no ? null : ask);
-      if (!mine.signal.aborted) setRun((r) => r && { ...r, result: no && got.verdict === "unchecked" ? { ...got, reason: `${no} The rules were not checked.` } : got });
-    })();
+    const no = model ? await modelRefusal(model) : "Your model is not set up yet.";
+    const got = await vibeCheck({ name: d.name, html: d.app?.html ?? "" }, style, no ? null : ask);
+    if (mine.signal.aborted) return null;
+    const result = no && got.verdict === "unchecked" ? { ...got, reason: `${no} The rules were not checked.` } : got;
+    setLast({ of: version, result });
+    return result;
+  };
+  const check: StylesUi["check"] = (d, how) => {
+    if (!d.app) return;
+    const style = of(d);
+    setTold(null); setQuiet(null);
+    setRun({ draft: d, style, result: null });
+    void read(d, style).then((result) => {
+      if (!result) return;
+      if (how?.fix && canFix(result)) { setRun(null); putRight.current(style, result); }
+      else setRun((r) => r && { ...r, result });
+    });
+  };
+  const again: StylesUi["again"] = (d) => {
+    if (!d.app) return;
+    const version = versionOf(d);
+    setTold(null); setQuiet(version);
+    void read(d, of(d)).then((result) => {
+      if (!result) return;
+      setQuiet((q) => (q === version ? null : q));
+      setTold({ draft: d, result });
+    });
   };
   const minded: StylesUi["minded"] = (d) => {
     const s = d.app ? now.place.styles.find((x) => x.id === readStyle(d.app?.html ?? "")?.of) : of(d);
@@ -77,9 +112,14 @@ export function useStyles(host: StylesHost, label: () => { org?: string; workspa
     return s?.rules.length && s !== STANDARD ? { name: s.name, rules: s.rules } : undefined;
   };
   const closeCheck = () => { ctl.current?.abort(); setRun(null); };
+  const button: StylesUi["button"] = (d, busy) => {
+    const version = versionOf(d), here = last?.of === version ? last.result : null;
+    return <VibeButton now={quiet === version ? { state: "checking" } : here ? { state: "done", result: here } : { state: "none" }} disabled={busy || !d.app}
+      onClick={() => { if (here) { setTold(null); setRun({ draft: d, style: of(d), result: here }); } else check(d); }} />;
+  };
   const names = { ...NAMES, ...(host.styles?.where() ? label() : {}) };
   return {
-    of, check, minded,
+    of, check, again, button, minded,
     next: (ask) => namedIn(now.place, ask) ?? of(null),
     made: (html) => { const s = of(null); return s === STANDARD ? html : applyStyle(html, restyled(readStyle(html), s)); },
     start: host.styles ? <StylePick now={now} value={chosenOf(now.place, picked)} onPick={(s) => setPicked(s.id)} onManage={() => setOpen(true)} /> : null,
@@ -88,8 +128,13 @@ export function useStyles(host: StylesHost, label: () => { org?: string; workspa
       <>
         {open && host.styles && <StylesDialog now={now} names={names} onClose={() => setOpen(false)} bots={() => myBots(host.styles as PlaceHost)}
           onSave={async (level, change) => { await saveHere(host.styles as PlaceHost, level, change); await load(); }} />}
-        {run && <VibeDialog name={run.draft.name} style={run.style} result={run.result} onClose={closeCheck} onAgain={() => check(run.draft, run.onFix)}
-          {...(run.result ? { onFix: () => { const ask = fixAsk(run.result as VibeResult); closeCheck(); run.onFix(ask); } } : {})} />}
+        {run && <VibeDialog name={run.draft.name} style={run.style} result={run.result} onClose={closeCheck} onAgain={() => check(run.draft)}
+          {...(now.place.check.mustPass ? { mustPass: names.project || names.workspace || names.org || "this workspace" } : {})}
+          onFix={() => { const { style, result } = run; closeCheck(); if (result) putRight.current(style, result); }} />}
+        {told && !run && <ToastStack label="Vibe check" center items={[{
+          id: "vibe", icon: told.result.verdict === "clear" ? "check" : "info", text: told.result.verdict === "clear" ? "Fixed. The vibe check is clear" : `The vibe check: ${countLine(told.result)}`, duration: 8000,
+          actions: [{ label: "Show", run: () => { setRun({ draft: told.draft, style: of(told.draft), result: told.result }); setTold(null); } }],
+        }]} onDismiss={() => setTold(null)} pauseOnHover />}
       </>
     ),
   };

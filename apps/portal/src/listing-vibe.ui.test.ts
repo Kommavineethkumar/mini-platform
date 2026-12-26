@@ -41,3 +41,11 @@ it("a place that asks for none shows nothing of it", async () => {
   await press("Approve");
   expect(decide).toHaveBeenCalledExactlyOnceWith("l1", { decision: "approve", note: undefined });
 });
+
+it("where only apps that pass are shared, one that does not can only be sent back, with what to change", async () => {
+  await show({ check: { mode: "admin", mustPass: true }, waitsFor: "admin", passes: false, checks: [{ kind: "admin", by: { id: "u", name: "Asha" }, verdict: "look", style: { id: "house", name: "House" }, items: [{ rule: "Say technician", state: "off", why: "It says user.", by: "model" }] }] });
+  expect(root.textContent).toContain("Only apps that pass can be shared there.");
+  expect([...root.querySelectorAll("button")].find((x) => x.textContent?.trim() === "Approve")?.disabled).toBe(true);
+  await press("Send back");
+  expect(decide).toHaveBeenCalledExactlyOnceWith("l1", { decision: "reject", note: "To change first: Say technician (It says user)." });
+});
