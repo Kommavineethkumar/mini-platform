@@ -5,10 +5,10 @@ import { type KeptForm, TypedBack, useKeptForm } from "@mini/kit/src/keptForm";
 import { mini } from "@mini/sdk";
 import { useEffect, useMemo, useState } from "preact/hooks";
 import { explain } from "./api";
-import { dateText } from "./days";
+import { dateText, lastText } from "./days";
 import type { Given } from "./listFile";
 import { atText, KIND_WORD, type Row, STATE_WORD } from "./rows";
-import { type Kind, KINDS, type Length, LENGTHS, Shelf } from "./title";
+import { goesBack, type Kind, KINDS, type Length, LENGTHS, Shelf } from "./title";
 import { Dots, Tile } from "./Tile";
 import { understandLines } from "./understand";
 import type { Details } from "./worker";
@@ -17,8 +17,8 @@ const USUAL_SHOWN = 3;
 const STARTERS = ["Dune book from Ravi", "The Bear series on Disney+", "Perfect Days, film, 2023"];
 
 /** What the form holds. Texts are as typed; the worker tidies them. */
-export interface Draft { name: string; kind: Kind; by: string; from: string; where: string; year: number | null; length: Length | ""; out: string; lists: string[]; notes: string }
-const EMPTY: Draft = { name: "", kind: "film", by: "", from: "", where: "", year: null, length: "", out: "", lists: [], notes: "" };
+export interface Draft { name: string; kind: Kind; by: string; from: string; where: string; year: number | null; length: Length | ""; out: string; until: string; lists: string[]; notes: string }
+const EMPTY: Draft = { name: "", kind: "film", by: "", from: "", where: "", year: null, length: "", out: "", until: "", lists: [], notes: "" };
 export const draftOf = (r: Row): Draft => ({ ...EMPTY, ...Object.fromEntries(Object.keys(EMPTY).flatMap((k) => { const v = r[k as keyof Draft]; return v === undefined ? [] : [[k, v]]; })) });
 export const fieldsOf = ({ year, ...d }: Draft): Details => ({ ...d, year: year ?? 0 });
 
@@ -125,10 +125,10 @@ function AddBox({ a, usual, today }: { a: Adding; usual: Usual; today: string })
         <div class="wr-understood">
           <TitleFieldsBox draft={draft} usual={usual} missing={a.missing} onChange={a.change} onEnter={a.save} />
           {a.at && <p class="hint">{`Begins at ${a.at.toLowerCase()}.`}</p>}
-          <Disclosure title="More details" sub={`Who made it, when it comes out, ${usual.lists.length ? "lists, " : ""}notes`} defaultOpen={!!draft.by || !!draft.out || draft.lists.length > 0 || !!draft.notes}>
+          <Disclosure title="More details" sub={`Who made it, when it comes out, how long you have it, ${usual.lists.length ? "lists, " : ""}notes`} defaultOpen={!!draft.by || !!draft.out || !!draft.until || draft.lists.length > 0 || !!draft.notes}>
             <div class="wr-form wr-details">
               <Field label="Who made it" value={draft.by} onInput={(by) => a.change({ by })} placeholder="Author or director" onEnter={a.save} />
-              <DateField label="Comes out on" value={draft.out} onInput={(out) => a.change({ out })} />
+              <div class="wr-pair"><DateField label="Comes out on" value={draft.out} onInput={(out) => a.change({ out })} /><DateField label="You have it until" value={draft.until} onInput={(until) => a.change({ until })} /></div>
               {usual.lists.length > 0 && <div class="wr-field"><span id="wr-add-lists" class="lbl">On your lists</span><ChipGroup labelledBy="wr-add-lists">{[...new Set([...usual.lists, ...draft.lists])].map((l) => <Chip key={l} pressed={draft.lists.includes(l)} onClick={() => a.change({ lists: draft.lists.includes(l) ? draft.lists.filter((x) => x !== l) : [...draft.lists, l] })}>{l}</Chip>)}</ChipGroup></div>}
               <TextArea label="Notes" value={draft.notes} onInput={(notes) => a.change({ notes })} rows={2} placeholder="Why it sounded good" />
             </div>
@@ -140,7 +140,7 @@ function AddBox({ a, usual, today }: { a: Adding; usual: Usual; today: string })
         <ul role="list" class="wr-lines">{many.map(({ key, line, title, left }) => (
           <li key={key} class="wr-line" data-left={left ? "" : undefined}>
             <Tile row={title} />
-            <span class="wr-line-words"><b>{title.name}</b><span class="muted">{left || <Dots text={[title.out ? `out ${dateText(title.out, today)}` : title.year, title.where, title.from && `from ${title.from}`, title.by && `by ${title.by}`, atText(title)].filter(Boolean).join(" · ")} />}</span></span>
+            <span class="wr-line-words"><b>{title.name}</b><span class="muted">{left || <Dots text={[title.until && lastText(title.until, today, goesBack({ kind: title.kind ?? "film", where: title.where })), title.out ? `out ${dateText(title.out, today)}` : title.year, title.where, title.from && `from ${title.from}`, title.by && `by ${title.by}`, atText(title)].filter(Boolean).join(" · ")} />}</span></span>
             {!left && <Select ariaLabel={`Kind of ${title.name}`} width={textPx(104)} value={title.kind} onChange={(k) => a.setKind(line, k)} options={KINDS.map((k) => ({ value: k, label: KIND_WORD[k].one }))} />}
           </li>
         ))}</ul>

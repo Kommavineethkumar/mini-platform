@@ -50,7 +50,7 @@ it("counts what is hidden, but not what also shows on a day that is drawn", () =
 });
 
 it("reads what was kept, and anything else as it usually is", () => {
-  expect(readView({ weekend: false, few: true, hour: "large", weekNumbers: true })).toEqual({ weekend: false, few: true, hour: "large", weekNumbers: true });
+  expect(readView({ weekend: false, few: true, hour: "large", weekNumbers: true, lines: true })).toEqual({ weekend: false, few: true, hour: "large", weekNumbers: true, lines: true });
   for (const odd of [null, 7, "x", {}, { weekend: "no", few: 1, hour: "huge", weekNumbers: null }]) expect(readView(odd)).toEqual(USUAL);
 });
 
