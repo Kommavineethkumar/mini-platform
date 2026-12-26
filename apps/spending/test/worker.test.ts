@@ -206,19 +206,19 @@ describe("search", () => {
 });
 
 describe("the currency, limits and categories", () => {
-  it("sets and clears limits, for everything and for a category", async () => {
+  it("sets and clears budgets, for everything and for a category", async () => {
     await add("300 groceries");
-    expect((await run("spending.limit.set.v1", { limit: 1000 })).message).toBe("A limit of ₹1,000 a month.");
-    expect((await run("spending.limit.set.v1", { limit: 200, category: "food" })).message).toBe("A limit of ₹200 a month for Food.");
+    expect((await run("spending.limit.set.v1", { limit: 1000 })).message).toBe("A budget of ₹1,000 a month.");
+    expect((await run("spending.limit.set.v1", { limit: 200, category: "food" })).message).toBe("A budget of ₹200 a month for Food.");
     const m = await run("spending.month.v1", {});
     expect(m.limitNote).toBe("₹700 left of ₹1,000, about ₹58 a day");
     expect(m.byCategory[0]).toMatchObject({ name: "Food", limit: 200 });
-    // Each says how to go back to the limit there was.
-    expect((await run("spending.limit.set.v1", { limit: 50, category: "Food" })).undo).toEqual({ action: "spending.limit.set.v1", input: { limit: 200, category: "Food", expected: { limit: 50 } }, title: "Put back the limit for Food" });
+    // Each says how to go back to the budget there was.
+    expect((await run("spending.limit.set.v1", { limit: 50, category: "Food" })).undo).toEqual({ action: "spending.limit.set.v1", input: { limit: 200, category: "Food", expected: { limit: 50 } }, title: "Put back the budget for Food" });
     expect((await run("spending.limit.set.v1", { limit: null })).undo).toMatchObject({ input: { limit: 1000 } });
     await run("spending.limit.set.v1", { limit: null, category: "Food" });
     expect(await run("spending.month.v1", {})).toMatchObject({ limit: null, byCategory: [{ limit: null }] });
-    expect(await refusal("spending.limit.set.v1", {})).toContain("null to have no limit");
+    expect(await refusal("spending.limit.set.v1", {})).toContain("null to have no budget");
     expect(await refusal("spending.limit.set.v1", { limit: 0 })).toContain("above 0");
   });
   it("keeps the numbers when the currency changes", async () => {

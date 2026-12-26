@@ -48,7 +48,7 @@ const CHAINS: Record<string, Step[]> = {
     ["sharedcosts.group.add.v1", { name: "Flat", people: ["Asha"] }], ["sharedcosts.group.update.v1", { group: ID, name: "The flat" }], ["sharedcosts.cost.add.v1", { group: ID, what: "Milk", amount: 4 }], ["sharedcosts.payment.add.v1", { group: ID, to: "Asha", amount: 2 }],
     ["sharedcosts.person.save.v1", { group: ID, name: "Ben" }], ["sharedcosts.group.update.v1", { group: ID, budget: 100 }], ["sharedcosts.group.delete.v1", { group: ID }],
   ],
-  Spending: [["spending.add.v1", { amount: 12, what: "Tea" }], ["spending.update.v1", { id: ID, amount: 14 }], ["spending.update.v1", { id: ID, what: "Tea and cake" }], ["spending.delete.v1", { id: ID }], ["spending.limit.set.v1", { limit: 100 }], ["spending.limit.set.v1", { limit: 200 }]],
+  Spending: [["spending.add.v1", { amount: 12, what: "Tea" }], ["spending.update.v1", { id: ID, amount: 14 }], ["spending.update.v1", { id: ID, what: "Tea and cake" }], ["spending.delete.v1", { id: ID }], ["spending.limit.set.v1", { limit: 100 }], ["spending.limit.set.v1", { limit: 200 }], ["spending.limit.set.v1", { category: "Food", limit: 90, carryOver: true }]],
   Trips: [
     ["trips.add.v1", { name: "Oslo", from: "2026-05-01", to: "2026-05-04" }], ["trips.update.v1", { trip: ID, name: "Oslo in May" }], ["trips.update.v1", { trip: ID, from: "2026-05-02", to: "2026-05-05" }], ["trips.todo.add.v1", { trip: ID, text: "Visa" }],
     ["trips.packing.add.v1", { trip: ID, items: ["Coat"] }], ["trips.plan.add.v1", { trip: ID, text: "Museum", day: "2026-05-02" }], ["trips.booking.add.v1", { trip: ID, title: "Hotel", type: "stay", from: "2026-05-02", to: "2026-05-05" }], ["trips.delete.v1", { trip: ID }],
