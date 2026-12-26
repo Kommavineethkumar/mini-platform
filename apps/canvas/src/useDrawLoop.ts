@@ -38,6 +38,7 @@ import { placedBounds, type Layout, type Placed } from "./spatial";
 import { onPicture } from "./pictures";
 import { onGrow, shownHeight, sizeEditor } from "./textFit";
 import { FIND_DIM, FIND_MS, findAmount, findRings, type FindLook } from "./find";
+import { newLineFields } from "./styling";
 import { CLICK_SLOP, angleTo, drawnTo, keptBox, rectFrom, squareTo, type Handle, type Mode, type Pt, type Tip, type Viewport } from "./tools";
 import { todayKey } from "./timeline";
 import { aimNow, stretchPreview } from "./timelineAim";
@@ -852,11 +853,11 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
       peers: peers().map((p) => ({ hue: p.hue, name: p.name, selection: (p.selection ?? []).filter((id): id is ShapeId => doc.has(id as ShapeId)) })),
       marquee: m.kind === "selecting" ? rectFrom(m.from, m.to) : null,
       draft: inFlight.draft,
-      link: m.kind === "connecting" ? { path: drafted, over: "shape" in m.tip ? m.tip.shape : null }
+      link: m.kind === "connecting" ? { path: drafted, over: "shape" in m.tip ? m.tip.shape : null, look: m.id ? {} : newLineFields() }
         // A dragged mind map node: the node it would hang from if let go here.
         : m.kind === "dragging" && m.moved && !copying ? { path: null, over: host.mindOver(m.ids, { x: m.from.x + m.dx, y: m.from.y + m.dy }) }
         // A connector just drawn: the dashed line it was drawn with, fading as the connector grows over it.
-        : grown.under ? { path: grown.under.path, over: null, alpha: grown.under.alpha } : null,
+        : grown.under ? { path: grown.under.path, over: null, alpha: grown.under.alpha, look: newLineFields() } : null,
       editing: m.kind === "editingText" ? m.id : null,
       handles: !roomRef.current?.readOnly && m.kind !== "dragging" && !(picked.length === 1 && isLocked(doc.get(picked[0]))),
       groupHandles: picked.length > 1 && (m.kind === "resizing" ? !!m.group : m.kind !== "editingText" && !!groupNow(layout, picked)),

@@ -1,0 +1,18 @@
+/* The style picker (StylePicker.tsx) and the same rows in Inspect: a name on the left, a row of choices that fills the rest. */
+.style-rows { display: grid; gap: var(--sp-2); padding: var(--sp-2); }
+.style-part { display: grid; gap: var(--sp-15); min-width: 0; margin: 0; padding: 0; border: 0; }
+.style-part + .style-part { padding-top: var(--sp-2); border-top: 1px solid var(--hair); }
+.style-part-name { color: var(--ink); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+.style-row { display: grid; grid-template-columns: calc(52px * var(--text-scale, 1)) minmax(0, 1fr); align-items: center; gap: var(--sp-2); min-width: 0; }
+.style-row-label { color: var(--muted); font-size: var(--fs-sm); }
+.style-row .mini-seg { display: flex; min-width: 0; }
+.style-row .mini-seg > button { flex: 1 1 0; min-width: 0; padding-inline: var(--sp-05); }
+.style-pick { display: inline-flex; align-items: center; justify-content: center; gap: var(--sp-1); min-height: 24px; }
+.style-pick > svg { flex: none; }
+/* In Inspect the section has its own room at the sides. */
+.review-section .style-rows { padding: var(--sp-1) 0; }
+/* Under a finger the name stands over its row, so each choice is as wide as a fingertip. */
+@media (pointer: coarse) {
+  :root:not([data-pointer="fine"]) .style-row { grid-template-columns: minmax(0, 1fr); gap: var(--sp-05); }
+  :root:not([data-pointer="fine"]) .style-row .mini-seg > button { min-height: var(--hit); }
+}

@@ -14,6 +14,7 @@ import { isBox, isConnector, isKnown, type Doc, type ShapeId } from "./model";
 import { kindOf, RESHAPE_KINDS, reshapable, type ReshapeKind } from "./reshape";
 import type { OrderSide } from "./stacking";
 import { FLAG_KEYS, isHidden, isLocked, labelOff, type LayerFlag } from "./layerFlags";
+import { stylable } from "./styling";
 import { sizableIn, sizeNow, TEXT_SIZES, type SizeChoice } from "./textSize";
 import { TIDY_UP_KEY } from "./Tidy";
 import { OpenLock, ToolIcon } from "./toolIcons";
@@ -66,6 +67,8 @@ export interface ContextActs {
   /** Draw the words of the selected shapes at this size. */
   textSize(size: SizeChoice): void;
   /** Keep how the one selected shape looks: its colours, its line, the size of its words. */
+  /** Opens the style picker (StylePicker.tsx) for the selection. */
+  style?(): void;
   copyLook?(): void;
   /** Give the selection the look that was copied; absent, none was. */
   pasteLook?: (() => void) | undefined;
@@ -143,7 +146,9 @@ export function selectionRows(o: { doc: Doc; order: readonly ShapeId[]; selectio
   }] : [];
   const worded = sizableIn(o.doc, o.selection), size = sizeNow(o.doc, worded);
   const sizes: ContextRow[] = worded.length ? [{ label: "Text size…", run: () => {}, choices: TEXT_SIZES.map(([s, label]) => ({ label, now: s === size, run: () => a.textSize(s) })) }] : [];
+  const styles = stylable(o.doc, o.selection);
   const looks: ContextRow[] = [
+    ...(a.style && styles.lines.length + styles.boxes.length ? [{ label: "Style…", seldom: 0.5, run: a.style }] : []),
     ...(a.copyLook && only !== undefined && isKnown(o.doc.get(only)) ? [{ label: "Copy look", keys: "Mod+Alt+C", seldom: 3.5, run: a.copyLook }] : []),
     ...(a.pasteLook ? [{ label: "Paste look", keys: "Mod+Alt+V", run: a.pasteLook }] : []),
   ];
