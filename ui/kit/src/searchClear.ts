@@ -10,7 +10,7 @@ export function emptiesFirst(): void {
   // On the window, because an open dialog takes the key on the document before the box gets it.
   window.addEventListener("keydown", (e) => {
     const box = e.target;
-    if (e.key !== "Escape" || e.isComposing || e.keyCode === 229 || !(box instanceof HTMLInputElement) || !box.hasAttribute("data-empties") || box.readOnly || !box.value) return;
+    if (e.key !== "Escape" || e.defaultPrevented || e.isComposing || e.keyCode === 229 || !(box instanceof HTMLInputElement) || !box.hasAttribute("data-empties") || box.readOnly || !box.value) return;
     e.preventDefault();
     e.stopImmediatePropagation();
     box.value = "";

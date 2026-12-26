@@ -65,7 +65,7 @@
    room is kept from the start: nothing moves when they show, or when the words come instead. */
 :root { --t-wait: 120ms; }
 .mini-skel { animation: mini-fade var(--dur-enter) var(--ease) var(--t-wait) backwards; }
-.mini-spin { animation: mini-spin 800ms linear infinite, mini-fade var(--dur-enter) var(--ease) var(--t-wait) backwards; }
+.mini-spin { animation: mini-spin 800ms linear infinite, mini-fade var(--dur-enter) var(--ease) var(--t-wait) backwards; } /* style-ok: the turn is the one of tokens.css */
 :root[data-motion="reduced"] .mini-spin { animation: mini-fade var(--dur-enter) var(--ease) var(--t-wait) backwards; }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .mini-spin { animation: mini-fade var(--dur-enter) var(--ease) var(--t-wait) backwards; } }
 

@@ -57,7 +57,7 @@ describe("a text box near its limit", () => {
 describe("Ctrl+Enter or Command+Return in a text box", () => {
   const form = (sent: () => void, more: { disabled?: boolean; own?: boolean } = {}) => (
     <Dialog title="Say it" onClose={() => {}} footer={<><Button onClick={() => {}}>Cancel</Button><Button kind="primary" disabled={more.disabled} onClick={sent}>Send</Button></>}>
-      <Field label="Title" value="" /><div onKeyDown={(e) => { if (more.own && e.key === "Enter") e.preventDefault(); }}><TextArea label="Words" value="" /></div>
+      <Field label="Title" value="" /><div role="presentation" onKeyDown={(e) => { if (more.own && e.key === "Enter") e.preventDefault(); }}><TextArea label="Words" value="" /></div>
     </Dialog>
   );
   it("presses the main button of the dialog, once however long it is held", () => {

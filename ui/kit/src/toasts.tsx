@@ -372,7 +372,7 @@ function ToastCard({ t, i, y, z, hidden, behind, fh, refFn, onDismiss, ms, pause
     el.current.style.transform = `translate(${d.dx}px, ${-y}px)`;
     el.current.style.opacity = String(Math.max(0.2, 1 - Math.abs(d.dx) / 220));
   };
-  const onUp = (e: PointerEvent) => {
+  const onUp = (e: Pick<PointerEvent, "type" | "timeStamp">) => {
     const d = drag.current; drag.current = null;
     if (!d || !el.current) return;
     el.current.classList.remove("dragging");
@@ -388,7 +388,7 @@ function ToastCard({ t, i, y, z, hidden, behind, fh, refFn, onDismiss, ms, pause
     <div ref={(e) => { el.current = e; refFn(e); }} class={`mini-toast ${t.kind ?? "neutral"}${t.actions?.length ? " acts" : ""}${hidden ? " hidden" : ""}${behind ? " behind" : ""}${leaving ? " leaving" : ""}${ms && !running ? " paused" : ""}`} role={t.quiet ? undefined : "status"} aria-keyshortcuts={goShortcut && t.kind === "needs" ? ariaKeyShortcuts(goShortcut) : undefined} aria-live={t.quiet ? "off" : undefined} tabIndex={-1}
       aria-hidden={hidden ? "true" : undefined} inert={behind || hidden ? true : undefined}
       style={{ "--i": i, "--y": y, zIndex: z, ...(behind ? { height: fh, overflow: "hidden" } : {}), ...(leaving ? { transform: `translate(${leaving * 110}%, ${-y}px)` } : {}) } as JSX.CSSProperties}
-      onPointerDown={onDown as any} onPointerMove={onMove as any} onPointerUp={onUp as any} onPointerCancel={onUp as any}
+      onPointerDown={onDown as any} onPointerMove={onMove as any} onPointerUp={onUp} onPointerCancel={onUp}
       onFocusIn={tellLeft} onFocusOut={(e) => { if (!(e.currentTarget as HTMLElement).contains(e.relatedTarget as Node)) setLeftText(""); }}
       onKeyDown={(e) => { if (e.key === "Escape" && !fixed) { e.stopPropagation(); leave(); } }}>
       <span class={`ti${t.attention ? " mini-attn" : ""}`} style={t.attention ? { borderRadius: 999 } : undefined}><Icon name={icon} size={15} /></span>

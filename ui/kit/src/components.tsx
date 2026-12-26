@@ -456,7 +456,8 @@ export function TextArea(props: { label?: string; ariaLabel?: string; value: str
         onInput={(e) => props.onInput?.((e.target as HTMLTextAreaElement).value)}
         style={{ height: "auto", "--rows": rows, padding: "var(--sp-2) var(--sp-25)", fontFamily: props.mono ? "var(--mono)" : undefined } as JSX.CSSProperties} />
       {!props.label && room}
-      {props.maxLength !== undefined && <span class="sr-only" role="status">{left === NO_ROOM ? left : ""}</span>}
+      {/* On the page before it has anything to say, or a screen reader misses it. */}
+      {left && <span class="sr-only" role="status">{left === NO_ROOM ? left : ""}</span>}
       {props.error ? <div key="error" id={`${id}-d`} class="hint mini-field-error" role="alert" style={{ color: "var(--danger-ink)" }}>{props.error}</div> : props.hint && <div key="hint" id={`${id}-d`} class="hint">{props.hint}</div>}
     </div>
   );
