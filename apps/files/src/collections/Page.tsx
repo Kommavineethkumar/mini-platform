@@ -225,9 +225,9 @@ export function Page({ host }: { host: PageHost }) {
         <div class="coll-acts">{busy ? <span class="coll-busy"><Spinner size={12} label="" /> Looking…</span> : r.state === "trash" ? <Button size="sm" onClick={host.openTrash}>Open Trash</Button> : !trail && <Button size="sm" label={`Find ${r.name}`} onClick={() => void find([r])}>Find it</Button>}
           <Button size="sm" label={`Take out ${r.name}`} onClick={() => takeOut([r])}>Take out</Button></div></div>
     </li>;
-    return <li key={r.path} class={`coll-row${host.selection === r.path ? " open" : ""}${on ? " picked" : ""}`} data-flip-key={r.path} data-drop={drop === r.path ? "" : undefined} {...drag(r)}>
+    return <li key={r.path} class={`coll-row${host.selection === r.path ? " open" : ""}${on ? " picked" : ""}`} data-flip-key={r.path} data-drop={drop === r.path ? "" : undefined}>
       <button type="button" class="coll-pick" aria-pressed={on} aria-label={`Pick ${r.name}`} tabIndex={-1} onClick={() => tick(r.path)}><span class="coll-tick" data-on={on ? "" : undefined} aria-hidden="true">{on && <Icon name="check" size={11} />}</span></button>
-      <button type="button" class="coll-open" title={r.path} tabIndex={r.path === at ? 0 : -1} aria-current={host.selection === r.path ? "true" : undefined} aria-keyshortcuts={byHand ? "Alt+ArrowUp Alt+ArrowDown Delete" : "Delete"} onFocus={() => setCursor(r.path)}
+      <button type="button" class="coll-open" {...drag(r)} title={r.path} tabIndex={r.path === at ? 0 : -1} aria-current={host.selection === r.path ? "true" : undefined} aria-keyshortcuts={byHand ? "Alt+ArrowUp Alt+ArrowDown Delete" : "Delete"} onFocus={() => setCursor(r.path)}
         onClick={(e) => { if (e.metaKey || e.ctrlKey) tick(r.path); else if (e.shiftKey && at) { const a = shown.findIndex((x) => x.path === at), b = shown.indexOf(r); setPicked(new Set([...picked, ...shown.slice(Math.min(a, b), Math.max(a, b) + 1).map((x) => x.path)])); } else host.open(r); }}>
         {tiles ? <span class="coll-tile-face" aria-hidden="true"><Leaf of={r} /></span> : <span class={`ficon tone-${fileTone(entry)}`} aria-hidden="true"><Icon name={fileIcon(entry)} size={14} /></span>}
         <span class="coll-row-what"><bdi class="coll-name">{r.name}</bdi><span class="coll-sub"><span class="coll-where"><span class="sr-only">in </span><bdi>{placeOf(r)}</bdi></span>{!tiles && r.kind === "file" && r.size > 0 && <span>{formatBytes(r.size)}</span>}{!tiles && date && <span>{date}</span>}</span>
@@ -236,7 +236,7 @@ export function Page({ host }: { host: PageHost }) {
     </li>;
   };
   const waiting = !!c.rules && !host.found;
-  return <section ref={box} class={`coll-page${host.covered ? " hidden-narrow" : ""}`} aria-label={c.name} data-colour={c.colour} data-mini-region="collection" data-mini-region-label="Collection" onKeyDown={onKey}>
+  return <><section ref={box} class={`coll-page${host.covered ? " hidden-narrow" : ""}`} aria-label={c.name} data-colour={c.colour} data-mini-region="collection" data-mini-region-label="Collection" onKeyDown={onKey}>
     <header class="coll-head"><IconButton icon="left" label="All collections" onClick={host.back} /><Cover colour={c.colour} icon={c.icon} shown={[]} size="chip" />
       <div class="coll-title"><h2 title={c.name}><bdi>{c.name}</bdi></h2><p>{waiting ? "Looking for what fits…" : countWords(rows)}{bytes > 0 && `, ${formatBytes(bytes)}`}{host.looking && !waiting && <Spinner size={10} label="Looking again" />}</p></div>
       <Button kind="primary" size="sm" icon="plus" haspopup="dialog" onClick={choose}>Add files</Button><MoreMenu label={`More for ${c.name}`} menuLabel="Collection" groups={actions} /></header>
@@ -261,10 +261,10 @@ export function Page({ host }: { host: PageHost }) {
     <span class="sr-only" role="status">{said}</span>
     {menu.layer}
     {noting && <Popover x={noting.x} y={noting.y} width={narrow ? 280 : 320} role="dialog" modal label={`Note on ${noting.row.name}`} onClose={() => { setNoting(undefined); focusOn(noting.row.path); }}><NoteForm start={noting.row.note ?? ""} onSave={(text) => { const { row } = noting, was = row.note ?? ""; setNoting(undefined); void acts.change(c.id, (now1) => setNote(now1, row.path, row.kind, text, row.size, Date.now()), text ? "Saved the note" : "The note is gone", (now1) => setNote(now1, row.path, row.kind, was, row.size, Date.now())).then(() => focusOn(row.path)); }} /></Popover>}
+  </section>
     {choosing && <AddFiles name={c.name} files={host.files} folders={foldersOf(host.files)} looking={host.looking} has={(path) => holds(c, path) || inTrash(path)} onClose={() => setChoosing(false)} onAdd={(list) => { setChoosing(false); void acts.add(c.id, list).then((ok) => { if (ok && live.current) focusOn(list[0]?.path); }); }} />}
     {copying?.[0] && <FolderPicker verb="Copy" target={copying[0].path} start={host.folder} pending={false} error="" many={{ title: copying.length === everything.length ? `Copy all of ${c.name}` : `Copy ${plural(copying.length, "item")}`, paths: copying.map((r) => r.path) }}
-      onPick={(to) => { const list = copying.length === everything.length ? rows : copying, w = ready(); setCopying(undefined); if (w) { copyAll(w.jobs, c, list, to, host.show); setPicked(new Set()); } }} onClose={() => setCopying(undefined)} />}
-  </section>;
+      onPick={(to) => { const list = copying.length === everything.length ? rows : copying, w = ready(); setCopying(undefined); if (w) { copyAll(w.jobs, c, list, to, host.show); setPicked(new Set()); } }} onClose={() => setCopying(undefined)} />}</>;
 }
 /** The folders that hold a file, and the ones above them. */
 function foldersOf(files: readonly FileFact[] | undefined): string[] {
