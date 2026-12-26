@@ -47,6 +47,8 @@ export function RemindMeDialog({ what, invoke, onClose, onSet, evening, morning 
   }
   const move = (e: KeyboardEvent) => {
     const all = [...times.map((t) => t.id as string), "own"], i = all.indexOf(chosen), step = e.key === "ArrowDown" ? 1 : e.key === "ArrowUp" ? -1 : 0;
+    // Enter on a time sets the reminder for it: the time is chosen already, so there is nothing else Enter could mean.
+    if (e.key === "Enter" && !busy) { e.preventDefault(); void save(); return; }
     if (!step) return;
     e.preventDefault();
     const next = all[(i + step + all.length) % all.length] ?? "own";

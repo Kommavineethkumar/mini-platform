@@ -40,3 +40,14 @@ it("takes a day and time of one's own, and says in the dialog when Mini did not 
   expect(document.body.textContent).toContain("It waits for your answer in Requests.");
   expect(onClose).not.toHaveBeenCalled();
 });
+
+it("Enter on a time sets the reminder for it, and the arrows move between times", async () => {
+  const invoke = vi.fn(async () => ({ status: "ok", output: { id: "r1", nextAt: Date.now() + 3_600_000 } })), onClose = vi.fn();
+  act(() => { render(h(RemindMeDialog, { what: { text: "Look at invoice 7", about }, invoke, onClose }), root); });
+  const group = document.querySelector('[role="radiogroup"]') as HTMLElement;
+  act(() => { group.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true })); });
+  expect(document.querySelector('[role="radio"][aria-checked="true"] .mini-remind-label')?.textContent).toBe(document.querySelectorAll('[role="radio"] .mini-remind-label')[1]?.textContent);
+  act(() => { group.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); });
+  await settle();
+  expect([invoke.mock.calls.length, onClose.mock.calls.length]).toEqual([1, 1]);
+});
