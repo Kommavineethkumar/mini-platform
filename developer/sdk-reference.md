@@ -289,6 +289,9 @@ Needs the `condense` capability. Shortens text for display only (developer/capab
 | `mini.vault.health(): Promise<PasswordHealthResult>` | How good each saved password is and which logins share one, by item id. Never a password, its length or a hash (host 2026-12-26 or later). |
 | `mini.vault.create(item: NewVaultItemInput): Promise<VaultItemMeta>` |  |
 | `mini.vault.delete(id: string, opts?: { forever?: boolean; }): Promise<{ ok: boolean; id: string; }>` | To Recently deleted, where the person can bring it back; `forever` takes it away for good. |
+| `mini.vault.deleteMany(ids: string[]): Promise<{ ok: boolean; }>` | Several at once to Recently deleted: all of them or none. |
+| `mini.vault.organise(ids: string[], change: { favourite?: boolean; addTags?: string[]; removeTags?: string[]; }): Promise<{ items: VaultItemMeta[]; }>` | Make items favourites or not, and add or take tags. Does not count as a change of the item (host 2026-12-26 or later). |
+| `mini.vault.renameTag(from: string, to: string \| null): Promise<{ changed: number; }>` | Give a tag another name on every item, or with `null` take it off them all. A name that is there already joins the two. |
 | `mini.vault.deleted(): Promise<{ locked: boolean; keepDays: number; items: DeletedVaultItem[]; }>` | What was deleted and can still be brought back: names and dates (host 2026-12-26 or later, as the five below). |
 | `mini.vault.restore(id: string): Promise<VaultItemMeta>` | Bring a deleted item back as it was. |
 | `mini.vault.purge(what: { id: string; } \| { all: true; }): Promise<{ ok: boolean; removed: number; }>` | Take one deleted item away for good, or all of them. |
