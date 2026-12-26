@@ -1,6 +1,6 @@
 // Tables: open a CSV or Excel file, find, sort, type, save. The desk (desk.ts) holds the files; this file draws it, listens to Mini
 // and to the keys, and shows one line at a time about what needs saying.
-import { asksFirstStep, Banner, Button, Dialog, Field, formatShortcut, Icon, ProgressLine, Spinner, useDelayed, useKeepFocus, useMakeApp } from "@mini/kit";
+import { asksFirstStep, Banner, Button, Dialog, Field, formatShortcut, Icon, ProgressLine, Spinner, useDelayed, useKeepFocus, useMakeApp, useMakesRoom } from "@mini/kit";
 import { makeAppRequest, mini } from "@mini/sdk";
 import type { Column } from "@mini/tables";
 import { useEffect, useMemo, useReducer, useRef, useState } from "preact/hooks";
@@ -15,6 +15,7 @@ import { MAX_BYTES, Stopped, TooBig } from "./disk";
 import { tableSeed } from "./makeAppFrom";
 import { MadeDialog, madeLine, PasteDialog, RefusedDialog } from "./Making";
 import { readGiven } from "./made";
+import { useAnswerRoom, useSwapped } from "./motion";
 import { boardPath, useOnBoards } from "./onBoards";
 import { FollowLine, MOMENT, useFollowed } from "./Followed";
 import { ColumnMenu, Grid, pasted, RowMenu, usesOf } from "./parts";
@@ -310,30 +311,37 @@ export function App() {
 
   /** One line at a time, the most important first. */
   const line = () => {
-    if (file?.checking) return <Checking />;
+    if (file?.checking) return <Checking key="checking" />;
     if (gate.taken) {
       const w = takenWords(gate.taken, ready, unsaved);
-      return <Banner layout="bleed" tone="warn" icon="lock" title={w.title} action={way("library")}>{w.body}</Banner>;
+      return <Banner key="taken" layout="bleed" tone="warn" icon="lock" title={w.title} action={way("library")}>{w.body}</Banner>;
     }
     if (!file || !ready) return null;
     const n = file.notice;
-    if (n?.kind === "failed") return <Banner layout="bleed" tone="danger" title={n.failure.title} action={n.failure.ways.map((w) => <span key={w}>{way(w)}</span>)}>{n.failure.body}</Banner>;
-    if (n?.kind === "changed") return <Banner layout="bleed" tone="warn" title={`${file.name} changed on disk since you opened it.`} action={<>{way("copy")}{way("look")}</>}>Your {count(unsaved, "change")} {unsaved === 1 ? "is" : "are"} still here, and nothing was saved over it.</Banner>;
-    if (n?.kind === "aside") return <Banner layout="bleed" tone="info" title={`Your ${count(n.cells, "change")} ${n.cells === 1 ? "was" : "were"} made in an earlier version of this file.`}
+    if (n?.kind === "failed") return <Banner key="failed" layout="bleed" tone="danger" title={n.failure.title} action={n.failure.ways.map((w) => <span key={w}>{way(w)}</span>)}>{n.failure.body}</Banner>;
+    if (n?.kind === "changed") return <Banner key="changed" layout="bleed" tone="warn" title={`${file.name} changed on disk since you opened it.`} action={<>{way("copy")}{way("look")}</>}>Your {count(unsaved, "change")} {unsaved === 1 ? "is" : "are"} still here, and nothing was saved over it.</Banner>;
+    if (n?.kind === "aside") return <Banner key="aside" layout="bleed" tone="info" title={`Your ${count(n.cells, "change")} ${n.cells === 1 ? "was" : "were"} made in an earlier version of this file.`}
       action={<><Button size="sm" onClick={() => void desk.putBack()}>Put {n.cells === 1 ? "it" : "them"} back</Button><Button size="sm" kind="ghost" onClick={() => desk.leaveOut()}>Leave {n.cells === 1 ? "it" : "them"} out</Button></>}>Rows may have moved, so look {n.cells === 1 ? "it" : "them"} over if you put {n.cells === 1 ? "it" : "them"} back.</Banner>;
-    if (file.made?.example) return <Banner layout="bleed" tone="info" role="note" action={<Button size="sm" onClick={() => { desk.discard(file); comeBack(0); }}>Remove the example</Button>}>This is an example to try things on. Ask it something, or open a table of your own.</Banner>;
-    if (file.made?.source && !sourceSeen.includes(file.id)) return <Banner layout="bleed" tone="info" role="note" onDismiss={() => setSourceSeen((s) => [...s, file.id])}>{madeLine(file.made.source, view?.base.rows ?? 0)}</Banner>;
-    if (file.readOnly) return <Banner layout="bleed" tone="info" role="note" icon={file.readOnly === "computer" ? "info" : "lock"} action={way("copy")}>{{
+    if (file.made?.example) return <Banner key="example" layout="bleed" tone="info" role="note" action={<Button size="sm" onClick={() => { desk.discard(file); comeBack(0); }}>Remove the example</Button>}>This is an example to try things on. Ask it something, or open a table of your own.</Banner>;
+    if (file.made?.source && !sourceSeen.includes(file.id)) return <Banner key="source" layout="bleed" tone="info" role="note" onDismiss={() => setSourceSeen((s) => [...s, file.id])}>{madeLine(file.made.source, view?.base.rows ?? 0)}</Banner>;
+    if (file.readOnly) return <Banner key="locked" layout="bleed" tone="info" role="note" icon={file.readOnly === "computer" ? "info" : "lock"} action={way("copy")}>{{
       computer: "This file is outside your workspace, so it opens to read. Save a copy to change it.",
       link: "This is a link to a file kept somewhere else, so it opens to read. Save a copy to change it.",
       locked: "This file is locked on your computer, so it opens to read. Save a copy to change it.",
     }[file.readOnly]}</Banner>;
-    if (n?.kind === "back") return <Banner layout="bleed" tone="info" onDismiss={() => { file.notice = null; paint(0); }}>Your {count(n.cells, "change")} from last time {n.cells === 1 ? "is" : "are"} back. Save to put {n.cells === 1 ? "it" : "them"} in the file.</Banner>;
+    if (n?.kind === "back") return <Banner key="back" layout="bleed" tone="info" onDismiss={() => { file.notice = null; paint(0); }}>Your {count(n.cells, "change")} from last time {n.cells === 1 ? "is" : "are"} back. Save to put {n.cells === 1 ? "it" : "them"} in the file.</Banner>;
     if (followed && !followed.hidden) return <FollowLine key={followed.link.id} followed={followed} undo={place.undo} shown={shown} marked={!!view?.base.columns.some((c) => c.name === followed.link.mark)}
       onShow={(stamp) => { setFinding(!!stamp); if (stamp) desk.showEvery(); desk.setWords(stamp); }} />;
-    if (formulas) return <Banner layout="bleed" tone="info" onDismiss={() => setFormulasSeen((s) => [...s, file.id])}>Totals worked out by formulas update when you open this file in Excel or another spreadsheet app.</Banner>;
+    if (formulas) return <Banner key="formulas" layout="bleed" tone="info" onDismiss={() => setFormulasSeen((s) => [...s, file.id])}>Totals worked out by formulas update when you open this file in Excel or another spreadsheet app.</Banner>;
     return null;
   };
+
+  const news = line(), lineBox = useRef<HTMLDivElement>(null), work = useRef<HTMLElement>(null), side = useRef<HTMLDivElement>(null), gathered = useRef<HTMLDivElement>(null);
+  const onScreen = !file ? "start" : ready ? `${file.id}\n${file.sheet}` : "", asked = ready && !!view?.asked;
+  useMakesRoom(lineBox, news ? `${file?.id ?? ""} ${String(news.key)}` : "");
+  useSwapped(work, onScreen);
+  useAnswerRoom(side, answerBox, asked, onScreen);
+  useMakesRoom(gathered, asked ? (view?.chosen != null ? "rows" : "") : ready && view?.only.length ? "only" : "");
 
   if (teamTable && team && scope) return (
     <div ref={root} class="tables" {...drop}>
@@ -349,9 +357,9 @@ export function App() {
       {file && <Bar desk={desk} file={file} onBoards={onBoards} unsaved={unsaved} canSave={!gate.closed} words={view?.words ?? ""} onWords={(w) => desk.setWords(w)} finding={finding} onFinding={(on) => { if (on) startFind(); else { setFinding(false); desk.setWords(""); } }} findRef={findInput}
         onLeaveFind={() => { if (!desk.view()?.words) setFinding(false); grid.current?.focus(); }} onSave={saveNow} onCopy={() => setCopying(file)} onHome={home} onNew={() => void begin()} onTidy={() => setTidying({})} onClose={close} onUndo={now.current.undo} onRedo={now.current.redo} onMakeApp={makeApp} shareWith={team?.mayWrite && !file.made?.example ? team.place : undefined} onShare={() => setSharing(true)} onBring={(what) => void bring(what)} />}
       {ready && file && <SheetTabs file={file} onSheet={(i) => void desk.setSheet(i)} />}
-      <div class="line">{line()}</div>
+      <div ref={lineBox} class="line">{news}</div>
       {/* The work area: asking first, then the table, which gives way to an answer (beside it where there is room, below it where not). */}
-      <main class="work" data-answer={ready && view?.asked ? "" : undefined} data-rows={ready && view?.asked && view.chosen !== null ? "" : undefined} aria-label={file ? file.name : "Tables"}>
+      <main ref={work} class="work" data-answer={ready && view?.asked ? "" : undefined} data-rows={ready && view?.asked && view.chosen !== null ? "" : undefined} aria-label={file ? file.name : "Tables"}>
         {wantedTable ? <Gone waiting={!!team && !team.tables && !team.unreachable} place={team?.place} onHome={home} />
           : !file ? <Start key={workspace ?? ""} place={place} turn={turn} taken={gate.closed} onOpen={(p) => void open(p)} onPick={() => fileInput.current?.click()} onNew={() => void begin()} onPaste={() => void startPaste()} onMade={(m) => void desk.make(m)} first={first} onExample={() => void tryExample()} team={team} onTeam={(t) => join(t.id)} />
           : file.status === "opening" ? <Opening file={file} onStop={() => { desk.stopOpening(file); comeBack(0); }} />
@@ -359,8 +367,8 @@ export function App() {
               <div class="center-ways">{file.path && <Button kind="primary" onClick={() => void open(file.path)}>Try again</Button>}<Button onClick={() => { desk.close(file); home(); }}>Choose another file</Button></div></div>
               : view && <>
                 {view.shown.columns.length > 0 && view.shown.rows > 0 && (!file.made || unsaved > 0) && <Ask key={`${file.id}\n${file.sheet}`} desk={desk} asker={asker} file={file} view={view} canSave={!gate.closed} fieldRef={askInput} answerRef={answerBox} onAway={away} onRow={goRow} onTidy={desk.canType(file) ? (at) => setTidying({ at }) : undefined} say={{ toast: (t) => mini.ui.toast(t), error: (t) => mini.ui.toastError(t), note: (data) => { mini.intents.send({ intent: "create.note", data }).catch(() => mini.ui.toastError("Mini could not hand the answer to Notes. Copy it as a table instead.")); } }} />}
-                <div class="table-side">
-                  <RowsLine desk={desk} view={view} onAll={() => { desk.choose(null); }} />
+                <div ref={side} class="table-side">
+                  <div ref={gathered} class="rows-room"><RowsLine desk={desk} view={view} onAll={() => { desk.choose(null); }} /></div>
                   <div class="table-area" key={`${file.id}\n${file.sheet}`}>
                     {!view.rows.length && (view.words.trim() || view.only.length > 0) ? <NoRows words={view.words.trim()} only={view.only.length > 0} onAll={() => { desk.showEvery(); setFinding(false); }} />
                       : <Grid sheet={view.shown} rows={view.rows} sort={view.sort} onSort={(s) => desk.setSort(s)} name={file.name} words={view.words.trim() || undefined} lit={lit} gridRef={grid} rowLink={fileOf} roomy={file.made && view.base.columns.some((c) => c.unnamed) ? 120 : undefined}

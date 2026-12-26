@@ -157,6 +157,8 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
 /* biome-ignore lint/style/noDescendingSpecificity: rule order is part of the shipped cascade; reordering was not shown cascade-neutral on this visual release */
 .pop > .lg-overlay { background: color-mix(in srgb, var(--lg-tint-strong) 10%, var(--page-bg)); }
 .pop { top: calc(54px + var(--bar-more) + env(safe-area-inset-top)); right: max(10px, calc(50% - 380px)); width: min(310px, calc(100% - 20px)); }
+/* Out of its button (motion.ts sets the point), and only a fade on the way back: the eye is already on what was chosen. */
+.pop { animation: mini-menu-in var(--dur-layout) var(--ease-settle); transform-origin: 100% 0; --exit: on; }
 .pop > .lg-body { flex-direction: column; align-items: stretch; gap: var(--sp-15); padding: var(--sp-25); }
 /* As wide as its longest row at every text size; one that still has to wrap gets the height of its lines. */
 .pop.more { width: min(max(250px, calc(var(--fs-body) * 19.5)), calc(100% - 20px)); }
@@ -213,6 +215,9 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
 .appearance .more-opts > .pop-sec { margin-top: var(--sp-1); }
 
 .findbar { top: calc(54px + var(--bar-more) + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); width: min(calc(100% - 20px), 400px); border-radius: 9px; }
+/* It drops out of the bar above it and goes back up there. */
+.findbar { animation: findbar-in var(--dur-overlay) var(--ease-settle); --exit: on; --exit-y: calc(var(--motion-shift) * -1); }
+@keyframes findbar-in { from { opacity: 0; transform: translate(-50%, calc(var(--motion-shift) * -1)); } }
 .findbar > .lg-body { flex-wrap: wrap; gap: var(--sp-15); padding: var(--sp-1) var(--sp-2); }
 .pop.more .lg-body { padding: 5px; gap: 1px; }
 /* Page view's options, and how far a search has got, on a row of their own that wraps rather than overflowing. */
@@ -226,6 +231,10 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
 
 /* ------------------------------------------------------------------ sidebar */
 .side { position: absolute; z-index: 15; top: 0; bottom: 0; left: 0; width: min(280px, 86%); display: flex; flex-direction: column; background: var(--side); color: var(--ink); border-right: 1px solid var(--hair); padding-top: env(safe-area-inset-top); }
+/* It leaves by the edge it stands at. The small pages are drawn on canvases, which a picture of the panel cannot copy: with them it is just gone. */
+.side { --exit: on; --exit-x: calc(var(--motion-shift) * -1); }
+.side:is(.review, .study, .labs) { --exit-x: var(--motion-shift); }
+.side:has(> .side-body > .thumbs) { --exit: none; }
 .side-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-15); padding: var(--sp-15) var(--sp-2); border-bottom: 1px solid var(--hair); }
 .side-head [role="tablist"] { display: flex; gap: var(--sp-05); }
 .side-head [role="tab"] { white-space: nowrap; height: max(26px, var(--hit-sm)); padding: 0 9px; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--muted); font: inherit; font-size: var(--fs-sm); font-weight: var(--fw-medium); cursor: pointer; }
@@ -281,23 +290,23 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
    each one is on, and the floating toolbar and find bar stay centred over what is left. */
 @media (min-width: 761px) {
   .reader { --pad-l: 0px; --pad-r: 0px; }
-  .reader:has(.side:not(.review):not(.study):not(.labs)) { --pad-l: 280px; }
-  .reader:has(.side.review), .reader:has(.side.study), .reader:has(.side.labs) { --pad-r: 340px; }
-  .reader:has(.side) .stage { margin-left: var(--pad-l); margin-right: var(--pad-r); }
+  .reader:has(.side:not(.review):not(.study):not(.labs):not(:where([data-exit]))) { --pad-l: 280px; }
+  .reader:has(.side.review:not(:where([data-exit]))), .reader:has(.side.study:not(:where([data-exit]))), .reader:has(.side.labs:not(:where([data-exit]))) { --pad-r: 340px; }
+  .reader:has(.side:not(:where([data-exit]))) .stage { margin-left: var(--pad-l); margin-right: var(--pad-r); }
   /* Beside a panel, pages keep 22 px from each edge of the stage rather than 12 (the 20 px the old 300 px allowance gave). */
-  .reader[data-view="page"]:has(.side) .stage { scroll-padding-inline: 10px; }
+  .reader[data-view="page"]:has(.side:not(:where([data-exit]))) .stage { scroll-padding-inline: 10px; }
   /* Their width is what is left as well, or the bar runs over the panel on one side and out of the window on the other. */
-  .reader:has(.side) > .lg:not(.pop):not(.findbar) { left: calc(50% + (var(--pad-l) - var(--pad-r)) / 2); width: max(340px, min(100% - var(--pad-l) - var(--pad-r) - 20px, 760px)); }
-  .reader:has(.side) > .findbar { left: calc(50% + (var(--pad-l) - var(--pad-r)) / 2); width: max(240px, min(100% - var(--pad-l) - var(--pad-r) - 20px, 400px)); }
-  .reader:has(.side) > .pop { right: calc(var(--pad-r) + max(10px, (100% - var(--pad-l) - var(--pad-r) - 760px) / 2)); }
+  .reader:has(.side:not(:where([data-exit]))) > .lg:not(.pop):not(.findbar) { left: calc(50% + (var(--pad-l) - var(--pad-r)) / 2); width: max(340px, min(100% - var(--pad-l) - var(--pad-r) - 20px, 760px)); }
+  .reader:has(.side:not(:where([data-exit]))) > .findbar { left: calc(50% + (var(--pad-l) - var(--pad-r)) / 2); width: max(240px, min(100% - var(--pad-l) - var(--pad-r) - 20px, 400px)); }
+  .reader:has(.side:not(:where([data-exit]))) > .pop { right: calc(var(--pad-r) + max(10px, (100% - var(--pad-l) - var(--pad-r) - 760px) / 2)); }
 }
 /* In a narrow pane a panel lies over the page, so it starts under the floating toolbar rather than behind it: its tabs, title
    and close button stay reachable. */
 @media (max-width: 760px) {
   .side { top: calc(54px + var(--bar-more) + env(safe-area-inset-top)); width: min(max(280px, calc(var(--fs-body) * 21)), 86%); padding-top: 0; background: linear-gradient(var(--side), var(--side)), var(--ground-solid); /* the pages under it read through it under Liquid Glass */ }
   /* The find bar hangs under the toolbar, over the same corner: the panel starts below it, and lower still below its two switches. */
-  .reader:has(> .findbar) > .side { top: calc(54px + var(--bar-more) + max(26px, var(--icon-hit)) + 18px + env(safe-area-inset-top)); }
-  .reader:has(> .findbar .opts) > .side { top: calc(54px + var(--bar-more) + max(26px, var(--icon-hit)) + 50px + env(safe-area-inset-top)); }
+  .reader:has(> .findbar:not(:where([data-exit]))) > .side { top: calc(54px + var(--bar-more) + max(26px, var(--icon-hit)) + 18px + env(safe-area-inset-top)); }
+  .reader:has(> .findbar:not(:where([data-exit])) .opts) > .side { top: calc(54px + var(--bar-more) + max(26px, var(--icon-hit)) + 50px + env(safe-area-inset-top)); }
 }
 
 /* ------------------------------------------------------------------ reflow */
@@ -469,6 +478,8 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
 .notices { position: absolute; z-index: 30; left: 50%; bottom: calc(16px + env(safe-area-inset-bottom)); transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: var(--sp-2); width: max-content; max-width: calc(100% - 24px); pointer-events: none; }
 .notice { display: flex; align-items: center; gap: var(--sp-2); max-width: 100%; padding: 7px var(--sp-2) 7px var(--sp-3); border-radius: var(--r-md); background: var(--pop); color: var(--ink); box-shadow: var(--pop-shadow); font-size: var(--fs-sm); pointer-events: auto; }
 /* "Preparing copy…": the notice's look; the percent keeps a fixed width so the strip does not jitter. */
+.notice { animation: mini-line-in var(--dur-enter) var(--ease) backwards; }
+.notices { --exit: on; }
 .notice.copying { white-space: nowrap; }
 .notice.copying .pct { min-width: 4ch; text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); }
 /* What it can touch: the folder taken back. One calm banner above the stack, as wide as a line reads well; it can be pressed. */
@@ -496,7 +507,7 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
 @media (forced-colors: active) {
   .reader > .bar-dry { border-color: Highlight; background: Canvas; color: CanvasText; }
 }
-.drop { position: absolute; inset: 8px; z-index: 40; display: grid; place-items: center; border: 1.5px dashed var(--a-drop-edge); border-radius: var(--r-lg); background: linear-gradient(var(--a-drop), var(--a-drop)), color-mix(in srgb, var(--ground-solid) 82%, transparent); color: var(--ink); font-size: var(--fs-title); font-weight: var(--fw-medium); pointer-events: none; }
+.drop { position: absolute; inset: 8px; z-index: 40; display: grid; place-items: center; border: 1.5px dashed var(--a-drop-edge); border-radius: var(--r-lg); background: linear-gradient(var(--a-drop), var(--a-drop)), color-mix(in srgb, var(--ground-solid) 82%, transparent); color: var(--ink); font-size: var(--fs-title); font-weight: var(--fw-medium); pointer-events: none; animation: mini-fade var(--dur-base) var(--ease); --exit: on; }
 
 /* ---- Print dialog (Task 19b): layout only; the kit draws the dialog, nothing here animates ------------------------------ */
 .print-body { display: flex; flex-direction: column; gap: var(--sp-35); min-width: 0; }
@@ -509,7 +520,13 @@ body { overflow: hidden; background: var(--ground); -webkit-font-smoothing: anti
 .print-status { color: var(--ink); line-height: var(--lh); overflow-wrap: anywhere; }
 
 @media (forced-colors: active) { .recent, .path-field { border: 1px solid CanvasText; } }
-@media (prefers-reduced-motion: reduce) { .reader * { transition-duration: 1ms !important; animation-duration: 1ms !important; } }
+/* Reduced, from Mini's own setting or the system's (which "Full" in Mini outweighs): the bars fade where they stand. */
+:root[data-motion="reduced"] .reader > .lg.away { transform: translateX(-50%); }
+:root[data-motion="reduced"] :is(.pop, .findbar, .notice) { animation-name: mini-fade; }
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion="full"]) .reader > .lg.away { transform: translateX(-50%); }
+  :root:not([data-motion="full"]) :is(.pop, .findbar, .notice) { animation-name: mini-fade; }
+}
 @media print { .lg, .side, .reveal, .extract { display: none !important; } .stage { overflow: visible; } }
 
 /* ---- print engine (Task 19a): images the engine puts in .print-root; nothing here shows on screen or animates ----------- */
@@ -641,8 +658,8 @@ button.reader-at:hover { background: var(--hover); }
 .follow-wait { color: var(--muted); }
 .follow-strip .btn { flex: none; }
 /* A notice and the review of excerpts keep their place; the strip stands over them. */
-.reader:has(.notices) .follow-strip, .reader:has(.recall-bar) .follow-strip { bottom: calc(96px + env(safe-area-inset-bottom)); }
-@media (min-width: 761px) { .reader:has(.side) .follow-strip { left: calc(50% + (var(--pad-l) - var(--pad-r)) / 2); max-width: min(460px, calc(100% - var(--pad-l) - var(--pad-r) - 24px)); } }
+.reader:has(.notices:not(:where([data-exit]))) .follow-strip, .reader:has(.recall-bar) .follow-strip { bottom: calc(96px + env(safe-area-inset-bottom)); }
+@media (min-width: 761px) { .reader:has(.side:not(:where([data-exit]))) .follow-strip { left: calc(50% + (var(--pad-l) - var(--pad-r)) / 2); max-width: min(460px, calc(100% - var(--pad-l) - var(--pad-r) - 24px)); } }
 @media (max-width: 760px) { .reader:has(.follow-strip) .review .side-body { padding-bottom: 64px; } }
 @keyframes follow-strip-in { from { opacity: 0; transform: translate(-50%, 4px); } }
 @media (prefers-reduced-motion: no-preference) { :root:not([data-motion="reduced"]) .follow-strip { animation: follow-strip-in var(--dur-fast) var(--ease) both; } }
@@ -705,9 +722,10 @@ button.reader-at:hover { background: var(--hover); }
 
 /* "Back to page 12" after a jump, across from it: raised, as it is there to be pressed, and clear of an open sidebar. */
 .jump-back { position: absolute; left: var(--sp-3); bottom: calc(var(--sp-3) + env(safe-area-inset-bottom)); display: flex; align-items: center; gap: var(--sp-05); padding: var(--sp-05); border-radius: var(--r-pill); background: var(--pop); color: var(--ink); box-shadow: var(--pop-shadow); white-space: nowrap; }
+.jump-back { --exit: on; }
 .jump-back .btn, .jump-back .tool { border-radius: var(--r-pill); color: var(--ink); }
 .jump-back .tool:hover { background: var(--hover); }
-@media (min-width: 761px) { .reader:has(.side) > .jump-back { left: calc(var(--pad-l) + var(--sp-3)); } }
+@media (min-width: 761px) { .reader:has(.side:not(:where([data-exit]))) > .jump-back { left: calc(var(--pad-l) + var(--sp-3)); } }
 @media (prefers-reduced-motion: no-preference) { :root:not([data-motion="reduced"]) .jump-back { animation: jump-back-in var(--dur-base) var(--ease) both; } }
 @keyframes jump-back-in { from { opacity: 0; } }
 @media (forced-colors: active) { .jump-back { border: var(--bw) solid CanvasText; } }
@@ -920,6 +938,6 @@ button.reader-at:hover { background: var(--hover); }
 .fill-offer > span { min-width: 0; }
 .fill-offer .tool { color: var(--ink); }
 .fill-offer .tool:hover { background: var(--hover); }
-.reader:has(.notices) .fill-offer { display: none; }
+.reader:has(.notices:not(:where([data-exit]))) .fill-offer { display: none; }
 @media (prefers-reduced-motion: no-preference) { :root:not([data-motion="reduced"]) .fill-offer { animation: jump-back-in var(--dur-base) var(--ease) both; } }
 @media print { .fill-offer { display: none; } }

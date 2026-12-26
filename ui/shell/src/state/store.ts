@@ -28,7 +28,7 @@ import { recordOpen } from "./usage";
 import { noteAppIcons } from "./iconFresh";
 import { applyIsland, pickIsland, pruneIsland, requestEntry, sortEntries, sweepIsland, type IslandEntry, type IslandMap } from "./island";
 import {
-  CORE, absorb, closeView as lClose, columns, dockOf, emptyLayout, findItem, fromLayout, maxPanesFor, moveView, newId, openView as lOpen, prune, release, setMode as lSetMode, sidePanelOf, toLayout,
+  CORE, absorb, closeSlot, closeView as lClose, columnSlots, columns, dockOf, emptyLayout, findItem, fromLayout, maxPanesFor, moveView, newId, openView as lOpen, prune, release, setMode as lSetMode, sidePanelOf, toLayout,
   applyPreset, insertView, setDockSpan, swapColumns, type Preset,
   type MoveTarget, type Mode, type ShellLayout, type ViewItem,
 } from "./layout";
@@ -53,7 +53,7 @@ import { PopHandoff, reloadedNavigation, sessionHandoffStore, urlPopParams, type
 import { appMotion, createMotionSync } from "./motion";
 import { crossfade } from "./crossfade";
 import { syncAppearance } from "./appearance";
-import { withoutHandoff } from "./agentHandoff";
+import { restingParams, withoutHandoff } from "./agentHandoff";
 import { applyThemePack, packNarrowRule, setInstalledPacks, themePackPref } from "./themePack";
 import { drawnPack } from "./packStrength";
 import { agentPanelStep, agentPanelView, agentShown, sidebarViewOf } from "./agentPanel";
@@ -1265,6 +1265,7 @@ export function closeView(id: string) {
   const r = lClose(layout.value, id);
   // The last view of a runtime window takes the window with it.
   if (isRuntimeWindow && r.closed.length && !r.layout.items.length) { closeRuntimeWindow(); return; }
+  noteClosed(layout.peek(), r.closed);
   viewsClosed(r.closed);
   commit(r.layout, r.closed);
 }
@@ -1313,10 +1314,43 @@ function stopApp(appId: string) {
 export async function refreshSessions() {
   try { sessions.value = await api.sessions(); } catch { /* older host or offline: no sessions */ }
 }
+/** A pane the person closed: what it showed, the workspace and column it was in, and whether another pane showed the same. */
+interface ClosedPane { ws: string; item: ViewItem; index: number; twin: boolean }
+/** The panes closed in this window, the newest last, for `reopenPane`. Not kept: the next start brings its own layout back. */
+export const closedPanes = signal<readonly ClosedPane[]>([]);
+const CLOSED_MAX = 10;
+const showsSame = (l: ShellLayout, i: ViewItem) => l.items.some((x) => x.id !== i.id && x.appId === i.appId && x.viewId === i.viewId);
+function noteClosed(before: ShellLayout, closed: readonly ViewItem[]) {
+  const ws = activeWorkspaceId.peek(), slots = columnSlots(before);
+  const fresh = closed.filter((i) => !isOtherItem(i) && !(i.appId === CORE && i.viewId === "onboarding"))
+    .map((item) => ({ ws, item, index: Math.max(0, slots.findIndex((s) => s?.id === item.id)), twin: showsSame(before, item) }));
+  if (fresh.length) closedPanes.value = [...closedPanes.peek(), ...fresh].slice(-CLOSED_MAX);
+}
+/** The closed pane `reopenPane` would bring back now: of this workspace, its app still here, and not back already some other way. */
+export const closedPane = computed<ClosedPane | null>(() => {
+  const l = layout.value, ws = activeWorkspaceId.value;
+  return closedPanes.value.filter((c) => c.ws === ws && available(c.item) && (c.twin || !showsSame(l, c.item))).at(-1) ?? null;
+});
+/** Bring back the pane closed last, in the column it had when there is room for it. Its name, or null when there is none. */
+export function reopenPane(): string | null {
+  const c = closedPane.peek();
+  if (!c) return null;
+  closedPanes.value = closedPanes.peek().filter((x) => x !== c);
+  const { item, index } = c, l = layout.peek();
+  const params = restingParams(item.appId, item.params), what = { appId: item.appId, viewId: item.viewId, ...(params === undefined ? {} : { params }) };
+  const newInstance = showsSame(l, item);
+  if (item.slot !== "pane") return openView({ ...what, slot: item.slot, newInstance }) && itemTitle(item).app;
+  const slots = columnSlots(l), n = columns(l).length;
+  const at = slots.includes(null) ? { column: slots[index] === null ? index : slots.indexOf(null) } : n && n < maxPanes.peek() ? { index: Math.min(index, n) } : {};
+  return openView({ ...what, slot: "pane", newInstance, ...at }) && itemTitle(item).app;
+}
 export function setMode(mode: Mode) {
   const r = lSetMode(layout.value, mode, focusedId.peek());
+  noteClosed(layout.peek(), r.closed);
   commit(r.layout, r.closed);
 }
+/** The empty column `index` goes, and the panes beside it take its room. */
+export function closeEmptyPane(index: number) { commit(closeSlot(layout.value, index)); }
 /** A swap must not put the displaced view in a slot it does not declare. */
 const canHold = (i: ViewItem, s: ViewItem["slot"]) => slotsOf(i).includes(s);
 export function moveItem(id: string, to: MoveTarget) { recordLayout(); commit(moveView(layout.value, id, to, canHold)); }

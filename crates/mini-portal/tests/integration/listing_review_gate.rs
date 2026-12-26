@@ -2,8 +2,7 @@
 //! names every new or widened capability, a project member can read (not decide) the project's pending listings, and
 //! an org can have its maintainers' own project publishes reviewed by someone else. Org-scope listings are unchanged.
 
-mod common;
-use common::*;
+use crate::common::*;
 use serde_json::{json, Value};
 
 fn app(id: &str, version: &str, caps: Value) -> Vec<u8> {

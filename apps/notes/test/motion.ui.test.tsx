@@ -6,7 +6,7 @@ import { useRef } from "preact/hooks";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { useMakesRoom } from "@mini/kit";
-import { useModeSettle, useSinceAsked, useSwapped } from "../src/ui/motion";
+import { useBrought, useModeSettle, useSinceAsked, useSwapped } from "../src/ui/motion";
 import type { Mode } from "../src/ui/types";
 
 const name = (node: HTMLElement) => node.className;
@@ -91,5 +91,27 @@ describe("what a read brings, and what a press changes", () => {
   it("counts only from the press on", () => {
     for (const [state, asked] of [["", false], ["pairs", false], ["pairs", true], ["kept", true], ["pairs", true]] as const) act(() => render(<Pairs state={state} asked={asked} />, el));
     expect(seen).toEqual(["", "", "", "kept", ""]);
+  });
+});
+
+describe("what a press brings beside the text", () => {
+  function Bar({ there, visit }: { there: boolean; visit: number }) {
+    const page = useRef<HTMLDivElement>(null);
+    useBrought(page, ".ticked", there, visit);
+    return <div ref={page}>{there && <span class="ticked">1 ticked</span>}</div>;
+  }
+  const draw = (there: boolean, visit = 1) => act(() => render(<Bar there={there} visit={visit} />, el));
+  it("fades in after a tick, and not with another note, on its way out or while someone types", () => {
+    draw(false);
+    press();
+    draw(true);
+    expect(played).toEqual(["ticked"]);
+    draw(false);
+    draw(true, 2);
+    expect(played).toEqual(["ticked"]);
+    draw(false, 2);
+    typeKey();
+    draw(true, 2);
+    expect(played).toEqual(["ticked"]);
   });
 });

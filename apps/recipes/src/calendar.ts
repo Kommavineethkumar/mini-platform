@@ -2,6 +2,7 @@
 // Monday, the last working day), "weeks" (every N weeks, counted from a date) and "once" (one date). Here a form becomes days;
 // core.ts turns a day and a time into an instant in the routine's zone, so 09:00 stays 09:00 across daylight saving, and the
 // host is given the exact dates (`calendarSlots`). Pure: no DOM, no storage, no clock.
+import { sayDate } from "@mini/sdk/days";
 import { saidAt } from "./saidClock";
 import type { ScheduleForm } from "./core";
 
@@ -148,8 +149,8 @@ export function daysBack(f: ScheduleForm, upTo: Day, n: number): Day[] {
 // ---------------------------------------------------------------- words
 
 export const ordinal = (n: number): string => `${n}${n % 100 >= 11 && n % 100 <= 13 ? "th" : (["th", "st", "nd", "rd"][n % 10] ?? "th")}`;
-/** "Tuesday 5 January 2027". */
-export const dayWords = (c: Day): string => `${dayName(weekdayOf(c))} ${c.d} ${MONTH_NAMES[c.m - 1]} ${c.y}`;
+/** "Tuesday 5 January 2027", "Tuesday, January 5, 2027". */
+export const dayWords = (c: Day): string => sayDate(c.d, MONTH_NAMES[c.m - 1] ?? "", c.y, dayName(weekdayOf(c)));
 
 /** "the 15th", "the last day", "the first Monday", "the last working day". */
 export function monthOnWords(on: MonthOn): string {

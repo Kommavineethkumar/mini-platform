@@ -4,6 +4,7 @@
 // company, its scripts by layer, the cuts in force and what they stopped, and what this device keeps for its sites. It
 // says only what the panel already shows: sites, counts and sizes, never an address, a page's text, a cookie's name or
 // a stored value. Pure: nothing is read, kept or sent here, and nothing goes to the Agent.
+import { sayDate, SHORT_MONTHS } from "@mini/sdk/days";
 import { dataLines, lastsWords, siteDetail, storedLines, storedSites, xraySummary, type Xray } from "./xray";
 import { ownerDetail, ownerNote, ownersLine, ownersOf } from "./xrayOwners";
 import { layerFigures, layersLine, type Layers } from "./xrayLayers";
@@ -68,12 +69,11 @@ export const REPORT_TITLE = "Copy what X-ray shows for this page as text: sites,
 export const REPORT_COPIED = "Copied. The report has sites, counts and sizes only.";
 export const REPORT_FAILED = "Couldn't copy just now.";
 
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const two = (n: number) => String(n).padStart(2, "0");
 
-/** "12 Dec 2026 at 14:05", in this computer's own time. */
+/** "12 Dec 2026 at 14:05", "Dec 12, 2026 at 14:05", in this computer's own time. */
 export function reportWhen(d: Date): string {
-  return `${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()} at ${two(d.getHours())}:${two(d.getMinutes())}`;
+  return `${sayDate(d.getDate(), SHORT_MONTHS[d.getMonth()] ?? "", d.getFullYear())} at ${two(d.getHours())}:${two(d.getMinutes())}`;
 }
 
 // Round sixty-nine, the report as a file: the gap rounds fifty-seven to sixty-seven left ("saving the report as a file"),

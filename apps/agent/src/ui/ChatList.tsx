@@ -1,7 +1,7 @@
 // The Agent's side list: how to start a chat, the places beside the chats (Tasks, Bots, Shared chats), and the chats themselves,
 // those that wait on the person first. What a row says of itself is one mark at its end and, while there is something to follow,
 // a line under its name. Notes on the look: docs/design/agent-side-list.md.
-import { ago, Button, EmptyPanel, Icon, IconButton, ListRow, MenuItem, Popover, SideHead, Skeleton, Spinner, useAutoChunk, useFocusScope, useListMotion, useMakesRoom } from "@mini/kit";
+import { ago, Button, EmptyPanel, Icon, IconButton, ListRow, MenuItem, Popover, SideHead, Skeleton, Spinner, useAutoChunk, useFocusScope, useListMotion, useMakesRoom, useScrollEdges } from "@mini/kit";
 import { tidyPath } from "@mini/kit/src/nativePath";
 import { SEND_TO } from "@mini/sdk/sendTo";
 import { TASK_LINK_ICON, TASK_LINK_LABEL } from "@mini/sdk/taskLink";
@@ -16,6 +16,7 @@ import { chatDays, DAY_TITLES, TODAY, YESTERDAY } from "./chatDays";
 import "./chatList.css";
 import { pinChat } from "./chatPlace";
 import { shownRunStatus } from "./childRequests";
+import { keyLabel } from "./CommandPalette";
 import type { ChatFilter, Controller, UiState } from "./controller";
 import { DeleteConfirm } from "./DeleteConfirm";
 import { copyChatLink, exportChatFromList } from "./export";
@@ -191,12 +192,17 @@ function followLine(s: UiState, cv: ConversationSummary): string | undefined {
   return cv.bot && (st.state === "trouble" || st.state === "paused") ? botStateLine(st) : undefined;
 }
 
+/** A bot's second line while there is nothing to follow: the last thing it wrote, or what it is for until it has written something. */
+const botLine = (cv: ConversationSummary): string | undefined =>
+  cv.bot && !cv.archived ? cv.botSaid || cv.botIdentity?.tagline?.trim() || cv.botRole?.trim() || undefined : undefined;
+
 /** What the heading over a row already says of it: only a screen reader hears it again, and the title gets the room. */
 type Under = "status" | "day" | undefined;
 
 const ConvRow = memo(function ConvRow({ c, s, cv, under, inProject, last, onPicked, onArchived }: { c: Controller; s: UiState; cv: ConversationSummary; under?: Under; /** It hangs on its project's line. */ inProject?: boolean; /** The last one there: the line ends at it. */ last?: boolean; onPicked?: () => void; onArchived?: (cv: ConversationSummary) => void }) {
   const [menu, setMenu] = useState<RowMenuState>();
   const row = useRef<HTMLDivElement>(null);
+  const archive = () => { void c.archive(cv.id, true).then(() => onArchived?.(cv)).catch((e: unknown) => c.set({ error: e instanceof Error ? e.message : String(e) })); };
   const sess = s.sessions[cv.id];
   // A run held only on a sub-agent that waits on the person needs you (`shownRunStatus`), as its chat's pill says.
   const live = sess?.running ? (sess.waiting ? "waiting-slot" : (shownRunStatus(s, s.runs[sess.runId ?? ""]) ?? "running")) : cv.lastStatus;
@@ -206,12 +212,15 @@ const ConvRow = memo(function ConvRow({ c, s, cv, under, inProject, last, onPick
   // The open chat's own branches are newer than the list's summary of it.
   const branchCount = (current ? s.conv?.branches?.length : undefined) ?? cv.branchCount ?? 0;
   const renaming = c.state.renaming === cv.id;
-  const line = renaming ? undefined : followLine(s, cv);
+  const follow = renaming ? undefined : followLine(s, cv);
+  const line = follow ?? (renaming ? undefined : botLine(cv));
   // The line under the name says that it works or waits, and only today's chats show when: the rest have a day over them, or are
   // pinned, a bot's or a project's, where the name matters more than the date. The words stay for a screen reader.
-  const said = under === "status" || (under === "day" && !cls) || (!cls && !under && !cv.archived && daysBetween(cv.updatedAt, Date.now()) > 0) || (!!line && cls !== "failed" && live !== "waiting-slot");
+  const said = under === "status" || (under === "day" && !cls) || (!cls && !under && !cv.bot && !cv.archived && daysBetween(cv.updatedAt, Date.now()) > 0) || (!!follow && cls !== "failed" && live !== "waiting-slot");
+  // A bot's trouble is on its face and in the line under its name: its row's end keeps the time.
+  const told = !!cv.bot && !!follow && cls === "failed";
   return (
-    <div ref={row} data-flip-key={cv.id} class={["row", unread && "unread", cv.bot && "is-bot", under === "status" && "wants", inProject && "in-project", inProject && last && "last"].filter(Boolean).join(" ")} aria-current={current ? "page" : undefined} onContextMenu={(e) => { e.preventDefault(); setMenu({ id: cv.id, kind: "menu" }); }}>
+    <div ref={row} data-flip-key={cv.id} class={["row", unread && "unread", cv.bot && "is-bot", under === "status" && "wants", told && "trouble", inProject && "in-project", inProject && last && "last"].filter(Boolean).join(" ")} aria-current={current ? "page" : undefined} onContextMenu={(e) => { e.preventDefault(); setMenu({ id: cv.id, kind: "menu" }); }}>
       {renaming ? (
         <ChatNameEditor c={c} cv={cv} />
       ) : (
@@ -220,7 +229,7 @@ const ConvRow = memo(function ConvRow({ c, s, cv, under, inProject, last, onPick
           onKeyDown={(e) => { if (e.key === "F2" && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) { e.preventDefault(); c.startRename(cv.id); }
             // Delete (Backspace on a Mac keyboard) asks; nothing goes until the question is answered.
             else if ((e.key === "Delete" || e.key === "Backspace") && !e.repeat && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) { e.preventDefault(); setMenu({ id: cv.id, kind: "delete" }); } }}>
-          {cv.bot && <BotFace s={s} bot={cv} size="sm" />}
+          {cv.bot && <BotFace s={s} bot={cv} size="md" />}
           <span class="conv-body">
             <span class="t" title={cv.title}>{cv.title}</span>
             {line && <span class="conv-line" title={line}>{line}</span>}
@@ -228,12 +237,15 @@ const ConvRow = memo(function ConvRow({ c, s, cv, under, inProject, last, onPick
           {cv.forkOf && <span class="ag-fork-badge" role="img" aria-label={`Forked from ${cv.forkOf.title}${cv.worktree ? " · shares worktree" : ""}`} title={`Forked from ${cv.forkOf.title}${cv.worktree ? " · shares worktree" : ""}`}><Icon name="split" size={12} /></span>}
           {branchCount > 1 && <span class="ag-fork-badge" role="img" aria-label={`${branchCount} branches`} title={`${branchCount} branches`}><Icon name="branch" size={12} />{branchCount}</span>}
           {cv.worktree && <span class="ag-fork-badge ag-wt-badge" role="img" aria-label={`Worktree on ${cv.worktree.branch}`} title={`Works in ${tidyPath(cv.worktree.path)} on ${cv.worktree.branch}`}><Icon name="branch" size={12} /></span>}
-          {(cls === "failed" || (cls === "needs" && under !== "status")) && <span class={`ag-status-dot ${cls === "failed" ? "failed" : "waiting"}`} aria-hidden="true" />}
+          {((cls === "failed" && !told) || (cls === "needs" && under !== "status")) && <span class={`ag-status-dot ${cls === "failed" ? "failed" : "waiting"}`} aria-hidden="true" />}
           {cls === "working" && !cv.bot && <span class="conv-spin" aria-hidden="true"><Spinner size={12} label="" /></span>}
           {unread && !cls && <span class="ubadge" role="img" aria-label="Unread: finished or needs you since you last looked" />}
-          <span class={`status ${cls}${said ? " visually-hidden" : ""}`}>{cls ? label : <ShortAgo at={cv.updatedAt} />}</span>
+          <span class={`status ${told ? "" : cls}${said ? " visually-hidden" : ""}`}>{cls && !told ? label : <ShortAgo at={cv.updatedAt} />}</span>
         </button>
       )}
+      {/* The one thing done to many chats in a row has a button of its own, for a pointer; everybody has it in the row's menu. A bot is
+          somebody and a chat at work or waiting is not done with, so theirs is in the menu only. */}
+      {!renaming && !cv.bot && !cv.archived && !cls.match(/needs|working/) && <span class="put-away"><IconButton icon="box" size={14} label={`Archive chat ${cv.title}`} title="Archive" onClick={archive} /></span>}
       {!renaming && <span class="del"><IconButton icon="more" size={14} label={`Actions for chat ${cv.title}`} haspopup="menu" expanded={!!menu} onClick={() => setMenu({ id: cv.id, kind: "menu" })} /></span>}
       {menu && <RowMenu c={c} s={s} cv={cv} kind={menu.kind} onKind={(kind) => setMenu({ id: cv.id, kind })} onClose={() => setMenu(undefined)} onArchived={onArchived} running={!!sess?.running} anchor={row.current} />}
     </div>
@@ -378,10 +390,12 @@ const LIST_ROWS = 60, LIST_AHEAD = 8;
 
 /** Where the folded projects of the list are kept, on this device. */
 const FOLDS_KEY = "ui:list-folds";
-/** Most folded projects remembered. */
+/** Pinned, Bots and the days are folded under a name no project's key has. */
+const foldKey = (title: string) => `#${title}`;
+/** Most folded groups remembered. */
 const MAX_FOLDS = 100;
 
-/** The projects whose chats are folded away. Kept in the app's own storage; without it, for as long as the list is open. */
+/** The groups whose chats are folded away: a project by its key, any other group by `foldKey`. Kept in the app's own storage; without it, for as long as the list is open. */
 function useFolds(c: Controller): [ReadonlySet<string>, (key: string, open: boolean) => void] {
   const [folds, setFolds] = useState<ReadonlySet<string>>(new Set());
   const kv = c.mini.kv;
@@ -409,7 +423,7 @@ function StartRow({ c, onPicked, onNewWorktree }: { c: Controller; onPicked?: ()
   const open = () => { const r = more.current?.getBoundingClientRect(); if (r) setAt({ x: Math.max(8, r.right - 240), y: r.bottom + 4 }); };
   return (
     <div class="ag-start">
-      <button type="button" class="ag-new" aria-label="New chat" onClick={() => { c.newChat(); onPicked?.(); }}>
+      <button type="button" class="ag-new" aria-label="New chat" title={`New chat (${keyLabel("mod+shift+o")})`} onClick={() => { c.newChat(); onPicked?.(); }}>
         <span class="ag-new-plus" aria-hidden="true"><Icon name="plus" size={12} /></span>New chat
       </button>
       {onNewWorktree && c.mini.git && <span ref={more}><IconButton icon="down" size={14} label="More ways to start" haspopup="menu" expanded={!!at} onClick={() => (at ? close() : open())} /></span>}
@@ -529,7 +543,8 @@ export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked, onNewWo
   const searchKey = (e: KeyboardEvent) => {
     if (e.defaultPrevented || composingNow.current || e.isComposing || e.keyCode === 229 || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
     if (e.key === "ArrowDown") {
-      const first = chatRows.current?.querySelector<HTMLElement>(".conv-open, .hit, .list-head.toggle");
+      // To the first chat, past the heading over it (one Up from there, to fold the group); a list of folded groups starts at a heading.
+      const first = chatRows.current?.querySelector<HTMLElement>(".conv-open, .hit") ?? chatRows.current?.querySelector<HTMLElement>(".list-head.toggle");
       if (!first) return;
       e.preventDefault();
       first.focus();
@@ -555,9 +570,14 @@ export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked, onNewWo
   };
   // A chat pinned, archived or deleted: its row travels or goes, and the rest close up. Another filter is another list.
   // A long list draws its first rows, and more as it is scrolled or walked to. A folded project's rows are not among them.
-  const isOpen = (g: ListGroup) => !g.project || !folds.has(g.project);
-  const listed = query || composing || listRead || missingProject ? [] : [...waiting, ...pinned, ...bots, ...groups.flatMap((g) => (isOpen(g) ? g.list : [])), ...(s.showArchived ? archived : [])];
+  // Folding a group puts away what is at rest: the open chat, a new one and one at work stay in sight under its name.
+  const inSight = (x: ConversationSummary) => x.id === openId || !!x.unread || !!s.sessions[x.id]?.running || x.lastStatus === "running";
+  const shownOf = (key: string, all: ConversationSummary[]) => (folds.has(key) ? all.filter(inSight) : all);
+  const groupKey = (g: ListGroup) => g.project ?? foldKey(g.title);
+  const listed = query || composing || listRead || missingProject ? []
+    : [...waiting, ...shownOf(foldKey("Pinned"), pinned), ...shownOf(foldKey("Bots"), bots), ...groups.flatMap((g) => shownOf(groupKey(g), g.list)), ...(s.showArchived ? archived : [])];
   useListMotion(chatRows, listed.map((x) => x.id), { view: `${filter}|${project}|${query}` });
+  useScrollEdges(chatRows, `${listed.length}|${query}`);
   const [listBox, setListBox] = useState<HTMLElement | null>(null);
   useEffect(() => setListBox(chatRows.current), []);
   const chunk = useAutoChunk(listed.length, { initial: LIST_ROWS, step: LIST_ROWS, root: listBox, resetKey: `${filter}|${project}` });
@@ -571,23 +591,16 @@ export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked, onNewWo
   const more = chunk.shown < listed.length && <div key={`more-${chunk.shown}`} ref={chunk.sentinelRef} aria-hidden="true" style={{ flex: "none", height: 1 }} />;
   const rowOf = (cv: ConversationSummary, under?: Under, inProject?: boolean, last?: boolean) => <ConvRow key={cv.id} c={c} s={s} cv={cv} under={under} inProject={inProject} last={last} onPicked={onPicked} onArchived={setArchivedNow} />;
   const headKey = (title: string) => ({ "data-flip-key": `head:${title}` });
-  const section = (title: string, all: ConversationSummary[], under?: Under, list = drawn(all)) =>
-    list.length > 0 && (
-      <>
-        <SideHead class="list-head" title={title} {...(under === "status" ? { tone: "attention" as const, count: all.length } : {})} attrs={headKey(title)} />
-        {list.map((cv) => rowOf(cv, under))}
-      </>
-    );
-  /** A project's chats hang on a line under its name, which folds them. Folded, it still says that one of them is new or at work. */
-  const projectSection = (g: ListGroup & { project: string }) => {
-    const open = isOpen(g), list = open ? drawn(g.list) : [];
-    if (open && !list.length) return null;
-    const news = !open && g.list.some((x) => (x.unread && x.id !== openId) || !!s.sessions[x.id]?.running);
+  /** The chats that wait on the person: always all of them, so this group does not fold. */
+  const waits = drawn(waiting);
+  /** A group under its name, which folds it. A project's chats hang on a line from the folder. */
+  const section = (title: string, all: ConversationSummary[], o: { under?: Under; project?: string } = {}) => {
+    const key = o.project ?? foldKey(title), open = !folds.has(key), list = drawn(shownOf(key, all));
+    if (!all.length || (open && !list.length)) return null;
     return (
       <>
-        <SideHead class="list-head" icon="folder" title={g.title} count={g.list.length} open={open} onToggle={(o) => setFold(g.project, o)} attrs={headKey(g.project)}
-          mark={news ? <span class="ubadge" role="img" aria-label="Something new inside" /> : undefined} />
-        {list.map((cv, i) => rowOf(cv, undefined, true, i === g.list.length - 1))}
+        <SideHead class="list-head" icon={o.project ? "folder" : undefined} title={title} count={all.length} open={open} onToggle={(to) => setFold(key, to)} attrs={headKey(o.project ?? title)} />
+        {list.map((cv, i) => rowOf(cv, o.under, !!o.project, !!o.project && i === list.length - 1))}
       </>
     );
   };
@@ -638,7 +651,7 @@ export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked, onNewWo
           )}
         </div>
       </div>
-      <div ref={chatRows} onKeyDownCapture={backToSearch} onFocusCapture={walked} class="ag-list-rows">
+      <div ref={chatRows} onKeyDownCapture={backToSearch} onFocusCapture={walked} class="ag-list-rows mini-scroll-fade">
         {listRead ? (
           <div class="ag-list-say">
             {listRead.phase === "checking" ? <><span class="visually-hidden" role="status">Reading saved chats…</span><ListWaiting /></> : <>
@@ -683,10 +696,11 @@ export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked, onNewWo
                 action={filter === "bots" && onNewBot ? { label: "New bot", haspopup: "dialog", onClick: onNewBot } : s.convs.length > 0 ? { label: "Show all chats", onClick: () => c.setChatFilter("all") } : undefined}
                 secondary={filter === "bots" && onNewBot && s.convs.length > 0 ? { label: "Show all chats", onClick: () => c.setChatFilter("all") } : undefined} />
             )}
-            {section("Needs you", waiting, "status")}
+            {waits.length > 0 && <SideHead class="list-head" title="Needs you" tone="attention" count={waiting.length} attrs={headKey("Needs you")} />}
+            {waits.map((cv) => rowOf(cv, "status"))}
             {section("Pinned", pinned)}
             {section("Bots", bots)}
-            {groups.map((g) => (g.project ? projectSection({ ...g, project: g.project }) : section(g.title, g.list, g.title === TODAY ? undefined : "day")))}
+            {groups.map((g) => section(g.title, g.list, g.project ? { project: g.project } : g.title === TODAY ? {} : { under: "day" }))}
             {!s.showArchived && more}
             {archived.length > 0 && (
               <SideHead class="list-head" icon="box" title="Archived" count={archived.length} open={s.showArchived} onToggle={(o) => c.setShowArchived(o)} attrs={headKey("archived")} />

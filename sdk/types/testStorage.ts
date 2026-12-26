@@ -27,6 +27,20 @@ if (g.document) {
     const value = domStorage(g, key);
     if (value) Object.defineProperty(g, key, { value, configurable: true, enumerable: true, writable: true });
   }
+  if (typeof process !== "undefined" && process.env?.MINI_VITEST_SHARED === "1") {
+    const doc = g.document as Document;
+    try {
+      if (doc.body) doc.body.innerHTML = "";
+      if (doc.head) doc.head.innerHTML = "";
+      const root = doc.documentElement;
+      if (root) {
+        for (const attr of [...root.attributes]) root.removeAttribute(attr.name);
+      }
+      doc.title = "";
+    } catch { /* stubbed DOM */ }
+    try { (g.localStorage as Storage | undefined)?.clear?.(); } catch {}
+    try { (g.sessionStorage as Storage | undefined)?.clear?.(); } catch {}
+  }
 }
 
 export {};

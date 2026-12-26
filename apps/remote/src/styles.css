@@ -107,11 +107,16 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px
 
 .fb-ok { color: var(--ok-ink); display: inline-flex; animation: remote-pop var(--dur-enter) var(--ease-pop); }
 .fb-err { color: var(--danger); display: inline-flex; }
+/* On a button that has words and no picture they stand over the words, which keep their room: the button stays as wide as it was. */
+.tb-btn:has(> .fb-over) { position: relative; color: transparent; }
+.fb-over { position: absolute; inset: 0; display: grid; place-items: center; color: var(--ink); animation: mini-fade var(--dur-base) var(--ease); }
+@media (forced-colors: active) { .fb-over { position: static; display: inline-flex; } } /* there the words can't be made see-through */
 @keyframes remote-pop { from { transform: scale(.4); opacity: 0; } to { transform: none; opacity: 1; } }
 
 /* Panels under the bar (deck), above it (phone). */
 .panel { position: absolute; left: 10px; right: 10px; top: calc(100% - 2px); z-index: 10; max-height: min(60vh, 420px); overflow: auto; padding: var(--sp-25); border-radius: var(--c-pop-r, var(--r-xl)); background: var(--c-pop-c, var(--menu-bg)); box-shadow: var(--c-pop-sh, var(--menu-shadow)); display: flex; flex-direction: column; gap: var(--sp-2); animation: remote-in var(--dur-base) var(--ease); }
-.tb-mobile .panel { top: auto; bottom: calc(100% + 6px); left: 0; right: 0; }
+.panel { --exit: on; --exit-y: -4px; }
+.tb-mobile .panel { --exit-y: 4px; top: auto; bottom: calc(100% + 6px); left: 0; right: 0; }
 @keyframes remote-in { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
 
 .switcher { display: flex; flex-wrap: wrap; gap: var(--sp-15); align-items: center; }
@@ -163,6 +168,11 @@ textarea { resize: vertical; min-height: 64px; }
 .modal-wrap.bottom { align-items: flex-end; padding: 0; }
 .scrim { position: absolute; inset: 0; background: var(--scrim-dark); }
 .modal { position: relative; width: min(560px, 100%); max-height: calc(100% - 16px); overflow: auto; border-radius: var(--c-dlg-r, var(--r-2xl)); background: var(--sheet); box-shadow: var(--win-shadow); padding: var(--sp-35); animation: remote-in var(--dur-base) var(--ease); }
+/* An action's sheet: the dimmed page fades in with it, on a phone it comes up from the edge it sits on, and both leave together. */
+.sheet-wrap { --exit: on; }
+.sheet-wrap > .scrim { animation: mini-fade var(--dur-base) var(--ease); }
+.sheet-wrap.bottom > .modal { animation: remote-up var(--dur-overlay) var(--ease-settle); }
+@keyframes remote-up { from { opacity: 0; transform: translateY(24px); } to { opacity: 1; transform: none; } }
 .modal-wrap.bottom .modal { border-radius: var(--r-3xl) var(--r-3xl) 0 0; padding-bottom: calc(14px + var(--safe-bottom)); width: 100%; }
 .sheet-modal { width: min(440px, 100%); }
 .modal-head { display: flex; align-items: flex-start; gap: var(--sp-25); margin-bottom: var(--sp-3); }
@@ -253,7 +263,7 @@ textarea { resize: vertical; min-height: 64px; }
 .focused-title { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .focused-title > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .focused-title strong { font-size: var(--fs-lead); }
-.run-dot { width: 8px; height: 8px; border-radius: var(--r-round); background: var(--agent); flex: none; }
+.run-dot { width: 8px; height: 8px; border-radius: var(--r-round); background: var(--agent); flex: none; transition: background-color var(--dur-slow) var(--ease); }
 .run-dot.paused { background: var(--warn-ink); }
 .ask { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-15) var(--sp-15) var(--sp-15) var(--sp-25); border-radius: var(--r-xl); background: var(--agent-wash); color: var(--agent-ink); }
 .ask input { flex: 1; background: var(--field); }
@@ -357,6 +367,7 @@ textarea { resize: vertical; min-height: 64px; }
 
 /* notice */
 .notice { box-sizing: border-box; width: max-content; text-align: center; position: fixed; left: 50%; bottom: calc(12px + var(--safe-bottom)); transform: translate(-50%, 12px); opacity: 0; pointer-events: none; z-index: 40; padding: 7px var(--sp-3); border-radius: var(--r-pill); background: var(--ink-fill); color: var(--on-ink); font-size: var(--fs-sm); box-shadow: var(--pop-shadow); transition: opacity var(--dur-base) var(--ease), transform var(--dur-base) var(--ease); max-width: calc(100% - 24px); }
+.notice-t { display: block; animation: mini-fade var(--dur-base) var(--ease); }
 .notice.show { opacity: 1; transform: translate(-50%, 0); }
 .notice.err { background: var(--badge-red); color: var(--on-badge); }
 .layout-strip .notice { bottom: auto; top: 4px; }
@@ -662,9 +673,11 @@ fieldset.rc-panel { padding: 0; background: none; }
 /* Reduced motion chosen in Mini (html[data-motion]), not only in the system: the slides, the pop and the bars that glide. */
 :root[data-motion="reduced"] :is(.panel, .pocket-stop, .pocket-scrim, .fb-ok, .keep-offer) { animation: none; }
 :root[data-motion="reduced"] :is(.rc-bar > i, .actv .bar > span) { transition: none; }
+:root[data-motion="reduced"] :is(.modal, .sheet-wrap.bottom > .modal) { animation-name: mini-fade; }
 :root[data-motion="reduced"] .notice { transition: opacity var(--dur-fast) var(--ease); }
 @media (prefers-reduced-motion: reduce) {
   :root:not([data-motion="full"]) :is(.panel, .fb-ok, .keep-offer) { animation: none; }
+  :root:not([data-motion="full"]) :is(.modal, .sheet-wrap.bottom > .modal) { animation-name: mini-fade; }
   :root:not([data-motion="full"]) .notice { transition: opacity var(--dur-fast) var(--ease); }
 }
 

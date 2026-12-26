@@ -33,7 +33,7 @@ const maxDay = (a: string, b: string): string => (a > b ? a : b);
 
 export function dayLabel(day: string, opts: Intl.DateTimeFormatOptions): string {
   const [y, m, d] = day.split("-").map(Number);
-  return new Date(Date.UTC(y, m - 1, d)).toLocaleDateString(homeDates() ?? "en-US", { ...opts, timeZone: "UTC" });
+  return new Date(Date.UTC(y, m - 1, d)).toLocaleDateString(homeDates(), { ...opts, timeZone: "UTC" });
 }
 /** "Dec 3". */
 export const shortDay = (day: string): string => dayLabel(day, { month: "short", day: "numeric" });

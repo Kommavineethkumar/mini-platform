@@ -15,6 +15,7 @@ import { useLayoutEffect, useRef } from "preact/hooks";
 import { personActed } from "./acted";
 import { leaveRow, sameLook, type RowPlace } from "./exit";
 import { begun, drawnOff, further, land, play, pushedSince, slide, slidesBegun } from "./flight";
+import { lift } from "./lift";
 import { toMs } from "./ms";
 import { motionLevel } from "./motion";
 import { ASIDE, beside, FEW, isEl, landIfScrolled, placedElsewhere, places, type Place } from "./neighbours";
@@ -92,38 +93,6 @@ function measure(root: HTMLElement, selector: string, keys: readonly string[], n
   return out;
 }
 
-/** The colour behind `el`: the nearest solid fill. Null where that is not a plain colour (glass, a picture). */
-function ground(el: HTMLElement): string | null {
-  for (let n: HTMLElement | null = el.parentElement; n; n = n.parentElement) {
-    const cs = getComputedStyle(n);
-    if (cs.backgroundImage !== "none") return null;
-    const c = cs.backgroundColor;
-    if (!c || c === "transparent" || /[,/]\s*0\)$/.test(c)) continue;
-    return /^rgba\(|\/\s*[\d.]+%?\)$/.test(c) ? null : c;
-  }
-  return null;
-}
-
-/** For the length of a flight, a row that passes over others is above them and covers their words. Returns the undo. */
-function lift(el: HTMLElement): () => void {
-  const was = { position: el.style.position, zIndex: el.style.zIndex, background: el.style.background, transition: el.style.transition };
-  const cs = getComputedStyle(el);
-  if (cs.position === "static") el.style.position = "relative";
-  el.style.zIndex = "1";
-  const under = ground(el);
-  if (under && cs.backgroundImage === "none") {
-    const own = cs.backgroundColor;
-    // Rows ease their hover colour; the cover must be there, and gone, in one frame or words show through and the row blinks.
-    el.style.transition = "none";
-    el.style.background = `linear-gradient(${own}, ${own}), ${under}`;
-  }
-  return () => {
-    el.style.position = was.position; el.style.zIndex = was.zIndex; el.style.background = was.background;
-    if (el.isConnected) void getComputedStyle(el).backgroundColor;
-    el.style.transition = was.transition;
-  };
-}
-
 /** A list that a press changed: its rows and what stands around it, read before the change. */
 interface Change {
   root: HTMLElement;
@@ -134,6 +103,8 @@ interface Change {
   outside: Map<HTMLElement, Place>;
   /** What holds the list, as it stood then. A list deeper in the page is read after what is above it has already changed, so one move can count in one list and not in another. */
   above: Map<HTMLElement, Place>;
+  /** How far down the list, and each box in it that holds rows, was scrolled. */
+  scrolled: Map<HTMLElement, number>;
   /** Its turn among the lists read for one press: the first one read what they share before any of it changed. */
   turn: number;
   /** Which slides it saw as they are drawn (flight.ts). */
@@ -175,14 +146,51 @@ function readAround(root: HTMLElement, rows: Iterable<Row>): Pick<Change, "group
   return { groups, inside, outside, above };
 }
 
-/** The boxes around a list that take a scroll bar only when they need one, and do not need one now. */
-function barless(root: HTMLElement): HTMLElement[] {
+/** How far down the list itself, and each box in it that holds one of these rows, is scrolled now. */
+function scrollsOf(root: HTMLElement, rows: Iterable<Row>): Map<HTMLElement, number> {
+  const out = new Map<HTMLElement, number>([[root, root.scrollTop]]);
+  for (const { parent } of rows) for (let n = parent; n && !out.has(n); n = n.parentElement) out.set(n, n.scrollTop);
+  return out;
+}
+
+/**
+ * A list that is its own scroll box can answer the change by showing the row it is about (a new tab at the end, a row the keyboard
+ * moved): the browser puts it there in one frame, and rows read before that would all slide the whole way, past the window's edge.
+ * So their old places go with the scroll, and only what changed place in the list moves. Scrolled up because the list became too
+ * short for where it was, nothing was asked for: the rows above come down into the room, as they are seen to.
+ */
+function withScroll(c: Change): void {
+  const by = new Map<HTMLElement, number>();
+  for (const [box, top] of c.scrolled) {
+    const d = box.scrollTop - top;
+    if (Math.abs(d) >= 0.5 && !(d < 0 && box.scrollTop >= box.scrollHeight - box.clientHeight - 1)) by.set(box, d);
+  }
+  if (!by.size) return;
+  const went = (el: HTMLElement | null) => { let d = 0; for (let n = el; n; n = n === c.root ? null : n.parentElement) d += by.get(n) ?? 0; return d; };
+  for (const r of c.was.values()) r.y -= went(r.parent?.isConnected ? r.parent : c.root);
+  for (const m of [c.groups, c.inside]) for (const [el, at] of m) if (el.isConnected) at.y -= went(el.parentElement);
+}
+
+/** The boxes around a list, and those in it that hold rows, that take a scroll bar only when they need one, and do not need one now. */
+function barless(c: Change): HTMLElement[] {
+  const boxes = new Set(c.scrolled.keys());
+  for (let n: HTMLElement | null = c.root; n && n !== document.body; n = n.parentElement) boxes.add(n);
   const out: HTMLElement[] = [];
-  for (let n: HTMLElement | null = root; n && n !== document.body; n = n.parentElement) {
+  for (const n of boxes) {
     held.get(n)?.();
     if (n.scrollHeight <= n.clientHeight + 1 && getComputedStyle(n).overflowY === "auto") out.push(n);
   }
   return out;
+}
+
+/**
+ * Whether an edge of `box` came in with this change and every row was seen in it before. Its rows then start outside it, in the room
+ * it gave up (under it, or over a list that stands at the foot of a column), and would be cut off at its new edge.
+ */
+function gaveRoom(box: HTMLElement, c: Change): boolean {
+  const old = c.above.get(box), now = placeOf(box);
+  if (!old || (old.y > now.y - 0.5 && old.y + old.h < now.y + now.h + 0.5)) return false;
+  return [...c.was.values()].every((r) => r.y >= old.y - 0.5 && r.y + r.h <= old.y + old.h + 0.5);
 }
 
 /** Boxes that show no scroll bar for a moment, each with the function that gives it back. */
@@ -190,13 +198,15 @@ const held = new Map<HTMLElement, () => void>();
 
 /**
  * Rows that come up from below start outside a box that has already become shorter, and it would show a scroll bar for as long as
- * they are under way. A box whose content fits has nothing to scroll, so it takes no bar in that time.
+ * they are under way. A box whose content fits has nothing to scroll, so it takes no bar in that time. `open`: it does not cut off
+ * what it holds either.
  */
-function noPassingBar(box: HTMLElement, ms: number): void {
-  const was = box.style.overflowY;
-  box.style.overflowY = "hidden";
+function noPassingBar(box: HTMLElement, ms: number, open: boolean): void {
+  const { overflowX, overflowY } = box.style;
+  if (open) box.style.overflowX = "visible";
+  box.style.overflowY = open ? "visible" : "hidden";
   const timer = setTimeout(() => free(), ms);
-  const free = () => { clearTimeout(timer); held.delete(box); box.style.overflowY = was; };
+  const free = () => { clearTimeout(timer); held.delete(box); box.style.overflowX = overflowX; box.style.overflowY = overflowY; };
   held.set(box, free);
 }
 
@@ -222,7 +232,7 @@ function run(changes: readonly Change[], pushed: ReadonlyMap<HTMLElement, number
   const taken = new Set<Element>();
   const ghosts: (() => void)[] = [], arrivals: (() => void)[] = [];
   const around: { el: HTMLElement; was: Place; of: Change; outside: boolean }[] = [];
-  const bars = new Set<HTMLElement>();
+  const bars = new Map<HTMLElement, boolean>();
   let top = Number.POSITIVE_INFINITY, longest = duration;
 
   for (const c of changes) {
@@ -234,7 +244,7 @@ function run(changes: readonly Change[], pushed: ReadonlyMap<HTMLElement, number
     const left = wasKeys.filter((k) => !after.has(k)), came = keys.filter((k) => !was.has(k));
     const kept = keptOrder(wasKeys, keys);
     const crossed = keys.filter((k) => was.has(k) && !kept.has(k));
-    for (const box of barless(root)) bars.add(box);
+    for (const box of barless(c)) bars.set(box, gaveRoom(box, c));
     for (const [el, at] of c.outside) around.push({ el, was: at, of: c, outside: true });
     if (left.length > LIST_FEW || came.length > LIST_FEW || crossed.length > LIST_CROSS) { settle(root, SETTLE_SM); continue; }
 
@@ -319,7 +329,7 @@ function run(changes: readonly Change[], pushed: ReadonlyMap<HTMLElement, number
     slide(el, dx, dy, { duration, easing }, s.lifted ? lift(el) : undefined, (box) => s.of.above.get(box)?.y);
   }
   for (const f of arrivals) f();
-  if (moves || ghosts.length) for (const box of bars) noPassingBar(box, longest + 30);
+  if (moves || ghosts.length) for (const [box, open] of bars) noPassingBar(box, longest + 30, open);
   if (follow.length) for (const { root } of changes) landIfScrolled(root, follow);
 }
 
@@ -342,6 +352,7 @@ function answer(): void {
       land(el);
     }
   }
+  for (const c of changes) if (!c.swapped) withScroll(c);
   run(changes, pushed);
 }
 
@@ -364,7 +375,7 @@ export function useListMotion(container: RefObject<HTMLElement | null>, keys: re
     if (root && keys.length <= LIST_MAX && last.current.keys.length <= LIST_MAX && motionLevel() !== "off" && personActed()) {
       const was = measure(root, selector, last.current.keys, keys);
       const alone = motionLevel() !== "full" || last.current.view !== view;
-      before.current = { was, turn: reading.size, read: slidesBegun(), ...(alone ? { groups: new Map(), inside: new Map(), outside: new Map(), above: new Map() } : readAround(root, was.values())) };
+      before.current = { was, scrolled: scrollsOf(root, was.values()), turn: reading.size, read: slidesBegun(), ...(alone ? { groups: new Map(), inside: new Map(), outside: new Map(), above: new Map() } : readAround(root, was.values())) };
       if (!reading.size) queueMicrotask(() => { reading.clear(); answer(); });
       reading.add(before);
     }

@@ -2,12 +2,18 @@
 import { signal } from "@preact/signals";
 import { faviconScript, takeFaviconScript } from "./core/scripts";
 import { validIcon } from "./core/icon";
+import { movingIcon } from "./core/movingIcon";
 import { KV } from "./core/types";
 import { hostOf, isWebUrl } from "./core/url";
 import { mini } from "./mini";
 
 export const MAX_ICONS = 150;
 export const siteIcons = signal<Record<string, string>>({});
+/** The moving icons of the sites looked at since this view opened, by host, newest last. Not kept: the next load reads them again. */
+export const movingIcons = signal<Readonly<Record<string, string>>>({});
+const MAX_MOVING = 24;
+/** Hosts whose icon was read since this view opened: a kept icon is a still, so whether the site's moves is asked once. */
+const looked = new Set<string>();
 
 const pendingWrites = new Map<string | undefined, Map<string, string>>();
 let iconWrites = Promise.resolve();
@@ -53,11 +59,27 @@ export function learnIcon(host: string, dataUrl: string) {
   save(host, dataUrl);
 }
 
+/** What the page gave: the still icon, and the moving one it is a frame of. A kept icon stays as it is while the site's does not move. */
+function take(host: string, { icon, motion }: { icon?: unknown; motion?: unknown }) {
+  if (!validIcon(icon)) return;
+  looked.add(host);
+  const others: Record<string, string> = { ...movingIcons.value }, was = others[host], moves = movingIcon(motion);
+  delete others[host];
+  if (moves || !siteIcons.value[host]) learnIcon(host, icon);
+  if (!moves) { if (was) movingIcons.value = others; return; }
+  const hosts = Object.keys(others), gone = hosts.slice(0, Math.max(0, hosts.length + 1 - MAX_MOVING));
+  for (const h of gone) { delete others[h]; looked.delete(h); }
+  movingIcons.value = { ...others, [host]: motion };
+}
+
+/** Forget what was read since this view opened (tests). */
+export const forgetMovingIcons = () => { looked.clear(); movingIcons.value = {}; };
+
 // Coalesce simultaneous loads without blacklisting a host after a network error or a navigation.
 const pending = new Set<string>();
 export async function fetchIcon(url: string, evalPage: (script: string) => Promise<unknown>) {
   const host = hostOf(url);
-  if (!isWebUrl(url) || !host || pending.has(host) || siteIcons.value[host]) return;
+  if (!isWebUrl(url) || !host || pending.has(host) || (siteIcons.value[host] && looked.has(host))) return;
   pending.add(host);
   // A disappearing native view can also lose the bridge reply.
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -72,7 +94,7 @@ export async function fetchIcon(url: string, evalPage: (script: string) => Promi
       await new Promise(resolve => setTimeout(resolve, delay));
       const data = await evaluate(read);
       if (data === "pending") continue;
-      if (validIcon(data)) learnIcon(host, data);
+      if (data) take(host, data as { icon?: unknown; motion?: unknown });
       break;
     }
   } catch { /* A closed or blocked page keeps its letter tile. */ }

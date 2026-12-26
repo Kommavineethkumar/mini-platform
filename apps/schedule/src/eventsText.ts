@@ -1,14 +1,14 @@
 // The events of `schedule.events.list.v1` in words, ready to show or save: `count` and `text` beside the list. Pure.
 // It is made from the answer itself, so it never says more than the list does (a private event stays "A private event"), and
 // from its local wall times, so it is in the person's own time zone. Titles are already one clean, short line there.
+import { sayDate, SHORT_MONTHS } from "@mini/sdk/days";
 import type { AgentEvent, EventList } from "./agentEvents";
 
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-/** "Thu 24 Dec" of `YYYY-MM-DD…`, by hand: the worker's runtime ignores the options of `toLocaleDateString`. */
+/** "Thu 24 Dec", "Thu, Dec 24" of `YYYY-MM-DD…`. */
 export function dayWords(stamp: string): string {
   const [y = 0, m = 1, d = 1] = stamp.slice(0, 10).split("-").map(Number);
-  return `${WEEKDAYS[new Date(Date.UTC(y, m - 1, d)).getUTCDay()]} ${d} ${MONTHS[m - 1]}`;
+  return sayDate(d, SHORT_MONTHS[m - 1] ?? "", undefined, WEEKDAYS[new Date(Date.UTC(y, m - 1, d)).getUTCDay()]);
 }
 const time = (stamp: string) => stamp.slice(11, 16);
 const line = (e: AgentEvent) => `- ${time(e.start)}–${e.end.slice(0, 10) === e.start.slice(0, 10) ? "" : `${dayWords(e.end)} `}${time(e.end)} ${e.title}`;
