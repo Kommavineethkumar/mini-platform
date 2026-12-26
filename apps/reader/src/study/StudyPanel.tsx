@@ -200,7 +200,6 @@ export function StudyPanel({ api, title, path, all, share, onClose, onGoChapter,
       </div>
       {everywhere && <AllFoot all={all} share={share} />}
       {gone.length > 0 && !everywhere && (
-        // biome-ignore lint/a11y/noStaticElementInteractions: resting on the line only keeps it there; its button is what is pressed
         <output class="study-undo mini-settle-sm" onPointerEnter={() => setUndoHeld(true)} onPointerLeave={(e) => setUndoHeld(e.currentTarget.contains(document.activeElement))} onFocusIn={() => setUndoHeld(true)} onFocusOut={() => setUndoHeld(false)}>
           <span>{gone.length === 1 ? "Card removed" : `${gone.length} cards removed`}</span>
           <button type="button" class="study-undo-btn" title={`Put ${gone.length === 1 ? "it" : "the last one"} back (${formatShortcut("Mod+Z")})`} onClick={undo}>Undo</button>
