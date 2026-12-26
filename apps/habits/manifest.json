@@ -55,7 +55,7 @@
                   "type": "object",
                   "properties": {
                     "due": {"type": "boolean"},
-                    "state": {"type": "string", "enum": ["done", "partly", "open", "notdone", "skipped", "paused", "off", "unread"]},
+                    "state": {"type": "string", "enum": ["done", "partly", "open", "notdone", "skipped", "paused", "dayoff", "off", "unread"]},
                     "amount": {"type": "integer"}
                   },
                   "required": ["due", "state", "amount"]
@@ -78,7 +78,7 @@
                     "type": "object",
                     "properties": {
                       "date": {"type": "string"},
-                      "state": {"type": "string", "enum": ["done", "partly", "open", "notdone", "skipped", "paused", "off", "unread"]},
+                      "state": {"type": "string", "enum": ["done", "partly", "open", "notdone", "skipped", "paused", "dayoff", "off", "unread"]},
                       "amount": {"type": "integer"}
                     },
                     "required": ["date", "state", "amount"]
@@ -129,7 +129,7 @@
                   "type": "object",
                   "properties": {
                     "due": {"type": "boolean"},
-                    "state": {"type": "string", "enum": ["done", "partly", "open", "notdone", "skipped", "paused", "off", "unread"]},
+                    "state": {"type": "string", "enum": ["done", "partly", "open", "notdone", "skipped", "paused", "dayoff", "off", "unread"]},
                     "amount": {"type": "integer"}
                   },
                   "required": ["due", "state", "amount"]
@@ -152,7 +152,7 @@
                     "type": "object",
                     "properties": {
                       "date": {"type": "string"},
-                      "state": {"type": "string", "enum": ["done", "partly", "open", "notdone", "skipped", "paused", "off", "unread"]},
+                      "state": {"type": "string", "enum": ["done", "partly", "open", "notdone", "skipped", "paused", "dayoff", "off", "unread"]},
                       "amount": {"type": "integer"}
                     },
                     "required": ["date", "state", "amount"]
@@ -217,7 +217,7 @@
                   "type": "object",
                   "properties": {
                     "due": {"type": "boolean"},
-                    "state": {"type": "string", "enum": ["done", "partly", "open", "notdone", "skipped", "paused", "off", "unread"]},
+                    "state": {"type": "string", "enum": ["done", "partly", "open", "notdone", "skipped", "paused", "dayoff", "off", "unread"]},
                     "amount": {"type": "integer"}
                   },
                   "required": ["due", "state", "amount"]
@@ -240,7 +240,7 @@
                     "type": "object",
                     "properties": {
                       "date": {"type": "string"},
-                      "state": {"type": "string", "enum": ["done", "partly", "open", "notdone", "skipped", "paused", "off", "unread"]},
+                      "state": {"type": "string", "enum": ["done", "partly", "open", "notdone", "skipped", "paused", "dayoff", "off", "unread"]},
                       "amount": {"type": "integer"}
                     },
                     "required": ["date", "state", "amount"]
@@ -269,6 +269,8 @@
             }
           },
           "deleted": {"type": "integer", "description": "How many deleted habits can still be brought back"},
+          "mends": {"type": "array", "description": "Runs that ended on one missed day in the last 3 days. If the person did do it that day, habits.tick.v1 with that date brings the run back; if it was a day off, habits.skip.v1.", "items": {"type": "object", "properties": {"id": {"type": "string"}, "name": {"type": "string"}, "date": {"type": "string", "description": "The missed day"}, "run": {"type": "object", "properties": {"count": {"type": "integer"}, "unit": {"type": "string", "enum": ["days", "times", "weeks"]}, "text": {"type": "string"}}, "required": ["count", "unit", "text"]}}, "required": ["id", "name", "date", "run"]}},
+          "daysOff": {"type": "array", "description": "Days off that are on or to come", "items": {"type": "object", "properties": {"id": {"type": "string"}, "from": {"type": "string", "description": "The first day off"}, "to": {"type": "string", "description": "The last day off"}, "days": {"type": "integer"}, "name": {"type": "string", "description": "What they are for, or empty"}, "habits": {"type": "array", "items": {"type": "object", "properties": {"id": {"type": "string"}, "name": {"type": "string"}}, "required": ["id", "name"]}}, "all": {"type": "boolean", "description": "For all habits, those added later included"}, "when": {"type": "string", "enum": ["now", "ahead", "past"]}, "text": {"type": "string"}}, "required": ["id", "from", "to", "days", "name", "habits", "all", "when", "text"]}},
           "stopped": {
             "type": "array",
             "items": {
@@ -291,7 +293,7 @@
                   "type": "object",
                   "properties": {
                     "due": {"type": "boolean"},
-                    "state": {"type": "string", "enum": ["done", "partly", "open", "notdone", "skipped", "paused", "off", "unread"]},
+                    "state": {"type": "string", "enum": ["done", "partly", "open", "notdone", "skipped", "paused", "dayoff", "off", "unread"]},
                     "amount": {"type": "integer"}
                   },
                   "required": ["due", "state", "amount"]
@@ -314,7 +316,7 @@
                     "type": "object",
                     "properties": {
                       "date": {"type": "string"},
-                      "state": {"type": "string", "enum": ["done", "partly", "open", "notdone", "skipped", "paused", "off", "unread"]},
+                      "state": {"type": "string", "enum": ["done", "partly", "open", "notdone", "skipped", "paused", "dayoff", "off", "unread"]},
                       "amount": {"type": "integer"}
                     },
                     "required": ["date", "state", "amount"]
@@ -343,7 +345,7 @@
             }
           }
         },
-        "required": ["date", "habits", "stopped", "deleted"]
+        "required": ["date", "habits", "stopped", "deleted", "mends", "daysOff"]
       },
       "sideEffect": "none",
       "handler": "worker"
@@ -383,7 +385,7 @@
                 "type": "object",
                 "properties": {
                   "due": {"type": "boolean"},
-                  "state": {"type": "string", "enum": ["done", "partly", "open", "notdone", "skipped", "paused", "off", "unread"]},
+                  "state": {"type": "string", "enum": ["done", "partly", "open", "notdone", "skipped", "paused", "dayoff", "off", "unread"]},
                   "amount": {"type": "integer"}
                 },
                 "required": ["due", "state", "amount"]
@@ -406,7 +408,7 @@
                   "type": "object",
                   "properties": {
                     "date": {"type": "string"},
-                    "state": {"type": "string", "enum": ["done", "partly", "open", "notdone", "skipped", "paused", "off", "unread"]},
+                    "state": {"type": "string", "enum": ["done", "partly", "open", "notdone", "skipped", "paused", "dayoff", "off", "unread"]},
                     "amount": {"type": "integer"}
                   },
                   "required": ["date", "state", "amount"]
@@ -447,7 +449,7 @@
               "type": "object",
               "properties": {
                 "date": {"type": "string"},
-                "state": {"type": "string", "enum": ["done", "partly", "open", "notdone", "skipped", "paused", "off", "unread"]},
+                "state": {"type": "string", "enum": ["done", "partly", "open", "notdone", "skipped", "paused", "dayoff", "off", "unread"]},
                 "amount": {"type": "integer"}
               },
               "required": ["date", "state", "amount"]
@@ -459,6 +461,105 @@
         "required": ["habit", "best", "from", "to", "days", "more", "text"]
       },
       "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "habits.insights.v1",
+      "title": "See how habits are going over time",
+      "description": "Use this when someone asks how their habits have been going over a month, three months or a year: the share done, whether it is better than before, the best weekday, and each habit's runs. For all habits together, or one by id or name. For one habit day by day, use habits.history.v1.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {"type": "string", "description": "One habit's id, from habits.list.v1. Leave out id and name for all habits."},
+          "name": {"type": "string", "description": "One habit's name, or a part of it that fits only one.", "maxLength": 200},
+          "range": {"type": "string", "enum": ["month", "quarter", "year"], "description": "month: the last 30 days. quarter: 13 weeks, when left out. year: 12 months."},
+          "map": {"type": "boolean", "description": "true adds every day of the last 53 weeks. It is long, so ask for it only when it is needed."}
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "range": {"type": "string", "enum": ["month", "quarter", "year"]},
+          "from": {"type": "string"},
+          "to": {"type": "string"},
+          "done": {"type": "integer"}, "of": {"type": "integer", "description": "How often it was asked for"}, "percent": {"type": "integer", "description": "Left out when nothing was due"},
+          "change": {"type": "integer", "description": "Points more or less than in the same stretch of time before"},
+          "text": {"type": "string", "description": "The answer in a sentence or two"},
+          "bestDay": {"type": "string", "enum": ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]},
+          "leastDay": {"type": "string", "enum": ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]},
+          "habits": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {"type": "string"},
+                "name": {"type": "string"},
+                "done": {"type": "integer"}, "of": {"type": "integer", "description": "How often it was asked for"}, "percent": {"type": "integer", "description": "Left out when nothing was due"},
+                "change": {"type": "integer"},
+                "line": {"type": "array", "description": "The percentage in each part of the time, null where nothing was due", "items": {"type": ["integer", "null"]}},
+                "run": {"type": "object", "properties": {"count": {"type": "integer"}, "unit": {"type": "string", "enum": ["days", "times", "weeks"]}, "text": {"type": "string"}}, "required": ["count", "unit", "text"]},
+                "best": {"type": "object", "properties": {"count": {"type": "integer"}, "unit": {"type": "string", "enum": ["days", "times", "weeks"]}, "text": {"type": "string"}}, "required": ["count", "unit", "text"]},
+                "next": {"type": "object", "description": "The next length its run is on its way to, from the last one it passed", "properties": {"from": {"type": "integer"}, "to": {"type": "integer"}}, "required": ["from", "to"]}
+              },
+              "required": ["id", "name", "done", "of", "line", "run", "best"]
+            }
+          },
+          "parts": {"type": "array", "description": "By day for a month, by week for a quarter, by month for a year", "items": {"type": "object", "properties": {"from": {"type": "string"}, "to": {"type": "string"}, "done": {"type": "integer"}, "of": {"type": "integer", "description": "How often it was asked for"}, "percent": {"type": "integer", "description": "Left out when nothing was due"}}, "required": ["from", "to", "done", "of"]}},
+          "weekdays": {"type": "array", "items": {"type": "object", "properties": {"day": {"type": "string", "enum": ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]}, "done": {"type": "integer"}, "of": {"type": "integer", "description": "How often it was asked for"}, "percent": {"type": "integer", "description": "Left out when nothing was due"}}, "required": ["day", "done", "of"]}},
+          "runs": {"type": "array", "description": "The longest runs of the one habit that was asked about", "items": {"type": "object", "properties": {"count": {"type": "integer"}, "unit": {"type": "string", "enum": ["days", "times", "weeks"]}, "text": {"type": "string"}, "from": {"type": "string"}, "to": {"type": "string"}, "now": {"type": "boolean", "description": "It is still going"}}, "required": ["count", "unit", "text", "from", "to", "now"]}},
+          "map": {"type": "array", "description": "Every day of the last 53 weeks, oldest first", "items": {"type": "object", "properties": {"date": {"type": "string"}, "done": {"type": "integer"}, "of": {"type": "integer"}, "off": {"type": "boolean"}}, "required": ["date", "done", "of"]}}
+        },
+        "required": ["range", "from", "to", "done", "of", "text", "habits", "parts", "weekdays"]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "habits.day.v1",
+      "title": "See one day of habits",
+      "description": "Use this when someone asks what they did on one day, such as last Tuesday. Every habit there was that day and how it went. For today, habits.today.v1 says more.",
+      "input": {"type": "object", "properties": {"date": {"type": "string", "description": "The day, as YYYY-MM-DD: today when left out"}}},
+      "output": {"type": "object", "properties": {"date": {"type": "string"}, "done": {"type": "integer"}, "of": {"type": "integer"}, "text": {"type": "string"}, "habits": {"type": "array", "items": {"type": "object", "properties": {"id": {"type": "string"}, "name": {"type": "string"}, "state": {"type": "string", "enum": ["done", "partly", "open", "notdone", "skipped", "paused", "dayoff", "off", "unread"]}, "amount": {"type": "integer"}, "of": {"type": "integer"}, "unit": {"type": "string"}, "text": {"type": "string"}}, "required": ["id", "name", "state", "amount", "of", "unit", "text"]}}, "daysOff": {"type": "array", "items": {"type": "object", "properties": {"id": {"type": "string"}, "from": {"type": "string", "description": "The first day off"}, "to": {"type": "string", "description": "The last day off"}, "days": {"type": "integer"}, "name": {"type": "string", "description": "What they are for, or empty"}, "habits": {"type": "array", "items": {"type": "object", "properties": {"id": {"type": "string"}, "name": {"type": "string"}}, "required": ["id", "name"]}}, "all": {"type": "boolean", "description": "For all habits, those added later included"}, "when": {"type": "string", "enum": ["now", "ahead", "past"]}, "text": {"type": "string"}}, "required": ["id", "from", "to", "days", "name", "habits", "all", "when", "text"]}}}, "required": ["date", "done", "of", "text", "habits", "daysOff"]},
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "habits.daysoff.list.v1",
+      "title": "List days off from habits",
+      "description": "Use this when someone asks which days off from their habits are planned, and before changing or removing one: it answers their ids. daysOff holds those that are on or to come, past the ones before.",
+      "input": {"type": "object", "properties": {}},
+      "output": {"type": "object", "properties": {"daysOff": {"type": "array", "items": {"type": "object", "properties": {"id": {"type": "string"}, "from": {"type": "string", "description": "The first day off"}, "to": {"type": "string", "description": "The last day off"}, "days": {"type": "integer"}, "name": {"type": "string", "description": "What they are for, or empty"}, "habits": {"type": "array", "items": {"type": "object", "properties": {"id": {"type": "string"}, "name": {"type": "string"}}, "required": ["id", "name"]}}, "all": {"type": "boolean", "description": "For all habits, those added later included"}, "when": {"type": "string", "enum": ["now", "ahead", "past"]}, "text": {"type": "string"}}, "required": ["id", "from", "to", "days", "name", "habits", "all", "when", "text"]}}, "past": {"type": "array", "items": {"type": "object", "properties": {"id": {"type": "string"}, "from": {"type": "string", "description": "The first day off"}, "to": {"type": "string", "description": "The last day off"}, "days": {"type": "integer"}, "name": {"type": "string", "description": "What they are for, or empty"}, "habits": {"type": "array", "items": {"type": "object", "properties": {"id": {"type": "string"}, "name": {"type": "string"}}, "required": ["id", "name"]}}, "all": {"type": "boolean", "description": "For all habits, those added later included"}, "when": {"type": "string", "enum": ["now", "ahead", "past"]}, "text": {"type": "string"}}, "required": ["id", "from", "to", "days", "name", "habits", "all", "when", "text"]}}}, "required": ["daysOff", "past"]},
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "habits.daysoff.set.v1",
+      "title": "Plan days off from habits",
+      "description": "Use this when someone is going on holiday, is or was ill, or wants a rest from habits without losing a run: “I am away from Friday to Monday”. Nothing is asked on those days and every run stays. With an id it changes days off that are there. For one habit on one day use habits.skip.v1; for a break with no end use habits.update.v1.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {"type": "string", "description": "The days off to change, from habits.daysoff.list.v1. Leave it out for new ones."},
+          "from": {"type": "string", "description": "The first day off, as YYYY-MM-DD, up to a year back or ahead: today when left out"},
+          "to": {"type": "string", "description": "The last day off, as YYYY-MM-DD: the same day as from when left out"},
+          "name": {"type": "string", "description": "What they are for, such as Trip", "maxLength": 60},
+          "habits": {"type": "array", "description": "Only these habits, by id or name. Leave it out for all habits.", "items": {"type": "string"}},
+          "expected": {"type": "object", "description": "Only for taking a change back: what that change left.", "properties": {"from": {"type": "string"}, "to": {"type": "string"}, "name": {"type": "string"}, "habits": {"type": "array", "items": {"type": "string"}}}}
+        }
+      },
+      "output": {"type": "object", "properties": {"daysOff": {"type": "object", "properties": {"id": {"type": "string"}, "from": {"type": "string", "description": "The first day off"}, "to": {"type": "string", "description": "The last day off"}, "days": {"type": "integer"}, "name": {"type": "string", "description": "What they are for, or empty"}, "habits": {"type": "array", "items": {"type": "object", "properties": {"id": {"type": "string"}, "name": {"type": "string"}}, "required": ["id", "name"]}}, "all": {"type": "boolean", "description": "For all habits, those added later included"}, "when": {"type": "string", "enum": ["now", "ahead", "past"]}, "text": {"type": "string"}}, "required": ["id", "from", "to", "days", "name", "habits", "all", "when", "text"]}, "undo": {"type": ["object", "null"], "description": "How to take this change back: one of Habits' own actions and its input. Null when nothing changed.", "properties": {"action": {"type": "string"}, "input": {"type": "object", "properties": {"id": {"type": "string"}, "from": {"type": "string"}, "to": {"type": "string"}, "name": {"type": "string"}, "habits": {"type": "array", "items": {"type": "string"}}, "expected": {"type": "object", "properties": {"from": {"type": "string"}, "to": {"type": "string"}, "name": {"type": "string"}, "habits": {"type": "array", "items": {"type": "string"}}}}}}, "title": {"type": "string"}}}}, "required": ["daysOff", "undo"]},
+      "sideEffect": "local",
+      "preview": {"kind": "text", "template": "Plans days off from your habits; nothing is asked on them and every run stays as it is"},
+      "handler": "worker"
+    },
+    {
+      "id": "habits.daysoff.remove.v1",
+      "title": "Remove days off from habits",
+      "description": "Use this when someone no longer wants days off they planned. The habits are asked for on those days again.",
+      "input": {"type": "object", "properties": {"id": {"type": "string", "description": "The days off, from habits.daysoff.list.v1"}}, "required": ["id"]},
+      "output": {"type": "object", "properties": {"id": {"type": "string"}, "text": {"type": "string"}, "undo": {"type": ["object", "null"], "description": "How to take this change back: one of Habits' own actions and its input. Null when nothing changed.", "properties": {"action": {"type": "string"}, "input": {"type": "object", "properties": {"id": {"type": "string"}, "from": {"type": "string"}, "to": {"type": "string"}, "name": {"type": "string"}, "habits": {"type": "array", "items": {"type": "string"}}, "expected": {"type": "object", "properties": {"from": {"type": "string"}, "to": {"type": "string"}, "name": {"type": "string"}, "habits": {"type": "array", "items": {"type": "string"}}}}}}, "title": {"type": "string"}}}}, "required": ["id", "text", "undo"]},
+      "sideEffect": "local",
+      "preview": {"kind": "text", "template": "Removes days off you planned; your habits are asked for on those days again"},
       "handler": "worker"
     },
     {
@@ -516,7 +617,7 @@
                 "type": "object",
                 "properties": {
                   "due": {"type": "boolean"},
-                  "state": {"type": "string", "enum": ["done", "partly", "open", "notdone", "skipped", "paused", "off", "unread"]},
+                  "state": {"type": "string", "enum": ["done", "partly", "open", "notdone", "skipped", "paused", "dayoff", "off", "unread"]},
                   "amount": {"type": "integer"}
                 },
                 "required": ["due", "state", "amount"]
@@ -539,7 +640,7 @@
                   "type": "object",
                   "properties": {
                     "date": {"type": "string"},
-                    "state": {"type": "string", "enum": ["done", "partly", "open", "notdone", "skipped", "paused", "off", "unread"]},
+                    "state": {"type": "string", "enum": ["done", "partly", "open", "notdone", "skipped", "paused", "dayoff", "off", "unread"]},
                     "amount": {"type": "integer"}
                   },
                   "required": ["date", "state", "amount"]
@@ -633,7 +734,7 @@
                 "type": "object",
                 "properties": {
                   "due": {"type": "boolean"},
-                  "state": {"type": "string", "enum": ["done", "partly", "open", "notdone", "skipped", "paused", "off", "unread"]},
+                  "state": {"type": "string", "enum": ["done", "partly", "open", "notdone", "skipped", "paused", "dayoff", "off", "unread"]},
                   "amount": {"type": "integer"}
                 },
                 "required": ["due", "state", "amount"]
@@ -656,7 +757,7 @@
                   "type": "object",
                   "properties": {
                     "date": {"type": "string"},
-                    "state": {"type": "string", "enum": ["done", "partly", "open", "notdone", "skipped", "paused", "off", "unread"]},
+                    "state": {"type": "string", "enum": ["done", "partly", "open", "notdone", "skipped", "paused", "dayoff", "off", "unread"]},
                     "amount": {"type": "integer"}
                   },
                   "required": ["date", "state", "amount"]
@@ -730,7 +831,7 @@
                 "type": "object",
                 "properties": {
                   "due": {"type": "boolean"},
-                  "state": {"type": "string", "enum": ["done", "partly", "open", "notdone", "skipped", "paused", "off", "unread"]},
+                  "state": {"type": "string", "enum": ["done", "partly", "open", "notdone", "skipped", "paused", "dayoff", "off", "unread"]},
                   "amount": {"type": "integer"}
                 },
                 "required": ["due", "state", "amount"]
@@ -753,7 +854,7 @@
                   "type": "object",
                   "properties": {
                     "date": {"type": "string"},
-                    "state": {"type": "string", "enum": ["done", "partly", "open", "notdone", "skipped", "paused", "off", "unread"]},
+                    "state": {"type": "string", "enum": ["done", "partly", "open", "notdone", "skipped", "paused", "dayoff", "off", "unread"]},
                     "amount": {"type": "integer"}
                   },
                   "required": ["date", "state", "amount"]
@@ -824,7 +925,7 @@
                 "type": "object",
                 "properties": {
                   "due": {"type": "boolean"},
-                  "state": {"type": "string", "enum": ["done", "partly", "open", "notdone", "skipped", "paused", "off", "unread"]},
+                  "state": {"type": "string", "enum": ["done", "partly", "open", "notdone", "skipped", "paused", "dayoff", "off", "unread"]},
                   "amount": {"type": "integer"}
                 },
                 "required": ["due", "state", "amount"]
@@ -847,7 +948,7 @@
                   "type": "object",
                   "properties": {
                     "date": {"type": "string"},
-                    "state": {"type": "string", "enum": ["done", "partly", "open", "notdone", "skipped", "paused", "off", "unread"]},
+                    "state": {"type": "string", "enum": ["done", "partly", "open", "notdone", "skipped", "paused", "dayoff", "off", "unread"]},
                     "amount": {"type": "integer"}
                   },
                   "required": ["date", "state", "amount"]
@@ -960,7 +1061,7 @@
                 "type": "object",
                 "properties": {
                   "due": {"type": "boolean"},
-                  "state": {"type": "string", "enum": ["done", "partly", "open", "notdone", "skipped", "paused", "off", "unread"]},
+                  "state": {"type": "string", "enum": ["done", "partly", "open", "notdone", "skipped", "paused", "dayoff", "off", "unread"]},
                   "amount": {"type": "integer"}
                 },
                 "required": ["due", "state", "amount"]
@@ -983,7 +1084,7 @@
                   "type": "object",
                   "properties": {
                     "date": {"type": "string"},
-                    "state": {"type": "string", "enum": ["done", "partly", "open", "notdone", "skipped", "paused", "off", "unread"]},
+                    "state": {"type": "string", "enum": ["done", "partly", "open", "notdone", "skipped", "paused", "dayoff", "off", "unread"]},
                     "amount": {"type": "integer"}
                   },
                   "required": ["date", "state", "amount"]

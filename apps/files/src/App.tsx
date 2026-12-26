@@ -2425,7 +2425,7 @@ export function App() {
   const bookmarkRows: MoreRow[] = bookmarkReady ? bookmarks.map((b) => ({ key: `bookmark:${b}`, label: b || "Workspace root", icon: "folder", selected: b === path, onSelect: () => void loadFolder(b) })) : [];
   // The Changed view has its own order, the last to change first, and is no tree.
   const inChanged = filter === "changed" && !searching;
-  const sortRows: MoreRow[] = inChanged ? [] : SORT_CHOICES.map((by) => ({ key: `sort:${by}`, label: `Sort by ${by}`, selected: order.by === by, ...(order.by === by ? { sub: `${orderWords(order)}. Press for ${orderWords({ by, back: !order.back }).replace(/^[A-Z](?=[a-z])/, (c) => c.toLowerCase())}` } : {}), onSelect: () => chooseSort(by) }));
+  const sortRows: MoreRow[] = inChanged ? [] : SORT_CHOICES.map((by) => ({ key: `sort:${by}`, label: `Sort by ${by}`, selected: order.by === by, ...(order.by === by ? { sub: `${orderWords(order)}. Press again for ${orderWords({ by, back: !order.back }).replace(/^[A-Z](?=[a-z])/, (c) => c.toLowerCase())}` } : {}), onSelect: () => chooseSort(by) }));
   // The menu stays about ten rows: two of the tools show, the ones that apply to this folder first, and the rest wait behind “More…”.
   const tools = [...(fresh.any ? fresh.rows : []), ...photos.rows, ...finder.rows, ...filesTable.rows, ...layouts.rows, ...sendReady.folderRows, ...papers.rows, ...ask.rows, ...names.rows, ...copies.rows, ...space.rows, ...zips.folderRows, ...keeping.rows, ...(fresh.any ? [] : fresh.rows)];
   const trashRows: MoreRow[] = [...flags.folderRows, ...shelf.folderRows, ...tools.slice(0, 2), { key: "trash", label: "Open Trash", icon: "trash", onSelect: openTrash }];

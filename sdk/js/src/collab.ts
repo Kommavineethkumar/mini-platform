@@ -19,6 +19,7 @@ import { collabOutbox, hasUnsettledCollabWrites, readKvPrefix, type Draft } from
 import { createCollabScopeState } from "./collabScope";
 import { CollabClosedError, CollabConflictError, CollabError, CollabPermissionError, MiniApiError } from "./errors";
 import { isRetryable } from "./messages";
+import { ownWords } from "./ownWords";
 import { isRecord, sameData, type Envelope, type InitInfo } from "./protocol";
 
 // ------------------------------------------------------------------ public types
@@ -73,14 +74,17 @@ export interface CollabEvents<T, A> {
    * awaited (that one rejects), nor for one in `unsent`. They are not kept: `value` is the only copy of what was written, so give
    * the words back where there are any. `message` can be shown as it is, and holds the words of a single short one. What was refused
    * before anyone listened comes with the first `subscribe("refused")`. An app that listens to neither this nor `conflict` has
-   * Mini show `message` for it.
+   * Mini show `message` for it, with a button that copies the words.
    */
   refused: { writes: CollabRefusedWrite[]; message: string };
 }
 
 const REFUSED_WAIT_MS = 1500;
 /** A change made offline that was refused later. `code` is conflict, forbidden, too_large or invalid. */
-export type CollabRefusedWrite = CollabUnsentWrite;
+export interface CollabRefusedWrite extends CollabUnsentWrite {
+  /** With too_large: the change is not too long by itself, the room holds as much as it can. */
+  full?: true;
+}
 
 /** A write kept on this device for review. Codes include room_changed, room_unverified, conflict and forbidden. */
 export interface CollabUnsentWrite {
@@ -218,7 +222,7 @@ export interface CollabSendResult {
   roomGeneration?: string;
   /** `at` is the portal's clock when it applied the op (absent from older portals). */
   applied: { i: number; seq: number; value?: unknown; at?: number }[];
-  rejected: { i: number; code: string; current?: unknown; message?: string; retained?: WireOp }[];
+  rejected: { i: number; code: string; current?: unknown; message?: string; retained?: WireOp; /** With too_large: the room is full. */ full?: true }[];
   /** The ops were not sent: they wait in the offline queue and come back in a `flushed` event. */
   queued?: true;
 }
@@ -539,6 +543,9 @@ const retryDelayMs = (e: unknown, attempt: number): number => {
   const asked = e instanceof MiniApiError ? e.retryAfterMs : undefined;
   return Math.min(60_000, Math.max(250, asked ?? 500 * 2 ** attempt));
 };
+/** The portal takes no more into this room (its `room is full` answer), as against one change that is too large by itself. */
+const isFull = (e: unknown): boolean => e instanceof MiniApiError && e.status === 413 && isRecord(e.detail) && num(e.detail.maxEntries);
+const FULL_WORDS = "There is no room left here for more. Something has to be removed first.";
 // Team workspace ids arrive both bare and qualified (`<account>/<ws>` from the host, `<org>:<ws>` elsewhere).
 const bareId = (x: unknown): string => { const s = String(x ?? ""); return s.slice(Math.max(s.lastIndexOf(":"), s.lastIndexOf("/")) + 1); };
 const sameId = (a: unknown, b: unknown): boolean => a !== undefined && b !== undefined && (a === b || bareId(a) === bareId(b));
@@ -1025,6 +1032,29 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
     return drafts;
   }
 
+  const refusal = (e: unknown): { code: string; full?: true } => {
+    const status = e instanceof MiniApiError ? e.status : 0;
+    return { code: status === 403 ? "forbidden" : status === 413 ? "too_large" : "invalid", ...(isFull(e) ? { full: true as const } : {}) };
+  };
+  /** The changes of a request that was refused whole, one at a time and in order. What gets no answer is left for the next run. */
+  async function postEach(part: Draft[], renew: () => Promise<boolean>, last: boolean): Promise<CollabSendResult> {
+    const res: CollabSendResult = { head, applied: [], rejected: [] };
+    for (const [i, draft] of part.entries()) {
+      if ((closed && !last) || accessRemoved || !await renew()) break;
+      try {
+        const one = await post([draft.op], undefined, [draft]);
+        res.head = one.head;
+        if (one.roomGeneration) res.roomGeneration = one.roomGeneration;
+        res.applied.push(...one.applied.map((a) => ({ ...a, i })));
+        res.rejected.push(...one.rejected.map((r) => ({ ...r, i })));
+      } catch (e) {
+        if (accessRemoved || isOffline(e) || isTransient(e)) break;
+        res.rejected.push({ i, ...refusal(e) });
+      }
+    }
+    return res;
+  }
+
   /** `last`: the room is closed. What is refused then stays in the queue: the next one to open the room is told. */
   async function flushQueue(renew: () => Promise<boolean>, last = false) {
     await cleanCompleted();
@@ -1040,8 +1070,10 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
         if (accessRemoved) return;
         if (isOffline(e)) throw e;
         if (isTransient(e)) return flushLater(e);
-        const code = e instanceof MiniApiError && e.status === 403 ? "forbidden" : e instanceof MiniApiError && e.status === 413 ? "too_large" : "invalid";
-        res = { head, applied: [], rejected: part.map((_, i) => ({ i, code })) };
+        const why = refusal(e);
+        // The portal takes a request whole or not at all. One change it has no room for must not take the others in it along.
+        if (why.code !== "forbidden" && part.length > 1) res = await postEach(part, renew, last);
+        else res = { head, applied: [], rejected: part.map((_, i) => ({ i, ...why })) };
       }
       if (last) res = { ...res, rejected: [] };
       const receipts = new Map(res.rejected.map(({ i }) => [i, false]));
@@ -1817,7 +1849,7 @@ export async function createCollabRoom<T = unknown, A = unknown>(host: CollabHos
   }
 
   // ---- offline writes refused later: their promise has resolved, so the room says it; held until somebody listens
-  let refusedHeld: CollabRefusedWrite[] = [];
+  let refusedHeld: { write: CollabRefusedWrite; /** The words in it that are this person's. */ words: string }[] = [];
   /** The words in a value that is mostly words, short enough for a notice. */
   const wordsOf = (value: unknown): string => {
     const said = isRecord(value) ? [value.text, value.title, value.name].find((v): v is string => typeof v === "string" && !!v.trim()) : undefined;
@@ -1828,24 +1860,40 @@ export async function createCollabRoom<T = unknown, A = unknown>(host: CollabHos
   function tellRefused(last = false) {
     const listened = !!subs.get("refused")?.size;
     if (!refusedHeld.length || (!listened && (!last || subs.get("conflict")?.size))) return;
-    const writes = refusedHeld, n = writes.length, one = n === 1;
+    const writes = refusedHeld.map((h) => h.write), words = refusedHeld.map((h) => h.words).filter(Boolean), n = writes.length, one = n === 1;
     refusedHeld = [];
-    const every = (code: RegExp) => writes.every((w) => code.test(w.code));
-    const reason = every(/conflict/) ? `: someone changed ${one ? "it" : "them"} first.` : every(/forbidden/) ? ": you can only look here now." : every(/too_large/) ? `: ${one ? "it is" : "they are"} too large.` : ".";
+    const every = (code: RegExp) => writes.every((w) => code.test(w.code)), full = writes.filter((w) => w.full).length;
+    const reason = every(/conflict/) ? `: someone changed ${one ? "it" : "them"} first.` : every(/forbidden/) ? ": you can only look here now."
+      : full === n ? ": there is no room left here for more." : every(/too_large/) && !full ? `: ${one ? "it is" : "they are"} too large.` : ".";
     const said = one ? wordsOf(writes[0]?.value) : "";
     const event = { writes, message: `${one ? "A change" : `${n} changes`} you made offline could not be saved${reason}${said && ` It said “${said}”.`}` };
     if (listened) emit("refused", event);
-    else host.post?.("toast", { text: event.message, tone: "error" });
+    else host.post?.("toast", { text: event.message, tone: "error", ...copyOf(words) });
+  }
+  const copyOf = (words: string[]) => (words.length ? { copy: words.join("\n\n") } : {});
+  /** This person's words in a change, without what the entry already said. */
+  const mineIn = (op: WireOp): string => {
+    if (op.op !== "set") return "";
+    const there = doc.entries[op.id];
+    return ownWords(op.value, [op.base, there && !("tomb" in there) ? there.value : undefined]);
+  };
+  /** Access is taken away while changes wait. They stay on this device, where nobody sees them: say so while the words can be given back. */
+  function tellStranded() {
+    const ops = [...pending.values()].filter((op) => durableDrafts.has(op)), one = ops.length === 1;
+    if (!ops.length || scope.kind === "personal") return;
+    const words = ops.map(mineIn).filter(Boolean), said = one ? wordsOf({ text: words[0] }) : "";
+    host.post?.("toast", { tone: "error", ...copyOf(words),
+      text: `${one ? "A change" : `${ops.length} changes`} you made could not be sent: you no longer have access here. ${one ? "It goes" : "They go"} out if you get access again.${said && ` It said “${said}”.`}` });
   }
   function refusedLater(ops: WireOp[], res: CollabSendResult) {
     if (scope.kind === "personal") return;
-    for (const { i, code } of res.rejected) {
+    for (const { i, code, full } of res.rejected) {
       const op = ops[i];
       if (!op || code === "storage" || code === "room_changed" || code === "room_replaced") continue;
       const value = op.op === "del" ? undefined : op.value ?? undefined;
       // What is there now is what was asked for: nothing was lost.
       if (canRead() && sameData(op.op === "arr" ? arrOf(op.key) : theirsOf(op.id).value, value)) continue;
-      refusedHeld.push({ id: op.op === "arr" ? op.key : op.id, op: op.op, ...(value === undefined ? {} : { value }), code, at: Date.now() });
+      refusedHeld.push({ words: mineIn(op), write: { id: op.op === "arr" ? op.key : op.id, op: op.op, ...(value === undefined ? {} : { value }), code, at: Date.now(), ...(full ? { full } : {}) } });
     }
     tellRefused();
     // The queue of an earlier session goes out while the app is still starting: give it time to listen.
@@ -1999,6 +2047,7 @@ export async function createCollabRoom<T = unknown, A = unknown>(host: CollabHos
     stopBeat();
     peerTimers.forEach(clearTimeout); peerTimers.clear(); seenAt.clear(); peers.clear();
     mine = {};
+    tellStranded();
     doc = emptyDoc(name);
     setStatus("access-removed");
     announceAccess();
@@ -2108,13 +2157,13 @@ export async function createCollabRoom<T = unknown, A = unknown>(host: CollabHos
   }
 
   // ---- shared writes
-  function rejection(op: WireOp, code: string, theirs: CollabEntry<T>): CollabError {
+  function rejection(op: WireOp, code: string, theirs: CollabEntry<T>, full = false): CollabError {
     if (code === "room_replaced") return new CollabError("collab_invalid", "This shared room was deleted or replaced. Review your unsent change before applying it again.");
     if (code === "room_changed") return new CollabError("collab_invalid", "This room was deleted or replaced. Check your unsent changes.");
     if (code === NOT_STORED) return new CollabError("collab_invalid", "An earlier change to this entry was not stored, so this one, made on top of it, was not stored either.");
     if (/conflict/.test(code)) return new CollabConflictError(theirs);
     if (/forbidden/.test(code)) return permissionError(op.op === "arr" ? "arrange" : "write", scope);
-    if (/too_large/.test(code)) return new CollabError("collab_too_large", "The portal refused this change: it is too large.");
+    if (/too_large/.test(code)) return new CollabError("collab_too_large", full ? FULL_WORDS : "The portal refused this change: it is too large.");
     return new CollabError("collab_invalid", `The portal refused this change (${code}).`);
   }
 
@@ -2164,7 +2213,7 @@ export async function createCollabRoom<T = unknown, A = unknown>(host: CollabHos
         applyOp(doc, cur.tomb === true || cur.value === undefined || (opts.validate && opts.validate(op.id, cur.value) !== null) ? { op: "del", id: op.id, seq: cur.seq, by, at } : { op: "set", id: op.id, value: cur.value, seq: cur.seq, by, at });
       }
       const theirs = theirsOf(op.id);
-      errors[i] = rejection(op, r.code, theirs);
+      errors[i] = rejection(op, r.code, theirs, r.full);
       if (canRead()) emit("conflict", { id: op.id, mine: (op.op === "set" ? op.value : undefined) as T, theirs });
     });
     if (num(res.head) && res.head > doc.head) doc.head = res.head;
@@ -2178,7 +2227,7 @@ export async function createCollabRoom<T = unknown, A = unknown>(host: CollabHos
     if (e instanceof CollabError || !(e instanceof MiniApiError) || scope.kind === "personal") return e;
     if (e.status === 403) return permissionError(op.op === "arr" ? "arrange" : "write", scope);
     if (e.status === 409) return new CollabConflictError(theirsOf(op.op === "arr" ? "" : op.id));
-    if (e.status === 413) return new CollabError("collab_too_large", "This change is too large for the room.", e.detail);
+    if (e.status === 413) return new CollabError("collab_too_large", isFull(e) ? FULL_WORDS : "This change is too large for the room.", e.detail);
     return e;
   }
 

@@ -24,8 +24,8 @@ export interface Removed<T> {
   of?: string;
   /** What the screen says, before the reason, when taking it back does not go through; without it, that a card could not be put back. */
   failed?: string;
-  /** Where the step went, when that is somewhere else: the notice offers Open before Undo. `label` is the button's whole name. */
-  open?: { label: string; run: () => void };
+  /** Where the step went, when that is somewhere else: the notice offers Open (or `word`) before Undo. `label` is the button's whole name. */
+  open?: { label: string; word?: string; run: () => void };
   /** The screen's status line says this step already, so the notice is not read out as well. */
   said?: boolean;
 }
@@ -123,7 +123,7 @@ function UndoBanner({ text, onUndo, onDismiss, hold, said = false, open }: UndoP
   return (
     <Banner class="creative-notice creative-undo" tone="info" toneLabel="" role={said ? "note" : "status"} dismissLabel="Dismiss"
       onDismiss={onDismiss} action={<>
-        {open && <Button size="sm" kind="ghost" label={open.label} onClick={open.run}>Open</Button>}
+        {open && <Button size="sm" kind="ghost" label={open.label} onClick={open.run}>{open.word ?? "Open"}</Button>}
         <Button size="sm" title={`Undo (${formatShortcut(UNDO_KEYS)})`} onClick={onUndo}>Undo</Button>
       </>}
       attrs={{

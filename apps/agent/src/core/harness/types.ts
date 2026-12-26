@@ -6,7 +6,7 @@
 // to; and the work of one chat (./work.ts). What a setup allows is only in the first, so nothing it learns can widen it.
 
 export * from "@mini/types/agentSetup";
-import type { Basis, FillRole, Indicator, WorkSpec } from "@mini/types/agentSetup";
+import type { Basis, Control, ControlValue, FillRole, Indicator, Panel, WorkSpec } from "@mini/types/agentSetup";
 
 /** The part of a setup that says how to work. */
 export interface SetupWork {
@@ -108,6 +108,19 @@ export interface WorkState {
   signs: Record<string, Sign>;
   /** Indicators added in this chat only. */
   added: Indicator[];
+  /** The stations it came to, in the order it did; one can come again. */
+  went?: { stage: string; at: number; run: string; /** What it set out to do there. */ text?: string }[];
+  /** The stations before which the person wants to look. */
+  stops?: string[];
+  /** It holds before this one, until the person lets it go on. */
+  heldAt?: string;
+  /** What the person turned, by the control's id. */
+  turned?: Record<string, { value: ControlValue; at: number; told?: true }>;
+  /** Controls and panels added in this chat, by the person or the Agent. */
+  controls?: Control[];
+  /** What was said at a card of the canvas: the person's line, and the Agent's answer to it (`to`). */
+  talk?: { id: string; on: string; text: string; at: number; to?: string }[];
+  panels?: (Panel & { at: number; /** It was made at this station. */ stage?: string })[];
   outcome?: Outcome;
   feedback?: Feedback;
   /** Why this setup was picked, when Mini picked it. */
@@ -117,7 +130,7 @@ export interface WorkState {
 }
 
 /** The panel of a chat that does not exist yet: it goes with the first message. */
-export interface HarnessStart { fill?: Record<string, string>; minutes?: number | null; added?: Indicator[]; picked?: string; /** The app that filled it in. */ by?: string }
+export interface HarnessStart { /** The canvas as it was set before the first message. */ canvas?: Pick<WorkState, "stops" | "turned" | "controls">; fill?: Record<string, string>; minutes?: number | null; added?: Indicator[]; picked?: string; /** The app that filled it in. */ by?: string }
 
 // ---------------------------------------------------------------- what a setup learned
 

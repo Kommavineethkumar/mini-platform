@@ -54,10 +54,10 @@ semver = "1"
 argon2 = "0.6"
 chacha20poly1305 = "0.11"
 # Portal-to-portal request signatures (crates/mini-portal/src/federation).
-ed25519-dalek = { version = "2", default-features = false, features = ["std", "fast", "zeroize"] }
+ed25519-dalek = { version = "3", default-features = false, features = ["alloc", "fast", "zeroize"] }
 ureq = { version = "3", default-features = false, features = ["rustls", "json", "gzip"] }
 portable-pty = "0.9"
-rquickjs = { version = "0.14", features = ["futures", "macro", "loader", "parallel"] }
+rquickjs = { version = "0.15", features = ["futures", "macro", "loader", "parallel"] }
 include_dir = "0.7"
 mime_guess = "2"
 lexopt = "0.3"
