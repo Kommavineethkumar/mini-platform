@@ -1,3 +1,4 @@
+import { appKeysFor } from "./appKeys";
 import { registerInstantPage } from "./instantSidebar";
 import { RAIL_W } from "./sidebarSlide";
 // AppFrame: the sandboxed iframe host for one app view + its side of the bridge (CONTRACT § 5).
@@ -667,10 +668,11 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
             const team = teamNow();
             teamSent = teamWire(team);
             liveTold = liftsAtRest();
+            const movedKeys = appKeysFor(a.id);
             post(reg.ctx, {
               type: "init", hostUrl: hostUrl(), token, app: { id: a.id, version: a.version }, desktop: isDesktop(), eventMux: true, liveOverlays: liveTold,
               view: { id: view.id, instance: it.id, slot: (slotSent.current = slotFor(it.slot, slotOverride)), params: start.params, ...("resume" in start ? { resume: start.resume } : {}), ...("handoff" in start && start.handoff ? { handoff: start.handoff } : {}) },
-              context: reg.ctx.context ?? { workspace: "" }, ...(team ? { team } : {}), theme: resolvedTheme.value, ...materialField(), settings, ...(collab ? { collab } : {}), ...(roomNow ? { room: roomNow } : {}),
+              context: reg.ctx.context ?? { workspace: "" }, ...(team ? { team } : {}), theme: resolvedTheme.value, ...materialField(), ...(movedKeys.length ? { appKeys: movedKeys } : {}), settings, ...(collab ? { collab } : {}), ...(roomNow ? { room: roomNow } : {}),
               ...initBundle({
                 look: lookMessages(a.id, resolvedTheme.value), appearance: appearanceMessage(), visible: visibleNow, lifecycle: lifecycleOf(hiddenNow), motion: motionNow, off: getMotion() === "off",
                 sidebarVisible: sidebarNow, audience: audienceNow, eventsConnected: connectedNow,

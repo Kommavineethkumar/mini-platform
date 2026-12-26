@@ -7,6 +7,8 @@
 // Mac, and `Hyper` is ⌃⌥⇧⌘ held together, treated as one modifier. The key is read from the physical key
 // (`KeyboardEvent.code`), so Shift and the keyboard layout do not change which chord a press is.
 
+import { APP_KEYS, APP_KEY_PREFIX, appKeyCommand, appKeyOf, type AppKey } from "@mini/types/appKeys";
+import type { AppKeyMove } from "@mini/types/appKeyMoves";
 import { launcherRowOk } from "@mini/types/launcherSettings";
 import type { RunChord } from "@mini/types/shellKeys";
 
@@ -119,16 +121,18 @@ export function chordFromEvent(e: KeyLike, os: Os, capsHyper = false): string | 
  * that types nothing alone: never a bare, shifted or Mac-Alt key (those type characters), and never Hyper (it has its own path).
  */
 export function runChordOf(chord: string, os: Os): RunChord | null {
+  const p = pressOf(chord, os);
+  return p && (p.ctrl || p.meta || (p.alt && os !== "mac")) ? p : null;
+}
+
+/** What a press of `chord` looks like: the physical key and the four modifiers. Null for a Hyper chord, or one that is none. */
+export function pressOf(chord: string, os: Os): RunChord | null {
   const key = canonical(chord, os);
   const c = key ? parseChord(key) : null;
   if (!key || !c || c.mods.includes("Hyper")) return null;
   const has = (m: Mod): boolean => c.mods.includes(m);
-  const ctrl = os === "mac" ? has("Ctrl") : has("Mod");
-  const meta = os === "mac" ? has("Mod") : has("Super");
-  const alt = has("Alt");
-  if (!ctrl && !meta && !(alt && os !== "mac")) return null;
   const code = codeOfKey(c.key);
-  return code ? { key, code, ctrl, alt, shift: has("Shift"), meta } : null;
+  return code ? { key, code, ctrl: os === "mac" ? has("Ctrl") : has("Mod"), alt: has("Alt"), shift: has("Shift"), meta: os === "mac" ? has("Mod") : has("Super") } : null;
 }
 
 /** `chord` as the desktop registers it with the system (crates/mini-desktop/src/shortcuts.rs): `Control+Alt+Shift+Super+KeyM`. */
@@ -325,9 +329,13 @@ export const serializePrefs = (p: ShortcutPrefs): Record<string, unknown> => ({ 
 
 export interface BindOpts { os: Os; hyper: boolean }
 
+/** Is this a key of an app's own (`app:<appId>/<id>`, @mini/types/appKeys)? It works in that app, never in the shell. */
+export const isAppKey = (cmd: string): boolean => cmd.startsWith(APP_KEY_PREFIX);
+const appDefault = (row: AppKey | undefined, os: Os): string | undefined => (os === "mac" ? row?.mac : undefined) ?? row?.key;
+
 /** The chord a slot has before the person changes it: the shared default, else the platform's. */
 export const defaultKeyOf = (cmd: string, slot: Slot, os: Os): string | undefined =>
-  slot === "key" ? DEFAULT_KEYS[cmd] ?? platformKeys(os)[cmd] : HYPER_DEFAULTS[cmd];
+  isAppKey(cmd) ? (slot === "key" ? appDefault(appKeyOf(cmd)?.row, os) : undefined) : slot === "key" ? DEFAULT_KEYS[cmd] ?? platformKeys(os)[cmd] : HYPER_DEFAULTS[cmd];
 
 /** The chord a command's slot has now on `os`, or null for none. The Hyper slot is empty while the Hyper lab is off. */
 export function bindingOf(overrides: Overrides, cmd: string, slot: Slot, o: BindOpts): string | null {
@@ -357,6 +365,7 @@ export function bindings(overrides: Overrides, o: BindOpts): Binding[] {
   const cmds = new Set([...Object.keys(DEFAULT_KEYS), ...Object.keys(platformKeys(o.os)), ...(o.hyper ? Object.keys(HYPER_DEFAULTS) : []), ...Object.keys(overrides)]);
   const out: Binding[] = [];
   for (const cmd of cmds) {
+    if (isAppKey(cmd)) continue; // the app hears it, not the shell (appBindings)
     for (const slot of ["key", "hyper"] as const) {
       const chord = bindingOf(overrides, cmd, slot, o);
       if (!chord) continue;
@@ -365,6 +374,31 @@ export function bindings(overrides: Overrides, o: BindOpts): Binding[] {
     }
   }
   return out;
+}
+
+/** The keys of one app as the person has them now. */
+export function appBindings(overrides: Overrides, app: string, os: Os): Binding[] {
+  return (Object.hasOwn(APP_KEYS, app) ? APP_KEYS[app]! : []).flatMap((row): Binding[] => {
+    const cmd = appKeyCommand(app, row.id), user = !row.fixed && overrides[cmd]?.key !== undefined;
+    const chord = row.fixed ? canonical(appDefault(row, os)!, os) : bindingOf(overrides, cmd, "key", { os, hyper: false });
+    return chord ? [{ cmd, slot: "key", chord, user, builtin: false }] : [];
+  });
+}
+
+/** The apps whose own keys include `chord`: there a press is theirs, whatever the shell has on it. */
+export const appKeysOn = (chord: string, overrides: Overrides, os: Os): Binding[] =>
+  Object.keys(APP_KEYS).flatMap((app) => appBindings(overrides, app, os).filter((b) => b.chord === chord));
+
+/** What an app's frame is told: each key of its own the person moved or took away, as presses and as written. */
+export function appKeyMoves(overrides: Overrides, app: string, os: Os): AppKeyMove[] {
+  return (Object.hasOwn(APP_KEYS, app) ? APP_KEYS[app]! : []).flatMap((row): AppKeyMove[] => {
+    const own = overrides[appKeyCommand(app, row.id)]?.key;
+    const was = canonical(appDefault(row, os)!, os);
+    const now = own ? canonical(own, os) : null;
+    if (row.fixed || own === undefined || !was || now === was) return [];
+    const from = pressOf(was, os), to = now ? pressOf(now, os) : null;
+    return from && (to || !now) ? [{ from, to, was, now }] : [];
+  });
 }
 
 /** What a press means. `run`: a command the shell's handler does not know about (a moved key, the Hyper layer). `pass`:
@@ -470,7 +504,39 @@ export type Check =
   | { kind: "same"; chord: string }
   | { kind: "invalid"; reason: string }
   | { kind: "reserved"; chord: string; owner: string; note: string }
-  | { kind: "taken"; chord: string; by: { cmd: string; slot: Slot } };
+  /** `kept`: that one stays where it is (a key every app shares, or one of Mini's own that works inside apps), so it can only be left alone. */
+  | { kind: "taken"; chord: string; by: { cmd: string; slot: Slot }; kept?: true };
+
+const superKept = (c: string, os: Os): Reserved => ({ chord: c, owner: os === "windows" ? "Windows" : "your desktop", note: os === "windows" ? "The system keeps the Windows and Super key chords." : "The desktop keeps the Super key for its own shortcuts." });
+/** Keys that move, confirm or delete: alone they are never a shortcut. */
+const MOVES = new Set(["Space", "Enter", "Tab", "Backspace", "Delete", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End", "PageUp", "PageDown"]);
+
+/** `checkChord` for a key of an app's own: it works in that app only, so another app's key is no clash, and a key that was a plain letter may be one again. */
+function checkAppChord(c: string, parsed: Chord, cmd: string, overrides: Overrides, o: BindOpts): Check {
+  const at = appKeyOf(cmd);
+  const def = canonical(defaultKeyOf(cmd, "key", o.os) ?? "", o.os);
+  const was = def ? parseChord(def) : null;
+  if (!at || !was || at.row.fixed) return { kind: "invalid", reason: "This key cannot be changed." };
+  if (c === bindingOf(overrides, cmd, "key", o)) return { kind: "same", chord: c };
+  const main = o.os === "mac" ? "⌘ or ⌃" : "Ctrl";
+  const held = parsed.mods.some((m) => m !== "Shift"), wasHeld = was.mods.some((m) => m !== "Shift");
+  if (parsed.mods.includes("Hyper")) return { kind: "invalid", reason: "The Hyper key is for Mini's own actions. Pick another key." };
+  if (parsed.key === "Escape") return { kind: "invalid", reason: "Esc closes dialogs and menus everywhere. Pick another key." };
+  if (c !== def && !/^F\d+$/.test(parsed.key)) {
+    if (!held && wasHeld) return { kind: "invalid", reason: `Add ${main}, so typing never sets it off.` };
+    if (!held && MOVES.has(parsed.key)) return { kind: "invalid", reason: "That key moves around or confirms. Pick a letter, or add " + main + "." };
+    if (parsed.mods.includes("Alt") && !parsed.mods.some((m) => m === "Mod" || m === "Ctrl" || m === "Super") && !was.mods.includes("Alt")) return { kind: "invalid", reason: `${o.os === "mac" ? "⌥ on its own types characters" : "Alt with a key opens menus"}. Add ${main}.` };
+  }
+  if (c !== def) {
+    const res = reservedChords(o.os).find((x) => x.chord === c && x.owner !== BROWSER) ?? (o.os !== "mac" && parsed.mods.includes("Super") ? superKept(c, o.os) : undefined);
+    if (res) return { kind: "reserved", ...res };
+  }
+  const other = appBindings(overrides, at.app, o.os).find((b) => b.chord === c && b.cmd !== cmd);
+  if (other) return { kind: "taken", chord: c, by: { cmd: other.cmd, slot: "key" }, ...(appKeyOf(other.cmd)?.row.fixed ? { kept: true } : {}) };
+  // Mini's own keys work inside an app too: the app would take this one from the whole window.
+  const shell = c === def ? undefined : bindings(overrides, o).find((b) => b.chord === c);
+  return shell ? { kind: "taken", chord: c, by: { cmd: shell.cmd, slot: shell.slot }, kept: true } : { kind: "ok", chord: c };
+}
 
 /**
  * What recording `chord` for `cmd`'s `slot` would do: fine, already its key, not a chord Mini takes, the system's or
@@ -480,6 +546,7 @@ export function checkChord(chord: string, cmd: string, slot: Slot, overrides: Ov
   const c = canonical(chord, o.os);
   const parsed = c ? parseChord(c) : null;
   if (!c || !parsed) return { kind: "invalid", reason: "That key cannot start an action." };
+  if (isAppKey(cmd)) return checkAppChord(c, parsed, cmd, overrides, o);
   const mods = new Set(parsed.mods);
   const fkey = /^F\d+$/.test(parsed.key);
   const main = o.os === "mac" ? "⌘ or ⌃" : "Ctrl";
@@ -488,7 +555,7 @@ export function checkChord(chord: string, cmd: string, slot: Slot, overrides: Ov
   if (!fkey && !mods.has("Hyper") && !mods.has("Mod") && !mods.has("Ctrl") && !mods.has("Super") && mods.has("Alt")) return { kind: "invalid", reason: o.os === "linux" ? "Alt on its own opens menus and moves windows. Add Ctrl or Hyper." : `${o.os === "mac" ? "⌥ on its own types characters, and holding it shows the command behind an action" : "Alt with a key opens menus"}. Add ${main} or Hyper.` };
   if (parsed.key === "Escape" && !mods.has("Hyper")) return { kind: "invalid", reason: "Esc closes dialogs and menus everywhere. Pick another key." };
   if (bindingOf(overrides, cmd, slot, o) === c) return { kind: "same", chord: c };
-  const res = reservedChords(o.os).find((x) => x.chord === c) ?? (o.os !== "mac" && mods.has("Super") && !mods.has("Hyper") ? { chord: c, owner: o.os === "windows" ? "Windows" : "your desktop", note: o.os === "windows" ? "The system keeps the Windows and Super key chords." : "The desktop keeps the Super key for its own shortcuts." } : undefined);
+  const res = reservedChords(o.os).find((x) => x.chord === c) ?? (o.os !== "mac" && mods.has("Super") && !mods.has("Hyper") ? superKept(c, o.os) : undefined);
   // The key an action comes with can always be given back to it (Reopen closed pane shares the Browser's own).
   if (res && c !== canonical(defaultKeyOf(cmd, slot, o.os) ?? "", o.os)) return { kind: "reserved", ...res };
   const other = bindings(overrides, o).find((b) => b.chord === c && !(b.cmd === cmd && b.slot === slot));
@@ -508,6 +575,10 @@ export interface CatalogEntry {
   group: string;
   /** Where its Hyper chord appears on the map of the window. */
   target: MapTarget;
+  /** The app whose own key it is. */
+  app?: string;
+  /** Listed, and not changeable. */
+  fixed?: true;
 }
 
 export type MapTarget = { kind: "window" } | { kind: "sidebar" } | { kind: "band" } | { kind: "pane"; index: number };
@@ -581,6 +652,36 @@ export function buildCatalog(palette: readonly CommandLike[], runnable: (name: s
   out.sort((a, b) => GROUP_ORDER.indexOf(a.group) - GROUP_ORDER.indexOf(b.group));
   for (const a of [...apps].sort((x, y) => x.name.localeCompare(y.name))) {
     out.push({ cmd: `open:${a.id}`, title: `Open ${a.name}`, sub: "In a pane", keywords: [a.name, a.id, "app", "open"], group: a.name, target: { kind: "window" } });
+  }
+  return out;
+}
+
+/** The keys of the apps' own, for the apps that are here: each app's rows go under its name, after "Open <app>". */
+export function appEntries(apps: readonly { id: string; name: string }[]): CatalogEntry[] {
+  return [...apps].sort((x, y) => x.name.localeCompare(y.name)).flatMap((a) => (Object.hasOwn(APP_KEYS, a.id) ? APP_KEYS[a.id]! : []).map((r): CatalogEntry => ({
+    cmd: appKeyCommand(a.id, r.id), title: r.title, ...(r.note ? { sub: r.note } : {}), keywords: [a.name, ...(r.words ? [r.words] : [])], group: a.name, target: { kind: "window" }, app: a.id, ...(r.fixed ? { fixed: true as const } : {}),
+  })));
+}
+
+/**
+ * Keys nothing uses yet for `cmd`, near the one that was wanted: the same key with other modifiers first, then letters of its name
+ * with the modifiers its own key has. At most `n`.
+ */
+export function freeChords(cmd: string, title: string, wanted: string, overrides: Overrides, o: BindOpts, n = 3): string[] {
+  const w = parseChord(wanted), def = parseChord(defaultKeyOf(cmd, "key", o.os) ?? "Mod+K");
+  if (!w) return [];
+  const bare = isAppKey(cmd) && !def?.mods.some((m) => m !== "Shift");
+  const holds: Mod[][] = [...(bare ? [[], ["Shift"]] as Mod[][] : []), ["Mod"], ["Mod", "Shift"], ...(o.os === "mac" ? [["Ctrl", "Mod"], ["Ctrl", "Shift"]] as Mod[][] : []), ["Mod", "Alt"], ["Mod", "Alt", "Shift"]];
+  const letters = [...new Set(title.toUpperCase().replace(/[^A-Z]/g, ""))];
+  const tries = [...holds.map((m) => [...m, w.key]), ...letters.flatMap((l) => holds.slice(0, bare ? 2 : 3).map((m) => [...m, l]))];
+  const out: string[] = [];
+  for (const t of tries) {
+    const c = checkChord(t.join("+"), cmd, "key", overrides, o);
+    if (c.kind !== "ok" || out.includes(c.chord)) continue;
+    // One of Mini's own keys is no use where an app takes it first.
+    if (!isAppKey(cmd) && appKeysOn(c.chord, overrides, o.os).length) continue;
+    out.push(c.chord);
+    if (out.length === n) break;
   }
   return out;
 }
