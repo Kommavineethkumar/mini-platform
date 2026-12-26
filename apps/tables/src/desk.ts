@@ -12,7 +12,7 @@ import { answer, csvBytes, find, fits, holdsAnything, keep, type Making, newTabl
 import { filtersTo, questionTo } from "./shifted";
 import { packLook, PLAIN, renamed, type Look } from "./views/look";
 import { keptBy, savedAs } from "./works";
-import { basename, folderOf, joinPath, requireTable, wrongKind } from "./policy";
+import { basename, folderOf, isTablePath, joinPath, requireTable, wrongKind } from "./policy";
 import { copyFailure, count, goneButKept, openFailure, saveFailure, type Failure } from "./words";
 
 /** What is being said to the person about the last thing they asked. */
@@ -616,14 +616,19 @@ if (d.path === f.path || (this.find(d.path)?.status ?? "failed") !== "failed" ||
   /** A CSV file of its own beside a table. */
   async saveBeside(f: OpenFile, name: string, csv: string, what: string): Promise<boolean> {
     if (this.folderTaken) return false;
-    const folder = folderOf(f.path), bytes = new TextEncoder().encode(csv);
+    const r = await this.writeBeside(f, name, new TextEncoder().encode(csv), what);
+    if (!r.ok) this.d.toastError(r.words);
+    return r.ok;
+  }
+  /** A new file of any kind beside a table. A name that is taken gets a number: nothing is ever written over. */
+  async writeBeside(f: OpenFile, name: string, bytes: Uint8Array, what: string): Promise<{ ok: true; name: string } | { ok: false; words: string }> {
+    const folder = folderOf(f.path);
     for (let n = 1; n <= 50; n++) {
       const as = another(name, n), r = await writeNew(this.d.disk, joinPath(folder, as), bytes);
-      if (r.ok) { this.d.toast(`Saved as ${as}`, "Open it", () => { void this.open(joinPath(folder, as)); }); return true; }
-      if (r.why !== "exists") { this.d.toastError(copyFailure(as, r)); return false; }
+      if (r.ok) { if (isTablePath(as)) this.d.toast(`Saved as ${as}`, "Open it", () => { void this.open(joinPath(folder, as)); }); else this.d.toast(`Saved as ${as}`); return { ok: true, name: as }; }
+      if (r.why !== "exists") return { ok: false, words: copyFailure(as, r) };
     }
-    this.d.toastError(`There are many ${what} with this name already. Remove some and try again.`);
-    return false;
+    return { ok: false, words: `There are many ${what} with this name already. Remove some and try again.` };
   }
 
   scrolled(top: number, left: number): void {

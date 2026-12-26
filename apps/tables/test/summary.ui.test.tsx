@@ -106,6 +106,23 @@ describe("the summary", () => {
     expect(words(at(names().length, 1))).toBe("100%");
     expect(all("thead tr")).toHaveLength(2);
   });
+  it("goes out as a file beside the table, as the rows on screen or as the summary, and never over another", async () => {
+    await open(SPENT);
+    await act(async () => { desk().setLook("table"); desk().setOnly([{ column: 1, is: "any", values: ["Food"] }]); desk().setSort({ column: 3, down: true }); });
+    await press(named("More"));
+    expect(all('[role="menuitem"]').length).toBeLessThanOrEqual(10);
+    await press(all('[role="menuitem"]').find((b) => words(b).startsWith("Export or print")));
+    expect(words(one(".out-says"))).toMatch(/^\d+ rows and 5 columns, in the order on screen\. \d+ rows are left out, as on screen\.$/);
+    drawn("out");
+    await press(all("label").find((l) => words(l).startsWith("CSV"))?.querySelector("input"));
+    host.put("spent summary.csv", "mine");
+    await press(all('[role="radio"], [role="tab"]').find((b) => words(b) === "Its summary"));
+    await press(named("Save file")); await wait(60);
+    expect(host.text("spent summary.csv")).toBe("mine");
+    expect(host.text("spent summary 2.csv")).toMatch(/^Category,Jan 2026,/);
+    expect(host.toasts.at(-1)).toMatchObject({ text: "Saved as spent summary 2.csv", action: "Open it" });
+    expect(one('[role="dialog"]')).toBeNull();
+  });
   it("has words for a table without rows", async () => {
     await open("Name,Amount\n");
     expect(words(one(".center"))).toContain("There are no rows to put together yet.");
