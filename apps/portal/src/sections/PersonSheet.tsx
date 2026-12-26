@@ -17,6 +17,8 @@ import { bare, fmtDate } from "../util";
 import type { OrgTask, Person } from "../types";
 import { BetweenYou } from "./BetweenYou";
 import { EditProfile } from "./EditProfile";
+import { GiveThanks } from "./GiveThanks";
+import { ProfileThanks, useProfileThanks } from "./ProfileThanks";
 import { ProfileCard } from "./ProfileCard";
 import { openBoard } from "./Projects";
 import { StatusSays } from "./StatusSays";
@@ -32,7 +34,9 @@ export function PersonSheet({ person, people, onOpen, onClose, onSaved, access, 
   const org = bare(s.org.id);
   // A guest is told nothing of others here, so nothing is asked.
   const own = useResource(() => profileApi.profile(s.account, org, person.userId), [s.account, org, person.userId], s.role === "guest" && !self, ["members"]);
-  const [editing, setEditing] = useState(false);
+  const [editing, setEditing] = useState(false), [thanking, setThanking] = useState(false);
+  const thanked = useProfileThanks(person, s.role !== "guest" || self);
+  const canThank = !self && !!thanked.page?.canGive && s.people.some((p) => p.userId === person.userId);
   const mayTitle = s.isAdmin || self;
   const mayManager = s.isAdmin;
   const savedTitle = person.title ?? "";
@@ -115,10 +119,11 @@ export function PersonSheet({ person, people, onOpen, onClose, onSaved, access, 
       footer={mayTitle ? <>{leaving}<span style={{ flex: 1 }} /><Button onClick={close}>Close</Button><Button kind="primary" disabled={busy || !changed || tooLong} onClick={save}>Save {self ? "your details" : "changes"}</Button></> : <Button onClick={close}>Close</Button>}>
       <StatusSays s={s} id={person.userId} name={person.name} people={people} cover={cover} />
       <ProfileCard profile={own.data ?? brief} self={self} loading={own.loading && !!brief?.updatedAt} />
-      {(canMessage || person.email || (self && own.data)) && (
+      {(canMessage || canThank || person.email || (self && own.data)) && (
         <div class="portal-toolbar">
           {self && own.data && <Button size="sm" icon="edit" onClick={() => setEditing(true)}>Edit your profile</Button>}
           {canMessage && <Button size="sm" icon="mail" onClick={message}>Message</Button>}
+          {canThank && <Button size="sm" icon="star" onClick={() => setThanking(true)}>Say thanks</Button>}
           {person.email && <CopyButton text={person.email} label="Copy email address" />}
         </div>
       )}
@@ -131,6 +136,7 @@ export function PersonSheet({ person, people, onOpen, onClose, onSaved, access, 
       {access}
       {/* Your own work is on Home, and a guest is given names only. */}
       {!self && s.role !== "guest" && <BetweenYou person={person} onOpen={openTask} />}
+      <ProfileThanks list={thanked} name={person.name} self={self} />
       <Section title="Teams">
         {(person.teams ?? []).length === 0 ? <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Not in a team you can see.</div> : (
           <ul class="portal-list" aria-label={`${person.name}'s teams`}>
@@ -160,6 +166,7 @@ export function PersonSheet({ person, people, onOpen, onClose, onSaved, access, 
         </Section>
       )}
     </Sheet>
+    {thanking && <GiveThanks start={{ to: [person.userId] }} onClose={() => setThanking(false)} onGiven={() => void thanked.reload()} />}
     {editing && <EditProfile onClose={() => setEditing(false)} onSaved={async (p) => { own.set(p); await onSaved(); }} />}
     </>
   );

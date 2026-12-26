@@ -13,7 +13,7 @@ function navEntry(role: string, id: string) {
 }
 
 const ORG = [
-  "Home: home", "Messages: messages", "Projects: projects", "People: people, workspaces",
+  "Home: home", "Messages: messages", "Projects: projects", "People: people, workspaces, thanks",
   "Library: shared, knowledge, teambots", "Requests: requests", "Agent work: controlroom, jointruns, compute, rollouts",
 ];
 const ADMIN = [
@@ -92,7 +92,7 @@ describe("the nav by role", () => {
   });
   it("tab labels are the sections' own labels", () => {
     const tabs = (id: string) => navEntry("admin", id).sections.map((s) => s.label);
-    expect(tabs("people")).toEqual(["People", "Workspaces"]);
+    expect(tabs("people")).toEqual(["People", "Workspaces", "Thanks"]);
     expect(tabs("library")).toEqual(["Shared", "Knowledge", "Team bots"]);
     expect(tabs("agentwork")).toEqual(["Agent runs", "Runs with partners", "Shared compute", "App rollouts"]);
     expect(tabs("access")).toEqual(["Members", "Offboarding", "Groups and roles", "Devices"]);

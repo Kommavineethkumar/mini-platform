@@ -4,6 +4,7 @@
 mod knowledge;
 pub mod message_later;
 pub mod message_polls;
+pub mod thanks;
 mod p32_doc_review;
 
 mod p34_check_digest;
@@ -1571,6 +1572,8 @@ CREATE INDEX IF NOT EXISTS listing_notices_inbox ON listing_notices(org_id, reci
     // A person's own messages that wait for their time, and the ones they saved (docs/design/collaboration-framework.md).
     Migration { name: "messages_later", hooks: &[], sql: message_later::LATER },
     Migration { name: "messages_saved", hooks: &[], sql: message_later::SAVED },
+    // Thanks between people (docs/PORTAL_API.md, "Thanks").
+    Migration { name: "thanks", hooks: &[], sql: thanks::SCHEMA },
     // What somebody asked their teammates to look at, for the inbox's "Waiting on others" (`org_notifications_look`).
     Migration { name: "looks_asked", hooks: &[notifications_shape], sql: "SELECT 1;" },
     // Tasks a team deleted, kept for 30 days so they can be brought back (docs/design/shared-history.md § Board).

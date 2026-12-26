@@ -3,7 +3,7 @@
 // The rows are the Portal's own (`GET /orgs/{org}/notifications`); nothing here invents a notification type.
 
 import * as MINI from "@mini/types/appIds";
-import { addressParts, appNotificationWords, isAppNotification, isOwnNotice, notificationWords, type AppNotification, type Context, type ContextsTree, type OrgNotification } from "@mini/types";
+import { addressParts, appNotificationWords, isAppNotification, isOwnNotice, isThanks, notificationWords, type AppNotification, type Context, type ContextsTree, type OrgNotification } from "@mini/types";
 import { conversationPhrase, parseDiscussionTitle } from "@mini/types/itemDiscussion";
 import type { ItemLink } from "@mini/types/itemLink";
 import { askedOf, asksHowOf, handedOver, isQuestion, linkedIn, outcomeOf, requestIn, saidIn, type Asked, type Outcome } from "./inboxAnswerLogic";
@@ -64,13 +64,16 @@ export const bare = (id: string | null | undefined): string => (id ? id.slice(id
 
 export const itemKey = (account: string, org: string, id: string): string => `${account}\u0000${org}\u0000${id}`;
 
+/** A row that is said as it is: what its words may ask or hand over was not said to the reader there. */
+const plain = (n: InboxNote): boolean => isOwnNotice(n) || isThanks(n);
+
 /**
  * The work a notification is about, within its account and organisation: the task (its assignment, its review request,
  * mentions in its comments and its bot work), the conversation (mentions in its messages), or the app (shared, asked about, answered). Rows group by it.
  */
 export function workKey(item: InboxItem): string {
   const n = item.note;
-  return `${item.account}\u0000${item.org}\u0000${isAppNotification(n) ? `app:${n.kind}:${n.packageId}` : n.kind === "message" ? (isOwnNotice(n) ? `own:${n.id}` : `conversation:${n.conversationId}`) : `task:${n.taskId}`}`;
+  return `${item.account}\u0000${item.org}\u0000${isAppNotification(n) ? `app:${n.kind}:${n.packageId}` : n.kind === "message" ? (plain(n) ? `own:${n.id}` : `conversation:${n.conversationId}`) : `task:${n.taskId}`}`;
 }
 
 /** A mention in a Canvas room's chat: the channel Canvas keeps for the room (`canvas:<room>`, apps/canvas/src/chat.ts). */
@@ -91,7 +94,7 @@ export function leadsTo(n: InboxNote, words?: NoteWords): ItemLink | null {
 export function waitsOnMe(n: InboxNote, me: string | undefined): boolean {
   if (isAppNotification(n)) return n.kind === "app_review";
   switch (n.kind) {
-    case "message": case "task": return isOwnNotice(n) || handedOver(n, me) !== null || ["returned", "stuck"].includes(outcomeOf(n, me)?.came ?? "") || askedOf(n, me) !== null || asksHowOf(n, me);
+    case "message": case "task": return isOwnNotice(n) || (!isThanks(n) && (handedOver(n, me) !== null || ["returned", "stuck"].includes(outcomeOf(n, me)?.came ?? "") || askedOf(n, me) !== null || asksHowOf(n, me)));
     case "task_assigned": return addressParts(n.assignee)?.kind !== "bot"; // their bot's task is the bot's to do
     case "task_work": return n.state === "waiting_owner";
     case "assigned_plan_revision_decided": case "assigned_plan_successor_decided": return false; // an answer they waited for
@@ -121,7 +124,7 @@ export interface NoteWords {
 export function noteTitle(it: InboxItem, words?: NoteWords): string {
   const n = it.note;
   const kept = n.kind === "message" ? words?.item(it)?.trim() || conversationPhrase(n.title, words?.app) : null;
-  return kept || n.title?.trim() || (isAppNotification(n) ? "an app" : n.kind === "message" ? (n.why === "unsent" ? "a conversation" : "a message") : "a task");
+  return kept || n.title?.trim() || (isAppNotification(n) ? "an app" : n.kind === "message" ? (n.why === "unsent" || n.why === "thanks" ? "a conversation" : "a message") : "a task");
 }
 
 export function toItems(account: string, org: string, orgName: string, notes: readonly InboxNote[]): InboxItem[] {
@@ -213,7 +216,7 @@ export function view(tree: ContextsTree | null, all: readonly InboxItem[], now: 
   const fresh = all.filter((i) => i.note.readAt === null);
   // What a teammate has, took back or finished since is with them: an older "gave back" or hand-over under it asks for nothing any more.
   // One who was stuck and says since that it is on track is not stuck any more; what else they asked still stands.
-  const cameOf = (i: InboxItem) => (isAppNotification(i.note) || isOwnNotice(i.note) ? undefined : outcomeOf(i.note, words?.me?.(i.account))?.came);
+  const cameOf = (i: InboxItem) => (isAppNotification(i.note) || plain(i.note) ? undefined : outcomeOf(i.note, words?.me?.(i.account))?.came);
   const since = (...came: Outcome["came"][]) => Math.max(0, ...all.filter((i) => came.includes(cameOf(i) as Outcome["came"])).map((i) => i.note.createdAt));
   const settled = since("taken", "retaken", "finished"), going = since("track", "slow");
   const open = fresh.filter((i) => i.note.createdAt >= settled && !(cameOf(i) === "stuck" && i.note.createdAt < going));
@@ -223,10 +226,10 @@ export function view(tree: ContextsTree | null, all: readonly InboxItem[], now: 
   const n = item.note;
   const me = words?.me?.(item.account);
   const { who, action: did } = isAppNotification(n) ? appNotificationWords(n) : notificationWords(n);
-  const came = isAppNotification(n) || isOwnNotice(n) ? undefined : outcomeOf(n, me)?.came;
-  const asks = isAppNotification(n) || isOwnNotice(n) ? undefined : askedOf(n, me)?.asks;
-  const request = isAppNotification(n) || isOwnNotice(n) ? null : requestIn(n);
-  const action = request ? `asks you to ${request.to}` : came ? CAME[came] : asks ? ASKS[asks] : isAppNotification(n) || isOwnNotice(n) ? did : handedOver(n, me) ? "handed you" : isQuestion(n) ? "asked you in" : did;
+  const came = isAppNotification(n) || plain(n) ? undefined : outcomeOf(n, me)?.came;
+  const asks = isAppNotification(n) || plain(n) ? undefined : askedOf(n, me)?.asks;
+  const request = isAppNotification(n) || plain(n) ? null : requestIn(n);
+  const action = request ? `asks you to ${request.to}` : came ? CAME[came] : asks ? ASKS[asks] : isAppNotification(n) || plain(n) ? did : handedOver(n, me) ? "handed you" : isQuestion(n) ? "asked you in" : did;
   const via = action === "handed you" ? words?.via?.(item)?.trim() : n.kind === "task_assigned" && typeof n.via === "string" ? n.via.trim() : undefined, by = via ? `${who} via ${via}` : who;
   const said = isAppNotification(n) ? undefined : saidIn(n, me);
   const title = request?.what ?? noteTitle(item, words);
@@ -291,6 +294,7 @@ export function targetOf(item: InboxItem): OpenTarget {
   // The Library with the add window for this app open. An app asked about is answered in a window of its own (`openInboxItem`).
   if (isAppNotification(n)) return n.kind === "app_decided" ? { appId: BUILDER_APP, viewId: "main", params: {}, context }
     : { appId: "core", viewId: "library", params: { tab: "apps", add: n.packageId, from: n.sender }, context };
+  if (isThanks(n)) return { appId: PORTAL_APP, viewId: "main", params: { section: "thanks", thanks: n.id } };
   if (n.kind === "message" && n.why === "unsent") return { appId: PORTAL_APP, viewId: "main", params: { section: "messages", waiting: "1" } };
   if (n.kind === "message" && isCanvasChat(n) && context) {
     return { appId: CANVAS_APP, viewId: "main", context, params: { chat: true, conversation: n.conversationId, message: n.messageId } };

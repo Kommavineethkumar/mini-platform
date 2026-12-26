@@ -2151,6 +2151,27 @@ impl EventHub {
         });
     }
 
+    /// `thanks.changed`: a thanks came, was taken back, or changed on a profile. It says that and nothing else, to whoever may
+    /// see it and to the people it thanks.
+    pub(crate) fn publish_thanks_changed(&self, n: crate::service::thanks::ThanksNews) {
+        // Somebody thanked who is not reached with the others is a guest, told on their own.
+        let own = n.people.into_iter().map(|owner| Audience::Owner { scope: Box::new(Audience::Org), owner });
+        for audience in std::iter::once(n.audience).chain(own) {
+            self.publish(Draft {
+                org_id: n.org.clone(),
+                kind: "thanks.changed",
+                audience,
+                at: now_ms(),
+                actor_id: None,
+                target_kind: std::borrow::Cow::Borrowed("org"),
+                target_id: n.org.clone(),
+                workspace_id: None,
+                project_id: None,
+                data: json!({}),
+            });
+        }
+    }
+
     /// `message.created`: numbered, published by the route after its transaction committed (messages are not audited).
     pub fn publish_message_created(&self, d: MessageDraft) {
         self.publish_about_message("message.created", d);

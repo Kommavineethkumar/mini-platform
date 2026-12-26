@@ -368,6 +368,17 @@ Added 2026-12-26. "Saved" in the "Add to…" form keeps a message in the person'
 - The list follows the message: it reads as it does now after a correction, and once it was taken back or can no longer be read, only its place is left, to be taken out.
 - Pinning is for everyone in a conversation, saving for oneself.
 
+### Thanks
+
+Added 2026-12-26. People thank each other in a few words, and the page "Thanks" under People keeps it (`apps/portal/src/sections/Thanks.tsx`, `ThanksCard.tsx`, `GiveThanks.tsx`, `ProfileThanks.tsx`; the portal's side is `crates/mini-portal/src/service/thanks.rs`, the routes are in docs/PORTAL_API.md, "Thanks").
+
+- It is given on that page, from somebody's profile, or from "React" on a message they wrote. The form asks who, a picture, the words and who can see it, and shows the card as it will stand.
+- Who can see it is everyone in the organisation, one workspace, or, from a message, the people of that conversation, which is what is chosen first there. Somebody who cannot open that place never sees it, and which message it was about is shown only to those who can read that message.
+- Whoever is thanked is told in the inbox. It asks for nothing, so it does not count as waiting on them.
+- The writer can take it back. A person thanked can take it off their own profile, with Undo, and put it back; the page keeps it.
+- Nothing counts: no totals, no lists of who has most, no points. That is on purpose, since a number would make it a contest.
+- It is not the thanks in Check-ins, which answers a line of a check-in and is seen where check-ins are.
+
 ### Words not sent yet
 
 What somebody has written in a conversation and not sent stays with that conversation: the words, the subject, the tasks and
