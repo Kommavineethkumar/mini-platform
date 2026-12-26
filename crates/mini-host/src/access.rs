@@ -233,21 +233,21 @@ pub fn asked_here(r: &ApprovalRequest) -> bool {
     r.kind == RequestKind::Capability && r.detail["accessAsk"] == true
 }
 
-/// What the person can answer: no, once (where one call is a thing), or for a while. By the person only.
+/// What the person can answer on the card: no, or once (where one call is a thing), by the person only. How long is chosen on the
+/// app's page in the Library, where its whole reach is shown, and that yes answers the app too (`ask`).
 pub fn check_decision(r: &ApprovalRequest, decision: Decision, by: &str) -> MiniResult<()> {
     if !asked_here(r) || decision == Decision::Deny {
         return Ok(());
     }
     let once = r.capability.as_deref().is_some_and(|c| ONCE.contains(&c));
-    let ok = by == "user" && matches!((decision, once), (Decision::AllowOnce, true) | (Decision::AllowAlways, _));
-    if ok {
+    if by == "user" && once && decision == Decision::AllowOnce {
         return Ok(());
     }
-    Err(MiniError::invalid("Allow this for a while, or say no.").with_detail(json!({ "reason": "not_offered" })))
+    Err(MiniError::invalid("Allow this on the app's page in the Library, or say no.").with_detail(json!({ "reason": "not_offered" })))
 }
 
-/// The person answered: write it down. `ms` is how long a yes lasts, already held to the longest for its risk.
-pub fn decided(state: &HostState, r: &ApprovalRequest, ms: Option<i64>) -> MiniResult<()> {
+/// The person answered on the card: write it down. No answer there makes a grant.
+pub fn decided(state: &HostState, r: &ApprovalRequest) -> MiniResult<()> {
     let (Some(id), Some(cap)) = (r.app_id.as_deref(), r.capability.as_deref()) else { return Ok(()) };
     let scope: Scope = serde_json::from_value(r.detail["scope"].clone()).map_err(|_| MiniError::internal("The request names no install."))?;
     let k = key(id, cap);
@@ -258,21 +258,13 @@ pub fn decided(state: &HostState, r: &ApprovalRequest, ms: Option<i64>) -> MiniR
         return Ok(());
     }
     held(&state.access.quiet).remove(&k);
-    match r.decision {
-        Some(Decision::AllowOnce) => {
-            let app = state.store.app_get(id, &scope)?.ok_or_else(|| MiniError::not_found("That app is not installed."))?;
-            // The copy that asked, not one that took its place while the card was up.
-            if r.detail["sha256"] == json!(app.sha256) && ONCE.contains(&cap) && app.manifest.declares(cap).is_some() {
-                state.access.allow_once(&app, cap);
-                tell_once(state, id, cap);
-            }
+    if r.decision == Some(Decision::AllowOnce) {
+        let app = state.store.app_get(id, &scope)?.ok_or_else(|| MiniError::not_found("That app is not installed."))?;
+        // The copy that asked, not one that took its place while the card was up.
+        if r.detail["sha256"] == json!(app.sha256) && ONCE.contains(&cap) && app.manifest.declares(cap).is_some() {
+            state.access.allow_once(&app, cap);
+            tell_once(state, id, cap);
         }
-        Some(Decision::AllowAlways) => {
-            let ms = ms.ok_or_else(|| MiniError::internal("This yes has no end."))?.clamp(SHORTEST_MS, LONGEST_MS);
-            apps::allow_capability_in(state, id, Some(&scope), cap, Some(now_ms() + ms))?;
-            tell(state, id, cap, true);
-        }
-        _ => {}
     }
     Ok(())
 }
@@ -327,20 +319,30 @@ async fn ask(state: &S, app: &InstalledApp, cap: &str, reason: &str) -> MiniResu
     (c.what.text, c.what.sub, c.what.unknown, c.what.source) = (cut(&capitalised(what), 60), None, None, mini_contract::card::CellSource::Mini);
     c.because = Some(CardBecause { text: format!("{} says: “{reason}”", cut(name, 40)), by: "app".into() });
     (c.undo.text, c.undo.sub, c.undo.unknown) = ("You can take it back".into(), Some("Any time, on its page in the Library".into()), None);
-    let once = ONCE.contains(&cap);
-    let offer = |id, decision, label: &str, primary: bool, ends: bool| Offer {
-        id, decision, label: label.into(), bound: None, primary: primary.then_some(true),
-        default_expiry_ms: ends.then_some(DAY_MS), max_expiry_ms: ends.then_some(LONGEST_MS),
+    c.undo.state = mini_contract::card::UndoState::Undoable;
+    let offer = |id, decision, label: &str, primary: bool| Offer {
+        id, decision, label: label.into(), bound: None, primary: primary.then_some(true), default_expiry_ms: None, max_expiry_ms: None,
     };
-    c.offers = vec![offer(OfferId::Deny, Decision::Deny, "Don't allow", false, false)];
-    if once {
-        c.offers.push(offer(OfferId::Once, Decision::AllowOnce, "Allow once", true, false));
+    c.offers = vec![offer(OfferId::Deny, Decision::Deny, "Don't allow", false)];
+    if ONCE.contains(&cap) {
+        c.offers.push(offer(OfferId::Once, Decision::AllowOnce, "Allow once", true));
     }
-    c.offers.push(offer(OfferId::Always, Decision::AllowAlways, "Allow for a while…", !once, true));
     req.detail["card"] = serde_json::to_value(c).map_err(|e| MiniError::internal(e.to_string()))?;
     let req = dispatch::create_request(state, req)?;
     let _withdraw = dispatch::WithdrawOnDrop::new(state, &req.id);
-    let answer = dispatch::wait_request(state, &req.id, WAIT_MS).await?;
+    let mut looks = state.taken.subscribe();
+    let wait = dispatch::wait_request(state, &req.id, WAIT_MS);
+    tokio::pin!(wait);
+    let answer = loop {
+        tokio::select! {
+            answer = &mut wait => break answer?,
+            // Allowed on the app's page meanwhile: the question is over, and the card goes with it.
+            _ = looks.changed() => {
+                let now = standing(state, app, cap)?;
+                if now["state"] != "off" { return Ok(now) }
+            }
+        }
+    };
     let mut out = standing(state, app, cap)?;
     if out["state"] == "off" {
         out["answer"] = json!(if answer.status == RequestStatus::Denied { "no" } else { "none" });

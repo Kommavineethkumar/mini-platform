@@ -2468,7 +2468,7 @@ export function App() {
     if (!mounted.current) return;
     setAskingFolder(false);
     if (!now) setAskSays("Mini could not ask. Open Files' page in the Library to allow it.");
-    else if (now.state === "once") setAskSays("Files needs the folder for as long as it shows it. Choose Allow for a while, or allow it in the Library.");
+    else if (now.state === "once") setAskSays("Files needs the folder for as long as it shows it. Press Allow again and choose for how long.");
     else if (!now.ok) setAskSays(accessSays(now));
   };
   // The banner fold closes again once only one banner is left.

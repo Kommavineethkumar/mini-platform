@@ -1551,7 +1551,7 @@ A capability is allowed until the person takes it back, until a time, or for one
 | Endpoint | Who | What |
 | --- | --- | --- |
 | `GET /access?capability=` | an app's own open view | `{state, until?, canAsk, askAgainAt?}` |
-| `POST /access/ask {capability, reason}` | an app's own open view on this computer | Raises a `capability` request (`detail.accessAsk`) whose card quotes `reason` as the app's (`because.by: "app"`), and answers as above, with `answer: "no" \| "none"`. Only what the manifest declares and a card may decide; one at a time; not again for an hour after a no, a day after two. |
+| `POST /access/ask {capability, reason}` | an app's own open view on this computer | Raises a `capability` request (`detail.accessAsk`) whose card quotes `reason` as the app's (`because.by: "app"`) and gives only no or one call, and answers as above, also when it is allowed on the app's page meanwhile, with `answer: "no" \| "none"`. Only what the manifest declares and a card may decide; one at a time; not again for an hour after a no, a day after two. |
 | `GET /apps/{id}/access` | S | `{uses: [{capability, last, agent?, week, month, days}], once: [{capability, until}]}`: counts by day for 30 days, on this device only |
 | `DELETE /apps/{id}/access/{capability}` | S | Takes back a yes for one call that was not used |
 

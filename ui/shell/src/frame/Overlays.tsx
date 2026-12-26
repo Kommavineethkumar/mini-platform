@@ -76,6 +76,8 @@ import { useStainCopies } from "./useStainCopies";
 import { decidedLedgerAction } from "./decidedLedger";
 import { useStainPlaces } from "./useStainPlaces";
 import { readStainPlaces, rereadStainPlaces } from "../state/stainPlaces";
+import { howLongAsked } from "../pages/library/accessUse";
+import { takenLibraryParams } from "../state/widgetsTaken";
 import "./toastRow.css";
 
 // ---------------------------------------------------------------- occlusion snapshots (CONTRACT § 5)
@@ -202,7 +204,9 @@ export function requestToasts(tide = false, now = Date.now(), cells = false): St
       // fit, the toast offers Review, whose card shows them, as it does for a cell that does not fit.
       const words = !seen.reduced && card?.preview?.kind === "text" ? card.preview.text.trim() : "";
       const fit = !words || (!card?.preview?.more && wordsFit(words));
-      const quick = seen.inPlace && !!card && inPlace(card) && r.kind !== "install" && r.kind !== "update" && (!cells || !!line) && fit;
+      // An app asking for its own access says why, in its words, right here. The yes is on the card, where how long is chosen.
+      const why = !seen.reduced && card?.because?.by === "app" ? card.because.text : "";
+      const quick = !why && seen.inPlace && !!card && inPlace(card) && r.kind !== "install" && r.kind !== "update" && (!cells || !!line) && fit;
       // The guard shows: Approve is disabled until it may act (TRUST-SPEC 5.10), so a press is never taken and dropped.
       // `approve` still checks the clock itself, for a press that lands before the stack has drawn the button disabled.
       const guarded = cells && !guardArmed(r.id, now);
@@ -227,7 +231,7 @@ export function requestToasts(tide = false, now = Date.now(), cells = false): St
         id: `req:${r.id}`, kind: "needs", icon: r.kind === "agent_connect" ? "link" : "agent", attention: true,
         text: seen.text, sub: line2,
         actions: [...goTo, ...(tide ? [...snooze, ...answer] : answer)],
-        ...(line || (quick && words) || stain ? { detail: <>{line && <TideCells line={line} />}{quick && words && <span class="toast-words" data-toast-words="">{words}</span>}{stain && <StainHint text={stain} class="toast-stain" />}</> } : {}),
+        ...(line || (quick && words) || stain || why ? { detail: <>{why && <span class="toast-words" data-toast-why="">{why}</span>}{line && <TideCells line={line} />}{quick && words && <span class="toast-words" data-toast-words="">{words}</span>}{stain && <StainHint text={stain} class="toast-stain" />}</> } : {}),
         ...(tide ? { dismissible: false } : {}),
       } satisfies StackToast;
     });
@@ -768,6 +772,11 @@ function ActionReview({ r, close }: { r: ApprovalRequest; close: () => void }) {
       footer={<>
         {hasPage && <Button kind="ghost" size="sm" onClick={() => { close(); navigate("requests"); }}>All requests</Button>}
         <span style={{ flex: 1 }} />
+        {/* An app asking for its own access: how long is chosen on its page, and a yes there answers the app too. */}
+        {card.because?.by === "app" && r.appId && r.capability && <Button disabled={busy || !armed} onClick={() => {
+          howLongAsked.value = { appId: r.appId ?? "", id: r.capability ?? "" };
+          close(); navigate("library", takenLibraryParams(r.appId ?? "", [r.capability ?? ""]));
+        }}>Choose for how long…</Button>}
         {!sheet && <ApprovalCardButtons card={card} busy={busy} armed={armed} onPick={pick} more={moreWays} onMore={() => setMoreWays(true)} />}
       </>}>
       <ApprovalCardBody card={saysTeamPlace(card, r, contexts.value)} refusal={refused.at(-1)?.text} swap={swap} kept={kept} copies={copies} places={places}

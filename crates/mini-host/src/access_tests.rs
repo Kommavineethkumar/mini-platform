@@ -131,25 +131,20 @@ async fn an_ask_carries_the_apps_own_plain_words_and_the_answer_holds() {
     let r = card_up(&fx).await;
     let c = card::of(&r).unwrap();
     assert_eq!(c.because.as_ref().map(|b| (b.text.as_str(), b.by.as_str())), Some(("Asker says: “To show your week”", "app")));
-    assert_eq!(c.offers.iter().map(|o| o.id).collect::<Vec<_>>(), [OfferId::Deny, OfferId::Once, OfferId::Always]);
+    assert_eq!(c.offers.iter().map(|o| o.id).collect::<Vec<_>>(), [OfferId::Deny, OfferId::Once]);
     // A second one waits its turn, and what a yes for a task would be is not on offer.
     assert!(ask(s, &app, "schedule", "why").await.is_err());
-    assert!(dispatch::decide(s, &r.id, Decision::AllowTask, None, None).is_err());
+    for lasting in [Decision::AllowTask, Decision::AllowAlways] {
+        assert!(dispatch::decide(s, &r.id, lasting, Some(json!({ "expiresInMs": DAY_MS })), None).is_err(), "the card gives nothing that lasts");
+    }
     dispatch::decide(s, &r.id, Decision::AllowOnce, None, None).unwrap();
     assert_eq!(t.await.unwrap().unwrap()["state"], "once");
     assert!(call(&fx, me()).await.is_ok());
     assert!(refused(call(&fx, me()).await));
 
-    let t = asks(&fx, &app, "activity.read", "again");
-    let r = card_up(&fx).await;
-    dispatch::decide(s, &r.id, Decision::AllowAlways, Some(json!({ "expiresInMs": 365 * DAY_MS })), None).unwrap();
-    let out = t.await.unwrap().unwrap();
-    assert_eq!(out["state"], "allowed");
-    assert!(out["until"].as_i64().unwrap() <= now_ms() + LONGEST_MS, "never longer than the risk allows");
-    assert!(s.store.grant_list(Some(APP)).unwrap().iter().all(|g| g.granted_by != dispatch::GRANTED_BY_REQUEST), "no yes for every install");
-    assert!(call(&fx, me()).await.is_ok());
+    assert!(s.store.grant_list(Some(APP)).unwrap().iter().all(|g| g.decision != RuleDecision::Allow), "and writes no grant");
 
-    // One call is no thing for reminders: only a while.
+    // One call is no thing for reminders: the card has only a no, and how long is chosen on the page.
     let t = asks(&fx, &app, "schedule", "why");
     let r = card_up(&fx).await;
     assert!(dispatch::decide(s, &r.id, Decision::AllowOnce, None, None).is_err());
@@ -266,4 +261,24 @@ async fn taking_files_back_ends_a_live_watch() {
     apps::access_taken(s, APP, "host.fs").unwrap();
     assert!(!changed("two"), "nothing is told after it was taken back");
     assert!(refused(watch().await));
+}
+
+/// The person allows it on the app's page while the card is still up: the app has its answer, and no card is left to answer.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_yes_on_the_apps_page_ends_the_ask() {
+    let (fx, app) = fixture(&["activity.read"]);
+    let host = fx.host.serve().await.unwrap();
+    let s = host.state.clone();
+    let asking = { let (s, app) = (s.clone(), app.clone()); tokio::spawn(async move { ask(&s, &app, "activity.read", "To show your week").await }) };
+    let card = loop {
+        if let Some(r) = s.store.request_list(Some(mini_contract::RequestStatus::Pending), 50).unwrap().into_iter().next() { break r; }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    };
+    let body = json!({ "capability": "activity.read", "forMs": 3_600_000 }).to_string().into_bytes();
+    let r = crate::portal::request("POST", format!("{}/api/v1/apps/{APP}/grants", host.url()), Some(host.shell_token.clone()), Some((body, "application/json".into()))).await.unwrap();
+    assert_eq!(r.status, 200);
+    let out = tokio::time::timeout(std::time::Duration::from_secs(10), asking).await.unwrap().unwrap().unwrap();
+    assert_eq!(out["state"], "allowed");
+    assert_ne!(s.store.request_get(&card.id).unwrap().unwrap().status, mini_contract::RequestStatus::Pending);
+    let _ = fx.dir;
 }

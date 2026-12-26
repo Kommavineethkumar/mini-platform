@@ -10,10 +10,10 @@ import { App } from "../src/App";
 import { WORKSPACE } from "../src/paths";
 
 const mocks = vi.hoisted(() => ({ write: vi.fn(), cap: vi.fn(), stat: vi.fn(), read: vi.fn(), list: vi.fn(), watch: vi.fn() }));
-const host = vi.hoisted(() => ({ listeners: new Map<string, Set<(v: unknown) => void>>(), opened: [] as unknown[] }));
+const host = vi.hoisted(() => ({ listeners: new Map<string, Set<(v: unknown) => void>>(), opened: [] as unknown[], ask: vi.fn(async (capability: string) => ({ capability, state: "off", ok: false, canAsk: false, answer: "no" })) }));
 vi.mock("../src/lang", () => ({ loadLang: async () => null }));
 vi.mock("@mini/sdk", () => ({ mini: {
-  fs: mocks, cap: mocks.cap, context: { workspace: "ws-a" }, view: {}, handle: () => () => {},
+  fs: mocks, cap: mocks.cap, access: { ask: host.ask }, context: { workspace: "ws-a" }, view: {}, handle: () => () => {},
   ui: { setTitle: () => {}, toast: () => {}, openView: (t: unknown) => { host.opened.push(t); } },
   on: (name: string, fn: (v: unknown) => void) => {
     const set = host.listeners.get(name) ?? new Set();
@@ -72,7 +72,12 @@ it("keeps the buffer and its unsaved text, stops watching, and Save says why it 
   await act(async () => { window.dispatchEvent(new Event("focus")); });
   expect(mocks.stat).not.toHaveBeenCalled();
 
-  await act(async () => { need(banner()?.querySelector("button")).click(); });
+  const press = (label: string) => act(async () => { need([...need(banner()).querySelectorAll("button")].find((b) => b.textContent?.trim() === label)).click(); });
+  // Mini's card is asked for with why; after a no the text is still there and still held.
+  await press("Allow again…");
+  expect(host.ask).toHaveBeenCalledWith("host.fs", { reason: expect.stringContaining("save the files") });
+  await vi.waitFor(() => expect(banner()?.textContent).toContain("You said no"));
+  await press("Open in Library");
   expect(host.opened).toEqual([expect.objectContaining({ app: "core", view: "library", params: expect.objectContaining({ appId: "dev.mini.editor", section: "granted" }) })]);
 });
 
@@ -126,4 +131,14 @@ it("starts over in another workspace", async () => {
   expect(banner()).not.toBeNull();
   await act(async () => { for (const fn of host.listeners.get("context") ?? []) fn({ workspace: "ws-b" }); });
   expect(banner()).toBeNull();
+});
+
+it("follows what the host says by itself: an access that ended, and one allowed for longer than a call", async () => {
+  const hostSays = (data: unknown) => act(async () => { for (const fn of host.listeners.get("app.event") ?? []) fn({ name: "access", data }); });
+  await hostSays({ capability: "host.fs", allowed: false });
+  expect(banner()).not.toBeNull();
+  await hostSays({ capability: "host.fs", allowed: true, once: true });
+  expect(banner()).not.toBeNull();
+  await hostSays({ capability: "host.fs", allowed: true });
+  await vi.waitFor(() => expect(banner()).toBeNull());
 });

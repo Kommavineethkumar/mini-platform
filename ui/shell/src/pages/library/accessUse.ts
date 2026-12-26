@@ -1,5 +1,10 @@
-// How long an access is allowed for, and what an app really used lately, in words (docs/CONTRACT.md § 3.21). Pure: no DOM, no host.
+// How long an access is allowed for, and what an app really used lately, in words (docs/CONTRACT.md § 3.21). No DOM, no host.
+import { signal } from "@preact/signals";
 import type { AppAccessUse } from "../../api/client";
+
+/** "Choose for how long…" on an app's ask: its page opens with Allow up for this. Set by the shell only and taken once; it is no param of
+ *  the page, so no app can open Allow by a link. */
+export const howLongAsked = signal<{ appId: string; id: string } | null>(null);
 
 export type HowLong = "once" | "hour" | "day" | "week" | "always";
 const HOUR = 3_600_000, DAY = 24 * HOUR;

@@ -3238,7 +3238,7 @@ export function App() {
   const askFolder = async () => {
     const now = await mini.access.ask(FOLDER_CAP, { reason: "To save the files you have open, and read this workspace's folder" }).catch(() => undefined);
     if (!mounted.current || now?.state === "allowed") return;
-    setAskSays(now?.state === "once" ? "The Editor needs the folder for as long as it is open. Choose Allow for a while." : now ? accessSays(now) : "Mini could not ask. Allow it in the Library.");
+    setAskSays(now?.state === "once" ? "The Editor needs the folder for as long as it is open. Press Allow again and choose for how long." : now ? accessSays(now) : "Mini could not ask. Allow it in the Library.");
   };
 
   // The notices above the file, most urgent first: an error from what the person just did (a save failure card takes the

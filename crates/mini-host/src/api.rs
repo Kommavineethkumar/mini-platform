@@ -2344,6 +2344,7 @@ async fn allow_grant(State(s): State<S>, c: Caller, Path(id): Path<String>, Json
                 return Err(err(ErrorCode::InvalidInput, "Choose once or for a while, not both."));
             }
             let until = crate::access::allow_once(&s, &id, &b.capability)?;
+            s.taken.send_modify(|n| *n = n.wrapping_add(1));
             s.log(&Actor::User, Some(&id), "grant.allowed", None, format!("Allowed {} once for {id}", b.capability), "ok", json!({ "capability": b.capability, "once": true }), None, None);
             return Ok(json!({ "once": { "capability": b.capability, "until": until } }));
         }
@@ -2358,6 +2359,8 @@ async fn allow_grant(State(s): State<S>, c: Caller, Path(id): Path<String>, Json
         }
         if changed {
             crate::access::tell(&s, &g.app_id, &g.capability, true);
+            // An ask of the app that waits for this looks again (access.rs).
+            s.taken.send_modify(|n| *n = n.wrapping_add(1));
             s.log(&Actor::User, Some(&g.app_id), "grant.allowed", None, format!("Allowed {} for {}", g.capability, g.app_id), "ok", json!({ "grant": g.id, "capability": g.capability }), None, None);
         }
         Ok(json!({ "grant": g }))

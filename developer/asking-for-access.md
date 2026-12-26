@@ -13,8 +13,8 @@ if (!r.ok) showLine(r.says);   // one calm line; nothing else changed
 ## What the person sees
 
 Mini draws the card: what is asked for in Mini's words, and under it your reason, marked as yours (*Notes says: "…"*). They choose
-**Don't allow**, **Allow once** (where one call is a thing) or **Allow for a while…**, up to 30 days. "Until I take it back" is given on the app's page in the
-Library only, which also shows what the app really used lately and takes any of it back at once.
+**Don't allow**, **Allow once** (where one call is a thing) or **Choose for how long…**, which opens your app's page in the Library: an hour, a day, a
+week, or until they take it back. A yes there answers your app at once. The page also shows what the app really used lately and takes any of it back.
 
 ## The calls
 

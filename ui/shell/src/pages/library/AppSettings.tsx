@@ -30,6 +30,7 @@ import { AppAgentTouch } from "./AppAgentTouch";
 import { agentsFor, type AppAgentYes } from "./appAgentYeses";
 import { FourCells } from "./InstallFlow";
 import { AllowAccess, accessLabel } from "./AllowAccess";
+import { howLongAsked } from "./accessUse";
 import { UsedLately, UsedCell } from "./UsedLately";
 import { accessRows, type AccessRow } from "./appAccess";
 import { installedCells } from "./reviewCells";
@@ -126,6 +127,13 @@ export function AppSettings(props: {
   };
   // An access the person declined in a review, or revoked: Allow asks once, with the review's own words (AllowAccess.tsx).
   const [allowing, setAllowing] = useState<string>();
+  // From an app's ask ("Choose for how long…", frame/Overlays.tsx): Allow is up at once.
+  const wanted = howLongAsked.value;
+  useEffect(() => {
+    if (!wanted || wanted.appId !== props.appId) return;
+    howLongAsked.value = null;
+    setAllowing(wanted.id);
+  }, [wanted, props.appId]);
   // What it can touch: press a lit tile to revoke, with Undo where the host can put that very grant back.
   const mapRevoke = useMapRevoke({ api, grants: a?.grants ?? [], appId: props.appId, appName: a?.manifest.name ?? props.appId, notify, reload: () => { void app.reload(); }, again: "You can allow it again any time" });
   // "Don't allow any of it": one press takes back every permission given on a request and every agent yes that reaches only

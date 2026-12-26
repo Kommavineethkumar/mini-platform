@@ -87,7 +87,7 @@ describe("tile states and words", () => {
       "In the last 30 days, agents used Files through Terminal Buddy.",
       "Vault was allowed more than 30 days ago and no agent used it since.",
       "Git was allowed recently and no agent has used it yet.",
-      "Mini records what agents do, not what Terminal Buddy does on its own, so check before you revoke.",
+      "This counts what agents did. What Terminal Buddy does on its own is under Used lately, so look there before you revoke.",
     ]);
   });
   it("says so when no agent used anything, and says nothing when nothing is lit", () => {
