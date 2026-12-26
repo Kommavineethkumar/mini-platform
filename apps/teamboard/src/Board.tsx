@@ -9,7 +9,7 @@ import { tellFirstDone } from "@mini/sdk/firstDone";
 import type { Context } from "@mini/types";
 import { userAddress, type Address } from "@mini/types";
 import { Banner, AppIcon, Button, Chip, ChipGroup, Dialog, Dot, Empty, EmptyPanel, ErrorNote, Icon, IconButton, Kbd, MenuGroup, MenuItem, MenuSep, PageHead, Pill, Popover, Segmented, RollingNumber, Skeleton, inShell, mayShareHere, useListMotion, useMakeApp, useMenuGroups, useSettle, SETTLE_SM, Waiting } from "@mini/kit";
-import { FILTERABLE, GROUPABLE, agentNames, assignedUserId, assigneeName, assigneeValue, bare, canForce, inOrganisation, isAssignedTo, isBotTask, applyFieldFilter, applyFilter, cardFieldDefs, dayString, dueInfo, explain, fieldChoices, fieldsPatch, groupByColumn, groupTasks, indexFromY, isEmptyValue, labelKind, missingRequired, moveLocal, valueWords, visibleFields } from "./core";
+import { FILTERABLE, GROUPABLE, agentNames, assignedUserId, assigneeName, assigneeValue, bare, canForce, inOrganisation, isAssignedTo, isBotTask, applyFieldFilter, applyFilter, cardFieldDefs, dayString, dueInfo, explain, fieldChoices, fieldsPatch, groupByColumn, groupTasks, indexFromY, isEmptyValue, missingRequired, moveLocal, valueWords, visibleFields } from "./core";
 import type { BlockedBy, BoardData, Column, Ctx, FieldDef, FieldValues, Filter, Milestone, Person, Task, TaskGroup } from "./core";
 import { apiFor, readBoardForInspection, whoAmI } from "./api";
 import { useAskedLater } from "./useAskedLater";
@@ -27,7 +27,7 @@ import { BoardCollaboration, BoardMentions, useBoardPresence } from "./Collabora
 import { CardFaces, OpenBy, useOpenTasksBy } from "./presence";
 import { boardDoneColumn, reviewMoveReason } from "./core";
 import { taskLinkKey } from "./linkedTasks";
-import { AssigneeMark, BlockedPill, BotRun, MilestoneBadge, NoMatches, ProgressMark, RiskPills, WorkPill } from "./parts";
+import { AssigneeMark, BlockedPill, BotRun, LabelPill, MilestoneBadge, NoMatches, ProgressMark, RiskPills, WorkPill } from "./parts";
 import { CardField, FieldControl } from "./fields";
 import { onSidebarActivate, syncSidebar } from "./sidebar";
 import { openTasks, shownTask, type OpenTasks, type RowKind } from "./openTasks";
@@ -3001,7 +3001,7 @@ function Card({ task, completed, alsoOn = "", linked, from, quietDays, since, se
       {from && <span class="t-from" title={originWords(from)}>{mini.hostUrl ? <AppIcon src={appIconAt(mini.hostUrl, from.app)} size={14} fallback="link" /> : <Icon name="link" size={12} />}<span class="sr-only">. {originWords(from)}</span></span>}
       {/* Labels and card fields share one wrapping row, so a short card does not spend a line on each chip. */}
       {(hasLabels || hasFields) && <span class="t-chips">
-        {hasLabels && <span class="t-labels">{isDecision(task) && <Pill kind={reviewOverdue(task, today) ? "warn" : "agent"} icon="check">Decision{reviewOverdue(task, today) ? " · review due" : ""}</Pill>}<BlockedPill task={task} /><RiskPills task={task} personal={personal} />{labels.map((l) => <Pill key={l} kind={labelKind(l)}>{l}</Pill>)}</span>}
+        {hasLabels && <span class="t-labels">{isDecision(task) && <Pill kind={reviewOverdue(task, today) ? "warn" : "agent"} icon="check">Decision{reviewOverdue(task, today) ? " · review due" : ""}</Pill>}<BlockedPill task={task} /><RiskPills task={task} personal={personal} />{labels.map((l) => <LabelPill key={l} label={l} />)}</span>}
         {hasFields && <span class="t-cf">{cardDefs.map((d) => <CardField key={d.id} def={d} value={task.fields?.[d.id]} people={people} today={today} />)}</span>}
       </span>}
       {milestone && !quietOwner && <MilestoneBadge title={milestone} />}
