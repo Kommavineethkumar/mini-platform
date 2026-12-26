@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { guessCountry, guessCurrency } from "@mini/types/currencies";
 import { type Home, installHome } from "@mini/types/homeBoot";
-import { exampleAmount, homeCurrency, homeOf, homeWeek, parseRegion } from "@mini/types/region";
+import { exampleAmount, homeCurrency, homeDates, homeNumbers, homeOf, homeWeek, parseRegion } from "@mini/types/region";
 import { BOOT_SCRIPT } from "../src/vite";
 
 const at = new Date(2026, 2, 5, 15, 4);
@@ -44,6 +44,24 @@ describe("where the person is", () => {
     expect([homeWeek().first, homeWeek("en-US").first, homeCurrency(), exampleAmount("INR"), exampleAmount("JPY")]).toEqual([1, 7, "INR", "600", "1200"]);
     (globalThis as { miniHome?: Home }).miniHome = homeOf({ country: "DE" });
     expect([homeCurrency(), exampleAmount("EUR"), exampleAmount("KWD")]).toEqual(["EUR", "12,50", "12,500"]);
+  });
+});
+
+describe("a computer with no language set", () => {
+  const was = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+  const says = (language: string | undefined) => Object.defineProperty(globalThis, "navigator", { configurable: true, value: { language, languages: [language] } });
+  afterEach(() => { if (was) Object.defineProperty(globalThis, "navigator", was); else delete (globalThis as { navigator?: unknown }).navigator; });
+
+  it("names no language where the engine says C, so dates and numbers are still written", () => {
+    for (const language of ["C", "", undefined]) {
+      says(language);
+      expect([homeDates(), homeNumbers()]).toEqual([undefined, undefined]);
+      expect(() => at.toLocaleDateString(homeDates(), { month: "short" })).not.toThrow();
+      expect(homeWeek().first).toBe(1);
+      expect(exampleAmount("EUR")).toMatch(/^12.50$/);
+    }
+    says("en-US");
+    expect([homeDates(), homeNumbers(), homeWeek().first]).toEqual(["en-US", "en-US", 7]);
   });
 });
 

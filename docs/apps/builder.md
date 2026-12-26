@@ -8,6 +8,11 @@ Canvas and Creative; the rest of Builder is described in its code (`apps/builder
 Start asks one question, `What do you want to make?`, with one box and `Make it`. The box has the keyboard when Start opens.
 Enter makes the app; Shift+Enter starts a new line.
 
+`Style: Mini standard` in the foot of the box is how the app will look and read. A press lists the styles of the workspace or
+project, or Mini's own four. What you ask for in your own words comes first: "make it green" is green in any style. `Styles and
+checks…` at the end of the list is where an owner or admin sets the styles, the one people start with, and whether an app gets a
+[vibe check](../design/builder-styles.md) before it is shared. Working alone, the styles there are your own.
+
 With no model chosen, Start says so with `Choose a model`; `Make it` keeps the words in the box and makes nothing, and the notice
 goes by itself once a model is chosen. Leaving `Start from a template` without choosing comes back to Start.
 
@@ -42,7 +47,7 @@ made there, until you turn them off in one of yours. What people do to these app
 ## The working screen
 
 The app fills the window, on a ground tinted with its icon's colour. The header has `Apps` (back to Start, where the other apps and a new
-one are), the app's name with the version on screen, the ways to work with it (`Try it`, `Edit` and `Map`), `Undo`, `Redo`, `More` and `Publish`. Undo, Redo and Publish wait for an app
+one are), the app's name with the version on screen, the ways to work with it (`Try it`, `Edit` and `Map`), `Undo`, `Redo`, `More`, `Vibe check`, `Share` and `Publish`. Undo, Redo, Vibe check, Share and Publish wait for an app
 to use them on.
 
 Under the app one row has the number of versions, the box to ask, and `View` (`Full width`, `Tablet`, `Phone`, `With sample data`,
@@ -69,6 +74,12 @@ chat; the package's own number is in Compose. In a narrow window their tabs are 
 
 **Publish** opens on the app itself, its screens and its name, and says whether this Mini already has the app and which of the chat's versions it is, what the app will be able to do, and has one main
 button: `Add to my Mini`, or `Update in my Mini` with `Open` beside it. When the version on screen is the one installed, `Open` is the main button. In an organisation project, sharing is a second button.
+
+**Vibe check**, beside Share and Publish, reads the app against its style, rule by rule, and says `Clear`, `Worth a look` or
+`Not checked`, with the words in the app that show it. The button keeps the answer for the version on screen. `Fix it` has Builder
+put right what was found and check once more; Undo brings back the version before. The Agent can do both when it is asked
+("does my stock app pass the vibe check?", "fix what it found"). An admin can say that only apps that pass are shared
+([app styles](../design/builder-styles.md)).
 
 **After it is published** an app can go on changing. `Change in Builder`, in the app's own menu and in its Library settings, opens it
 here. People keep the version they have until you publish again: the header says which one that is, and Publish lists what is new

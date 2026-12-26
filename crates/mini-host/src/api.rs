@@ -3,7 +3,7 @@
 use crate::auth::{Caller, SameOrigin};
 use crate::error::{err, forbidden, ApiError, ApiResult};
 use crate::state::S;
-use crate::{app_update, apps, assets, caps, dispatch, env, policy, portal, updates, ws};
+use crate::{app_update, apps, assets, caps, dispatch, env, policy, portal, updates, vibe, ws};
 use axum::body::{Body, Bytes};
 use axum::extract::{FromRequest, Path, Query, Request, State};
 use axum::http::{header, HeaderMap, HeaderValue, Method, StatusCode};
@@ -112,6 +112,7 @@ pub fn router(state: S, mcp_stub: bool) -> Router {
         .route("/apps/{id}/update-policy", get(get_update_policy).put(put_update_policy))
         .route("/apps/{id}/started", post(app_started))
         .route("/apps/{id}/rollback", post(roll_back_app))
+        .route("/vibe/check", post(vibe_check).layer(axum::extract::DefaultBodyLimit::max(PACKAGE_BODY_LIMIT)))
         .route("/packages/publish", post(publish).layer(axum::extract::DefaultBodyLimit::max(PACKAGE_BODY_LIMIT)))
         .route("/packages/inspect", post(inspect_package))
         .route("/dev/link", post(dev_link))
@@ -1730,6 +1731,40 @@ async fn inspect_package(State(_s): State<S>, c: Caller, JsonBody(b): JsonBody<V
     })))
 }
 
+/// `POST /api/v1/vibe/check {account?, scope: {kind, id}, pkg | listing: {packageId, version}}`: reads an app against the style of the
+/// place it is for (vibe.rs), and answers `{check, guide, decides, sha256, result}`. For the person in Mini's own window and the CLI, and
+/// for an app that holds `portal.api` (the Portal app's approvals), which can have only a shared one checked.
+async fn vibe_check(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<Value>) -> ApiResult<Json<Value>> {
+    use base64::Engine;
+    let by_app = !c.is_user();
+    if by_app {
+        let app_id = match &c.actor {
+            Actor::App { app_id } => app_id.clone(),
+            _ => return Err(forbidden("Only the Mini shell, the CLI or an app with portal.api can check an app.")),
+        };
+        let app = apps::find_app(&s, &app_id)?.ok_or_else(|| forbidden("App not installed."))?;
+        dispatch::grant_constraints(&s, &app, "portal.api")?;
+    }
+    let ctx = s.current_context()?;
+    let account = b["account"].as_str().map(String::from).or(ctx.account.clone()).ok_or_else(|| err(ErrorCode::InvalidInput, "account is required"))?;
+    let kind = b["scope"]["kind"].as_str().filter(|k| matches!(*k, "org" | "workspace" | "project")).ok_or_else(|| err(ErrorCode::InvalidInput, "scope.kind must be org, workspace or project"))?;
+    let id = b["scope"]["id"].as_str().map(|i| i.strip_prefix(&format!("{account}/")).unwrap_or(i)).ok_or_else(|| err(ErrorCode::InvalidInput, "scope.id is required"))?;
+    let bytes = if let Some(l) = b["listing"].as_object() {
+        let app = l.get("packageId").and_then(Value::as_str).ok_or_else(|| err(ErrorCode::InvalidInput, "listing.packageId is required"))?;
+        portal::download(&s, &account, app, l.get("version").and_then(Value::as_str)).await?
+    } else if let Some(b64) = b["pkg"].as_str().filter(|_| !by_app) {
+        base64::engine::general_purpose::STANDARD.decode(b64).map_err(|_| err(ErrorCode::InvalidInput, "pkg is not valid base64"))?
+    } else {
+        return Err(err(ErrorCode::InvalidInput, "pkg or listing is required"));
+    };
+    let page = vibe::page_of(bytes)?;
+    let acct = portal::account(&s, &account)?;
+    let mut out = vibe::place(&s, &acct, kind, id, page.style.as_deref()).await?;
+    out["result"] = vibe::run(&s, &ctx, &page, &out["guide"]).await?;
+    out["sha256"] = json!(page.sha256);
+    ok(out)
+}
+
 async fn publish(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<Value>) -> ApiResult<Json<Value>> {
     // S and C (the person), or an app that holds `portal.api` (the Portal app's Publish form, CR A1).
     let by_app = !c.is_user();
@@ -1790,7 +1825,12 @@ async fn publish(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<Value>) ->
         ),
         _ => return Err(err(ErrorCode::InvalidInput, "people must be a list of user ids")),
     };
-    ok(portal::publish(&s, &account, bytes, kind, id.as_deref(), b["availability"].as_str(), people.as_deref()).await?)
+    let vibe = match &b["vibe"] {
+        Value::Null => None,
+        v @ Value::Object(_) => Some(v),
+        _ => return Err(err(ErrorCode::InvalidInput, "vibe must be an object")),
+    };
+    ok(portal::publish(&s, &account, bytes, kind, id.as_deref(), b["availability"].as_str(), people.as_deref(), vibe).await?)
 }
 
 async fn dev_patch(State(s): State<S>, c: Caller, JsonBody(b): JsonBody<Value>) -> ApiResult<Json<Value>> {

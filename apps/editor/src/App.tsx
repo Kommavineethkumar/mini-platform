@@ -92,6 +92,7 @@ import { CLOSE_FILE, fileRows } from "./openRows";
 import { type FileEntry, type FileSpot, type MadeFile, type MorePlaceState, OpenedFrom, type Places, type PinStatus, MAX_MORE_PLACES, UNDO_PLACE, addMorePlace, forgetMorePlace, loadPlaces, madeKey, morePlaceStates, pinnable, placeStateOf, readMade, resolveSpot, restoreMorePlace, sameSpot, savePlaces, sidebarEntries, spotAt, spotNote, undoPin, withFork, withPin, withoutFork, withoutMade, withoutPin, withoutSpot } from "./place";
 import { type DirState, Tree } from "./Tree";
 import { useKeepFocus, useTabRow } from "./keyboard";
+import { movedTo, useTabMoves } from "./tabMoves";
 import { makeEditorDuplicate, type DuplicateDeps } from "./duplicate";
 import { createSeamFollow, editorCite, editorQuoteRefusal, editorSeamRefusal, FileRefs, landSeams, parseSeamQuote, placeQuote, placeSeams, quoteStyleOf, SEAM_CITE, SEAM_QUOTE, SEAM_SOURCE, SEAM_UNDO, SEAM_UPDATE, seamTarget, sourceChangedSeam, sourceSeams, swapChange, undoChange } from "./seams";
 import { SEAM_TAKE_MAX } from "@mini/types/seam";
@@ -1695,6 +1696,7 @@ export function App() {
     gridLink.commit();
     void moveToTrash(path, trashView(contextSeq.current)).then((t) => { if (t) lastTrashed.current = t; });
   };
+  const trashFromList = useCallback((path: string) => act.current.trashRow(path), []);
   const untrash = async (): Promise<void> => {
     const t = lastTrashed.current;
     lastTrashed.current = null;
@@ -2428,8 +2430,8 @@ export function App() {
   const todoHere = moreMenu && modeRef.current === "edit" ? codeTodos.desk?.row() : null;
 
   /** What the window-level handlers call: always the functions of the latest render. */
-  const act = useRef({ linesBack: async () => { await seen?.desk.undoAll(); }, readPlaces: places.read, openFind, openParts, ask, openParams, openFileUrl, openDraft, showChanges, commitMessage, showReview, restoreTabs, refreshPlaces, republishPlaces, openPlace, placeAction, followMove, sendRows, reopenClosed, openRename, undoRename, untrash, editsBack, selectedRequest });
-  act.current = { linesBack: async () => { await seen?.desk.undoAll(); }, readPlaces: places.read, openFind, openParts, ask, openParams, openFileUrl, openDraft, showChanges, commitMessage, showReview, restoreTabs, refreshPlaces, republishPlaces, openPlace, placeAction, followMove, sendRows, reopenClosed, openRename, undoRename, untrash, editsBack, selectedRequest };
+  const act = useRef({ linesBack: async () => { await seen?.desk.undoAll(); }, readPlaces: places.read, openFind, openParts, ask, openParams, openFileUrl, openDraft, showChanges, commitMessage, showReview, restoreTabs, refreshPlaces, republishPlaces, openPlace, placeAction, followMove, sendRows, reopenClosed, openRename, undoRename, trashRow, untrash, editsBack, selectedRequest });
+  act.current = { linesBack: async () => { await seen?.desk.undoAll(); }, readPlaces: places.read, openFind, openParts, ask, openParams, openFileUrl, openDraft, showChanges, commitMessage, showReview, restoreTabs, refreshPlaces, republishPlaces, openPlace, placeAction, followMove, sendRows, reopenClosed, openRename, undoRename, trashRow, untrash, editsBack, selectedRequest };
 
   // Kin, round eighty-three: a rename the person made in Files, as the shell said it (kinMoves.ts); heard since the document
   // started, taken here once the view is up, oldest first.
@@ -2952,12 +2954,21 @@ export function App() {
   const runnable = showEditor && (moreMenu || addOnMenu) ? rowsNow(addOnRows, !!picked && picked.to > picked.from) : [];
   const both = showEditor && isMd && beside.offered && beside.chosen && !two.second; // two sides at most: the kept file, or the page
   const tabRow = useTabRow(tabs.map((t) => t.path), active, closeTab);
+  const tabMoves = useTabMoves({
+    strip: tabStrip, list: () => tabsRef.current, front: () => activeRef.current, go: (path) => activate(path),
+    move: (path, gap) => {
+      const next = movedTo(tabsRef.current, path, gap);
+      if (next === tabsRef.current) return false;
+      tabsRef.current = [...next]; setTabs(tabsRef.current);
+      return true;
+    },
+  });
   // A control that goes away with the keyboard on it (a closed tab, Save once saved, a notice) hands it to the code, else nearby.
   useKeepFocus(rootRef, (gone) => {
     const near = (sel: string) => rootRef.current?.querySelector<HTMLElement>(sel);
     const row = near('.tabs .tab:not([data-exit]) .name[tabindex="0"]');
     if (gone.closest(".tab") && row) row.focus();
-    else if (gone.closest(".tree, .tree-other") && near(".tree")) (near('.trow[tabindex="0"]') ?? near(".tree-gone button") ?? near(".tree-head button"))?.focus();
+    else if (gone.getAttribute("aria-label") === "Collapse all folders" || gone.closest(".tree, .tree-other") && near(".tree")) (near('.trow[tabindex="0"]') ?? near(".tree-gone button") ?? near(".tree-head button"))?.focus();
     else if (showEditor && view.current) view.current.focus();
     else if (shown === "table") gridLink.focus(true);
     else (row ?? near(".welcome .btn.primary") ?? near('.phead button[aria-label="More"]'))?.focus();
@@ -3234,9 +3245,10 @@ export function App() {
         <aside ref={treeCol} class="tree-col" inert={blocked} onKeyDown={(e) => { if (compact && e.key === "Escape" && !e.defaultPrevented) { e.preventDefault(); setShowTree(false); } }} aria-label="File explorer" onContextMenu={fileMenu.onMenu} onKeyDownCapture={fileMenu.onMenuKey} data-mini-region="file-tree" data-mini-region-label="File explorer">
           <div class="tree-head" data-mini-region="file-tree/header" data-mini-region-label="Explorer header"><TreeHomeHead list={fileList} />
             <IconButton icon="plus" label="New file" onClick={() => openNewFile()} size={14} />
+            {expanded.size > 0 && fileList.gone === null && <IconButton icon="up" label="Collapse all folders" onClick={fileList.fold} size={14} />}
             <IconButton icon="refresh" label="Refresh files" onClick={refreshTree} size={14} />
           </div>
-          {fileList.gone !== null ? <TreeHomeGone list={fileList} onRetry={loadDir} /> : dirs[""]?.entries ? <Tree key={fileList.home.key} root={fileList.home.root} label={fileList.words.list} place={fileList.place} dirs={dirs} expanded={expanded} active={active} dirty={dirtyPaths} selectedDir={fileList.dir} onToggle={toggle} onRetry={loadDir} onOpen={onTreeOpen} onBeside={two.on ? two.keep : undefined} onSelectDir={fileList.pick} marks={commits.marks ?? clash.marks} keep={rowAfter.current} /> : <div class="tree-note" style={{ padding: "var(--sp-3)" }}><Spinner color="var(--muted)" /> Loading files…</div>}
+          {fileList.gone !== null ? <TreeHomeGone list={fileList} onRetry={loadDir} /> : dirs[""]?.entries ? <Tree key={fileList.home.key} root={fileList.home.root} label={fileList.words.list} place={fileList.place} dirs={dirs} expanded={expanded} active={active} dirty={dirtyPaths} selectedDir={fileList.dir} onToggle={toggle} onRetry={loadDir} onOpen={onTreeOpen} onBeside={two.on ? two.keep : undefined} onSelectDir={fileList.pick} onTrash={neighbours.files ? trashFromList : undefined} marks={commits.marks ?? clash.marks} keep={rowAfter.current} /> : <div class="tree-note" style={{ padding: "var(--sp-3)" }}><Spinner color="var(--muted)" /> Loading files…</div>}
         </aside>
       )}
 
@@ -3258,17 +3270,18 @@ export function App() {
         </div>
 
         <DeskRow word={desks.word} openIn={desks.openIn}>{(tabs.length > 0 || dryTab?.ghost) && (
-          <ul ref={tabStrip} class="tabs" aria-label="Open files" onContextMenu={fileMenu.onMenu} onKeyDownCapture={fileMenu.onMenuKey} {...tabRow.props} onWheel={(e) => {
+          <ul ref={tabStrip} class="tabs" aria-label="Open files" onContextMenu={fileMenu.onMenu} onKeyDownCapture={fileMenu.onMenuKey} {...tabRow.props} onPointerDown={tabMoves.onPointerDown} data-dragging={tabMoves.drag ? "" : undefined} onWheel={(e) => {
             // The strip has no scrollbar, and an ordinary mouse wheel only turns up and down. On Windows the kit does this for every strip (windowsPointer.ts).
             if (platformKind() !== "windows" && e.deltaY && !e.deltaX && !e.shiftKey && !e.ctrlKey) e.currentTarget.scrollLeft += e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
           }} data-mini-region={desks.word?.projects.length ? undefined : "tabs"} data-mini-region-label="Open files">
             {tabs.map((t) => (
-              <li key={t.path} data-tab={t.path} data-flip-key={t.path} class={`tab${dryTab && !dryTab.ghost && !t.draft && dryTab.path === t.path ? " dry-mark" : ""}`} data-on={t.path === active} title={withProject(t.draft ? t.name : t.path, desks.otherOf(t.path))}
-                onAuxClick={(e) => { if (e.button === 1 && platformKind() === "windows") { e.preventDefault(); closeTab(t.path); } }}>
+              <li key={t.path} data-tab={t.path} data-flip-key={t.path} class={`tab${dryTab && !dryTab.ghost && !t.draft && dryTab.path === t.path ? " dry-mark" : ""}`} data-on={t.path === active} data-lifted={tabMoves.drag?.path === t.path ? "" : undefined} title={withProject(t.draft ? t.name : t.path, desks.otherOf(t.path))}
+                onAuxClick={(e) => { if (e.button === 1) { e.preventDefault(); closeTab(t.path); } }}>
                 <button type="button" class="name" aria-current={t.path === active ? "true" : undefined} tabIndex={tabRow.tabIndex(t.path)} title={withProject(t.live ? t.name : t.path, desks.otherOf(t.path))} onClick={() => activate(t.path)}><TabTile of={desks.otherOf(t.path)} /><Icon name={t.live ? "users" : fileIcon(t.name)} size={12} /><span class="tn"><FileName name={t.name} />{t.live && <span class="sr-only">, a teammate's, edited together</span>}</span>{hints.has(t.path) && <span class="td">{hints.get(t.path)}</span>}<TabWords of={desks.otherOf(t.path)} />{t.dirty && <span class="dirty" role="img" aria-label="Unsaved changes" />}</button>
                 <button type="button" class="x" tabIndex={tabRow.tabIndex(t.path)} aria-label={`Close ${t.name}`} title={t.dirty ? "Close (has unsaved changes)" : "Close (or press Delete on the tab)"} onClick={() => closeTab(t.path)}><Icon name="x" size={10} /></button>
               </li>
             ))}
+            {tabMoves.drag && <li class="tab-line" aria-hidden="true" style={{ left: `${tabMoves.drag.x}px` }} />}
             {dryTab?.ghost && <li class="tab dry-ghost" aria-hidden="true"><span class="name"><Icon name="file" size={12} /><span class="tn">{basename(dryTab.path)}</span></span></li>}
           </ul>
         )}</DeskRow>
@@ -3550,6 +3563,7 @@ export function App() {
           {answer.text === undefined ? <div class="asking"><Spinner label="" /> Asking the Agent…</div> : <div class="md answer"><LazyMarkdown text={answer.text} onLink={openLink} /></div>}
         </Dialog>
       )}
+      <span class="sr-only" role="status">{tabMoves.said}</span>
       {renaming && <RenameDialog key={renaming.path} path={renaming.path} folder={renaming.folder} onRename={(name) => finishRename(renaming.path, name)} onClose={() => setRenaming(null)} />}
       {newFile !== null && (
         <Dialog title="New file" sub={newFileIn(newFile.dir, fileList.gone !== null && newFile.dir === fileList.home.root)} width={400} onClose={closeNewFile}
