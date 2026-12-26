@@ -3,7 +3,7 @@
 .item-picker-field { position: relative; display: flex; align-items: center; gap: var(--sp-15); padding: 0 var(--sp-2); }
 .item-picker-field .inp { flex: 1; min-width: 0; padding-inline-start: calc(var(--sp-3) * 2 + var(--sp-1)); }
 .item-picker-glass { position: absolute; inset-inline-start: calc(var(--sp-2) + var(--sp-25)); display: inline-flex; color: var(--muted); pointer-events: none; }
-.item-picker-list { display: flex; flex-direction: column; gap: var(--sp-1); max-height: min(44vh, 380px); overflow-y: auto; overscroll-behavior: contain; }
+.item-picker-list { display: flex; flex-direction: column; gap: var(--sp-1); max-height: min(calc(44 * var(--dvh)), 380px); overflow-y: auto; overscroll-behavior: contain; }
 .item-picker-list[hidden] { display: none; }
 .item-picker-list[data-stale] { opacity: .6; }
 .item-picker-app { padding: var(--sp-2) var(--sp-3) var(--sp-1); color: var(--muted); font-size: var(--fs-meta); font-weight: var(--fw-semibold); }

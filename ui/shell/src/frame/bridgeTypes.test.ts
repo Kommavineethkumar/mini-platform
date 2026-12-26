@@ -21,7 +21,7 @@ const KNOWN = {
   "room.ask": true, "room.ask.result": true, "room.paste": true, "room.paste.result": true, "kin.open": true, "project.environment": true, "project.names": true, "project.go": true, "project.sessions": true, "project.vars": true, "schedule.others": true, "schedule.others.open": true, "project.ask": true, "project.keep": true, "project.pick": true, "contact.pick": true, "project.carry": true, "place.pick": true, "place.copied": true, "place.undone": true, "place.show": true, "stain.show": true, "stain.forgot": true, "files.moved": true,
   "request.review": true, "question.answer": true, "question.answer.result": true,
   "mic.start": true, "mic.stop": true, "mic.cancel": true, "mic.devices": true, "mic.pending": true, "mic.started": true,
-  "mic.level": true, "mic.clip": true, "mic.error": true,
+  "mic.level": true, "mic.part": true, "mic.clip": true, "mic.error": true,
   "island.mode": true, "island.dock": true, "island.start": true, "island.state": true, "island.act": true, "island.hold": true,
   "link.hello": true, "link.bye": true, "link.ping": true, "link.publish": true, "link.call": true, "link.result": true,
   "link.status": true, "link.data": true,
