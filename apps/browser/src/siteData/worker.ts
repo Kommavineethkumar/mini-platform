@@ -11,7 +11,7 @@ import { findSets, titleOf, type DataSet } from "./core/find";
 import { readRecipe, readSource, siteOf, sitesOf, type Recipe } from "./core/source";
 import { DATA_LIMITS, leastEvery, type Field, type Input, type Source, type Way } from "./core/types";
 import { dataWords, fail, serve, siteFor, type DataAnswer, type DataCtx, type Wants } from "./service";
-import { dropLive, LIVE_ACTION, refreshLive, setLive, tick, TICK_ACTION } from "./live";
+import { dropLive, keepLive, LIVE_ACTION, refreshLive, setLive, tick, TICK_ACTION } from "./live";
 import { changeSources, dropKept, findLook, keepLook, newId, readKept, readSources, setName, writeKept } from "./store";
 
 const RECIPES = "dev.mini.recipes";
@@ -184,6 +184,7 @@ export const dataActions = {
       return { sources: all.map((x) => (x.id === was.id ? next : x)), result: next };
     });
     if (!source) throw fail("internal", "It could not be saved. Try again.");
+    await keepLive(ctx, source);
     await changed(ctx, source.id);
     return { source: shown(source) };
   },

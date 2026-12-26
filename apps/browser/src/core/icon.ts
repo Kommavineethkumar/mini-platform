@@ -29,6 +29,7 @@ const GLYPH: Record<string, string> = {
   compare: '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M12 3v18"/>',
 };
 GLYPH.updates = GLYPH.watched!;
+GLYPH.data = '<circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/>';
 const glyphSvg = (paths: string, color: string): string =>
   `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="${color}"/><g transform="translate(6.4 6.4) scale(.8)" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">${paths}</g></svg>`;
 

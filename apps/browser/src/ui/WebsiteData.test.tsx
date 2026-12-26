@@ -8,6 +8,7 @@ import { computed, signal } from "@preact/signals";
 const PAGE = "https://rates.example/today?to=usd";
 const tabs = signal({ tabs: [{ id: "a", url: PAGE, title: "Money today" }], activeId: "a" });
 const { toast, openView, openToolTab, activate, toastError, save } = vi.hoisted(() => ({ toast: vi.fn(), openView: vi.fn(), openToolTab: vi.fn(), activate: vi.fn(), toastError: vi.fn(), save: vi.fn(() => true) }));
+let entry = (_: { id: string }): void => {};
 let sent: { action: string; input: any }[] = [], caps: { op: string; args: any }[] = [], answers: Record<string, (i: any) => unknown> = {}, kv: Record<string, unknown> = {};
 vi.mock("../state", () => ({ tabs, activeTab: computed(() => tabs.value.tabs.find((t) => t.id === tabs.value.activeId)) }));
 vi.mock("../live", () => ({ quietToast: toast }));
@@ -16,7 +17,7 @@ vi.mock("../tabActions", () => ({ useOcclusion: () => {}, occlude: () => () => {
 vi.mock("./Pages", () => ({ ROW_MENU_WIDTH: 240, copyAddress: vi.fn() }));
 vi.mock("./common", () => ({ SiteTile: () => null, anchorBelow: () => ({ x: 0, y: 0 }), Popup: (p: { children: unknown }) => p.children }));
 vi.mock("../mini", () => ({ standalone: false, mini: {
-  app: { id: "dev.mini.browser" }, context: { workspace: "personal" }, ui: { openView, toastError }, activeInterval: () => () => {}, on: () => () => {},
+  app: { id: "dev.mini.browser" }, context: { workspace: "personal" }, ui: { openView, toastError }, activeInterval: () => () => {}, on: () => () => {}, activities: { onOpen: (fn: (e: { id: string }) => void) => { entry = fn; return () => {}; } },
   kv: { get: async (k: string) => kv[k], set: async (k: string, v: unknown) => { kv[k] = v; } },
   cap: async (c: string, op: string, args: unknown) => { caps.push({ op: `${c}/${op}`, args }); return answers[`${c}/${op}`]?.(args) ?? {}; },
   call: async (action: string, input: unknown) => { sent.push({ action, input }); const a = answers[action]; if (!a) throw new Error(`nothing answers ${action}`); return a(input); },
@@ -150,4 +151,6 @@ it("is offered on the person's own open web pages only, and the list only once s
   const stop = startSaved(); await settle(); expect(hasData.value).toBe(false); stop();
   kv["browser.data.list"] = { v: 1, sources: [{}] };
   startSaved()(); await settle(); expect(hasData.value).toBe(true);
+  entry({ id: "downloads.v1" }); expect(dataShown.value).toBeNull();
+  entry({ id: "data.d_1" }); expect(dataShown.value).toBe("d_1");
 });

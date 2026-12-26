@@ -188,7 +188,8 @@ pub(crate) fn said_yes(state: &S, app: &InstalledApp, capability: &str, same: &d
 }
 
 async fn ask(state: &S, actor: &Actor, app: &InstalledApp, action: &str, q: &Question) -> MiniResult<()> {
-    let risk = if q.capability == SEND { Risk::High } else { Risk::Medium };
+    // Data that anyone can see, read where nobody is signed in, is the least of the three.
+    let risk = match q.capability { SEND => Risk::High, SOURCE => Risk::Low, _ => Risk::Medium };
     let mut req = dispatch::new_request(
         q.kind,
         actor,
@@ -231,6 +232,9 @@ fn shape(c: &mut ApprovalCard, q: &Question) {
         c.flags.push(CardFlag::MixedScript);
     }
     (c.undo.sub, c.undo.unknown) = (Some(q.undo_sub.into()), None);
+    if q.capability == SOURCE {
+        (c.undo.text, c.undo.state) = ("Read only".into(), mini_contract::card::UndoState::Readonly);
+    }
     let offer = |id, decision, label: &str, primary: bool| Offer { id, decision, label: label.into(), bound: None, primary: primary.then_some(true), default_expiry_ms: None, max_expiry_ms: None };
     // An address on their own network and a source of data are asked about once, so the lasting yes leads there; a key leads with once.
     let lasting_first = q.capability != SEND;

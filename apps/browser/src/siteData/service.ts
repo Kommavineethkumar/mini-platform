@@ -65,13 +65,14 @@ async function roomFor(ctx: StoreCtx, s: Source, key: string): Promise<boolean> 
   return true;
 }
 
+/** A person who presses Refresh gets what loading the page again would show them, only not more often than this. */
 const PRESS_MS = 10_000;
 /** The rows of a source: from what is kept when that is new enough, else from the site. */
 export async function serve(ctx: DataCtx, s: Source, wants: Wants = {}): Promise<DataAnswer> {
   let input: Record<string, string>;
   try { input = inputsOf(wants.input, s.inputs); } catch (e) { throw fail("invalid_input", (e as Error).message); }
   const key = inputKey(input), kept = await readKept(ctx, s.id, key), now = Date.now();
-  const floor = least(s, kept) * MINUTE, may = wants.fresh ? floor : Math.max(floor, (wants.maxAge ?? s.every) * MINUTE);
+  const floor = least(s, kept) * MINUTE, may = wants.fresh ? (wants.byPerson ? PRESS_MS : floor) : Math.max(floor, (wants.maxAge ?? s.every) * MINUTE);
   const nothing = (code: DataProblem): never => { throw fail("upstream_error", dataWords(code), { reason: code }); };
   if (kept && !kept.problem && now - kept.at < may) return answerOf(s, input, kept);
   // The person may press again sooner, except where the site itself named the wait.

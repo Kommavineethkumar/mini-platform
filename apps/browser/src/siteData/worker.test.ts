@@ -57,10 +57,15 @@ describe("saving data from a page and reading it again", () => {
     vi.setSystemTime(Date.now() + 16 * MIN);
     expect((await read(w, source.id)).rows[0]).toMatchObject({ rate: 85.1 });
     expect(w.asked).toEqual([PAGE]);
-    // "As new as possible" is still no more often than is polite.
+    // "As new as possible" is still no more often than is polite. Only a person who presses is as good as one who loads the page again.
     vi.setSystemTime(Date.now() + 2 * MIN);
-    await read(w, source.id, { fresh: true });
+    await read(w, source.id, { fresh: true }, w.agent);
     expect(w.asked).toHaveLength(1);
+    await read(w, source.id, { fresh: true });
+    expect(w.asked).toHaveLength(2);
+    vi.setSystemTime(Date.now() + 5000);
+    await read(w, source.id, { fresh: true });
+    expect(w.asked).toHaveLength(2);
   });
 
   it("gives the last good rows with the reason when the site is down, and finds its way back", async () => {
@@ -166,6 +171,10 @@ describe("in the top bar", () => {
     const said = () => w.calls.filter((c) => c.op === "activity").map((c) => ({ op: c.a.op, text: (c.a.compact as { text: string } | undefined)?.text }));
     expect(said()).toEqual([{ op: "start", text: "0.9231" }]);
     expect(w.calls.find((c) => c.cap === "schedule")).toMatchObject({ op: "set", a: { every: 5, action: "browser.sitedata.tick.v1" } });
+    // Another pace, or name, is taken up at once.
+    await quick(dataActions["browser.sitedata.edit.v1"]({ id: s.id, every: 30 }, w.person));
+    expect(w.calls.filter((c) => c.cap === "schedule").at(-1)).toMatchObject({ op: "set", a: { every: 30 } });
+    await quick(dataActions["browser.sitedata.edit.v1"]({ id: s.id, every: 5 }, w.person));
     w.pages[PAGE] = rates([["Indian rupee", "84.91", "+0.12%"], ["Euro", "0.9400", "+1.80%"], ["Pound", "0.7912", "+0.01%"], ["Yen", "151.20", "-0.40%"], ["Dirham", "3.6725", "0.00%"]]);
     w.calls.length = 0;
     vi.setSystemTime(Date.now() + 6 * MIN);
@@ -183,7 +192,7 @@ describe("in the top bar", () => {
 describe("the widget", () => {
   it("draws a list by name with its figures", async () => {
     const w = world({ "https://blog.example/feed.xml": stories(), [PAGE]: rates() }), a = await read(w, (await save(w)).id);
-    expect(widgetOf(a)).toMatchObject({ kind: "list", value: 5, subtitle: "site.example", chosen: { text: "Exchange rates" }, items: [{ title: "Indian rupee", subtitle: "84.91 · 0.12%" }, {}, {}, {}, {}] });
+    expect(widgetOf(a)).toMatchObject({ kind: "list", value: "", footer: { text: "site.example" }, chosen: { text: "Exchange rates" }, items: [{ title: "Indian rupee", subtitle: "84.91 · 0.12%" }, {}, {}, {}, {}] });
     expect(widgetOf({ ...a, one: true })).toMatchObject({ kind: "metric" });
   });
 });

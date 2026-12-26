@@ -67,7 +67,7 @@ function Sets({ look, title, onDeep }: { look: PageLook; title: string; onDeep()
     } catch (e) { if (alive.current) { setBusy(false); setProblem((e as Error).message); } }
   };
   return (
-    <Dialog title={TITLE} width={640} onClose={close} class="pt-dialog"
+    <Dialog title={TITLE} width={640} onClose={close} class="pt-dialog" first={look.sets.length > 1 ? "[data-chosen] input" : ".sd-form input"}
       sub="Mini can read it again later with this page closed."
       footer={<>
         <span class="pt-said" role="status">{problem || (!fields.length ? "Tick at least one column." : !name.trim() ? "Give it a name." : "")}</span>

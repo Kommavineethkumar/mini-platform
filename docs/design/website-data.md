@@ -24,7 +24,7 @@ read it many times with no model.** Mini keeps the split and changes what is aro
 | Wrong data | The output's shape is checked while building | Every read is held against what the data looked like (how many rows, which columns had values, the kinds, the currency) |
 | The site changes | The function fails or answers with something else; build it again | The data is looked for anew by its own rows and headings; found, it goes on, says so and can be taken back; not found, the last good rows with the reason |
 | Who may read what | Read or write is written on the function, and is not enforced when it runs | A yes for each app and each source, asked by Mini and enforced by the host; an agent never raises the question |
-| How hard it asks the site | No limit of its own, robots.txt is not read | robots.txt, a least time between reads, one request at a time and a second between them, back-off, a day's limit of data |
+| How hard it asks the site | No limit of its own, robots.txt is not read | robots.txt, a least time between reads, a pause between requests, back-off, a day's limit of data |
 | Changes over time | Not there | Watching: the app hears when the site says something else |
 | What it is better at | Sites behind a sign-in, and doing things on a site (posting, ordering), by its program | Reads only what any visitor can see, and changes nothing on a site |
 
@@ -67,8 +67,9 @@ again, with the page open", the page is opened out of sight and what its script 
 
 ### Being a polite visitor (`bring.ts`)
 
-Six requests at most in one go, a second apart, to one site at a time; `Retry-After` and a growing wait after errors; `robots.txt`, kept for a day.
-Where it asks programs to stay away the source is `only_you`: read when the person presses Refresh, never by itself. No cookies and no sign-in, ever. A
+In one read at most six requests in one go, then one a second; `Retry-After` and a growing wait after errors; `robots.txt`, kept for a day.
+Where it asks programs to stay away the source is `only_you`: read when the person presses Refresh, never by itself. A person who presses
+Refresh is a visitor who loads the page again, so that press may come sooner than the least time, though not twice in ten seconds. No cookies and no sign-in, ever. A
 sign-in page, a paywall, a check for robots or a block is a reason to stop and say so, not something to get round. Pages the person never wants kept,
 private tabs and an organisation's blocked sites are refused as everywhere in the Browser. A source may be asked with at most 60 different inputs in an
 hour, so it is no way to copy a site. Pages opened out of sight share the day's limit of data with watched pages.
@@ -96,12 +97,12 @@ the view is on screen, so nothing is read for a window that is closed or an app 
 
 ## The screens
 
-* **More, Save or copy, "Use data from this page…"**: the sets Mini found with their first rows. Choose one, name it, Save. Columns to leave out and the
+* **More, Save from this page, "Use data from this page…"**: the sets Mini found with their first rows. Choose one, name it, Save. Columns to leave out and the
   part of the address that may change each time are under "More choices".
-* **More, Kept, "Website data"** (`mini://data`), once there is one: the list, and one source with its rows, how old they are, Refresh, and below that:
+* **More, Your lists, "Website data"** (`mini://data`), once there is one: the list, and one source with its rows, how old they are, Refresh, and below that:
   in the top bar, on your Dashboard, in an app of your own, who can read it, how often. The command bar has both.
 * **The top bar** (`live.ts`): one value of one row, kept up to date by a schedule of the Browser, with no page and no Browser window open. It says when it
-  is out of date. At most four, and its card can refresh or stop it.
+  is out of date. At most four; its card can refresh or stop it, and a press on it opens the source.
 * **The widget** "Website data" for the sidebar and the Dashboard: a list, or one figure. Which source is chosen on the widget.
 
 ## Where else it helps

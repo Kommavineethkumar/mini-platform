@@ -40,7 +40,7 @@ export function WebsiteDataPage({ onOpen }: { onOpen(url: string): void }) {
       <PageHead icon="globe" title={<span ref={heading} tabIndex={-1}>{DATA_LABEL}</span>} count={all.length || undefined} />
       {slow && <p role="status">Loading your website data…</p>}
       {status === "unavailable" && <div><p role="alert">Couldn’t load your website data.</p><Button size="sm" onClick={() => void loadSaved()}>Try again</Button></div>}
-      {status === "ready" && !all.length && <Empty icon="globe" title="No website data yet" sub="Open a page with a list, a table or a price, then choose Save or copy › Use data from this page in the More menu." />}
+      {status === "ready" && !all.length && <Empty icon="globe" title="No website data yet" sub="Open a page with a list, a table or a price, then choose Save from this page and Use data from this page in the More menu." />}
       {all.length > 0 && (
         <ul class="hist-rows" aria-label={DATA_LABEL}>
           {all.map((s) => (

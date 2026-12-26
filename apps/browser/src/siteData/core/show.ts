@@ -7,11 +7,14 @@ import { fold, said } from "./value";
 export const cellWords = (r: Row, f: Field): string => { const v: Value = r[f.id] ?? null; return v === null ? "" : said(v, f); };
 /** What a row is called: its first field that names it. */
 export const nameField = (fields: readonly Field[], rows: readonly Row[], one = false): Field | undefined => (one ? fields.find((f) => f.kind === "text") : keyField(fields, rows));
+/** A place in a list ("#", "Rank") says less than any other figure. */
+const RANK = /^(?:#|№|no\.?|nr\.?|pos(?:ition)?\.?|rank|id)$/i;
 /** The values worth a glance beside the name: figures and dates before words, never a link. */
 export function restFields(fields: readonly Field[], name: Field | undefined, n: number): Field[] {
-  const order = { money: 0, percent: 1, number: 2, date: 3, flag: 4, text: 5, link: 9 } as const;
+  const order = { money: 0, number: 1, percent: 2, date: 3, flag: 4, text: 5, link: 9 } as const;
   const rest = fields.filter((f) => f !== name && f.kind !== "link");
-  return [...rest].sort((a, b) => order[a.kind] - order[b.kind]).slice(0, n).sort((a, b) => fields.indexOf(a) - fields.indexOf(b));
+  const at = (f: Field) => (RANK.test(f.name.trim()) ? 8 : order[f.kind]);
+  return [...rest].sort((a, b) => at(a) - at(b)).slice(0, n).sort((a, b) => fields.indexOf(a) - fields.indexOf(b));
 }
 export const linkOfRow = (r: Row, fields: readonly Field[]): string | undefined => { const f = fields.find((x) => x.kind === "link"), v = f && r[f.id]; return typeof v === "string" ? v : undefined; };
 
@@ -31,8 +34,8 @@ export function liveWords(s: { name: string; site: string; fields: readonly Fiel
   if (!row || !field) return { title: cut(live.key ?? s.name, 80), compact: "Not listed", subtitle: cut(`Not on ${s.site} now`, 120), rows: [], gone: true };
   const called = (name && name !== field ? cellWords(row, name) : "") || s.name, value = cellWords(row, field) || "No value";
   return {
-    title: cut(called, 80), compact: cut(value, 24), subtitle: cut(`${field.name}: ${value} · ${s.site}`, 120),
-    rows: restFields(s.fields, name, 5).filter((f) => f !== field).slice(0, 4).flatMap((f) => { const v = cellWords(row, f); return v ? [{ label: cut(f.name, 32), value: cut(v, 80) }] : []; }),
+    title: cut(called, 80), compact: cut(value, 24), subtitle: field === name ? "" : cut(field.name, 120),
+    rows: [...restFields(s.fields, name, 5).filter((f) => f !== field).slice(0, 3).flatMap((f) => { const v = cellWords(row, f); return v ? [{ label: cut(f.name, 32), value: cut(v, 80) }] : []; }), { label: "From", value: cut(s.site, 80) }],
   };
 }
 

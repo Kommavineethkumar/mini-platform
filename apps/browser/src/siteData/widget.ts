@@ -30,7 +30,7 @@ export function widgetOf(a: DataAnswer) {
   }
   const beside = restFields(a.fields, name, 2);
   return {
-    kind: "list" as const, ...base, value: a.rows.length, subtitle: a.site,
+    kind: "list" as const, ...base, value: "",
     items: a.rows.slice(0, ROWS).map((r, i) => ({ id: String(i), title: (name ? cellWords(r, name) : "") || a.name, subtitle: beside.map((f) => cellWords(r, f)).filter(Boolean).join(" · "), icon: "globe", open: open({ data: a.id }) })),
     footer, glance: { text: (beside[0] ? cellWords(first, beside[0]) : a.name).slice(0, 24), icon: "globe" },
   };

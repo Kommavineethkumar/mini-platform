@@ -10,5 +10,5 @@
 .sd-link { padding: 0; border: 0; background: none; color: var(--link); font: inherit; cursor: pointer; }
 .sd-link:hover { text-decoration: underline; }
 .sd-uses { display: flex; flex-direction: column; }
-.sd-uses .sec-title { margin: var(--sp-4) 0 0; }
+.sd-uses .sec-title { margin: var(--sp-5) 0 0; padding-inline: 0; }
 .sd-live { display: flex; flex-wrap: wrap; gap: var(--sp-3); padding-bottom: var(--sp-3); }

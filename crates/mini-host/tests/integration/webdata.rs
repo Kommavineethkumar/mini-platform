@@ -222,7 +222,8 @@ async fn an_app_reads_only_what_the_person_said_yes_to_and_each_app_is_asked_for
     let (req, (st, r)) = t.answered(&one, json!({ "source": id }), "deny").await;
     assert_eq!((st, r["error"]["code"].as_str()), (403, Some("request_denied")), "{r}");
     assert_eq!(req["summary"], "one wants to read “Exchange rates” from rates.example");
-    assert_eq!(req["detail"]["card"]["title"], "Read “Exchange rates” from rates.example");
+    let card = &req["detail"]["card"];
+    assert_eq!((&card["title"], &card["undo"]["text"], &req["risk"]), (&json!("Read “Exchange rates” from rates.example"), &json!("Read only"), &json!("low")));
     let started = Instant::now();
     let (st, r) = t.data(&one, "read", json!({ "source": id })).await;
     assert_eq!((st, why(&r)), (403, "said_no"));
@@ -388,4 +389,38 @@ async fn speed() {
     }
     out.insert("asked again".into(), said(kept));
     println!("SPEED {}", Value::Object(out));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "only for looking"]
+async fn zz_look() {
+    let web = Arc::new(Web::default());
+    let dir = tempfile::tempdir().unwrap();
+    let mut caps: Vec<Arc<dyn Capability>> = mini_host::default_capabilities().into_iter().filter(|c| c.id() != "net.fetch").collect();
+    caps.push(Arc::new(Fetch(web.clone())));
+    let host = HostBuilder::new(dir.path().join("profile")).memory_keystore().port(18520).capabilities(caps)
+        .ui_dir(Some("/home/claude/mini-platform/ui/shell/dist".into()))
+        .worker(Arc::new(mini_runtime::QuickJsExecutor::default())).build().unwrap().serve().await.unwrap();
+    let shell = host.shell_token.clone();
+    let t = T { dir, host, shell, web };
+    for id in ["dev.mini.browser", "dev.mini.agent", "dev.mini.dashboard", "dev.mini.builder", "dev.mini.platform", "dev.mini.island", "dev.mini.notes", "dev.mini.tables"] {
+        let bytes = mini_host::apps::local_package_bytes(id).unwrap();
+        let mut zip = zip::ZipArchive::new(std::io::Cursor::new(&bytes)).unwrap();
+        let m: Value = serde_json::from_reader(zip.by_name("manifest.json").unwrap()).unwrap();
+        let grants: Value = m["capabilities"].as_array().unwrap().iter().map(|c| c["id"].clone()).collect();
+        t.install(id, &bytes, grants).await;
+    }
+    let other = t.app("dev.test.travelmoney", &["web.data"]).await;
+    std::fs::write("/tmp/look.json", json!({ "url": t.host.url(), "shell": t.shell, "app": other }).to_string()).unwrap();
+    let started = Instant::now();
+    while started.elapsed() < Duration::from_secs(3000) && !std::path::Path::new("/tmp/look.stop").exists() {
+        let n = started.elapsed().as_secs() / 20;
+        let euro = 0.9231 + ((n * 7) % 13) as f64 / 10000.0;
+        let row = |a: &str, b: String, c: &str| format!("<tr><td>{a}</td><td>{b}</td><td>{c}</td></tr>");
+        let rows = [("Indian rupee", 84.91 + (n % 5) as f64 / 100.0, "+0.12%"), ("Euro", euro, "-0.05%"), ("British pound", 0.7912, "+0.01%"), ("Japanese yen", 151.2 + (n % 7) as f64 / 10.0, "+0.31%"), ("UAE dirham", 3.6725, "0.00%"), ("Swedish krona", 10.92, "-0.18%"), ("Singapore dollar", 1.3512, "+0.04%")];
+        let body: String = rows.iter().map(|(a, b, c)| row(a, format!("{b:.4}"), c)).collect();
+        t.page(200, format!("<html lang=en><head><title>What a dollar buys today</title></head><body><h1>What a dollar buys today</h1><p>The middle rates of the morning, for people who send money home and want to know what it is worth when it gets there. They change with the markets through the day, so look again before you send.</p><h2>Exchange rates</h2><table><thead><tr><th>Currency</th><th>Rate</th><th>Today</th></tr></thead><tbody>{body}</tbody></table><p>{}</p></body></html>", "Words about money and where it goes. ".repeat(60)));
+        t.web.pages.lock().unwrap().insert("https://jobs.example/open".into(), (200, format!("<html lang=en><head><title>Open jobs at Harbor Hall</title></head><body><h1>Open jobs at Harbor Hall</h1><p>We look for people who like people. Write to us about any of these, whatever your papers say, and we will answer within the week.</p><ul class=jobs>{}</ul><p>{}</p></body></html>", [("Stage hand", "Evenings", "€18.50"), ("Lights", "Full time", "€24.00"), ("Front of house", "Weekends", "€16.20"), ("Bookkeeper", "Part time", "€27.40"), ("Cook", "Evenings", "€19.10")].iter().enumerate().map(|(i, (a, b, c))| format!("<li class=job><h3><a href=/open/{i}>{a}</a></h3><span class=when>{b}</span><span class=pay>{c}</span></li>")).collect::<String>(), "Working here is loud and good. ".repeat(60))));
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    }
 }

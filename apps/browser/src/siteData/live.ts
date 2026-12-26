@@ -26,11 +26,11 @@ async function show(ctx: DataCtx, s: Source, a: DataAnswer | null, start: boolea
   if (!s.live) return;
   const w = a ? liveWords({ name: s.name, site: siteOf(s), fields: a.fields, rows: a.rows, ...(s.one ? { one: true } : {}) }, s.live) : null, id = idOf(s), now = Date.now();
   const body = {
-    title: w?.title ?? s.name.slice(0, 80), subtitle: w ? (a?.stale ? a.stale.says.slice(0, 120) : w.subtitle) : `${siteOf(s)} did not answer yet`, icon: "globe", priority: "low",
+    title: w?.title ?? s.name.slice(0, 80), subtitle: w ? (a?.stale ? "Not up to date" : w.subtitle) : `${siteOf(s)} did not answer yet`, icon: "globe", priority: "low",
     compact: { icon: "globe", text: w?.compact ?? "Waiting", ...(a?.stale || w?.gone ? { tint: "warn" } : {}) },
     // Out of date after two turns were missed.
     staleAt: (a?.at || now) + (3 * paceOf(s) + 2) * MINUTE,
-    ...(w?.rows.length ? { expanded: { rows: w.rows } } : {}),
+    ...(w?.rows.length ? { expanded: { ...(a?.stale ? { body: a.stale.says.slice(0, 300) } : {}), rows: w.rows } } : {}),
     actions: [{ id: "refresh", label: "Refresh", action: LIVE_ACTION, input: { id: s.id, do: "refresh" } }, { id: "stop", label: "Stop showing", action: LIVE_ACTION, input: { id: s.id, do: "stop" } }],
   };
   if (!start && (await ctx.cap("notify", "activity", { op: "update", id, ...body }))?.up !== false) return;
@@ -57,6 +57,12 @@ export async function setLive(ctx: DataCtx, id: string, live: Source["live"] | n
   if (s.live) await bring(ctx, s, true); else await hide(ctx, s);
   await syncLive(ctx, await readSources(ctx));
   return s;
+}
+/** After its name or its pace was changed: the entry and the timer follow. */
+export async function keepLive(ctx: DataCtx, s: Source): Promise<void> {
+  if (!s.live) return;
+  await bring(ctx, s, false);
+  await syncLive(ctx, await readSources(ctx));
 }
 /** After a source was removed: its entry goes too. */
 export async function dropLive(ctx: DataCtx, s: Source): Promise<void> {

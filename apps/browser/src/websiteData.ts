@@ -46,6 +46,8 @@ export function startSaved(): () => void {
   const stops = [
     mini.on?.("context", () => { savedData.value = []; savedStatus.value = "loading"; dataAsk.value = null; dataShown.value = null; hasData.value = false; load(); }),
     mini.on?.("storage.changed", (e: { appId?: string; workspace?: string; key?: string }) => { if (e.key === DATA_LIST && e.appId === mini.app?.id && e.workspace === mini.context?.workspace) load(); }),
+    // A press on its entry in the top bar (siteData/live.ts, `data.<id>`) leads to the data itself.
+    mini.activities?.onOpen(({ id }) => { if (id.startsWith("data.")) void openData(id.slice(5)).catch(() => {}); }),
   ];
   load();
   return () => { for (const stop of stops) stop?.(); };
