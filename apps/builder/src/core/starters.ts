@@ -43,7 +43,7 @@ function rowOf(raw: unknown): StarterRow | null {
   return {
     id: raw.id, name, about: text(raw.about, MAX_ABOUT), icon: text(raw.icon, 40),
     has: Array.isArray(raw.has) ? raw.has.map((h) => text(h, 120)).filter(Boolean).slice(0, 3) : [],
-    ...(typeof raw.from === "string" ? { from: raw.from } : {}), at: typeof raw.at === "number" ? raw.at : 0,
+    ...(typeof raw.from === "string" ? { from: raw.from } : {}), at: typeof raw.at === "number" && Number.isSafeInteger(raw.at) && raw.at >= 0 ? raw.at : 0,
   };
 }
 /** The list, newest first. Throws when there is one that cannot be read, so that nothing is written over it. */
@@ -76,7 +76,7 @@ export function starterFrom(d: Draft): StarterKept | null {
   return { html, plan, header: { ...rest, name: d.name.trim() || header.name, ...(d.icon?.glyph !== undefined ? { icon: d.icon.glyph } : {}), ...(drawn && !picked ? { drawn } : {}) } };
 }
 
-/** A starter as the list of all ready-made apps shows one. Its id has when it was kept: kept again, it has another picture. */
+/** A starter as the list of all ready-made apps shows one. Its id has when it was kept: kept again, it has another picture. `readyParam` (handoff.ts) knows its form. */
 export const ownEntry = (r: StarterRow): Omit<ReadyApp, "group"> & { group: "Yours" } =>
   ({ id: `${OWN}${r.id}:${r.at}`, name: r.name, group: "Yours", find: r.about, icon: r.icon || "window", has: r.has, text: r.about, next: [] });
 /** The starter an id of that list stands for. */

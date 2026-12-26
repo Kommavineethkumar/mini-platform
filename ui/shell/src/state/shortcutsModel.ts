@@ -252,6 +252,9 @@ export const PREV_APP = "openapps.prev";
 /** The launcher on the list of every open view (frame/palette/openNow.ts). */
 export const GO_TO_OPEN = "openapps.goto";
 /** Every open app as a card (frame/switcher/), and back and forward through the places you have been (state/trail.ts). */
+/** How the sidebar and the top bar sit (state/bars.ts): the picker, and the view with neither. */
+export const BARS_PICKER = "bars.choose";
+export const CALM_VIEW = "bars.calm";
 export const SWITCH_APPS = "openapps.switch";
 export const TRAIL_BACK = "trail.back";
 export const TRAIL_FORWARD = "trail.forward";
@@ -270,6 +273,8 @@ export function platformKeys(os: Os): Readonly<Record<string, string>> {
     // Control on every platform: ⌘` is the Mac's own, for its windows.
     [LAST_APP]: "Ctrl+`",
     // Off a Mac Alt alone, never with Ctrl: Ctrl+Alt is AltGr, which types these characters on many keyboards.
+    [BARS_PICKER]: mac ? "Ctrl+Mod+B" : "Alt+B",
+    [CALM_VIEW]: mac ? "Ctrl+Mod+Shift+B" : "Alt+Shift+B",
     [SWITCH_APPS]: mac ? "Ctrl+Mod+S" : "Alt+Q",
     [TRAIL_BACK]: mac ? "Ctrl+Mod+[" : "Alt+[",
     [TRAIL_FORWARD]: mac ? "Ctrl+Mod+]" : "Alt+]",
@@ -614,6 +619,8 @@ export const EXTRA_COMMANDS: CommandLike[] = [
   { name: TOAST_GO, title: "Go to the notification", sub: "To its Undo or other button; the same key goes back", keywords: ["notification", "toast", "undo", "focus", "keyboard"] },
   { name: "toggleAgent", title: "Show or hide the Agent", keywords: ["agent", "assistant", "chat"] },
   { name: LAST_APP, title: "Back to the last app", sub: "The app you were in before this one", keywords: ["switch app", "open apps", "last app", "previous", "recent"] },
+  { name: BARS_PICKER, title: "Sidebar and top bar…", sub: "Full, slim or hidden, and the ones you keep", keywords: ["bars", "slim", "hide top bar", "hide sidebar", "icons only"] },
+  { name: CALM_VIEW, title: "Calm view", sub: "Only your apps, with no bars", keywords: ["zen", "calm", "focus", "full screen", "distraction free"] },
   { name: SWITCH_APPS, title: "Switch apps", sub: "Every open app with a picture, your pairs, and where you've been", keywords: ["switch app", "app switcher", "overview", "alt tab", "previews", "pairs"] },
   { name: TRAIL_BACK, title: "Back to where you were", sub: "The place before this one, in any app", keywords: ["back", "previous", "history", "where was I"] },
   { name: TRAIL_FORWARD, title: "Forward again", sub: "After going back", keywords: ["forward", "next", "history"] },
@@ -640,7 +647,7 @@ export const EXTRA_COMMANDS: CommandLike[] = [
 const GROUP_ORDER = ["The bar and Mini", "Panes", "Layout", "Workspaces", "Windows", "Voice and page selection", "More"];
 export function groupOf(name: string): string {
   if (/^(pane\.|closeView$|detachPane$|openAsApp$|reloadView$)/.test(name)) return "Panes";
-  if (/^(layout|arrange\.|zoomout\.|commons\.|stage|toggleSkin$|saveLayout$|saveRecipe$|focusMode$|spaces\.|peekSidebar$|toggleToolsPanel$|toggleSidePanels$|moveToolsPanel$|toggleSidebar$|sidebar\.go$|toggleAgent$|quickStyle\.)/.test(name)) return "Layout";
+  if (/^(layout|arrange\.|zoomout\.|commons\.|stage|toggleSkin$|saveLayout$|saveRecipe$|focusMode$|bars\.|spaces\.|peekSidebar$|toggleToolsPanel$|toggleSidePanels$|moveToolsPanel$|toggleSidebar$|sidebar\.go$|toggleAgent$|quickStyle\.)/.test(name)) return "Layout";
   if (/^(workspace|newFromKit$|publishKit$|reviewKitUpdate$|rooms\.)/.test(name)) return "Workspaces";
   if (/^(openWindows$|closeWindow$|layoutLab$)/.test(name)) return "Windows";
   if (/^(voice$|lasso\.)/.test(name)) return "Voice and page selection";
@@ -651,7 +658,7 @@ export function groupOf(name: string): string {
 function targetOf(name: string): MapTarget {
   const pane = /^pane\.focus\.(\d+)$/.exec(name);
   if (pane) return { kind: "pane", index: Number(pane[1]) };
-  if (/^(toggleSidebar$|sidebar\.go$|focusMode$|peekSidebar$|spaces\.|rooms\.|openapps\.|workspace)/.test(name)) return { kind: "sidebar" };
+  if (/^(toggleSidebar$|sidebar\.go$|focusMode$|peekSidebar$|bars\.|spaces\.|rooms\.|openapps\.|workspace)/.test(name)) return { kind: "sidebar" };
   if (/^(togglePalette$|openPalette$|voice$|quickStyle\.|openInbox$|toggleAgent$|openShortcuts$|openSettings$)/.test(name)) return { kind: "band" };
   return { kind: "window" };
 }
