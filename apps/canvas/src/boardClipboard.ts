@@ -9,9 +9,10 @@ import { ROOM_MAX } from "./collab";
 import { DEFAULT_SIZE } from "./kinds";
 import { boundsOfAll } from "./fit";
 import { copyOps } from "./history";
-import { isBox, isConnector, isShapeId, MAX_TEXT, moveOps, textOf, transact, validShape, type Doc, type DocOp, type Shape, type ShapeId } from "./model";
+import { isBox, isConnector, isShapeId, MAX_TEXT, moveOps, textOf, transact, validShape, type BoxShape, type Doc, type DocOp, type Shape, type ShapeId } from "./model";
 import { layerName } from "./review";
 import { Layout } from "./spatial";
+import { tableOf, tableText } from "./table";
 import { heightFor, type Measure } from "./textFit";
 import { settledMarks } from "./wordStyle";
 import type { Pt, Viewport } from "./tools";
@@ -67,7 +68,10 @@ export function readShapes(text: string): CopiedShapes | null {
 export function wordsOf(c: CopiedShapes): string {
   const layout = new Layout(c.doc), at = (id: ShapeId) => layout.bounds(id) ?? { x: 0, y: 0 };
   const order = [...c.doc.keys()].sort((a, b) => at(a).y - at(b).y || at(a).x - at(b).x);
-  const words = order.flatMap((id) => (textOf(c.doc.get(id)) ?? "").trim() || []);
+  // A table alone is its cells, as a spreadsheet takes them; among other shapes its name goes over them.
+  const [one] = c.top, alone = c.doc.size === 1 ? tableOf(c.doc.get(one as ShapeId) as BoxShape) : null;
+  if (alone) return tableText(alone);
+  const words = order.flatMap((id) => { const s = c.doc.get(id), t = tableOf(s as BoxShape); return [(textOf(s) ?? "").trim(), t ? tableText(t) : ""].filter((x) => x.trim()); });
   if (words.length) return words.join("\n");
   return c.top.map((id) => layerName(c.doc.get(id) as Shape)).join("\n");
 }

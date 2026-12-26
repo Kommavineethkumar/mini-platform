@@ -13,6 +13,7 @@ import { Layout } from "./spatial";
 import { notesOf } from "./speakerNotes";
 import { checkText } from "./checklist";
 import { FRAME_LABEL, labelPad, LINE, textPx, type TextMeasure } from "./textLayout";
+import { tableInk, tableParts } from "./tableDraw";
 import { timelineItems } from "./timelineDraw";
 import { type inFace, laidHere, layWords, listIn, type Measure } from "./wordLayout";
 import { readLook, wordLook } from "./wordStyle";
@@ -20,7 +21,7 @@ import { apply, invert, multiply, turnOf, type Mat, type Pt } from "./transform"
 
 /** What each kind is on a slide. */
 export const SLIDE_SHAPES: Record<BoxKind, SlideShape> = {
-  rect: "rect", sticky: "rect", text: "rect", frame: "rect", ellipse: "ellipse", diamond: "diamond", pill: "pill", hexagon: "hexagon", cylinder: "cylinder",
+  rect: "rect", table: "rect", sticky: "rect", text: "rect", frame: "rect", ellipse: "ellipse", diamond: "diamond", pill: "pill", hexagon: "hexagon", cylinder: "cylinder",
 };
 
 /** Frames that all have one shape keep it; frames of different shapes go on a wide slide, whole, with room at the sides. */
@@ -98,6 +99,19 @@ function slideOf(layout: Layout, frame: ShapeId, f: BoxShape, m: Mat, size: { w:
     const mid = at(apply(world, { x: s.w / 2, y: s.h / 2 })), w = s.w * k, h = s.h * k, turn = (turnOf(multiply(back, world)) * 180) / Math.PI;
     const r = { x: mid.x - w / 2, y: mid.y - h / 2, w, h };
     const fill = s.fill === "none" ? undefined : pal.fills[s.fill]?.fill, line = s.stroke === "none" ? undefined : pal.fills[s.stroke]?.stroke;
+    // A table is its cells: coloured boxes, lines and words that can each be changed on the slide (tableDraw.ts).
+    const cells = turn ? null : tableParts(s);
+    if (cells) {
+      const { soft, edge } = tableInk(s, pal), put = (p: Rect): Rect => ({ x: r.x + p.x * k, y: r.y + p.y * k, w: p.w * k, h: p.h * k });
+      items.push({ kind: "box", shape: "rect", ...r, turn: 0, fill: pal.ground, line: edge ?? soft, lineWidth: k });
+      for (const c of cells.fills) { const colour = pal.fills[c.fill]?.fill; if (colour) items.push({ kind: "box", shape: "rect", ...put(c.rect), turn: 0, fill: colour }); }
+      for (const l of cells.lines) items.push({ kind: "line", points: [{ x: r.x + l.x1 * k, y: r.y + l.y1 * k }, { x: r.x + l.x2 * k, y: r.y + l.y2 * k }], color: l.strong ? edge ?? soft : soft, width: k, dashed: false, start: false, end: false, name: "Table line" });
+      for (const w of cells.words) {
+        const at = w.align === "right" ? w.x - w.room : w.align === "center" ? w.x - w.room / 2 : w.x;
+        items.push({ kind: "box", shape: "rect", ...put({ x: at, y: w.y - w.px * 0.7, w: w.room, h: w.px * 1.4 }), turn: 0, text: { paragraphs: w.text, size: w.px * k, color: pal.ink, align: w.align, anchor: "middle", ...(w.bold ? { bold: true } : {}) } });
+      }
+      continue;
+    }
     // A frame's words are its name, drawn above it.
     const list = checkText(s), words = s.kind === "frame" ? "" : list ?? s.text ?? "", styled = words ? styledBody(s, k, pal, measure) : null;
     items.push({

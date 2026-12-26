@@ -17,7 +17,7 @@ export type WordChange =
   | { mark: Mark } | { ink: Ink | null } | { align: Align } | { place: Place } | { font: TextFont | null } | { list: ListKind } | { size: SizeChoice } | { clear: true };
 
 /** Whether this shape's words can have a look: they are its own (textSize.ts `sizable`), and it is no line. */
-export const wordy = (s: Parameters<typeof sizable>[0]): s is BoxShape => sizable(s) && isBox(s);
+export const wordy = (s: Parameters<typeof sizable>[0]): s is BoxShape => sizable(s) && isBox(s) && s.kind !== "table";
 export const wordyIn = (doc: Doc, ids: readonly ShapeId[]): ShapeId[] => ids.filter((id) => wordy(doc.get(id)) && !isLocked(doc.get(id)));
 
 /** How the words of these shapes look now, for the buttons: undefined where they differ. */

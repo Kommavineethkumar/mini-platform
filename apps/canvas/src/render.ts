@@ -34,6 +34,8 @@ import { CHECKED_SIZE, type Checked, checkedWidth, checkedWords, checkLeft, chec
 import { FRAME_LABEL, LINE, TEXT_SIZE, labelPad, textPx, wrapLines } from "./textLayout";
 import { fontCss, laidHere, layWords, type Measure, type Words } from "./wordLayout";
 import { readLook, wordLook, type Ink, type WordLook } from "./wordStyle";
+import { drawTable, TABLE_ROUND, tableParts } from "./tableDraw";
+import { layoutOf, tableOf } from "./table";
 import { drawAim, drawTimeline, type Pen, type TimelineAim } from "./timelineDraw";
 import type { Handle, Viewport } from "./tools";
 import { apply, boxBounds, isTranslation, multiply, type Mat, type Pt } from "./transform";
@@ -70,7 +72,7 @@ export const FILL_TOKENS: Record<Fill, [string, string]> = {
 /** The theme's colour for each of the inks words can have. */
 export const INK_TOKENS: Record<Ink, string> = { muted: "--muted", danger: "--danger-ink", warn: "--warn-ink", ok: "--ok-ink", progress: "--progress-ink", private: "--private" };
 
-export interface PeerMarks { hue: number; name: string; selection: readonly ShapeId[] }
+export interface PeerMarks { hue: number; name: string; selection: readonly ShapeId[]; /** The cell of a table they are in, by "row.column". */ cell?: { id: ShapeId; cell: string } | null }
 
 export interface Scene {
   layout: Layout;
@@ -296,7 +298,7 @@ export type Outline = (g: CanvasRenderingContext2D, r: Rect) => void;
 const box: Outline = (g, r) => g.rect(r.x, r.y, r.w, r.h);
 /** The outline of each kind of box. `spatial.ts` `contains` hit-tests the same outlines. */
 export const OUTLINES: Record<BoxKind, Outline> = {
-  rect: box, text: box, frame: box, sticky: box,
+  rect: box, text: box, frame: box, sticky: box, table: box,
   ellipse: (g, r) => g.ellipse(r.x + r.w / 2, r.y + r.h / 2, r.w / 2, r.h / 2, 0, 0, Math.PI * 2),
   diamond: (g, r) => {
     const cx = r.x + r.w / 2, cy = r.y + r.h / 2, x1 = r.x + r.w, y1 = r.y + r.h;
@@ -650,6 +652,18 @@ function drawShapeBody(g: CanvasRenderingContext2D, s: BoxShape, m: Mat, pal: Pa
     if (drawn) return;
   }
   const plain = isTranslation(m);
+  const parts = s.kind === "table" && Math.max(s.w, s.h) * zoom >= 16 ? tableParts(s) : null;
+  if (parts) {
+    g.save();
+    if (!plain) g.transform(m[0], m[1], m[2], m[3], m[4], m[5]);
+    const at = plain ? { x: m[4], y: m[5] } : { x: 0, y: 0 }, line = crispWidth(hairline(1, zoom, dpr));
+    if (up >= 0 && pal.shadow && typeof g.roundRect === "function") {
+      g.save(); castShadow(g, pal.shadow, Math.min(1, up), zoom, dpr); g.fillStyle = pal.ground; g.beginPath(); g.roundRect(at.x, at.y, s.w, s.h, TABLE_ROUND); g.fill(); g.restore();
+    }
+    drawTable(g, s, parts, at, pal, zoom, { line, x: (v) => (plain ? crispAt(v, "x", line) : v), y: (v) => (plain ? crispAt(v, "y", line) : v), within: (t, room) => nameWithin(t, room, (x) => cachedTextWidth(g, x)) });
+    g.restore();
+    return;
+  }
   const pxW = s.w * zoom, pxH = s.h * zoom, maxPx = Math.max(pxW, pxH);
   const { fill } = pal.fills[s.fill], { stroke } = pal.fills[s.stroke];
   // Tiny-LOD fast path: when an unrotated shape is < 16px on screen, skip save/restore, rounded paths, clipping, and illegible text.
@@ -988,6 +1002,15 @@ function outline(g: CanvasRenderingContext2D, r: Rect, color: string, zoom: numb
   const at = { x: r.x - pad, y: r.y - pad, w: r.w + pad * 2, h: r.h + pad * 2 }, b = turned ? at : crispRect(at, width);
   g.strokeRect(b.x, b.y, b.w, b.h);
   g.restore();
+}
+
+/** The four corners of one cell of a table on the board, turned as the table is; null when it has no such cell. */
+function cellOf(layout: Layout, id: ShapeId, cell: string): [Pt, Pt, Pt, Pt] | null {
+  const s = layout.doc.get(id), t = tableOf(s), m = layout.transform(id), [row, col] = cell.split(".");
+  const r = t?.rows.findIndex((x) => x.id === row) ?? -1, c = t?.cols.findIndex((x) => x.id === col) ?? -1;
+  if (!t || !m || r < 0 || c < 0) return null;
+  const l = layoutOf(s as BoxShape, t), [x0 = 0, x1 = 0] = l.xs.slice(c, c + 2), [y0 = 0, y1 = 0] = l.ys.slice(r, r + 2);
+  return [apply(m, { x: x0, y: y0 }), apply(m, { x: x1, y: y0 }), apply(m, { x: x1, y: y1 }), apply(m, { x: x0, y: y1 })];
 }
 
 /** Someone's (or a moment's) mark on a connector: a soft band along the line itself, as a box round a bent line would hold half the board. */
@@ -1398,7 +1421,7 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
     }
     const at = p ? p.m : layout.transform(id)!;
     if (isOpaque(s)) { const b = boxed(s); if (b) drawPlaceholder(g, s.kind, b.w, b.h, at, pal, zoom, dpr); return; }
-    const held = lifted?.get(id), up = held ?? (resting && (s.kind === "sticky" || s.card || s.thing) ? 0 : -1), m = leaning(at, s, held, scene.sway);
+    const held = lifted?.get(id), up = held ?? (resting && (s.kind === "sticky" || s.kind === "table" || s.card || s.thing) ? 0 : -1), m = leaning(at, s, held, scene.sway);
     const a = arriving?.get(id);
     if (a) {
       g.save();
@@ -1448,6 +1471,14 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
       // A teammate's stale selection must not outline the parts a frame hides from this view.
       const b = moved.has(id) ? boundsOf(id) : layout.visible(id);
       if (!b || layout.hidden.has(id)) continue;
+      // In a table it is the cell that says where they are, not the whole of it.
+      const cell = p.cell?.id === id && !moved.has(id) ? cellOf(layout, id, p.cell.cell) : null;
+      if (cell) {
+        g.save(); g.strokeStyle = color ?? pal.accent; g.lineWidth = 2 / zoom; g.lineJoin = "round";
+        g.beginPath(); cell.forEach((q, i) => { if (i) g.lineTo(q.x, q.y); else g.moveTo(q.x, q.y); }); g.closePath(); g.stroke(); g.restore();
+        if (first) { tag(g, cell[0].x - 1 / zoom, cell[0].y + 3 / zoom, p.name, color, pal, zoom); first = false; }
+        continue;
+      }
       const line = isConnector(doc.get(id)) ? lineOf(id) : null;
       if (line) traceMark(g, line, color, zoom); else outline(g, b, color, zoom, true, dpr);
       // Over a frame the tag stands above the frame's own name, not on it.

@@ -26,6 +26,7 @@ import { familyOf, type inFace, laidHere, layWords, type Measure } from "./wordL
 import { readLook, wordLook, type WordLook } from "./wordStyle";
 import { thingMarkup, type ThingsNow } from "./thingDraw";
 import { thingKey, thingOf } from "./things";
+import { TABLE_ROUND, tableInk, tableParts } from "./tableDraw";
 import { exportMarks, HAIR_ALPHA, QUIET, WASH_ALPHA } from "./timelineDraw";
 import { isTranslation } from "./transform";
 
@@ -253,9 +254,33 @@ const frame: ShapeWriter = (s, box, cx, id) => {
  * The writer of each shape kind. Typed by `ShapeKind`, so a kind added to the model without a writer here does not
  * compile; a kind this build has never heard of (a newer teammate's shape) has no entry and is skipped.
  */
+const BOLD = 1.05;
+/** A table (tableDraw.ts): its paper, the coloured cells and the lines cut to its rounded edge, and its words. One that does not read is a box with its name. */
+const table: ShapeWriter = (s, box, cx, id) => {
+  const parts = tableParts(s);
+  if (!parts) return labelled(rect)(s, box, cx, id);
+  const pal = cx.palette, { soft, edge } = tableInk(s, pal), clip = cx.uid("table"), round = `rx="${TABLE_ROUND}" ry="${TABLE_ROUND}"`, ground = shown(pal.ground);
+  const line = (strong: boolean) => parts.lines.filter((l) => l.strong === strong).map((l) => `M${num(box.x + l.x1)} ${num(box.y + l.y1)}L${num(box.x + l.x2)} ${num(box.y + l.y2)}`).join("");
+  const stroke = (strong: boolean) => { const d = line(strong), c = shown(strong ? edge ?? soft : soft); return d && c ? [`<path d="${d}" fill="none" ${paint("stroke", c)} stroke-width="1"/>`] : []; };
+  const words = parts.words.map((w) => {
+    const wide = (t: string) => cx.text.width(t, w.px) * (w.bold ? BOLD : 1), text = w.cut ? nameWithin(w.text, w.room, wide) : w.text;
+    const anchor = w.align === "right" ? "end" : w.align === "center" ? "middle" : "start";
+    return `<text x="${num(box.x + w.x)}" y="${num(box.y + w.y + (cx.text.ascent - 0.5) * w.px)}" text-anchor="${anchor}" font-size="${w.px}"${w.bold ? ' font-weight="600"' : ""}${wide(text) > w.room ? ` textLength="${num(w.room)}" lengthAdjust="spacingAndGlyphs"` : ""}>${xmlText(text)}</text>`;
+  });
+  return [
+    `<clipPath id="${clip}"><rect ${boxAttrs(box)} ${round}/></clipPath>`,
+    ...(ground ? [`<rect ${boxAttrs(box)} ${round} ${paint("fill", ground)}/>`] : []),
+    `<g clip-path="url(#${clip})">`,
+    ...parts.fills.flatMap((f) => { const c = shown(pal.fills[f.fill]?.fill); return c ? [`<rect ${boxAttrs({ x: box.x + f.rect.x, y: box.y + f.rect.y, w: f.rect.w, h: f.rect.h })} ${paint("fill", c)}/>`] : []; }),
+    ...stroke(false), ...stroke(true), "</g>",
+    ...(shown(edge ?? undefined) ? [`<rect ${boxAttrs(box)} ${round} fill="none" ${paint("stroke", edge as string)} stroke-width="1"/>`] : []),
+    `<g font-family="${xmlAttr(fontStack(pal.font))}" ${paint("fill", pal.ink)} xml:space="preserve">`, ...words, "</g>",
+  ];
+};
+
 export const SHAPE_WRITERS: Record<BoxKind, ShapeWriter> = {
   text, frame, rect: outlined(rect), ellipse: outlined(ellipse), diamond: outlined(diamond), pill: outlined(pill), hexagon: outlined(hexagon),
-  cylinder: outlined(cylinder), sticky: outlined(rect),
+  cylinder: outlined(cylinder), sticky: outlined(rect), table,
 };
 
 const writerOf = (kind: string): ShapeWriter | undefined => (Object.hasOwn(SHAPE_WRITERS, kind) ? SHAPE_WRITERS[kind as BoxKind] : undefined);

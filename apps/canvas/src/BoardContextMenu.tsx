@@ -104,7 +104,7 @@ function atMostTen(rows: ContextRow[]): ContextRow[] {
 
 const editLabel = (doc: Doc, id: ShapeId): string => {
   const s = doc.get(id);
-  return s?.kind === "frame" ? "Name this frame" : isConnector(s) ? "Edit label" : "Edit text";
+  return s?.kind === "frame" ? "Name this frame" : isConnector(s) ? "Edit label" : s?.kind === "table" ? "Edit the cells" : "Edit text";
 };
 
 /** The rows of one menu in groups, and those that wait behind its "More…". */
