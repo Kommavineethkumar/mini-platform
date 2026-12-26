@@ -17,6 +17,7 @@ import { AllExcerpts, AllFoot } from "./AllExcerpts";
 import { MoreMenu } from "./MoreMenu";
 import { excerptWords, mapDoc, shareDoc } from "./share";
 import { useKeepFocus } from "../keepFocus";
+import { useSidePanel } from "../motion";
 import { useSeen, useSteady } from "../live/panelHooks";
 import type { TeamPanel } from "../team/seam";
 
@@ -48,6 +49,7 @@ export function StudyPanel({ api, title, path, all, share, onClose, onGoChapter,
 
   // A card that is removed, hung under another or moved out is drawn anew: the keyboard goes to the card now focused.
   const panelRef = useRef<HTMLElement>(null);
+  useSidePanel(panelRef);
   useKeepFocus(panelRef, () => {
     const id = api.focus;
     ((id && listRef.current?.querySelector<HTMLElement>(`[data-excerpt="${id}"]`)) || panelRef.current?.querySelector<HTMLElement>('[aria-label="Close study"]'))?.focus();

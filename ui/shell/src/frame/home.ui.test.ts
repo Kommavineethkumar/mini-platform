@@ -107,6 +107,18 @@ it("asking opens the Agent in this pane, with the words sent as the command bar 
   expect(layout.value.items).toEqual([expect.objectContaining({ appId: AGENT, params: { prompt: "Plan my week", source: "palette" } })]);
 });
 
+it("words typed and not asked wait while an app is open over the page, and are gone once asked", async () => {
+  const input = () => root.querySelector<HTMLTextAreaElement>(".home-ask-input") as HTMLTextAreaElement;
+  const leave = () => act(() => render(null, root));
+  show();
+  act(() => { input().value = "A letter to the bank"; input().dispatchEvent(new Event("input", { bubbles: true })); });
+  leave(); show();
+  expect(input().value).toBe("A letter to the bank");
+  await act(async () => { root.querySelector("form")?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); await flush(); });
+  leave(); layout.value = emptyLayout(); show();
+  expect(input().value).toBe("");
+});
+
 it("Enter asks, Shift+Enter starts a line, and an Enter that ends a composed word does neither", async () => {
   show();
   const input = root.querySelector<HTMLTextAreaElement>(".home-ask-input") as HTMLTextAreaElement;

@@ -43,6 +43,8 @@ export interface SbEntry {
   badge?: string;
   ownerInstance?: string;
   icon?: string;
+  /** The same icon as it moves (CONTRACT § 3.4 `iconMotion`): played on the selected row only. */
+  iconMotion?: string;
   /** Resolved by the host for package-path icons. */
   iconUrl?: string;
   url?: string;

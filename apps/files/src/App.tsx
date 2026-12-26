@@ -1426,7 +1426,7 @@ export function App() {
   };
   const keeping = useKeepFolder({ folder: path, workspace: itemWorkspace, selection, available: itemsAvailable, run: runItem, holdsDraft, guard, did: undoLast.did, changed: diskChanged }); // Keep a folder as it is now (Labs: keepfolder/)
   const adding = useAddFiles({
-    folder: path, available: itemsAvailable, run: runItem, isFolder: (target) => shown.some((entry) => entry.path === target && entry.kind === "dir" && !("blocked" in entry && entry.blocked)),
+    folder: path, list: listRef, available: itemsAvailable, run: runItem, isFolder: (target) => shown.some((entry) => entry.path === target && entry.kind === "dir" && !("blocked" in entry && entry.blocked)),
     added: (files, words) => showAdded(files.map((file) => file.path), words),
     failed: setError,
   });
@@ -1442,11 +1442,14 @@ export function App() {
     open: (file, folder) => { if (folder) guard(() => showItem(file, "dir")); else void openInReader(file, previewRequest.current, itemWorkspace); },
   });
   const dragging = useDragMove({
+    folder: path, list: listRef,
+    // Only the folder on screen changes: the file that is open stays open, and with edits in it nothing leaves the page.
+    open: dirty || searching || filter !== "all" || tree.on ? undefined : (target) => void loadFolder(target, true, true),
     item: (target) => projectItem({ path: target, kind: shown.find((entry) => entry.path === target)?.kind ?? "file" }),
     isFolder: (target) => shown.some((entry) => entry.path === target && entry.kind === "dir" && !("blocked" in entry && entry.blocked)),
     move: (target, folder) => {
       if (!itemsAvailable()) { mini.ui.toast("Files is still busy with another change. Try again in a moment."); return; }
-      const go = () => void runItem(async (current) => { await moveNow(target, folder, current); });
+      const go = () => void runItem(async (current) => { if (await moveNow(target, folder, current) && folder === pathRef.current) refreshShownFolder(); });
       if (holdsDraft(target)) guard(go); else go();
     },
   });
@@ -2449,7 +2452,7 @@ export function App() {
   const listDrawn = !listLoading && (filter !== "pictures" || searching);
   // The row the list names (aria-activedescendant) stays drawn wherever a long list is scrolled.
   const runs = inSight.long ? rowRuns(shown.length, inSight.from, inSight.to, [selectedIndex]) : [{ key: "in", skip: 0, from: 0, to: shown.length }];
-  return <main class={`files${narrow ? " narrow" : ""}${shell ? " in-shell" : ""}`} ref={rootRef} onDragLeave={(e) => { dragging.onDragLeave(e); adding.on.onDragLeave(e); }}
+  return <main class={`files${narrow ? " narrow" : ""}${shell ? " in-shell" : ""}`} ref={rootRef} onDragEnter={(e) => { dragging.onDragEnter(e); adding.on.onDragEnter(e); }} onDragLeave={(e) => { dragging.onDragLeave(e); adding.on.onDragLeave(e); }}
     onDragOver={(e) => { if (!dragging.onDragOver(e)) adding.on.onDragOver(e); }} onDrop={(e) => { if (!dragging.onDrop(e)) adding.on.onDrop(e); }}>
     <h1 class="sr-only">{path ? basename(path) : "Workspace files"}</h1>
     <ListSaid about={searching ? `find:${query.trim()}` : `folder:${path}`} text={listNow} />
@@ -2485,7 +2488,7 @@ export function App() {
             // A search result says where it lives and, for a text match, the words around the match, on a quiet second line.
             const found = searching && "snippet" in entry && entry.snippet?.trim() ? around(entry.snippet, query) : null;
             const sub = searching ? found ? <span class="sub-found"><span>{parent(entry.path) || "Workspace"}</span><span> · {found.before}{found.hit && <mark>{found.hit}</mark>}{found.after}</span></span> : parent(entry.path) || "Workspace" : inChanged ? changed.where(entry as ChangedRow) || null : null;
-            return <button type="button" key={entry.path} data-flip-key={entry.path} id={rowId(index)} role="option" tabIndex={-1} aria-posinset={inSight.long ? index + 1 : undefined} aria-setsize={inSight.long ? shown.length : undefined} {...(blocked || gone ? undefined : carry.row(entry.path, picking.active ? undefined : dragging.row(entry.path)))} {...tree.item(entry.path)} aria-selected={picking.on ? picking.has(entry.path) : selected} aria-current={(picking.on || !selected) && selection === entry.path ? "true" : undefined} class={`file-row ${selected ? "selected" : selection === entry.path ? "shown-now" : ""}${picking.on ? `${blocked || gone ? "" : " pickable"}${selected && pointed ? " at-cursor" : ""}${picking.has(entry.path) ? " picked" : ""}` : ""} ${blocked ? "blocked" : ""}${dry ? " dry-mark" : ""}${adding.over === entry.path || dragging.over === entry.path ? " add-over" : ""}${sub ? " with-sub" : ""}${gone ? " gone" : ""}${mark ? " marked" : ""}`} data-dry-row={dry ? "touched" : undefined} onClick={(e) => { if (tree.press(e, entry.path)) { rowCursor(entry.path); return; } if (picking.press(e, asPick(entry), selectedRow)) { rowCursor(entry.path); return; } pointAtRow(); selectEntry(entry); }} title={blocked ? (entry as FileEntry).blockReason : fresh.title(entry.path)}>
+            return <button type="button" key={entry.path} data-flip-key={entry.path} id={rowId(index)} role="option" tabIndex={-1} aria-posinset={inSight.long ? index + 1 : undefined} aria-setsize={inSight.long ? shown.length : undefined} {...(blocked || gone ? undefined : carry.row(entry.path, picking.active ? undefined : dragging.row(entry.path)))} {...tree.item(entry.path)} aria-selected={picking.on ? picking.has(entry.path) : selected} aria-current={(picking.on || !selected) && selection === entry.path ? "true" : undefined} class={`file-row ${selected ? "selected" : selection === entry.path ? "shown-now" : ""}${picking.on ? `${blocked || gone ? "" : " pickable"}${selected && pointed ? " at-cursor" : ""}${picking.has(entry.path) ? " picked" : ""}` : ""} ${blocked ? "blocked" : ""}${dry ? " dry-mark" : ""}${adding.over === entry.path || dragging.over === entry.path ? " add-over" : ""}${sub ? " with-sub" : ""}${gone ? " gone" : ""}${mark ? " marked" : ""}`} data-dry-row={dry ? "touched" : undefined} data-opening={dragging.opening === entry.path ? "" : undefined} onClick={(e) => { if (tree.press(e, entry.path)) { rowCursor(entry.path); return; } if (picking.press(e, asPick(entry), selectedRow)) { rowCursor(entry.path); return; } pointAtRow(); selectEntry(entry); }} title={blocked ? (entry as FileEntry).blockReason : fresh.title(entry.path)}>
               {tree.arrow(entry.path)}
               {picking.on && !blocked && !gone && <PickBox picked={picking.has(entry.path)} />}
               <span class={`ficon tone-${blocked ? "blocked" : fileTone({ kind: entry.kind, name })}`} aria-hidden="true"><Icon name={blocked ? "lock" : fileIcon({ kind: entry.kind, name })} size={14}/>{fresh.dot(entry.path)}</span>{sub ? <span class="file-text"><span class="file-name">{wholeEnd(name)}</span><span class="file-sub">{sub}</span></span> : <span class={`file-name${dry?.name ? " dry-old" : ""}`}>{wholeEnd(name)}</span>}{dry?.name && <span class="dry-name" aria-hidden="true">{dry.name}</span>}{fresh.words(entry.path)}{mark}{!gone && flags.row(entry.path)}{blocked ? <Badge kind="warn">Blocked</Badge> : entry.kind === "dir" ? tree.on ? <>{flags.inside(entry.path)}{tree.meta(entry.path)}</> : !mark && (flags.inside(entry.path) ?? <span class="row-meta">Folder</span>) : <>{"mtime" in entry && relativeTime(entry.mtime) && <span class="row-meta row-date" title={`Changed ${new Date(entry.mtime as number).toLocaleString()}`}>{rowTime(entry.mtime)}</span>}{!inChanged && <span class="row-meta row-size" title={`${Number(entry.size).toLocaleString("en-US")} ${Number(entry.size) === 1 ? "byte" : "bytes"}`}>{formatBytes(entry.size)}</span>}</>}

@@ -164,6 +164,8 @@ export interface DrawLoopApi {
    * hand let go of them, for shapes that settle from there rather than from where the store has them.
    */
   glide(ids: readonly ShapeId[], over?: readonly ShapeId[], at?: ReadonlyMap<ShapeId, Pt>): void;
+  /** Runs `write`, and lets what it puts out of sight (a folded branch, a shape hidden from Layers) fade and what it brings back settle in. Returns what `write` does. */
+  sight(write: () => boolean): boolean;
   /** A connector I just drew: its line grows from its start to its end over the next few frames (not with reduced motion). */
   grow(id: ShapeId): void;
   /**
@@ -297,17 +299,21 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
   // back settles in again. A change that takes many shapes off at once (a board replaced) is not animated.
   const departures = useRef<{ t0: number; shapes: (Departed & { id: ShapeId })[] }[]>([]);
   const departed = useRef(new Set<ShapeId>());
-  const leave = (ids: readonly ShapeId[]) => {
-    if (!ids.length || ids.length > MAX_GHOSTS || reducedMotion()) return;
-    const layout = store.current, { doc, tree, hidden } = layout, going = new Set(ids), shapes: (Departed & { id: ShapeId })[] = [];
+  const pictures = (ids: readonly ShapeId[], unseen: ReadonlySet<ShapeId>) => {
+    const layout = store.current, { doc, tree } = layout, going = new Set(ids), shapes: (Departed & { id: ShapeId })[] = [];
     for (const id of going.size === 1 ? going : tree.order.filter((id) => going.has(id))) {
       const s = doc.get(id);
-      if (!s || isOpaque(s) || hidden.has(id)) continue;
+      if (!s || isOpaque(s) || unseen.has(id)) continue;
       const clips = layout.clipOf(id);
       if (isConnector(s)) { const line = layout.path(id); if (line) shapes.push({ id, shape: s, line, clips }); continue; }
       const m = layout.transform(id);
       if (m) shapes.push({ id, shape: s, m, clips });
     }
+    return shapes;
+  };
+  const leave = (ids: readonly ShapeId[]) => {
+    if (!ids.length || ids.length > MAX_GHOSTS || reducedMotion()) return;
+    const shapes = pictures(ids, store.current.hidden);
     for (const id of ids) {
       departed.current.delete(id);
       departed.current.add(id);
@@ -326,7 +332,7 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
     const out: Ghost[] = [];
     departures.current = departures.current.filter((d) => {
       const l = leaving(t - d.t0);
-      if (l) for (const s of d.shapes) if (!doc.has(s.id)) out.push({ ...s, ...l });
+      if (l) for (const s of d.shapes) if (!doc.has(s.id) || store.current.hidden.has(s.id)) out.push({ ...s, ...l });
       return l !== null;
     });
     return out;
@@ -348,13 +354,17 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
   // The doc already has them in their new place; the picture eases them there. One glide at a time: a second one
   // starts from where the first had them drawn.
   const glides = useRef<{ t0: number; from: Map<ShapeId, { x: number; y: number }>; over: ReadonlySet<ShapeId> } | null>(null);
+  /** Whether shapes may be on their way: with nothing in hand, or while words are typed (a new branch of a mind map is named while the others make room). */
+  const atRest = (m: Mode) => m.kind === "idle" || m.kind === "editingText";
   /** How far each gliding shape is still drawn from its place in the doc, in world space; null once none is. */
   const gliding = (t: number, idle: boolean): Map<ShapeId, { dx: number; dy: number }> | null => {
     const g = glides.current;
     if (!g) return null;
     // A gesture takes over at once: the hand moves shapes where the doc has them.
     if (!idle || reduced()) { glides.current = null; return null; }
-    const layout = store.current, out = new Map<ShapeId, { dx: number; dy: number }>();
+    const layout = store.current, out = new Map<ShapeId, { dx: number; dy: number }>(), m = mode.current;
+    // The field to type in stands where the doc has its shape, so that shape is drawn there too.
+    if (m.kind === "editingText") g.from.delete(m.id);
     for (const [id, from] of g.from) {
       const b = layout.bounds(id);
       if (!b) continue;
@@ -365,7 +375,7 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
     return out;
   };
   const glide = (ids: readonly ShapeId[], over: readonly ShapeId[] = [], at?: ReadonlyMap<ShapeId, Pt>) => {
-    if (!ids.length || ids.length > MAX_GLIDES || reducedMotion() || mode.current.kind !== "idle") return;
+    if (!ids.length || ids.length > MAX_GLIDES || reducedMotion() || !atRest(mode.current)) return;
     const layout = store.current, { doc, tree } = layout, t = now(), still = gliding(t, true), from = new Map<ShapeId, { x: number; y: number }>();
     for (const id of topLevel(tree, ids.filter((i) => doc.has(i)))) {
       const b = layout.bounds(id), o = still?.get(id);
@@ -377,6 +387,18 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
     if (!from.size) return;
     invalidate();
     tellGlide(GLIDE_MS);
+  };
+  // A branch folded away, or a shape hidden from Layers, stays in the doc: it fades from where it stands, and settles in as it comes back.
+  const sight = (write: () => boolean): boolean => {
+    const was = store.current.hidden;
+    if (!write()) return false;
+    const { doc, hidden } = store.current, gone = [...hidden].filter((id) => !was.has(id)), back = [...was].filter((id) => !hidden.has(id) && doc.has(id));
+    if (reducedMotion() || gone.length + back.length > MAX_GHOSTS) return true;
+    const shapes = gone.length ? pictures(gone, was) : [];
+    if (shapes.length) departures.current.push({ t0: now(), shapes });
+    for (const id of back) if (isConnector(doc.get(id))) grow(id); else arrive(id);
+    invalidate();
+    return true;
   };
   // Connectors I just drew, and when: each line grows from its start to its end. The dashed line shown while drawing
   // it (the last one painted) stays under it and fades as it grows, so the line never pulls back to its start.
@@ -430,13 +452,13 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
   };
   // A shape that is new on the board and selected at the same paint is one I just made and was handed, as Duplicate
   // or Add a connected shape do: it settles in like a shape just placed. A connector grows instead (`grow`), and a
-  // change that brings many at once puts them down plainly.
+  // change that brings many at once puts them down plainly. A copy on its way out of its original is there from the start.
   const lastSeen = useRef<{ doc: Layout["doc"] | null; sel: readonly ShapeId[] }>({ doc: null, sel: [] });
   const welcome = (t: number, doc: Layout["doc"], sel: readonly ShapeId[]) => {
     const seen = lastSeen.current;
     lastSeen.current = { doc, sel };
     if (!seen.doc || seen.doc === doc || seen.sel === sel || reduced()) return;
-    const was = new Set(seen.sel), fresh = sel.filter((id) => !was.has(id) && !seen.doc!.has(id) && doc.has(id) && !isConnector(doc.get(id)) && !arrivals.current.has(id));
+    const was = new Set(seen.sel), fresh = sel.filter((id) => !was.has(id) && !seen.doc!.has(id) && doc.has(id) && !isConnector(doc.get(id)) && !arrivals.current.has(id) && !glides.current?.from.has(id));
     if (fresh.length > MAX_GLIDES) return;
     for (const id of fresh) arrivals.current.set(id, t);
   };
@@ -744,7 +766,7 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
     const g = canvas.getContext("2d");
     if (!g) return;
     palette.current ??= readPalette(stage);
-    const m = mode.current, layout = store.current, { doc } = layout, t = now(), glidingNow = gliding(t, m.kind === "idle");
+    const m = mode.current, layout = store.current, { doc } = layout, t = now(), glidingNow = gliding(t, atRest(m));
     const inFlight = drafting(t, m, shown().zoom), readout = readoutNow(t, inFlight.readout, m);
     const fit = m.kind === "editingText" ? shownHeight(m.id, t) : null, tall = fit && m.kind === "editingText" ? { id: m.id, h: fit.h, up: fit.up } : null;
     // A shape that grows from its middle has its field at its new size at once (BoardView.tsx editorStyle): the words stand still.
@@ -927,5 +949,5 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
     };
   }, []);
 
-  return { invalidate, arrive, leave, rejoin, glide, grow, light, halo, moved, peers, localRect, pinsRef, placePins };
+  return { invalidate, arrive, leave, rejoin, sight, glide, grow, light, halo, moved, peers, localRect, pinsRef, placePins };
 }

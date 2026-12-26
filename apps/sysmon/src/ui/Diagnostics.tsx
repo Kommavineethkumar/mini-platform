@@ -8,7 +8,7 @@ import { appName, ago, bytes, clock, cpu as pct, duration, plural, share } from 
 import { groupName, seriesFor, type Series } from "../core/model";
 import { buildReport } from "../core/report";
 import { focusGroups, focusNote, type AddOnFocus } from "../core/addOns";
-import { Banner, Button, Chip, ChipGroup, EmptyPanel, Field, Kbd, LinkButton, SETTLE_SM, Segmented, Skeleton, useDelayed, useSettle } from "@mini/kit";
+import { Banner, Button, Chip, ChipGroup, EmptyPanel, Field, Kbd, LinkButton, RollingTally, SETTLE_SM, Segmented, Skeleton, arrive, markActed, personActed, settle, useDelayed, useHandover, useMakesRoom, useSettle } from "@mini/kit";
 import { peakOf, type Peak } from "../core/peak";
 import { BUSY_LAG_MS, loadStatus } from "../core/status";
 import { filterGroups, isFilterSlash, sortGroups, type ProcSort } from "../core/processes";
@@ -52,7 +52,7 @@ const rememberTech = (open: boolean) => {
   try { localStorage.setItem(TECH_KEY, open ? "1" : "0"); } catch { /* in-memory only */ }
 };
 
-function Tile({ label, value, caption, spark, title }: { label: string; value: string; caption: ComponentChildren; spark?: { values: number[]; max: number }; title?: string }) {
+function Tile({ label, value, caption, spark, title }: { label: string; value: ComponentChildren; caption: ComponentChildren; spark?: { values: number[]; max: number }; title?: string }) {
   return (
     <div class="tile" title={title}>
       <dt class="tile-l">{label}</dt>
@@ -82,8 +82,11 @@ function SeriesTable({ times, series, format, label }: { label: string; times: n
  */
 function Waiting() {
   const slow = useDelayed(true);
+  // The numbers fade in where the grey bars stood, when those were on screen long enough to be seen.
+  const page = useRef<HTMLElement>(null);
+  useHandover(page);
   return (
-    <main class="sm page" aria-busy="true">
+    <main ref={page} class="sm page" aria-busy="true">
       <span class="sr-only" role="status">Reading how much Mini uses…</span>
       {slow && <div class="sm-wait" aria-hidden="true">
         <div class="page-h"><p class="muted">Mini only, never your other programs. Reading how much it uses…</p></div>
@@ -114,10 +117,26 @@ function ReadError({ live, onGone }: { live: Live; onGone: () => void }) {
   return <Banner tone="warn" role="alert" action={live.canRetry ? <Button size="sm" onClick={() => { if (!trying) void again(); }}>{trying ? "Trying…" : "Try again"}</Button> : undefined}>{live.error}</Banner>;
 }
 
+/** The answer to "is Mini fine?". It changes by itself, so nothing moves: the dot's colour eases over and the new words fade in where the old ones stood. */
+function Answer({ busy, why }: { busy: boolean; why: string }) {
+  const words = useRef<HTMLSpanElement>(null), last = useRef(busy);
+  useLayoutEffect(() => {
+    if (last.current === busy) return;
+    last.current = busy;
+    if (words.current) arrive(words.current);
+  }, [busy]);
+  return (
+    <p class="sm-answer" data-busy={busy ? "" : undefined}><span class="sm-dot" aria-hidden="true" /><span ref={words} class="sm-answer-t"><b>{busy ? "Mini is busy right now." : "Mini is running smoothly."}</b> <span>{busy ? `${why} It often passes by itself.` : ""}</span></span></p>
+  );
+}
+
 /** `table`: More › Show charts as tables, one switch for both charts. */
 function ChartCard({ title, sub, peak, times, series, format, floor, axisEnd, label, table }: { title: string; peak: Peak | null; sub: string; times: number[]; series: Series[]; format: (v: number) => string; floor: number; axisEnd?: (highest: number, floor: number) => number; label: string; table: boolean }) {
+  // The chart and the table take each other's place, and what is under the card follows its new height.
+  const card = useRef<HTMLElement>(null);
+  useMakesRoom(card, table ? "table" : "chart", ":scope > :not(header)");
   return (
-    <section class="card" aria-label={title}>
+    <section ref={card} class="card" aria-label={title}>
       <header class="card-h">
         <div><h2>{title}</h2><p class="muted">{sub}</p></div>
         {peak && <p class="muted num chart-peak" title="The highest in this chart"><span class="whole">Highest {format(peak.value)}</span> <span class="whole">at {clock(peak.t)}</span></p>}
@@ -201,6 +220,8 @@ export function Diagnostics({ live, actions, appVersion, pond = false, addOns = 
   // Results are quiet lines, not banners: `said` under the header for Copy, `diskSaid` in the Disk card for the cache actions.
   const [said, setSaid] = useState<Said | null>(null);
   const [diskSaid, setDiskSaid] = useState<Said | null>(null);
+  // The question opens under the bars; what came of it takes its place, and what is under them makes room and comes back.
+  useMakesRoom(diskCard, confirm ? "ask" : diskSaid ? "said" : "", ":scope > :is(.confirm, .sm-said, [role=status]:not(.sr-only))");
   useEffect(() => {
     if (!said) return;
     const t = setTimeout(() => setSaid(null), 8000);
@@ -236,6 +257,18 @@ export function Diagnostics({ live, actions, appVersion, pond = false, addOns = 
     setWantFilter(false);
   });
   const [tables, setTables] = useState(false);
+  // What stands between the head and the numbers: a note, what Copy said, the text to copy by hand. One that is closed, or that
+  // a press brought, makes room; one that comes by itself does not move the page.
+  const page = useRef<HTMLElement>(null);
+  const over = [live.taken ? "taken" : live.error ? "error" : focus ? "add-on" : busyNote.note ? "busy" : "", manual !== null ? "text" : ""].filter(Boolean).join();
+  useMakesRoom(page, over, ":scope > :is(.mini-banner, .sm-manual)");
+  const was = useRef(shown);
+  useLayoutEffect(() => {
+    // Picture and List settle in each other's place by themselves (Pond.tsx).
+    const from = was.current;
+    was.current = shown;
+    if (from !== shown && (from === "numbers" || shown === "numbers") && page.current && personActed()) for (const el of [...page.current.children].slice(2)) if (el instanceof HTMLElement) settle(el, SETTLE_SM);
+  }, [shown]);
   const hist = live.hist;
   const derived = useMemo(() => {
     if (!snap) return null;
@@ -289,6 +322,8 @@ export function Diagnostics({ live, actions, appVersion, pond = false, addOns = 
     const at = document.activeElement;
     if (confirm && document.hasFocus() && (!at || at === document.body || diskCard.current?.contains(at))) diskCard.current?.focus();
     setBusy(false); setConfirm(false);
+    // However long it took, what the page shows now is the answer to that press: the question closes up and the sizes roll to what is left.
+    markActed();
     if (!live.taken) void live.tick();
   };
   const copy = async () => {
@@ -313,13 +348,13 @@ export function Diagnostics({ live, actions, appVersion, pond = false, addOns = 
   const answer = loadStatus(snap);
 
   return (
-    <main class="sm page">
+    <main ref={page} class="sm page">
       <header class="page-h" data-mini-region="page-head" data-mini-region-label="Diagnostics header">
         <div>
           {/* Inside Mini the shell already names this view, so there the heading is only for screen readers to jump to. */}
           <h1 class={inShell() ? "sr-only" : undefined}>Diagnostics</h1>
           {/* The answer first. Beside a note that says a part is busy it would be a second one: the note speaks then. */}
-          {!taken && (!busyNote.note || busyNote.note.over) && <p class="sm-answer" data-busy={answer.busy ? "" : undefined}><span class="sm-dot" aria-hidden="true" /><b>{answer.busy ? "Mini is busy right now." : "Mini is running smoothly."}</b> <span>{answer.busy ? `${answer.why} It often passes by itself.` : ""}</span></p>}
+          {!taken && (!busyNote.note || busyNote.note.over) && <Answer busy={answer.busy} why={answer.why} />}
           <p class="muted" title={`Up for ${duration(snap.uptimeMs)}`}>Mini only, never your other programs. Updated {clock(snap.t)}{live.hidden ? " (paused while hidden)" : taken ? " (stopped: not allowed)" : live.paused ? " (paused)" : ""}.{live.paused && !taken && <>{" "}<LinkButton onClick={() => { live.setPaused(false); toMore(); }}>Resume</LinkButton></>}</p>
         </div>
         <div ref={headActs} class="row-gap" data-two={pond ? "" : undefined}>
@@ -338,7 +373,7 @@ export function Diagnostics({ live, actions, appVersion, pond = false, addOns = 
         : note && <Banner tone="info" role="note" title={note.title} onDismiss={() => { setFocus(null); toMore(); }} dismissLabel="Close add-on note" attrs={{ "data-testid": "addon-focus" }}>{note.body}</Banner>}
       {!live.taken && !live.error && !note && busyNote.note && <BusyBanner note={busyNote.note} appId={snap.groups.find((g) => g.id === busyNote.note?.id)?.appId ?? null} openPage={actions.openPage} onClose={() => { busyNote.close(); toMore(); }} />}
       {manual !== null && (
-        <section class="card" aria-label="Diagnostics text">
+        <section class="card sm-manual" aria-label="Diagnostics text">
           <div class="card-h">
             <p class="muted">Your system did not allow copying from here. Select the text below and copy it.</p>
             <button type="button" class="btn sm ghost" onClick={() => { setManual(null); toMore(); }}>Done</button>
@@ -353,7 +388,7 @@ export function Diagnostics({ live, actions, appVersion, pond = false, addOns = 
       <dl class="tiles">
         <Tile label="Processor" value={pct(snap.totals.cpu)} caption={<><span class="whole">of one core,</span> <span class="whole">{share(snap.totals.cpu, snap.host.cores * 100)} of this computer</span></>} title={`This computer has ${plural(snap.host.cores, "core")}`} spark={cpuSpark} />
         <Tile label="Memory" value={bytes(snap.totals.rssBytes)} caption={<><span class="whole">{share(snap.totals.rssBytes, snap.host.totalMemoryBytes)} of {bytes(snap.host.totalMemoryBytes)},</span> <span class="whole">{plural(snap.totals.processes, "process", "processes")}</span></>} spark={memSpark} />
-        <Tile label="Disk" value={disk.scannedAt ? bytes(disk.totalBytes) : "Measuring"} caption="Mini's own folders" />
+        <Tile label="Disk" value={disk.scannedAt ? <RollingTally value={bytes(disk.totalBytes)} /> : "Measuring"} caption="Mini's own folders" />
         <Tile label="Health" value={snap.health.eventLoopLagMs >= BUSY_LAG_MS ? "Slow" : "Good"} caption={snap.health.eventLoopLagMs >= BUSY_LAG_MS ? `takes ${Math.round(snap.health.eventLoopLagMs)} ms to answer` : "answers right away"} title={`Event loop lag: ${snap.health.eventLoopLagMs} ms`} />
       </dl>
 
@@ -367,7 +402,7 @@ export function Diagnostics({ live, actions, appVersion, pond = false, addOns = 
         <header class="card-h">
           <div><h2>Disk</h2><p class="muted">{disk.scannedAt ? `Counted ${ago(disk.scannedAt, snap.t)}${disk.partial ? ". Partly: there are very many files." : "."}` : "Adding up Mini's folders…"}{disk.scanning && disk.scannedAt ? " Counting again…" : ""}</p></div>
         </header>
-        {disk.scannedAt ? <Bars rows={diskRows(disk.categories, busy, disk.scanning, taken, () => setConfirm(true))} label="Disk use by folder" openPage={actions.openPage} /> : <EmptyPanel size="compact" icon={null} title="This takes a moment the first time." />}
+        {disk.scannedAt ? <Bars rows={diskRows(disk.categories, busy, disk.scanning, taken, () => setConfirm(true))} label="Disk use by folder" rolls openPage={actions.openPage} /> : <EmptyPanel size="compact" icon={null} title="This takes a moment the first time." />}
         {confirm && caches && !taken && (
           <div class="confirm" role="alertdialog" aria-labelledby="clr-t" aria-describedby="clr-d" onKeyDown={(e) => { if (e.key === "Escape" && !busy) { e.preventDefault(); e.stopPropagation(); keepCaches(); } }}>
             <b id="clr-t">Clear {bytes(caches.clearableBytes)} of caches?</b>
@@ -377,7 +412,7 @@ export function Diagnostics({ live, actions, appVersion, pond = false, addOns = 
               <button type="button" class="btn danger" disabled={busy} onClick={() => void run(async () => {
                 const r = await actions.clearCaches();
                 return r.folders > 0 ? `Cleared ${bytes(r.freedBytes)} of caches.` : r.skippedRunning.length ? "A browser Mini uses is still running, so its cache was kept. Close it and try again." : "There were no caches to clear.";
-              })}>Clear caches</button>
+              })}>{busy ? "Clearing…" : "Clear caches"}</button>
             </div>
           </div>
         )}

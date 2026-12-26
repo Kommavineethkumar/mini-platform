@@ -4,7 +4,7 @@ import type { EditorState, Text, TransactionSpec } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 import { type FsEntry, mini } from "@mini/sdk";
 import { kinSourceOf } from "@mini/types";
-import { Banner, Button, Dialog, Empty, ErrorCard, ErrorNote, Field, focusOrFirstKey, Icon, IconButton, fileNameProblem, formatShortcut, usesCrlf, platformKind, inShell, Kbd, MenuItem, MenuSep, Popover, Segmented, Spinner, Toolbar, ToolbarButton, useKeepClear, useListMotion, useScrollEdges, Tile } from "@mini/kit";
+import { Banner, Button, Dialog, Empty, ErrorCard, ErrorNote, Field, focusOrFirstKey, Icon, IconButton, fileNameProblem, formatShortcut, usesCrlf, platformKind, inShell, Kbd, MenuItem, MenuSep, Popover, Segmented, Spinner, Toolbar, ToolbarButton, useKeepClear, useLeaving, useListMotion, useScrollEdges, Tile } from "@mini/kit";
 import { answerSelection, SEND_TO, selectedMarkdown, sendTo } from "@mini/sdk/sendTo";
 import { TASK_LINK_ICON, TASK_LINK_LABEL } from "@mini/sdk/taskLink";
 import { fileRequest, fileToTask } from "./sendTo";
@@ -37,7 +37,8 @@ import { Reviews, parseReview, wrongProject, type Review } from "./review";
 import { GHOST_REDRAW_MS, ghostDraw, ghostDrawnText } from "./rewindGhost";
 import type { ResultTarget, SearchOptions } from "./search";
 import { SessionStore, toSession } from "./session";
-import { useFileShown } from "./motion";
+import { useFileList, useListSlides } from "./fileList";
+import { Leaves, useFileShown, useSavedTick } from "./motion";
 import { type RecentFile, RecentStore } from "./recent";
 import { type LeftAt, LeftStore } from "./leftAt";
 import { askMark, LastWorkStore } from "./lastWork";
@@ -365,7 +366,9 @@ export function App() {
   const [saving, setSaving] = useState<Set<string>>(new Set());
   // Only which side of 640 px the Editor is on matters: a boolean, so a drag re-renders once per crossing, not every frame.
   const [compact, setCompact] = useState(false);
-  const [showTree, setShowTree] = useState(true);
+  const { shown: showTree, show: setShowTree, toggle: toggleTree } = useFileList(compact, mini.kv);
+  const treeEl = useRef<HTMLElement | null>(null), treeCol = useLeaving<HTMLElement>(treeEl), fileCol = useRef<HTMLElement>(null), selBar = useRef<HTMLDivElement>(null);
+  useListSlides(treeEl, fileCol, showTree, compact);
   const [mode, setMode] = useState<Mode>("edit");
   const [diffAgainst, setDiffBase] = useState<"saved" | "checkpoint" | "commit" | TwinBase>("saved");
   const [commitRows, setCommitRows] = useState<DiffRow[]>([]), [commitHere, setCommitHere] = useState(false);
@@ -2786,8 +2789,6 @@ export function App() {
     return () => { autosaver.clear(); saver.flush(); openTabs.flush(); offCheckpoint(); offLast(); offVis(); offCtx(); offOpen(); offSbOpen(); offSbAct(); offSbClose(); offIntent(); offShared(); offCmd(); ro.disconnect(); window.removeEventListener("focus", onFocus); window.removeEventListener("pagehide", onHide); window.removeEventListener("keydown", key); };
   }, []);
 
-  useEffect(() => { if (compact) setShowTree(false); else setShowTree(true); }, [compact]);
-
   // Edits made elsewhere (the agent, a terminal) show up as they happen: the host reports changes in the folders of the open
   // files, the workspace root and the expanded tree folders, and the same pass that runs on returning to the app reads them. The pass is the one the person would otherwise
   // have to trigger by switching away and back.
@@ -3064,6 +3065,7 @@ export function App() {
   const hints = useMemo(() => folderHints(tabs.filter((t) => !t.draft).map((t) => t.path)), [tabs]);
   const dirtyTab = tab?.dirty;
   const unsavedFiles = toSave(tabs).length;
+  useSavedTick(rootRef, savedSaid.n);
   useFileShown(bodyRef, host, tab?.path ?? "", shown);
   textShows.current = showEditor && !looking;
   leaveLook.current = () => looks?.close();
@@ -3229,7 +3231,7 @@ export function App() {
       {/* Over the file while the drawer is open: a press beside the list puts it away, as with any menu. */}
       {showTree && compact && <button type="button" class="tree-scrim" tabIndex={-1} aria-label="Close the file list" onClick={() => setShowTree(false)} />}
       {showTree && (
-        <aside class="tree-col" inert={blocked} onKeyDown={(e) => { if (compact && e.key === "Escape" && !e.defaultPrevented) { e.preventDefault(); setShowTree(false); } }} aria-label="File explorer" onContextMenu={fileMenu.onMenu} onKeyDownCapture={fileMenu.onMenuKey} data-mini-region="file-tree" data-mini-region-label="File explorer">
+        <aside ref={treeCol} class="tree-col" inert={blocked} onKeyDown={(e) => { if (compact && e.key === "Escape" && !e.defaultPrevented) { e.preventDefault(); setShowTree(false); } }} aria-label="File explorer" onContextMenu={fileMenu.onMenu} onKeyDownCapture={fileMenu.onMenuKey} data-mini-region="file-tree" data-mini-region-label="File explorer">
           <div class="tree-head" data-mini-region="file-tree/header" data-mini-region-label="Explorer header"><TreeHomeHead list={fileList} />
             <IconButton icon="plus" label="New file" onClick={() => openNewFile()} size={14} />
             <IconButton icon="refresh" label="Refresh files" onClick={refreshTree} size={14} />
@@ -3238,10 +3240,10 @@ export function App() {
         </aside>
       )}
 
-      <main class="col" inert={blocked}>
+      <main ref={fileCol} class="col" inert={blocked}>
         <h1 class="sr-only">{tab ? tab.name : "Editor"}</h1>
         <div class="phead" data-mini-region="toolbar" data-mini-region-label="Toolbar">
-          {compact && <IconButton icon="sidebar" label={showTree ? "Hide files" : "Show files"} onClick={() => setShowTree((s) => !s)} />}
+          <IconButton icon="sidebar" label={showTree ? "Hide files" : "Show files"} onClick={toggleTree} />
           {!shell && <><Icon name="code" size={14} /><span class="crumb">Editor</span></>}
           {tab && <>{!shell && <span class="crumb">/</span>}<span class="path" title={tab.draft ? tab.name : tab.path}>{crumbs.length > 1 && <span class="dirs"><bdi>{crumbs.slice(0, -1).map((c, i) => <Fragment key={i}><span class="dir">{c}</span><span class="sep"> ›{i < crumbs.length - 2 ? " " : ""}</span></Fragment>)}</bdi></span>}<b><FileName name={crumbs[crumbs.length - 1] ?? ""} /></b></span></>}
           {comments && tab && !compact && <LazyCommentPeople desk={comments} />}
@@ -3392,7 +3394,8 @@ export function App() {
           {partsLab && tab && isText && parts === tab.path && shown !== "preview" && shown !== "diff" && shown !== "outline" && shown !== "log" && view.current && <LazyParts key={tab.path} view={view.current} name={tab.name} onClose={() => { trail.release(); setParts(null); }} />}
           {lines.open && showEditor && view.current && <LazyLinesPanel view={view.current} onDone={lines.say} onClose={lines.close} />}
           {showEditor && sel && !say.up && !lines.open && !quick && !parts && find === null && !names.panel && (
-            <Toolbar roving={false} surface role="toolbar" label={tab && isMarkdownPath(tab.path) ? "Selection" : comments || keepInBar ? "Selected lines" : "Ask the Agent about the selection"} class="sel-actions" data-mini-region="selection-actions" data-mini-region-label="Selection actions">
+            <Toolbar roving={false} surface role="toolbar" label={tab && isMarkdownPath(tab.path) ? "Selection" : comments || keepInBar ? "Selected lines" : "Ask the Agent about the selection"} class="sel-actions" toolbarRef={selBar} data-mini-region="selection-actions" data-mini-region-label="Selection actions">
+              <Leaves bar={selBar} />
               {tab && isMarkdownPath(tab.path) && <TextMarkButtons view={view} />}
               <Icon name="agent" size={13} /><span class="what">{sel.from === sel.to ? `Line ${sel.from}` : `Lines ${sel.from}–${sel.to}`}</span>
               {names.on && sel.from === sel.to && <NameActions names={names} follow={cursor} />}

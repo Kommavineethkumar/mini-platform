@@ -1596,6 +1596,12 @@ async fn icon_layers_are_served_one_by_one_and_counted() {
     t.install(&pkg, json!({ "kind": "user" }), &[]).await;
     let plain = t.install(&notes_pkg(&t.pkgs), json!({ "kind": "user" }), &[]).await;
     assert_eq!(plain["iconLayers"], 0, "an app without layers counts zero");
+    // An app that Mini's icon pack has no file for looks the same with either set of icons (src/icon_pack.rs).
+    for path in ["/api/v1/apps/dev.test.layered/icon", "/api/v1/apps/dev.test.layered/icon?pack=classic"] {
+        let (st, icon) = call("GET", t.url(path), None, None).await;
+        assert_eq!(st, 200, "{path}");
+        assert!(icon.as_str().unwrap().contains("id=\"flat\""), "{path}");
+    }
 
     let (st, apps) = t.get("/api/v1/apps", &t.shell).await;
     assert_eq!(st, 200);

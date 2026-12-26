@@ -16,9 +16,10 @@ import type { ComponentChildren, JSX } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { type PlaneDragPhase, planeEligible, trackPlane } from "./agentPlane";
 import { SIDE_HIDE, armSideGlide, glideSideIn, glideSideOut } from "./sideGlide";
-import { AppIcon, Button, Icon, MenuItem, Popover, formatShortcut, longTip, reducedMotion as kitReducedMotion, useExit } from "@mini/kit";
+import { AppIcon, Button, Icon, IconButton, MenuItem, Popover, formatShortcut, isApplePlatform, longTip, reducedMotion as kitReducedMotion, useExit, useListMotion } from "@mini/kit";
 import { api } from "../api/client";
 import { announce } from "../state/announce";
+import { fullScreen } from "../state/fullScreen";
 import { createArrangeOps, type ArrangeAction } from "../state/arrange";
 import { pushLayout } from "../state/layoutHistory";
 import {
@@ -26,7 +27,7 @@ import {
   setDockHeight, weights, type DetentPoint, type DetentState, type ItemSlot, type Mode, type ShellLayout, type ViewItem,
 } from "../state/layout";
 import {
-  appById, apps as appList, detentCaught, dragging, firstRunShown, focusView, focused, insertItem, isRuntimeWindow, itemTitle, lastAbsorbed, layout, layoutHistory, maxPanes,
+  activeWorkspaceId, appById, apps as appList, closeEmptyPane, detentCaught, dragging, firstRunShown, focusView, focused, insertItem, isRuntimeWindow, itemTitle, lastAbsorbed, layout, layoutHistory, maxPanes,
   moveItem, openBeside, openView, peerWindows, phoneMode, sendViews, setLayout, sidebarShown, slotsOf, soloPane, tabletMode, tearOff, titles, winH, winW, islands,
 } from "../state/store";
 import { setCloseGlide, setOpenGlide } from "../state/store";
@@ -36,6 +37,7 @@ import { needsComputerItem } from "../state/phoneShellStore";
 import { PhoneStrip } from "./PhoneShell";
 import { slideOpen } from "../state/tabletRoomsStore";
 import { SlideControls } from "./TabletRooms";
+import { focusFrontView } from "./focusReturn";
 import { layoutMode, modeInfo, setLayoutMode } from "../state/layoutMode";
 import { surfaceAppFor, type LayoutMode } from "../state/layoutModeModel";
 import { tabDrag, setTabDrag } from "../state/tabDrag";
@@ -85,7 +87,9 @@ import { entries as sidebarRows } from "../state/sidebar";
 import { paneAsking } from "../state/askPulse";
 import { paneEnvironment } from "../state/environments";
 import "./magnet.css";
+import { STAGE_MARKS, leaveMarks, leavePanes, readStage, type PaneGoing } from "./paneLeave";
 import { arrivePane, attachPane, landPane, measurePanes, reseatPanes, settlePane, shiftPanes, swipeInPane, takesPlace, type PaneBox, type StageShape } from "./paneSettle";
+import { useTabGlide } from "./tabGlide";
 import { stepDir } from "../state/stepMotion";
 import { takeGlowPane } from "../state/glowOpen";
 import { playGlow } from "./glowOpen";
@@ -293,6 +297,7 @@ function beginPaneMove(item: ViewItem, el: HTMLElement, sx: number, sy: number):
       settleInfo = { id: item.id, x: vis.left, y: vis.top };
       el.classList.remove("lifting");
       el.style.transform = "";
+      leaveMarks(el.closest(".panes"), STAGE_MARKS);
       dragging.value = null;
       dropHover.value = null;
       paperHot.value = null;
@@ -445,7 +450,7 @@ export function Pane({ item, style, focusedPane, multi, pos, bare, slideOver, ed
 
 // ---------------------------------------------------------------- empty slot
 /** An empty column. The first one is the home page (frame/Home.tsx); the others offer the apps. */
-function EmptySlot({ index, style, joinLeft = false, joinRight = false, home, took }: { index: number; style: Record<string, string | number>; joinLeft?: boolean; joinRight?: boolean; home?: boolean; took?: boolean }) {
+function EmptySlot({ index, style, joinLeft = false, joinRight = false, home, alone, took }: { index: number; style: Record<string, string | number>; joinLeft?: boolean; joinRight?: boolean; home?: boolean; /** The only column: there is nothing to close it for. */ alone?: boolean; took?: boolean }) {
   const note = <ForkSlotNote index={index} />;
   const ref = useRef<HTMLDivElement>(null);
   // A column that opens empty, or is left empty by the pane that closed, sits down as a pane does.
@@ -457,6 +462,7 @@ function EmptySlot({ index, style, joinLeft = false, joinRight = false, home, to
   }, []);
   return (
     <div ref={ref} class="slot-empty home-slot" data-slot={index} data-join-left={joinLeft ? "" : undefined} data-join-right={joinRight ? "" : undefined} style={style} role="region" aria-label={`Empty pane ${index + 1}`}>
+      {!alone && <span class="slot-x"><IconButton icon="x" size={14} label="Close this pane" onClick={() => { closeEmptyPane(index); focusFrontView(); }} /></span>}
       {home ? <Home column={index} note={note} /> : <EmptyPaneApps column={index} note={note} />}
     </div>
   );
@@ -659,16 +665,27 @@ export function Panes() {
   const arrangement = `${lm}|${l.mode}|${columnSlots(l, l.mode).map((c) => c?.id ?? "").join(",")}|${dockOf(l)?.id ?? ""}|${l.dockSpan ?? ""}`;
   const filled = skinTarget.value?.kind === "view" ? skinTarget.value.id : null;
   const shape: StageShape = { mode: l.mode, dock: !!dockOf(l), ids: [...columnSlots(l, l.mode), dockOf(l)].flatMap((c) => (c ? [c.id] : [])) };
-  const seated = useRef<{ arrangement: string; filled: string | null; before: Map<string, PaneBox> | null; shape: StageShape }>({ arrangement, filled, before: null, shape });
+  const full = fullScreen.value, workspace = activeWorkspaceId.value;
+  const seated = useRef<{ arrangement: string; filled: string | null; full: boolean; workspace: string; before: Map<string, PaneBox> | null; going: PaneGoing[]; shape: StageShape }>({ arrangement, filled, full, workspace, before: null, going: [], shape });
   const took = takesPlace(seated.current.shape, shape);
-  if (seated.current.arrangement !== arrangement && !seated.current.before) seated.current.before = measurePanes(stageElRef.current);
+  if (seated.current.arrangement !== arrangement && !seated.current.before) {
+    seated.current.before = measurePanes(stageElRef.current);
+    // Fewer views on the stage of the same workspace: something was closed, moved to its own window or put away.
+    if (seated.current.workspace === workspace && shape.ids.length + shape.mode < seated.current.shape.ids.length + seated.current.shape.mode) seated.current.going = readStage(stageElRef.current);
+  }
   useLayoutEffect(() => {
     const was = seated.current;
-    seated.current = { arrangement, filled, before: null, shape };
+    seated.current = { arrangement, filled, full, workspace, before: null, going: [], shape };
     const stage = stageElRef.current;
     if (!stage) return;
-    if (was.filled !== filled) reseatPanes(stage);
-    else if (was.before) shiftPanes(stage, was.before, settleInfo?.id);
+    if (was.going.length) leavePanes(stage, was.going);
+    // A pane just let go flies from the pointer in the frame that draws its new place, so it is never seen there first.
+    const dropped = settleInfo && paneEl(settleInfo.id);
+    const id = settleInfo?.id;
+    if (dropped && id && dragging.peek() === null) runSettle(dropped, id);
+    // Full screen on Windows and Linux is there at once; a Mac's own animation says it already.
+    if (was.filled !== filled || (was.full !== full && !isApplePlatform())) reseatPanes(stage);
+    else if (was.before) shiftPanes(stage, was.before, id);
   });
   useLayoutEffect(() => () => resize.current?.cancel(), []);
   // Escape leaves a focused mode, unless something else owns the key (a dialog, a menu, a field, a drag).
@@ -774,6 +791,7 @@ export function Panes() {
       end() {
         if (at !== null) detentCaught.value++;
         delete grip.dataset.snapped;
+        leaveMarks(grip.parentElement, ":scope > .snap-ticks");
         ticks.value = null;
       },
     };
@@ -986,7 +1004,7 @@ export function Panes() {
           style={it.slot === "dock" && dock ? dockStyle : it.id === slideItem?.id ? {} : place(slotIndex.get(it.id) ?? 0)} slideOver={it.id === slideItem?.id ? (slideOut ? "open" : "shut") : undefined} />
       ))}
       {/* The first-run choice stands in for the empty pane: never both, one on top of the other. */}
-      {!firstRunShown.value && Array.from({ length: vis }, (_, i) => i).filter((i) => !slots[i]).map((i, k) => <EmptySlot key={`e${i}`} index={i} style={place(i)} joinLeft={i > 0 && !slots[i - 1]} joinRight={i < vis - 1 && !slots[i + 1]} home={k === 0} took={took} />)}
+      {!firstRunShown.value && Array.from({ length: vis }, (_, i) => i).filter((i) => !slots[i]).map((i, k) => <EmptySlot key={`e${i}`} index={i} style={place(i)} joinLeft={i > 0 && !slots[i - 1]} joinRight={i < vis - 1 && !slots[i + 1]} home={k === 0} alone={vis === 1} took={took} />)}
 
       {Array.from({ length: vis - 1 }, (_, i) => {
         const v = colValue(i);
@@ -1175,15 +1193,18 @@ function SnapTicks() {
  * tab focuses that view, which is what decides the pane shown. Frames skin it with --pane-switch-* (styles.css).
  */
 function PaneSwitch({ items, shown }: { items: ViewItem[]; shown: string | null }) {
+  const strip = useRef<HTMLDivElement>(null);
+  useListMotion(strip, items.map((it) => it.id), { aside: true });
+  useTabGlide(strip, shown);
   return (
-    <div class="pane-switch" role="tablist" aria-label="Views in this layout">
+    <div ref={strip} class="pane-switch" role="tablist" aria-label="Views in this layout">
       {items.map((it) => {
         const on = it.id === shown;
         // Two views of one app ("Mail", "Mail") read the same; name the view too when it differs from the app.
         const t = itemTitle(it);
         const label = t.title && t.title !== t.app ? `${t.app} · ${t.title}` : t.app;
         return (
-          <button key={it.id} type="button" role="tab" aria-selected={on} aria-controls={on ? `pane-${it.id}` : undefined} tabIndex={on ? 0 : -1}
+          <button key={it.id} data-flip-key={it.id} type="button" role="tab" aria-selected={on} aria-controls={on ? `pane-${it.id}` : undefined} tabIndex={on ? 0 : -1}
             title={label}
             onClick={() => focusView(it.id)}
             onKeyDown={(e) => {
@@ -1195,6 +1216,7 @@ function PaneSwitch({ items, shown }: { items: ViewItem[]; shown: string | null 
               focusView(next.id);
               requestAnimationFrame(() => document.querySelector<HTMLElement>('.pane-switch [aria-selected="true"]')?.focus());
             }}>
+            <span class="ps-ico" aria-hidden="true">{it.appId === CORE ? <Icon name={t.icon} size={14} /> : <AppIcon src={api.iconUrl(it.appId)} size={14} fallback={t.icon} />}</span>
             <span class="ps-title" dir="auto">{label}</span>
           </button>
         );

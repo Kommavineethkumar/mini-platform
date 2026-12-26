@@ -46,3 +46,14 @@ export function useSinceAsked(state: string, asked: boolean): string {
   if (!asked) base.current = state;
   return state === base.current ? "" : state;
 }
+
+/** A press in this note brought something beside its text ("1 ticked", after the first tick): it fades in where it stands. What comes with another note, a new `visit`, is simply there. */
+export function useBrought(page: RefObject<HTMLElement | null>, selector: string, there: boolean, visit: number): void {
+  const last = useRef({ there, visit });
+  useLayoutEffect(() => {
+    const was = last.current;
+    last.current = { there, visit };
+    const el = there && !was.there && was.visit === visit && personActed() ? page.current?.querySelector<HTMLElement>(selector) : null;
+    if (el) arrive(el);
+  }, [there, visit]);
+}

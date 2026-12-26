@@ -349,10 +349,12 @@ export function createPopupManager(env: PopupEnv) {
 export type PopupManager = ReturnType<typeof createPopupManager>;
 
 let shared: PopupManager | null = null;
+let sharedWin: Window | null = null;
 /** The window's manager (created on first use; null where there is no window). */
 export function popups(): PopupManager | null {
-  if (shared) return shared;
   if (typeof window === "undefined" || typeof document === "undefined") return null;
+  if (shared && sharedWin === window) return shared;
+  sharedWin = window;
   shared = createPopupManager({
     win: window,
     doc: document as unknown as PopupEnv["doc"],

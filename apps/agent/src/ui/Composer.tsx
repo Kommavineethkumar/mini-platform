@@ -8,7 +8,7 @@ import { swapOnce } from "../core/seam-box";
 // The composer: the message box with its pickers (context and images, mode, model and effort, Research, Double-check), the
 // context meter, the queue, the token-budget question and the model's checklist above it. A new chat shows it as the
 // hero card: smoked glass over the backdrop, its tools above it and the skills to run below it.
-import { Button, Chip, ErrorNote, Icon, IconButton, ModelEffortSelector, Spinner, shortcutTitle, useFieldId, useFocusScope, useKeepClear, useListMotion, type EffortLevel, type ModelOption } from "@mini/kit";
+import { Button, Chip, ErrorNote, Icon, IconButton, ModelEffortSelector, Spinner, shortcutTitle, useFieldId, useFocusScope, useKeepClear, useLeaving, useListMotion, type EffortLevel, type ModelOption } from "@mini/kit";
 import { listStep } from "@mini/kit/src/keys";
 import { BotFaceOf } from "./BotFace";
 import type { ComponentChildren, RefObject } from "preact";
@@ -2163,6 +2163,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero, help }
     for (const [name, fn] of on) el.addEventListener(name, fn as EventListener);
     return () => { for (const [name, fn] of on) el.removeEventListener(name, fn as EventListener); };
   }, []);
+  const dropHint = useLeaving<HTMLDivElement>(), stopBtn = useLeaving<HTMLButtonElement>();
   const failedCopy = s.failedSend;
   /** One note at a time: a saved copy that blocks sending comes first, and what is kept from earlier waits behind it. */
   const showFailed = !!failedCopy && !s.conv?.bot;
@@ -2344,7 +2345,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero, help }
         )}
         {/* Preserve the focused input as the welcome screen inserts sibling divs during startup. */}
         <div key="composer" ref={box} class={`composer${hero ? " hero" : ""}${drag ? " drag" : ""}`}>
-          {drag && <div class="drop-hint" aria-hidden="true"><Icon name="upload" size={14} />Drop images, text, or PDF, Word, Excel or PowerPoint files to attach them, or a skill file to add it</div>}
+          {drag && <div ref={dropHint} class="drop-hint" aria-hidden="true"><Icon name="upload" size={14} />Drop images, text, or PDF, Word, Excel or PowerPoint files to attach them, or a skill file to add it</div>}
           {shades && <NowStrip c={c} s={s} quiet={porthole && !!previewRun(s, true)} />}
           {hero && <div class="composer-id"><HeroOrb />
             {/* One line at every width: beside "Review context" the line is cut with an ellipsis, so the row keeps its height. */}
@@ -2518,7 +2519,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero, help }
             )}
             {/* The one Stop on screen (the header shows the run's state only); ⌘. stops the run from anywhere. */}
             {running && (
-              <button type="button" class="send stop" aria-label="Stop" title={shortcutTitle("Stop the run", "Mod+.")} onClick={() => c.stop()}>
+              <button ref={stopBtn} type="button" class="send stop" aria-label="Stop" title={shortcutTitle("Stop the run", "Mod+.")} onClick={() => c.stop()}>
                 <Icon name="stop" size={14} />
               </button>
             )}

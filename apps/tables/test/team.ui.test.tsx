@@ -29,7 +29,7 @@ const grid = () => document.querySelector<HTMLElement>('[role="grid"]') as HTMLE
 const field = () => document.querySelector<HTMLTextAreaElement>("textarea.tb-field, .tb-field textarea, textarea") as HTMLTextAreaElement;
 const key = async (k: string, on: Element = grid(), more: KeyboardEventInit = {}) => { await act(async () => { on.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true, ...more })); }); await wait(); };
 const words = async (text: string, el: HTMLInputElement | HTMLTextAreaElement = field()) => { await act(async () => { el.value = text; el.dispatchEvent(new Event("input", { bubbles: true })); }); await wait(); };
-const rows = () => all(".tb-row").map((r) => [...r.querySelectorAll(".tb-cell")].map((c) => [...c.childNodes].filter((n) => !(n instanceof HTMLElement && n.classList.contains("tb-peer"))).map((n) => n.textContent).join("")).join(" "));
+const rows = () => all(".tb-row[data-v]").map((r) => [...r.querySelectorAll(".tb-cell")].map((c) => [...c.childNodes].filter((n) => !(n instanceof HTMLElement && n.classList.contains("tb-peer"))).map((n) => n.textContent).join("")).join(" "));
 const mount = async (role: "member" | "viewer" = "member") => { host.collab = team.collab; team.say({ ...team.scope({ role }), workspaceId: host.workspace }); await act(async () => { render(<App />, root); }); await wait(40); };
 
 const LUNCH = { name: "Lunch", columns: [{ id: "c0", name: "Dish" }, { id: "c1", name: "Who" }], by: { id: "asha", name: "Asha" }, at: Date.now() - 60_000, rows: 3 };

@@ -50,7 +50,8 @@ describe("Board widgets", () => {
   it("My open tasks: not done, due first", () => {
     const w = myOpenWidget(board([task("a", "todo", null, ME, 1), task("b", "doing", "2026-11-20"), task("c", "done", "2026-11-01"), task("d", "todo", "2027-11-20")]), undefined, NOW);
     expect(checkWidgetData(w)).toBeNull();
-    expect(w.items!.map((i) => [i.id, i.subtitle])).toEqual([["b", "Due 20 Nov · Doing"], ["d", "Due 20 Nov 2027"], ["a", undefined]]);
+    // Without a country chosen it goes by the computer's language, which is American English here.
+    expect(w.items!.map((i) => [i.id, i.subtitle])).toEqual([["b", "Due Nov 20 · Doing"], ["d", "Due Nov 20, 2027"], ["a", undefined]]);
     expect(myOpenWidget(board([]), undefined, NOW)).toMatchObject({ kind: "empty" });
     expect(checkWidgetData(myOpenWidget(board([]), undefined, NOW))).toBeNull();
   });

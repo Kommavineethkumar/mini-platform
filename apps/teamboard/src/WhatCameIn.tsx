@@ -4,7 +4,8 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Badge, Button, Dialog, Empty, ListRow, Listbox, Pill, ago } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { userAddress, type Address } from "@mini/types";
-import { labelKind, type Column, type Person, type Task } from "./core";
+import type { Column, Person, Task } from "./core";
+import { LabelPill } from "./parts";
 import { waitWords, waitingWords, withWords, type Asked, type CameIn } from "./incoming";
 import type { TakeBack } from "./useSavedViews";
 
@@ -55,7 +56,7 @@ export function Incoming(p: IncomingProps) {
     (row?.querySelector<HTMLElement>(".rf-take") ?? box.current?.querySelector<HTMLElement>(".rf-came-t"))?.focus();
   }, [waiting]);
   const free = all || waiting.length <= LIST_CAP + 1 ? waiting : waiting.slice(0, LIST_CAP), had = allTaken || taken.length <= LIST_CAP + 1 ? taken : taken.slice(0, LIST_CAP);
-  const label = (t: Task) => (t.labels.length ? t.labels.slice(0, 2).map((l) => <Pill key={l} kind={labelKind(l)}>{l}</Pill>) : undefined);
+  const label = (t: Task) => (t.labels.length ? t.labels.slice(0, 2).map((l) => <LabelPill key={l} label={l} />) : undefined);
   const from = (a: Asked) => `${a.form}, asked by ${a.task.createdBy?.id === p.meId ? "you" : a.by}`;
   return (
     <Dialog title="What came in" sub={`What ${p.place || "this team"} was asked for with its forms, and who has it.`} width={620} onClose={p.onClose} first=".rf-take, .rf-list .mini-lr button, .df .btn"

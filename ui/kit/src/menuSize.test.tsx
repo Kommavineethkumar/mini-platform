@@ -12,7 +12,7 @@ let root: HTMLElement;
 const proto = HTMLElement.prototype as unknown as { animate?: unknown };
 const menu = () => document.querySelector<HTMLElement>('[role="menu"]');
 const ground = () => document.querySelector<HTMLElement>("[data-menu-ground]");
-const show = (rows: string[] | null) => act(() => render(rows && <Popover x={10} y={20} onClose={() => {}}>{rows.map((r) => <MenuItem key={r}>{r}</MenuItem>)}</Popover>, root));
+const show = (rows: string[] | null, y = 20) => act(() => render(rows && <Popover x={10} y={y} onClose={() => {}}>{rows.map((r) => <MenuItem key={r}>{r}</MenuItem>)}</Popover>, root));
 const resize = () => act(() => { for (const f of resized) f(); });
 
 beforeEach(() => {
@@ -44,6 +44,17 @@ it("grows from the size it had, under rows that stay as they are, and takes its 
   expect(menu()?.hasAttribute("data-ground-lent")).toBe(true);
   played[0]?.onfinish?.();
   expect([ground(), menu()?.hasAttribute("data-ground-lent")]).toEqual([null, false]);
+});
+
+it("low in the window it goes up as it grows, and its rows go up with their ground", () => {
+  const low = window.innerHeight - 10;
+  show(["a", "b"], low); resize();
+  markActed(); show(["a", "b", "c", "d"], low); resize();
+  const rows = played.filter((p) => p.el !== ground());
+  expect(played.find((p) => p.el === ground())?.frames[0]).toEqual({ transform: "translateY(60px) scaleY(0.5)" });
+  expect(new Set(rows.map((p) => p.el.parentElement))).toEqual(new Set([menu()]));
+  expect(rows.map((p) => p.frames[0])).toEqual(rows.map(() => ({ transform: "translate(0px, 60px)" })));
+  expect(rows).toHaveLength(menu()?.childElementCount ?? -1);
 });
 
 it("only resizes when nobody pressed, and with less motion", () => {

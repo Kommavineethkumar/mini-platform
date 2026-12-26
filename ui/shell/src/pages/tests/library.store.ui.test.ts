@@ -7,7 +7,8 @@ import { GROW_KEY, type GrowTile } from "../../state/grow";
 import { __resetGrowForTests, wireGrow } from "../../state/growStore";
 import { labGrow, labLibRollBack, labTouch, resetLabsForTest } from "../../state/labs";
 import { probation, resetProbationForTest } from "../../state/probation";
-import { activeContext, apps, contexts, toasts } from "../../state/store";
+import { emptyLayout } from "../../state/layout";
+import { activeContext, apps, contexts, layout, toasts } from "../../state/store";
 import { noteUpdated, recentUpdates, updateFailures, updateOffers, updateReview, updatingApps } from "../../state/updates";
 import { UPDATED_FOR_MS, offerFromEntry, updateStatus, type UpdateOffer } from "../../state/updatesModel";
 import { usageInfo } from "../../state/usage";
@@ -16,7 +17,7 @@ import { AppDetail } from "../library/AppDetail";
 import { AppSettings } from "../library/AppSettings";
 import { CatalogSources, CatalogSourcesDialog } from "../library/CatalogSources";
 import { Garden, gardenOrder } from "../library/Garden";
-import { InstallFlow, LOCAL_BUILD, LocalDoneDialog, ReviewDialog, touchLines } from "../library/InstallFlow";
+import { INSTALLING_AFTER_MS, InstallFlow, LOCAL_BUILD, LocalDoneDialog, ReviewDialog, touchLines } from "../library/InstallFlow";
 import { LIBRARY_MENU, LibraryMenu } from "../library/LibraryMenu";
 import { MyListings } from "../library/MyListings";
 import { ProbationNotes } from "../library/ProbationNotes";
@@ -45,6 +46,7 @@ describe("Library · find apps", () => {
   const ENTRIES = [entry("Notes"), entry("Calendar"), entry("Timer"), entry("Weather")];
 
   beforeEach(() => {
+    layout.value = emptyLayout();
     vi.stubGlobal("fetch", async () => new Response("", { status: 404 }));
   });
 
@@ -85,6 +87,52 @@ describe("Library · find apps", () => {
       key(search(), "Escape");
       expect(search().value).toBe("");
       expect(env.root.querySelector('button[aria-label="Clear search"]')).toBeNull();
+    });
+  });
+
+  describe("from the search box to an app, by keyboard", () => {
+    it("goes to the first result with the down arrow, and opens it with Enter", async () => {
+      await show();
+      type("tim");
+      key(search(), "ArrowDown");
+      expect(document.activeElement?.textContent).toBe("Timer");
+      search().focus();
+      key(search(), "Enter");
+      await flush();
+      expect(env.root.textContent + document.body.textContent!).toContain("Timer does one thing");
+      expect(JSON.parse(localStorage.getItem("mini.library.recentViewed") ?? "[]")).toHaveLength(1);
+    });
+    it("opens nothing with Enter in an empty box", async () => {
+      await show();
+      search().focus();
+      key(search(), "Enter");
+      expect(localStorage.getItem("mini.library.recentViewed")).toBeNull();
+      expect(document.activeElement).toBe(search());
+    });
+  });
+
+  describe("back after opening an app", () => {
+    const leave = () => act(() => render(null, env.root));
+    const again = async (params: Record<string, unknown> = {}) => {
+      vi.spyOn(api, "catalogWithStatus").mockResolvedValue({ entries: ENTRIES, uncheckedUpdates: [] } as never);
+      await act(async () => render(h(LibraryPage, { params, navigate: vi.fn(), openApp: vi.fn(), toast: vi.fn() }), env.root));
+      await flush();
+    };
+    it("shows the same search again, and starts afresh for a link that names a place", async () => {
+      await again();
+      type("tim");
+      leave();
+      await again();
+      expect(search().value).toBe("tim");
+      expect(names()).toEqual(["Timer"]);
+      leave();
+      await again({ tab: "apps" });
+      expect(search().value).toBe("");
+      expect(names()).toHaveLength(4);
+    });
+    it("searches for the words it was opened with", async () => {
+      await again({ q: "weather" });
+      expect(names()).toEqual(["Weather"]);
     });
   });
 
@@ -130,6 +178,21 @@ describe("Library · find apps", () => {
       act(() => { clear.click(); });
       expect(names()).toHaveLength(4);
       expect(document.activeElement).toBe(search());
+    });
+  });
+
+  describe("nothing found, with the Builder here", () => {
+    it("offers to make the app, and hands the Builder the words that were typed", async () => {
+      apps.value = [{ id: "dev.mini.builder", enabled: true, scope: { kind: "user" }, manifest: { id: "dev.mini.builder", name: "Builder", version: "1.0.0", capabilities: [], actions: [], entry: { ui: "index.html" }, views: [{ id: "main", title: "Builder", slots: ["pane"], default: "pane" }] } } as never];
+      await show();
+      type("translate menu");
+      const make = [...env.root.querySelectorAll("button")].find((b) => b.textContent === "Make an app for this")!;
+      expect(make).toBeDefined();
+      act(() => { make.click(); });
+      const opened = layout.value.items.find((i) => i.appId === "dev.mini.builder");
+      expect(opened?.params).toMatchObject({ prefill: "translate menu" });
+      type("tim");
+      expect(env.root.textContent).not.toContain("Make an app for this");
     });
   });
 
@@ -1032,6 +1095,9 @@ describe("Library · libstore", () => {
   };
 
   describe("Install: Confirm, Installing, installed (LIB-03)", () => {
+    /** Until the wait is long enough to be felt. */
+    const felt = () => act(async () => { await new Promise((r) => setTimeout(r, INSTALLING_AFTER_MS + 60)); });
+
     it("confirms app, version and scope before the host is asked, then shows Installing and the installed screen", async () => {
       labTouch.value = true;
       let resolve!: (v: { status: "installed"; app: InstalledApp }) => void;
@@ -1042,6 +1108,10 @@ describe("Library · libstore", () => {
       expect(document.body.querySelector('[data-testid="install-confirm"]')?.textContent).toBe("Install Terminal Buddy 0.9.2 for just me.");
       await act(async () => { button("Install for just me")?.click(); });
       expect(install).toHaveBeenCalledTimes(1);
+      // An app that is added at once shows no window in between: the pressed button says it until the wait is felt.
+      expect(document.body.querySelector('[data-testid="install-progress"]')).toBeNull();
+      expect([...document.body.querySelectorAll("button[disabled]")].map((b) => b.textContent)).toContain("Installing…");
+      await felt();
       expect(document.body.textContent).toContain("Installing Terminal Buddy");
       expect(document.body.querySelector('[data-testid="install-progress"] [role="progressbar"]')).not.toBeNull();
       apps.value = [installed() as never];
@@ -1079,6 +1149,7 @@ describe("Library · libstore", () => {
       expect(document.body.textContent).not.toContain("Installing Terminal Buddy");
       await act(async () => { button("Install for just me")?.click(); });
       expect(confirm).toHaveBeenCalledWith("r1", ["host.pty"]);
+      await felt();
       expect(document.body.textContent).toContain("Installing Terminal Buddy");
       await act(async () => { resolve({ status: "installed", app: installed() }); });
       await flush();

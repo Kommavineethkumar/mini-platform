@@ -1,3 +1,4 @@
+import { monthFirst, MONTHS, sayDate } from "@mini/sdk/days";
 /**
  * How a task passes between two people, kept as ordinary comments on the task. Board and Portal write and read the same few
  * lines, so a hand-over made in one is answered in the other, and anybody reading the comments sees plain sentences.
@@ -238,7 +239,6 @@ export function progressNote(c: HandoverComment): Progress | undefined {
 // Days, in words. A task's date is a calendar day (`2027-01-08`); a comment's time is read on this person's own clock.
 const DAY = 86_400_000;
 const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
-const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 /** A calendar day as a number that counts days; undefined for text that is no day. */
 const dayOf = (iso: string | null | undefined): number | undefined => {
   const at = iso && /^\d{4}-\d{2}-\d{2}$/.test(iso) ? Date.parse(`${iso}T00:00:00Z`) : Number.NaN;
@@ -246,23 +246,23 @@ const dayOf = (iso: string | null | undefined): number | undefined => {
 };
 const localDay = (ms: number) => { const d = new Date(ms); return Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / DAY; };
 const parts = (day: number) => { const d = new Date(day * DAY); return { weekday: DAYS[d.getUTCDay()] ?? "", date: d.getUTCDate(), month: MONTHS[d.getUTCMonth()] ?? "", year: d.getUTCFullYear() }; };
-/** "Friday 8 January". */
-export const dateWords = (iso: string): string => { const day = dayOf(iso); if (day === undefined) return iso; const p = parts(day); return `${p.weekday} ${p.date} ${p.month}`; };
-/** "8 January 2027": the same for whoever reads it. */
-const fullDate = (iso: string): string => { const day = dayOf(iso); if (day === undefined) return iso; const p = parts(day); return `${p.date} ${p.month} ${p.year}`; };
-/** "Moved to Friday 8 January, was Monday 4"; the month and the year only where they are needed to tell the two apart. */
+/** "Friday 8 January", "Friday, January 8". */
+export const dateWords = (iso: string, withYear = false): string => { const day = dayOf(iso); if (day === undefined) return iso; const p = parts(day); return sayDate(p.date, p.month, withYear ? p.year : undefined, p.weekday); };
+/** "8 January 2027", "January 8, 2027". */
+const fullDate = (iso: string): string => { const day = dayOf(iso); if (day === undefined) return iso; const p = parts(day); return sayDate(p.date, p.month, p.year); };
+/** "Moved to Friday 8 January, was Monday 4", "Moved to Friday, January 8, was Monday, January 4"; the month and the year only where they are needed to tell the two apart. */
 export function movedWords(from: string | null | undefined, to: string): string {
   const a = dayOf(from), b = dayOf(to);
   if (b === undefined) return `Moved to ${to}`;
   if (a === undefined) return `Moved to ${dateWords(to)}, had no date before`;
   const was = parts(a), now = parts(b), far = Math.abs(b - a) > 300;
-  const old = far ? `${was.weekday} ${was.date} ${was.month} ${was.year}` : was.month === now.month ? `${was.weekday} ${was.date}` : `${was.weekday} ${was.date} ${was.month}`;
-  return `Moved to ${dateWords(to)}${far ? ` ${now.year}` : ""}, was ${old}`;
+  const old = !far && was.month === now.month && !monthFirst() ? `${was.weekday} ${was.date}` : sayDate(was.date, was.month, far ? was.year : undefined, was.weekday);
+  return `Moved to ${dateWords(to, far)}, was ${old}`;
 }
 /** "today", "yesterday", "Monday", "5 January": when something was said. */
 export function saidDay(ms: number, now: number): string {
   const day = localDay(ms), ago = localDay(now) - day, p = parts(day);
-  return ago <= 0 ? "today" : ago === 1 ? "yesterday" : ago < 7 ? p.weekday : `${p.date} ${p.month}`;
+  return ago <= 0 ? "today" : ago === 1 ? "yesterday" : ago < 7 ? p.weekday : sayDate(p.date, p.month);
 }
 
 /** The same inside a sentence: "today", "on Monday". */

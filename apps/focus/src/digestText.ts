@@ -1,11 +1,11 @@
 // The focus digest (`focus.session.digest.v1`) in words, ready to show or save. Pure, and only counts and minutes: what a block
 // was about is private, so no title is in it.
+import { sayDate, SHORT_MONTHS } from "@mini/sdk/days";
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-/** "Thu 24 Dec" of a `YYYY-MM-DD` day, by hand: the worker's runtime ignores the options of `toLocaleDateString`. */
+/** "Thu 24 Dec", "Thu, Dec 24" of a `YYYY-MM-DD` day. */
 function dayWords(day: string): string {
   const [y = 0, m = 1, d = 1] = day.split("-").map(Number);
-  return `${WEEKDAYS[new Date(Date.UTC(y, m - 1, d)).getUTCDay()]} ${d} ${MONTHS[m - 1]}`;
+  return sayDate(d, SHORT_MONTHS[m - 1] ?? "", undefined, WEEKDAYS[new Date(Date.UTC(y, m - 1, d)).getUTCDay()]);
 }
 /** "4 h 20 min", "2 h", "45 min". */
 export function spent(minutes: number): string {

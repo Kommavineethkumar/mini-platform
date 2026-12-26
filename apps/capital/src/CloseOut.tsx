@@ -5,6 +5,7 @@ import { withSuggestion } from "./day/closing";
 import { HourKnown } from "./day/HourKnown";
 import { useHourSuggestion } from "./day/useDay";
 import { MoreOptions } from "./MoreOptions";
+import { useFilledIn } from "./motion";
 
 const text = (v: unknown) => (typeof v === "string" ? v : "");
 const num = (v: unknown, or: number) => (typeof v === "number" ? v : or);
@@ -47,7 +48,8 @@ export function CloseOut({ hour, lookedAt, energy: last, setEnergy: setLast, dra
   // its card for selected text, which would cover the form.
   useEffect(() => { const el = document.getElementById("close-activity"); if (el instanceof HTMLInputElement) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); } }, []);
   const suggestion = useHourSuggestion(hour, lookedAt), known = activity.includes(suggestion) ? "" : suggestion;
-  const useKnown = () => { setActivity(withSuggestion(activity, known)); document.getElementById("close-activity")?.focus(); };
+  const filledIn = useFilledIn();
+  const useKnown = () => { setActivity(withSuggestion(activity, known)); filledIn("#close-activity"); document.getElementById("close-activity")?.focus(); };
   // The whole form in sight when it opens and when its suggestion comes, not only the field that has focus.
   const form = useRef<HTMLElement>(null), offered = known !== "";
   useEffect(() => { if (form.current?.contains(document.activeElement)) form.current.scrollIntoView?.({ block: "nearest" }); }, [offered]);

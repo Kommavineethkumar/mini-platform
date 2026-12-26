@@ -11,7 +11,7 @@ import "./stage.css";
 import { LeadTile } from "../../frame/LeadTile";
 import { type ComponentChildren, type ComponentType, createContext, Fragment, isValidElement, toChildArray } from "preact";
 import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type StateUpdater } from "preact/hooks";
-import { Breath, Button, Dialog, Empty, ErrorNote, Field, Icon, Pill, ProgressLine, Segmented, Spinner, StatePanel, Stepper, Tile, useScrollEdges } from "@mini/kit";
+import { Breath, Button, Dialog, Empty, ErrorNote, Field, Icon, Pill, ProgressLine, Segmented, Spinner, StatePanel, Stepper, Tile, useMakesRoom, useScrollEdges } from "@mini/kit";
 import { goalMissing, type AccountNode, type CatalogEntry, type StartGoal } from "@mini/types";
 import { api, type DataProtectionStatus, type DetectedState, type DetectedView, type EnvProvider, type InstallReview, type MissingApp, type ProviderDiscovery } from "../../api/client";
 import { apps as appsSignal, clearSetupDraft, contexts as contextsSignal, patchSetupDraft, refreshApps, refreshContexts, switchContext } from "../../state";
@@ -375,6 +375,9 @@ function Welcome(c: Ctx & { onPath: (s: Start) => void; onInvited?: () => void; 
   const [restored, setRestored] = useState<Restored>();
   useEffect(() => { c.onLook?.(sel); }, [sel]); // the picture beside the choices follows the one in hand
   const refs = useRef<(HTMLButtonElement | null)[]>([]);
+  // The chosen way opens below its own line: the other ways slide to where it leaves them.
+  const paths = useRef<HTMLDivElement>(null);
+  useMakesRoom(paths, sel, ".onb-path-more");
   const quick = async () => { if (busy) return; setBusy(true); try { await c.onQuick(); } finally { setBusy(false); } };
   const primary = (v: Start) => { if (busy) return; if (v === "me") void quick(); else if (v === "org" && c.onInvited) c.onInvited(); else c.onPath(v); };
   const onKey = (e: KeyboardEvent, i: number, v: Start) => {
@@ -395,7 +398,7 @@ function Welcome(c: Ctx & { onPath: (s: Start) => void; onInvited?: () => void; 
     <div class="onb-hello">
       <h1 class="t-head onb-hero-title">Welcome to Mini</h1>
       <p class="muted onb-desc onb-lede">A calm browser, an agent that asks first, and apps that work together. <span class="onb-ask">How do you want to use it?</span></p>
-      <div class="onb-bento" role="radiogroup" aria-label="How do you want to use Mini" data-onb-paths>
+      <div ref={paths} class="onb-bento" role="radiogroup" aria-label="How do you want to use Mini" data-onb-paths>
         {WELCOME_PATHS.map((p, i) => {
           const on = sel === p.v;
           return (
@@ -1311,12 +1314,14 @@ function RecoveryPill({ toast }: { toast: Ctx["toast"] }) {
   const [ready, setReady] = useState(false);
   const [saved, setSaved] = useState(false);
   const act = useAction();
-  useEffect(() => { void api.dpStatus().then(setSt).catch(() => {}); }, []);
-  if (!saved && !needsRecovery(st)) return null;
+  // Until the answer is in, its place is held: arriving a moment later, it would push what stands beside it on to another line.
+  const [read, setRead] = useState(false);
+  useEffect(() => { void api.dpStatus().then(setSt).catch(() => {}).finally(() => setRead(true)); }, []);
+  if (read && !saved && !needsRecovery(st)) return null;
   const confirm = async () => { const ok = await act.run(() => acknowledgeRecovery()); if (ok !== undefined) { setOpen(false); setSaved(true); toast("Recovery key saved."); } };
   return (
     <>
-      <button type="button" class={`onb-pill onb-press${saved ? " ok" : ""}`} onClick={() => { if (!saved) setOpen(true); }} aria-disabled={saved} data-recovery={saved ? "saved" : "pending"}>
+      <button type="button" class={`onb-pill onb-press${saved ? " ok" : ""}`} onClick={() => { if (!saved) setOpen(true); }} aria-disabled={saved} data-recovery={saved ? "saved" : read ? "pending" : "reading"} style={read ? undefined : { visibility: "hidden" }}>
         <SwapIcon k={saved ? "ok" : "key"} name={saved ? "check" : "key"} />
         <span>{saved ? "Recovery key saved" : "Save recovery key"}</span>
         {!saved && <span class="muted">· recommended</span>}
@@ -1523,7 +1528,8 @@ export function Done(c: Ctx & { /** They came with an invite: the team's workspa
       {/* With no app there is nothing for "Start using Mini" to open, so the one place to get an app is a click away. */}
       {!busy && apps.length === 0 && <Button size="sm" icon="grid" onClick={() => { finish(); c.navigate("library"); }}>Open Library</Button>}
       {(!busy || goals.length > 0) && !relaySessionId.value && <Button size="sm" icon="link" onClick={() => { finish(); c.navigate("relay"); }}>Set up remote access</Button>}
-      {!busy && apps.length > 0 && <Button size="sm" icon="upload" onClick={() => { finish(); openBringIn(); }}>Bring things from other apps</Button>}
+      {/* There from the start beside the goals: coming in once the apps are in, it took a line of its own and pushed the goals up from under the pointer. */}
+      {(busy ? goals.length > 0 : apps.length > 0) && <Button size="sm" icon="upload" onClick={() => { finish(); openBringIn(); }}>Bring things from other apps</Button>}
       {!busy && labMoving.value && apps.some((a) => a.id === "dev.mini.browser") && <Button size="sm" icon="box" onClick={() => { finish(); c.navigate("moving"); }}>Move in from another browser</Button>}
     </div>
   );

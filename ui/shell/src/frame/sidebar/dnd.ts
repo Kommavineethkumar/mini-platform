@@ -12,6 +12,7 @@ import { announce, politeText } from "../../state/announce";
 import { columnSlots, columns, dockOf } from "../../state/layout";
 import { viewForSlot } from "../../state/launcherArrange";
 import { appById, closeView, dragging, finishTabDrag, focused, focusView, insertItem, layout, moveItem, newItemId, openView, popOut, setMode } from "../../state/store";
+import { STAGE_MARKS, leaveMarks } from "../paneLeave";
 import { AGENT_APP, BROWSER_APP } from "../../state/labs";
 import { labPair } from "../../state/labSignals";
 import { canPair, pairApps, pairTarget, pairViews, paneItemFor } from "../../state/pair";
@@ -185,8 +186,12 @@ export function endDrag(ev?: DragEvent) {
   clearSidebarDrag();
 }
 
+/** The slots over the workspace and the words beside the pointer go with the drag, with a fade (paneLeave.ts). */
+const leaveSlots = () => { if (externalPaneDrag.value) leaveMarks(document.querySelector(".panes"), STAGE_MARKS); };
+
 function clearSidebarDrag() {
   watchRowDrag(false);
+  leaveSlots();
   pairTarget.value = null;
   externalPaneDrag.value = null;
   externalPaneHover.value = null;
@@ -569,6 +574,7 @@ export function placeExternal(d: ExternalPaneDrag, key: string): string | null {
 }
 
 function clearPaneDrag() {
+  leaveSlots();
   externalPaneDrag.value = null;
   externalPaneHover.value = null;
   if (dragging.value?.startsWith(APP_DRAG)) dragging.value = null;
@@ -633,7 +639,7 @@ export function beginPaneDrag(e: PointerEvent, src: { appId: string; viewId?: st
 function rowOver(ev: DragEvent) {
   const src = sbDrag.value;
   if (!src) return;
-  if (ev.clientX <= sidebarRight() - 8) { if (externalPaneDrag.value) { externalPaneDrag.value = null; externalPaneHover.value = null; } return; }
+  if (ev.clientX <= sidebarRight() - 8) { if (externalPaneDrag.value) { leaveSlots(); externalPaneDrag.value = null; externalPaneHover.value = null; } return; }
   ev.preventDefault();
   if (ev.dataTransfer) ev.dataTransfer.dropEffect = "move";
   externalPaneDrag.value = { appId: src.appId, title: src.title, x: ev.clientX, y: ev.clientY, entry: src };

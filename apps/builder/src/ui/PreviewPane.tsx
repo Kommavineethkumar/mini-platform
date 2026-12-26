@@ -19,6 +19,7 @@ import { LOOK_WIDTH, LookPanel } from "./LookPanel";
 import { FieldsPanel, type StageFields } from "./FieldsPanel";
 import { ScreenPanel, type ScreensAt, type StageScreens } from "./ScreenPanel";
 import { AllSizes } from "./AllSizes";
+import { useCompareGlide, useStageSize } from "./motion";
 import { drawFrame } from "./repaint";
 
 /** Try it: the app works as it will in Mini. Edit: a press on the app picks what to change. Map: every screen of the app at once. */
@@ -405,6 +406,7 @@ export function AppStage({ draft: kept, theme, data, onData, width, onWidth, sam
       if (got) now.onPointed(got, e.add === true);
     },
   } : undefined);
+  useStageSize(p.frame, width);
   useLayoutEffect(() => { if (want.current) { openScreen.current = want.current; want.current = ""; } reopening.current = openScreen.current !== ""; }, [p.doc]);
   useEffect(() => { if (views?.open) p.command("view", { name: views.open.name }); }, [views?.open?.key]);
   const on = point?.on === true;
@@ -745,7 +747,10 @@ function CompareLayer({ before, theme, kv, sandbox, onClose }: {
 }) {
   const [x, setX] = useState(50);
   const box = useRef<HTMLDivElement>(null);
-  const line = useRef<HTMLDivElement>(null);
+  const line = useRef<HTMLDivElement>(null), earlier = useRef<HTMLIFrameElement>(null);
+  const { glide, stop } = useCompareGlide(earlier, line);
+  /** A press that puts the line somewhere else: it travels there. */
+  const slide = (to: number) => { glide(x, to); setX(to); };
   const doc = useMemo(() => buildAppDoc(before.html, { theme, ...(kv ? { kv } : {}) }), [before.html, theme, kv]);
   useEffect(() => {
     // Escape, or Compare pressed again, gives the keyboard back to the button that opened it.
@@ -760,6 +765,7 @@ function CompareLayer({ before, theme, kv, sandbox, onClose }: {
   }, []);
   const at = (clientX: number) => {
     const r = box.current?.getBoundingClientRect();
+    stop();
     if (r && r.width > 0) setX(clampSplit(((clientX - r.left) / r.width) * 100));
   };
   const down = (e: PointerEvent) => {
@@ -772,13 +778,16 @@ function CompareLayer({ before, theme, kv, sandbox, onClose }: {
     const next = splitKey(x, e.key, e.shiftKey);
     if (next === null) return;
     e.preventDefault();
+    stop();
     setX(next);
   };
-  const label = beforeLabel(before);
+  const label = beforeLabel(before), laid = useRef(false);
   return (
     <div class="bd-compare">
       <div class="bd-compare-box" ref={box}>
-        <iframe title="Your app before the last change" sandbox={sandbox} srcDoc={doc} class="bd-stage-frame bd-compare-before" tabIndex={-1} onLoad={(e) => drawFrame(e.currentTarget)}
+        <iframe ref={earlier} title="Your app before the last change" sandbox={sandbox} srcDoc={doc} class="bd-stage-frame bd-compare-before" tabIndex={-1}
+          // The earlier version is laid over the app from its edge, once there is something of it to see.
+          onLoad={(e) => { drawFrame(e.currentTarget); if (!laid.current) { laid.current = true; glide(0, x); } }}
           style={{ clipPath: `inset(0 ${100 - x}% 0 0)` }} />
         {/* The whole app is the handle while comparing, so neither copy is pressed by a stray click. */}
         <div class="bd-compare-surface" onPointerDown={down} onPointerMove={move} aria-hidden="true" />
@@ -786,8 +795,8 @@ function CompareLayer({ before, theme, kv, sandbox, onClose }: {
           aria-valuemin={0} aria-valuemax={100} aria-valuenow={x} aria-valuetext={`${x}% before`}
           style={{ left: `${x}%` }} onKeyDown={key} onPointerDown={down} onPointerMove={move} />
         <div class="bd-compare-tags">
-          <button type="button" class="bd-compare-tag" onClick={() => setX(100)} title="Show all of the version before">{label}</button>
-          <button type="button" class="bd-compare-tag" onClick={() => setX(0)} title="Show all of the app as it is now">Now</button>
+          <button type="button" class="bd-compare-tag" onClick={() => slide(100)} title="Show all of the version before">{label}</button>
+          <button type="button" class="bd-compare-tag" onClick={() => slide(0)} title="Show all of the app as it is now">Now</button>
         </div>
       </div>
     </div>

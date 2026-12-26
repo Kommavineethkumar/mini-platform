@@ -6,7 +6,7 @@
 // Gestures (Gestures.tsx) sit above the list: they run the same actions.
 // The keys and the dispatch live in state/shortcuts.ts; the rules in state/shortcutsModel.ts.
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Banner, Button, Chip, ChipGroup, Field, Kbd, Segmented, Toggle, } from "@mini/kit";
+import { Banner, Button, Chip, ChipGroup, Field, Kbd, Segmented, Toggle, personActed, settle } from "@mini/kit";
 import { labHyper } from "../../state/labs";
 import { launcherApps } from "../../state/launcher";
 import {
@@ -102,9 +102,20 @@ export function putBackText(cmd: string, os: Os, own: Overrides[string] = {}): s
   return def ? `Put back ${formatChord(canonical(def, os) ?? def, os)}` : "Put back to no key";
 }
 
-function Keys({ chord, os }: { chord: string | null; os: Os }) {
-  if (!chord) return <span class="muted sc-none">No key</span>;
-  return <span class="sc-keys" aria-label={spokenChord(chord, os)}>{chordKeys(chord, os).map((k, i) => <Kbd key={i}>{k}</Kbd>)}</span>;
+/** The key each row showed last, by action and slot: the caps go while a new key is recorded, and come back with it. */
+type Shown = Map<string, string | null>;
+
+function Keys({ chord, os, id, shown }: { chord: string | null; os: Os; /** Which key of which action this is, to see that it is another one than before. */ id?: string; shown?: Shown }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  // A key that a press just gave, took away or put back lands in its place, so the eye finds it when the recording box has gone.
+  useLayoutEffect(() => {
+    if (!id || !shown) return;
+    const was = shown.get(id);
+    shown.set(id, chord);
+    if (was !== undefined && was !== chord && ref.current && personActed()) settle(ref.current, { scale: 0.85 });
+  }, [id, chord]);
+  if (!chord) return <span ref={ref} class="muted sc-none">No key</span>;
+  return <span ref={ref} class="sc-keys" aria-label={spokenChord(chord, os)}>{chordKeys(chord, os).map((k, i) => <Kbd key={i}>{k}</Kbd>)}</span>;
 }
 
 interface Recording { cmd: string; slot: Slot; message?: string; taken?: Extract<Check, { kind: "taken" }> }
@@ -271,8 +282,9 @@ export function Shortcuts(props: PageProps) {
   const groups = groupCatalog(shown);
   // A chip picked settles the list; a key removed or reset under Changed or No key takes its row out of what is shown.
   const rowsBox = useRef<HTMLDivElement>(null);
+  const lastKeys = useRef<Shown>(new Map());
   useRowStops(() => rowsBox.current, ".sc-row", shown.length > STOPS_FROM);
-  useRowMotion(rowsBox, catalog ? groups.flatMap(([, rows]) => rows.map((e) => e.cmd)) : undefined, { view: `${only}|${q}|${pressed ?? ""}` });
+  useRowMotion(rowsBox, catalog ? groups.flatMap(([, rows]) => rows.map((e) => e.cmd)) : undefined, { view: `${only}|${q}|${pressed ?? ""}`, layout: rec ? `${rec.cmd}|${rec.slot}|${rec.message ?? ""}` : "" });
 
   // A plain-text sheet of what the list shows, by app, to paste in a note or send to someone.
   const copyList = async () => {
@@ -324,8 +336,8 @@ export function Shortcuts(props: PageProps) {
         </div>
         {recHere && !recHere.taken ? recorder(recHere) : (
           <div class="sc-ctl">
-            <span class="sc-col"><Keys chord={key} os={os} /></span>
-            {hyper && <span class="sc-col sc-hcol"><Keys chord={hk} os={os} /></span>}
+            <span class="sc-col"><Keys chord={key} os={os} id={`${e.cmd}:key`} shown={lastKeys.current} /></span>
+            {hyper && <span class="sc-col sc-hcol"><Keys chord={hk} os={os} id={`${e.cmd}:hyper`} shown={lastKeys.current} /></span>}
             <Button size="sm" label={`Record a key for ${e.title}`} onClick={() => startRecord(e.cmd, "key")}>Record</Button>
             {/* One button per row: the Hyper shortcut is recorded from More, and More leaves out "Record a key", which the button already is. */}
             {(hyper || !!key || changed) && <RowMenu label={`More for ${e.title}`} items={[

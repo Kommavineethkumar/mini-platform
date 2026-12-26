@@ -1,7 +1,7 @@
 // The popup manager (popup.ts): every way a menu ends, exclusivity, focus return. A fake window and document stand in
 // for the browser; events are dispatched on the window with a chosen `target`, as the capture phase would deliver them.
 import { describe, expect, it, vi } from "vitest";
-import { createPopupManager, FOCUS_POLL_MS, NEXT_MENU, NOTICE_BUTTON, OWN_ESCAPE, SWALLOW_CLICK_MS, type FocusableLike, type PopupEnv, type PopupReason } from "./popup";
+import { createPopupManager, FOCUS_POLL_MS, NEXT_MENU, NOTICE_BUTTON, OWN_ESCAPE, popups, SWALLOW_CLICK_MS, type FocusableLike, type PopupEnv, type PopupReason } from "./popup";
 
 class Node_ implements FocusableLike {
   isConnected = true;
@@ -595,5 +595,27 @@ describe("a menu opened from inside another pop-up", () => {
     s.m.open({ el: new Node_("third"), from: s.trigger, close: () => {} });
     expect(s.card.reasons).toEqual(["replaced"]);
     expect(s.m.count).toBe(1);
+  });
+
+  it("rebinds the shared popups() manager when the global window changes", () => {
+    const prevWin = (globalThis as Record<string, unknown>).window;
+    const prevDoc = (globalThis as Record<string, unknown>).document;
+    const stubWin = () => ({ addEventListener() {}, removeEventListener() {} });
+    const stubDoc = () => ({ body: { contains: () => false }, activeElement: null, hasFocus: () => true });
+    try {
+      (globalThis as Record<string, unknown>).window = stubWin();
+      (globalThis as Record<string, unknown>).document = stubDoc();
+      const first = popups();
+      expect(popups()).toBe(first);
+      (globalThis as Record<string, unknown>).window = stubWin();
+      (globalThis as Record<string, unknown>).document = stubDoc();
+      const second = popups();
+      expect(second).not.toBe(first);
+    } finally {
+      if (prevWin === undefined) delete (globalThis as Record<string, unknown>).window;
+      else (globalThis as Record<string, unknown>).window = prevWin;
+      if (prevDoc === undefined) delete (globalThis as Record<string, unknown>).document;
+      else (globalThis as Record<string, unknown>).document = prevDoc;
+    }
   });
 });

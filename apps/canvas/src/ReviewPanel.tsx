@@ -16,6 +16,7 @@ import { FILL_TOKENS } from "./render";
 import { useSettlePicked } from "./settlePicked";
 import type { Draft } from "./useVersions";
 import { QuestionFrom } from "./AskedMark";
+import { usePanelLeaves } from "./panelLeaves";
 import {
   FILL_LABEL, LINE_CHOICES, NUMBER_FIELDS, fieldValue, isFill, lineChoice, linePatch, numberPatch, patchOps, shapeName, shared, textPatch,
   type NumberField, type ShapePatch,
@@ -105,7 +106,7 @@ export function ReviewPanel(p: ReviewPanelProps) {
     return () => { change(); conflict(); };
   }, [p.comments.room, drafts, opened.current]);
   const draftKey = JSON.stringify([p.frame, oneId]);
-  const open = useRef(shown);
+  const open = useRef(shown), leaves = usePanelLeaves<HTMLElement>();
   useLayoutEffect(() => {
     open.current = shown;
     return () => { open.current = false; };
@@ -135,7 +136,7 @@ export function ReviewPanel(p: ReviewPanelProps) {
     }) : [];
 
   return (
-    <aside class="chat review" aria-label="Inspect" data-mini-region="inspect" data-mini-region-label="Inspect">
+    <aside ref={leaves} class="chat review" aria-label="Inspect" data-mini-region="inspect" data-mini-region-label="Inspect">
       <header class="chat-head">
         <span class="chat-title">{title}</span>
         <IconButton icon="x" label="Close inspect" onClick={close} />

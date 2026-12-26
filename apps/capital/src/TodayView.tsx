@@ -20,6 +20,7 @@ import type { Suggestion } from "./hourTargets";
 import { HourEdit, type HourPatch } from "./HourEdit";
 import { MoreMenu, type MoreItem } from "./MoreMenu";
 import { MoreOptions } from "./MoreOptions";
+import { useFilledIn } from "./motion";
 import { OtherDays } from "./OtherDays";
 import { PlanDayPanel } from "./PlanDayPanel";
 import { addDays, clockWord, dayAfter, dayInWords, freeTime, lastPlan, comingUp, leftOpen } from "./planTimes";
@@ -32,11 +33,14 @@ import { firstWeekday, slotOn, weekName, weekOf, weekRange } from "./weekPlan";
 import { WeekNav, WeekView } from "./WeekView";
 import "./today.css";
 const label=(text:string, element:preact.ComponentChildren)=><label>{text}{element}</label>;
+/** The start time of the hour being planned. */
+const TIME = ".plan-form input[type=time]";
 /** The menu of the row an edit was opened from. */
 const menuOf = (h: Row) => [...document.querySelectorAll<HTMLElement>("article[data-row]")].find(r=>r.dataset.row === String(h.id))?.querySelector<HTMLElement>(".ib");
 export type TodaySpan = "day" | "week";
 const SPANS: { value: TodaySpan; label: string }[] = [{value:"day", label:"Day"}, {value:"week", label:"Week"}];
 export function TodayView({page, loaded = true, dryMark = null, span = "day", setSpan = () => {}, ahead = 0, setAhead = () => {}, closeHourId, hours, backlog = [], act, actAll, offer = () => {}, planDay = false, fill = false, want = null, firstDay = false, drafts: given, intention, setIntention, expectedOutput, setExpected, category, setCategory, energy, setEnergy}: {/** The box this view is drawn in: its sections make room for one another. */ page?: RefObject<HTMLElement | null>; /** Whether the hours have been read. */ loaded?: boolean; dryMark?: DryMark | null; /** Whether the list shows today or this week. */ span?: TodaySpan; setSpan?: (span: TodaySpan) => void; /** The week on show: this one, or so many weeks before or after it. */ ahead?: number; setAhead?: Dispatch<StateUpdater<number>>; closeHourId: {id:string} | null; hours: Row[]; backlog?: Row[]; act: Act; actAll: ActAll; /** Says what was done on Schedule, with its Undo. */ offer?: Offered; /** Plan the day in one go (Labs) is on. */ planDay?: boolean; /** Fill in hours from your day (Labs) is on. */ fill?: boolean; /** What gets the week to the hours wanted (Labs). */ want?: Suggestion | null; /** Nothing was ever planned: the day starts from a list to tick. */ firstDay?: boolean; /** The close-outs written and not saved, kept while another section is on show. */ drafts?: CloseDrafts; intention: string; setIntention: (value: string) => void; expectedOutput: string; setExpected: (value: string) => void; category: string; setCategory: (value: string) => void; energy: string; setEnergy: (value: string) => void}) {
+ const filledIn = useFilledIn();
  const {message:focusMessage, starting:startingFocus, start:startFocus} = useStartFocus();
  const now = new Date(useMinute()), day = dayOf(now);
  const ownDrafts = useRef(given ?? noDrafts()), drafts = given ?? ownDrafts.current;
@@ -157,7 +161,7 @@ export function TodayView({page, loaded = true, dryMark = null, span = "day", se
  const openInWeek = (id: string) => { const last = editing; setEditing(id); if (!id) focusSoon(()=>[...document.querySelectorAll<HTMLElement>("article[data-row]")].find(r=>r.dataset.row === last)?.querySelector<HTMLElement>("button")); };
  const planOn = (date: string) => { setPlanning(false); setPlanned(""); setPickedDate(date); setPickedTime(null); requestAnimationFrame(()=>document.getElementById("intention")?.focus()); };
  const spanSwitch = <span class="view-switch"><Segmented kind="choice" label="Show the day or the week" items={SPANS} value={span} onChange={v=>{thisWeek();setSpan(v);}}/></span>;
- const planAt = (gap: Gap) => { setPlanning(false); setPlanned(""); setPickedDate(null); setPickedTime(toTime(startIn(gap, todaysEvents))); requestAnimationFrame(()=>document.getElementById("intention")?.focus()); };
+ const planAt = (gap: Gap) => { setPlanning(false); setPlanned(""); setPickedDate(null); setPickedTime(toTime(startIn(gap, todaysEvents))); filledIn(TIME); requestAnimationFrame(()=>document.getElementById("intention")?.focus()); };
  // One main button at a time: an hour being closed out or edited has it first, then the list that fills the day in, then the plan.
  const answering = closing !== undefined || hours.some(h=>h.id === editing), quiet = answering || (fill && filling);
  const [dayRows, setDayRows] = useDayRows();
@@ -175,13 +179,13 @@ export function TodayView({page, loaded = true, dryMark = null, span = "day", se
   {firstDay && <DayPlan rows={dayRows} setRows={setDayRows} onAdd={addDay}/>}
   {planDay && planning ? <PlanDayPanel want={want} hours={hours} busy={todaysEvents} backlog={backlog} today={day} now={now} work={work} actAll={actAll} quiet={quiet} onClose={()=>{setPlanning(false);focusSoon(()=>document.querySelector<HTMLElement>("[data-plan-day] button"));}}/> :
   <section data-flip-key="plan-hour"><div class="card-head"><h2>{firstDay ? "Or plan one hour" : "Plan an hour"}</h2>{planDay && <span data-plan-day=""><Button size="sm" onClick={()=>setPlanning(true)}>Plan the day</Button></span>}</div>
-   <IntentionChips hours={hours} intention={intention} first={want} onPick={p=>{setIntention(p.intention); if((categories as readonly string[]).includes(p.category)) setCategory(p.category); const box=document.getElementById("intention"); box?.focus();
+   <IntentionChips hours={hours} intention={intention} first={want} onPick={p=>{setIntention(p.intention); filledIn("#intention"); if((categories as readonly string[]).includes(p.category)) setCategory(p.category); const box=document.getElementById("intention"); box?.focus();
     // Words that only name a category are there to be typed over.
     if(want?.unnamed && p.intention === want.title && box instanceof HTMLInputElement) requestAnimationFrame(()=>box.select());}}/>
    <form class="plan-form" onSubmit={e=>{e.preventDefault();void plan();}}>
     <IntentionField value={intention} onInput={words=>{setPlanned("");setIntention(words);}} tasks={boardTasks} today={day}/>
     <TimeField label="Start time" required value={time} onInput={setPickedTime}/>
-    <InTheWay words={way} open={wayOut} onUse={at=>{document.querySelector<HTMLElement>(".plan-form input[type=time]")?.focus(); /* The button goes with the time it changes. */ if(typed) setIntention(typed.words); setPickedTime(at);}}/>
+    <InTheWay words={way} open={wayOut} onUse={at=>{document.querySelector<HTMLElement>(TIME)?.focus(); /* The button goes with the time it changes. */ if(typed) setIntention(typed.words); setPickedTime(at); filledIn(TIME);}}/>
     <MoreOptions hasValue={expectedOutput !== "" || category !== USUAL_CATEGORY || mode !== "human" || date !== day}>
      {label("What will be done by the end?",<input value={expectedOutput} onInput={e=>setExpected(e.currentTarget.value)}/>)}
      {label("Category",<select value={category} onChange={e=>setCategory(e.currentTarget.value)}>{categories.map(c=><option key={c} value={c}>{categoryName(c)}</option>)}</select>)}

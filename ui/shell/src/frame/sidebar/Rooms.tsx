@@ -7,7 +7,7 @@
 import "./rooms.css";
 import { Fragment } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Icon, MenuItem, MenuSep, Popover, agoInline } from "@mini/kit";
+import { Icon, RollingTally, MenuItem, MenuSep, Popover, agoInline } from "@mini/kit";
 import { CORE, type Mode } from "../../state/layout";
 import { pageTitle } from "../../state/pages";
 import { labKin, labLanes } from "../../state/labs";
@@ -385,7 +385,7 @@ export function RoomsList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
           onDrop={(ev: DragEvent) => { const src = sbDrag.value; setHallOver(false); if (!src) return; ev.preventDefault(); endDrag(); moveEntryToHallway(src); }}>
           <button type="button" class="t" aria-expanded={hallOpen} onClick={toggleHall}>
             <span class="sb-fstack">{hall.loose.slice(0, 3).map((e) => <EntryIcon key={keyOf(e)} e={e} size={13} />)}</span>
-            {NO_ROOM} <span class="sb-meta num">{hall.loose.length}</span>
+            {NO_ROOM} <RollingTally class="sb-meta num" value={hall.loose.length} />
           </button>
         </div>
         {/* Kin (labs.kin): the loose tray's offer lines, the palette's sets in the tray's order, folded or not, as the tray's. */}
@@ -402,7 +402,7 @@ export function RoomsList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
                   <Icon name="right" size={10} style={{ transform: open ? "rotate(90deg)" : undefined }} />
                   <span class="dot" style={{ background: p.color }} aria-hidden="true" />
                   <span class="t">{p.title}</span>
-                  <span class="sb-meta num">{p.entries.length}</span>
+                  <RollingTally class="sb-meta num" value={p.entries.length} />
                 </button>
                 <button type="button" class="rm-ghost" onClick={() => roomFromStack(p.id, p.title)} aria-label={`Make a room from ${p.title}`}>Make a room</button>
               </div>
@@ -426,7 +426,7 @@ function Later({ onMenu }: { onMenu: (m: MenuAt) => void }) {
   return (
     <div class="th-later">
       <button type="button" class="th-pill" aria-expanded={open} aria-label={`Later, ${items.length} snoozed`} onClick={() => toggleFold(`open:${LATER_KEY}`)}>
-        <Moon size={13} /><span class="grow">Later</span><span class="sb-meta num">{items.length}</span>
+        <Moon size={13} /><span class="grow">Later</span><RollingTally class="sb-meta num" value={items.length} />
       </button>
       {open && items.map((l) => (
         <EntryRow key={keyOf(l.entry)} node={{ entry: l.entry, children: [] }} onMenu={onMenu} snooze dim sibs="later" {...laterMeta(l)} />

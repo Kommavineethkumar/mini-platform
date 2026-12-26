@@ -67,7 +67,7 @@ const twoDays = (words: string): boolean => /^\d{1,2}\/\d{1,2}(\/\d{2,4})?$/.tes
 /** "Fri, Mar 13", with the year when it is another one. */
 export function dayWords(day: string, today: string): string {
   const [y, m, d] = day.split("-").map(Number);
-  return new Date(Date.UTC(y ?? 0, (m ?? 1) - 1, d ?? 1)).toLocaleDateString(homeDates() ?? "en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC", ...(day.slice(0, 4) !== today.slice(0, 4) ? { year: "numeric" } : {}) });
+  return new Date(Date.UTC(y ?? 0, (m ?? 1) - 1, d ?? 1)).toLocaleDateString(homeDates(), { weekday: "short", month: "short", day: "numeric", timeZone: "UTC", ...(day.slice(0, 4) !== today.slice(0, 4) ? { year: "numeric" } : {}) });
 }
 
 // ---------------------------------------------------------------- what stands at the end of a line

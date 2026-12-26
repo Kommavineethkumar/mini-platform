@@ -1,12 +1,13 @@
 // The bar over a table: which file, Find, Save when there is something to save, and More. Sheets of a workbook have a row of their
 // own under it. Budgets are docs/dev/SIMPLE_FIRST.md's: about six controls, five tabs, ten menu rows.
-import { BusyButton, formatShortcut, Icon, IconButton, MenuItem, MenuSep, Popover, Tabs } from "@mini/kit";
+import { BusyButton, formatShortcut, Icon, IconButton, MenuItem, MenuSep, Popover, RollingNumber, Tabs } from "@mini/kit";
 import { MAKE_APP_LABEL } from "@mini/sdk";
 import type { RefObject } from "preact";
 import { useRef, useState } from "preact/hooks";
 import type { OnBoard } from "@mini/sdk/onBoards";
 import type { Bringing } from "./Bring";
 import type { Desk, OpenFile } from "./desk";
+import { useArrived } from "./motion";
 import { boardPath, LayOutRow, OnBoardRows, onBoardRows } from "./onBoards";
 import { folderOf } from "./policy";
 import { count } from "./words";
@@ -28,7 +29,8 @@ export interface BarProps {
 }
 
 export function Bar(p: BarProps) {
-  const { desk, file } = p, ready = file.status === "ready";
+  const { desk, file } = p, ready = file.status === "ready", saving = useRef<HTMLSpanElement>(null);
+  useArrived(saving, ready && p.unsaved > 0);
   return (
     <div class="tbar" role="toolbar" aria-label={`Table ${file.name}`}>
       <FileButton {...p} />
@@ -47,8 +49,8 @@ export function Bar(p: BarProps) {
         </div>
         <span class="find-open"><IconButton icon="search" label="Find" shortcut="Mod+F" pressed={p.finding || !!p.words} onClick={() => p.onFinding(!(p.finding || p.words))} /></span>
       </>}
-      {ready && p.unsaved > 0 && <span class="save">
-        <span class="save-n num" id="save-n">{file.made ? "Not saved" : count(p.unsaved, "change")}</span>
+      {ready && p.unsaved > 0 && <span ref={saving} class="save">
+        <span class="save-n num" id="save-n">{file.made ? "Not saved" : <><RollingNumber value={p.unsaved.toLocaleString("en-US")} /> {p.unsaved === 1 ? "change" : "changes"}</>}</span>
         <BusyButton kind="primary" size="sm" busy={file.saving} busyLabel="Saving…" disabled={!p.canSave} title={`Save (${formatShortcut("Mod+S")})`} describedBy="save-n" onClick={p.onSave}>Save</BusyButton>
       </span>}
       <MoreMenu {...p} desk={desk} />

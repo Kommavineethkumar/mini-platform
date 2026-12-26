@@ -1,5 +1,7 @@
 // Scripts evaluated inside pages (host.webview eval). Each is an expression that returns JSON-serialisable data.
 // User-provided values are embedded as JSON literals only.
+import { MAX_ICON } from "./icon";
+import { MAX_MOVING_ICON } from "./movingIcon";
 
 const lit = (v: unknown) => JSON.stringify(v).replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
 
@@ -117,10 +119,13 @@ s.removeAllRanges();if(a&&/^(INPUT|TEXTAREA)$/.test(a.tagName)&&a.selectionStart
 /** Reads title and href for sync after navigation events that lack them. */
 export const pageInfoScript = `({url:location.href,title:document.title||''})`;
 
-/** Native eval serializes immediately. Keep the asynchronous decode in this document until the app reads it. */
+/**
+ * Native eval serializes immediately. Keep the asynchronous decode in this document until the app reads it: `icon`, the picture as it
+ * stands (a PNG), and for a file that may move also `motion`, the file itself (core/movingIcon.ts decides whether it does).
+ */
 export const faviconScript = (key: string, origin: string) => String.raw`(function(){
 if(location.origin!==${lit(origin)})return false;
-const key=${lit(key)}, limit=256*1024;
+const key=${lit(key)}, limit=256*1024, most=${MAX_MOVING_ICON};
 const sources=new Set();
 for(const link of document.querySelectorAll('link[rel~="icon" i][href],link[rel="apple-touch-icon" i][href]')){
   if(/^(https?:|data:image\/)/i.test(link.href)&&link.href.length<=limit)sources.add(link.href);
@@ -131,6 +136,14 @@ const controller=new AbortController();
 window[key]='pending';
 const deadline=setTimeout(()=>controller.abort(),3000);
 setTimeout(()=>delete window[key],5000);
+// The file as a data: URL when its bytes look like a moving picture's. Most icons are not, and cost no more than this look.
+async function moving(blob){
+  if(blob.size>most*3/4)return null;
+  const bytes=new Uint8Array(await blob.arrayBuffer()), text=new TextDecoder('latin1').decode(bytes);
+  const type=/^GIF8/.test(text)?'gif':/^RIFF[^]{4}WEBPVP8X/.test(text)?'webp':/^.PNG/.test(text)?(text.includes('acTL')?'png':'')
+    :/<svg[\s>]/i.test(text)&&/<animate|<set[\s>]|keyframes/i.test(text)?'svg+xml':'';
+  return type?'data:image/'+type+';base64,'+btoa(Array.from(bytes,b=>String.fromCharCode(b)).join('')):null;
+}
 async function load(url){
   const response=await fetch(url,{signal:controller.signal,credentials:'same-origin',referrerPolicy:'no-referrer'});
   if(!response.body)return null;
@@ -160,7 +173,7 @@ async function load(url){
     const scale=32/Math.max(img.naturalWidth,img.naturalHeight);
     const w=img.naturalWidth*scale,h=img.naturalHeight*scale;
     ctx.drawImage(img,(32-w)/2,(32-h)/2,w,h);
-    return canvas.toDataURL('image/png');
+    return {icon:canvas.toDataURL('image/png'),motion:await moving(blob).catch(()=>null)};
   }finally{URL.revokeObjectURL(src);}
 }
 (async()=>{
@@ -180,7 +193,8 @@ if(location.origin!==${lit(origin)})return null;
 const key=${lit(key)}, data=window[key];
 if(data==='pending')return data;
 delete window[key];
-return typeof data==='string'&&data.length<=8192?data:null;
+if(!data||typeof data.icon!=='string'||data.icon.length>${MAX_ICON})return null;
+return {icon:data.icon,motion:typeof data.motion==='string'&&data.motion.length<=${MAX_MOVING_ICON}?data.motion:null};
 })()`;
 
 /**

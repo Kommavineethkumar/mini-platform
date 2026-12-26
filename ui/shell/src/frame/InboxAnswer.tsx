@@ -1,5 +1,6 @@
 // Answering in an inbox row (frame/Inbox.tsx): "I have this", "Give back", "Looks good", "On track" and "Reply" under what was said, and the box a reply is written in.
 // The sending, and what was typed, are state/inboxAnswer.ts.
+import type { ComponentChildren } from "preact";
 import { useEffect, useId, useRef, useState } from "preact/hooks";
 import { Button, ErrorNote, Icon } from "@mini/kit";
 import { answerAt, askedIn, closeAnswer, giveBack, nod, openAnswer, pickAnswer, picksIn, readTarget, saysGood, saysOnTrack, sendAnswer, takeIt, teamOf, typeAnswer } from "../state/inboxAnswer";
@@ -81,10 +82,19 @@ export function InboxPicks({ it, who, fresh, says, follow, back }: { it: InboxIt
   );
 }
 
+/** Rows seen while they could still be answered: only an answer given since then is news. */
+const open = new Set<string>();
+/** "Replied", "You have this": the tick pops where the buttons stood, also when the row has moved to Earlier with it. */
+export function AnswerDone({ k, words }: { k: string; words: ComponentChildren }) {
+  const [came] = useState(() => open.delete(k));
+  return <span class={`inbox-done${came ? " came" : ""}`}><Icon name="check" size={13} />{words}</span>;
+}
+
 /** The answers under a row's words. `follow` is asked before one is sent, and what it returns runs once it went, so the keyboard goes on to the next row; `back` runs when the box is closed. */
 export function InboxAnswer({ it, who, fresh, follow, back }: { it: InboxItem; who: string; /** The row is under New. */ fresh: boolean; follow: () => () => void; back: () => void }) {
   const key = it.key, a = answerAt(key), can = answerable(it);
-  if (a.phase === "done") return <span class="inbox-done"><Icon name="check" size={13} />{a.done}</span>;
+  if (a.phase === "done") return <AnswerDone k={key} words={a.done} />;
+  if (a.phase !== "idle") open.add(key);
   if (a.open) return <Box k={key} who={who} follow={follow} back={back} />;
   if (!fresh || (!can.reply && !can.take && !can.good && !can.nod)) return null;
   const go = async (answer: (key: string) => Promise<boolean>) => { const then = follow(); if (await answer(key)) then(); };
@@ -110,6 +120,7 @@ export function Box({ k, who, ask, follow, back }: { k: string; who: string; ask
   const a = answerAt(k), verb = a.stuck ? "What is in the way?" : ask ? `Ask ${who}` : `Reply to ${who}`;
   const field = useRef<HTMLTextAreaElement>(null), id = useId();
   const busy = a.phase !== "idle", closed = a.target?.closed;
+  if (busy) open.add(k);
   // Opened by a press, or drawn again because its row moved: either way the person is writing here.
   useEffect(() => { const el = field.current; el?.focus({ preventScroll: true }); el?.setSelectionRange(ask ? 0 : el.value.length, el.value.length); el?.closest("li")?.scrollIntoView?.({ block: "nearest" }); }, []);
   const send = async () => { const then = follow(); if (await sendAnswer(k)) then(); };

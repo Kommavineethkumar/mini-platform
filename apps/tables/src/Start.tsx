@@ -1,6 +1,6 @@
 // The screen with no table open: the files opened here lately, the table files found in the workspace, and a way to open one from
 // this computer. It says what to do when there is nothing to choose from.
-import { ago, Button, Empty, Icon, LinkButton, platformKind, Skeleton, Spinner, useDelayed, useKeepFocus } from "@mini/kit";
+import { ago, Button, Empty, Icon, LinkButton, platformKind, Skeleton, Spinner, useDelayed, useKeepFocus, useListMotion } from "@mini/kit";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { Place } from "./api";
 import { FindFile } from "./FindFile";
@@ -70,6 +70,8 @@ export function Start({ place, turn, taken, onOpen, onPick, onNew, onPaste, onMa
   const hidden = lately.length - latelyShown.length + rest.length - restShown.length + shared.length - sharedShown.length;
   const waiting = recent === null || (look.state === "looking" && !look.files.length);
   const slow = useDelayed(waiting);
+  // A file taken out of "Opened lately" goes to the others of the workspace, and a deleted table fades where it stood. The box moves nothing.
+  useListMotion(box, [...sharedShown.map((t) => `team:${t.id}`), ...drafts.map((m) => `made:${m.key}`), ...latelyShown.map((r) => r.path), ...restShown.map((f) => f.path)], { view: wanted, ready: recent !== null && look.state !== "looking" });
 
   const none = !waiting && !total;
   useEffect(() => { if (first && none) box.current?.querySelector("button")?.focus({ preventScroll: true }); }, [first, none]);
@@ -101,14 +103,14 @@ export function Start({ place, turn, taken, onOpen, onPick, onNew, onPaste, onMa
       </header>
       {total >= FILTER_FROM && <FindFile words={words} onWords={setWords} list=".start" />}
       {team && sharedShown.length > 0 && <section aria-label={`Shared with ${team.place}`}><h2>Shared with {team.place}</h2><ul class="files" onKeyDown={moveRows}>
-        {sharedShown.map((t) => <li key={t.id}>
+        {sharedShown.map((t) => <li key={t.id} data-flip-key={`team:${t.id}`}>
           <button type="button" class="files-open" data-col="open" onClick={() => onTeam(t)}>
             <Icon name="users" size={15} /><span class="files-name">{t.name}</span><span class="files-folder">{t.by.id === team.me.id ? "Shared by you" : `From ${t.by.name || "a teammate"}`}</span><span class="files-time num">{ago(t.at)}</span>
           </button>
         </li>)}
       </ul></section>}
       {drafts.length > 0 && <section aria-label="Not saved yet"><h2>Not saved yet</h2><ul class="files" onKeyDown={moveRows}>
-        {drafts.map((m) => <li key={m.key}>
+        {drafts.map((m) => <li key={m.key} data-flip-key={`made:${m.key}`}>
           <button type="button" class="files-open" data-col="open" onClick={() => onMade(m)}>
             <Icon name="grid" size={15} /><span class="files-name">{m.name}</span><span class="files-folder">{count(m.rows.filter((r) => r.some((c) => c.trim())).length, "row")}{m.source?.site ? `, from ${m.source.site}` : ""}</span><span class="files-time num">{ago(m.at)}</span>
           </button>
@@ -132,7 +134,7 @@ export function Start({ place, turn, taken, onOpen, onPick, onNew, onPaste, onMa
 export function Row({ path, note, time, onOpen, onForget }: { path: string; note: string; time: string; onOpen: (path: string) => void; onForget?: () => void }) {
   const name = basename(path);
   return (
-    <li>
+    <li data-flip-key={path}>
       <button type="button" class="files-open" data-col="open" onClick={() => onOpen(path)} title={path}>
         <Icon name="grid" size={14} />
         <span class="files-name">{name}</span>

@@ -1,11 +1,11 @@
 // Connected agents: external agents (MCP, CLI) with a detail panel and revoke, and how to connect one, per client.
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import type { ActionInfo, ActivityEvent } from "@mini/types";
 import { Button, KV, Pill, Sheet, Table, Tabs, ago } from "@mini/kit";
 import { SettingsNone } from "./SettingsNone";
 import { configPath } from "../../state/typedPath";
 import { api, hostUrl, type ExternalAgent } from "../../api/client";
-import { useAction, useLoad } from "../common/hooks";
+import { useAction, useLoad, useSettleSm } from "../common/hooks";
 import { fullTime } from "../common/format";
 import { Code, ConfirmDialog, ErrorState, Loading } from "../common/ui";
 import type { PageProps } from "../common/shell";
@@ -30,6 +30,9 @@ export function Agents(props: PageProps) {
   const [client, setClient] = useState<McpClient>(() => clientForRow(row) ?? "claude");
   // A settings search for "codex" or "streamable http" lands on its row, which lives in that client's tab.
   useEffect(() => { const c = clientForRow(row); if (c) setClient(c); }, [row]);
+  // Another client is another tab: its steps settle where the last one's stood.
+  const steps = useRef<HTMLDivElement>(null);
+  useSettleSm(steps, client);
   const open = agents.data?.find((a) => a.id === openId);
   const tools = agentTools(catalog.data ?? []);
   const askRevoke = (a: ExternalAgent) => { act.setError(undefined); setRevoking(a); };
@@ -66,6 +69,7 @@ export function Agents(props: PageProps) {
         <div class="set-client-tabs">
           <Tabs<McpClient> label="Client" value={client} onChange={setClient} items={MCP_CLIENTS} />
         </div>
+        <div ref={steps}>
         {client === "claude" && <>
           <Setting id="connect-claude-code" title="Claude Code" sub="Run this once in a terminal."
             help="The first call from a new agent creates a request here. Connect it once and it gets its own token, and it lists apps only until you allow each pane. Disconnect it any time." />
@@ -89,6 +93,7 @@ export function Agents(props: PageProps) {
           <Setting id="connect-mcp-http" title="By web address instead" sub="For one that connects over HTTP, with its own token as a Bearer header." help="The address works while Mini is running. Mini never shows a token here." />
           <div class="set-code" style={{ padding: "0 0 var(--sp-35)" }}><Code copy>{help.http}</Code></div>
         </>}
+        </div>
         <Setting id="connect-agent-tools" title="What it can use once you connect it"
           sub={catalog.loading && !catalog.data ? "Reading the actions you can call here…" : `${tools.core.length} core tools, and ${tools.actions.length === 1 ? "1 tool" : `${tools.actions.length} tools`} for the actions you may call here.`}
           help="Until you connect it, it gets the core tools only. Your rules, what the agent may do on its own and your organisation's policy still decide each call." />

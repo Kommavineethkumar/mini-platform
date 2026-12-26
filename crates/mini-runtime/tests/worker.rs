@@ -491,6 +491,48 @@ async fn a_worker_is_told_the_country_at_each_call() {
     }
 }
 
+/// A date a worker writes without naming a locale goes in the order of the person's country, as a page's does.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_date_with_no_locale_named_goes_in_the_countrys_order() {
+    let a = app(
+        r#"const at = new Date(Date.UTC(2026, 11, 5, 16, 5)), zone = { timeZone: "UTC" };
+        // Made before the call begins, so before the country is told.
+        const early = new Intl.DateTimeFormat(undefined, { ...zone, day: "numeric", month: "short" });
+        export default { async "calc.when.v1"() { return {
+            early: early.format(at),
+            long: at.toLocaleDateString([], { ...zone, weekday: "long", day: "numeric", month: "long", year: "numeric" }),
+            digits: at.toLocaleDateString(undefined, zone),
+            clock: at.toLocaleString(undefined, { ...zone, day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }),
+            order: early.formatToParts(at).map((p) => p.type).filter((t) => t !== "literal"),
+            named: at.toLocaleDateString("en-US", { ...zone, day: "numeric", month: "short" }),
+            number: (1234.5).toLocaleString(),
+        }; } };"#,
+        json!([action("calc.when.v1")]),
+    );
+    let exec = QuickJsExecutor::new(Limits::default());
+    let env = Arc::new(FakeEnv::default());
+    let us = json!({
+        "early": "Dec 5", "long": "Saturday, December 5, 2026", "digits": "12/5/2026", "clock": "Dec 5, 4:05 PM",
+        "order": ["month", "day"], "named": "Dec 5", "number": "1,234.5"
+    });
+    for country in [None, Some("US"), Some("PH")] {
+        *env.country.lock().unwrap() = country.map(str::to_owned);
+        assert_eq!(run(&exec, &a, "calc.when.v1", json!({}), env.clone()).await.unwrap(), us, "{country:?}");
+    }
+    for country in ["IN", "DE"] {
+        *env.country.lock().unwrap() = Some(country.to_owned());
+        let out = run(&exec, &a, "calc.when.v1", json!({}), env.clone()).await.unwrap();
+        assert_eq!(
+            out,
+            json!({
+                "early": "5 Dec", "long": "Saturday 5 December 2026", "digits": "05/12/2026", "clock": "5 Dec, 4:05 PM",
+                "order": ["day", "month"], "named": "Dec 5", "number": "1,234.5"
+            }),
+            "{country}"
+        );
+    }
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn stop_cancels_running_calls_of_the_app() {
     let _serial = serial().await;

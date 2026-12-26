@@ -312,11 +312,15 @@ pub fn enable_fast_kdf_for_tests() {
 }
 
 #[cfg(debug_assertions)]
-fn test_fast_argon2() -> Option<argon2::Argon2<'static>> {
-    if cfg!(test)
+pub(crate) fn fast_test_mode() -> bool {
+    cfg!(test)
         || FAST_KDF_FOR_TESTS.load(std::sync::atomic::Ordering::Relaxed)
         || std::env::var_os("MINI_PORTAL_TEST_FAST_KDF").is_some()
-    {
+}
+
+#[cfg(debug_assertions)]
+fn test_fast_argon2() -> Option<argon2::Argon2<'static>> {
+    if fast_test_mode() {
         let params = argon2::Params::new(64, 1, 1, Some(32)).expect("valid test argon2 params");
         return Some(argon2::Argon2::new(
             argon2::Algorithm::Argon2id,

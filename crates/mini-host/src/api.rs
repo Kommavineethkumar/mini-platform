@@ -1243,9 +1243,11 @@ async fn app_icon_layer(State(s): State<S>, Path((id, n)): Path<(String, String)
 
 fn serve_icon(s: &S, id: String, layer: Option<usize>, q: &HashMap<String, String>, headers: &axum::http::HeaderMap) -> Response {
     let rev = s.store.app_revision();
-    // A layer is cached under `id#n`: an app id never holds `#`.
+    let own = q.get("pack").is_some_and(|p| p == "classic");
+    // A layer is cached under `id#n` and the app's own icon under `id#own`: an app id never holds `#`.
     let key = match layer {
         Some(n) => format!("{id}#{n}"),
+        None if own => format!("{id}#own"),
         None => id.clone(),
     };
     let cached = s.caches.icons.read().ok().filter(|g| g.0 == rev).and_then(|g| g.1.get(&key).cloned());
@@ -1260,6 +1262,9 @@ fn serve_icon(s: &S, id: String, layer: Option<usize>, q: &HashMap<String, Strin
                     found
                         .and_then(|app| {
                             if apps::is_first_party(&app) {
+                                if let Some(ours) = crate::icon_pack::icon(&app.id).filter(|_| !own) {
+                                    return Some(ours.to_string());
+                                }
                                 if let Some(bundled) = apps::local_icon(&app.id) {
                                     return Some(bundled);
                                 }
@@ -1272,7 +1277,11 @@ fn serve_icon(s: &S, id: String, layer: Option<usize>, q: &HashMap<String, Strin
                             // An outline in the text's colour would be drawn black here, whatever is behind it.
                             Some(if apps::is_first_party(&app) { own } else { crate::icon_tile::tiled(&app.id, &own).unwrap_or(own) })
                         })
-                        .or_else(|| apps::local_icon(&id))
+                        .or_else(|| {
+                            // Not installed: only an app that ships with Mini has one here.
+                            let shipped = apps::local_icon(&id)?;
+                            Some(crate::icon_pack::icon(&id).filter(|_| !own).map_or(shipped, str::to_string))
+                        })
                         .unwrap_or_else(|| DEFAULT_ICON.to_string()),
                 ),
             };

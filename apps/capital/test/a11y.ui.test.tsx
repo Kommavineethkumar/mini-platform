@@ -6,9 +6,11 @@ import { afterEach, expect, it, vi } from "vitest";
 
 const now = new Date(), pad = (n: number) => String(n).padStart(2, "0");
 const day = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+// Never the hour in progress: that one has a card of its own over the list, with a button of the same name.
+const at = now.getHours() === 9 ? "11:00" : "09:00";
 vi.mock("@mini/sdk", () => ({ mini: {
   context: { workspace: "local:one" }, settings: {}, on: () => () => {}, activeInterval: () => () => {}, ui: { setTitle: () => {} }, intents: { send: async () => ({ ok: true }) },
-  call: async (name: string) => name.includes("hour.list") ? { hours: [{ id: "h1", date: day, startTime: "09:00", intention: "Write spec", category: "Learning", status: "planned" }] }
+  call: async (name: string) => name.includes("hour.list") ? { hours: [{ id: "h1", date: day, startTime: at, intention: "Write spec", category: "Learning", status: "planned" }] }
     : name.includes("backlog.list") ? { backlog: [{ id: "b1", title: "Tidy docs", minutes: 30, energy: "Low", category: "Learning", status: "open" }] }
     : name.includes("task.list") ? { tasks: [{ id: "t1", title: "Sort inbox", status: "queued" }] } : {},
 } }));

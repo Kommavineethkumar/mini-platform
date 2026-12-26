@@ -2,8 +2,7 @@
 //! who forgot their password; the member redeems it at `POST /auth/recover`. The guards keep it from
 //! becoming an account takeover.
 
-mod common;
-use common::*;
+use crate::common::*;
 use serde_json::json;
 
 fn org(p: &TestPortal, op: &str, slug: &str) -> String {

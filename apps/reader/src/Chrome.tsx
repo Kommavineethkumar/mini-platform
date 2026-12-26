@@ -8,6 +8,7 @@ import { FONT_MAX, FONT_MIN, FONT_STEP, LINE_STEPS, ZOOM_MAX, ZOOM_MIN, type Fit
 import { ariaKeys, shownKeys, type CommandId } from "./keys";
 import type { OutlineItem } from "./reading/queries";
 import type { DocState } from "./session";
+import { useDropsFrom, useSidePanel } from "./motion";
 import { ResultRows } from "./view/ResultRows";
 import type { FindOptions } from "./view/find";
 
@@ -111,6 +112,7 @@ const TAB_STAYS = { trap: true, autofocus: false, restore: false } as const;
 export function Menu({ name, label, opener, focusFirst = false, children }: { name: string; label: string; opener: string; focusFirst?: boolean; children: ComponentChildren }) {
   const root = useRef<HTMLDivElement>(null);
   useFocusScope(root, TAB_STAYS);
+  useDropsFrom(root, opener);
   useEffect(() => {
     const menu = root.current;
     const items = menuItems(menu);
@@ -249,6 +251,7 @@ export function Appearance({ prefs, view, spreadsAllowed, onChange, onRotate, on
 }) {
   const root = useRef<HTMLDivElement>(null);
   useFocusScope(root, TAB_STAYS);
+  useDropsFrom(root, 'button[aria-label="Appearance"]');
   // Move focus into the dialog.
   // Closed with the keyboard still in it, it hands it back to its bar button, as the bar's menus do.
   useEffect(() => {
@@ -378,7 +381,8 @@ export function Sidebar<H extends ResultHit>(p: SidebarProps<H>) {
   const hasPages = p.pagesPanel !== undefined && p.pagesPanel !== null;
   const tab: SidebarTab = p.tab === "pages" && !hasPages ? "outline" : p.tab;
   // Another tab settles in the panel's place when the person picks it, not when a search they are typing opens Results.
-  const body = useRef<HTMLDivElement>(null), shownTab = useRef(tab);
+  const panel = useRef<HTMLElement>(null), body = useRef<HTMLDivElement>(null), shownTab = useRef(tab);
+  useSidePanel(panel);
   useLayoutEffect(() => {
     if (shownTab.current === tab) return;
     shownTab.current = tab;
@@ -422,7 +426,7 @@ export function Sidebar<H extends ResultHit>(p: SidebarProps<H>) {
     tabs[to]?.click();
   };
   return (
-    <aside class="side" aria-label="Document navigation" data-mini-region="sidebar" data-mini-region-label="Contents sidebar" onKeyDown={(e) => {
+    <aside ref={panel} class="side" aria-label="Document navigation" data-mini-region="sidebar" data-mini-region-label="Contents sidebar" onKeyDown={(e) => {
       if (e.key !== "Escape" || e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
       e.preventDefault();
       e.stopPropagation();

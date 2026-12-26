@@ -619,10 +619,10 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .canvas-app .main[data-front="layers"] > .layers-pane { z-index: 9; } /* style-ok: with the two sheets up, the one asked for last is on top (8), under the notices (10) */
 /* A pane with room for one panel beside the board, not two: Layers and the other panel share that column, one over the other, so the board keeps its width. */
 @media (min-width: 561px) and (max-width: 900px) {
-  .canvas-app .main:has(> .layers-pane):has(> .chat) { display: grid; grid-template: minmax(0, 2fr) minmax(0, 3fr) / minmax(0, 1fr) min(300px, 50%); }
-  .canvas-app .main:has(> .layers-pane):has(> .chat) > .stage { grid-area: 1 / 1 / 3 / 2; }
-  .canvas-app .main:has(> .chat) > .layers-pane { grid-area: 1 / 2; width: auto; max-width: none; }
-  .canvas-app .main:has(> .layers-pane) > .chat { grid-area: 2 / 2; width: auto; max-width: none; border-top: 1px solid var(--hair); }
+  .canvas-app .main:has(> .layers-pane):has(> .chat:not([data-exit])) { display: grid; grid-template: minmax(0, 2fr) minmax(0, 3fr) / minmax(0, 1fr) min(300px, 50%); }
+  .canvas-app .main:has(> .layers-pane):has(> .chat:not([data-exit])) > .stage { grid-area: 1 / 1 / 3 / 2; }
+  .canvas-app .main:has(> .chat:not([data-exit])) > .layers-pane { grid-area: 1 / 2; width: auto; max-width: none; }
+  .canvas-app .main:has(> .layers-pane) > .chat:not([data-exit]) { grid-area: 2 / 2; width: auto; max-width: none; border-top: 1px solid var(--hair); }
 }
 /* A finger (pointer: coarse, unless the host marked html[data-pointer="fine"]): every toolbar button, colour swatch and
    panel close button is at least 44 px square (--hit is 44 px there), and a press answers at once by easing the control a

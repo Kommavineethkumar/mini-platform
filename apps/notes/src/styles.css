@@ -292,6 +292,14 @@ body { overflow: hidden; background: var(--ground); }
 .notes .md .md-task { --fs-body: 1em; align-items: flex-start; }
 .notes .md .md-task.done .md-task-text { color: var(--muted); }
 .notes .md .md-done-words { text-decoration: line-through; text-decoration-color: var(--hair3); }
+/* Ticked just now: the words go quiet and the line through them comes, over the time it takes to look from the box to the words, so it
+   is seen which line was meant; taken back, they come forward again. A page of ticked to-dos is simply there (`touched` is the kit's). */
+.notes .md .md-task.done > .mini-check.touched .md-task-text, .notes .todo-row.done:has(> .mini-check.touched) .todo-words { animation: md-quiet var(--dur-slow) var(--ease); }
+.notes .md .md-task.done > .mini-check.touched .md-done-words, .notes .todo-row.done:has(> .mini-check.touched) .todo-words { animation: md-crossed var(--dur-slow) var(--ease), md-quiet var(--dur-slow) var(--ease); }
+.notes .md .md-task:not(.done) > .mini-check.touched .md-task-text { animation: md-again var(--dur-slow) var(--ease); }
+@keyframes md-quiet { from { color: var(--ink) } }
+@keyframes md-crossed { from { text-decoration-color: transparent } }
+@keyframes md-again { from { color: var(--muted) } }
 /* Read only (Trash, a view-only space, a quote): the box is dimmed, since it cannot be ticked; the words are there to be read. */
 .notes .md .md-task > .mini-check.disabled { opacity: 1; }
 .notes .md .md-task > .mini-check.disabled > .box { opacity: var(--op-dim); }

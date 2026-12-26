@@ -1,6 +1,6 @@
 import { mini } from "@mini/sdk";
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { ToastStack, useSettle, SETTLE_SM } from "@mini/kit";
+import { ToastStack, useListMotion, useSettle, SETTLE_SM } from "@mini/kit";
 import { AgentQueueView } from "./AgentQueueView";
 import { BacklogView } from "./BacklogView";
 import { BackupView } from "./BackupView";
@@ -279,12 +279,14 @@ export function App() {
   const [allTabs, setAllTabs] = useState(false);
   const fewTabs = loaded && !allTabs && !hours.length && !backlog.length && !tasks.length;
   const tabs = fewTabs ? TABS.filter(t => t === "Today" || t === "Backlog" || t === tab) : TABS;
+  // More brings the other sections in where they stand, and Backlog makes room for them.
+  useListMotion(sections, tabs, { ready: loaded });
 
   return <main class={`capital${shell ? " in-shell" : ""}${dryRun ? " dry" : ""}`}>
     {shell
       ? <h1 class="sr-only">{tab}</h1>
       : <header class="masthead"><h1>{APP_NAME}</h1><p>Make the next hour count.</p></header>}
-    <nav ref={sections} class="sections" aria-label="Capital sections">{tabs.map(t => <button key={t} type="button" aria-current={tab === t ? "page" : undefined} onClick={() => pickTab(t)}>{t}</button>)}{fewTabs && <button key="more" type="button" title="Patterns, Agent queue, History and backup" onClick={() => { setAllTabs(true); focusSoon(() => document.querySelector<HTMLElement>(".sections button:nth-child(2)")); }}>More</button>}</nav>
+    <nav ref={sections} class="sections" aria-label="Capital sections">{tabs.map(t => <button key={t} type="button" data-flip-key={t} aria-current={tab === t ? "page" : undefined} onClick={() => pickTab(t)}>{t}</button>)}{fewTabs && <button key="more" type="button" title="Patterns, Agent queue, History and backup" onClick={() => { setAllTabs(true); focusSoon(() => document.querySelector<HTMLElement>(".sections button:nth-child(2)")); }}>More</button>}</nav>
     <p class="sr-only" role="status">{said}</p>
     {error && <p role="alert" class="error">{error}</p>}
     <div ref={page} class="section-page">

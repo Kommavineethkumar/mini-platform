@@ -31,6 +31,10 @@
       "types": "./src/index.ts",
       "default": "./src/index.ts"
     },
+    "./dragging": {
+      "types": "./src/dragging.ts",
+      "default": "./src/dragging.ts"
+    },
     "./picture": {
       "types": "./src/picture.ts",
       "default": "./src/picture.ts"

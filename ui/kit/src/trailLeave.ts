@@ -74,11 +74,11 @@ function notePress(e: Event): void {
 // The kit only starts noting presses once an app with Trail on calls `armTrailSendOff` (or its first send-off), so an app
 // with Trail off, or one that never sends work anywhere, has no listener and no measuring on its clicks. Guarded so a missing
 // or stubbed DOM (tests, workers) is never touched.
-let armed = false;
+let armedDoc: Document | null = null;
 /** Start noting presses (cheap: one `closest` and one box per click on a control). Safe to call often; nothing to undo. */
 export function armTrailSendOff(): void {
-  if (armed || typeof document === "undefined" || typeof document.addEventListener !== "function") return;
-  try { document.addEventListener("click", notePress, true); armed = true; } catch { /* no usable DOM: the app passes its own box */ }
+  if (typeof document === "undefined" || armedDoc === document || typeof document.addEventListener !== "function") return;
+  try { document.addEventListener("click", notePress, true); armedDoc = document; } catch { /* no usable DOM: the app passes its own box */ }
 }
 
 /** Before any press was noted (the very first send-off), the control that has focus is the one just pressed, if any. */
@@ -127,7 +127,7 @@ function dip(el: Element | null | undefined): () => void {
 export function trailSendOff(to: TrailApp, o: TrailSendOffOptions = {}): TrailSendOff {
   if (typeof document === "undefined" || !document.body) return NONE;
   const now = Date.now();
-  const press = armed ? takePress(now) : focusedPress(now);
+  const press = armedDoc === document ? takePress(now) : focusedPress(now);
   armTrailSendOff();
   if (windowHidden()) return NONE;
   const el = o.target ?? (press?.el.isConnected ? press.el : null);

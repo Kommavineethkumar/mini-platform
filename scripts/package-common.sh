@@ -53,7 +53,8 @@ check_pty_host() {
   dir=$(mktemp -d "${TMPDIR:-/tmp}/mini-pty-host.XXXXXX") || die "cannot make a scratch folder"
   "$exe" pty-host "$dir" >/dev/null 2>&1 &
   pid=$!
-  while kill -0 "$pid" 2>/dev/null && [ "$i" -lt 100 ]; do sleep 0.1; i=$((i + 1)); done
+  local limit="${MINI_PTY_HOST_TIMEOUT_TENTHS:-100}"
+  while kill -0 "$pid" 2>/dev/null && [ "$i" -lt "$limit" ]; do sleep 0.1; i=$((i + 1)); done
   if kill -0 "$pid" 2>/dev/null; then
     kill "$pid" 2>/dev/null || true
     rm -rf "$dir"

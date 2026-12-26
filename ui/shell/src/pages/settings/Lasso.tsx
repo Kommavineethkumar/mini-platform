@@ -9,7 +9,7 @@ import { useRowMotion } from "../common/hooks";
 import { ConfirmDialog } from "../common/ui";
 import { appName } from "../../state/sidebar";
 import type { PageProps } from "../common/shell";
-import { RowMenu, SectionHead, Setting, SettingGroup } from "./SettingsUi";
+import { Room, RowMenu, SectionHead, Setting, SettingGroup } from "./SettingsUi";
 import { actionsOf, appOfAction, type ActionRow, defaultRun, handlersFor, inputHint, KIND_OPTIONS, ON_OPTIONS, PLACEHOLDERS, parsePatterns, previewLine, runSummary, scopeSummary, SEND_INTENTS, withScope } from "./lassoModel";
 
 export function LassoSettings(_props: PageProps) {
@@ -142,8 +142,10 @@ function ShortcutDialog({ start, isNew, onClose, onSave }: { start: LassoAction;
         <Select label="What it does" value={run.kind} options={KIND_OPTIONS} onChange={(k) => setRun(defaultRun(k))} />
       </div>
 
+      {/* What it does asks for other fields: they come in where the others stood, and what is under them makes the room. */}
+      <Room shows={run.kind}>
       {(run.kind === "prompt" || run.kind === "url") && (
-        <div style={block}>
+        <div key={run.kind} style={block}>
           {run.kind === "prompt"
             ? <TextArea label="What to ask" value={run.template} rows={4} maxLength={4000} onInput={(v) => setRun({ ...run, template: v })} />
             : <Field label="Link" value={run.template} mono onInput={(v) => setRun({ ...run, template: v })} placeholder="https://example.com/?q={text}" />}
@@ -192,11 +194,13 @@ function ShortcutDialog({ start, isNew, onClose, onSave }: { start: LassoAction;
           </div>
         );
       })()}
+      </Room>
       {runErr && <div role="alert" style={{ color: "var(--danger-ink)", fontSize: "var(--fs-sm)" }}>{runErr}</div>}
 
       <div style={block}>
         <Select label="Show in" value={mode} onChange={(m) => { setMode(m); setScope(m); }}
           options={[{ value: "all", label: "Everywhere" }, { value: "apps", label: "Only these apps" }, { value: "urls", label: "Only on these sites" }, { value: "both", label: "These apps or these sites" }]} />
+        <Room shows={mode === "all" ? "" : mode}>
         {(mode === "apps" || mode === "both") && (
           <fieldset style={{ display: "flex", flexDirection: "column", gap: "var(--sp-05)", maxHeight: 160, overflowY: "auto", border: 0, padding: 0, margin: 0, minWidth: 0 }}>
             <legend class="sr-only">Apps</legend>
@@ -210,6 +214,7 @@ function ShortcutDialog({ start, isNew, onClose, onSave }: { start: LassoAction;
           <TextArea label="Sites" value={sites} rows={3} mono placeholder={"github.com\nhttps://docs.example.com/*"} onInput={(v) => { setSites(v); setScope(mode, undefined, v); }}
             hint="One per line. A bare name like github.com matches that site and its subdomains. Anything with a path or https:// is matched against the whole address, and * stands for any text." />
         )}
+        </Room>
         {scopeErr && <div role="alert" style={{ color: "var(--danger-ink)", fontSize: "var(--fs-sm)" }}>{scopeErr}</div>}
       </div>
     </Dialog>

@@ -5,7 +5,7 @@ import type { ComponentChildren } from "preact";
 import { useCallback, useRef, useState } from "preact/hooks";
 import { Icon, SETTLE_SM, useMakesRoom, useSettle } from "@mini/kit";
 import type { LinkSource } from "../client";
-import { AppGlyph, ConnBanner, ConnPill } from "./bits";
+import { AppGlyph, ConnBanner, ConnPill, Pops } from "./bits";
 import { ActionsList, AppOptions, AppRail, FocusedApp } from "./Deck";
 import { NeedsList } from "./Requests";
 import type { RemoteCtl } from "./state";
@@ -192,7 +192,7 @@ export function Mobile({ ctl, onPair, top }: { ctl: RemoteCtl; onPair?: () => vo
       <nav class="m-tabs" role="tablist" aria-label="Remote">
         {tabs.map((t) => (
           <button type="button" role="tab" aria-selected={shownTab === t.id} class={shownTab === t.id ? "on" : ""} onClick={() => pick(t.id)}>
-            <span class="m-tab-ic"><Icon name={t.icon} size={18} />{t.badge ? <span class="m-badge num">{t.badge}</span> : null}</span>
+            <span class="m-tab-ic"><Icon name={t.icon} size={18} />{t.badge ? <Pops n={t.badge} class="m-badge num" /> : null}</span>
             <span>{t.label}</span>
           </button>
         ))}

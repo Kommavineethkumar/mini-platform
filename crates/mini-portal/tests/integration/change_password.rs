@@ -3,8 +3,7 @@
 //! per-account failure budget. `POST /me/sessions/revoke-others` signs out the other sessions without changing the
 //! password. Real Portal HTTP over a disposable store.
 
-mod common;
-use common::*;
+use crate::common::*;
 use mini_portal::ratelimit::{Bucket, RateLimits};
 use mini_portal::{model::AuditQuery, service};
 use serde_json::{json, Value};

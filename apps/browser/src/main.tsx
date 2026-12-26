@@ -1,5 +1,6 @@
 import { render } from "preact";
 import "@mini/kit";
+import "@mini/kit/src/parts/homeApp.css";
 import "./ui/styles.css";
 import "./ui/touch.css";
 import { registerAgentActions } from "./agent";

@@ -49,7 +49,7 @@ function Writing({ desk, snap, kind, of, had, label, value, onInput, verb, busy,
       else if (e.key === "Escape" && onCancel && !e.isComposing) { e.preventDefault(); e.stopPropagation(); onCancel(); }
     }}>
       <Mentioning desk={desk} snap={snap} value={value} onInput={onInput} onPick={(p) => desk.pick(kind, of, p)} to={desk.named(kind, of, value, had)}>
-        <TextArea ariaLabel={label} value={value} rows={rows} maxLength={MAX_TEXT} onInput={onInput} {...(placeholder ? { placeholder } : {})} {...(left < 200 ? { hint: `${count(Math.max(0, left), "letter")} left` } : {})} />
+        <TextArea ariaLabel={label} value={value} rows={rows} maxLength={MAX_TEXT} onInput={onInput} {...(placeholder ? { placeholder } : {})} />
       </Mentioning>
       {children}
       <div class="ed-cm-acts">

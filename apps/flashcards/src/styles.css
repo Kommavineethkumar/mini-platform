@@ -158,7 +158,8 @@ body { margin: 0; color: var(--ink); }
 .choices button {
   display: flex; align-items: center; gap: var(--sp-2); min-height: 52px; min-width: 0; padding: var(--sp-2) var(--sp-3);
   border: 2px solid transparent; border-radius: var(--r-lg); background: var(--raised) border-box; color: var(--ink); box-shadow: var(--pill-shadow);
-  font: inherit; font-size: var(--fs-title); text-align: start; cursor: pointer; transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
+  position: relative; isolation: isolate;
+  font: inherit; font-size: var(--fs-title); text-align: start; cursor: pointer; transition: background-color var(--dur-fast) var(--ease), border-color var(--dur-base) var(--ease), color var(--dur-base) var(--ease);
 }
 .choices .words { flex: 1; min-width: 0; }
 .choices button:not([aria-disabled="true"]):hover { background: linear-gradient(var(--hover), var(--hover)) border-box, var(--raised) border-box; }
@@ -167,7 +168,13 @@ body { margin: 0; color: var(--ink); }
 .choices button[aria-disabled="true"] { cursor: default; }
 .choices button[data-own] { border-color: var(--accent); }
 .choices button[data-out] { color: var(--muted); }
-.choices button[data-right] { background: linear-gradient(var(--ok-wash), var(--ok-wash)) border-box, var(--raised) border-box; border-color: var(--ok); color: var(--ok-ink); }
+.choices button[data-right] { border-color: var(--ok); color: var(--ok-ink); }
+/* The right answer lights up where it stands, and its tick pops for whoever pressed. In a live round it also comes by itself: then it only fades. */
+.choices button[data-right]::before { content: ""; position: absolute; inset: -2px; z-index: -1; /* style-ok: the button's own ground, over its fill and under its words */ border-radius: inherit; background: var(--ok-wash); }
+.choices button[data-right]::before, .choices button[data-right] > svg { animation: mini-fade var(--dur-enter) var(--ease) backwards; }
+.choices[data-asked] button[data-right] > svg { animation: mini-tick var(--dur-slow) var(--ease-pop) backwards; }
+:root[data-motion="reduced"] .choices[data-asked] button[data-right] > svg { animation-name: mini-fade; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .choices[data-asked] button[data-right] > svg { animation-name: mini-fade; } }
 .round-line { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); min-height: var(--hit-lg); }
 .round-line p { min-width: 0; }
 /* The end of a sitting, with nothing to look at again: in the middle, like an empty page. */

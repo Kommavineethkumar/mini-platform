@@ -296,12 +296,11 @@ export function ActivityPage(props: PageProps) {
           : <div ref={table} class="act-list"><Table<ActivityEvent> label="Events" rows={listed} rowKey={(e) => e.id} selected={(e) => e.id === sel} onRowClick={(e) => setSel(e.id)} hasMore={moreRows} onEndReached={readMore} resetKey={filterKey}
               empty={<Empty icon="history" title={folded ? "Nothing but look-ups" : all.length ? "No events match" : "No activity yet"} sub={folded ? "Mini only read things in this time. Show the look-ups to see each one." : all.length ? "Try a wider time range or clear the search." : "Everything agents and apps do is recorded here."} action={all.length ? <Button onClick={() => { setQ(""); setActor("all"); setApp(""); setRange("90d"); }}>Clear filters</Button> : undefined} />}
               columns={[
-                { key: "t", title: "Time", width: 140, render: (e) => <Kept e={e} deps={timeDeps} draw={(e) => <span class="num muted" title={fullTime(e.at)}>{dayHeading(e.at) === "Today" ? clock(e.at) : `${dayHeading(e.at)} ${clock(e.at)}`}</span>} /> },
-                { key: "who", title: "Who", width: 170, render: (e) => <Kept e={e} deps={whoDeps} draw={(e) => {
+                { key: "who", title: "Who", width: 190, render: (e) => <Kept e={e} deps={whoDeps} draw={(e) => {
                   const origin = originOf(e);
                   const tag = origin?.tag;
                   const name = actorLabel(e.actor, names);
-                  return <span title={name} style={{ display: "flex", alignItems: "center", gap: "var(--sp-2)", minWidth: 0 }}><span style={{ flex: "none", color: actorGroup(e.actor) === "agent" ? "var(--agent)" : "var(--muted)", display: "flex" }}>{e.actor.kind === "app" ? <AppIcon appId={e.actor.appId} name={actorLabel(e.actor, names)} size={16} /> : <span style={{ display: "inline-flex", justifyContent: "center", width: 16 }}><Icon name={actorIcon(e.actor)} size={14} /></span>}</span><span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{name}</span>{tag && <span class="muted" data-call-origin={origin?.kind} style={{ fontSize: "var(--fs-meta)" }}>{tag}</span>}</span>;
+                  return <span title={name} style={{ display: "flex", alignItems: "center", gap: "var(--sp-25)", minWidth: 0 }}><span style={{ flex: "none", color: actorGroup(e.actor) === "agent" ? "var(--agent)" : "var(--muted)", display: "flex" }}>{e.actor.kind === "app" ? <AppIcon appId={e.actor.appId} name={actorLabel(e.actor, names)} size={24} /> : <span class="act-actor"><Icon name={actorIcon(e.actor)} size={14} /></span>}</span><span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{name}</span>{tag && <span class="muted" data-call-origin={origin?.kind} style={{ fontSize: "var(--fs-meta)" }}>{tag}</span>}</span>;
                 }} /> },
                 { key: "what", title: "What", render: (e) => <Kept e={e} deps={[...whatDeps, repeats.get(e.id)?.times]} draw={(e) => {
                   const call = callsShown ? callOf(e) : null, again = repeats.get(e.id);
@@ -314,12 +313,13 @@ export function ActivityPage(props: PageProps) {
                     </span>
                   );
                 }} /> },
-                { key: "dec", title: "Result", width: 160, render: (e) => <Kept e={e} deps={resultDeps} draw={(e) => {
+                { key: "dec", title: "Result", width: 130, render: (e) => <Kept e={e} deps={resultDeps} draw={(e) => {
                   const r = resultView(e);
                   // Pre-mended, STA-21: a read Mini refused while locked was not a failure, so the list says so.
                   const refused = premended ? whyFailed(e)?.pill : undefined;
-                  return refused ? <Pill kind="warn">{refused}</Pill> : <Pill kind={r.kind}>{r.text}</Pill>;
+                  return refused ? <Pill kind="warn">{refused}</Pill> : r.kind === "ok" ? <span class="act-ok"><Icon name="check" size={14} />{r.text}</span> : <Pill kind={r.kind}>{r.text}</Pill>;
                 }} /> },
+                { key: "t", title: "Time", width: 120, render: (e) => <Kept e={e} deps={timeDeps} draw={(e) => <span class="num muted" title={fullTime(e.at)}>{dayHeading(e.at) === "Today" ? clock(e.at) : `${dayHeading(e.at)} ${clock(e.at)}`}</span>} /> },
               ]} /></div>}
       </Body>
 

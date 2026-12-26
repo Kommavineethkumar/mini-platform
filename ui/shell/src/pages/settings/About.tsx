@@ -1,13 +1,13 @@
 // About: one card with the version (and Copy details for a report: SET-31), updates (check, download, Install and restart: UPD-03) and the data folder; then how updates install, this build and the data by hand; then Licences (docs/LICENSING.md "About > Licences", PL-36, PL-37).
 // The notices are embedded in the host binary and served at /licenses/*, so this works in the desktop window and in `mini serve`.
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Button, Chip, ChipGroup, EmptyPanel, ErrorNote, Field, Kbd, Toggle, useAutoChunk } from "@mini/kit";
+import { Button, Chip, ChipGroup, EmptyPanel, ErrorNote, Field, Kbd, Toggle, useAutoChunk, useUnfold } from "@mini/kit";
 import { api, hostUrl, normalizeEngines, type EngineInfo } from "../../api/client";
 import { status as statusSignal } from "../../state";
 import { useAction, useLoad } from "../common/hooks";
 import { STOPS_FROM, useRowStops } from "../common/rowStops";
 import { Loading } from "../common/ui";
-import { MoreOptions, SectionHead, Setting, SettingGroup } from "./SettingsUi";
+import { MoreOptions, Room, SectionHead, Setting, SettingGroup } from "./SettingsUi";
 import { useSlashFind } from "./slashFind";
 import { useCoreSettings } from "./core";
 import { APP_UPDATE_SETTING, appUpdate, appUpdateLine, checkAppUpdate, downloadAction, downloadAppUpdate, installAction, installAppUpdate, installing, refreshAppUpdate } from "../../state/appUpdate";
@@ -77,10 +77,12 @@ const PAGE = 60;
 
 function Row({ c, texts }: { c: LicenseComponent; texts: Licenses["texts"] }) {
   const [open, setOpen] = useState(false);
+  const row = useRef<HTMLDivElement>(null);
+  const unfold = useUnfold(row, open);
   const link = c.repository ?? c.homepage;
   return (
-    <div class="lic-row" data-name={c.name}>
-      <button type="button" class="lic-hit" aria-expanded={open} onClick={() => setOpen(!open)}>
+    <div ref={row} class="lic-row" data-name={c.name}>
+      <button type="button" class="lic-hit" aria-expanded={open} onClick={() => { unfold(); setOpen(!open); }}>
         <span style={{ flex: 1, minWidth: 0, overflowWrap: "anywhere", fontWeight: "var(--fw-semibold)", fontSize: "var(--fs-body)" }}>{c.name} <span class="muted num" style={{ fontWeight: "var(--fw-regular)" }}>{c.version}</span></span>
         {c.copyleft?.length ? <span class="muted" style={{ fontSize: "var(--fs-meta)" }}>source available</span> : null}
         <span class="muted" style={{ fontSize: "var(--fs-sm)" }}>{licenceWords(c.declaredLicense)}</span>
@@ -292,7 +294,7 @@ export function About() {
             control={<Button onClick={() => setShow(show === "notice" ? undefined : "notice")}>{show === "notice" ? "Hide notice" : "Show notice"}</Button>} />
           {/* biome-ignore lint/a11y/useSemanticElements: words to read, not a set of form fields */}
           {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling block must take focus so the keyboard can scroll it. */}
-          {d && show && <pre role="group" tabIndex={0} aria-label={show === "license" ? "Mini licence" : "Notice"} style={{ whiteSpace: "pre-wrap", fontSize: "var(--fs-sm)", margin: "0 0 var(--sp-35)", maxHeight: 360, overflow: "auto" }} data-name={show}>{show === "license" ? d.license : d.notice}</pre>}
+          <Room shows={d && show ? show : ""}>{d && show && <pre key={show} role="group" tabIndex={0} aria-label={show === "license" ? "Mini licence" : "Notice"} style={{ whiteSpace: "pre-wrap", fontSize: "var(--fs-sm)", margin: "0 0 var(--sp-35)", maxHeight: 360, overflow: "auto" }} data-name={show}>{show === "license" ? d.license : d.notice}</pre>}</Room>
         </SettingGroup>
         {notices.loading && !d ? <Loading rows={4} /> : null}
         <ErrorNote error={notices.error} />

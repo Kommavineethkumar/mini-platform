@@ -1,4 +1,5 @@
 import { Icon, IconButton, rovingNext, useExit } from "@mini/kit";
+import { glide } from "./motion";
 import type { RefObject } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { ConvItem, Run } from "../core/types";
@@ -146,7 +147,7 @@ export function FindInChat({ target, chatId, rest }: { target: () => HTMLElement
     if (typeof cur === "string") {
       asked.current = cur;
       document.dispatchEvent(new CustomEvent(REVEAL_ITEM, { detail: cur, cancelable: true }));
-    } else if (cur && typeof cur.scrollIntoView === "function") cur.scrollIntoView({ block: "center", behavior: "smooth" });
+    } else if (cur && typeof cur.scrollIntoView === "function") cur.scrollIntoView({ block: "center", behavior: glide() });
     return () => { for (const el of shown) el.removeAttribute("data-find-hit"); };
   }, [hits, at]);
 

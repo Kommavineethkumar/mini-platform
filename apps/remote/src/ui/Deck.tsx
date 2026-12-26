@@ -3,11 +3,12 @@
 import { LiveOutput, canSend } from "./LiveOutput";
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Badge, Chip, EmptyPanel, Field, Icon, IconButton, LinkButton, MenuItem, Popover, Toggle, ago } from "@mini/kit";
+import { Badge, Chip, EmptyPanel, Field, Icon, IconButton, LinkButton, MenuItem, Popover, Toggle, ago, useListMotion, useMakesRoom } from "@mini/kit";
 import type { RemoteAppDescriptor, RemoteSettingField } from "../protocol";
 import { AGENT_APP_ID, activeRuns, isFeedAction, isObj, runsAtOnce, plural, controllableApps } from "../model";
-import { AppGlyph, FeedbackIcon, agoWithin, sentence, useHoldFocus } from "./bits";
+import { AppGlyph, FeedbackIcon, FeedbackOver, agoWithin, sentence, useHoldFocus } from "./bits";
 import { useNoFiles } from "./fileDrop";
+import { useAbout, useCame } from "./motion";
 import { NeedsList } from "./Requests";
 import type { RemoteCtl } from "./state";
 import { TopbarList } from "./Topbar";
@@ -100,9 +101,16 @@ export function FocusedApp({ ctl, askOpen: askOpenInit = false }: { ctl: RemoteC
   const app = ctl.target.app;
   const [askOpen, setAskOpen] = useState(askOpenInit);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
-  const head = useRef<HTMLDivElement>(null);
-  if (!app) return null;
+  const head = useRef<HTMLDivElement>(null), box = useRef<HTMLDivElement>(null);
   const s = ctl.snapshot;
+  // A run that is stopped here leaves, and the ones under it close up. One that starts by itself fades in at its place.
+  const going = !app ? [] : [...(app.id === AGENT_APP_ID ? activeRuns(s).map((r) => `run:${r.id}`) : []), ...s.sessions.filter((x) => x.appId === app.id).map((x) => `session:${x.id}`)];
+  const about = app?.id ?? "", last = useRef(about);
+  useListMotion(box, going, { selector: ".run-row, .sess-row", still: last.current !== about });
+  useEffect(() => { last.current = about; }, [about]);
+  useCame(box, going, ".run-row, .sess-row", about);
+  useAbout(box, about);
+  if (!app) return null;
   const relay = s.relayShell ?? null;
   const inRelayMode = ctl.target.source === "relay" && !!relay;
   const views = (inRelayMode ? relay.openViews : s.shell.openViews).filter((v) => v.appId === app.id);
@@ -124,7 +132,7 @@ export function FocusedApp({ ctl, askOpen: askOpenInit = false }: { ctl: RemoteC
     ...(!isAgent ? [{ key: "ask", icon: "agent", label: askOpen ? "Hide the ask box" : "Ask the agent", onClick: () => setAskOpen(!askOpen) }] : []),
   ];
   return (
-    <div class="focused">
+    <div ref={box} class="focused">
       <div class="focused-head" ref={head}>
         <AppGlyph app={app} size={22} via={ctl.via} />
         <div class="focused-title">
@@ -293,7 +301,7 @@ export function WidgetBody({ ctl, app, d }: { ctl: RemoteCtl; app: RemoteAppDesc
               {it.badge && <Badge>{it.badge}</Badge>}
               {isObj(it.action) && typeof it.action.id === "string" && (
                 <button type="button" class="tb-btn sm" onClick={() => launch(ctl, app, it.action.id, { ...(isObj(it.action.input) ? { preset: it.action.input } : {}), title: it.action.label, key: `w:${it.action.id}` })}>
-                  <FeedbackIcon state={ctl.feedback[`w:${it.action.id}`]} />{it.action.label}
+                  <FeedbackOver state={ctl.feedback[`w:${it.action.id}`]} />{it.action.label}
                 </button>
               )}
             </li>
@@ -338,7 +346,8 @@ export function ActionsList({ ctl }: { ctl: RemoteCtl }) {
   const app = ctl.target.app;
   const [query, setQuery] = useState("");
   const [every, setEvery] = useState(false);
-  const find = useRef<HTMLDivElement>(null);
+  const find = useRef<HTMLDivElement>(null), box = useRef<HTMLDivElement>(null);
+  useAbout(box, app?.id ?? "");
   // What was looked for in one app says nothing about the next.
   useEffect(() => { setQuery(""); setEvery(false); }, [app?.id]);
   if (!app) return null;
@@ -349,7 +358,7 @@ export function ActionsList({ ctl }: { ctl: RemoteCtl }) {
   const found = all.filter((a) => { const text = `${a.title} ${a.description ?? ""}`.toLowerCase(); return words.every((w) => text.includes(w)); });
   const listed = every || words.length || all.length < FIND_FROM ? found : found.slice(0, FEW);
   return (
-    <div class="actions">
+    <div ref={box} class="actions">
       {all.length >= FIND_FROM &&
         // biome-ignore lint/a11y/noStaticElementInteractions: Escape in the search box inside empties it
         <div ref={find} onKeyDown={(e) => { if (e.key === "Escape" && query && !e.isComposing) { e.preventDefault(); e.stopPropagation(); setQuery(""); } }}>
@@ -452,6 +461,8 @@ function OptionRow({ ctl, f, value, onSet, appId }: { ctl: RemoteCtl; f: RemoteS
 
 // ---------------------------------------------------------------- the deck
 
+const NEEDS_SEC = ":scope > .deck-sec:has(> .sec-head > #needs-h)";
+
 /** `top`: what was sent to the phone (SentToPhone), above the rest. */
 export function Deck({ ctl, top }: { ctl: RemoteCtl; top?: ComponentChildren }) {
   const app = ctl.target.app;
@@ -460,6 +471,10 @@ export function Deck({ ctl, top }: { ctl: RemoteCtl; top?: ComponentChildren }) 
   const hasViews = railViews(ctl).views.length > 0;
   const deck = useRef<HTMLDivElement>(null);
   useHoldFocus(deck);
+  // "Needs you" stands over everything: when the last one is answered here the page comes up into its room, and when the first one
+  // comes by itself it fades in.
+  useMakesRoom(deck, needs > 0 ? "needs" : "", NEEDS_SEC);
+  useCame(deck, needs > 0 ? ["needs"] : [], NEEDS_SEC);
   return (
     <div class="deck" ref={deck}>
       {top}

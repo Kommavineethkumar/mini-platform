@@ -13,6 +13,7 @@ import type { FollowPerson } from "./live/useFollowPerson";
 import type { LiveReview } from "./live/useLiveReview";
 import { didReview, type Discussion, discussWords } from "./live/useSharedReview";
 import { lazyPanel } from "./lazyPanel";
+import { useSidePanel } from "./motion";
 import { type LineDraft, lineUnsent } from "./looks/line";
 import type { ReviewMarks } from "./reviewMarks/useReviewMarks";
 import type { WorkApi } from "./reviewwork/seam";
@@ -769,9 +770,11 @@ function ReviewPane(p: ReviewPanelProps) {
     first?.closest("li")?.querySelector<HTMLElement>(".note-go")?.focus({ preventScroll: true });
   };
 
+  const panel = useRef<HTMLElement>(null);
+  useSidePanel(panel);
   return (
     <>
-    <aside class="side review" aria-label="Review" data-mini-region="review" data-mini-region-label="Review panel"
+    <aside ref={panel} class="side review" aria-label="Review" data-mini-region="review" data-mini-region-label="Review panel"
       onCompositionStart={e => { composing.current = e.target; historyComposition.current = e.target; }}
       onCompositionEnd={e => {
         if (composing.current === e.target) composing.current = null;

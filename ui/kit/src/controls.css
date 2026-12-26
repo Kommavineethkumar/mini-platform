@@ -50,6 +50,17 @@ select.inp[multiple], select.inp[size]:not([size="1"]) { height: auto; padding-r
 @media (max-resolution: 1.99dppx) { .inp[aria-invalid="true"], .mini-color[aria-invalid="true"]:not(:focus-visible) { box-shadow: 0 0 0 var(--bw-strong) var(--danger); } }
 .inp[aria-invalid="true"]:focus { box-shadow: 0 0 0 2px var(--focus-ring); } /* style-ok: control geometry (hairline rings, 4px track, 16px thumb) is drawn in px and must not scale with text */
 
+/* TextArea grows with its words (growing.ts): from its own number of rows up to 16 lines or half the window, then it scrolls. An app's own
+   sizes for a text box (`.x textarea`) weigh the same and come later, so they win. */
+textarea.inp:where([data-grows]) {
+  field-sizing: content; min-height: calc(var(--rows, 4) * 1lh + 2 * var(--sp-2));
+  max-height: max(calc(var(--rows, 4) * 1lh + 2 * var(--sp-2)), min(16lh, calc(50 * var(--dvh))));
+}
+/* What is left of a limit, level with the box's label and at the end of its line, so it moves nothing when it shows. */
+.mini-left { position: absolute; top: 0; inset-inline-end: 0; font-size: var(--fs-sm); color: var(--muted); }
+/* A search box with something of its own at its end (a clear button, a count) has no second cross. */
+.inp[type="search"][data-own-end]::-webkit-search-cancel-button { display: none; }
+
 /* TextArea: no browser grip (resizing is opt-in and uses the themed grip below) and a themed scrollbar. */
 textarea.inp { resize: none; line-height: var(--lh-body, 1.45); }
 textarea.inp { vertical-align: top; }
@@ -204,6 +215,9 @@ textarea.inp::-webkit-resizer {
 
 /* ---------------------------------------------------------------- FilePicker */
 .mini-file { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
+/* While a file is dragged over the window the row says that it takes one, and more so under the pointer. */
+.mini-file[data-drop] { border-radius: var(--r-md); outline: 1px dashed var(--a-drop-edge); outline-offset: var(--sp-1); background: var(--a-drop-rest); }
+.mini-file[data-drop="over"] { outline-style: solid; background: var(--a-drop); }
 .mini-file-in { position: absolute; width: 1px; height: 1px; opacity: 0; overflow: hidden; pointer-events: none; }
 .mini-file-n { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-sm); color: var(--ink); }
 .mini-file-n[data-empty] { color: var(--muted); }

@@ -2,7 +2,7 @@
 // lives in the `session` view, reached through `voice.session`.
 import { type Dispatch, type StateUpdater, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
-import { Banner, BotAvatar, Button, Dialog, Disclosure, Empty, Icon, IconButton, Kbd, LinkButton, Listbox, type ListboxOption, Pill, SETTLE_SM, Segmented, Select, SettingRow, Spinner, Toggle, inShell, personActed, settle, textPx } from "@mini/kit";
+import { Banner, BotAvatar, Button, Dialog, Disclosure, Empty, Icon, IconButton, Kbd, LinkButton, Listbox, type ListboxOption, Pill, SETTLE_SM, Segmented, Select, SettingRow, Spinner, Toggle, inShell, arrive, bump, personActed, settle, textPx, useMakesRoom } from "@mini/kit";
 import { detectPlatform, isDown, isUp, shortcutLabel } from "@mini/sdk/shortcut";
 import { DEFAULTS, LANGUAGES, RATES, readSettings } from "../core/settings";
 import { chooseEngine, chooseSpeaker, nameOf, NO_ENGINE, type Speaker, type SpeechProvider } from "../core/providers";
@@ -37,6 +37,7 @@ import { appLabel, readArrival } from "../core/readAloud";
 import { readAloudPressed } from "@mini/sdk/readAloud";
 import { readListen, type Listen } from "../core/keepThis";
 import { ReadAloud } from "./Reader";
+import { useTurn } from "./motion";
 import { sendTo } from "./sendTo";
 import { useReader } from "./useReader";
 import { KeepAs, WriteDown, type TypedDraft } from "./WriteDown";
@@ -483,6 +484,12 @@ function Live({ v, speech, host, cfg, platform, agentOk, bots, pictures, target,
   /** What is said goes into the box and nowhere else (WriteDown.tsx), so nothing on the card says "send". */
   const [intoBox, setIntoBox] = useState(false);
   const downLong = useStays(down, DOWN_LONG_MS);
+  // Each turn of a talk (at rest, listening, thinking, answering) comes up where the last one stood. A press that starts or ends one
+  // changes how tall the card is, and what is under it follows; a turn that comes by itself moves nothing.
+  const page = useRef<HTMLDivElement>(null);
+  const kind = idle ? "rest" : s.phase === "error" ? "error" : "talk";
+  useTurn(page, down ? "" : `${kind} ${s.phase} ${s.speaking ? "aloud" : ""} ${s.muted ? "muted" : ""}`);
+  useMakesRoom(page, down ? "" : `${kind} ${s.phase === "listening" && !intoBox ? "" : "box"}`, ":scope > .wd");
   if (down) {
     const why: Record<string, string> = { no_provider: "Voice is starting.", timeout: "Voice is not answering. Trying again.", crashed: "Voice stopped. Trying again.", stopped: "Voice stopped. Trying again.", disabled: "Voice is turned off.", incompatible: "This view needs a newer version of Voice.", refused: "Voice did not accept this view." };
     return <div class="vbody"><div class="note" role="status"><Spinner size={14} /><span>{why[v.status.reason ?? "no_provider"] ?? "Voice is not available."}</span></div>
@@ -495,7 +502,7 @@ function Live({ v, speech, host, cfg, platform, agentOk, bots, pictures, target,
   }
 
   return (
-    <div class="vbody">
+    <div ref={page} class="vbody">
       <div class="sr-only" role="status">{idle ? "" : talkSaid(s)}</div>
       {/* Without a speech model that comes first: one thing to do at a time. */}
       {idle && !setup && agentOk === false && (
@@ -596,14 +603,23 @@ function PackRow({ p, act }: { p: SpeechPack; act: (op: "install" | "cancel" | "
   const n = p.state === "installing" ? percent(p) : null;
   // Said once for each change of state: the megabytes count up every second, and were read out every time.
   const [said, setSaid] = useState(""), was = useRef(p.state);
+  // Install makes room for the progress under it. That it is done comes by itself, minutes later: what is new fades in, and the tick pops once.
+  const words = useRef<HTMLDivElement>(null), row = useRef<HTMLLIElement>(null);
+  useMakesRoom(words, p.state === "installing" ? "bar" : "", ":scope > .pack-bar");
+  useLayoutEffect(() => {
+    if (was.current === p.state) return;
+    for (const el of row.current?.querySelectorAll<HTMLElement>(":scope > button, .pack-status > span") ?? []) arrive(el);
+    const tick = p.state === "installed" ? row.current?.querySelector<HTMLElement>(".pack-status > svg") : null;
+    if (tick) bump(tick);
+  }, [p.state]);
   useEffect(() => {
     if (was.current === p.state) return;
     was.current = p.state;
     setSaid(p.state === "installing" ? `Downloading ${p.name}.` : `${p.name}: ${packStatus(p)}`);
   }, [p.state]);
   return (
-    <li class="pack">
-      <div class="pack-text">
+    <li ref={row} class="pack">
+      <div ref={words} class="pack-text">
         <strong>{p.role === "transcribe" ? "Speech to text" : "Voice"} · {p.name}</strong>
         <span class="muted">{p.detail}</span>
         <span class="pack-status num" data-state={p.state}>{p.state === "installed" ? <Icon name="check" size={14} /> : p.state === "failed" ? <Icon name="warn" size={14} /> : null}<span>{packStatus(p)}</span></span>

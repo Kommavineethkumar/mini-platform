@@ -90,6 +90,20 @@ it("Esc closes the bar before the launcher", () => {
   expect(launcher.open.value).toBe(false);
 });
 
+it("Esc clears what is typed before it closes the launcher, and the panel keeps its height while searching", () => {
+  const input = root.querySelector<HTMLInputElement>('input[role="combobox"]')!, body = root.querySelector<HTMLElement>("#lc-body")!;
+  Object.defineProperty(body, "offsetHeight", { configurable: true, value: 412 });
+  const type = (t: string) => act(() => { input.value = t; input.dispatchEvent(new Event("input", { bubbles: true })); });
+  type("gam");
+  expect(root.querySelectorAll('.lc-grid[data-group="results"] .lc-row')).toHaveLength(1);
+  expect(body.style.flexBasis).toBe("412px");
+  key(input, "Escape");
+  expect(launcher.open.value).toBe(true); expect(input.value).toBe(""); expect(body.style.flexBasis).toBe("");
+  expect(document.activeElement).toBe(input); expect(pinnedOrder()).toEqual(["a", "b", "c"]);
+  key(input, "Escape");
+  expect(launcher.open.value).toBe(false);
+});
+
 it("a drag past 6 px lifts the tile, shows the drop targets, and a release on one arranges", () => {
   const t = tile("b");
   const ev = (type: string, x: number, y: number) => act(() => { t.dispatchEvent(new PointerEvent(type, { bubbles: true, clientX: x, clientY: y, pointerId: 1, button: 0 })); });

@@ -5,6 +5,7 @@
 // `schedule` capability fires `recipes.routine.fire.v1`, which runs the steps headless and keeps a history.
 import { saidAt } from "./saidClock";
 import { type BotLookInfo, botLookOf } from "@mini/types";
+import { MONTHS, monthFirst, SHORT_MONTHS, sayDate } from "@mini/sdk/days";
 import type { KeptList, KeptListInput } from "@mini/sdk/kept";
 import type { NoteScheduleForm, NoteScheduleView } from "@mini/sdk/runs";
 import type { ExpectedRoutine, RecipesUndo, Stands } from "./undo";
@@ -744,9 +745,9 @@ export function resolveInputs(recipe: Recipe, given: Record<string, unknown> = {
 
 const pad = (n: number) => String(n).padStart(2, "0");
 const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
-const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
-/** A day as people write it, for words a person reads: "24 December 2026". */
-const spelled = (p: { y: number; m: number; d: number }) => `${p.d} ${MONTHS[p.m - 1]} ${p.y}`;
+/** A day as people write it where the person is, for words a person reads: "24 December 2026", "December 24, 2026". */
+const spelled = (p: { y: number; m: number; d: number }) => sayDate(p.d, MONTHS[p.m - 1] ?? "", p.y);
+export const spelledDay = (d: Date): string => spelled({ y: d.getFullYear(), m: d.getMonth() + 1, d: d.getDate() });
 
 /** Local calendar fields of `ms` at a fixed UTC offset (minutes east of UTC). */
 export function localParts(ms: number, tzOffsetMinutes: number) {
@@ -942,7 +943,6 @@ export function digestActivity(rows: ActivityRow[], from: number, to: number, tz
 
 // ---------------------------------------------------------------- schedules
 
-const MONTH_SHORT = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const DAY_SHORT = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
 const DAY_NAMES: [RegExp, number][] = [[/^sun(day)?s?$/, 0], [/^mon(day)?s?$/, 1], [/^tue(s(day)?)?s?$/, 2], [/^wed(nesday)?s?$/, 3], [/^thu(r(s(day)?)?)?s?$/, 4], [/^fri(day)?s?$/, 5], [/^sat(urday)?s?$/, 6]];
@@ -1299,7 +1299,7 @@ export function formatWhen(ms: number, tz: number, now: number, zone?: string): 
   // A weekday name alone is only clear inside the coming week; a week or more ahead it says which date, or "Sun" three times looks like one run.
   const days = Math.round((Date.UTC(p.y, p.m - 1, p.d) - Date.UTC(today.y, today.m - 1, today.d)) / 86_400_000);
   // The same goes for a run a week or more ago, and a year when the date is not of the last or the coming months.
-  if (Math.abs(days) >= 7) return `${DAY_SHORT[p.wd]} ${p.d} ${MONTH_SHORT[p.m - 1]} ${p.y !== today.y && Math.abs(days) > 180 ? `${p.y} ` : ""}${hm}`;
+  if (Math.abs(days) >= 7) return `${sayDate(p.d, SHORT_MONTHS[p.m - 1] ?? "", p.y !== today.y && Math.abs(days) > 180 ? p.y : undefined, DAY_SHORT[p.wd])}${monthFirst() ? "," : ""} ${hm}`;
   return `${DAY_SHORT[p.wd]} ${hm}`;
 }
 

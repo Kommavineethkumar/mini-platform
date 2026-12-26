@@ -6,7 +6,7 @@
 // "Not available on the Dashboard" and the grid refuses it.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { ComponentChildren } from "preact";
-import { AppIcon, Button, Chip, ChipGroup, Dialog, Field, Icon, Kbd, LinkButton, Pill, RadioGroup, Select, WG_SIZE_LABEL, WidgetCard, sampleNow, type WgData } from "@mini/kit";
+import { AppIcon, Button, Chip, ChipGroup, Dialog, Field, Icon, Kbd, LinkButton, Pill, RadioGroup, Select, WG_SIZE_LABEL, WidgetCard, sampleNow, useExit, type WgData } from "@mini/kit";
 import { widgetPreset } from "@mini/types";
 import { BUILTINS, builtinSpec, builtinsFor } from "../core/builtins";
 import { refKey } from "../core/doc";
@@ -130,9 +130,11 @@ export function Catalog() {
     return () => window.removeEventListener("keydown", k);
   }, []);
   const drag = catalogDrag.value;
+  const panel = useRef<HTMLElement>(null);
+  useExit(panel);
   const tiles = store.doc.value?.items ?? [];
   return (
-    <aside class="cat" aria-label="Widget catalog" data-mini-region="catalog" data-mini-region-label="Widget catalog">
+    <aside class="cat" ref={panel} aria-label="Widget catalog" data-mini-region="catalog" data-mini-region-label="Widget catalog">
       <div class="cat-head">
         <h2 class="cat-t">Widgets <span class="muted cat-count">{catalogCount(shown.length, all.length)}</span></h2>
         <span class="muted cat-sub">Drag one onto your dashboard, or press Add.</span>

@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { JSX } from "preact";
 import { mini } from "@mini/sdk";
+import { dragPresence, edgeScroll, nearList, type EdgeScroll } from "@mini/sdk/dragging";
 import { api, explain } from "../api";
 import { awayNote } from "../awayNote";
 import { wrote } from "../newhere/own";
@@ -22,6 +23,8 @@ export const addSteps: AddSteps = {
 
 export interface AddHost {
   folder: string;
+  /** The list, which goes on while files are held near its edge. */
+  list: { current: HTMLElement | null };
   available: () => boolean;
   run: (work: (current: () => boolean) => Promise<void>) => Promise<void>;
   /** The folder's rows on screen, for a drop on one of them. */
@@ -33,13 +36,15 @@ export interface AddHost {
 const incoming = (file: File, folder = false): Incoming => ({ name: file.name, size: file.size, folder, bytes: () => file.arrayBuffer() });
 const holdsFiles = (e: DragEvent) => !!e.dataTransfer && [...e.dataTransfer.types].includes("Files");
 
-export function useAddFiles(host: AddHost): { choose: () => void; /** The hidden file field, and the line that says where a drop goes. */ layer: JSX.Element; progress: string; /** The row files are held over. */ over: string | undefined; on: { onDragOver: (e: DragEvent) => void; onDragLeave: (e: DragEvent) => void; onDrop: (e: DragEvent) => void } } {
+export function useAddFiles(host: AddHost): { choose: () => void; /** The hidden file field, and the line that says where a drop goes. */ layer: JSX.Element; progress: string; /** The row files are held over. */ over: string | undefined; on: { onDragEnter: (e: DragEvent) => void; onDragOver: (e: DragEvent) => void; onDragLeave: (e: DragEvent) => void; onDrop: (e: DragEvent) => void } } {
   const [held, setHeld] = useState<{ row?: string }>();
   const [progress, setProgress] = useState("");
+  const now = useRef(host); now.current = host;
+  const page = useRef(dragPresence()), edge = useRef<EdgeScroll>(), at = useRef({ x: 0, y: 0 });
   const field = useRef<HTMLInputElement>(null);
   const gone = useRef<ReturnType<typeof setTimeout>>();
-  const letGo = () => { clearTimeout(gone.current); setHeld(undefined); };
-  useEffect(() => () => clearTimeout(gone.current), []);
+  const letGo = () => { clearTimeout(gone.current); edge.current?.stop(); setHeld(undefined); };
+  useEffect(() => () => { clearTimeout(gone.current); edge.current?.stop(); }, []);
 
   const add = (files: Incoming[], folder: string) => {
     if (!files.length) return;
@@ -58,9 +63,10 @@ export function useAddFiles(host: AddHost): { choose: () => void; /** The hidden
       } finally { setProgress(""); }
     });
   };
-  const rowUnder = (e: DragEvent): string | undefined => {
-    const path = e.target instanceof Element ? e.target.closest<HTMLElement>("[data-flip-key]")?.dataset.flipKey : undefined;
-    return path && host.isFolder(path) ? path : undefined;
+  /** The folder's row at a place of the window: the list may have moved under a pointer that rests. */
+  const rowAt = (x: number, y: number, told?: EventTarget | null): string | undefined => {
+    const el = document.elementFromPoint?.(x, y) ?? told, path = el instanceof Element ? el.closest<HTMLElement>("[data-flip-key]")?.dataset.flipKey : undefined;
+    return path && now.current.isFolder(path) ? path : undefined;
   };
   const to = held?.row ?? host.folder;
   return {
@@ -75,21 +81,26 @@ export function useAddFiles(host: AddHost): { choose: () => void; /** The hidden
       {held && <div class="add-drop" aria-hidden="true"><span>Add to {to ? leaf(to) : "the workspace folder"}</span></div>}
     </>,
     on: {
+      onDragEnter: (e) => page.current.enter(e),
       onDragOver: (e) => {
         if (!holdsFiles(e)) return;
         // Taken even while Files is busy: a file let go over a page that does not take it opens in place of Files.
         e.preventDefault();
         if (e.dataTransfer) e.dataTransfer.dropEffect = "copy";
         clearTimeout(gone.current);
-        gone.current = setTimeout(() => setHeld(undefined), DRAG_GONE_MS);
-        const row = rowUnder(e);
+        gone.current = setTimeout(letGo, DRAG_GONE_MS);
+        const row = rowAt(e.clientX, e.clientY, e.target);
         if (!held || held.row !== row) setHeld({ row });
+        at.current = { x: e.clientX, y: e.clientY };
+        const list = host.list.current;
+        edge.current ??= edgeScroll(() => setHeld((h) => { const row = rowAt(at.current.x, at.current.y); return !h || h.row === row ? h : { row }; }));
+        edge.current.over(e.clientX, e.clientY, nearList(list, e.clientX, e.clientY) ? [{ el: list, axis: "y" }] : []);
       },
-      onDragLeave: (e) => { if (held && !e.relatedTarget) letGo(); },
+      onDragLeave: (e) => { if (page.current.left(e) && held) letGo(); },
       onDrop: (e) => {
         if (!holdsFiles(e)) return;
         e.preventDefault();
-        const row = rowUnder(e);
+        const row = rowAt(e.clientX, e.clientY, e.target);
         letGo();
         const items = [...e.dataTransfer?.items ?? []].filter((item) => item.kind === "file");
         const files = items.length

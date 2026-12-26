@@ -99,6 +99,44 @@ describe("on the Dashboard", () => {
     expect(m.get(SETUP_PROGRESS_KEY)).toEqual({ asked: false, explored: false, goals: ["bills"] });
   });
 
+  it("folds the long list once something was chosen from it", async () => {
+    await mount();
+    await press(button("More to do"));
+    expect(goals().length).toBe(START_GOALS.length);
+    await press(root.querySelector('[data-goal="week"]'));
+    expect(goals()).toHaveLength(1);
+    expect(button("More to do")).toBeDefined();
+  });
+
+  it("comes with the dashboard: what it offers was read before the first drawing", async () => {
+    const m = new Map<string, unknown>([[DOC_KEY, { v: 1, items: [], customs: {}, edited: false, seeded: [] }]]);
+    const waiting: ((v: unknown) => void)[] = [];
+    const host = { async widgets() { return { decls: [], source: "widgets" }; }, async actions() { return []; }, async invokePerson() { return {}; },
+      invokeRead: (a: string) => (a === "agent.ready.v1" ? new Promise((r) => { waiting.push(r); }) : Promise.resolve({})), async activity() { return []; }, async requests() { return { ok: true, requests: [] }; },
+      async summary() { return { count: ALL.length, apps: ALL.map((id) => ({ id, name: id })), sessions: null, source: "apps" }; }, appIconUrl: () => "", openView: vi.fn(), askAgent: async () => "intent", toast: vi.fn() } as unknown as HostApi;
+    const s = new Store({ host, kv: { async get(k) { return m.get(k) ?? null; }, async set(k, v) { m.set(k, v); } }, inOrg: () => false });
+    stores.push(s);
+    await s.load();
+    await act(() => { render(<App store={s} />, root); });
+    // The Agent has not answered yet: the goals are here, and the count waits for it.
+    expect(goals()).toEqual(["write", "week", "ask", "project"]);
+    expect(card()?.textContent).not.toMatch(/\d of \d done/);
+    for (const answer of waiting) answer({ model: false });
+    await settle();
+    expect(card()?.textContent).toMatch(/0 of \d done/);
+  });
+
+  it("comes back with Undo when it was hidden by mistake", async () => {
+    const { m, s } = await mount();
+    await press(button("Hide this card"));
+    expect(card()).toBeNull();
+    expect(m.get(SETUP_DISMISSED_KEY)).toBe(true);
+    expect(s.toastText.value).toBe("First steps are off your Dashboard.");
+    await press(button("Undo"));
+    expect(card()?.textContent).toContain("What do you want to do?");
+    expect(m.get(SETUP_DISMISSED_KEY)).toBe(false);
+  });
+
   it("steps back to one line after two, and can start something else", async () => {
     await mount({ model: false });
     await press(root.querySelector('[data-goal="write"]'));

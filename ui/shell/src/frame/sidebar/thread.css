@@ -42,6 +42,10 @@
   :root[data-look].dark:not([data-contrast="more"]) .th-lens [role="radio"][aria-checked="false"]:hover { background: color-mix(in srgb, var(--sb-label) 4%, transparent); }
 }
 .th-lens [role="radio"][aria-checked="true"] { background: var(--c-thumb-c, var(--sb-sel)); color: var(--sb-label); box-shadow: var(--c-thumb-sh, var(--sb-selshadow)); }
+/* On its way to another choice (sidebarMotion.ts): the light travels under the words, and the chosen button waits for it. */
+.th-lens { position: relative; isolation: isolate; }
+.th-glide { position: absolute; z-index: -1; pointer-events: none; } /* style-ok: under the words of the switch, inside its own stack */
+.th-lens[data-gliding] [role="radio"][aria-checked="true"] { background: transparent; box-shadow: none; transition: none; }
 .th-lens .th-reset { width: var(--hit-sm, 24px); height: var(--hit-sm, 24px); flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--sb-label3); }
 .th-lens .th-reset:hover { background: var(--sb-fill2); color: var(--sb-label); }
 /* The choice came from the app, not from the person. */

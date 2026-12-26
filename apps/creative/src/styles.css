@@ -134,7 +134,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app.home .live-ahead { margin-inline: max(var(--sp-3), calc((100% - var(--home-measure)) / 2)); }
 /* So do a notice and a line in place of the form ("Opening…", or that a role cannot start one). */
 .creative-app.home > .hint, .creative-app.home .creative-notice, .creative-app.home > .creative-notice-exit > * { margin-inline: max(var(--sp-3), calc((100% - var(--home-measure)) / 2)); }
-.creative-app form.new { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--sp-25); margin: var(--sp-3); padding: calc(var(--sp-3) + 1px); border: 0; border-radius: var(--c-card-r, var(--r-md)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); }
+.creative-app form.new { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--sp-25); margin: var(--sp-3); padding: calc(var(--sp-3) + 1px); border: 0; border-radius: var(--c-card-r, var(--r-2xl)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-lift)); }
 .creative-app .new > :first-child { flex: 1 1 220px; min-width: 0; }
 /* The kind of a new session: one row of four choices under the title, a sliding indicator behind the chosen one, its one-line hint below. */
 .creative-app .kind-pick { flex: 1 1 100%; display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; }
@@ -189,7 +189,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 /* Both searches are pills, as the chips beside them are. */
 .creative-app :is(.session-search, .card-find) .inp { border-radius: var(--r-pill); }
 .creative-app .sessions ul { display: flex; flex-direction: column; gap: var(--sp-15); }
-.creative-app .session-row { display: flex; align-items: center; gap: var(--sp-15); padding-inline-end: calc(var(--sp-15) + 1px); border: 0; padding-block: 1px; border-inline-start: 3px solid var(--k); border-radius: var(--c-card-r, var(--r-md)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); }
+.creative-app .session-row { display: flex; align-items: center; gap: var(--sp-15); padding-inline-end: calc(var(--sp-15) + 1px); border: 0; padding-block: var(--sp-1); padding-inline-start: var(--sp-1); border-radius: var(--c-card-r, var(--r-2xl)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-lift)); }
 .creative-app .session-open { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-05); padding: var(--sp-2) var(--sp-25); border: 0; background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; border-radius: var(--c-row-r, var(--r-sm)); }
 /* Renamed in place: the field takes the title's line, and the rest of the row stays. */
 .creative-app .session-editing { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-1); padding: var(--sp-15) var(--sp-25); }
@@ -756,6 +756,13 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .creative-app .card { animation: creative-card-in var(--dur-enter) var(--ease, ease-out) backwards; }
 /* Played once: moving the card in the page (votes reorder the lane) would start it again (CardItem sets data-in). */
 .creative-app .card[data-in]:not(.back) { animation: none; }
+/* A card on its way to another lane (laneFlight.ts): a copy makes the trip above the lanes, the card itself waits unseen in
+   its place. Only made at full motion; `both` covers the frame between its end and its removal. */
+.creative-app .card[data-flying] { opacity: 0; }
+.creative-app .card.card-fly[data-in] { position: absolute; margin: 0; box-sizing: border-box; overflow: hidden; pointer-events: none; box-shadow: var(--hover-shadow); animation: creative-card-fly var(--dur-settle) var(--ease-settle) both; }
+.creative-app .card.card-fly.away[data-in] { animation-name: creative-card-fly-away; }
+@keyframes creative-card-fly { from { transform: translate(var(--fly-x), var(--fly-y)); } }
+@keyframes creative-card-fly-away { from { transform: translate(var(--fly-x), var(--fly-y)); } 60% { opacity: 1; } to { opacity: 0; } }
 .creative-app .session-row { transition: transform var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
 /* Lifts under a pointer that can hover only: a phone keeps :hover on the last thing tapped, so it would stay lifted. */
 @media (hover: hover) { .creative-app .session-row:hover { transform: translateY(-1px); box-shadow: var(--card-lift); } }

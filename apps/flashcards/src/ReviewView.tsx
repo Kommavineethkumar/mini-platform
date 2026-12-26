@@ -8,7 +8,7 @@ import { isAsked } from "./checks";
 import { counted } from "./days";
 import { at, CARD_ANSWERED, CARD_GONE, MORE_NEW } from "./decks";
 import { EditCard } from "./dialogs";
-import { CountDone, Counted, useChanged, useSettled } from "./motion";
+import { AgainCount, CountDone, Counted, useChanged, useSettled } from "./motion";
 import { More, useEscape, Words } from "./parts";
 import { type Answer, ANSWER_WORDS, answered, ANSWERS, comesBack } from "./schedule";
 import { kindWord } from "./source";
@@ -191,7 +191,7 @@ export function ReviewView({ deck, all, library, team, tell, refresh, onLeave, o
         <div class="progress">
           <div class="meter" aria-hidden="true"><span style={{ transform: `scaleX(${p?.part ?? 0})` }} /></div>
           <span class="num" aria-hidden="true"><Counted text={where} /></span>
-          {!!p?.again && <span class="muted num">{`${p.again} to see again`}</span>}
+          {!!p?.again && <AgainCount n={p.again} />}
         </div>
         <IconButton icon="undo" label="Undo the last answer" shortcut="U" disabled={!steps} onClick={undo} />
         <More label="More" items={[

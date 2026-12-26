@@ -20,7 +20,8 @@ export const SHORT_MONTHS = MONTHS.map((m) => m.slice(0, 3));
 
 /**
  * The countries where Mini's English puts the month before the day ("Dec 25"). `homeOf` (@mini/types/region) is what decides it, from
- * the engine's `Intl`, and dateOrder.test.ts holds this list to it. It is a list because a worker's `Intl` knows no country.
+ * the engine's `Intl`, and sayDate.test.ts holds this list to it. It is a list because a worker's `Intl` knows no country's order; the
+ * same list stands there (crates/mini-runtime/src/intl.js) for a date written without naming a locale.
  */
 const MONTH_FIRST = new Set(
   "AF AS AX BI BQ BT CA CF CN GL GU HT IR JP KG KR LK MH MN MP NE NP PA PH PR PY SO TW UM US VI".split(" "),

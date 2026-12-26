@@ -9,6 +9,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useReducer, us
 import { Icon, keyWord } from "@mini/kit";
 import type { FileSheet, RowSort, Sheet } from "../types";
 import { CellReader } from "./CellReader";
+import { useGridMotion } from "./gridMotion";
 import { clamp, colAt, drawnWidth, edgesOf, FIGURE_SIGNS, fitWidths, forms, MIN_W, oneLine, pasted, type Pen, sampleRows, sortWords, type Tall, tallPlace, tallScroll, wantWidth, wordsPattern } from "./gridMath";
 import "./tables.css";
 
@@ -622,6 +623,8 @@ export function Grid(props: GridProps) {
   const kept = moving.current ? line.current.filter((slot) => next.has(slot)) : [], had = new Set(kept);
   line.current = [...kept, ...[...next.keys()].filter((slot) => !had.has(slot))];
   const drawn = line.current.map((slot) => (next.get(slot) as Held).node);
+  const inSight = pin ? [0, ...cols] : cols;
+  useGridMotion(root, { rows, sort: sort ? `${sort.column}${sort.down ? " down" : ""}` : "", from: v1, to: v2, rowH, says: (row) => inSight.map((c) => sheet.text(row, c)).join("\u0001") });
 
   const heading = (c: number) => {
     const col = sheet.columns[c], s = sort?.column === c ? (sort.down ? -1 : 1) : 0, to = nextSort(c), on = touched.current && a.v < 0 && a.c === c;

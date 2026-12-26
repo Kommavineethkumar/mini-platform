@@ -22,7 +22,7 @@ body { overflow: hidden; }
 .side[data-under] { visibility: hidden; }
 .pane, .front { display: flex; flex-direction: column; flex: 1; min-width: 0; position: relative; }
 .pane { --step: 1; border-radius: 0; box-shadow: none; } /* the kit's .pane is a card; this one fills its side of the window */
-.articles[data-layout="over"] .pane { position: absolute; inset: 0; }
+.articles[data-layout="over"] .pane { position: absolute; inset: 0; --exit: on; --exit-scale: var(--motion-settle-sm); } /* its picture fades off the list on the way back (ui/motion.ts) */
 .scroll { flex: 1; min-height: 0; overflow: hidden auto; overscroll-behavior: contain; padding-bottom: var(--bottom-inset); outline-offset: -2px; }
 
 .top { position: relative; flex: none; display: flex; align-items: center; gap: var(--sp-15); min-height: 52px; padding: var(--safe-top) var(--edge) 0; background: var(--cover); }
@@ -280,6 +280,13 @@ body { overflow: hidden; }
 
 /* ------------------------------------------------------------------ find in an article */
 .find { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); padding: var(--sp-15) var(--sp-4); box-shadow: inset 0 -1px 0 var(--hair-0); }
+/* Find and Reading aloud come in from the edge they stand at, and go as they are: a picture of a bar does not shrink. */
+@keyframes a-bar-top { from { opacity: 0; transform: translateY(calc(-1 * var(--motion-shift))); } }
+@keyframes a-bar-foot { from { opacity: 0; transform: translateY(var(--motion-shift)); } }
+.find, .listen { --motion-pop: 1; }
+.find:not([data-came]) { animation: a-bar-top var(--dur-enter) var(--ease) backwards; }
+:root[data-motion="reduced"] :is(.find:not([data-came]), .listen) { animation-name: mini-fade; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) :is(.find:not([data-came]), .listen) { animation-name: mini-fade; } }
 .find-field { position: relative; flex: 1 1 calc(190px * var(--text-scale)); /* style-ok: the least room for a few words beside the count */ max-width: 320px; min-width: 0; margin-inline-end: var(--sp-1); }
 .find-field .inp { width: 100%; padding-inline: calc(var(--sp-2) + 14px + var(--sp-15)) calc(88px * var(--text-scale)); } /* style-ok: the 14px glass drawn in the field, and room for the count, which grows with the text */
 /* Where the field has no room beside them, the buttons go under it together. */
@@ -362,7 +369,7 @@ body { overflow: hidden; }
 .mark-said { font-size: var(--fs-body); line-height: var(--lh); color: var(--muted); white-space: pre-line; overflow-wrap: anywhere; }
 
 /* ------------------------------------------------------------------ reading aloud */
-.listen { flex: none; display: flex; align-items: center; gap: var(--sp-1); min-height: 48px; padding: var(--sp-1) var(--sp-4) calc(var(--sp-1) + var(--bottom-inset)); box-shadow: inset 0 1px 0 var(--hair-0); animation: mini-fade var(--dur-base) var(--ease); }
+.listen { flex: none; display: flex; align-items: center; gap: var(--sp-1); min-height: 48px; padding: var(--sp-1) var(--sp-4) calc(var(--sp-1) + var(--bottom-inset)); box-shadow: inset 0 1px 0 var(--hair-0); animation: a-bar-foot var(--dur-enter) var(--ease) backwards; }
 .listen-where { white-space: nowrap; flex: 1; min-width: 0; padding-inline: var(--sp-2); font-size: var(--fs-sm); line-height: var(--lh); color: var(--muted); font-variant-numeric: tabular-nums; }
 .listen-speed { min-width: 48px; font-variant-numeric: tabular-nums; }
 .listen-light { position: absolute; box-sizing: content-box; z-index: -1; /* style-ok: behind the words being read */ padding: var(--sp-1) var(--sp-3); margin: calc(-1 * var(--sp-1)) calc(-1 * var(--sp-3)); border-radius: var(--r-lg); background: var(--sel); animation: mini-fade var(--dur-settle) var(--ease); }

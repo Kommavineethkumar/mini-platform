@@ -8,7 +8,7 @@ import { capital, counted, dayOf, grouped } from "./days";
 import type { DeckRow } from "./decks";
 import { ExampleLine, isExample, TryCard } from "./FirstDeck";
 import { dayWords } from "./KnowBy";
-import { useChanged } from "./motion";
+import { Counted, useChanged } from "./motion";
 import { Dots, More, Words } from "./parts";
 import { moveRows, useRowStops } from "@mini/kit/src/rowStops";
 import { WaitingLine } from "./SuggestView";
@@ -88,7 +88,7 @@ export function DecksView({ library, focusDeck, limit, team, tell, onReview, onO
           <p class="due-title">{nothing ? "Nothing to review now" : "Ready to review"}</p>
           <p class="muted">{nothing ? (library.next ? `Next: ${library.next}.` : "Add cards to go on.") : [library.decks.length > 1 ? `From ${counted(readyDecks, "deck")}.` : "", library.next ? `After that, ${library.next}.` : ""].filter(Boolean).join(" ")}</p>
         </div>
-        {!nothing && <Button kind="primary" size="lg" onClick={() => onReview()}>{`Review ${counted(library.ready, "card")}`}</Button>}
+        {!nothing && <Button kind="primary" size="lg" onClick={() => onReview()}><span><Counted text={`Review ${counted(library.ready, "card")}`} /></span></Button>}
       </section>
       <WaitingLine waiting={waiting} onCheck={onCheck} />
       {live}
