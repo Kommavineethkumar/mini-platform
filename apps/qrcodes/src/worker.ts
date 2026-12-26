@@ -1,6 +1,7 @@
 import { encodeQr, qrSvg } from "@mini/kit/src/qr";
 import { type Design, designOf, drawingOf, drawingSvg, readingOf, styledQr } from "./design";
 import type { LauncherAnswer, WidgetData } from "@mini/types";
+import { type LinkedItem, linkedItems, mineKey, whoAsksLinked } from "@mini/sdk/linked";
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import { CODES_MAX, type Code, type CodeRow, contentOf, countText, type Fields, findByName, KIND_ICONS, KIND_WORDS, type Kind, kindOf, KINDS, newCode, newestFirst, problem, readCode, rowOf, search, SECURITIES } from "./core";
 
@@ -14,6 +15,7 @@ export type Actions = {
   "qrcodes.delete.v1": { input: Which; output: { name: string; undo: Undo } };
   "qrcodes.restore.v1": { input: { id: string; /** Which change or delete to take back, from its undo; the last one when left out. */ change?: string }; output: { code: CodeRow } };
   "qrcodes.widget.saved.v1": { input: Record<string, never>; output: WidgetData };
+  "qrcodes.linked.items.v1": { input: { keys?: string[]; query?: string; limit?: number }; output: { items: LinkedItem[] } };
   "qrcodes.launcher.find.v1": { input: { query?: string }; output: LauncherAnswer };
 };
 
@@ -137,6 +139,11 @@ export default defineWorker<Actions>({
     };
   },
 
+  // Its name and what kind of code it is, never what is in it: that may be a Wi-Fi name, a number or an address.
+  async "qrcodes.linked.items.v1"(input, ctx) {
+    whoAsksLinked(ctx.actor, ctx.task);
+    return linkedItems(input, (await readAll(ctx)).map((c) => ({ key: mineKey(c.id), title: c.name, kind: "QR code", detail: KIND_WORDS[c.kind] })));
+  },
   async "qrcodes.launcher.find.v1"(input, ctx) {
     const rows = (await readAll(ctx)).map(rowOf);
     return {

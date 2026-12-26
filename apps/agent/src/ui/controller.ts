@@ -44,7 +44,10 @@ import { goesOnByItself } from "../core/after-restart";
 import { lacksAccount, spelledAs, workspaceIn } from "../core/workspaceId";
 import { worksElsewhere } from "../core/worksIn";
 import { discardInterruptedRun, findInterruptedRuns } from "../core/resume";
-import { MAIN_BRANCH_ID, MAX_BRANCHES, branchForRegenerate, branchFromItem, forkConversation, switchBranch } from "../core/branch";
+import { MAIN_BRANCH_ID, branchForRegenerate, branchFromItem, forkConversation, historyFromThread, putBackBranch, removeBranch, renameBranch, switchBranch } from "../core/branch";
+import { directionName } from "./run/branches";
+import { BRANCH_REASONS } from "./map/words";
+import { replyText } from "../core/chat-export";
 import { type BranchCompare, type CompareChoice, compareChoices, loadBranchCompare } from "./run/compare";
 import { RECEIPT_APPS, type ReceiptReview } from "../core/receipt";
 import { receiptState, saveReceipt, undoReceipt } from "../core/receipt-save";
@@ -124,6 +127,7 @@ import { IdeaActions } from "./controllerIdeas";
 import { SkillKeepActions } from "./controllerSkillKeep";
 import { PROMPT_LIMITS } from "../core/promptLibrary";
 import { PromptActions } from "./controllerPrompts";
+import { SaidActions } from "./controllerSaid";
 import { SetupActions } from "./controllerSetups";
 import { appSetupId } from "../core/harness/app";
 import { setupForTask } from "../core/harness/board";
@@ -274,12 +278,6 @@ const KEPT_ANSWERS_KEY = "ui:keptAnswers";
 const MAX_TEMPLATES = PROMPT_LIMITS.count;
 const MAX_PINS = 20;
 const MAX_RULES = 100;
-const BRANCH_REASONS: Record<string, string> = {
-  busy: "Wait for the run to finish before changing branches.",
-  not_found: "That message is no longer in this chat.",
-  item_not_found: "That message is no longer in this chat.",
-  compacted: "That part of the chat was summarised; a branch can only start after the summary.",
-};
 const partId = (prefix: string) => `${prefix}_${globalThis.crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`;
 /** The settings a bot run never changes (it holds the bot's claim): saved from this view, they win over a run's older copy. */
 type BotSettings = Partial<Pick<Conversation, (typeof BOT_STUDIO_FIELDS)[number]>>;
@@ -590,6 +588,8 @@ export class Controller {
   readonly marks: MarkActions;
   /** Setups (core/setups.ts): the saved choices for one kind of work, picked from the Mode menu's sheet or ⌘K. */
   readonly setups: SetupActions;
+  /** Search over everything said in the chats (controllerSaid.ts). */
+  readonly saidSearch: SaidActions;
   /** The prompt library (controllerPrompts.ts). */
   readonly prompts: PromptActions;
   /** The work panel of a setup that says how to work (core/harness/): what is filled in, the time given, choices, lessons. */
@@ -883,6 +883,7 @@ export class Controller {
       newId: () => partId("su"),
       view: (target) => { try { this.mini.ui.openView(target as never); } catch { this.mini.ui.toast?.("Builder is not available here."); } },
     });
+    this.saidSearch = new SaidActions({ store: this.store, kv: mini.kv, getState: () => this.state, set: (patch) => this.set(patch), open: (id) => this.open(id) });
     this.prompts = new PromptActions({
       kv: mini.kv, getState: () => this.state, set: (patch) => this.set(patch), isDisposed: () => this.disposed, newId: () => partId("tpl"), now: () => Date.now(),
       change: (edit) => this.changePrompts(edit, true), reload: () => this.loadTemplates(), toChat: () => this.leavePage?.(),
@@ -5069,7 +5070,6 @@ export class Controller {
       this.set({ info: [
         "The earlier answer is kept. Use the arrows beside your message to go back to it.",
         ...(run.model && !model ? ["The model that wrote it is no longer available, so this one comes from the model chosen now."] : []),
-        ...(branched.dropped ? [`A chat keeps ${MAX_BRANCHES} versions, so the oldest one was let go.`] : []),
       ].join(" ") });
     }
     return sent;
@@ -8119,18 +8119,23 @@ export class Controller {
    */
   async branchChatFromItem(itemId: string, opts: { edit?: boolean; label?: string } = {}): Promise<boolean> {
     let res: ReturnType<typeof branchFromItem> | undefined;
+    const box = await this.takeDirectionDraft();
     try {
       await this.editConv((c) => {
         res = branchFromItem(c, itemId, { ...(opts.label ? { label: opts.label } : {}), includeItem: !opts.edit });
         if (!res.ok) return false;
+        const from = res.branch.parentBranchId;
+        box?.leave(c.branches?.find((b) => b.id === from));
       });
     } catch (e) {
+      box?.back();
       this.set({ error: errMessage(e) });
       return false;
     }
     const r = res as ReturnType<typeof branchFromItem> | undefined;
     if (!r?.ok) {
-      this.set({ error: BRANCH_REASONS[r?.reason ?? ""] ?? "Could not start a branch there." });
+      box?.back();
+      this.set({ error: BRANCH_REASONS[r?.reason ?? ""] ?? "Could not try another direction there." });
       return false;
     }
     const id = this.state.conv?.id;
@@ -8144,25 +8149,119 @@ export class Controller {
     return true;
   }
 
-  /** Make another branch of the open chat the active one. */
+  /**
+   * The open chat's unsent words, taken out of the message box so they stay with the direction they were written in. `leave`
+   * puts them on the one being left, `next` fills the box for the one being opened, `back` undoes it when nothing changed.
+   * Undefined for words another view claimed: those stay in the box.
+   */
+  private async takeDirectionDraft(next = ""): Promise<{ leave(b: { draft?: string } | undefined): void; back(): void } | undefined> {
+    const id = this.state.conv?.id;
+    if (!id || this.reviewedDrafts.get(this.chatRecs.get(id) ?? "")) return undefined;
+    const text = await this.draftOf(id);
+    if (this.state.conv?.id !== id) return undefined;
+    if (text !== next) this.saveDraft(id, next);
+    return {
+      leave: (b) => { if (b) { if (text.trim()) b.draft = text; else delete b.draft; } },
+      back: () => { if (text !== next) this.saveDraft(id, text); },
+    };
+  }
+
+  /** Runs of the open chat read for its map and for a direction whose history was let go; the runs on screen are used as they are. */
+  async readChatRuns(ids: readonly string[]): Promise<Record<string, Run>> {
+    const out: Record<string, Run> = {};
+    await Promise.all(ids.map(async (id) => {
+      const run = this.state.runs[id] ?? (await this.store.getRun(id, { readOnly: true }));
+      if (run) out[id] = run;
+    }));
+    return out;
+  }
+
+  /** Make another branch of the open chat the active one. What was being written stays with the one that is left. */
   async switchChatBranch(branchId: string): Promise<boolean> {
     let ok = false;
+    const before = this.state.conv;
+    const target = before?.branches?.find((b) => b.id === branchId);
+    if (before && branchId === (before.activeBranchId ?? MAIN_BRANCH_ID)) return true;
+    let box: Awaited<ReturnType<Controller["takeDirectionDraft"]>>;
     try {
+      // Storage lets the model's history of an old direction go to save space: it is made again from what was said.
+      const runIds = target && !target.history.length ? target.items.flatMap((it) => (it.kind === "run" ? [it.runId] : [])) : [];
+      const runs = runIds.length ? await this.readChatRuns(runIds) : {};
+      box = await this.takeDirectionDraft(target?.draft ?? "");
       await this.editConv((c) => {
+        const to = c.branches?.find((b) => b.id === branchId);
+        const from = c.activeBranchId;
+        const whole = new Map([c.items, ...(c.branches ?? []).map((b) => b.items)].flatMap((l) => l).flatMap((it) => (it.kind === "user" ? [[it.id, it.text] as const] : [])).sort((a, b) => a[1].length - b[1].length));
+        const rebuilt = to && !to.history.length && runIds.length ? historyFromThread(to.items.map((it) => (it.kind === "user" ? { ...it, text: whole.get(it.id) ?? it.text } : it)), (id) => (runs[id] ? replyText(runs[id]!) : undefined)) : undefined;
         ok = switchBranch(c, branchId);
         if (!ok) return false;
+        if (rebuilt) c.history = rebuilt;
+        if (box) {
+          box.leave(c.branches?.find((b) => b.id === from));
+          delete c.branches?.find((b) => b.id === branchId)?.draft;
+        }
       });
     } catch (e) {
+      box?.back();
       this.set({ error: errMessage(e) });
       return false;
     }
     if (!ok) {
-      this.set({ error: "Could not switch to that branch." });
+      box?.back();
+      this.set({ error: "Could not switch to that direction." });
       return false;
     }
     const id = this.state.conv?.id;
     if (id) await this.open(id);
     return true;
+  }
+
+  /** Name a direction of the open chat; an empty name goes back to the one taken from its messages. */
+  async renameChatBranch(branchId: string, name: string): Promise<boolean> {
+    try {
+      await this.editConv((c) => (renameBranch(c, branchId, name) ? undefined : false));
+      return true;
+    } catch (e) {
+      this.set({ error: errMessage(e) });
+      return false;
+    }
+  }
+
+  /** Take a direction out of the open chat, with Undo. Files its answers changed stay as they are. */
+  async removeChatBranch(branchId: string): Promise<boolean> {
+    const conv = this.state.conv;
+    const target = conv?.branches?.find((b) => b.id === branchId);
+    if (!conv || !target) return false;
+    const name = directionName(conv, branchId);
+    // The open one's place is taken by another first, the way any switch goes, so its words and history are looked after.
+    if (branchId === conv.activeBranchId) {
+      const others = (conv.branches ?? []).filter((b) => b.id !== branchId);
+      const to = others.find((b) => b.id === target.parentBranchId) ?? others.sort((a, b) => b.updatedAt - a.updatedAt)[0];
+      if (!to || !(await this.switchChatBranch(to.id))) return false;
+    }
+    let res: ReturnType<typeof removeBranch> | undefined;
+    try {
+      await this.editConv((c) => { res = removeBranch(c, branchId); if (!res.ok) return false; }, conv.id);
+    } catch (e) {
+      this.set({ error: errMessage(e) });
+      return false;
+    }
+    const r = res as ReturnType<typeof removeBranch> | undefined;
+    if (!r?.ok) {
+      this.set({ error: BRANCH_REASONS[r?.reason ?? ""] ?? "Could not remove that direction." });
+      return false;
+    }
+    this.offerUndo(`Removed “${name}” from this chat`, async () => {
+      let put = false;
+      await this.editConv((c) => { put = putBackBranch(c, r.removed); if (!put) return false; }, conv.id);
+      if (!put) throw new Error(BRANCH_REASONS.full);
+    });
+    return true;
+  }
+
+  /** Show or hide the map of the open chat. */
+  toggleChatMap(open?: boolean): void {
+    this.set({ chatMap: !!this.state.conv && (open ?? !this.state.chatMap) });
   }
 
   /** Step to the branch before (-1) or after (1) the open one, in the order they were made. */

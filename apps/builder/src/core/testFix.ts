@@ -126,6 +126,8 @@ export function askFor(f: Finding, again = false): string {
     where && `- Where: ${where}`,
     `- What was measured: ${f.exact.replace(/\n/g, " ")}`,
     HOW[f.kind] && `- ${HOW[f.kind]}`,
+    f.fills?.includes("awkward") && "- It shows only with records that are right but hard to show: very long names, one very long word without spaces, empty fields, very large, zero and negative numbers, far dates, or a link to a record that was deleted.",
+    f.fills?.includes("lot") && "- It shows when the app has a few hundred records.",
     again && "- An earlier change for this did not help: the next test still found it. Look for another cause.",
   ].filter(Boolean).join("\n");
 }

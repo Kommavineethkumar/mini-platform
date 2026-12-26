@@ -57,6 +57,7 @@ const GONE_DAYS = 30;
 const GONE_MAX = 50;
 const BATCH_MAX = 50;
 /** `kept`: the chore as it is stored. */
+const CHORE_STATE = { due: { label: "Due", tone: "warn" }, soon: { label: "Soon", tone: "progress" }, later: { label: "Later" }, paused: { label: "Paused" } } as const;
 interface Gone { on: string; chore: Chore; kept: unknown }
 
 const today = () => localDay(Date.now());
@@ -295,7 +296,8 @@ export default defineWorker<Actions>({
   async "chores.linked.items.v1"(input, ctx) {
     whoAsksLinked(ctx.actor, ctx.task);
     const day = today(), [all, copy, moved] = await Promise.all([readAll(ctx), besides(ctx, day), input?.keys ? prefix(ctx, MOVED) : []]);
-    const own = all.map((c) => rowOf(c, day)).sort(compareRows).map((r) => ({ key: mineKey(r.id), title: r.name, kind: "Chore", detail: capital(r.when) }));
+    const own = all.map((c) => rowOf(c, day)).sort(compareRows).map((r) => ({ key: mineKey(r.id), title: r.name, kind: "Chore", detail: capital(r.when),
+      state: CHORE_STATE[r.status], facts: [{ label: "How often", value: capital(r.rhythm) }, ...(r.place ? [{ label: "Where", value: r.place }] : []), ...(r.season ? [{ label: "In season", value: r.season }] : [])] }));
     const team = copy ? teamLinks(copy, day) : [];
     const old = moved.flatMap((m) => { const id = m.key.slice(MOVED.length), to = team.find((t) => t.key === m.value); return to && !all.some((c) => c.id === id) ? [{ ...to, key: mineKey(id) }] : []; });
     return linkedItems(input, [...own, ...team, ...old]);

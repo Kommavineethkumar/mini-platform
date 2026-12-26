@@ -1,5 +1,5 @@
 /* The keyboard map (⌘/, frame/Overlays.tsx ShortcutsSheet): a card for each part of Mini, in as many columns as fit. */
-.km-body { display: grid; align-content: start; min-height: min(480px, 60vh); gap: var(--sp-3); container-type: inline-size; }
+.km-body { display: grid; align-content: start; min-height: min(480px, calc(60 * var(--dvh))); gap: var(--sp-3); container-type: inline-size; }
 .km-top { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
 /* The field stays while the list goes under it. */
 .km-top { position: sticky; top: 0; z-index: 1; padding-block: var(--sp-1); background: var(--menu, var(--raised)); } /* style-ok: only over the rows that go under it, inside the dialog */

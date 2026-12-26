@@ -5,6 +5,7 @@
 import type { ComponentChildren } from "preact";
 import { useRef } from "preact/hooks";
 import { Button, Icon, useFieldId } from "./components";
+import { DateInput, DateTimeInput, ownDateShape } from "./dateBox";
 import { useFileDrop } from "./fileDrop";
 import { useHoldPress } from "./holdPress";
 
@@ -150,20 +151,23 @@ function DateTime(props: DateTimeProps & { type: "date" | "time" | "datetime-loc
   const id = useFieldId("d");
   return (
     <Shell {...props} id={id}>
-      {({ describedby, invalid }) => (
-        <input id={id} class="inp mini-datetime" data-empty={props.value ? undefined : ""} type={props.type} name={props.name} value={props.value} min={props.min} max={props.max} step={props.step} required={props.required}
-          disabled={props.disabled} aria-label={nameOf(props)} aria-invalid={invalid} aria-describedby={describedby}
-          onInput={(e) => props.onInput?.((e.target as HTMLInputElement).value)} />
-      )}
+      {({ describedby, invalid }) => props.type === "datetime-local" && ownDateShape()
+        ? <DateTimeInput id={id} value={props.value} min={props.min} max={props.max} required={props.required} disabled={props.disabled} name={props.label ?? props.ariaLabel ?? "Day and time"} labelled={!!props.label} invalid={invalid} describedBy={describedby} onInput={props.onInput} />
+        : props.type === "date"
+          ? <DateInput id={id} class="inp mini-datetime" data-empty={props.value ? undefined : ""} name={props.name} value={props.value} min={props.min} max={props.max} step={props.step} required={props.required}
+              disabled={props.disabled} aria-label={nameOf(props)} aria-invalid={invalid} aria-describedby={describedby} onInput={props.onInput} />
+          : <input id={id} class="inp mini-datetime" data-empty={props.value ? undefined : ""} type={props.type} name={props.name} value={props.value} min={props.min} max={props.max} step={props.step} required={props.required}
+              disabled={props.disabled} aria-label={nameOf(props)} aria-invalid={invalid} aria-describedby={describedby}
+              onInput={(e) => props.onInput?.((e.target as HTMLInputElement).value)} />}
     </Shell>
   );
 }
 
-/** The browser's date input (its picker, its keyboard, its locale), drawn as a kit field with a themed calendar icon. */
+/** A day, typed and shown in the order used where the person is (dateBox.tsx), with the browser's calendar behind its button. */
 export const DateField = (props: DateTimeProps) => <DateTime {...props} type="date" />;
 /** The browser's time input, drawn as a kit field with a themed clock icon. */
 export const TimeField = (props: DateTimeProps) => <DateTime {...props} type="time" />;
-/** Date and time in one field (`2026-12-09T09:30`). */
+/** Date and time (`2026-12-09T09:30`): one box of the browser's, or two where the day is written Mini's way. */
 export const DateTimeField = (props: DateTimeProps) => <DateTime {...props} type="datetime-local" />;
 
 // ------------------------------------------------------------------ ColorField

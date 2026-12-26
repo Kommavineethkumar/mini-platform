@@ -26,7 +26,8 @@ import { WhereYouAre } from "./WhereYouAre";
 import { TipsSoFar } from "./TipsSoFar";
 import { openBringIn } from "../../frame/bringIn/store";
 import { DEFAULTS_KEY, linkChoices } from "../../state/intents";
-import { labBar, labMoving, labSeasons } from "../../state/labSignals";
+import { labBar, labMoving, labSeasons, SPOKEN_COMMANDS_KEY } from "../../state/labSignals";
+import { voiceAvailable } from "../../frame/voice/start";
 import { YourLauncher, launcherSummary } from "./YourLauncher";
 import { foundWords } from "../../state/foundWords";
 import { keptSearches } from "../../state/keptSearches";
@@ -94,6 +95,13 @@ export function General(props: PageProps) {
           {/* Flow BRW-24: which app a link sent from another app opens in, per kind of link, as chosen in the link chooser. There is
               nothing to change here until something was chosen there, so until then only a search or a link shows the row. */}
           {(linksAsked || linkChoices(cs.get<unknown>(DEFAULTS_KEY, {})).length > 0) && <LinkApps get={cs.get} save={(k, v) => act.run(() => cs.save(k, v))} busy={act.busy} />}
+          {/* It came out of Labs: whoever had it off keeps it off. Only where the Voice app can hear. */}
+          {voiceAvailable() && (
+            <Setting id="spoken-commands" title="Spoken commands" sub="Say what to open or do. Mini shows what it heard first."
+              help={`Press ${formatShortcut("Mod+Alt+Y")}, or the microphone in the command bar. Opening things happens right away. Anything that deletes, sends or shares waits for you to press a button.`}
+              control={<Toggle label="Spoken commands" on={cs.get(SPOKEN_COMMANDS_KEY, true)} disabled={act.busy}
+                onChange={(on) => void act.run(() => cs.save(SPOKEN_COMMANDS_KEY, on))} />} />
+          )}
           {/* Worded positively so on means tips show; the stored value stays `tipsOff` (and the id "tips"), so it is inverted here. */}
           <Setting id="tips" title="Show tips" sub="A key or a next step, the first time it is useful."
             help="A tip can show a key, or do something for you in one press, when it can help: one a day at most. In your first week the command bar also suggests a step or two."

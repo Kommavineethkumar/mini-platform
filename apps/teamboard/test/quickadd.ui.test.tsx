@@ -149,3 +149,24 @@ it("adds a milestone with Enter in its title", async () => {
   expect(document.querySelector("#ms-title")).toBeNull();
   expect(document.activeElement?.textContent).toContain("Release 1.4");
 });
+
+it("opens a small box over the view with Q, adds to the column chosen there, and keeps an unfinished line", async () => {
+  await mount();
+  await key("q");
+  const dialog = () => must(document.querySelector<HTMLElement>('[role="dialog"]'), "the box");
+  const to = () => must(dialog().querySelector<HTMLSelectElement>("select"));
+  const box = (column: string) => must(dialog().querySelector<HTMLInputElement>(`input[aria-label="New task in ${column}"]`), `the line for ${column}`);
+  expect([...to().options].map((o) => o.textContent)).toEqual(["To do", "Doing", "Done"]);
+  await act(async () => { to().value = "doing"; to().dispatchEvent(new Event("change", { bubbles: true })); });
+  await type(box("Doing"), "Order lunch");
+  await key("Enter");
+  expect(posts("/tasks")).toEqual([expect.objectContaining({ title: "Order lunch", column: "doing" })]);
+  expect(dialog().querySelector(".qc-done")?.textContent).toBe("Added to Doing: Order lunch");
+  await type(box("Doing"), "Thank Theo");
+  await key("Escape");
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+  // The same form as the column's: what was left waits there, and in the box when it opens again.
+  await act(async () => { (document.activeElement as HTMLElement | null)?.blur(); });
+  await key("q");
+  expect([to().value, box("Doing").value]).toEqual(["doing", "Thank Theo"]);
+});

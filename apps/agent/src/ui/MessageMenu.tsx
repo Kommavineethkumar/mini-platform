@@ -9,6 +9,8 @@ import { createPortal } from "preact/compat";
 import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { deckWorthy } from "@mini/deck/markdown";
 import { forkPreview, type ForkPreview } from "../core/branch";
+import { canTryIn, tryBlocked, tryFrom } from "./map/Directions";
+import { BRANCH_REASONS, TRY_LABEL } from "./map/words";
 import { isKept } from "../core/kept-answers";
 import { savedPromptOf } from "../core/templates";
 import type { Run, Source } from "../core/types";
@@ -72,7 +74,7 @@ export function forkCardLines(p: ForkPreview): { lead: string; keeps: string[]; 
   if (p.memoryOff) keeps.push("memory off");
   const out = keeps.length ? [`It keeps ${keeps.length > 1 ? `${keeps.slice(0, -1).join(", ")} and ${keeps[keeps.length - 1]}` : keeps[0]}.`] : [];
   if (p.worktree) out.push(`It works in the same worktree (${p.worktree}), so file changes there show in both.`);
-  if (p.onlyOpenBranch) out.push("Only the branch you are on is copied; the others stay here.");
+  if (p.onlyOpenBranch) out.push("Only the direction you are in is copied; the others stay here.");
   return { lead, keeps: out, stays: "This chat stays as it is. Nothing is sent and the agent does not run." };
 }
 
@@ -353,9 +355,11 @@ export function MessageMenu({ c, itemId, text, what, forkBlocked, notes, sources
   const canTeach = !!notes && what === "answer" && run?.status === "done" && !!c.canSaveChatSkill?.();
   // A full menu would go past ten rows: what an answer can be turned into then waits behind "More…" and opens in place.
   const answer = what === "answer" && !!text.trim();
+  const canTry = typeof c.branchChatFromItem === "function" && canTryIn(c.state.conv);
+  const tryWhy = open?.kind === "menu" && canTry ? forkBlocked ? BRANCH_REASONS.busy : tryBlocked(c.state.conv, itemId) : undefined;
   // The same message to other models, beside this answer (AnswerCompare.tsx). A bot answers with its own.
   const canCompare = answer && !!notes && !!run && !c.state.conv?.bot && (c.state.models?.length ?? 0) > 1 && typeof c.answers === "function";
-  const rows = [canCompare, !!text && !!open?.at, answer, answer && sources.length > 0, true, !!elsewhere, answer, !!notes, !!notes, answer && !!notes, readable && open?.words, readable, slides, stickies, canTeach, onRoutine, onKeepSteps, canMakeApp, answer && !!notes, !!c.marks && !!chatId, true].filter(Boolean).length;
+  const rows = [canTry, canCompare, !!text && !!open?.at, answer, answer && sources.length > 0, true, !!elsewhere, answer, !!notes, !!notes, answer && !!notes, readable && open?.words, readable, slides, stickies, canTeach, onRoutine, onKeepSteps, canMakeApp, answer && !!notes, !!c.marks && !!chatId, true].filter(Boolean).length;
   const long = rows > MENU_MOST;
   const rarer = (
     <>
@@ -516,6 +520,12 @@ export function MessageMenu({ c, itemId, text, what, forkBlocked, notes, sources
                 <button type="button" role="menuitem" class="mrow" aria-haspopup="dialog" disabled={!!forkBlocked} title={forkBlocked} onClick={() => { close(); c.askGoBack(itemId); }}>
                   <span class="l"><Icon name="history" size={14} />Go back to before this…</span>
                   <span class="s">{forkBlocked ?? "Undo what the agent changed from here on"}</span>
+                </button>
+              )}
+              {canTry && (
+                <button type="button" role="menuitem" class="mrow" disabled={!!tryWhy} title={tryWhy} onClick={() => { close(); void tryFrom(c, itemId); }}>
+                  <span class="l"><Icon name="branch" size={14} />{TRY_LABEL}</span>
+                  <span class="s">{tryWhy ?? (what === "message" ? "Change this message. What came next is kept" : "Go on from here differently. What came next is kept")}</span>
                 </button>
               )}
               <button type="button" role="menuitem" class="mrow" disabled={!!forkBlocked} title={forkBlocked} onClick={() => setOpen({ anchor: open.anchor, kind: "fork" })}>

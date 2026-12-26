@@ -394,7 +394,7 @@
             "type": "array",
             "items": {
               "type": "object",
-              "properties": { "key": { "type": "string" }, "title": { "type": "string" }, "kind": { "type": "string" }, "detail": { "type": "string" } },
+              "properties": { "key": { "type": "string" }, "title": { "type": "string" }, "kind": { "type": "string" }, "detail": { "type": "string" }, "state": { "type": "object", "description": "How it stands, in a word or two.", "properties": { "label": { "type": "string" }, "tone": { "type": "string", "enum": ["neutral", "ok", "progress", "warn"] } }, "required": ["label"] }, "facts": { "type": "array", "maxItems": 4, "description": "A few plain things about it, for its preview.", "items": { "type": "object", "properties": { "label": { "type": "string" }, "value": { "type": "string" } }, "required": ["label", "value"] } } },
               "required": ["key", "title", "kind"]
             }
           }
@@ -2163,7 +2163,7 @@
       "key": "labsTaskLine",
       "type": "boolean",
       "title": "Labs: One line as a task",
-      "description": "Type a new task the way you would say it, such as “Write the launch post, 2 hours tomorrow at 3, due Friday @Asha”. What the end of the line plainly says shows as chips under the box: who has it, when it is due, and a time for it. Take a chip off and its words stay in the title. Enter adds the task with the rest, and puts the time on your Schedule, where only you see it. A time that is taken is said before you press Enter, with the next open one, and one Undo takes both back. Dates that could be two days and names nobody here has stay in the title. English words are read, on this device and with no AI model. Off by default; also in Settings › Advanced › Labs.",
+      "description": "Type a new task the way you would say it, such as “Write the launch post, 2 hours tomorrow at 3, due Friday @Asha”. What the end of the line plainly says shows as chips under the box: who has it, when it is due, a time for it, and “#label” or “!high” for a label or the board’s Priority field. Take a chip off and its words stay in the title. Enter adds the task with the rest, and puts the time on your Schedule, where only you see it. A time that is taken is said before you press Enter, with the next open one, and one Undo takes both back. Dates that could be two days and names nobody here has stay in the title. English words are read, on this device and with no AI model. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {

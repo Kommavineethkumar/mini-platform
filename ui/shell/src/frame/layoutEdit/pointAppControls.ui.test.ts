@@ -15,6 +15,8 @@ import { pointPhase, pointUndo, resetPointForTests, startPointing } from "./poin
 import { resetPointFrameForTests } from "./pointFrame";
 import { GUARD_WORDS, HELD_SETTINGS, appControlKind, appPartValues, controlValue, heldReason, heldWords, resetPointAppControlsForTests, valueWords } from "./pointAppControls";
 import PointOverlay from "./PointOverlay";
+import { PointHost } from "./LayoutEditHost";
+import { POINT_COMMAND, POINT_COMMANDS } from "./pointCommands";
 
 vi.mock("../../api/client", async (orig) => {
   const m = await orig<typeof import("../../api/client")>();
@@ -107,6 +109,10 @@ async function openAppPart(appId: string) {
   setup(appId);
   act(() => { expect(startPointing()).toBe(true); render(h(PointOverlay, {}), root); });
   await flush();
+  return pickAppPart(appId);
+}
+
+async function pickAppPart(appId: string) {
   pointerAt("pointermove", 340, 120);
   const ask = must(sent(win).filter((m) => m.type === "point.at").at(-1));
   say(win, { type: "point.part", seq: ask.seq, part: PARTS[appId] });
@@ -270,6 +276,101 @@ describe("Undo checks what is saved now", () => {
     await flush();
   };
 
+  it.each(["saved", "refused"])("a delayed save (%s) cannot take over a reopened Notes panel", async (result) => {
+    const first = await openAppPart(NOTES);
+    let finish = () => {};
+    saveMock.mockImplementationOnce(async () => {
+      const receipt = { ...stored, sort: "title" };
+      if (result === "saved") stored.sort = "title";
+      await new Promise<void>((resolve) => { finish = resolve; });
+      if (result === "refused") throw new Error("offline");
+      return receipt;
+    });
+    await pickSort(first, "title");
+    expect(sortSel(first).disabled).toBe(true);
+    key("Escape");
+    await flush();
+    expect(pointPhase.value).toBe("pointing");
+    const next = await pickAppPart(NOTES);
+    const start = result === "saved" ? "title" : "recent";
+    expect(sortSel(next).value).toBe(start);
+    let finishNext = () => {};
+    saveMock.mockImplementationOnce(async () => {
+      await new Promise<void>((resolve) => { finishNext = resolve; });
+      stored.sort = "created";
+      return { ...stored };
+    });
+    await pickSort(next, "created");
+    expect(sortSel(next).disabled).toBe(true);
+    finish();
+    await flush();
+    expect(pointUndo.value).toEqual([]);
+    expect(sortSel(next).disabled).toBe(true);
+    expect(appPartValues.value?.values.sort).toBe(start);
+    finishNext();
+    await flush();
+    expect(sortSel(next).disabled).toBe(false);
+    expect(sortSel(next).value).toBe("created");
+    expect(pointUndo.value.map((c) => c.was)).toEqual([start]);
+    key("z", { metaKey: true });
+    await flush();
+    expect(stored.sort).toBe(start);
+    expect(saveMock).toHaveBeenCalledTimes(3);
+  });
+
+  it("leaves the new Notes value and its Undo alone when an earlier receipt arrives last", async () => {
+    const first = await openAppPart(NOTES);
+    let finish = () => {};
+    saveMock.mockImplementationOnce(async () => {
+      stored.sort = "title";
+      const receipt = { ...stored };
+      await new Promise<void>((resolve) => { finish = resolve; });
+      return receipt;
+    });
+    await pickSort(first, "title");
+    key("Escape");
+    await flush();
+    const next = await pickAppPart(NOTES);
+    expect(sortSel(next).value).toBe("title");
+    await pickSort(next, "created");
+    finish();
+    await flush();
+    expect(sortSel(next).value).toBe("created");
+    expect(pointUndo.value.map((c) => c.was)).toEqual(["title"]);
+    key("z", { metaKey: true });
+    await flush();
+    expect(stored.sort).toBe("title");
+  });
+
+  it.each(["saved", "refused"])("a delayed Undo check (%s) retires when Notes is reopened", async (result) => {
+    const first = await openAppPart(NOTES);
+    await pickSort(first, "title");
+    let finish = () => {};
+    settingsMock.mockImplementationOnce(async () => {
+      const snapshot = { ...stored };
+      await new Promise<void>((resolve) => { finish = resolve; });
+      if (result === "refused") throw new Error("offline");
+      return snapshot;
+    });
+    key("z", { metaKey: true });
+    await flush();
+    expect(sortSel(first).disabled).toBe(true);
+    key("Escape");
+    await flush();
+    const next = await pickAppPart(NOTES);
+    await pickSort(next, "created");
+    finish();
+    await flush();
+    expect(saveMock).toHaveBeenCalledTimes(2);
+    expect(stored.sort).toBe("created");
+    expect(sortSel(next).value).toBe("created");
+    expect(next.querySelector("[data-point-note]")).toBeNull();
+    expect(pointUndo.value.map((c) => c.was)).toEqual(["title"]);
+    key("z", { metaKey: true });
+    await flush();
+    expect(stored.sort).toBe("title");
+  });
+
   it("a value changed somewhere else since is left as it is, and the panel says so", async () => {
     const panel = await openAppPart(NOTES);
     await pickSort(panel, "title");
@@ -388,5 +489,78 @@ describe("held settings in the panel", () => {
     labPointLive.value = false;
     const panel = await openAppPart(BROWSER);
     expect(panel.querySelector("[data-point-held]")).toBeNull();
+  });
+});
+
+describe("the Agent's pointing visit needs the Point Lab", () => {
+  const posted = (type: string) => sent(win).filter((m) => m.type === type);
+  const begin = () => act(() => { must(POINT_COMMANDS[POINT_COMMAND])(); });
+  const ready = async () => {
+    await vi.waitFor(() => expect(q(".pt")).not.toBeNull());
+    await flush();
+  };
+
+  it.each(["pointer", "keyboard"] as const)("does not accept a previous Agent %s reply after the Point Lab is restored", async (via) => {
+    setup(AGENT);
+    act(() => { route.value = ""; render(h(PointHost, {}), root); });
+    const previousRoute = route.value;
+    const current = must(PARTS[AGENT]);
+    const old = { ...current, id: "previous-tools", label: "Previous message tools" };
+    const askType = via === "pointer" ? "point.at" : "point.list";
+    const lastAsk = () => must(posted(askType).at(-1));
+    const take = (seq: unknown, part: unknown) => say(win, via === "pointer"
+      ? { type: "point.part", seq, part }
+      : { type: "point.parts", seq, parts: [part] });
+
+    begin();
+    await ready();
+    if (via === "pointer") pointerAt("pointermove", 340, 120);
+    const before = lastAsk();
+    const count = posted(askType).length;
+
+    act(() => { labPoint.value = false; });
+    await vi.waitFor(() => expect(pointPhase.value).toBe("off"));
+    begin();
+    await flush();
+    expect(q(".pt")).toBeNull();
+    expect(posted(askType)).toHaveLength(count);
+    expect(route.value).toBe(previousRoute);
+    expect(labPointLive.value).toBe(true);
+
+    act(() => { labPoint.value = true; });
+    await flush();
+    expect(q(".pt")).toBeNull(); // restoring a preference does not itself start Pointing
+    begin();
+    await ready();
+    if (via === "pointer") pointerAt("pointermove", 340, 120);
+    const fresh = lastAsk();
+    expect(fresh.seq).not.toBe(before.seq);
+
+    take(before.seq, old);
+    await flush();
+    if (via === "pointer") expect(q(".pt-tag")?.textContent).not.toContain("Previous message tools");
+    else expect(q(".pt-map")?.getAttribute("data-parts")).toBe("1");
+    expect(route.value).toBe(previousRoute);
+
+    // A reply to an earlier ask from this visit still counts while a newer ask is pending.
+    if (via === "pointer") pointerAt("pointermove", 341, 121);
+    else key("Tab");
+    expect(lastAsk().seq).not.toBe(fresh.seq);
+    take(fresh.seq, current);
+    await flush();
+    if (via === "pointer") pointerAt("pointerdown", 341, 121);
+    else { key("Tab"); key("Enter"); }
+    await flush();
+    const panel = must(q<HTMLElement>('.pt-panel[data-point-app="dev.mini.agent"]'));
+    expect(panel.textContent).toContain("Message box toolbar settings");
+    expect(panel.querySelector("select, [role='switch']")).toBeNull();
+    expect(panel.querySelector('[data-point-held="agent"]')).not.toBeNull();
+    expect(route.value).toBe(previousRoute);
+    act(() => { must(panel.querySelector<HTMLButtonElement>('button[data-point-setting="defaultMode"]')).click(); });
+    expect(route.value).toBe(`library/app/${AGENT}`);
+    expect(settingsMock).not.toHaveBeenCalled();
+    expect(saveMock).not.toHaveBeenCalled();
+    expect(stored.defaultMode).toBe("ask");
+    expect(labPointLive.value).toBe(true);
   });
 });

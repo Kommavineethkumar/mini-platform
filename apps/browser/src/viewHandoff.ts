@@ -208,6 +208,10 @@ async function applyViewParams(given: Record<string, unknown>, opts: HandoffMeta
     if (!opts.resume && !(await reopenClosedTab())) opts.say?.("There is no closed tab to bring back.");
     return;
   }
+  if ((params.open === "apis" || typeof params.api === "string") && params.tabId === undefined && params.url === undefined) {
+    if (!opts.resume) await (await import("./websiteApi")).openApis(typeof params.api === "string" ? params.api : undefined);
+    return;
+  }
   // Website data: a widget, the top bar's entry or an app leads to the list, or to one of them.
   if ((params.open === "data" || typeof params.data === "string") && params.tabId === undefined && params.url === undefined) {
     if (!opts.resume) await (await import("./websiteData")).openData(typeof params.data === "string" ? params.data : undefined);

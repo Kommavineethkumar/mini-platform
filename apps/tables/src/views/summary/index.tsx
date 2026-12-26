@@ -3,10 +3,11 @@
 // changes nothing in the table: pressing a figure keeps its rows and shows them there.
 import { Button, Icon } from "@mini/kit";
 import type { Filter } from "@mini/tables";
-import { cross, type CrossLine, leftOf } from "@mini/tables/ask";
+import { cross, type CrossLine, keep, leftOf } from "@mini/tables/ask";
 import { leftWords } from "@mini/tables/view";
 import { useMemo } from "preact/hooks";
 import { has } from "../../asking";
+import { comeTo } from "../come";
 import { TABLE } from "../look";
 import type { ViewProps } from "../registry";
 import { type Asked, byOf, type Col, colsIn, isOpen, linesOf, pack, readAsked, startOn, STEPS } from "./asked";
@@ -35,10 +36,19 @@ export function SummaryView({ desk, file, view, set, onSet, onRow }: ViewProps) 
   const fold = (line: CrossLine) => { const { all, but } = asked.folded, next = but.includes(line.label) ? but.filter((l) => l !== line.label) : [...but, line.label].slice(-MOST_BUT); onSet({ folded: next.length || all ? { all, but: next } : undefined }); };
   const show = (line: CrossLine, col: Col) => {
     const f = x.ask.figures[col.figure], more: Filter[] = x.filters(line, col.c).filter((c) => !has(view.only, c)), before = view.only;
+    // "The 5 highest" of fewer rows are other ones, and so may be a group of an answer: there the first of the rows is shown among them.
+    if (more.length && view.asked && (view.asked.pick || view.asked.groupsWhere || (view.chosen && view.chosen !== "all"))) { const those = new Set(keep(shown, more)); onRow(rows.find((r) => those.has(r)) ?? rows[0], f.measure.of === "rows" ? undefined : f.measure.column); return; }
     if (more.length) desk.setOnly([...before, ...more]);
+    const sheet = file.sheet, wide = shown.columns.length, after = JSON.stringify(desk.view()?.only);
     const now = desk.view(), said = [line.a < 0 ? "" : line.b < 0 ? "" : x.first.find((l) => l.a === line.a)?.label, line.a < 0 ? "" : line.label, col.c < 0 ? "" : x.acrossLabel(col.c)].filter(Boolean).join(", ");
     onRow(now?.rows[0] ?? 0, f.measure.of === "rows" ? undefined : f.measure.column);
-    if (more.length) desk.said(`Showing only the rows of ${said.length > 60 ? `${said.slice(0, 59)}…` : said}`, "Back to the summary", () => { if (desk.view() !== view) return; desk.setOnly(before); desk.setLook("summary"); });
+    if (more.length) desk.said(`Showing only the rows of ${said.length > 60 ? `${said.slice(0, 59)}…` : said}`, "Back to the summary", () => { void comeTo(desk, file, sheet).then((there) => {
+      const v = desk.view();
+      if (!there || !v) return;
+      // Conditions that were changed since are the person's own, and so are the columns.
+      if (JSON.stringify(v.only) === after && v.shown.columns.length === wide) desk.setOnly(before);
+      desk.setLook("summary");
+    }); });
   };
   const { across } = asked, step = across?.every, coarser = step && x.acrossAll > x.across.length ? STEPS[STEPS.findIndex((s) => s.value === step) + 1] : undefined, two = asked.rows.length > 1;
   const closed = two && x.first.every((l) => !l.n || !isOpen(asked.folded, l.label)), mixed = asked.figures.some((f, i) => f.part && x.mixed(i));

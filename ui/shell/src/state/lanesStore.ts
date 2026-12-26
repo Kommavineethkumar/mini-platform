@@ -278,9 +278,13 @@ export function dropIntoLane(roomId: string, e: SbEntry, laneId: string, beforeK
 
 // ---------------------------------------------------------------- a room you are not in, as lanes (read only)
 
-/** The room (not the one you are in) whose lanes are shown read only under the rooms list, or null. */
-export const lanesPeek = signal<string | null>(null);
-/** That room and its items in its lanes, or null (lab off, no such room, or it is the room you are in). */
+/** Room ids are local to a workspace; the read-only preview belongs to the workspace that opened it. */
+const peekTarget = signal<{ room: string; workspace: string } | null>(null);
+export const lanesPeek = computed(() => {
+  const target = peekTarget.value;
+  return target && target.workspace === activeWorkspaceId.value ? target.room : null;
+});
+/** The previewed room and its items, or null (lab off, no such room, or it is the room you are in). */
 export const peekedLanes = computed<{ room: Room; peek: RoomPeek } | null>(() => {
   const id = lanesPeek.value;
   if (!id || !labLanes.value) return null;
@@ -289,10 +293,11 @@ export const peekedLanes = computed<{ room: Room; peek: RoomPeek } | null>(() =>
   const live = roomEntries.value;
   return { room, peek: peekLanes(room, live, pilesOf(live, appName).piles, horizontalTabApps.value) };
 });
-// Turning the lab off puts everything back; entering the room shown (or deleting it) closes it.
+// A workspace switch, disabling the lab, entering the room shown, or deleting it closes the preview.
 effect(() => {
-  const id = lanesPeek.value;
-  if (id && (!labLanes.value || currentRoom.value?.id === id || !roomsState.value.rooms.some((r) => r.id === id))) lanesPeek.value = null;
+  const target = peekTarget.value;
+  if (target && (target.workspace !== activeWorkspaceId.value || !labLanes.value ||
+    currentRoom.value?.id === target.room || !roomsState.value.rooms.some((r) => r.id === target.room))) hidePeek();
 });
 
 /** Show a room you are not in as lanes (read only), or hide it when it is already shown. True when it is shown now. */
@@ -302,12 +307,12 @@ export function togglePeek(roomId: string): boolean {
   const room = roomById(roomId);
   if (!room) return false;
   if (room.id === currentRoom.peek()?.id) { announce(`You are in ${room.name}: its lanes are above.`); return false; }
-  lanesPeek.value = roomId;
+  peekTarget.value = { room: roomId, workspace: activeWorkspaceId.peek() };
   const p = peekedLanes.peek()?.peek;
   announce(p ? `${room.name} as lanes, read only: ${p.open} open, ${p.closed} not open` : `${room.name} as lanes, read only`);
   return true;
 }
-export function hidePeek() { lanesPeek.value = null; }
+export function hidePeek() { peekTarget.value = null; }
 
 /**
  * Open an item from a room you are not in: enter that room first (its arrangement comes back on screen as you left it),

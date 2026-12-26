@@ -65,7 +65,7 @@ import { openWhoSees, seeSheet } from "../state/whoCanSeeStore";
 import { knownWords } from "@mini/types/wordMarks";
 import { peopleOnItems } from "../state/itemPeople";
 import { askShared, sharedDid, sharedForgot, sharedGone, sharedInfoOf, sharedSaid, sharedViews } from "../state/sharedItems";
-import { linkableSaid } from "../state/linkedItems";
+import { linkableOf, linkableSaid, openLinkedSheet } from "../state/linkedItems";
 import { onRenewTokens } from "../state/frameTokens";
 import { FrameToken } from "./frameToken";
 import { frameHidden } from "./focusKeeper";
@@ -751,6 +751,11 @@ function BoundAppFrame({ item, app, context, hidden, slotOverride, layered, surf
         case "shared.linkable":
           linkableSaid(it.id, msg.item && { ...msg.item, appId: a.id, context: reg.ctx.context });
           break;
+        case "shared.linked": { // as `shared.ask`: a hidden view opens nothing
+          const v = hid ? null : linkableOf(it.id);
+          if (v) openLinkedSheet(v, msg.add);
+          break;
+        }
         case "shared.did": // also from a view just put aside: its save can end after that
           sharedDid(it.id, msg.words, msg.item && { ...msg.item, appId: a.id, viewId: it.viewId, bound: msg.whole && reg.ctx.context ? { ...reg.ctx.context, project: undefined } : reg.ctx.context });
           break;

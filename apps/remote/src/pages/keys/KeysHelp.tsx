@@ -9,7 +9,7 @@ export function KeysHelp({ example, onClose }: { /** The name of one of their bu
       <ul class="kh-list">
         <li><Icon name="search" size={16} /><div><p>Open Mini's command bar and type a button's name{example ? <>, such as <strong>{example}</strong></> : ""}.</p><p>You see what it does first. Return runs it.</p></div></li>
         <li><Icon name="dock" size={16} /><div><p>Type <strong>My buttons</strong> there to see them all.</p><p>Pick one with the arrow keys.</p></div></li>
-        <li><Icon name="keyboard" size={16} /><div><p>To give that list a key, select <strong>My buttons</strong> in the command bar, open its actions, and choose <strong>Set a keyboard shortcut</strong>.</p><p>Mini tells you when something else has that key. You can change it later in Settings › Shortcuts.</p></div></li>
+        <li><Icon name="keyboard" size={16} /><div><p>To give that list a key, select <strong>My buttons</strong> in the command bar, open its actions, and choose <strong>Set a keyboard shortcut</strong>.</p><p>Mini tells you when something else has that key. You can change it later in Settings › General › Shortcuts.</p></div></li>
       </ul>
     </Dialog>
   );

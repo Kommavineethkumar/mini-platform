@@ -89,6 +89,6 @@ it("core pages come back by their title, and a page that no longer exists does n
 it("a recent brings its view back into the pane", () => {
   recents.value = [{ appId: "dev.mini.notes", viewId: "main" }];
   act(() => render(h(Panes, {}), root));
-  act(() => { recent()?.querySelector<HTMLButtonElement>("button")?.click(); });
+  act(() => { recent()?.querySelector<HTMLButtonElement>(".home-row")?.click(); });
   expect(layout.value.items.map((i) => i.appId)).toEqual(["dev.mini.notes"]);
 });

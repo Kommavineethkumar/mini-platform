@@ -1230,6 +1230,12 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .known .todo-problem { margin: 0; color: var(--danger-ink); font-size: var(--fs-sm); overflow-wrap: anywhere; }
 @media (forced-colors: active) { .schedule-app .ev.proposed .ev-body { border-color: Highlight; } }
 
+/* ---------------------------------------------------------------- plans that move with the day (Labs: labsPlansMove), above Week and Day */
+.schedule-app .shift-box { flex: none; min-width: 0; }
+.schedule-app .shift { display: flex; flex-direction: column; border-bottom: 1px solid var(--hair); outline: none; }
+.schedule-app .shift-line { border-bottom: 0; }
+.schedule-app .shift-note { color: var(--ink2); }
+
 /* ---------------------------------------------------------------- room for titles */
 /* A title takes the lines its event has room for (WeekGrid sets how many). In a narrow column it has them all: where the
    event stands says when it is, and its label says the rest. */

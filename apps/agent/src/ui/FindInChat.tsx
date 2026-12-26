@@ -3,13 +3,18 @@ import { glide } from "./motion";
 import type { RefObject } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { ConvItem, Run } from "../core/types";
+import { takeThread } from "./chatPlace";
 import { messageBox } from "./keyFocus";
 import { REVEAL_ITEM } from "./scrollItem";
 
 /** The window event that opens Find in this chat (the palette's command sends it). */
 export const FIND_OPEN_EVENT = "ag-find-in-chat";
 /** Ask the open chat to show its find bar. */
-export const openFindInChat = () => window.dispatchEvent(new Event(FIND_OPEN_EVENT));
+export const openFindInChat = (at?: FindAt) => window.dispatchEvent(new CustomEvent(FIND_OPEN_EVENT, { detail: at }));
+/** How long the words of a result are looked for in a chat that is still being drawn. */
+const LANDING_TRIES = 20, LANDING_WAIT_MS = 120;
+/** Words to look for from the start, and the message to stand at: a result of the search over all chats. */
+export interface FindAt { query: string; item: string }
 
 /** Whether a key press lands in something that takes text, where "/" is typed rather than a shortcut. */
 export function typingIn(el: Element | null): boolean {
@@ -99,15 +104,29 @@ function countIn(text: string, query: string): number {
 }
 
 /** Brings the words themselves to the middle of the thread, and into the part of a wide code block or table that shows. */
-function showWords(thread: HTMLElement | null, hit: Hit): void {
+function showWords(thread: HTMLElement | null, hit: Hit, /** The chat was just opened for this: there at once, and it stays there. */ landing = false): void {
   const at = hit.range?.getBoundingClientRect?.();
   if (!thread || !at?.height) { hit.el?.scrollIntoView?.({ block: "center", behavior: glide() }); return; }
   const view = thread.getBoundingClientRect();
-  thread.scrollTo?.({ top: thread.scrollTop + at.top - view.top - (view.height - at.height) / 2, behavior: glide() });
+  const top = thread.scrollTop + at.top - view.top - (view.height - at.height) / 2;
+  if (landing) takeThread(thread, top); else thread.scrollTo?.({ top, behavior: glide() });
   const wide = hit.range?.startContainer.parentElement?.closest<HTMLElement>(".md-pre, .md-table-wrap");
   if (!wide) return;
   const box = wide.getBoundingClientRect();
   if (at.left < box.left || at.right > box.right) wide.scrollLeft += at.left - box.left - box.width / 3;
+}
+
+/** Where the matches on screen stand along the thread, as marks beside its scrollbar: 0 is the top, 1 the end. One for matches that would draw over each other. */
+export function marksOf(thread: HTMLElement | null, hits: readonly Hit[], at: number): { top: number; now: boolean }[] {
+  if (!thread?.scrollHeight || thread.scrollHeight <= thread.clientHeight + 1) return [];
+  const from = thread.getBoundingClientRect().top - thread.scrollTop, out = new Map<number, boolean>();
+  hits.forEach((h, i) => {
+    const box = h.range?.getBoundingClientRect?.() ?? h.el?.getBoundingClientRect();
+    if (!box) return;
+    const top = Math.round(((box.top - from) / thread.scrollHeight) * 250) / 250;
+    if (top >= 0 && top <= 1) out.set(top, (out.get(top) ?? false) || i === at);
+  });
+  return [...out].map(([top, now]) => ({ top, now }));
 }
 
 /** "2 of 5", "No matches", or nothing before a query is typed. */
@@ -120,7 +139,9 @@ export function hitLine(query: string, at: number, total: number): string {
 function Leaves({ bar }: { bar: RefObject<HTMLElement> }) { useExit(bar); return null; }
 
 /** Find in this chat: a pill search over the thread, opened with Mod+F, or with "/" outside the message box. Enter and Shift+Enter step through matches; Escape closes. */
-export function FindInChat({ target, chatId, rest }: { target: () => HTMLElement | null; chatId: string;
+export function FindInChat({ target, chatId, rest, onAll }: { target: () => HTMLElement | null; chatId: string;
+  /** Look for the same in every chat. */
+  onAll?: ((query: string) => void) | undefined;
   /** A long chat's items in order, and the words of those not mounted (`key` changes with them). A match there is mounted when the person goes to it. */
   rest?: { key: string; ids: () => string[]; texts: () => EarlierText[] } | undefined }) {
   const [open, setOpen] = useState(false);
@@ -139,11 +160,19 @@ export function FindInChat({ target, chatId, rest }: { target: () => HTMLElement
 
   /** Counts how often it was asked for: again while it is open, the field takes the keyboard with its words selected. */
   const [shown, setShown] = useState(0);
+  /** Counts the results of another search that were opened here, so that one with the same words is gone to as well. */
+  const [landed, setLanded] = useState(0);
+  const landing = useRef(false), tries = useRef(0);
   useEffect(() => { if (shown) { input.current?.focus(); input.current?.select(); } }, [shown]);
 
   useEffect(() => { setOpen(false); setQuery(""); }, [chatId]);
   useEffect(() => {
-    const show = () => { setOpen(true); setShown((n) => n + 1); };
+    const show = (e?: Event) => {
+      const at = (e as CustomEvent<FindAt | undefined> | undefined)?.detail;
+      if (at?.query) { asked.current = { id: at.item, n: 0 }; setQuery(at.query); setWho("all"); landing.current = true; tries.current = 0; setLanded((n) => n + 1); }
+      setOpen(true);
+      setShown((n) => n + 1);
+    };
     const key = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.isComposing || e.altKey) return;
       // Find's own keys on every computer work from the message box too; "/" is typed there, so it is a shortcut only outside it.
@@ -174,24 +203,38 @@ export function FindInChat({ target, chatId, rest }: { target: () => HTMLElement
     // More of the chat was mounted for a match: the same match stays the one shown.
     const was = asked.current;
     asked.current = null;
+    // A chat that was just opened may still be drawing its answers: the words are looked for again for a moment before it says none.
+    if (landing.current && was && !found.some((h) => h.id === was.id) && tries.current++ < LANDING_TRIES) {
+      asked.current = was;
+      const wait = setTimeout(() => setLanded((n) => n + 1), LANDING_WAIT_MS);
+      return () => clearTimeout(wait);
+    }
+    tries.current = 0;
+    if (was && !found.some((h) => h.id === was.id)) landing.current = false;
     const same = was ? Math.max(found.findIndex((h) => h.id === was.id && h.n === was.n), found.findIndex((h) => h.id === was.id)) : -1;
     setHits(found);
     // The first match on screen; with none there, the nearest earlier one.
     const first = found.findIndex((h) => h.el);
     setAt(same >= 0 ? same : first >= 0 ? first : Math.max(0, found.length - 1));
     setTotal(open && root ? texts.length + root.querySelectorAll("[data-item]").length : 0);
-  }, [open, query, who, target, rest?.key]);
+  }, [open, query, who, target, rest?.key, landed]);
 
   useEffect(() => {
     const cur = hits[at];
     const shown = new Set(hits.flatMap((h) => h.el ?? []));
     for (const el of shown) el.setAttribute("data-find-hit", el === cur?.el ? "current" : "");
-    if (cur?.el) showWords(target(), cur);
+    // What was opened for these words is mounted now. Its rows settle in a moment, so the words are gone to once more.
+    let again: ReturnType<typeof setTimeout> | undefined;
+    if (cur?.el && landing.current) {
+      landing.current = false;
+      showWords(target(), cur, true);
+      again = setTimeout(() => showWords(target(), cur, true), 160);
+    } else if (cur?.el) showWords(target(), cur);
     else if (cur) {
       asked.current = cur;
       document.dispatchEvent(new CustomEvent(REVEAL_ITEM, { detail: cur.id, cancelable: true }));
     }
-    return () => { for (const el of shown) el.removeAttribute("data-find-hit"); };
+    return () => { clearTimeout(again); for (const el of shown) el.removeAttribute("data-find-hit"); };
   }, [hits, at]);
 
   // Paint the matched words where the browser can (CSS Custom Highlight API); elsewhere the outline on the current item is enough.
@@ -205,17 +248,30 @@ export function FindInChat({ target, chatId, rest }: { target: () => HTMLElement
     return () => { api.delete("ag-find"); api.delete("ag-find-now"); };
   }, [hits, at]);
 
+  // The marks are placed after the thread is laid out, and again when its size changes.
+  const [marks, setMarks] = useState<{ list: ReturnType<typeof marksOf>; top: number; height: number }>();
+  useEffect(() => {
+    const thread = target();
+    if (!open || !thread || !hits.length) { setMarks(undefined); return; }
+    const place = () => setMarks({ list: marksOf(thread, hits, at), top: thread.offsetTop, height: thread.clientHeight });
+    const frame = requestAnimationFrame(place);
+    window.addEventListener("resize", place);
+    return () => { cancelAnimationFrame(frame); window.removeEventListener("resize", place); };
+  }, [open, hits, at, target]);
+
   if (!open) return null;
   const step = (by: number) => { if (hits.length) setAt((i) => (i + by + hits.length) % hits.length); };
   // The bar goes with the keyboard in it: typing goes on in the message box.
   const close = () => { if (bar.current?.contains(document.activeElement)) messageBox()?.focus({ preventScroll: true }); setOpen(false); setQuery(""); setWho("all"); };
-  const line = hitLine(query, at, hits.length);
+  const line = landing.current && !hits.length ? "" : hitLine(query, at, hits.length);
   return (
+    <>
+    {marks && marks.list.length > 0 && <div class="ag-find-marks" aria-hidden="true" style={{ top: marks.top, height: marks.height }}>{marks.list.map((m) => <i key={m.top} data-now={m.now ? "" : undefined} style={{ top: `${m.top * 100}%` }} />)}</div>}
     <div ref={bar} class="ag-find" role="search" aria-label="Find in this chat" onKeyDown={(e) => { if (e.key === "Escape" && !e.defaultPrevented && !e.isComposing) { e.preventDefault(); e.stopPropagation(); close(); } }}>
       <Leaves bar={bar} />
       <Icon name="search" size={14} />
       <input ref={input} class="ag-find-input" type="search" aria-label="Find in this chat" placeholder={findPlaceholder(total)} value={query}
-        onInput={(e) => setQuery(e.currentTarget.value)}
+        onInput={(e) => { landing.current = false; setQuery(e.currentTarget.value); }}
         onKeyDown={(e) => {
           if (e.isComposing) return;
           if (e.key === "Escape") { e.preventDefault(); close(); }
@@ -240,7 +296,9 @@ export function FindInChat({ target, chatId, rest }: { target: () => HTMLElement
       {line && <span class={`ag-find-count${hits.length ? "" : " none"}`} role="status">{line}</span>}
       <IconButton icon="up" size={14} label="Previous match" disabled={hits.length < 2} onClick={() => step(-1)} />
       <IconButton icon="down" size={14} label="Next match" disabled={hits.length < 2} onClick={() => step(1)} />
+      {onAll && <IconButton icon="layers" size={14} label="Search all chats" onClick={() => onAll(query.trim())} />}
       <IconButton icon="x" size={14} label="Close find" onClick={close} />
     </div>
+    </>
   );
 }

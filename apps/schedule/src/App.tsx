@@ -4,7 +4,7 @@
 // with personal scope, which never leaves the device in any workspace. The views draw occurrences (a series expanded
 // into the days it falls on), with other apps' dates beside them.
 import type { ComponentChildren } from "preact";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { CollabConflictError, mini, type CollabRoom, type MiniCollab } from "@mini/sdk";
 import { type BroughtFile, onBroughtFiles } from "@mini/sdk/broughtFile";
 import { DATES_LIMITS } from "@mini/sdk/dates";
@@ -51,6 +51,9 @@ import { FitLine, FitPanel, PANEL_NARROW, TaskBlockMore, fitLineSays } from "./F
 import { write, type Change, type Written } from "./fitWrites";
 import { RestLine, RestPanel, toRow } from "./RestPanel";
 import { useRestOfDay } from "./useRestOfDay";
+import { usePlansMove } from "./usePlansMove";
+import { PlansMoveLine } from "./PlansMoveLine";
+import { useBoardTasks } from "./useBoardTasks";
 import { NoteTodos, todosSaid } from "./NoteTodos";
 import { FIT_DAYS } from "./fitTasks";
 import { ghostKey, isGhost, useFitTasks } from "./useFitTasks";
@@ -107,7 +110,7 @@ import { WeekGrid, type WeekGridProps } from "./WeekGrid";
 import { LateLine, RepliesFailed, WhoIsComing, askedOf, useReplies, type Asked } from "./RepliesView";
 import { AskTimesDialog, WhichTimeDialog, WhichTimeLine, useWhichTime } from "./WhichTimeView";
 import { inTheWay, marksOf, type TimeMark } from "./whichTime";
-import { CANT, askWords, hasOthers, type Turnout } from "./replies";
+import { CANT, isOut, askWords, hasOthers, type Turnout } from "./replies";
 import { countedKeys, placeSig } from "./gridMotion";
 import { copyDraft } from "./copyEvent";
 import { TemplatesDialog } from "./TemplatesDialog";
@@ -1223,6 +1226,19 @@ export function App() {
   // What does not fit today looks for a time in the weeks ahead.
   useEffect(() => { setLooking(rest.open ? { start: todayStart, end: addDays(todayStart, 42) } : null); }, [rest.open]);
   const closeRest = () => { rest.close(); requestAnimationFrame(() => (document.querySelector<HTMLElement>(".schedule-app .rest-line button") ?? moreWrap.current?.querySelector("button"))?.focus({ preventScroll: true })); };
+  // "Plans that move with the day" (Labs, usePlansMove.ts): in the last working hour, what did not happen today. Running late is the lab above.
+  const plansOn = labs.plansMove && fitWhere !== null;
+  const plansBoard = useBoardTasks(plansOn && !labs.fitTasks && room && ownsOverlayRoom() ? room.scope.key : null);
+  const notComing = useCallback((o: Occurrence) => isOut(replies.turnout(askedOf(o))), [replies.turnout]);
+  const plans = usePlansMove({
+    on: plansOn, place: room && ownsOverlayRoom() ? room.scope.key : null, stored, allMine: room?.scope.kind === "personal", now, hour12, hours: hours ?? undefined,
+    ready: rs.status !== "loading" && (privateRoom === null ? privateRecovery !== "loading" : ps.status !== "loading") && (labs.fitTasks || plansBoard.state !== "loading"),
+    tasks: labs.fitTasks ? fit.tasks : plansBoard.tasks, alsoTaken: alsoTaken.current, out: notComing,
+    shown: view === "week" || view === "day", today: (view === "week" || view === "day") && days.includes(todayStart),
+    me: { id: room?.scope.self?.id ?? "me", name: room?.scope.self?.name ?? "You" },
+    roomNow: () => (ownsOverlayRoom() ? fitWhere === "private" ? privateRef.current : fitWhere === "room" ? roomRef.current : null : null),
+    onShowDay: setAnchor, onWritten: (written, said) => fitWritten.current(written, said),
+  });
   /** The window whose menu marked its days a moment ago. */
   const tickedIn = useRef<Open | null>(null);
   const closeFit = () => { fit.setOpen(false); requestAnimationFrame(() => (document.querySelector<HTMLElement>(".schedule-app .fit-line button") ?? moreWrap.current?.querySelector("button"))?.focus({ preventScroll: true })); };
@@ -3185,17 +3201,20 @@ export function App() {
   const landedSays = !awaySays && !restOpen && (view === "week" || view === "day") && landed.moves.length > 0 && !moved && !blocksNow && !someoneAsks && elsewhereFound.length === 0 && !(fitShown && (fit.open || fit.proposals.length > 0));
   // "Move the rest of the day" (Labs): only where today is on screen, and after a meeting that landed on planned time.
   const restLine = restShown && !awaySays && !landedSays && !moved && !blocksNow && !someoneAsks && elsewhereFound.length === 0 && !(fitShown && (fit.open || fit.proposals.length > 0)) ? rest.line : null;
-  const fitSays = fitShown && !awaySays && !landedSays && !restLine && !restOpen && !fit.open && eventsRead && elsewhereFound.length === 0 && (!someoneAsks || fit.proposals.length > 0) ? fitLineSays(fit, now, fitWeek) : null;
-  const spentSays = onGrid && !awaySays && spent.line.length > 0 && !landedSays && !restLine && !restOpen && !fitSays && !moved && !blocksNow && !someoneAsks && elsewhereFound.length === 0 && !(fitShown && fit.open);
-  const lineTaken = awaySays !== null || someoneAsks || elsewhereFound.length > 0 || (fitShown && fit.open) || landedSays || restLine !== null || restOpen || fitSays !== null || spentSays;
+  // "Plans that move with the day" (Labs): what did not happen today, after those two and before the tasks with no time.
+  const missedSays = plans.says && !awaySays && !landedSays && !restLine && !restOpen && !moved && !blocksNow && !someoneAsks && elsewhereFound.length === 0 && !(fitShown && (fit.open || fit.proposals.length > 0));
+  const fitSays = fitShown && !awaySays && !landedSays && !restLine && !restOpen && !missedSays && !fit.open && eventsRead && elsewhereFound.length === 0 && (!someoneAsks || fit.proposals.length > 0) ? fitLineSays(fit, now, fitWeek, plans.leftAlone) : null;
+  const spentSays = onGrid && !awaySays && spent.line.length > 0 && !landedSays && !restLine && !restOpen && !missedSays && !fitSays && !moved && !blocksNow && !someoneAsks && elsewhereFound.length === 0 && !(fitShown && fit.open);
+  const lineTaken = awaySays !== null || someoneAsks || elsewhereFound.length > 0 || (fitShown && fit.open) || landedSays || restLine !== null || restOpen || missedSays || fitSays !== null || spentSays;
   const aboveGrid = landedSays ? <LandedLine landed={landed} moves={landed.moves} now={now} hour12={hour12} inSight={(day) => days.includes(day)} />
     : restLine ? <RestLine rest={rest} line={restLine} hour12={hour12} />
+    : missedSays ? <PlansMoveLine plans={plans} now={now} hour12={hour12} />
     : fitSays ? <FitLine fit={fit} says={fitSays} /> : spentSays && <SpentLine use={spent} now={now} hour12={hour12} />;
   const loadsNow = (): WeekGridProps["loads"] => {
     if (!labs.dayLoad || view !== "week" || !eventsRead) return undefined;
     const mine = scope.kind === "personal" ? null : me;
     const all = dayLoads(occurrences, days, mine, now, hours ?? undefined);
-    return { days: all, said: holdShown || awaySays || landedSays || restLine || fitSays || spentSays ? null : weekSaid(all, occurrences, mine, now, hours ?? undefined) };
+    return { days: all, said: holdShown || awaySays || landedSays || restLine || missedSays || fitSays || spentSays ? null : weekSaid(all, occurrences, mine, now, hours ?? undefined) };
   };
 
   /** What the event that is open leads to: a focus block for it, and once it is over the one that follows it (doing.ts). */

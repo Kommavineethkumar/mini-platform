@@ -4,7 +4,7 @@ import { readSmokePass, smokeDoc, type SmokePass } from "../src/core/app/smoke";
 
 const scripts = (doc: string) => [...doc.matchAll(/<script\b(?![^>]*application\/json)[^>]*>([\s\S]*?)<\/script>/g)].map((m) => m[1] ?? "");
 
-export async function runApp(html: string, seed: Record<string, string>, look?: (words: (selector: string) => string | undefined) => void): Promise<SmokePass> {
+export async function runApp(html: string, seed: Record<string, string>, look?: (words: (selector: string) => string | undefined, win: Window) => void): Promise<SmokePass> {
   const win = new Window({ url: "http://localhost:7561/" });
   const sent: unknown[] = [];
   Object.defineProperty(win.HTMLElement.prototype, "clientHeight", { configurable: true, get: () => 40 });
@@ -23,7 +23,7 @@ export async function runApp(html: string, seed: Record<string, string>, look?: 
   }
   // Its records are there a moment after its script ran, and then it draws.
   if (look) await new Promise((r) => setTimeout(r, 20));
-  look?.((selector) => win.document.querySelector(selector)?.textContent);
+  look?.((selector) => win.document.querySelector(selector)?.textContent, win);
   win.dispatchEvent(new win.Event("load"));
   for (let i = 0; i < 400; i++) {
     const got = sent.map((m) => (m as { payload?: unknown }).payload ?? m).map((m) => { try { return readSmokePass(typeof m === "string" ? JSON.parse(m) : m); } catch { return null; } }).find(Boolean);

@@ -422,7 +422,7 @@ export const COMMANDS: Record<string, () => void> = {
   ...TOUR_COMMANDS,
   // Bring something in: a file from this computer, to the app it belongs in (frame/bringIn/).
   ...BRING_COMMANDS,
-  // Say it, see it: the command bar's spoken mode (labs.sayit; frame/sayItCommands.ts).
+  // Spoken commands: the command bar's spoken mode (frame/sayItCommands.ts).
   ...SAYIT_COMMANDS,
   // Recipes by doing: Record, Stop and the draft (labs.recdo; frame/recdoCommands.ts).
   ...RECDO_COMMANDS,
@@ -850,7 +850,7 @@ export function handlePaletteDispatch(payload: Record<string, unknown>): void {
 
 /**
  * Run an app action the way a palette dispatch does: through the host's ordinary path (its rules and approvals apply), told to
- * Recipes by doing, with the usual toasts. Resolves with the host's answer, or null when the call failed. Say it, see it runs its
+ * Recipes by doing, with the usual toasts. Resolves with the host's answer, or null when the call failed. Spoken commands run their
  * Focus block and other plain actions through this too, so it can keep the answer's undo (frame/sayItRun.ts). `asked`: the bar's
  * confirm step ran it, so Recipes by doing keeps it as a step that asks again.
  */

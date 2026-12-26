@@ -18,12 +18,33 @@ function literalMarker(source: string): string | undefined {
   return undefined;
 }
 
+/** The Markdown view also renders quoted fences and open fences at the end of a reply.
+ * The flat extractor below cannot protect those, so leave the original reply on screen. */
+function hasUntrackedFence(markdown: string): boolean {
+  if (!markdown.includes("```")) return false;
+  let open = false;
+  for (const line of markdown.split("\n")) {
+    if (line.startsWith("```")) { open = !open; continue; }
+    if (open) continue;
+    let nested = line;
+    // Match Markdown's quote prefix and its four-level recursion limit.
+    for (let depth = 0; depth < 4; depth++) {
+      const prefix = /^\s{0,3}>\s?/.exec(nested)?.[0];
+      if (!prefix) break;
+      nested = nested.slice(prefix.length);
+      if (nested.startsWith("```")) return true;
+    }
+  }
+  return open;
+}
+
 /**
  * A reply's markdown as the plain words a model shortens, and the code in it that must survive (short blocks and spans).
  * `codeSafe` is false when some code is too long (or too much) to be kept word for word: such a reply is never shortened,
  * because "code stays word for word" cannot be promised for it.
  */
 export function replyForZoom(markdown: string, level: ZoomLevel = "short"): { text: string; keep: string[]; codeSafe: boolean } {
+  if (hasUntrackedFence(markdown)) return { text: markdown, keep: [], codeSafe: false };
   const marker = level === "short" ? literalMarker(markdown) : undefined;
   if (level === "short" && !marker) return { text: markdown, keep: [], codeSafe: false };
   const literals: string[] = [];

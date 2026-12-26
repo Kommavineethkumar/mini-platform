@@ -1,0 +1,33 @@
+/* A command of several steps while they are done, and how it ended (StepsPlace.tsx). */
+.palette .stp { display: flex; flex-direction: column; flex: 1; min-height: 0; outline: none; }
+.stp-gap { flex: 1; }
+.stp-body { gap: var(--sp-4); }
+.stp-top { --stp-tone: var(--accent); display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-3); border-radius: var(--r-xl); background: linear-gradient(120deg, color-mix(in oklab, var(--stp-tone) 18%, transparent), color-mix(in oklab, var(--stp-tone) 5%, transparent) 75%); }
+.stp-top[data-end="ok"] { --stp-tone: var(--ok); }
+.stp-top[data-end="bad"] { --stp-tone: var(--danger); }
+.stp-top[data-end="wait"] { --stp-tone: var(--warn); }
+.stp-mark { position: relative; display: grid; place-items: center; flex: none; width: 46px; height: 46px; border-radius: var(--r-pill); background: var(--stp-tone); color: var(--ground); transition: background var(--dur-fast) var(--ease); }
+.stp-ring { position: absolute; inset: -5px; width: 56px; height: 56px; transform: rotate(-90deg); fill: none; stroke-width: 2.5; stroke-linecap: round; }
+.stp-ring circle { stroke: color-mix(in oklab, var(--stp-tone) 22%, transparent); }
+.stp-ring .on { stroke: var(--stp-tone); transition: stroke-dasharray var(--dur-enter) var(--ease); }
+@media (prefers-reduced-motion: reduce) { .stp-mark, .stp-ring .on { transition: none; } }
+.stp-said { min-width: 0; display: flex; flex-direction: column; gap: var(--sp-05); }
+.stp-said b { font-size: var(--fs-lead); font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
+.stp-said span { color: var(--ink2); font-size: var(--fs-body); line-height: var(--lh); overflow-wrap: anywhere; }
+.stp-steps { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 0; }
+.stp-steps[data-undone] { opacity: .55; }
+.stp-steps li { position: relative; margin: 0; display: flex; align-items: flex-start; gap: var(--sp-25); min-height: 24px; padding: var(--sp-15) 0; font-size: var(--fs-body); }
+.stp-steps li:not(:last-child)::before { content: ""; position: absolute; inset-inline-start: calc(11px * var(--text-scale, 1) - 1px); top: calc(8px + 22px * var(--text-scale, 1)); bottom: -6px; width: 2px; border-radius: var(--r-pill); background: var(--hair); }
+.stp-steps li[data-state="ok"]:not(:last-child)::before { background: color-mix(in oklab, var(--ok) 45%, transparent); }
+.stp-dot { position: relative; display: grid; place-items: center; flex: none; width: calc(22px * var(--text-scale, 1)); height: calc(22px * var(--text-scale, 1)); border-radius: var(--r-pill); background: var(--pill); color: var(--muted); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; }
+li[data-state="ok"] > .stp-dot { background: color-mix(in oklab, var(--ok) 18%, transparent); color: var(--ok-ink, var(--ok)); }
+li[data-state="going"] > .stp-dot { background: color-mix(in oklab, var(--accent) 20%, transparent); color: var(--ink); }
+li[data-state="bad"] > .stp-dot { background: color-mix(in oklab, var(--danger) 16%, transparent); color: var(--danger-ink); }
+li:is([data-state="asks"], [data-state="waits"]) > .stp-dot { background: color-mix(in oklab, var(--warn) 20%, transparent); color: var(--ink); }
+.stp-steps li > :is(svg, .app-icon, img) { flex: none; margin-top: var(--sp-05); }
+.stp-step { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-05); line-height: calc(22px * var(--text-scale, 1)); /* style-ok: the height of the mark beside it */ overflow-wrap: anywhere; }
+.stp-step small { color: var(--danger-ink); font-size: var(--fs-sm); line-height: var(--lh); }
+li[data-state="out"] .stp-step, li[data-state="out"] .stp-step small { color: var(--muted); }
+.stp-word { flex: none; color: var(--muted); font-size: var(--fs-sm); line-height: calc(22px * var(--text-scale, 1)); /* style-ok: the height of the mark beside it */ }
+.stp-do { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+.stp-do:empty { display: none; }
