@@ -74,6 +74,8 @@ export interface Launch {
   task?: TaskWords;
   /** An app's page starts work by the setup it brought: `app` as the host named the sender, with what was filled in there (core/harness/app.ts). */
   setupOf?: { app: string; start: HarnessStart };
+  /** A setup of the person's, by its card on their board: the new chat starts with it, and nothing is sent. Only from Canvas, as the host named it. */
+  bySetup?: string;
 }
 export interface Elsewhere { id: string; project: string }
 
@@ -232,9 +234,9 @@ function fromIntent(p: Record<string, unknown>): Record<string, unknown> {
   if (p.intent === "share.text") return { attachments: [{ kind: "text", label: str(d.title) || "Shared text", text: str(d.text), url: d.url, from: sharedFrom(d) ?? backFrom(p.from, d) }], source: "intent" };
   if (p.intent !== "ask.agent") return p;
   // One way back for the whole hand-off: it is the source of each thing that names none of its own.
-  const from = backFrom(p.from, d);
+  const from = backFrom(p.from, d), byCard = p.from === "dev.mini.canvas" && typeof d.bySetup === "string" && AGENT_REF.test(d.bySetup);
   const attachments = from && Array.isArray(d.attachments) ? d.attachments.map((a) => (isRecord(a) && !a.from && !a.url ? { ...a, from } : a)) : d.attachments;
-  return { prompt: str(d.prompt), attachments, source: "intent", replies: replyOf(d.reply, p.from), ...(d.setup === true && typeof p.from === "string" && AGENT_REF.test(p.from) ? { setupOf: { app: p.from, start: startOf(d) } } : {}), ...(typeof d.chat === "string" && AGENT_REF.test(d.chat) ? { chat: d.chat } : {}), ...(d.asked === true && p.from === ASKS ? { send: true } : {}) };
+  return { prompt: byCard && d.blank === true ? "" : str(d.prompt), attachments, source: "intent", replies: replyOf(d.reply, p.from), ...(d.setup === true && typeof p.from === "string" && AGENT_REF.test(p.from) ? { setupOf: { app: p.from, start: startOf(d) } } : {}), ...(byCard ? { bySetup: d.bySetup } : {}), ...(typeof d.chat === "string" && AGENT_REF.test(d.chat) ? { chat: d.chat } : {}), ...(d.asked === true && p.from === ASKS ? { send: true } : {}) };
 }
 
 /** The boxes and the time an app's page gives with its start. Which boxes there are is the setup's to say, when they are filled in. */
@@ -283,10 +285,10 @@ export function parseLaunch(params: unknown): Launch {
   // Only the intent names a chat of its own; it stays a draft there.
   const chat = source === "intent" && typeof p.chat === "string" && AGENT_REF.test(p.chat) ? p.chat : undefined;
   // Set by `fromIntent` alone, as `replies` is: the host names the sender there.
-  const setupOf = p !== params ? (p.setupOf as Launch["setupOf"]) : undefined;
+  const setupOf = p !== params ? (p.setupOf as Launch["setupOf"]) : undefined, bySetup = p !== params ? (p.bySetup as string | undefined) : undefined;
   const task = source === "teamboard" ? readTaskWords(p.task) : undefined;
   const taken = attachments.slice(0, MAX_ATTACHMENTS).map(({ part, ...a }) => (askedIn ? { ...a, askedIn, ...(part ? { part } : {}) } : a));
-  return { prefill, attachments: taken, ...(pdfs.length ? { pdfs } : {}), send: send && !chat, ...(askedIn ? { askedIn } : {}), source, ...(chat ? { chat } : {}), ...(task ? { task } : {}), ...(setupOf ? { setupOf } : {}), ...(mode ? { mode } : {}), ...(recipe ? { recipe } : {}), ...(crossing ? { crossing } : {}), ...(elsewhere ? { elsewhere } : {}) };
+  return { prefill, attachments: taken, ...(pdfs.length ? { pdfs } : {}), send: send && !chat && !bySetup, ...(askedIn ? { askedIn } : {}), source, ...(chat ? { chat } : {}), ...(task ? { task } : {}), ...(setupOf ? { setupOf } : {}), ...(bySetup ? { bySetup } : {}), ...(mode ? { mode } : {}), ...(recipe ? { recipe } : {}), ...(crossing ? { crossing } : {}), ...(elsewhere ? { elsewhere } : {}) };
 }
 
 /** A run id or a sub-agent's id as view params may carry it: printable, with no spaces, and bounded. */
@@ -314,7 +316,7 @@ export function agentsLaunchParams(conversationId: string, runId?: string, id?: 
 }
 
 /** True when the params carry something to act on (a prompt or context), so the Agent should start a fresh chat for it. */
-export const hasLaunch = (l: Launch) => !!l.prefill.trim() || l.attachments.length > 0 || !!l.pdfs?.length || !!l.crossing;
+export const hasLaunch = (l: Launch) => !!l.prefill.trim() || l.attachments.length > 0 || !!l.pdfs?.length || !!l.crossing || !!l.setupOf || !!l.bySetup;
 
 /** Keep different captured passages, even from the same address. Identical replays keep their original position. What takes the place of a private chip is private too. */
 export function mergeAttachments(cur: ContextAttachment[], add: ContextAttachment[]): ContextAttachment[] {
