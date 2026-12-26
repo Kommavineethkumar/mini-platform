@@ -15,7 +15,8 @@ export const PRESETS: Preset[] = [
 ];
 export const presetOf = (id: string): Preset | undefined => PRESETS.find((p) => p.id === id);
 
-type Want = { builtin: string; size: Size; input?: Record<string, unknown> } | { app: string; widget: string; size: Size; name: string };
+/** One widget of a ready-made layout: a built-in one, or an app's, with the name to say when it is missing. */
+export type Want = { builtin: string; size: Size; input?: Record<string, unknown> } | { app: string; widget: string; size: Size; name: string };
 
 const LAYOUTS: Record<Exclude<PresetId, "default">, Want[]> = {
   today: [
@@ -47,9 +48,11 @@ const appInstance = (w: WidgetDecl, size: Size): Instance => ({ id: uid(), ref: 
  * `missing`, so the person hears why a card is absent instead of getting a broken one.
  */
 export function presetDoc(id: PresetId, available: WidgetDecl[]): { doc: Doc; missing: string[] } {
-  if (id === "default") return { doc: defaultDoc(available), missing: [] };
+  return id === "default" ? { doc: defaultDoc(available), missing: [] } : docOf(LAYOUTS[id], available);
+}
+export function docOf(wants: readonly Want[], available: WidgetDecl[]): { doc: Doc; missing: string[] } {
   const items: Instance[] = [], missing: string[] = [];
-  for (const w of LAYOUTS[id]) {
+  for (const w of wants) {
     if ("builtin" in w) { items.push({ id: uid(), ref: { t: "builtin", id: w.builtin }, size: w.size, ...(w.input ? { input: w.input } : {}) }); continue; }
     const d = dashboardWidget(available, w.app, w.widget);
     if (d) items.push(appInstance(d, w.size)); else missing.push(w.name);

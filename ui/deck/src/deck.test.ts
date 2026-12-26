@@ -52,6 +52,14 @@ describe("zip", () => {
 });
 
 describe("pptx", () => {
+  it("draws a shape by its own path, with its text in the part that holds it", () => {
+    const xml = read({ title: "D", size: { w: 960, h: 540 }, slides: [slide({ items: [{ kind: "box", shape: "rect", x: 0, y: 0, w: 100, h: 50, fill: "#abc", path: [["M", 0, 0], ["L", 100, 0], ["C", 100, 20, 60, 50, 0, 50], ["Z"]], within: { x: 10, y: 5, w: 50, h: 30 } }] })] }).text("ppt/slides/slide1.xml");
+    expect(xml).toContain("<a:custGeom>");
+    expect(xml).toContain('<a:gd name="inL" fmla="*/ w 10000 100000"/><a:gd name="inT" fmla="*/ h 10000 100000"/><a:gd name="inR" fmla="*/ w 60000 100000"/>');
+    expect(xml).toContain('<a:rect l="inL" t="inT" r="inR" b="inB"/>');
+    expect(xml).toContain('<a:path w="1270000" h="635000"><a:moveTo><a:pt x="0" y="0"/></a:moveTo><a:lnTo><a:pt x="1270000" y="0"/></a:lnTo><a:cubicBezTo>');
+    expect(xml).toContain("<a:close/></a:path>");
+  });
   it("names every part it writes, and every part a relationship points at is there", () => {
     const png = new Uint8Array([1, 2, 3]);
     const { files, text } = read({ title: "Deck", look: { logo: { png, w: 10, h: 10, name: "Acme" } }, slides: [slide({ notes: "Say hello" }), slide({ items: [{ kind: "picture", png, alt: "A chart", x: 0, y: 0, w: 10, h: 10 }] })] });

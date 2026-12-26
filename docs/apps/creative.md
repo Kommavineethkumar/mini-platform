@@ -134,8 +134,8 @@ Whoever runs the session (the host while it runs, else anyone who can write) can
 
 - **The lane menu.** The `⋯` at the head of a lane holds `Rename`, its colour, `Move left`, `Move right`, `Add a lane after this`, `Edit lanes` and `Remove lane`. A lane locked by Keep the room calm (Labs) has none.
 - **Name.** `Rename` turns the heading into a field, up to 32 characters. Enter or leaving it keeps the name, Escape does not. The add field then says `Add to <lane>`.
-- **Colour.** Eight colours, or the session's own. A lane with a colour has a line along its top and wears it on its mark and count. A colour changes with no notice, as pressing another puts it back.
-- **Order.** Drag a lane by its heading with a mouse, or use the menu. A line shows the side it will land on.
+- **Colour.** Eight colours, or the session's own. A lane with a colour is a soft tray in it, with its cards resting on top, and wears it on its mark and count. A colour changes with no notice, as pressing another puts it back.
+- **Order.** Drag a lane by its heading with a mouse, or use the menu. A tilted picture of the lane goes along, a hatched slot stays where it stood, and a line shows the side it will land on. The lanes then glide to their new places on every screen, and simply stand there under reduced motion.
 - **A new lane.** The slim `+` beside the last lane opens a name and a colour nobody uses yet; the keyboard then goes to the new lane's add field. A session holds up to 8 lanes. With more than three, each keeps room for its words and the board scrolls sideways.
 - **Removing one.** Its cards show in the lane beside it, and the notice says where: `Wild ideas removed. Its 3 cards are in Decided now.` `Undo` puts the lane and its cards back. The last lane cannot be removed.
 - **Edit lanes.** One sheet with every lane: names, colours, order (drag a row by its handle, or use its arrows), a new lane, and `Removed lanes`, where `Bring back` returns a lane at any time, with the cards nobody has moved since. In a narrow window, the pencil beside the lane tabs opens it.

@@ -19,7 +19,7 @@ import { copyAt } from "./parts";
 import { groupNow, groupPatches } from "./groupResize";
 import { fingerOf, hoverOf, shapeUnder } from "./handleHover";
 import { GLIDE_MS, HANDLE_HOVER_SCALE, SWAY_SETTLE_MS, arrival, between, betweenRects, constrainEase, glideOffset, growth, guideFade, handleGrow, leaving, liftEase, readoutFade, selectionBoxEase, selectionFade, sizeText, sway } from "./motion";
-import { descendants, isBox, isConnector, isOpaque, shifted, toLocal, topLevel, type Doc, type Rect, type Shape, type ShapeId } from "./model";
+import { descendants, isBox, isConnector, isOpaque, isPlaceholderBox, shifted, toLocal, topLevel, transact, type BoxShape, type Doc, type DocOp, type Rect, type Shape, type ShapeId } from "./model";
 import { FLOW_RUN_MS, FLOW_STEP_MS, FLOW_TRAVEL_MS, followFlow, flowSummary, hushAt, type Flow } from "./flow";
 import { loopBacks } from "./loops";
 import { portMarks, type PortMark } from "./ports";
@@ -42,10 +42,12 @@ import { peerStroke } from "./ink/live";
 import { onGrow, shownHeight, sizeEditor } from "./textFit";
 import { FIND_DIM, FIND_MS, findAmount, findRings, type FindLook } from "./find";
 import { newLineFields } from "./styling";
+import { pulledTo } from "./table";
 import { CLICK_SLOP, angleTo, drawnTo, keptBox, rectFrom, squareTo, type Handle, type Mode, type Pt, type Tip, type Viewport } from "./tools";
 import { todayKey } from "./timeline";
 import { aimNow, stretchPreview } from "./timelineAim";
-import { applyLinear, invert, turnOf } from "./transform";
+import { settleStacks, stackOf, stackPreview, type StackPreview } from "./autoStack";
+import { applyLinear, invert, multiply, placementOf, turnOf } from "./transform";
 
 /** How long a board that is not on screen waits after the last change before it is drawn. */
 export const PARKED_MS = 1000;
@@ -55,6 +57,9 @@ const MAX_GHOSTS = 200;
 const MAX_GLIDES = 200;
 /** How much of a glide, a fade, a shape settling in or a line growing one paint shows at most (ms): a board so full that a paint takes longer lets it take longer, and still shows every part of the way. */
 export const STEP_MS = 25;
+/** How soon the items of a stack are where they make room for what is dragged over it: most of the way in twice this. */
+const STACK_EASE_MS = 55;
+const isDrawnBox = (s: Shape | undefined): s is BoxShape => isBox(s) || isPlaceholderBox(s);
 /** Those start a frame in, so the first paint of a change already shows it under way. */
 const FIRST_MS = 16;
 /** How long a part just brought in from the app stays outlined (Keeping the board in step, Labs). */
@@ -145,6 +150,8 @@ export interface DrawLoopHost {
   borrowHot?: { current: ShapeId | null };
   /** Measure spacing (Labs, measure.ts): while Alt is held, the shape the pointer is over (if any) to measure to. */
   measureRef?: { current: boolean };
+  /** A change to a stack that is tried and not written yet (StackTools.tsx). */
+  stackTry?: { current: DocOp[] | null };
   measureHot?: { current: { over: ShapeId | null } | null };
   /** Focus a frame (Labs, focus.ts): the frame in focus, and when focus began or began to end. */
   focusLook?: { current: FocusLook | null };
@@ -216,6 +223,36 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
    * Where shapes are drawn away from the doc; `extra` shifts some top-level shapes further, by a world offset, and
    * `resized` is the box to draw the shape being resized at, when not where the hand has it (easing as Shift goes down or up).
    */
+  // The stacks a drag is over or left (autoStack.ts): where their items are drawn now, easing to where they would stand if it ended here,
+  // and once it has, to where they do. `slots` are the empty places that wait for what is in hand.
+  const stackEase = useRef<{ now: Map<ShapeId, Rect>; t: number; key: unknown[]; to: StackPreview | null }>({ now: new Map(), t: 0, key: [], to: null });
+  /** The board as it would be with a change that is being tried: a stack's spacing in the hand (StackTools.tsx). */
+  const attempted = (doc: Doc, ops: DocOp[]) => {
+    const { ops: all } = settleStacks(doc, ops), next = transact(doc, all).doc, out = new Map<ShapeId, Shape>();
+    for (const op of all) { const s = next.get(op.id); if (s) out.set(op.id, s); }
+    return out;
+  };
+  const stacksNow = (t: number, m: Mode): { slots: StackPreview["slots"]; easing: boolean } => {
+    const ease = stackEase.current, { doc } = store.current, held = m.kind === "dragging" && m.moved ? m : null;
+    const tried = host.stackTry?.current ?? null, key: unknown[] = tried ? [doc, tried] : held ? [doc, held.ids, held.dx, held.dy, held.written, held.copy, held.ids.length] : [];
+    if (key.length !== ease.key.length || key.some((k, i) => k !== ease.key[i])) {
+      ease.key = key;
+      ease.to = tried ? { changes: attempted(doc, tried), slots: [], drops: [] } : held && !roomRef.current?.readOnly ? stackPreview(store.current, held.ids, held.copy ? held.dx : held.dx - held.written.x, held.copy ? held.dy : held.dy - held.written.y, !!held.copy) : null;
+    }
+    const to = ease.to, k = reduced() ? 1 : 1 - Math.exp(-Math.min(STEP_MS * 2, Math.max(8, t - ease.t)) / STACK_EASE_MS);
+    ease.t = t;
+    let easing = false;
+    for (const id of new Set([...ease.now.keys(), ...(to?.changes.keys() ?? [])])) {
+      const own = doc.get(id), aim = to?.changes.get(id) ?? own;
+      if (!isDrawnBox(own) || !isDrawnBox(aim) || held?.ids.includes(id)) { ease.now.delete(id); continue; }
+      const was = ease.now.get(id) ?? own, step = (a: number, b: number) => (Math.abs(b - a) < 0.4 ? b : a + (b - a) * k);
+      const next = { x: step(was.x, aim.x), y: step(was.y, aim.y), w: step(was.w, aim.w), h: step(was.h, aim.h) };
+      const there = next.x === aim.x && next.y === aim.y && next.w === aim.w && next.h === aim.h;
+      if (!there) easing = true;
+      if (there && aim === own) ease.now.delete(id); else ease.now.set(id, next);
+    }
+    return { slots: to?.slots ?? [], easing };
+  };
   const placedWith = (extra?: ReadonlyMap<ShapeId, { dx: number; dy: number }>, resized?: Rect | null, tall?: { id: ShapeId; h: number; up?: number | undefined } | null): Map<ShapeId, Placed> => {
     const layout = store.current, { doc, tree } = layout, changes = new Map<ShapeId, Shape>();
     const shift = (ids: ShapeId[], dx: number, dy: number, further = false) => {
@@ -228,10 +265,26 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
     };
     for (const p of peers()) { const d = liveDrag(p); if (d && (d.dx || d.dy)) shift(d.ids, d.dx, d.dy); }
     const m = mode.current;
-    if (m.kind === "dragging" && m.moved && !m.copy) shift(m.ids, m.dx - m.written.x, m.dy - m.written.y);
+    for (const [id, r] of stackEase.current.now) { const s = doc.get(id); if (s && !changes.has(id)) changes.set(id, { ...s, ...r } as Shape); }
+    if (m.kind === "dragging" && m.moved && !m.copy) {
+      // What is in hand stays in the hand, also when the stack it came from moves as that closes up.
+      const under = stackEase.current.now.size ? layout.preview(changes) : null;
+      shift(m.ids, m.dx - m.written.x, m.dy - m.written.y);
+      if (under) for (const id of topLevel(tree, m.ids.filter((i) => doc.has(i)))) {
+        const s = doc.get(id), home = under.get(tree.parents.get(id) as ShapeId), at = layout.transform(id);
+        if (!home || !at || !isBox(s)) continue;
+        const [a, b, c, d, e, f] = at;
+        changes.set(id, { ...s, ...placementOf(multiply(invert(home.m), [a, b, c, d, e + m.dx - m.written.x, f + m.dy - m.written.y]), s.w, s.h) });
+      }
+    }
     if (m.kind === "resizing" && m.group) {
-      for (const [id, patch] of groupPatches(layout, m.group, resized ?? m.rect)) { const s = doc.get(id); if (s) changes.set(id, { ...s, ...patch } as Shape); }
-    } else if (m.kind === "resizing") { const s = doc.get(m.id); if (isBox(s)) changes.set(m.id, { ...s, ...localRect(m.id, resized ?? m.rect) }); }
+      for (const [id, patch] of groupPatches(layout, m.group, resized ?? m.rect)) { const s = doc.get(id); if (s) changes.set(id, pulledTo(s, patch as Partial<BoxShape>)); }
+    } else if (m.kind === "resizing") {
+      const s = doc.get(m.id), r = localRect(m.id, resized ?? m.rect);
+      // A stack is drawn as it will be let go: a row wraps, a grid takes its columns, and it is as tall as what it holds.
+      if (stackOf(s)) for (const [id, next] of attempted(doc, [{ op: "update", id: m.id, patch: { x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.w), h: Math.round(r.h) } as Partial<Shape> }])) changes.set(id, next);
+      else if (isBox(s)) changes.set(m.id, pulledTo(s, r));
+    }
     // A line's label slid along it: the line with its label where the hand has it.
     if (m.kind === "labelling" && m.moved) { const s = doc.get(m.id); if (isConnector(s)) changes.set(m.id, { ...s, labelAt: m.spot }); }
     // Turning by a corner (Turn, Labs): the shape at the angle in hand, which is on the canvas; its own is under its frame's.
@@ -805,6 +858,7 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
     const fit = m.kind === "editingText" ? shownHeight(m.id, t) : null, tall = fit && m.kind === "editingText" ? { id: m.id, h: fit.h, up: fit.up } : null;
     // A shape that grows from its middle has its field at its new size at once (BoardView.tsx editorStyle): the words stand still.
     if (tall && tall.up === undefined) sizeEditor(tall.id, tall.h * shown().zoom);
+    const stacks = stacksNow(t, m);
     const placed = glidingNow?.size || inFlight.resized || tall ? placedWith(glidingNow ?? undefined, inFlight.resized, tall) : moved();
     placePins(placed);
     welcome(doc, selRef.current);
@@ -849,6 +903,7 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
     const sprouting = flat || !host.sproutRef?.current || m.kind !== "idle" || roomRef.current?.readOnly ? null : sproutFor(layout, selRef.current, shown().zoom);
     const sproutHot = sprouting && host.sproutHot?.current && sprouting.buttons.some((b) => b.dir === host.sproutHot?.current) ? host.sproutHot.current : null;
     // A thing in hand over a timeline: its columns and its date, which then stands in for its size.
+    const sized = m.kind === "resizing" && !m.group && stackOf(doc.get(m.id)) ? placed.get(m.id)?.shape as BoxShape | undefined : undefined;
     const aim = flat ? null : aimNow(layout, m, localRect, todayKey());
     if (aim) lastReadout.current = null;
     const drafted = m.kind === "connecting" && !m.id ? draftLine(m.fixed, inFlight.tip ?? m.tip) : null;
@@ -868,7 +923,9 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
       editing: m.kind === "editingText" ? m.id : null,
       handles: !roomRef.current?.readOnly && m.kind !== "dragging" && !(picked.length === 1 && (isLocked(doc.get(picked[0])) || copyAt(store.current, picked[0]) !== null || host.inTable?.() === picked[0])),
       groupHandles: picked.length > 1 && (m.kind === "resizing" ? !!m.group : m.kind !== "editingText" && !!groupNow(layout, picked)),
-      guides: guides.guides,
+      // Over a stack it is the place that waits which says where it goes.
+      guides: stacks.slots.length ? [] : guides.guides,
+      ...(stacks.slots.length ? { slots: stacks.slots } : {}),
       strokes: [...peers().flatMap((p) => peerStroke(p, (id) => doc.has(id)) ?? []), ...(host.inkLook?.current.mine ? [host.inkLook.current.mine] : [])],
       rubbed: host.inkLook?.current.rubbed ?? null,
       grid: !host.plain?.(),
@@ -887,7 +944,8 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
       ...(finding ? { focus: finding } : focusing ? { focus: focusing } : {}),
       ...(!flat && host.votes?.current?.length ? { votes: host.votes.current } : {}),
       ...(sprouting ? { sprout: { buttons: sprouting.buttons, hot: sproutHot, ghost: sproutHot ? sproutGhost(layout, sprouting.from, sproutHot) : null } } : {}),
-      ...(glides.current?.over.size ? { over: glides.current.over } : {}),
+      // Over a stack what is in hand is in front of it, whatever was made first.
+      ...(stacks.slots.length && m.kind === "dragging" ? { over: new Set(m.ids.flatMap((id) => [id, ...descendants(layout.tree, id)])) } : glides.current?.over.size ? { over: glides.current.over } : {}),
       ...(held.lift?.size && !flat ? { lift: held.lift, ...(held.sway ? { sway: held.sway } : {}) } : {}),
       ...(guides.alpha !== undefined ? { guideAlpha: guides.alpha } : {}),
       ...(gone.length || inHand.length ? { leaving: [...gone, ...inHand] } : {}),
@@ -895,7 +953,8 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
       ...(ringed?.size ? { lit: ringed } : {}),
       ...(fadingIn.size ? { selectionAlpha: fadingIn } : {}),
       ...(growingNow.size ? { growing: growingNow } : {}),
-      ...(aim ? { aim } : readout ? { readout } : {}),
+      // A stack says the size it comes to, which is not always the one in the hand.
+      ...(aim ? { aim } : readout ? { readout: m.kind === "resizing" && sized ? { ...readout, text: sizeText(sized.w, sized.h) } : readout } : {}),
       ...(look.look ? { handleLook: look.look } : {}),
       ...(group.box ? { groupBox: group.box } : {}),
       ...(!flat && m.kind === "idle" && shapeUnder(mode) && !host.plain?.() ? { under: shapeUnder(mode) } : {}),
@@ -906,7 +965,7 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
     host.afterPaint?.();
     play.current.going = settling.size > 0 || gone.length > 0 || !!glidingNow || growingNow.size > 0;
     // Still under way: paint again at the next frame. Once all of it has finished, no more frames are asked for.
-    if (pages?.moving || settling.size || lighted?.size || haloed.easing || fadingIn.size || gone.length || guides.alpha !== undefined || glidingNow || growingNow.size || inFlight.easing || readout?.alpha !== undefined || look.easing || group.easing || fit?.easing || held.easing || flowing.easing || lighting.easing || docking.easing || counting.easing || focusEasing || findEasing) invalidate();
+    if (pages?.moving || settling.size || lighted?.size || haloed.easing || fadingIn.size || gone.length || guides.alpha !== undefined || glidingNow || growingNow.size || inFlight.easing || readout?.alpha !== undefined || look.easing || group.easing || fit?.easing || held.easing || flowing.easing || lighting.easing || docking.easing || counting.easing || focusEasing || findEasing || stacks.easing) invalidate();
   };
   // The frame runs the latest render's paint, whichever render asked for it.
   const paintRef = useRef(paint);

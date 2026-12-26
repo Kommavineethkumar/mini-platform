@@ -4,7 +4,7 @@ Capital is a built-in Mini app for planning a day hour by hour and looking back 
 
 ## What a person can do
 
-- **Today** (`src/TodayView.tsx`): plan an hour, see the day in clock order with what is on Schedule, move or remove an hour, and close it with what happened and a value from 1 to 5. The same page shows a week. Copying the day and the close-out reminders are in "More for today".
+- **Today** (`src/TodayView.tsx`): the first time, one question with a few ideas to begin from, or the whole day at once (`src/DayPlan.tsx`). After that, plan an hour, see the day in clock order with what is on Schedule, move or remove an hour, and close it with what happened and a value from 1 to 5. The same page shows a week. Copying the day and the close-out reminders are in "More for today".
 - **Plan the week** (`src/planweek/`): the open backlog beside seven days by the hour. An item goes on a day and hour by dragging, with the keyboard or with "Put on…"; hours move or change places; each day says how much of it is free; what clashes is marked. An item longer than an hour shows how many of its hours are still to plan. Opens from the week, from Backlog or with Alt B.
 - **Work on an hour** (`src/work/`): a page for the hour being worked on, with its steps, notes and the time left, which Focus keeps.
 - **Usual days and repeating hours** (`src/usual/`): keep a day under a name and plan it again, or let an hour come back on chosen weekdays.

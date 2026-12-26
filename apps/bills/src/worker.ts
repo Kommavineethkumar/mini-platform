@@ -21,6 +21,9 @@ import { add, averageText, type BillOut, billOut, type BillPage, billPage, capit
 import { lookAtPages, pageChanged } from "./pageWatch";
 import { paymentsBetween, type PaymentsOut, rangeProblem } from "./payments";
 import type { Look } from "./pricePage";
+import { type PaydayOut, paydayOut, shortBefore } from "./beforePayday";
+import { changePayday, lastPayday, nextPayday, oftenPaid, type Payday, PAYDAY, type PaydayInput, paydaysIn, paydayText, readPayday, saidPayday, storePayday } from "./payday";
+import { isStill, leftAs } from "@mini/sdk/undo";
 import { APP, remind } from "./remind";
 import { questionsFor } from "./asking";
 import { readCopies, readHere } from "@mini/sdk/teamCopy";
@@ -42,6 +45,8 @@ export type Actions = FileActions & {
   "bills.bill.v1": { input: Which; output: { bill: BillOut } & BillPage };
   "bills.year.v1": { input: Record<string, never>; output: { currency: string; months: MonthOut[] } };
   "bills.payments.v1": { input: { from: string; to: string; byDueDay?: boolean }; output: PaymentsOut & Partial<DueDays> };
+  "bills.payday.v1": { input: Record<string, never>; output: PaydayOut };
+  "bills.payday.set.v1": { input: PaydayInput & { remove?: boolean; /** From an undo: what it left. */ expected?: Record<string, unknown> }; output: { set: boolean; message: string; howOften?: string; next?: string; undo: Undo | null } };
   "bills.add.v1": { input: BillInput; output: Changed };
   "bills.update.v1": { input: { id: string } & BillInput & PriceInput; output: Changed };
   "bills.paid.v1": { input: Which & PaidInput; output: Omit<Changed, "undo"> & { dates: string[]; /** Null: it was so already. */ undo: Undo | null } };
@@ -102,6 +107,10 @@ async function readAll(ctx: WorkerCtx): Promise<Book & { bills: Bill[] }> {
   const book = readBook(kept[BOOK]);
   return { ...book, bills: stored.entries.flatMap((e) => readBill(e.value, book.cash) ?? []) };
 }
+/** What an undo of the payday left, to compare: every field, so one that was given since counts as a change. */
+const paydayState = (p: Payday | null, cash: Cash) => (p ? { set: true, setAside: null, ...saidPayday(p, cash) } : { set: false });
+/** Beside the bills: a payday that can not be read must not take them away. */
+const paydayIn = async (ctx: WorkerCtx, cash: Cash): Promise<Payday | null> => { try { return readPayday((await values(ctx, [PAYDAY]))[PAYDAY], cash); } catch { return null; } };
 const elsewhere = () => problem("This bill is being changed somewhere else. Try again in a moment.", "conflict");
 
 async function idOf(ctx: WorkerCtx, i: Which | undefined): Promise<string> {
@@ -193,8 +202,31 @@ export default defineWorker<Actions>({
   async "bills.payments.v1"(input, ctx) {
     const wrong = rangeProblem(input?.from, input?.to);
     if (wrong) throw problem(wrong);
+    const { bills, cash } = await readAll(ctx), day = today();
+    if (input.byDueDay !== true) return paymentsBetween(bills, cash, day, input.from, input.to);
+    // What is known is when they are paid now, which says nothing of the paydays long ago.
+    const pay = await paydayIn(ctx, cash), first = pay ? [lastPayday(pay, day), input.from].sort()[1] ?? day : day;
+    return { ...dueBetween(bills, cash, day, input.from, input.to), ...(pay ? { paydays: paydaysIn(pay, first, input.to) } : {}) };
+  },
+
+  async "bills.payday.v1"(_input, ctx) {
     const { bills, cash } = await readAll(ctx);
-    return (input.byDueDay === true ? dueBetween : paymentsBetween)(bills, cash, today(), input.from, input.to);
+    return paydayOut(bills, readPayday((await values(ctx, [PAYDAY]))[PAYDAY], cash), cash, today(), sayIn(cash));
+  },
+
+  async "bills.payday.set.v1"(input, ctx) {
+    const { remove, expected, ...given } = input ?? {}, day = today();
+    for (let i = 0; i < TRIES; i++) {
+      const seen = await values(ctx, [BOOK, PAYDAY]), { cash } = sure(readBook(seen[BOOK])), was = readPayday(seen[PAYDAY], cash);
+      if (!isStill(expected, paydayState(was, cash))) throw problem("When you are paid was changed again since, so it was left as it is.", "conflict");
+      const next = remove === true ? null : changePayday(was, given, cash), left = paydayState(next, cash), so = JSON.stringify(left) === JSON.stringify(paydayState(was, cash));
+      const undo: Undo | null = so ? null : { action: "bills.payday.set.v1", input: { ...(was ? { setAside: null, ...saidPayday(was, cash) } : { remove: true }), expected: leftAs(left) }, title: was ? "Put back when you were paid" : "Forget when you are paid" };
+      if (!so && !(await swap(ctx, seen, [PAYDAY], next ? { [PAYDAY]: storePayday(seen[PAYDAY], next, cash) } : {}, next ? [] : [PAYDAY]))) continue;
+      if (!next) return { set: false, message: so ? "Bills did not know when you are paid." : "Bills no longer shows what is due before you are paid.", undo };
+      const howOften = oftenPaid(next), at = nextPayday(next, day);
+      return { set: true, howOften, next: at, message: `You are paid ${howOften.replace(/^./, (c) => c.toLowerCase())}, next on ${paydayText(at)}.`, undo };
+    }
+    throw problem("When you are paid is being changed somewhere else. Try again in a moment.", "conflict");
   },
 
   async "bills.add.v1"(input, ctx) {
@@ -402,6 +434,7 @@ export default defineWorker<Actions>({
 
   async "bills.widget.upcoming.v1"(_input, ctx) {
     const day = today(), [{ bills, cash, decided }, team] = await Promise.all([readAll(ctx), besides(ctx, day)]);
-    return upcomingWidget(overview(bills, cash, decided, day), sayIn(cash), team);
+    const pay = await paydayIn(ctx, cash), before = pay && paydayOut(bills, pay, cash, day, sayIn(cash)).before;
+    return upcomingWidget(overview(bills, cash, decided, day), sayIn(cash), team, before ? shortBefore(before, day, sayIn(cash)) : undefined);
   },
 });
