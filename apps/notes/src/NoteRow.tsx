@@ -1,6 +1,8 @@
 import { Component } from "preact";
 import { Icon, PeerSelection, ago, type CollabPeerLike } from "@mini/kit";
 import { agentsOnlyRead, kindOf, previewOf, words, type NoteView } from "./core";
+import { Cover } from "./look/Cover";
+import { lookOf } from "./look/model";
 import { KIND_ICON, KIND_LABEL } from "./kinds";
 import { openTaskCount } from "./quickFilters";
 
@@ -47,12 +49,14 @@ export class NoteRow extends Component<NoteRowProps> {
   }
   render({ note: n, query, selected, inTrash, peer, changed, asked, tabStop, picked, back, now, onPick }: NoteRowProps) {
     const kind = kindOf(n);
+    const { icon, cover, at } = lookOf(n);
     const tasks = inTrash ? 0 : openTaskCount(n.text);
     const item = (
-      <button type="button" class="item" data-row={n.id} data-flip-key={n.id} tabIndex={tabStop === undefined ? undefined : tabStop ? 0 : -1} aria-current={selected} onClick={() => onPick(n, inTrash)}>
+      <button type="button" class="item" data-row={n.id} data-flip-key={n.id} data-cover={cover ? "" : undefined} tabIndex={tabStop === undefined ? undefined : tabStop ? 0 : -1} aria-current={selected} onClick={() => onPick(n, inTrash)}>
         <div class="top">
           {changed && <span class="since-dot" role="img" aria-label="Changed since you read it" title="Changed since you read it" />}
           {picked && <span class="sr-only">Picked, </span>}
+          {icon && <span class="look-icon" aria-hidden="true">{icon}</span>}
           <span class="title" dir="auto" title={n.title}><Highlight text={n.title} query={query} /></span>
           {asked && <span class="asked" role="img" aria-label={asked} title={asked}><Icon name="eye" size={12} /></span>}
           {kind !== "note" && <span class="kind" role="img" aria-label={KIND_LABEL[kind]} title={KIND_LABEL[kind]}><Icon name={KIND_ICON[kind]} size={11} /></span>}
@@ -65,6 +69,7 @@ export class NoteRow extends Component<NoteRowProps> {
           {tasks > 0 && <span class="tasks" title="To-dos still open in this note">{tasks === 1 ? "1 to-do" : `${tasks} to-dos`}</span>}
           {back && <span class="back-mark" title={`Comes back ${back}`}><Icon name="clock" size={11} /><span class="sr-only">Comes back </span>{back}</span>}
         </div>
+        {cover && <Cover cover={cover} at={at} class="row-cover" />}
       </button>
     );
     return peer ? <PeerSelection peer={peer} editing={peer.editing === n.id} block>{item}</PeerSelection> : item;

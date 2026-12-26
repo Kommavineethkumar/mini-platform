@@ -99,11 +99,11 @@ describe("the switch and the choice", () => {
     expect(titles()).toEqual(["Studio", "Kitchen budget", "Lisbon", "Old map"]);
     expect(groups()[0]).toBe("Pinned");
     expect(host.querySelector(".editor")).toBeNull();
-    expect(at.fake.store.get("cards:view")).toEqual({ on: true, by: "day" });
+    expect(at.fake.store.get("cards:view")).toMatchObject({ on: true, by: "day" });
     await press(button("Show as cards"));
     expect(cards()).toEqual([]);
     expect(host.querySelector(".editor")).toBeTruthy();
-    expect(at.fake.store.get("cards:view")).toEqual({ on: false, by: "day" });
+    expect(at.fake.store.get("cards:view")).toMatchObject({ on: false, by: "day" });
   });
   it("chosen while a note is open: its words are saved and it is closed first", async () => {
     await start({ labsCards: true }, false);
@@ -124,14 +124,14 @@ describe("the switch and the choice", () => {
 });
 
 describe("the groups", () => {
-  const by = async (name: string) => { await press(button(/^Arrange the cards/)); await press([...document.querySelectorAll('[role="menuitem"]')].find((m) => m.textContent === name)); };
+  const by = async (name: string) => { await press(button(/^Arrange the cards/)); const pick = [...document.querySelectorAll<HTMLInputElement>(".cards-picks label")].find((l) => l.textContent === name)?.querySelector("input"); expect(pick).toBeTruthy(); await act(async () => { pick?.click(); }); await tick(); await key(document.activeElement, "Escape"); };
   it("by tag and by kind, and the choice is kept", async () => {
     await start();
     await by("Tag");
     expect(groups()).toEqual(["Pinned", "#home", "#trip", "No tag"]);
     await by("Kind");
     expect(groups()).toEqual(["Pinned", "Notes", "Clips"]);
-    expect(at.fake.store.get("cards:view")).toEqual({ on: true, by: "kind" });
+    expect(at.fake.store.get("cards:view")).toMatchObject({ on: true, by: "kind" });
   });
   it("the same order as the list's is asked for in the same menu", async () => {
     await start();

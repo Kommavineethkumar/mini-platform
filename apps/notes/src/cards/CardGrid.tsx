@@ -2,12 +2,12 @@
 // however many there are, and nothing moves while scrolling. One Tab stop: the arrow keys go by row and column.
 import type { ComponentChildren } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Banner, Button, ProgressLine, onTextSize } from "@mini/kit";
+import { Banner, Button, Icon, ProgressLine, onTextSize } from "@mini/kit";
 import type { NoteView } from "../core";
 import type { Picking } from "../picknotes/usePickNotes";
 import type { Ref } from "../ui/types";
 import { CardView, type NoteRowPeer, type TickTask } from "./CardView";
-import { SIZE, cardOf, idOf, isMove, layoutCards, moveFrom, nextTask, rowsIn, type Group, type Layout, type Metrics, type Row } from "./model";
+import { SIZE, cardOf, groupFrom, idOf, isMove, layoutCards, moveFrom, nextTask, rowsIn, type CardSize, type Group, type Layout, type Metrics, type Row } from "./model";
 import { growFrom, type Spot } from "./useCards";
 import type { Older } from "./useOlder";
 
@@ -15,7 +15,13 @@ export interface CardGridProps {
   groups: readonly Group[];
   /** What is looked at: the filters, the search, the groups. When it changes the page starts at its top. */
   look: string;
-  query: string; pictures: boolean;
+  query: string; pictures: boolean; covers: boolean; size: CardSize;
+  /** Notes are looked at by the day they were made: that is the day a card says. */
+  made: boolean;
+  /** Groups that show only their name, and closing or opening one. */
+  closed: ReadonlySet<string>; fold: (id: string) => void;
+  /** A size smaller or larger. */
+  resize: (by: 1 | -1) => void;
   spot: Ref<Spot>; scroller: Ref<HTMLDivElement | null>;
   /** Remember where the person is, before a note takes the cards' place. */
   place: (key: string, from: { x: number; y: number } | undefined, top: number) => void;
@@ -40,11 +46,11 @@ const textScale = (el: Element | null): number => { try { return (el && Number.p
 /** The cards, once the width they have is known: nothing is placed twice, so coming back lands where the person was. */
 export function CardGrid(p: CardGridProps) {
   const { scroller } = p;
-  const [size, setSize] = useState<Size | null>(null);
+  const [room, setRoom] = useState<Size | null>(null);
   useLayoutEffect(() => {
     const el = scroller.current;
     if (!el) return;
-    const measure = () => setSize((s) => {
+    const measure = () => setRoom((s) => {
       const width = (el.clientWidth || USUAL.width) - 2 * PAD, scale = textScale(el);
       return s?.width === width && s.scale === scale ? s : { width, scale };
     });
@@ -54,15 +60,15 @@ export function CardGrid(p: CardGridProps) {
     const off = onTextSize(() => measure());
     return () => { ro.disconnect(); off(); };
   }, []);
-  return size && <Placed {...p} size={size} />;
+  return room && <Placed {...p} room={room} />;
 }
 
 type Size = Pick<Metrics, "width" | "scale">;
-function Placed(p: CardGridProps & { size: Size }) {
-  const { groups, look, query, scroller, spot, size } = p;
+function Placed(p: CardGridProps & { room: Size }) {
+  const { groups, look, query, scroller, spot, room, size, closed } = p;
   const page = useRef<HTMLDivElement>(null);
-  const metrics = useMemo(() => ({ ...size, pictures: p.pictures }), [size, p.pictures]);
-  const layout = useMemo(() => layoutCards(groups, metrics, query), [groups, metrics, query]);
+  const metrics = useMemo(() => ({ ...room, pictures: p.pictures, covers: p.covers, size }), [room, p.pictures, p.covers, size]);
+  const layout = useMemo(() => layoutCards(groups, metrics, query, closed), [groups, metrics, query, closed]);
   const [stop, setStop] = useState(spot.current.key);
   const top = () => scroller.current?.scrollTop ?? 0;
   const tall = () => scroller.current?.clientHeight || USUAL.height;
@@ -156,7 +162,14 @@ function Placed(p: CardGridProps & { size: Size }) {
   const noteAt = (key: string | undefined) => { const a = key === undefined ? undefined : layout.at.get(key); return a && layout.rows[a.row]?.notes[a.col]; };
   const onKeyDown = (e: KeyboardEvent) => {
     const key = cardAt(e)?.dataset.card;
-    if (key === undefined || e.defaultPrevented || e.isComposing || e.altKey || e.ctrlKey || e.metaKey) return;
+    if (key === undefined || e.defaultPrevented || e.isComposing || e.ctrlKey || e.metaKey) return;
+    // Alt with Up or Down goes from group to group.
+    if (e.altKey) {
+      const to = !e.shiftKey && (e.key === "ArrowDown" || e.key === "ArrowUp") ? groupFrom(layout, key, e.key === "ArrowDown" ? 1 : -1) : null;
+      if (to !== null) { e.preventDefault(); go(to); }
+      return;
+    }
+    if (e.key === "+" || e.key === "=" || e.key === "-") { e.preventDefault(); if (!e.repeat) { focusNext.current = key; p.resize(e.key === "-" ? -1 : 1); } return; }
     if (e.key === " " && !e.shiftKey) {
       const note = noteAt(key), card = note && cardOf(note, query);
       // A checklist's Space ticks and never opens, also once nothing is left to tick; another card is a button like any other.
@@ -198,24 +211,31 @@ function Placed(p: CardGridProps & { size: Size }) {
   if (ends && kept !== undefined && (kept < ends[0] || kept > ends[1])) { const row = layout.rows[kept]; if (row) rows[kept < ends[0] ? "unshift" : "push"](row); }
   const step = layout.columnWidth + SIZE.gap;
   const sections = new Map<number, Row[]>();
+  // A closed group has no rows to say where it is: its name is always there, as it is all there is of it.
+  layout.sections.forEach((s, i) => { if (s.closed) sections.set(i, []); });
   for (const r of rows) sections.set(r.section, [...(sections.get(r.section) ?? []), r]);
   return (
     // biome-ignore lint/a11y/useSemanticElements: a labelled group of cards; a fieldset would bring a form's box
-    <div ref={page} class="cards" role="group" aria-label="Notes as cards" data-stale={p.stale ? "" : undefined} onKeyDown={onKeyDown} onKeyUp={onKeyUp}
+    <div ref={page} class="cards" data-size={size} role="group" aria-label="Notes as cards" data-stale={p.stale ? "" : undefined} onKeyDown={onKeyDown} onKeyUp={onKeyUp}
       onFocusIn={(e) => { const key = cardAt(e)?.dataset.card; if (key !== undefined && key !== stop) setStop(key); }}>
       <div class="cards-page" style={{ height: layout.height }}>
-        {[...sections].map(([i, own]) => {
+        {[...sections].sort((a, b) => a[0] - b[0]).map(([i, own]) => {
           const s = layout.sections[i];
           if (!s) return null;
           const name = `cards-${i}`;
           return (
             <section key={s.id} class="cards-group" aria-labelledby={s.label ? name : undefined} style={{ top: s.top, height: s.height, left: layout.left, right: layout.left }}>
-              {s.label && <h2 id={name} class="cards-head">{s.color && <i class="mini-project-dot" style={{ background: s.color }} aria-hidden="true" />}<span class="cards-name" dir="auto">{s.label}</span><span class="cards-n"><span class="sr-only">, </span>{s.count.toLocaleString()}<span class="sr-only"> {s.count === 1 ? "note" : "notes"}</span></span></h2>}
+              {s.label && <h2 class="cards-head">
+                <button type="button" class="cards-fold" aria-expanded={!s.closed} aria-describedby={`${name}-n`} title={s.closed ? "Show this group" : "Show only its name"} onClick={() => p.fold(s.id)}>
+                  <Icon name="down" size={12} />{s.color && <i class="mini-project-dot" style={{ background: s.color }} aria-hidden="true" />}<span id={name} class="cards-name" dir="auto">{s.label}</span>
+                </button>
+                <span id={`${name}-n`} class="cards-n">{s.count.toLocaleString()}<span class="sr-only"> {s.count === 1 ? "note" : "notes"}</span></span>
+              </h2>}
               <ul class="cards-rows">
                 {own.flatMap((r) => r.notes.map((n, col) => {
                   const key = r.keys[col] ?? n.id;
                   return <CardView key={key} keyName={key} id={`${name}-${n.id}`} note={n} query={query} at={r.from + col + 1} of={s.count} x={col * step} y={r.top - s.top} w={layout.columnWidth} h={r.height} roomy={(r.spare[col] ?? 0) >= SIZE.line}
-                    stop={key === here} pictures={p.pictures} picked={p.pick?.has(n.id)} box={p.pick?.box} changed={p.changed.has(n.id)} peer={p.peers.get(n.id)} tick={p.tick} open={open} />;
+                    stop={key === here} pictures={p.pictures} covers={p.covers} size={size} made={p.made} picked={p.pick?.has(n.id)} box={p.pick?.box} changed={p.changed.has(n.id)} peer={p.peers.get(n.id)} tick={p.tick} open={open} />;
                 }))}
               </ul>
             </section>
