@@ -96,7 +96,7 @@ it("gives the words back when someone deletes the card first", async () => {
   await settle(10);
   expect(box()).toBeNull();
   expect(root.textContent).toContain("The card you were writing notes on was deleted");
-  expect([...root.querySelectorAll<HTMLInputElement>("textarea, input, .draft-text")].some((x) => (x.value ?? x.textContent) === "Half a thought") || root.innerHTML.includes("Half a thought")).toBe(true);
+  expect(root.querySelector<HTMLInputElement>('input[aria-label="Card draft"]')?.value).toBe("Half a thought");
 });
 
 it("adds, ticks, moves and takes out steps, with Undo, and shows how far it is on the card", async () => {

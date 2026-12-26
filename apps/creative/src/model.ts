@@ -29,6 +29,7 @@ import { SHELF_PREFIX, shelfProblem, type Shelf } from "./history";
 import { actionEntryProblem, actionProblem, type ActionItem } from "./actionItems";
 import { parkId, parkProblem, type Park } from "./park";
 import { agreePlaceProblem, agreeProblem, type Agree, type Call, type Sealed } from "./agree";
+import { laneItemProblem, lanePlaceProblem, layoutOf, shownLane, type Color, type LaneItem } from "./laneItems";
 import { calmPlace, calmProblem, isCalmKind, type CalmItem } from "./calm";
 import { decideIdProblem, decideProblem, isDecideKind, type DecideItem } from "./decide";
 import { ANON_NAME, anonCardProblem, NAMES_ID, namesProblem, type NamesEntry } from "./namesOff";
@@ -83,9 +84,9 @@ export function defaultTitle(kind: Kind, now: number, locale?: string): string {
 }
 
 /** A lane; `hint` is the one quiet line an empty lane shows once the board has other cards (8 words at most). */
-export interface Lane { id: string; title: string; add: string; hint: string }
+export interface Lane { id: string; title: string; add: string; hint: string; /** Its own colour (laneItems.ts); absent, it has the session's. */ color?: Color }
 
-/** The lanes of each kind of session. A card always starts in the first one. */
+/** The lanes each kind of session starts with. A session's own are `lanesIn` (laneItems.ts), which people name, add and take off. */
 export const LANES: Record<Kind, readonly Lane[]> = {
   meeting: [
     { id: "agenda", title: "Agenda", add: "Add a topic", hint: "Topics to talk about." },
@@ -316,7 +317,7 @@ export interface SketchEntry {
 /** The one place in a session that holds a sketch from a board. */
 export const SKETCH_ID = "sketch";
 
-export type Item = Card | Vote | Rules | CardReaction | Stack | StackName | AppOutline | SketchEntry | Round | HelperIn | HelperNote | TogetherItem | Answer | CardTask | PlanItem | LastMark | Plan | Lead | Floor | Kudos | Along | AlongMe | AlongShow | Shelf | Breakout | BreakoutJoin | ActionItem | Park | Call | Agree | Sealed | SessionLook | Ink | CalmItem | DecideItem | CardLink | NamesEntry | Guide | Game | GamePick | Build | Sticker | Show | Warmup | WarmAnswer | AskLook | DetailItem;
+export type Item = Card | LaneItem | Vote | Rules | CardReaction | Stack | StackName | AppOutline | SketchEntry | Round | HelperIn | HelperNote | TogetherItem | Answer | CardTask | PlanItem | LastMark | Plan | Lead | Floor | Kudos | Along | AlongMe | AlongShow | Shelf | Breakout | BreakoutJoin | ActionItem | Park | Call | Agree | Sealed | SessionLook | Ink | CalmItem | DecideItem | CardLink | NamesEntry | Guide | Game | GamePick | Build | Sticker | Show | Warmup | WarmAnswer | AskLook | DetailItem;
 
 /** The entry id of a session's voting rules. */
 export const RULES_ID = "rules";
@@ -389,6 +390,8 @@ export function itemProblem(x: unknown): string | null {
   if (x.t === "react") return isText(x.card, LIMITS.id) && isReaction(x.kind) ? null : "Choose one of the reactions for a card.";
   if (x.t === "stack") return isText(x.card, LIMITS.id) && isText(x.onto, LIMITS.id) && x.card !== x.onto ? null : "Choose another card to stack this one on.";
   if (x.t === "stackname") return isText(x.card, LIMITS.id) && isText(x.name, STACK_NAME_MAX) ? null : `Give the stack a name of up to ${STACK_NAME_MAX} characters.`;
+  // A lane people named, coloured, moved, added or took off (laneItems.ts).
+  if (x.t === "lane") return laneItemProblem(x);
   // An answer on a card (answers.ts).
   if (x.t === "answer") return x.changed === undefined || x.changed === null || isChangedMark(x.changed) ? answerProblem(x) : "The answer's Builder mark cannot be read.";
   // The task a card became (cardTasks.ts).
@@ -629,6 +632,8 @@ export const validEntry = (id: string, value: unknown): string | null => {
   // A card's notes, its cover and each step of its checklist live under ids of their own, and those ids hold nothing else.
   const detail = detailPlaceProblem(id, value as { t?: unknown });
   if (detail !== null) return detail;
+  const lanePlace = lanePlaceProblem(id, value as { t?: unknown; gone?: unknown });
+  if (lanePlace !== null) return lanePlace;
   const isRules = (value as { t?: unknown }).t === "rules";
   if (isRules !== (id === RULES_ID)) return isRules ? "Voting rules have their own place in a session." : "This place holds the voting rules.";
   return null;
@@ -792,10 +797,26 @@ function indexVotesByCard(entries: readonly Entry<Item>[]): Map<string, string[]
   return idx;
 }
 
+/** A card as its room holds it, for one a board shows in another lane than its own (see `shownIn`). */
+const stored = new WeakMap<Card, Card>();
+const standIns = new WeakMap<Card, Card>();
+/** `card` as the lane it shows in has it. The same object each time, so a card that did not change is not drawn again. */
+function shownIn(card: Card, lane: string): Card {
+  const was = standIns.get(card);
+  if (was?.lane === lane) return was;
+  const now = { ...card, lane };
+  standIns.set(card, now);
+  stored.set(now, card);
+  return now;
+}
+/** The value a room's patch goes by: what the room holds, not the lane the card shows in. */
+export const storedCard = (card: Card): Card => stored.get(card) ?? card;
+
 /**
  * A room's entries as the board of a session of this kind. Cards keep the order they were written in, or go by
  * votes when asked. A card whose lane this kind does not have (the kind was changed, or another version wrote it)
- * is shown in the first lane rather than lost. A person counts once per card, with as many votes as they put on it,
+ * is shown in the first lane rather than lost, and one whose lane was taken off in the lane that took its cards
+ * (laneItems.ts): its view then says that lane. A person counts once per card, with as many votes as they put on it,
  * and a vote for a card that is gone counts for nothing.
  */
 export function boardOf(entries: Iterable<Entry<Item>>, kind: Kind, me: string, byVotes = false): Board {
@@ -806,8 +827,9 @@ export function boardOf(entries: Iterable<Entry<Item>>, kind: Kind, me: string, 
     if (hit) return hit;
   }
   const cards = new Map<string, CardView>();
-  const votes: Vote[] = [];
+  const votes: Vote[] = [], listed: Entry<Item>[] = [];
   for (const e of entries) {
+    if (!isArr && e.value.t === "lane") listed.push(e);
     if (itemProblem(e.value) !== null) continue;
     if (e.value.t === "card") cards.set(e.id, { id: e.id, card: e.value, votes: 0, mine: false, voters: [] });
     else if (e.value.t === "vote") votes.push(e.value);
@@ -826,11 +848,18 @@ export function boardOf(entries: Iterable<Entry<Item>>, kind: Kind, me: string, 
     view.voters.push(v.by.name);
     if (v.by.id === me) { view.mine = true; if (weight > 1) view.mineN = weight; }
   }
-  const lanes = LANES[kind].map((lane): LaneView => ({ lane, cards: [] }));
+  const layout = layoutOf(isArr ? entries : listed, kind);
+  const lanes = layout.lanes.map((lane): LaneView => ({ lane, cards: [] }));
   const laneById = new Map<string, LaneView>();
   for (const l of lanes) laneById.set(l.lane.id, l);
   const firstLane = lanes[0];
-  for (const view of cards.values()) (laneById.get(view.card.lane) ?? firstLane).cards.push(view);
+  for (const view of cards.values()) {
+    const own = laneById.get(view.card.lane);
+    if (own) { own.cards.push(view); continue; }
+    const at = laneById.get(shownLane(layout, view.card.lane)) ?? firstLane;
+    view.card = shownIn(view.card, at.lane.id);
+    at.cards.push(view);
+  }
   const written = (a: CardView, b: CardView) => a.card.at - b.card.at || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
   const cmp = byVotes ? (a: CardView, b: CardView) => b.votes - a.votes || written(a, b) : written;
   for (const l of lanes) if (l.cards.length > 1) l.cards.sort(cmp);
@@ -897,7 +926,7 @@ export function writersOnBoard(board: Board): Writer[] {
 /** What a card's view shows, read when the view is made: a card value changed in place still reads as changed. */
 const viewSigs = new WeakMap<CardView, string>();
 const sigOf = (c: CardView): string =>
-  [c.card.text, c.card.lane, c.card.at, c.card.by?.id ?? "", writerOf(c.card), c.card.fromApp?.at ?? "", c.card.label ?? "", c.card.about ? `${c.card.about.k}:${c.card.about.t}` : "", c.card.last?.at ?? "", c.card.source ? JSON.stringify(c.card.source) : "", c.card.taken?.session ?? "", c.votes, c.mine ? (c.mineN ?? 1) : 0, c.place ?? "", ...c.voters].join("\u0001");
+  [c.card.text, c.card.lane, storedCard(c.card).lane, c.card.at, c.card.by?.id ?? "", writerOf(c.card), c.card.fromApp?.at ?? "", c.card.label ?? "", c.card.about ? `${c.card.about.k}:${c.card.about.t}` : "", c.card.last?.at ?? "", c.card.source ? JSON.stringify(c.card.source) : "", c.card.taken?.session ?? "", c.votes, c.mine ? (c.mineN ?? 1) : 0, c.place ?? "", ...c.voters].join("\u0001");
 const signed = (c: CardView): string => {
   let s = viewSigs.get(c);
   if (s === undefined) { s = sigOf(c); viewSigs.set(c, s); }
@@ -1044,9 +1073,9 @@ export function nextLabel(label: Label | null | undefined): Label | null {
   return LABELS[i + 1] ?? null;
 }
 
-/** The lane a card is shown in for this kind of session. */
-export function laneOf(card: Card, kind: Kind): Lane {
-  return LANES[kind].find((l) => l.id === card.lane) ?? LANES[kind][0];
+/** The lane a card is shown in, of the session's own `lanes`; without them, of the ones its kind starts with. */
+export function laneOf(card: Card, kind: Kind, lanes: readonly Lane[] = LANES[kind]): Lane {
+  return lanes.find((l) => l.id === card.lane) ?? lanes[0] ?? LANES[kind][0];
 }
 
 /** The writes that take a card away together with every vote for it. */
