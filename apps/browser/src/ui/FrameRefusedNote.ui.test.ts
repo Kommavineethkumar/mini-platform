@@ -16,7 +16,7 @@ describe("FrameRefusedNote", () => {
     const onOpen = vi.fn();
     act(() => render(h(FrameRefusedNote, { url: "https://bank.example/login", onOpen }), root));
     expect(root.textContent).toContain("This site can't be shown here");
-    expect(root.textContent).toContain("bank.example does not let itself be shown inside another page. Open it in a new tab of this browser.");
+    expect(root.textContent).toContain("Your browser won't show bank.example inside Mini. Open it in a new tab of this browser.");
     expect(root.querySelectorAll("button")).toHaveLength(1);
     act(() => button("Open in a new tab").click());
     expect(onOpen).toHaveBeenCalledWith("https://bank.example/login");

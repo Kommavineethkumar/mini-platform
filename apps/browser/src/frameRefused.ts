@@ -4,12 +4,14 @@
 //
 // A frame that can be read is read for its own address, and nothing is asked. In Mini's panes it can't be, so once a frame has loaded
 // the host asks the site for the same address's headers (`HEAD`: no page, no cookies, public addresses only) and only yes or no is kept,
-// in memory, for that tab. Asked after the load, so the site has the address already; nobody else is told of it. With the setting off
-// nothing is read, asked or kept.
+// in memory, for that tab. Asked after the load, so the site has the address already; nobody else is told of it. It keeps to the rules of
+// every request Mini makes by itself: never for a private or an agent's tab, never an address the organisation stops, one it is sent on
+// to included. With the setting off nothing is read, asked or kept.
 import { computed, signal } from "@preact/signals";
 import { frameRefused, refusesFraming } from "./core/frameRefused";
 import { isWebUrl } from "./core/url";
 import { mini, standalone } from "./mini";
+import { blockFor } from "./orgPolicy";
 import { settings } from "./state";
 
 /** The Browser app's own setting (manifest `labsFrameRefused`), on for everyone since it came out of Labs. */
@@ -22,7 +24,9 @@ export const frameWords = signal<Readonly<Record<string, FrameWord>>>({});
 
 /** Per tab: the address whose site was asked, or is being asked, since the frame was sent there. Memory only. */
 const asked = new Map<string, { src: string; waiting: boolean }>();
-const ASK_MS = 8000;
+const ASK_MS = 8000, HOPS_MAX = 5;
+/** Chrome, Edge and the others made from Chromium, which name it in the same place. */
+const inChromium = () => typeof navigator !== "undefined" && /Chrom(?:e|ium)\/\d/.test(navigator.userAgent);
 
 /** In Mini's opaque sandbox, WebKit reports even a caught document probe as a blocked frame access. */
 export function readFrameDocument(frame: HTMLIFrameElement | undefined): Document | null {
@@ -30,14 +34,14 @@ export function readFrameDocument(frame: HTMLIFrameElement | undefined): Documen
   try { return frame.contentDocument; } catch { return null; }
 }
 
-/** After a frame loads: note or clear a refusal for that tab. `src` is what the frame was asked to show. */
-export function noteFrameLoad(tabId: string, src: string | undefined, href: string | null): void {
+/** After a frame loads: note or clear a refusal for that tab. `src` is what the frame was asked to show; `own`: the person's own tab, not a private one. */
+export function noteFrameLoad(tabId: string, src: string | undefined, href: string | null, own = true): void {
   if (!frameRefusedOn.value || !src) { forgetFrame(tabId); return; }
   // The Browser's own reload blanks the frame for a moment; that is not a refusal and keeps what was noted. The site is asked again.
   if (src === "about:blank") { asked.delete(tabId); return; }
   if (frameRefused(src, href)) { say(tabId, src, "refused"); return; }
   if (href !== null) { forgetFrame(tabId); return; }
-  if (standalone) { say(tabId, src, "unsure"); return; } // no host to ask through
+  if (standalone || !own) { say(tabId, src, "unsure"); return; } // no host to ask through, or nothing that may be asked
   const before = asked.get(tabId);
   if (before?.src === src) {
     // A second load at the same address: the page in the frame went on by itself, so there is one, and nobody knows its address.
@@ -49,6 +53,21 @@ export function noteFrameLoad(tabId: string, src: string | undefined, href: stri
   void askSite(tabId, src);
 }
 
+/** What the page's own headers say, where the address leads. Mini goes on to each one by itself, so a site the organisation stops is not even asked. */
+async function headersSay(src: string): Promise<boolean | null> {
+  const until = Date.now() + ASK_MS, url = new URL(src);
+  url.hash = "";
+  let at = url.href;
+  for (let hop = 0; hop <= HOPS_MAX; hop++) {
+    if (!isWebUrl(at) || blockFor(at)) return null;
+    const r = await mini.net.fetch(at, { method: "HEAD", timeoutMs: Math.max(1000, until - Date.now()), followRedirects: false });
+    const on = [301, 302, 303, 307, 308].includes(r.status) ? r.headers.location : undefined;
+    if (!on) return refusesFraming(r.status, r.headers, inChromium());
+    at = new URL(on, at).href;
+  }
+  return null;
+}
+
 /** Ask the site itself whether it refuses. No answer, or one that says nothing, claims nothing. */
 async function askSite(tabId: string, src: string): Promise<void> {
   if (!isWebUrl(src)) return;
@@ -56,10 +75,7 @@ async function askSite(tabId: string, src: string): Promise<void> {
   asked.set(tabId, mine);
   let refuses: boolean | null = null;
   try {
-    const url = new URL(src);
-    url.hash = "";
-    const r = await mini.net.fetch(url.href, { method: "HEAD", timeoutMs: ASK_MS });
-    refuses = refusesFraming(r.status, r.headers);
+    refuses = await headersSay(src);
   } catch { /* the site did not answer, or Mini may not ask it */ }
   if (asked.get(tabId) !== mine || !mine.waiting || !frameRefusedOn.value) return;
   mine.waiting = false;

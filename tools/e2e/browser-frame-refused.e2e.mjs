@@ -4,7 +4,10 @@
 //   MINI_DEV_UI=$PWD/ui/shell/dist CHROME=/path/to/chrome [MINI_SHOTS=dir] node tools/e2e/browser-frame-refused.e2e.mjs --binary target/debug/mini
 import assert from "node:assert/strict";
 import { createServer, request } from "node:http";
+import { chromePath } from "../chrome-path.mjs";
 import { check, done, setup, snap } from "./lib.mjs";
+
+process.env.MINI_ENGINE_LOCAL_DEV_MINI_ENGINE_CHROMIUM ??= chromePath();
 
 const SITES = {
   "/plain": {}, "/deny": { "x-frame-options": "DENY", "cross-origin-opener-policy": "same-origin" }, "/same": { "x-frame-options": "SAMEORIGIN" },
@@ -26,6 +29,16 @@ const TITLE = "This site can't be shown here";
 const t = await setup();
 try {
   assert.ok(t.host.install, "browser-frame-refused.e2e.mjs needs the real host: pass --binary <path> or MINI_E2E_BINARY");
+  // From Mini's own catalogue and not from a file: a new tab is opened only for an app that came with Mini.
+  const fromFile = t.host.install;
+  t.host.install = async (app) => {
+    if (app !== "dev.mini.browser") return fromFile(app);
+    const call = async (path, body) => { const r = await fetch(`${t.host.url}/api/v1${path}`, { method: "POST", headers: { Authorization: `Bearer ${t.host.shellToken}`, "content-type": "application/json" }, body: JSON.stringify(body) }); assert.ok(r.ok, `${path}: ${r.status}`); return r.json(); };
+    const r = await call("/apps/install", { source: { kind: "catalog", from: "local", packageId: app }, trustFirstParty: true });
+    if (r.status === "review") await call("/apps/install/confirm", { reviewId: r.review.id, grants: r.review.capabilities.filter((c) => !c.autoGranted).map((c) => c.id) });
+  };
+  // Chromium is there and not chosen, so pages open in frames and the note has a second way out.
+  await fromFile("dev.mini.engine.chromium");
   /** The host asks public addresses only, and this site is on this computer: its question is passed on here, as the host would send it. */
   const asked = [];
   const { page, frame } = await t.open("dev.mini.browser", { shell: "Browser", w: 1280, h: 860, onPage: (p) => {
@@ -100,7 +113,10 @@ try {
     assert.equal(await note.getByText(TITLE).count(), 1);
     assert.ok(await note.evaluate((e) => e.scrollWidth <= e.clientWidth), "nothing runs off the side");
     await snap(page, "frame-refused-narrow");
-    await page.setViewportSize({ width: 1320, height: 1020 });
+    await page.setViewportSize({ width: 1320, height: 1020 }); await page.waitForTimeout(600);
+    await page.emulateMedia({ colorScheme: "dark" }); await page.waitForTimeout(400);
+    await snap(page, "frame-refused-dark");
+    await page.emulateMedia({ colorScheme: "light" });
   });
   await check("switched off, nothing is asked and nothing is said", async () => {
     const r = await fetch(`${t.host.url}/api/v1/apps/dev.mini.browser/settings`, { method: "PUT", headers: { Authorization: `Bearer ${t.host.shellToken}`, "content-type": "application/json" }, body: JSON.stringify({ labsFrameRefused: false }) });
@@ -111,5 +127,16 @@ try {
     assert.equal(asked.length, 0);
     assert.equal(await note.count(), 0);
   });
+  await check("the other button shows the page here, in Chromium", async () => {
+    const r = await fetch(`${t.host.url}/api/v1/apps/dev.mini.browser/settings`, { method: "PUT", headers: { Authorization: `Bearer ${t.host.shellToken}`, "content-type": "application/json" }, body: JSON.stringify({ labsFrameRefused: true }) });
+    assert.equal(r.status, 200);
+    await page.waitForTimeout(800);
+    await go("/deny");
+    await note.getByRole("button", { name: "Switch to Chromium" }).click();
+    await frame.locator("canvas.eng-canvas:visible").first().waitFor({ timeout: 20000 });
+    assert.equal(await note.count(), 0);
+    await snap(page, "frame-refused-chromium");
+  });
 } finally { await t.close(); srv.close(); }
-done(t.errors);
+// Chrome says each refusal in the console itself: that is what is tried here. 422: frames have no cookies to hand over to Chromium.
+done(t.errors.filter((e) => !/Refused to display|Framing 'http|Invalid 'X-Frame-Options'|status of 403|status of 422|^\s*$/.test(e)));

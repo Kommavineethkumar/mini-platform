@@ -7,13 +7,14 @@ vi.mock("./mini", async (orig) => ({
   mini: { net: { fetch: host.fetch }, ui: { openOutside: host.openOutside } },
 }));
 const { settings } = await import("./state");
+const { orgPolicy } = await import("./orgPolicy");
 const { forgetFrame, frameWords, noteFrameLoad, openRefusedOutside, readFrameDocument, refusedFor, unsureFor } = await import("./frameRefused");
 
 // SET-39: a framed page whose site refused to be shown inside Mini.
 const BANK = "https://bank.example/login?next=%2Fhome#top", NEWS = "https://news.example/";
 const on = (v: boolean) => { settings.value = { ...settings.value, labsFrameRefused: v }; };
 const answers = (status: number, headers: Record<string, string> = {}) => ({ status, ok: status < 300, headers });
-const settle = async () => { for (let i = 0; i < 5; i++) await Promise.resolve(); };
+const settle = async () => { for (let i = 0; i < 12; i++) await Promise.resolve(); };
 const REFUSES = answers(200, { "x-frame-options": "DENY" });
 
 beforeEach(() => { on(true); host.standalone = false; host.fetch.mockReset().mockResolvedValue(REFUSES); host.openOutside.mockReset().mockResolvedValue(true); });
@@ -47,7 +48,7 @@ describe("a frame that can't be read", () => {
     noteFrameLoad("t1", BANK, null);
     expect(refusedFor("t1", BANK)).toBeUndefined();
     await settle();
-    expect(host.fetch).toHaveBeenCalledExactlyOnceWith("https://bank.example/login?next=%2Fhome", { method: "HEAD", timeoutMs: expect.any(Number) });
+    expect(host.fetch).toHaveBeenCalledExactlyOnceWith("https://bank.example/login?next=%2Fhome", { method: "HEAD", timeoutMs: expect.any(Number), followRedirects: false });
     expect(refusedFor("t1", BANK)).toBe(BANK);
     expect(unsureFor("t1", BANK)).toBeUndefined();
   });
@@ -93,6 +94,39 @@ describe("a frame that can't be read", () => {
     expect(refusedFor("t1", BANK)).toBe(BANK);
     await settle();
     expect(refusedFor("t1", BANK)).toBeUndefined();
+  });
+  it("goes on where the page is sent on to, and never to an address the organisation stops", async () => {
+    const before = orgPolicy.value;
+    try {
+      host.fetch.mockResolvedValueOnce(answers(302, { location: "/in" })).mockResolvedValueOnce(REFUSES);
+      noteFrameLoad("t1", NEWS, null);
+      await settle();
+      expect(host.fetch.mock.calls.map((c) => c[0])).toEqual([NEWS, `${NEWS}in`]);
+      expect(refusedFor("t1", NEWS)).toBe(NEWS);
+
+      host.fetch.mockClear();
+      orgPolicy.value = { ...before, blockedDomains: ["bank.example"] };
+      host.fetch.mockResolvedValueOnce(answers(301, { location: BANK }));
+      noteFrameLoad("t2", "https://short.example/b", null);
+      await settle();
+      expect(host.fetch.mock.calls.map((c) => c[0])).toEqual(["https://short.example/b"]);
+      expect(unsureFor("t2", "https://short.example/b")).toBe("https://short.example/b");
+      noteFrameLoad("t2", BANK, null);
+      await settle();
+      expect(host.fetch).toHaveBeenCalledTimes(1);
+    } finally { orgPolicy.value = before; }
+  });
+  it("stops after a few addresses that lead on and on", async () => {
+    host.fetch.mockResolvedValue(answers(302, { location: "/again" }));
+    noteFrameLoad("t1", NEWS, null);
+    await vi.waitFor(() => expect(unsureFor("t1", NEWS)).toBe(NEWS));
+    expect(host.fetch).toHaveBeenCalledTimes(6);
+  });
+  it("asks nothing for a private tab or an agent's", async () => {
+    noteFrameLoad("t1", BANK, null, false);
+    await settle();
+    expect(host.fetch).not.toHaveBeenCalled();
+    expect(unsureFor("t1", BANK)).toBe(BANK);
   });
   it("asks and keeps nothing with the setting off, and forgets a closed tab", async () => {
     on(false);

@@ -34,14 +34,16 @@ function frameAncestors(csp: string): string[][] {
 /**
  * Whether a site's answer keeps its page out of the Browser's frame. The Browser's own pane is one of the pages around that frame and
  * its origin is opaque: it is never "the same site", and no address a site lists is ever it. So anything short of "everyone" refuses.
+ * `frame-ancestors *` is everyone with an address, which that pane does not have either: Chromium refuses there too (tried, see
+ * tools/e2e/browser-frame-refused.e2e.mjs), and for other browsers it is not known, so null. `chromium`: Mini is shown in one.
  * `status`: an answer that is not the page (a sign-in, a check for people, too many requests, an error at the site) says nothing
  * about what the person's own browser got: null, and never taken for a refusal.
  */
-export function refusesFraming(status: number, headers: Readonly<Record<string, string>>): boolean | null {
+export function refusesFraming(status: number, headers: Readonly<Record<string, string>>, chromium: boolean): boolean | null {
   if (!(status >= 200 && status < 300) && status !== 404 && status !== 410) return null;
   const ancestors = frameAncestors(headers["content-security-policy"] ?? "");
   // With frame-ancestors a browser does not look at X-Frame-Options any more.
-  if (ancestors.length) return ancestors.some((sources) => !sources.includes("*"));
+  if (ancestors.length) return chromium || ancestors.some((sources) => !sources.includes("*")) || null;
   const said = new Set((headers["x-frame-options"] ?? "").split(",").map((v) => v.trim().toLowerCase()).filter(Boolean));
   if (said.has("deny") || said.has("sameorigin")) return true;
   // Not a value of its own, so alone it does nothing; beside another one the two disagree, and browsers then refuse.

@@ -3169,7 +3169,7 @@ export function onFrameLoad(tabId: string) {
   const href = doc?.URL ?? null;
   if (tab && href && href !== "about:blank" && isWebUrl(href) && href !== tab.url) void dispatch({ type: "update", id: tabId, patch: { url: href } });
   // SET-39: a site that refused to be shown in a frame leaves it blank; the page then says so.
-  noteFrameLoad(tabId, iframeSrc.value[tabId], href);
+  noteFrameLoad(tabId, iframeSrc.value[tabId], href, !!tab && !tab.private && !tab.agent);
   afterLoad(tabId);
   fire(tabId);
 }

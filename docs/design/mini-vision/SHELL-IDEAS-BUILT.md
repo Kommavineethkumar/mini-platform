@@ -5239,7 +5239,8 @@ LIB-01 needed nothing here: its tabs, search and kind chips were already on main
   that shows it here (Switch to Chromium, Download Chromium). The refusal is the site's own and is never worked around.
 - How it knows: a refused frame can't be read in Mini's panes. Once the frame has loaded, the Browser asks that address for its headers
   through the host (`net.fetch`: `HEAD`, no cookies, public addresses only) and reads `X-Frame-Options` and `frame-ancestors` as a browser
-  does for an ancestor with an opaque origin. Only yes, no or unsure is kept, in memory. No clear answer claims nothing: the banner under
+  does for an ancestor with an opaque origin (Chromium refuses `frame-ancestors *` there too). It keeps to the organisation's blocked sites at
+  every address it is sent on to, and never asks for a private or an agent's tab. Only yes, no or unsure is kept, in memory. No clear answer claims nothing: the banner under
   the page then offers Open in a new tab.
 - Open in a new tab goes through the shell (`open.outside`, CONTRACT § 5), so the new tab is free of the pane's sandbox.
 - Code: apps/browser/src/core/frameRefused.ts (rules), frameRefused.ts (per-tab state, the question), ui/FrameRefusedNote.tsx, pages.ts

@@ -37,17 +37,22 @@ describe("refusesFraming", () => {
     ["frame-ancestors with nothing after it", csp("frame-ancestors"), true],
     ["frame-ancestors 'self'", csp("Frame-Ancestors 'self'"), true],
     ["frame-ancestors with a list of sites", csp("frame-ancestors https://partner.example http://127.0.0.1:7410"), true],
-    ["frame-ancestors for everyone", csp("frame-ancestors *"), false],
     ["everyone in one policy, nobody in the next", csp("frame-ancestors *, frame-ancestors 'none'"), true],
-    ["the first one in a policy counts", csp("frame-ancestors *; frame-ancestors 'none'"), false],
     ["a policy about something else", csp("default-src 'self'; script-src https://frame-ancestors.example"), false],
-    ["frame-ancestors wins over X-Frame-Options", { ...csp("frame-ancestors *"), ...xfo("DENY") }, false],
     ["a policy without it leaves X-Frame-Options", { ...csp("default-src 'self'"), ...xfo("DENY") }, true],
     ["a policy that is only reported", { "content-security-policy-report-only": "frame-ancestors 'none'" }, false],
-  ])("%s", (_what, headers, refuses) => { expect(refusesFraming(200, headers as Record<string, string>)).toBe(refuses); });
+  ])("%s", (_what, headers, refuses) => { expect(refusesFraming(200, headers as Record<string, string>, false)).toBe(refuses); });
+
+  it.each([
+    ["alone", csp("frame-ancestors *")], ["with X-Frame-Options, which it wins over", { ...csp("frame-ancestors *"), ...xfo("DENY") }],
+    ["first in its policy, so it counts", csp("frame-ancestors *; frame-ancestors 'none'")],
+  ])("everyone is not Mini's pane: refused in Chromium, not known elsewhere (%s)", (_what, headers) => {
+    expect(refusesFraming(200, headers as Record<string, string>, true)).toBe(true);
+    expect(refusesFraming(200, headers as Record<string, string>, false)).toBeNull();
+  });
 
   it("takes a page that was not found as a page, and any other answer as saying nothing", () => {
-    expect(refusesFraming(404, xfo("DENY"))).toBe(true);
-    for (const status of [301, 401, 403, 405, 429, 500, 503]) expect(refusesFraming(status, xfo("SAMEORIGIN"))).toBeNull();
+    expect(refusesFraming(404, xfo("DENY"), true)).toBe(true);
+    for (const status of [301, 401, 403, 405, 429, 500, 503]) expect(refusesFraming(status, xfo("SAMEORIGIN"), true)).toBeNull();
   });
 });
