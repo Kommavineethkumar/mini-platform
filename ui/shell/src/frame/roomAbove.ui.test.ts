@@ -15,7 +15,7 @@ const rect = (top: number, height: number) => ({ left: 0, x: 0, top, y: top, wid
 
 beforeEach(async () => {
   vi.useFakeTimers(); gone = false;
-  HTMLElement.prototype.animate = function () { return { onfinish: null, oncancel: null, cancel: vi.fn(), finish: vi.fn() } as unknown as Animation; };
+  HTMLElement.prototype.animate = () => ({ onfinish: null, oncancel: null, cancel: vi.fn(), finish: vi.fn() }) as unknown as Animation;
   applyMotion("full"); setPaneMotionTouched(true);
   resumeInfo.value = { paneNames: ["Notes"], pendingRequests: 0 } as typeof resumeInfo.value;
   resumeStripEnabled.value = true; resumeDismissed.value = false;

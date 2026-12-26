@@ -14,8 +14,8 @@ const changed = signal(0);
 let top: { stage: number; main: number } | null = null;
 
 function tops(): typeof top {
-  const stage = document.querySelector(".main > .panes");
-  return stage && { stage: stage.getBoundingClientRect().top, main: stage.parentElement!.getBoundingClientRect().top };
+  const stage = document.querySelector(".main > .panes"), main = stage?.parentElement;
+  return stage && main ? { stage: stage.getBoundingClientRect().top, main: main.getBoundingClientRect().top } : null;
 }
 
 function fade(el: HTMLElement | null): void {
