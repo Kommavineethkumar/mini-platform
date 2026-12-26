@@ -16,11 +16,16 @@ const keyOf = (id: string, theme: Theme) => `${theme}|${id}`;
 export const keptPicture = (id: string, theme: Theme): string | undefined => kept.get(keyOf(id, theme));
 
 /** The first screen of an app as a still document, or null when it did not draw in time. */
-export function firstScreen(html: string, theme: Theme): Promise<string | null> {
+export function firstScreen(html: string, theme: Theme, o: {
+  /** What the app starts with. */
+  kv?: Record<string, string>;
+  /** It is one that a person made, which may draw only once it has read what it kept: wait for that. */
+  settles?: boolean;
+} = {}): Promise<string | null> {
   return new Promise((resolve) => {
     const channel = crypto.getRandomValues(new Uint32Array(4)).join("-");
     const frame = document.createElement("iframe");
-    frame.title = "Picture of a ready-made app";
+    frame.title = "Picture of an app";
     frame.tabIndex = -1;
     frame.setAttribute("aria-hidden", "true");
     frame.setAttribute("sandbox", "allow-scripts");
@@ -37,7 +42,7 @@ export function firstScreen(html: string, theme: Theme): Promise<string | null> 
     };
     const late = setTimeout(() => done(null), DEADLINE_MS);
     window.addEventListener("message", hear);
-    frame.srcdoc = buildAppDoc(html, { theme, shots: "first" }, channel);
+    frame.srcdoc = buildAppDoc(html, { theme, shots: o.settles ? true : "first", ...(o.kv ? { kv: o.kv } : {}) }, channel);
     document.body.append(frame);
   });
 }

@@ -19,8 +19,12 @@ import { ExportDialog } from "./ExportDialog";
 import { focusTry, isExample } from "./FirstDeck";
 import { ImportDialog } from "./ImportDialog";
 import { useSettled } from "./motion";
+import { MatchView } from "./MatchView";
+import type { PractiseWay } from "./PractiseView";
+import { ProgressView } from "./ProgressView";
 import { ReviewView } from "./ReviewView";
-import { progress, type Sitting } from "./session";
+import { TestView } from "./TestView";
+import { beginAll, type Item, progress, shuffled, type Sitting } from "./session";
 import { KeepPage, type ToKeep } from "./PageView";
 import { readSent, type Sent } from "./sent";
 import { RoundView } from "./RoundView";
@@ -42,7 +46,9 @@ export type Tell = (text: string, undo?: () => Promise<unknown>, /** What that w
 type Page =
   | { at: "decks" }
   /** `kept`: cards made from a source were just added to it. */
-  | { at: "deck"; id: string; kept?: boolean; /** One of its cards, to be changed. */ card?: string }
+  | { at: "deck"; id: string; kept?: boolean; /** One of its cards, to be changed. */ card?: string; /** The ways to practise it are open. */ practise?: boolean }
+  /** A game or a test over the deck `id`. `turn` tells one from the next. */
+  | { at: "practise"; id: string; way: PractiseWay; turn: number; /** Straight on with the test that was left. */ goOn?: boolean }
   /** Cards made from a source, to be checked before they are kept. `from`: the deck to go back to. */
   | { at: "check"; id: string; from?: string }
   /** `deck`: where the cards go; "" makes a new one. `from`: the deck to go back to. `turn`: goes up with every text another app hands over. */
@@ -51,8 +57,10 @@ type Page =
   | { at: "round"; id: string; name: string; from?: string }
   /** The round of it that people take in their own time. */
   | { at: "own"; id: string; name: string; from?: string }
+  /** How learning goes, of one deck or of all. `from`: the deck to go back to. */
+  | { at: "progress"; deck?: string; from?: string }
   /** `deck`: only this one. `all`: every card of it, due or not. `sitting` tells one review from the next. */
-  | { at: "review"; deck?: string; from?: string; all?: boolean; sitting: number; /** Cards that were stopped halfway, to go on with. */ halfway?: Sitting };
+  | { at: "review"; deck?: string; from?: string; all?: boolean; sitting: number; /** Cards that were stopped halfway, to go on with. */ halfway?: Sitting; /** Only these cards. */ only?: Item[]; /** The page to go back to, when it is not a deck or the list of them. */ back?: Page };
 
 let ids = 0;
 
@@ -87,6 +95,8 @@ export function App() {
   const [keeping, setKeeping] = useState<ToKeep[]>([]);
   /** "Start something" elsewhere in Mini asked for the first step. With decks here there is nothing to start. */
   const [startAsked, setStartAsked] = useState(false);
+  /** Asked for by a link or the command bar: practice of `deck`, or else of the one used last. */
+  const [practiceAsked, setPracticeAsked] = useState<{ deck?: string; way?: PractiseWay } | null>(null);
   useBrought((take) => onBroughtFiles(mini, take), (brought) => {
     // Which cards are here already is part of the preview, and something half done stays.
     if (!library) return false;
@@ -110,11 +120,15 @@ export function App() {
   const go = useCallback((next: Page) => {
     setPage(next);
     // Going on to add or review leaves the last change behind, and its Undo with it.
-    if (next.at === "add" || next.at === "review") setToasts([]);
+    if (next.at === "add" || next.at === "review" || next.at === "practise") setToasts([]);
     window.scrollTo?.(0, 0);
   }, []);
   const toDecks = (from?: string) => { setLastDeck(from ?? ""); go({ at: "decks" }); void refresh(); };
   const review = useCallback((deck?: string, from?: string, all?: boolean, halfway?: Sitting) => go({ at: "review", deck, from, all, sitting: ++ids, halfway }), [go]);
+
+  const practise = useCallback((id: string, way: PractiseWay, goOn?: boolean) => go({ at: "practise", id, way, turn: ++ids, goOn }), [go]);
+  /** Goes through a few cards that were chosen on a page. */
+  const goThrough = (only: Item[], back?: Page, halfway = beginAll(shuffled(only))) => go({ at: "review", all: true, sitting: ++ids, halfway, only, back });
 
   const tell: Tell = useCallback((text, undo, verb = "Undo") => {
     const id = ++ids;
@@ -155,6 +169,8 @@ export function App() {
         // A time to review that was pressed in Schedule.
         else if (reviewAsked(params.task)) review(reviewAsked(params.task)?.deck);
         else if (startWithOf(params) === "first") setStartAsked(true);
+        else if (params.practise) setPracticeAsked({ ...(typeof params.deck === "string" ? { deck: params.deck } : {}), ...(params.practise === "match" || params.practise === "test" ? { way: params.practise } : {}) });
+        else if (params.progress === true) go({ at: "progress", ...(typeof params.deck === "string" ? { deck: params.deck, from: params.deck } : {}) });
         else if (params.review === true) review(typeof params.deck === "string" ? params.deck : undefined);
         else if (typeof params.deck === "string") go({ at: "deck", id: params.deck });
       }),
@@ -171,7 +187,7 @@ export function App() {
   }, [changesAt, refresh]);
 
   useEffect(() => {
-    if (page.at === "review" || page.at === "round" || page.at === "own" || !library) return;
+    if (page.at === "review" || page.at === "round" || page.at === "own" || page.at === "practise" || !library) return;
     mini.ui.setTitle("Flashcards", library.ready ? `${counted(library.ready, "card")} to review` : library.decks.length ? "Nothing to review" : "No decks yet");
   }, [page.at, library]);
 
@@ -251,9 +267,16 @@ export function App() {
 
   // Another screen settles in, and so does the list once the first deck is in it. A sitting settles its cards itself.
   const screen = useRef<HTMLDivElement>(null);
-  useSettled(screen, page.at === "deck" ? page.id : page.at === "review" ? page.sitting : page.at === "round" || page.at === "own" ? `${page.at} ${page.id}` : page.at === "decks" && library && !library.decks.length ? "first" : page.at);
+  useSettled(screen, page.at === "deck" ? page.id : page.at === "review" ? page.sitting : page.at === "practise" ? page.turn : page.at === "round" || page.at === "own" ? `${page.at} ${page.id}` : page.at === "decks" && library && !library.decks.length ? "first" : page.at);
 
   useEffect(() => { if (startAsked && library) { setStartAsked(false); if (page.at === "decks" && !library.decks.length) focusTry(screen.current); } }, [startAsked, library]);
+  useEffect(() => {
+    if (!practiceAsked || !library) return;
+    setPracticeAsked(null);
+    const id = practiceAsked.deck ?? library.latest ?? library.decks[0]?.id;
+    if (!id || inTheWay()) return;
+    if (practiceAsked.way) practise(id, practiceAsked.way); else go({ at: "deck", id, practise: true });
+  }, [practiceAsked, library]);
   const tried = async (deck: string) => { await refresh(); review(deck); };
   const removeExample = async (d: DeckRow) => {
     try { await call("flashcards.deck.delete.v1", { deck: d.id }); tell("The example is removed.", () => call("flashcards.deck.restore.v1", { deck: d.id })); } catch (e) { tell(words(e)); }
@@ -284,13 +307,21 @@ export function App() {
         <DecksView library={library} focusDeck={lastDeck} onReview={(deck) => review(deck)} onOpen={(id, card) => go({ at: "deck", id, card })} finding={finding.current} onFinding={(q) => { finding.current = q; }}
           onAdd={(how) => add(usual(), how)} onNewDeck={(how) => add("", how)}
           onImport={() => setFiles({ way: "import" })} onExport={() => setFiles({ way: "export" })} onTried={tried} onRemoveExample={(d) => void removeExample(d)} onAddTo={(deck) => add(deck)} onAll={(deck) => review(deck, undefined, true)} onExportOne={(deck) => setFiles({ way: "export", deck })} refresh={refresh}
-          onLearn={(deck) => void call("flashcards.review.more.v1", { deck }).then(() => review(deck), async (e) => { tell(words(e)); await refresh(); })} onDelete={(d) => void deleteDeck(d, tell).catch((e) => tell(words(e))).then(refresh)} tell={tell} limit={limit} team={team} onLimit={() => setAskingLimit(true)} live={live}
+          onLearn={(deck) => void call("flashcards.review.more.v1", { deck }).then(() => review(deck), async (e) => { tell(words(e)); await refresh(); })} onDelete={(d) => void deleteDeck(d, tell).catch((e) => tell(words(e))).then(refresh)} tell={tell} limit={limit} team={team} onLimit={() => setAskingLimit(true)} onProgress={() => go({ at: "progress" })} live={live}
           waiting={waiting} onCheck={(id) => go({ at: "check", id })} onTime={near.plan && library?.decks.length ? () => setSettingTime(true) : undefined}>{shared}</DecksView>
       )}
       {page.at === "deck" && (
         <DeckView key={page.id} id={page.id} stamp={stamp} decks={library?.decks ?? []} team={team} limit={limit} tell={tell} refresh={refresh} onBack={() => toDecks(page.id)}
-          onReview={() => review(page.id, page.id)} onAll={() => review(page.id, page.id, true)} onRound={startRound} onOwn={startOwn} onTake={(r) => toOwn(r.id, r.name, page.id)} onJoin={(r) => toRound(r.id, r.name, page.id)} onAdd={(how) => add(page.id, how, page.id)} onExport={() => setFiles({ way: "export", deck: page.id })}
+          onReview={() => review(page.id, page.id)} onAll={() => review(page.id, page.id, true)} onPractise={(way) => practise(page.id, way)} practise={page.practise} onProgress={() => go({ at: "progress", deck: page.id, from: page.id })} onRound={startRound} onOwn={startOwn} onTake={(r) => toOwn(r.id, r.name, page.id)} onJoin={(r) => toRound(r.id, r.name, page.id)} onAdd={(how) => add(page.id, how, page.id)} onExport={() => setFiles({ way: "export", deck: page.id })}
           waiting={waiting.filter((w) => w.deck === open?.name)} onCheck={(id) => go({ at: "check", id, from: page.id })} justKept={page.kept} card={page.card} />
+      )}
+      {page.at === "practise" && (page.way === "match"
+        ? <MatchView key={page.turn} deck={page.id} onLeave={() => go({ at: "deck", id: page.id })} onMissed={(cards) => review(page.id, page.id, false, cards)} />
+        : <TestView key={page.turn} deck={page.id} goOn={page.goOn} tell={tell} onGoOn={() => practise(page.id, "test", true)} onLeave={() => go({ at: "deck", id: page.id })} onAgain={() => practise(page.id, "test")} onMissed={(cards) => review(page.id, page.id, false, cards)} />
+      )}
+      {page.at === "progress" && (
+        <ProgressView deck={page.deck} fromDeck={!!page.from} library={library} stamp={stamp} team={team} tell={tell} refresh={refresh} onDeck={(deck) => setPage({ ...page, deck })} onBack={() => (page.from ? go({ at: "deck", id: page.from }) : toDecks())}
+          onReview={() => go({ at: "review", deck: page.deck, sitting: ++ids, back: page })} onAdd={() => add(page.deck ?? "", "one", page.from)} onPractise={(cards) => goThrough(cards, page)} />
       )}
       {page.at === "check" && (
         <SuggestView key={page.id} id={page.id} decks={library?.decks ?? []} tell={tell} refresh={refresh} onTouched={(on) => { checking.current = on; }} onLeave={() => (page.from ? go({ at: "deck", id: page.from }) : toDecks())} onKept={(deck) => go({ at: "deck", id: deck, kept: true })} onAgain={() => go({ at: "check", id: page.id, from: page.from })} />
@@ -313,9 +344,10 @@ export function App() {
       {page.at === "review" && (
         <ReviewView key={page.sitting} deck={page.deck} all={page.all} from={page.halfway} library={library} team={team} tell={tell} refresh={refresh}
           onLeave={(halfway) => {
-            if (page.from) go({ at: "deck", id: page.from }); else toDecks(page.deck);
-            if (halfway) tell(`Stopped at card ${progress(halfway).at} of ${halfway.total}.`, async () => review(page.deck, page.from, page.all, halfway), "Go on");
-          }} onAgain={() => review(page.deck, page.from, page.all)} />
+            const { only, back } = page;
+            if (back) go(back); else if (page.from) go({ at: "deck", id: page.from }); else toDecks(page.deck);
+            if (halfway) tell(`Stopped at card ${progress(halfway).at} of ${halfway.total}.`, async () => (only ? goThrough(only, back, halfway) : review(page.deck, page.from, page.all, halfway)), "Go on");
+          }} onAgain={() => (page.only ? goThrough(page.only, page.back) : go({ ...page, sitting: ++ids, halfway: undefined }))} />
       )}
       </div>
       {files?.way === "import" && <ImportDialog decks={library?.decks ?? []} team={team} brought={files.brought} tell={tell} refresh={refresh} onClose={() => setFiles(null)} />}

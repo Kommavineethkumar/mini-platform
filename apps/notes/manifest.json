@@ -4722,11 +4722,15 @@
     },
     {
       "id": "model",
-      "reason": "Labs, off unless you turn it on: Ask your notes (your question and the lines of your notes that may answer it go to the model you chose in Settings › Agent › Models, only when you press Ask) and Reword what you choose (the words you chose in a note, and how to change them, go to the same model, only when you pick a way)"
+      "reason": "Labs, off unless you turn it on: Ask your notes (your question and the lines of your notes that may answer it go to the model you chose in Settings › Agent › Models, only when you press Ask) and Reword what you choose (the words you chose in a note, and how to change them, go to the same model, only when you pick a way). Also Write out what was said in a recording, with the speech model on this computer: the sound is not sent anywhere, and only when you press it"
     },
     {
       "id": "storage.kv",
       "reason": "Keep your notes on this device"
+    },
+    {
+      "id": "device.microphone",
+      "reason": "Record your voice into a note. Only while you record, after you press Record your voice, and Mini shows it the whole time. The recording is kept in your Recordings folder on this computer and is not sent anywhere"
     },
     {
       "id": "storage.docs",
@@ -4744,7 +4748,7 @@
     },
     {
       "id": "actions.invoke",
-      "reason": "Show what your other apps keep beside your notes, in the sources list and in Kept about this. Read only, and nothing is copied into a note until you press it in Your sources or in the sources list. Ask Reader for the authors and year of the PDFs a note quotes, when you open its reference list, and for passages in your PDFs that share words with a sentence, when you press Find support for this. Ask the Agent whether the note you have open is a report it wrote, and for its facts as they are now, only when you press Update facts. Open a note's web pages in the Browser as one tab group, only when you press Open. Ask Articles which of those pages it has a copy of when you open Sources in this note, and keep a copy or read a page again to look for your quotes, only when you press for it: the page's address and the quotes go there. Run a recipe or notebook note in Recipes or Moldable, only when you press Run, and schedule a recipe note in Recipes, only when you press Schedule. Read your board's tasks, people and fields when you open Add to Board from a note, and add its to-dos and decisions there only when you press Add or Make this a task. Ask Board which of its tasks the note you have open is on, to show them under the note and beside its to-dos, and move a task you ticked in the note to the board's last column, or back, only when you press for it. Ask Canvas which of your boards the note is on, to show that under the note too. Publish a note as a page in your organisation, or take it down, only when you press Publish or Take down. Keep a picture you add to a note in your Pictures folder with Files, and show it in the note. Ask Terminal whether it can open a note's commands as steps, to offer it in the note's menu",
+      "reason": "Show what your other apps keep beside your notes, in the sources list and in Kept about this. Read only, and nothing is copied into a note until you press it in Your sources or in the sources list. Ask Reader for the authors and year of the PDFs a note quotes, when you open its reference list, and for passages in your PDFs that share words with a sentence, when you press Find support for this. Ask the Agent whether the note you have open is a report it wrote, and for its facts as they are now, only when you press Update facts. Open a note's web pages in the Browser as one tab group, only when you press Open. Ask Articles which of those pages it has a copy of when you open Sources in this note, and keep a copy or read a page again to look for your quotes, only when you press for it: the page's address and the quotes go there. Run a recipe or notebook note in Recipes or Moldable, only when you press Run, and schedule a recipe note in Recipes, only when you press Schedule. Read your board's tasks, people and fields when you open Add to Board from a note, and add its to-dos and decisions there only when you press Add or Make this a task. Ask Board which of its tasks the note you have open is on, to show them under the note and beside its to-dos, and move a task you ticked in the note to the board's last column, or back, only when you press for it. Ask Canvas which of your boards the note is on, to show that under the note too. Publish a note as a page in your organisation, or take it down, only when you press Publish or Take down. Keep a picture you add to a note in your Pictures folder with Files, and show it in the note. Keep a voice recording you make in a note in your Recordings folder with Files, and play it in the note. Ask Terminal whether it can open a note's commands as steps, to offer it in the note's menu",
       "actions": [
         "*.kept.list.v1",
         "*.kept.about.v1",
@@ -4772,6 +4776,8 @@
         "portal.page.takeDown.v1",
         "files.picture.keep.v1",
         "files.picture.read.v1",
+        "files.recording.keep.v1",
+        "files.recording.read.v1",
         "teamboard.work.tasks.v1",
         "canvas.copies.where.v1",
         "terminal.steps.ready.v1",
