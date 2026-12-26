@@ -44,8 +44,8 @@ export const EDIT_KEYS: Groups = [
 ];
 /** Only in a Markdown file (writing/field.ts takes them). */
 export const MARKDOWN_KEYS: readonly KeyRow[] = [
-  { does: "Heading 1 to 4, or plain text", keys: "Shift+Alt+1 Shift+Alt+2 Shift+Alt+3 Shift+Alt+4 Shift+Alt+0" },
-  { does: "List, numbered list or tasks", keys: "Shift+Alt+8 Shift+Alt+7 Shift+Alt+9" },
+  { does: "Heading 1 to 4, or plain text", keys: "Mod+Alt+1 Mod+Alt+2 Mod+Alt+3 Mod+Alt+4 Mod+Alt+0" },
+  { does: "List, numbered list or tasks", keys: "Mod+Shift+8 Mod+Shift+7 Mod+Shift+9" },
   { does: "Tick a task, or untick it", keys: "Shift+Alt+X" },
   { does: "Quote", keys: "Shift+Alt+Q" },
   { does: "Code block", keys: "Shift+Alt+K" },

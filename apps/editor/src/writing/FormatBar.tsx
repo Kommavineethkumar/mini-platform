@@ -15,12 +15,12 @@ import type { Looks, Tools } from "./useWriting";
 import "./writing.css";
 
 const STYLES: { kind: Kind | "code"; name: string; keys: string }[] = [
-  { kind: "text", name: "Text", keys: "Shift+Alt+0" }, { kind: "h1", name: "Heading 1", keys: "Shift+Alt+1" }, { kind: "h2", name: "Heading 2", keys: "Shift+Alt+2" },
-  { kind: "h3", name: "Heading 3", keys: "Shift+Alt+3" }, { kind: "h4", name: "Heading 4", keys: "Shift+Alt+4" }, { kind: "quote", name: "Quote", keys: "Shift+Alt+Q" }, { kind: "code", name: "Code block", keys: "Shift+Alt+K" },
+  { kind: "text", name: "Text", keys: "Mod+Alt+0" }, { kind: "h1", name: "Heading 1", keys: "Mod+Alt+1" }, { kind: "h2", name: "Heading 2", keys: "Mod+Alt+2" },
+  { kind: "h3", name: "Heading 3", keys: "Mod+Alt+3" }, { kind: "h4", name: "Heading 4", keys: "Mod+Alt+4" }, { kind: "quote", name: "Quote", keys: "Shift+Alt+Q" }, { kind: "code", name: "Code block", keys: "Shift+Alt+K" },
 ];
 const nameOf = (style: string): string => STYLES.find((s) => s.kind === style)?.name ?? (style.startsWith("h") ? `Heading ${style.slice(1)}` : style === "settings" ? "File settings" : "Text");
 const LISTS: { list: "bullet" | "number" | "task"; name: string; keys: string; Glyph: () => JSX.Element }[] = [
-  { list: "bullet", name: "List", keys: "Shift+Alt+8", Glyph: Bullets }, { list: "number", name: "Numbered list", keys: "Shift+Alt+7", Glyph: Numbers }, { list: "task", name: "Tasks", keys: "Shift+Alt+9", Glyph: Tasks },
+  { list: "bullet", name: "List", keys: "Mod+Shift+8", Glyph: Bullets }, { list: "number", name: "Numbered list", keys: "Mod+Shift+7", Glyph: Numbers }, { list: "task", name: "Tasks", keys: "Mod+Shift+9", Glyph: Tasks },
 ];
 const SIDES: { step: TableStep; side: string; name: string; Glyph: () => JSX.Element }[] = [
   { step: "alignLeft", side: "left", name: "Align the column left", Glyph: AlignLeft }, { step: "alignCenter", side: "center", name: "Align the column to the centre", Glyph: AlignCenter }, { step: "alignRight", side: "right", name: "Align the column right", Glyph: AlignRight },

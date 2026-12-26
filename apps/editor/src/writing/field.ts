@@ -51,8 +51,8 @@ class Cells implements PluginValue {
 
 /** The keys, by the names keys/list.ts lists them under. */
 const kinds: [string, StateCommand][] = [
-  ["Shift-Alt-0", makeKind("text")], ["Shift-Alt-1", makeKind("h1")], ["Shift-Alt-2", makeKind("h2")], ["Shift-Alt-3", makeKind("h3")], ["Shift-Alt-4", makeKind("h4")],
-  ["Shift-Alt-7", makeKind("number")], ["Shift-Alt-8", makeKind("bullet")], ["Shift-Alt-9", makeKind("task")],
+  ["Mod-Alt-0", makeKind("text")], ["Mod-Alt-1", makeKind("h1")], ["Mod-Alt-2", makeKind("h2")], ["Mod-Alt-3", makeKind("h3")], ["Mod-Alt-4", makeKind("h4")],
+  ["Mod-Shift-7", makeKind("number")], ["Mod-Shift-8", makeKind("bullet")], ["Mod-Shift-9", makeKind("task")],
   ["Shift-Alt-q", makeKind("quote")], ["Shift-Alt-k", toggleCode], ["Shift-Alt-x", tickHere],
 ];
 

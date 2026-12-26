@@ -89,8 +89,8 @@ it("every key listed for a Markdown file does its work there, and leaves code al
   const page = async (doc: string, at: number) => { const v = await make(doc, "markdown", at); v.dispatch({ effects: writingSlot.reconfigure(writing(host)) }); return v; };
   const now = (v: EditorView) => v.state.doc.toString();
   const said: [chord: string, from: string, at: number, to: string][] = [
-    ["Shift+Alt+1", "a", 1, "# a"], ["Shift+Alt+2", "a", 1, "## a"], ["Shift+Alt+3", "a", 1, "### a"], ["Shift+Alt+4", "a", 1, "#### a"], ["Shift+Alt+0", "## a", 4, "a"],
-    ["Shift+Alt+8", "a", 1, "- a"], ["Shift+Alt+7", "a", 1, "1. a"], ["Shift+Alt+9", "a", 1, "- [ ] a"], ["Shift+Alt+X", "- [ ] a", 7, "- [x] a"], ["Shift+Alt+Q", "a", 1, "> a"], ["Shift+Alt+K", "a", 1, "```\na\n```"],
+    ["Mod+Alt+1", "a", 1, "# a"], ["Mod+Alt+2", "a", 1, "## a"], ["Mod+Alt+3", "a", 1, "### a"], ["Mod+Alt+4", "a", 1, "#### a"], ["Mod+Alt+0", "## a", 4, "a"],
+    ["Mod+Shift+8", "a", 1, "- a"], ["Mod+Shift+7", "a", 1, "1. a"], ["Mod+Shift+9", "a", 1, "- [ ] a"], ["Shift+Alt+X", "- [ ] a", 7, "- [x] a"], ["Shift+Alt+Q", "a", 1, "> a"], ["Shift+Alt+K", "a", 1, "```\na\n```"],
     ["Shift+Alt+L", "", 0, "[[]]"], ["Tab", "- a\n- b", 7, "- a\n  - b"], ["Shift+Tab", "- a\n  - b", 9, "- a\n- b"], ["Enter", "1. a\n2. b", 4, "1. a\n2. \n3. b"], ["Alt+Up", "1. a\n2. b", 9, "1. b\n2. a"], ["Alt+Down", "1. a\n2. b", 4, "1. b\n2. a"],
     ["Mod+Shift+K", "1. a\n2. b\n3. c", 9, "1. a\n2. c"],
     ["Tab", "|a|b|\n|-|-|\n|1|2|", 1, "| a   | b   |\n| --- | --- |\n| 1   | 2   |"], ["Tab", "|a|\n|-|\n|1|", 9, "| a   |\n| --- |\n| 1   |\n|     |"], ["Enter", "|a|\n|-|\n|1|", 9, "| a   |\n| --- |\n| 1   |\n|     |"],
