@@ -7,6 +7,7 @@
 .km-board .kbm { padding-block: 0; }
 .km-board .kbm-board { grid-auto-rows: 34px; padding: var(--sp-2); }
 .km-board .kbm-legend { display: none; }
+.km-draw { display: inline-flex; }
 .km-none { margin: 0; padding: var(--sp-3) 0; }
 .km-grid { display: block; columns: 2; column-gap: var(--sp-3); }
 .km-group { display: inline-block; width: 100%; break-inside: avoid; margin: 0 0 var(--sp-3); border-radius: var(--r-xl); background: var(--raised); box-shadow: var(--card-shadow); overflow: hidden; }
@@ -36,7 +37,7 @@
 
 @container (max-width: 640px) {
   .km-grid { columns: 1; }
-  .km-board { display: none; }
+  .km-board, .km-draw { display: none; }
   .km-grid .k { flex-wrap: wrap; justify-content: flex-end; }
 }
 @media (hover: none) { .km-acts { opacity: 1; } }

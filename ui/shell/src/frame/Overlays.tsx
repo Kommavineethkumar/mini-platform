@@ -9,7 +9,7 @@ import { appMenu, finishAppMenu } from "../state/appMenu";
 import { getPages } from "../state/pages";
 import { orderedWorkspaces, workspaceGoNumber } from "../state/workspaceStepModel";
 import {
-  appById, confirmDlg, holdToasts, contexts, eventTaps, createWorkspace, dismissedRequests, dismissToast, layout, moveDialogFor, moveToWorkspace, navigate, newWorkspaceOpen, pendingRequests, phoneMode, refreshRequests, reviewRequestId, shortcutsOpen, toastTimedOut, toasts, failToast, toast,
+  appById, confirmDlg, holdToasts, contexts, eventTaps, createWorkspace, dismissedRequests, dismissToast, layout, moveDialogFor, moveToWorkspace, navigate, newWorkspaceOpen, pendingRequests, phoneMode, refreshRequests, reviewRequestId, shortcutsOpen, sidebarSheet, toastTimedOut, toasts, failToast, toast,
   focused,
 } from "../state/store";
 import { phoneFocusBack } from "../state/phoneShellStore";
@@ -57,9 +57,10 @@ import { appWords, askSentence, askingApp } from "../state/askWords";
 import { summaryShown } from "../state/summaryShown";
 import { redactSecrets } from "../pages/common/redact";
 import { activeBindings, chordLabel, recordingChord, runBinding, saveShortcutPrefs, shortcutOs, shortcutPrefs } from "../state/shortcuts";
-import { ARRANGE_CHORDS, assign, canonical, checkChord, DEFAULT_KEYS, EXTRA_COMMANDS, formatChord, isAppKey, resetTo, TOAST_GO, type CatalogEntry, type Overrides } from "../state/shortcutsModel";
+import { spaceCount } from "../state/spaceCount";
+import { ARRANGE_CHORDS, assign, canonical, checkChord, DEFAULT_KEYS, EXTRA_COMMANDS, formatChord, isAppKey, isSpaceKey, resetTo, spaceGoCommand, TOAST_GO, type CatalogEntry, type Overrides } from "../state/shortcutsModel";
 import { SaidWhenSettled } from "../pages/common/said";
-import { appSheetGroup, buildSheet, filterSheet, looksLikeKeys, ownSheetGroup, takenHere, type Keys, type RegistryEntry, type SheetGroup, type SheetRow } from "../state/shortcutsSheetModel";
+import { appSheetGroup, buildSheet, filterSheet, isChordTyped, looksLikeKeys, ownSheetGroup, takenHere, type Keys, type RegistryEntry, type SheetGroup, type SheetRow } from "../state/shortcutsSheetModel";
 import { appKeyOf } from "@mini/types/appKeys";
 import { launcherApps } from "../state/launcher";
 import { launcherSettings } from "../state/launcherSettings";
@@ -401,8 +402,10 @@ function useRegistry(): Registry {
       const titles = new Map(BASE_REGISTRY.titles);
       for (const c of m.PALETTE_COMMANDS) if (!titles.has(c.name)) titles.set(c.name, { title: c.title, keywords: c.keywords });
       const carried = m.PALETTE_COMMANDS.flatMap((c) => (c.shortcut && !(c.name in DEFAULT_KEYS) && safeAvailable(c.available) ? [{ cmd: c.name, chord: c.shortcut }] : []));
-      const listed = new Map(m.PALETTE_COMMANDS.map((c) => [c.name, c.available]));
-      const runs = (cmd: string) => !!m.COMMANDS && Object.hasOwn(m.COMMANDS, cmd) && safeAvailable(listed.get(cmd) ?? (() => true));
+      // One command can have two rows, for the way in and the way out. A space's number is never a row in the bar, yet its key works.
+      const listed = new Map<string, (() => boolean)[]>();
+      for (const c of m.PALETTE_COMMANDS) listed.set(c.name, [...(listed.get(c.name) ?? []), c.available]);
+      const runs = (cmd: string) => !!m.COMMANDS && Object.hasOwn(m.COMMANDS, cmd) && (isSpaceKey(cmd) || (listed.get(cmd)?.some(safeAvailable) ?? true));
       setReg({ titles, carried, runs });
     }, () => { /* the list did not load: the shell's own titles stand */ });
     return () => { live = false; };
@@ -411,9 +414,10 @@ function useRegistry(): Registry {
 }
 const safeAvailable = (f: () => boolean): boolean => { try { return f(); } catch { return false; } };
 
-/** A jump to workspace N is listed only while there is one (two workspaces show two rows, not nine). */
+/** A jump to workspace or space N is listed only while there is one (two workspaces show two rows, not nine). */
 function jumpExists(cmd: string): boolean {
-  const n = workspaceGoNumber(cmd);
+  const n = workspaceGoNumber(cmd), space = cmd.startsWith(spaceGoCommand(0).slice(0, -1)) ? Number(cmd.slice(cmd.lastIndexOf(".") + 1)) : 0;
+  if (space) return space <= spaceCount.value;
   return n === null || n <= orderedWorkspaces(contexts.value).length;
 }
 
@@ -437,6 +441,8 @@ export function ShortcutsSheet() {
   const [done, setDone] = useState<{ text: string; back?: Overrides } | null>(null);
   const list = useRef<HTMLDivElement>(null);
   const reg = useRegistry();
+  // A sidebar that floats lies over a dialog in a narrow window: the map takes its place.
+  useEffect(() => { sidebarSheet.value = false; }, []);
   const os = shortcutOs, overrides = shortcutPrefs.value.overrides;
   const lab = [...(labBar.value ? PIN_ROWS : []), ...(labCopyCall.value ? COPY_CALL_ROWS : []), ...(labCueSheet.value ? CUE_SHEET_ROWS : [])];
   // Groups follow the command registry: keys the person moved show where they are now, keys they added show too (Settings › Shortcuts).
@@ -447,7 +453,9 @@ export function ShortcutsSheet() {
   const view = focused.value && focused.value.slot !== "sidebar-panel" ? appById.value.get(focused.value.appId) : undefined;
   const front = view && { id: view.id, name: view.manifest.name };
   const settings = launcherSettings.value;
-  const rows = rowEntries(settings, overrides, [], NO_ENTRIES, NO_TITLES).filter((e) => e.cmd.startsWith(`${ROW_KEY}own:`) || overrides[e.cmd]);
+  const rows = rowEntries(settings, overrides, [], NO_ENTRIES, NO_TITLES)
+    // One of their own that is gone, or not read yet, has only its id for a name.
+    .filter((e) => (e.cmd.startsWith(`${ROW_KEY}own:`) ? settings.commands.some((c) => e.cmd === `${ROW_KEY}own:${c.id}`) : overrides[e.cmd]));
   const named = useLauncherTitles(rows.some((e) => !e.cmd.startsWith(`${ROW_KEY}own:`)));
   const own = ownSheetGroup(rows.map((e) => ({ ...e, title: named.get(e.cmd.slice(ROW_KEY.length)) ?? e.title })), overrides, os);
   const apps = which === "here" ? [] : launcherApps.value.filter((a) => a.id !== front?.id).flatMap((a) => appSheetGroup({ id: a.id, name: a.manifest.name }, overrides, os));
@@ -484,7 +492,7 @@ export function ShortcutsSheet() {
     for (const [, rs] of listed) for (const r of rs) for (const c of r.chords.length ? r.chords : r.keys && typeof r.keys === "object" && !Array.isArray(r.keys) ? [canonical(r.keys.sc, os) ?? ""] : []) if (c && !m.get(c)?.includes(r.name)) m.set(c, [...(m.get(c) ?? []), r.name]);
     return m;
   }, [overrides, which, front?.id, reg, activeBindings.value, settings]);
-  const picked = looksLikeKeys(query) ? [...uses.keys()].find((c) => formatChord(c, os) === query) ?? null : null;
+  const picked = looksLikeKeys(query) ? [...uses.keys()].find((c) => isChordTyped(c, query, os)) ?? null : null;
   const count = groups.reduce((n, [, r]) => n + r.length, 0);
   return (
     <Dialog title="Keyboard map" label="Keyboard shortcuts" class="km" width={860} onClose={close}
@@ -499,7 +507,7 @@ export function ShortcutsSheet() {
         <div class="km-top">
           <div class="km-find"><Field ariaLabel="Find a binding" placeholder="Find an action, or type keys" icon="search" value={query} onInput={setQuery} onEnter={() => { if (top) runs(top)!(); }} autoFocus /></div>
           <Segmented<Which> label="Which keys" kind="choice" value={which} onChange={setWhich} items={[{ value: "here", label: "Here" }, { value: "every", label: "Every app" }, { value: "changed", label: "Changed" }]} />
-          <Button icon="keyboard" pressed={board} label={board ? "Hide the keyboard" : "Show the keyboard"} onClick={() => { const on = !board; setBoard(on); try { localStorage.setItem(BOARD_KEY, on ? "on" : "off"); } catch { /* not kept */ } }} />
+          <span class="km-draw"><Button icon="keyboard" pressed={board} label={board ? "Hide the keyboard" : "Show the keyboard"} onClick={() => { const on = !board; setBoard(on); try { localStorage.setItem(BOARD_KEY, on ? "on" : "off"); } catch { /* not kept */ } }} /></span>
         </div>
         {board && (!query.trim() || looksLikeKeys(query)) && <div class="km-board"><KeyboardMap os={os} uses={(c) => uses.get(c) ?? []} picked={picked} quiet={recordingChord.value} onPick={(c) => setQuery((q) => (q === formatChord(c, os) ? "" : formatChord(c, os)))} /></div>}
         {groups.length === 0 && <p class="muted km-none" role="status">{which === "changed" && !query.trim() ? "You have not changed any keys." : looksLikeKeys(query) ? `No binding matches. ${keySays(query, uses)}` : "No binding matches. Try “pane” or “sidebar”."}</p>}

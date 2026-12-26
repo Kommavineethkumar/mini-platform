@@ -144,6 +144,9 @@ export function keyForms(chord: string, os: Os): string[] {
   return forms.map(squash);
 }
 
+/** Is `query` this chord, typed out: "alt+b" is Alt+B, and not Ctrl+Alt+Backslash, which only reads like it. */
+export const isChordTyped = (chord: string, query: string, os: Os): boolean => !!query.trim() && keyForms(chord, os).includes(squash(query));
+
 /** The forms of a hand-written row's keys. */
 function handForms(k: Keys | undefined, os: Os): string[] {
   if (k === undefined) return [];
@@ -159,8 +162,12 @@ export function filterSheet(groups: readonly SheetGroup[], query: string, os: Os
   if (!q) return groups.map(([g, rows]): SheetGroup => [g, [...rows]]);
   const words = q.split(/\s+/).filter(Boolean);
   const keyQ = looksLikeKeys(q) ? squash(q) : "";
+  const forms = (r: SheetRow) => [...r.chords.flatMap((c) => keyForms(c, os)), ...handForms(r.keys, os)];
+  // Keys typed to the end show what they do, and nothing that only reads like them.
+  const whole = !!keyQ && MOD_WORDS.test(q) && groups.some(([, rows]) => rows.some((r) => forms(r).includes(keyQ)));
   const hit = (g: string, r: SheetRow) => {
-    if (keyQ && [...r.chords.flatMap((c) => keyForms(c, os)), ...handForms(r.keys, os)].some((f) => f.includes(keyQ))) return true;
+    if (whole) return forms(r).includes(keyQ);
+    if (keyQ && forms(r).some((f) => f.includes(keyQ))) return true;
     const hay = [r.name, g, ...r.words, typeof r.keys === "string" ? r.keys : ""].join(" ").toLowerCase();
     return words.every((w) => hay.includes(w));
   };
