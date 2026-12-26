@@ -243,7 +243,7 @@ Because a person's alias, pin and choice to hide are kept under a command's `id`
 ```ts
 { id: "quick-event", title: "Quick event", do: "run", action: "schedule.event.create.v1",
   asks: [{ key: "what", title: "What" }, { key: "day", title: "Day", kind: "day" }, { key: "at", title: "Time", kind: "time", optional: true }],
-  input: { title: "{what}", date: "{day}", start: "{at}" } }
+  input: { title: "{what}", date: "{day}", time: "{at}" } }
 ```
 
 - Up to 3 questions. The person answers in boxes beside the command's name, or types it all at once: "quick event lunch friday 1pm".
