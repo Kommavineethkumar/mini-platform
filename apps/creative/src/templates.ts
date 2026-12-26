@@ -14,7 +14,8 @@
 // six of the same ids, so it can read from here later.
 import type { MiniCollab } from "@mini/sdk";
 import { LIMITS_TPL, newGuide, plantOps, type Step } from "./guide";
-import { dateText, KIND_LABEL, LANES, newSessionId, roomOf, validItem, type Item, type Kind, type Opening, type Person, type SessionInfo } from "./model";
+import { shapeLanes, shapeWrites, type ShapeLane } from "./laneShape";
+import { dateText, KIND_LABEL, newSessionId, roomOf, validItem, type Item, type Kind, type Opening, type Person, type SessionInfo } from "./model";
 import type { Room } from "./rooms";
 
 export { LIMITS_TPL, type Step };
@@ -44,6 +45,8 @@ export interface SessionTemplate {
   line: string;
   kind: Kind;
   moment: Moment;
+  /** Its own lanes (saved.ts); absent for the lanes of its kind. */
+  lanes?: readonly ShapeLane[];
   warmup: WarmUp;
   cards: readonly StarterCard[];
   /** The steps after the warm-up. */
@@ -219,8 +222,8 @@ export const TEMPLATES: readonly SessionTemplate[] = [
 export const templateById = (id: string): SessionTemplate | undefined => TEMPLATES.find((t) => t.id === id);
 
 /** A template's cards that belong to a lane of its kind, so a template can never place a card where the board has no lane. */
-export function placedCards(t: Pick<SessionTemplate, "kind" | "cards">): StarterCard[] {
-  const lanes = new Set(LANES[t.kind].map((l) => l.id));
+export function placedCards(t: Pick<SessionTemplate, "kind" | "cards" | "lanes">): StarterCard[] {
+  const lanes = new Set(shapeLanes(t.kind, t.lanes).map((l) => l.id));
   return t.cards.filter((c) => lanes.has(c.lane) && c.text.trim() !== "");
 }
 
@@ -308,9 +311,9 @@ export function ribbonOf(steps: readonly Pick<Step, "minutes">[]): { at: number;
   });
 }
 
-/** The index of the lane a step works in, among its kind's lanes, or -1 for a step with no lane. */
-export function laneIndex(kind: Kind, lane: string | undefined): number {
-  return lane === undefined ? -1 : LANES[kind].findIndex((l) => l.id === lane);
+/** The index of the lane a step works in, among the lanes on the board, or -1 for a step with no lane. */
+export function laneIndex(kind: Kind, lane: string | undefined, shape?: readonly ShapeLane[]): number {
+  return lane === undefined ? -1 : shapeLanes(kind, shape).findIndex((l) => l.id === lane);
 }
 
 /** A random template, other than `not` when there is another to pick. `random` is in [0, 1). */
@@ -323,14 +326,14 @@ export function surprise(list: readonly SessionTemplate[], random: number, not?:
 
 /** What the person chose in the gallery: the template, the title, the steps refitted to their time and the cards kept. */
 export interface TemplateChoice {
-  template: Pick<SessionTemplate, "id" | "name" | "kind">;
+  template: Pick<SessionTemplate, "id" | "name" | "kind" | "lanes">;
   title: string;
   steps: readonly Step[];
   cards: readonly StarterCard[];
 }
 
 /**
- * Lists a new session, then writes its starting cards and steps into its room. The session is listed first, so a room
+ * Lists a new session, then writes its lanes, starting cards and steps into its room. The session is listed first, so a room
  * that cannot be written still leaves a session to open: `planted` says whether the cards and steps went in.
  */
 export async function startTemplate(list: Room<SessionInfo>, collab: MiniCollab, c: TemplateChoice, self: Person, now: number, random: number,
@@ -339,7 +342,7 @@ export async function startTemplate(list: Room<SessionInfo>, collab: MiniCollab,
   const title = c.title.trim();
   await list.update(session, { title, kind: c.template.kind, by: self, at: now });
   const opening: Opening = { session, title, kind: c.template.kind };
-  const ops = plantOps(c.cards, newGuide(c.template.name, c.steps, self, now), self, now, newId);
+  const ops = [...shapeWrites(c.template.kind, c.template.lanes, self, now), ...plantOps(c.cards, newGuide(c.template.name, c.steps, self, now), self, now, newId)];
   try {
     const room = await collab.room<Item, unknown>(roomOf(session), { validate: validItem, presenceMs: 0 });
     try {

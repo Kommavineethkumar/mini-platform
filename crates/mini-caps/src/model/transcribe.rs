@@ -25,6 +25,22 @@ pub struct TranscribeRequest {
     pub language: Option<String>,
     pub provider: Option<String>,
     pub model: Option<String>,
+    /// Names and terms the recording may have, so the model spells them right (the API's `prompt`).
+    pub prompt: Option<String>,
+}
+
+/// Longest `prompt` accepted, in characters. Whisper reads only its last 224 tokens.
+const MAX_PROMPT_CHARS: usize = 800;
+
+/// The hint on one line, or nothing: control characters become spaces, and it has an end.
+fn clean_prompt(raw: &str) -> MiniResult<Option<String>> {
+    if raw.chars().count() > MAX_PROMPT_CHARS {
+        return Err(MiniError::invalid(format!("`prompt` is longer than {MAX_PROMPT_CHARS} characters"))
+            .with_detail(json!({ "maxChars": MAX_PROMPT_CHARS })));
+    }
+    let line: String = raw.chars().map(|c| if c.is_control() { ' ' } else { c }).collect();
+    let line = line.split_whitespace().collect::<Vec<_>>().join(" ");
+    Ok((!line.is_empty()).then_some(line))
 }
 
 /// Does this model id look like a speech-to-text model?
@@ -113,6 +129,7 @@ impl TranscribeRequest {
             language,
             provider: name("provider")?,
             model: name("model")?,
+            prompt: opt_str(args, "prompt").map(clean_prompt).transpose()?.flatten(),
         })
     }
 }
@@ -216,6 +233,9 @@ pub fn multipart_body(boundary: &str, req: &TranscribeRequest, model: &str) -> V
     field("response_format", "json");
     if let Some(l) = &req.language {
         field("language", l);
+    }
+    if let Some(p) = &req.prompt {
+        field("prompt", p);
     }
     b.extend_from_slice(
         format!(
