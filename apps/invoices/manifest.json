@@ -6446,6 +6446,11 @@
        "null"
       ],
       "description": "A PNG or JPEG as a data: address, up to 200 KB. null takes it away"
+     },
+     "nextQuoteNumber": {
+      "type": "string",
+      "description": "What the next quote gets, like Q-0001. Quotes count by themselves",
+      "maxLength": 40
      }
     }
    },

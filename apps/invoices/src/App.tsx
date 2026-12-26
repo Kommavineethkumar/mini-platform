@@ -28,6 +28,7 @@ import type { Changed, Did, ListOut } from "./worker";
 const TITLE = "Invoices";
 /** Said where a team works together: what other apps keep there is for everyone, and these are not. */
 const ONLY_YOU = "Only you see these invoices, on this device.";
+const ONLY_YOU_QUOTES = "Only you see these quotes, on this device.";
 /** Long enough to read and to take back; the stack waits while it is pointed at or has the keyboard. */
 const TOAST_MS = 8000;
 /** From this many on there is a box to find one. */
@@ -48,7 +49,7 @@ function foundText(list: ListOut): string {
 export function App() {
   const [where, setWhere] = useState<Where>({ at: "list" }), [dialog, setDialog] = useState<Open | null>(null), [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   /** What is looked at: `where` is a screen of the invoices, `quote` one of the quotes. */
-  const [place, setPlace] = useState<Place>("invoices"), [quote, setQuote] = useState<QuoteWhere>({ at: "list" }), writing = useRef(false), chosen = useRef(false);
+  const [place, setPlace] = useState<Place>("invoices"), [quote, setQuote] = useState<QuoteWhere>({ at: "list" }), writing = useRef(false), chosen = useRef(false), tabbed = useRef(false);
   // An open form can hold words that are nowhere else.
   writing.current = place === "quotes" ? quote.at === "form" : where.at === "form";
   const [typed, setTyped] = useState(""), [query, setQuery] = useState(""), [limit, setLimit] = useState(STEP), [toasts, setToasts] = useState<StackToast[]>([]);
@@ -105,6 +106,8 @@ export function App() {
     setWhere({ at: "list" });
     page.current?.scrollTo?.(0, 0);
   }
+  // Each place draws the tabs above its own list, so the keyboard goes along to the one that was pressed.
+  useEffect(() => { if (tabbed.current) { tabbed.current = false; page.current?.querySelector<HTMLElement>('[role=tab][aria-selected="true"]')?.focus(); } }, [place]);
   // Back in the list the keyboard is on the row of the invoice that was open, or on the button for a new one.
   // After “Try again” too: that button is gone once the list is read.
   useEffect(() => {
@@ -182,13 +185,13 @@ export function App() {
 
   const list = shown?.list, setup = shown?.setup, sums = list?.waiting.map((x) => ({ ...x, total: minorOf(x.total, x.currency), overdue: minorOf(x.overdue, x.currency) })) ?? [], { late, rest } = overdueSum(sums, w);
   const inTeam = isTeamWorkspace(mini.context), any = !!setup && setup.invoices + setup.quotes.count > 0;
-  const places = any || place === "quotes" ? <Places place={place} setPlace={setPlace} /> : null;
+  const places = any || place === "quotes" ? <Places place={place} setPlace={(to) => { tabbed.current = true; setPlace(to); setWhere({ at: "list" }); setQuote({ at: "list" }); }} /> : null;
   useScreen(page, !shown ? "" : place === "quotes" ? `quotes ${quote.at} ${quote.at === "form" ? quote.of?.id ?? "" : ""}` : where.at === "list" ? `list ${setup?.invoices ? "" : "first"}` : `${where.at} ${where.at === "form" ? where.of?.id ?? where.turn ?? "" : ""}`, place === "quotes" ? quote.at === "one" : where.at === "one");
   return (
     <main ref={page} class="page mini-root" data-page-scroll aria-busy={!shown && !error}>
       <h1 class="sr-only">{TITLE}</h1>
       {!list || !setup ? <div class="column">{error ? <EmptyPanel kind="error" title="Your invoices could not be read" body={error} action={{ label: "Try again", onClick: () => { cameFrom.current = ""; void reload(); } }} /> : <><Skeleton height={34} /><Skeleton height={48} /><Skeleton height={48} /></>}</div>
-        : place === "quotes" ? <QuotesView setup={setup} desk={desk} version={shown.version} where={quote} onWhere={toQuote} places={places} more={more} onOpenInvoice={toOne} onDetails={() => setDialog({ kind: "details" })} onPrint={(sheet, logo, id, also) => void printSheet(sheet, logo, id, also)} />
+        : place === "quotes" ? <QuotesView setup={setup} desk={desk} version={shown.version} where={quote} onWhere={toQuote} places={places} more={more} alone={inTeam ? ONLY_YOU_QUOTES : ""} onOpenInvoice={toOne} onDetails={() => setDialog({ kind: "details" })} onPrint={(sheet, logo, id, also) => void printSheet(sheet, logo, id, also)} />
         : where.at === "form" ? <Editor key={where.of?.id ?? `new ${where.turn ?? ""}`} setup={setup} of={where.of} sent={where.sent} onDetails={() => setDialog({ kind: "details" })} onClose={() => (where.of ? toOne(where.of.id) : toList())}
             onSaved={(r) => { if (r.undo) desk.did({ ...r, undo: r.undo }); else desk.say(r.message); toOne(r.invoice.id); void reload(); }} />
         : where.at === "one" ? <InvoicePage id={where.id} version={shown.version} onGone={() => toList()} onBack={() => toList(where.id)} onPrint={(o, logo) => void print(o, logo)} onCopyText={(o) => void copy(o)} onSchedule={(o) => { toSchedule(o, inTeam).catch(desk.fail); }} onRemind={(o) => void remind(o)} onSent={(o, sent) => void markSent(o, sent)}
@@ -199,7 +202,7 @@ export function App() {
             {places}
             {error && <Banner tone="danger" role="alert" action={<Button size="sm" onClick={() => { retried.current = true; void reload(); }}>Try again</Button>}>{error}</Banner>}
             {!setup.invoices ? (
-              <EmptyPanel fill level={2} icon="doc" title="Write an invoice in a minute" body="Say who it is for and what it costs, then print it or save it as a PDF. Invoices never sends anything itself." action={{ label: "New invoice", icon: "plus", onClick: () => toForm() }} {...(any ? {} : { secondary: { label: "Write a quote first", onClick: () => toQuote({ at: "form" }) } })}>
+              <EmptyPanel fill level={2} icon="doc" title="Write an invoice in a minute" body="Say who it is for and what it costs, then print it or save it as a PDF. Invoices never sends anything itself." action={{ label: "New invoice", icon: "plus", onClick: () => toForm() }} {...(any ? {} : { secondary: { label: "Write a quote", onClick: () => toQuote({ at: "form" }) } })}>
                 <p class="muted plain">{`Amounts are in ${setup.currency.name}. `}<LinkButton size="inline" haspopup="dialog" onClick={() => setDialog({ kind: "details" })}>Your details and currency</LinkButton></p>
                 {inTeam && <p class="muted plain">{ONLY_YOU}</p>}
               </EmptyPanel>

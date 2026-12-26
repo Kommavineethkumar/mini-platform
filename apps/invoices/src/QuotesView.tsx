@@ -33,12 +33,12 @@ export interface QuotesViewProps {
   setup: SetupOut; desk: Desk; /** Goes up when anything stored changed. */ version: number;
   where: QuoteWhere; onWhere: (to: QuoteWhere) => void;
   /** The tabs above the list, and the menu beside its button. */
-  places: ComponentChildren; more: ComponentChildren;
+  places: ComponentChildren; more: ComponentChildren; /** Said under the list where a team works together. */ alone: string;
   onOpenInvoice: (id: string) => void; onDetails: () => void;
   onPrint: (sheet: Sheet, logo: string | null, id: string, also?: { label: string; run: () => void }) => void;
 }
 
-export function QuotesView({ setup, desk, version, where, onWhere, places, more, onOpenInvoice, onDetails, onPrint }: QuotesViewProps) {
+export function QuotesView({ setup, desk, version, where, onWhere, places, more, alone, onOpenInvoice, onDetails, onPrint }: QuotesViewProps) {
   const [typed, setTyped] = useState(""), [query, setQuery] = useState(""), [state, setState] = useState<QuoteState | null>(null), [limit, setLimit] = useState(STEP), [dialog, setDialog] = useState<Open | null>(null);
   const { list, error, reload } = useQuotes(query, state, limit, version), box = useRef<HTMLDivElement>(null), cameFrom = useRef<string | null>(null), making = useRef(false);
   useEffect(() => { const t = setTimeout(() => setQuery(typed.trim()), typed ? FIND_MS : 0); return () => clearTimeout(t); }, [typed]);
@@ -100,7 +100,7 @@ export function QuotesView({ setup, desk, version, where, onWhere, places, more,
       void desk.reload();
     };
     return (
-      <Editor key={of?.id ?? "new quote"} setup={setup} {...(of ? { of: { ...of, due: of.until } } : {})} onSaved={() => {}} onDetails={onDetails} onClose={() => (of ? toOne(of.id) : toList())}
+      <Editor key={of?.id ?? "new quote"} setup={setup} {...(of ? { of: { ...of, due: of.until } } : {})} onDetails={onDetails} onClose={() => (of ? toOne(of.id) : toList())}
         other={{
           word: "quote", number: setup.quotes.nextNumber, days: setup.quotes.holdDays, offers: HOLDS, until: "Holds until", untilWords: (n) => (n === 0 ? "Only that day" : `${n} day${n === 1 ? "" : "s"}`), extra: { ...start }, save,
           fields: (value, put) => <QuoteFields value={value as unknown as QuoteExtra} put={put} />, now: () => api.call("invoices.quote.get.v1", { id: of?.id ?? "" }),
@@ -140,6 +140,7 @@ export function QuotesView({ setup, desk, version, where, onWhere, places, more,
           <p class={list.quotes.length ? "found" : "sr-only"} role="status">{!narrowed ? "" : list.quotes.length ? quotesWord(list.count) : "No quote fits"}</p>
           {list.quotes.length ? <QuoteList rows={list.quotes} more={list.more} view={`${query} ${state ?? ""}`} onOpen={toOne} onAnswer={(of) => setDialog({ kind: "answer", of, is: "accepted" })} onInvoice={(q) => void invoice(q)} onMore={() => setLimit((n) => n + STEP)} />
             : <EmptyPanel size="compact" icon="search" title={query ? "No quote has those words" : "No quote like that now"} body={query ? "Try the client's name or the number." : undefined} secondary={{ label: "Show all", onClick: showAll }} />}
+          {alone && <p class="muted plain">{alone}</p>}
         </>}
       {windows}
     </div>

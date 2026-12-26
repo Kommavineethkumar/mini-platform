@@ -50,7 +50,7 @@ export interface OtherForm {
   now: () => Promise<Pick<Written, "client" | "sentOn">>;
 }
 
-export function Editor({ setup, of, sent = [], other, onSaved, onClose, onDetails }: { setup: SetupOut; /** The one that is changed; a new one without it. */ of?: Written; other?: OtherForm; /** The first lines of a new one, from another app. */ sent?: PastedLine[]; onSaved: (r: Added) => void; onClose: () => void; onDetails: () => void }) {
+export function Editor({ setup, of, sent = [], other, onSaved, onClose, onDetails }: { setup: SetupOut; /** The one that is changed; a new one without it. */ of?: Written; other?: OtherForm; /** The first lines of a new one, from another app. */ sent?: PastedLine[]; /** Without it, `other` says what comes after. */ onSaved?: (r: Added) => void; onClose: () => void; onDetails: () => void }) {
   const word = other?.word ?? "invoice", nextNumber = other?.number ?? setup.nextNumber, usualDays = other?.days ?? setup.dueDays;
   const today = dayOf(new Date()), startTaxes = of?.taxes ?? setup.taxes, startCode = of?.currency ?? setup.currency.code;
   const [client, setClient] = useState(of?.client ?? ""), [address, setAddress] = useState(of?.clientAddress ?? ""), [taxNumber, setTaxNumber] = useState(of?.clientTaxNumber ?? "");
@@ -247,7 +247,7 @@ export function Editor({ setup, of, sent = [], other, onSaved, onClose, onDetail
       if (asks && Object.keys(told).length) await api.call("invoices.setup.save.v1", told);
       const anyway = !!of?.sentOn || sentSince.current;
       if (other) { await other.save(of ? changes(content) : content, of ? Object.fromEntries(Object.entries(extra).filter(([k, v]) => v !== other.extra[k])) : extra, anyway); return; }
-      onSaved(await (of ? api.call("invoices.update.v1", { id: of.id, set: changes(content), ...(anyway ? { changeSent: true } : {}) }) : api.call("invoices.create.v1", content)));
+      onSaved?.(await (of ? api.call("invoices.update.v1", { id: of.id, set: changes(content), ...(anyway ? { changeSent: true } : {}) }) : api.call("invoices.create.v1", content)));
     } catch (e) {
       // The worker's own words are for the Agent. Here it was a draft when the form opened, and was sent from elsewhere since.
       const since = of && !of.sentOn && !sentSince.current && await (other ? other.now() : api.call("invoices.get.v1", { id: of.id })).catch(() => null);

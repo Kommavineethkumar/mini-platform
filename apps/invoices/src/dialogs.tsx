@@ -62,7 +62,7 @@ export const currencyOptions = [...CURRENCIES].sort((a, b) => a.name.localeCompa
 
 export function DetailsDialog({ setup, desk, onClose }: { setup: SetupOut; desk: Desk; onClose: () => void }) {
   const was = setup.details;
-  const [now, setNow] = useState({ name: was.name, address: was.address, taxLabel: was.taxLabel, taxNumber: was.taxNumber, howToPay: was.howToPay, title: was.title, currency: setup.currency.code, nextNumber: setup.nextNumber });
+  const [now, setNow] = useState({ name: was.name, address: was.address, taxLabel: was.taxLabel, taxNumber: was.taxNumber, howToPay: was.howToPay, title: was.title, currency: setup.currency.code, nextNumber: setup.nextNumber, nextQuoteNumber: setup.quotes.nextNumber });
   const [days, setDays] = useState<number | null>(setup.dueDays), [logo, setLogo] = useState<string | null | undefined>(undefined), [kept, setKept] = useState<string | null>(null), [bad, setBad] = useState("");
   const { busy, error, run, clear } = useWork(), picture = logo === undefined ? kept : logo;
   useEffect(() => { if (was.logo) void api.call("invoices.logo.v1", { logo: was.logo }).then((r) => setKept(r.image), () => { /* the dialog works without it */ }); }, [was.logo]);
@@ -73,7 +73,7 @@ export function DetailsDialog({ setup, desk, onClose }: { setup: SetupOut; desk:
     if (image) { setBad(""); setLogo(image); } else setBad("That picture cannot be opened here. Try a PNG or JPEG.");
   };
   const save = (): void => run(async () => {
-    const before: Record<string, unknown> = { ...was, currency: setup.currency.code, nextNumber: setup.nextNumber };
+    const before: Record<string, unknown> = { ...was, currency: setup.currency.code, nextNumber: setup.nextNumber, nextQuoteNumber: setup.quotes.nextNumber };
     const input: SetupInput = { ...Object.fromEntries(Object.entries(now).filter(([k, v]) => v !== before[k])), ...(days !== null && days !== setup.dueDays ? { dueDays: days } : {}), ...(logo === undefined ? {} : { logo }) };
     if (Object.keys(input).length) { const r = await api.call("invoices.setup.save.v1", input); onClose(); desk.did(r); await desk.reload(); } else onClose();
   });
@@ -101,6 +101,7 @@ export function DetailsDialog({ setup, desk, onClose }: { setup: SetupOut; desk:
               <Field label="Next number" value={now.nextNumber} onInput={put("nextNumber")} hint="It counts up by itself. A year in it moves on with the year." />
               <NumberField label="Due after" unit="days" value={days} onInput={(v) => { clear(); setDays(v); }} min={0} max={365} />
             </div>
+            {setup.quotes.count > 0 && <Field label="Next number of a quote" value={now.nextQuoteNumber} onInput={put("nextQuoteNumber")} />}
             <Select label="Currency" value={now.currency} onChange={put("currency")} options={currencyOptions} />
             <Field label="Title on the paper" value={now.title} onInput={put("title")} hint="Some countries ask for another word, like Tax invoice." />
           </div>

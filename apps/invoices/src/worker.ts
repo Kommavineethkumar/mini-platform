@@ -37,7 +37,7 @@ export interface SetupOut {
   invoices: number;
   quotes: QuoteSetup;
 }
-export interface SetupInput { title?: string; name?: string; address?: string; taxLabel?: string; taxNumber?: string; howToPay?: string; dueDays?: number; currency?: string; nextNumber?: string; logo?: string | null }
+export interface SetupInput { title?: string; name?: string; address?: string; taxLabel?: string; taxNumber?: string; howToPay?: string; dueDays?: number; currency?: string; nextNumber?: string; nextQuoteNumber?: string; logo?: string | null }
 export interface ListOut { today: string; waiting: WaitingOut[]; invoices: RowOut[]; count: number; more: number }
 export interface YearOut { year: number; by: YearBy; years: number[]; count: number; totals: { currency: string; count: number; beforeTax: number; taxes: TaxOut[]; tax: number; total: number }[]; file?: { name: string; text: string } }
 export type Filter = "open" | "overdue" | "draft" | "paid" | "cancelled";
@@ -364,7 +364,7 @@ export default defineWorker<Actions>({
       await keepLogo(ctx, kept, given.logo);
     }
     const quotes = await setupOfQuotes(ctx, now);
-    return change(ctx, now, (d) => {
+    return change(ctx, now, async (d) => {
       const { details: was, dueDays, currency, next } = d.book;
       const details: Details = {
         title: text(given.title, "The title", 60, was.title) || NO_DETAILS.title, name: text(given.name, "Your name", NAME_MAX, was.name), address: text(given.address, "Your address", TEXT_MAX, was.address, true),
@@ -377,8 +377,16 @@ export default defineWorker<Actions>({
       if (!canCount(number)) throw refuse("Type a number the app can count on from, like 2026-001 or INV-012.");
       if (given.nextNumber !== undefined && d.used().has(numberKey(number))) throw refuse(`${number} is used already. Type a number that no invoice had before.`, "conflict");
       Object.assign(d.book, { details, dueDays: given.dueDays ?? dueDays, currency: code, next: number });
-      const token = d.remember({ setup: { details: was, dueDays, currency, next } });
-      return { setup: setupOut(d, d.rows().length, quotes, now), message: "Saved your details.", undo: undoing(token, "Put your details back as they were") };
+      const all = given.nextQuoteNumber === undefined ? null : await Quotes.open(ctx, d);
+      if (all) {
+        const nextQuote = textOf(given.nextQuoteNumber, "The number", NUMBER_MAX);
+        if (!canCount(nextQuote)) throw refuse("Type a number the app can count on from, like Q-0001 or EST-012.");
+        if (all.used().has(numberKey(nextQuote))) throw refuse(`${nextQuote} is used already. Type a number that no quote had before.`, "conflict");
+        all.book.next = nextQuote;
+        all.write();
+      }
+      const token = d.remember({ setup: { details: was, dueDays, currency, next }, ...(all ? { quotes: all.back() } : {}) });
+      return { setup: setupOut(d, d.rows().length, all ? { ...quotes, nextNumber: all.book.next } : quotes, now), message: "Saved your details.", undo: undoing(token, "Put your details back as they were") };
     });
   },
 
