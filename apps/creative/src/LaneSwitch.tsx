@@ -103,7 +103,7 @@ export function useSwipe(el: { current: HTMLElement | null }, on: boolean, onSte
   }, [el, on]);
 }
 
-export interface LaneTab {
+export interface LaneTab { /** Its own colour (laneItems.ts). */ color?: string; 
   id: string; title: string; count: number; panel: string;
   /** What is happening in this lane while it is out of sight (Life on the lane tabs, Labs; laneLife.ts). */
   life?: LaneLife;
@@ -175,7 +175,7 @@ export function LaneSwitch({ lanes, active, onPick }: { lanes: LaneTab[]; active
         return (
           <button
             key={l.id} type="button" role="tab" aria-selected={on} aria-controls={l.panel} tabIndex={on ? 0 : -1}
-            class={on ? "on" : undefined} onClick={() => pick(i, false)}
+            class={on ? "on" : undefined} data-color={l.color} onClick={() => pick(i, false)}
           >
             <Icon name={LANE_ICON[l.id] ?? "list"} size={12} />
             <span class="lane-switch-name">{l.title}</span>

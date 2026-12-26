@@ -201,3 +201,94 @@ body { margin: 0; overflow: hidden; }
 .tr-there { display: flex; gap: var(--sp-2); margin: 0; }
 .tr-there > svg { flex: none; margin-top: var(--sp-05); }
 .tr-there > span { display: grid; min-width: 0; overflow-wrap: anywhere; }
+
+/* ---------------------------------------------------------------- the days in a row, over the plan */
+/* It stays in sight while the plan scrolls under it, so a day is one press, or one drop, away. */
+.tr-strip { position: sticky; top: var(--sp-1); z-index: var(--z-sticky, 1); border-radius: var(--c-card-r, var(--r-3xl)); background: linear-gradient(var(--raised), var(--raised)), var(--cover); box-shadow: var(--c-card-sh, var(--card-lift)); }
+.tr-strip-scroll { position: relative; overflow: auto hidden; padding: var(--sp-15); border-radius: inherit; scrollbar-width: none; overscroll-behavior-x: contain; }
+.tr-strip-scroll::-webkit-scrollbar { display: none; }
+.tr-strip-scroll[data-more-x="end"] { mask-image: linear-gradient(to right, black calc(100% - var(--sp-8)), transparent); }
+.tr-strip-scroll[data-more-x="start"] { mask-image: linear-gradient(to left, black calc(100% - var(--sp-8)), transparent); }
+.tr-strip-scroll[data-more-x="both"] { mask-image: linear-gradient(to right, transparent, black var(--sp-8), black calc(100% - var(--sp-8)), transparent); }
+/* Two columns for a day: a night goes from the middle of one to the middle of the next. */
+.tr-strip-days { display: grid; grid-template-columns: repeat(calc(var(--n) * 2), minmax(calc(25px * var(--text-scale)), 1fr)); row-gap: var(--sp-1); }
+.tr-chip { display: grid; justify-items: center; align-content: start; gap: 0; min-width: 0; padding: var(--sp-15) 0 var(--sp-1); border: 0; border-radius: var(--r-lg); background: transparent; color: var(--ink); font: inherit; cursor: default; transition: background-color var(--dur-fast) var(--ease); }
+.tr-chip:hover { background: var(--hover); }
+.tr-chip:active { background: var(--press); }
+.tr-chip:focus-visible, .tr-night:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.tr-chip-week { color: var(--muted); font-size: var(--fs-meta); }
+.tr-chip-date { display: grid; place-items: center; box-sizing: border-box; min-width: 28px; height: 28px; border-radius: var(--r-round); font-size: var(--fs-lead); font-weight: var(--fw-semibold); }
+.tr-chip[data-past] .tr-chip-date { color: var(--muted); font-weight: var(--fw-medium); }
+.tr-chip[aria-current] .tr-chip-date { background: var(--accent-fill, var(--accent)); color: var(--on-accent); }
+.tr-chip[aria-current] .tr-chip-week { color: var(--ink); font-weight: var(--fw-semibold); }
+.tr-chip-marks { display: flex; align-items: center; justify-content: center; gap: var(--sp-05); height: 12px; color: var(--ink2); }
+.tr-chip-marks > i { width: 4px; height: 4px; border-radius: var(--r-round); background: var(--ctl-line); }
+.tr-chip-marks > i[data-kind="booking"] { background: var(--ink2); }
+.tr-night { display: flex; align-items: center; justify-content: center; gap: var(--sp-1); box-sizing: border-box; min-width: 0; height: var(--hit-sm); margin-inline: var(--sp-05); padding: 0 var(--sp-2); border: 1px solid transparent; border-radius: var(--r-pill); background: var(--fill2); color: var(--ink2); font: inherit; font-size: var(--fs-meta); cursor: default; }
+.tr-night > svg { flex: none; }
+.tr-night > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tr-night[data-short] { padding-inline: var(--sp-1); }
+.tr-night[data-kind="way"] { background: var(--info-wash); }
+.tr-night[data-open], .tr-night[data-kind="none"] { border: 1px dashed var(--ctl-line); background: transparent; }
+.tr-night[data-kind="none"] { color: var(--warn-ink); }
+button.tr-night:hover { background: var(--press); color: var(--ink); }
+.tr-parts > .tr-part, .tr-parts .mini-disc .tr-part { scroll-margin-top: calc(118px * var(--text-scale)); }
+/* Too low a window for a row that stays. */
+@media (max-height: 520px) { .tr-strip { position: static; } .tr-parts .tr-part { scroll-margin-top: 0; } }
+
+/* A plan item on its way to another day: every place it can go says so, the one under it the most. */
+.tr-card [draggable="true"] { -webkit-user-drag: element; }
+.tr-card > li[data-held] { opacity: .45; }
+[data-dragging] .tr-chip { background: var(--a-drop-rest); }
+[data-dragging] .tr-part[data-drop] { border-radius: var(--c-card-r, var(--r-3xl)); outline: 1px dashed transparent; outline-offset: var(--sp-1); }
+[data-dragging] .tr-part[data-over] { background: var(--a-drop); outline-color: var(--a-drop-edge); }
+[data-dragging] .tr-chip[data-over] { background: var(--a-drop); outline: 1px dashed var(--a-drop-edge); outline-offset: -1px; }
+
+/* ---------------------------------------------------------------- today, while the trip is on */
+.tr-today { display: grid; gap: var(--sp-3); padding: var(--sp-5); }
+.tr-today-lead { display: flex; align-items: flex-start; gap: var(--sp-3); }
+.tr-today-tile { display: grid; flex: none; place-items: center; width: 42px; height: 42px; border-radius: var(--r-xl); background: var(--fill2); color: var(--ink2); }
+.tr-today-tile[data-on] { background: var(--ok-wash); color: var(--ok-ink); }
+.trips .tr-today-says { color: var(--ink2); font-size: var(--fs-sm); font-weight: var(--fw-medium); }
+.tr-today-tile[data-on] + div > .tr-today-says { color: var(--ok-ink); }
+.tr-today-name { font-family: var(--font-display); font-size: var(--fs-head); font-weight: var(--fw-semibold); letter-spacing: var(--track-head); line-height: var(--lh-tight); overflow-wrap: anywhere; }
+.tr-today .tr-note { padding-top: var(--sp-1); }
+.tr-line { position: relative; height: 4px; margin: var(--sp-2) var(--sp-15); border-radius: var(--r-pill); background: var(--fill2); }
+.tr-line > span { position: absolute; inset-block: 0; inset-inline-start: 0; border-radius: inherit; background: var(--accent); }
+.tr-line > :is(i, b) { position: absolute; top: 50%; box-sizing: border-box; border-radius: var(--r-round); transform: translate(-50%, -50%); }
+.tr-line > i { width: 10px; height: 10px; border: 2px solid var(--ctl-line); background: var(--raised2); }
+.tr-line > i[data-past] { border-color: var(--accent); background: var(--accent); }
+.tr-line > b { width: 14px; height: 14px; border: 3px solid var(--accent); background: var(--raised2); }
+.trips .tr-today-rest { display: grid; gap: var(--sp-05); margin: 0 calc(-1 * var(--sp-05)); padding-top: var(--sp-2); border-top: 1px solid var(--hair-0); }
+.tr-today-rest > div { display: grid; grid-template-columns: 9.5em minmax(0, 1fr) auto; align-items: center; gap: 0 var(--sp-3); min-height: var(--hit-lg); }
+.tr-today-rest dt { display: flex; align-items: center; gap: var(--sp-2); color: var(--muted); }
+.tr-today-rest dt > svg { flex: none; }
+.tr-today-rest dt > span { white-space: nowrap; }
+.tr-today-rest dd { overflow-wrap: anywhere; }
+
+/* What is over is quieter, and the time now is a line between that and what is to come. */
+.tr-card > li[data-behind] :is(.mini-lr-title, .tr-time) { color: var(--muted); }
+.tr-card > li[data-now] { position: relative; }
+.tr-card > li[data-now="over"] { margin-top: var(--sp-4); }
+.tr-card > li[data-now="under"] { margin-bottom: var(--sp-4); }
+.tr-card > li[data-now]::before { content: ""; position: absolute; inset-inline: calc(var(--sp-2) + 3.6em) var(--sp-2); height: 2px; border-radius: var(--r-pill); background: var(--accent); }
+.tr-card > li[data-now]::after { content: var(--now); position: absolute; inset-inline-start: var(--sp-2); color: var(--ink); font-size: var(--fs-meta); font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; line-height: 1; }
+.tr-card > li[data-now="over"]::before { top: calc(-1 * var(--sp-2) - 1px); }
+.tr-card > li[data-now="over"]::after { top: calc(-1 * var(--sp-2) - .5em); }
+.tr-card > li[data-now="under"]::before { bottom: calc(-1 * var(--sp-2) - 1px); }
+.tr-card > li[data-now="under"]::after { bottom: calc(-1 * var(--sp-2) - .5em); }
+.tr-clash { display: flex; align-items: baseline; gap: var(--sp-1); color: var(--warn-ink); }
+.tr-clash > svg { flex: none; align-self: center; }
+
+@media (max-width: 460px) {
+  .tr-today { padding: var(--sp-4); }
+  .tr-today-rest > div { grid-template-columns: minmax(0, 1fr) auto; padding-block: var(--sp-1); }
+  .tr-today-rest dt { grid-column: 1 / -1; font-size: var(--fs-sm); }
+}
+@media (prefers-reduced-motion: reduce) { .tr-chip { transition: none; } }
+@media (forced-colors: active) {
+  .tr-strip, .tr-today, .tr-night { border: 1px solid CanvasText; }
+  .tr-strip-scroll[data-more-x] { mask-image: none; }
+  .tr-chip[aria-current] .tr-chip-date { background: Highlight; color: HighlightText; forced-color-adjust: none; }
+  .tr-chip-marks > i, .tr-line > span, .tr-card > li[data-now]::before { background: CanvasText; forced-color-adjust: none; }
+}

@@ -72,6 +72,9 @@ export function isLookUp(e: ActivityEvent): boolean {
   return e.kind === "action.invoke" && e.actor.kind === "user" && e.result === "ok" && (e.detail as { sideEffect?: unknown } | undefined)?.sideEffect === "none";
 }
 
+/** Something that happened without the person: done by an agent, an app or Mini, after `from`. Housekeeping is not news either. */
+export const isNews = (e: ActivityEvent, from: number): boolean => e.at > from && e.actor.kind !== "user" && !isLookUp(e) && e.kind !== "retention.sweep";
+
 /** How far apart two of the same may be and still be one line: longer than that, they are two occasions. */
 export const SAME_WITHIN_MS = 10 * 60_000;
 /** How many times a line stands for, when the first of them was, and the workspaces they were in, which a row does not say. */
@@ -163,12 +166,12 @@ export function sinceFor(range: RangeKey, now = Date.now()): number {
 }
 
 /** `hours`: with one day picked, only from the first hour until the second (`[9, 11]`: 9:00 until 11:00). */
-export interface Filter { actor: ActorFilter; app: string; q: string; range: RangeKey; /** One of the quick filters (views.ts). */ result?: ResultFilter; hours?: readonly [number, number] }
+export interface Filter { actor: ActorFilter; app: string; q: string; range: RangeKey; /** One of the quick filters (views.ts). */ result?: ResultFilter; hours?: readonly [number, number]; /** Only what happened without the person after this time (`isNews`, seen.ts). */ after?: number }
 
 /** From when until when (left out) a filter looks; `until` is not set where the present is the end. */
-export function boundsOf(f: Pick<Filter, "range" | "hours">, now = Date.now()): { since: number; until?: number } {
+export function boundsOf(f: Pick<Filter, "range" | "hours" | "after">, now = Date.now()): { since: number; until?: number } {
   const day = dayOf(f.range);
-  if (!day) return { since: sinceFor(f.range, now) };
+  if (!day) return { since: Math.max(sinceFor(f.range, now), f.after === undefined ? 0 : f.after + 1) };
   return f.hours ? { since: dayStart(day, f.hours[0]), until: dayStart(day, f.hours[1]) } : { since: dayStart(day), until: dayStart(stepDay(day, 1)) };
 }
 
@@ -195,6 +198,7 @@ export function applyFilter(events: readonly ActivityEvent[], f: Filter, now = D
   const q = f.q.trim().toLowerCase();
   return events.filter((e) => {
     if (e.at < since || (until !== undefined && e.at >= until)) return false;
+    if (f.after !== undefined && !isNews(e, f.after)) return false;
     if (!actorMatches(e.actor, f.actor)) return false;
     if (f.app && e.appId !== f.app) return false;
     if (f.result && !resultMatches(e, f.result)) return false;

@@ -1,0 +1,75 @@
+/* A drawing being made, over the note (DrawEditor.tsx). Kit tokens only; the page's own colours are in paint.ts. */
+.mini-dialog.draw-page { --dlg-top: max(var(--sp-6), var(--traffic-clear)); height: calc(var(--vvh) - var(--dlg-top) - var(--sp-6)); max-height: none; }
+.draw-page > .dh { padding-top: var(--sp-3); padding-bottom: 0; align-items: center; }
+.draw-page > .db { padding: 0; overflow: hidden; -webkit-mask-image: none; mask-image: none; }
+.draw { flex: 1; min-height: 0; display: flex; flex-direction: column; container: draw / inline-size; }
+
+.draw-bar { flex: none; display: flex; align-items: center; gap: var(--sp-1) var(--sp-3); min-height: 48px; padding: var(--sp-15) var(--sp-3) var(--sp-15) var(--sp-4); border-bottom: 1px solid var(--hair); }
+.draw-tools, .draw-look, .draw-steps, .draw-colours, .draw-widths { display: flex; align-items: center; gap: var(--sp-05); }
+.draw-look { flex: 1; min-width: 0; gap: var(--sp-2); padding-left: var(--sp-3); border-left: 1px solid var(--hair); min-height: 28px; }
+.draw :is(.draw-tool, .draw-width)[aria-pressed="true"] { background: var(--sel); color: var(--ink); }
+.draw-split { display: inline-flex; align-items: center; border-radius: var(--r-md); }
+.draw-more.ib { width: 16px; min-width: 16px; margin-left: calc(-1 * var(--sp-05)); }
+.draw-shape { display: inline-flex; align-items: center; gap: var(--sp-2); }
+.draw-shape svg { color: var(--muted); }
+.draw-colours { gap: var(--sp-05); }
+.draw-colour { position: relative; width: 26px; height: 26px; min-width: 0; min-height: 0; padding: 0; border: 0; border-radius: var(--r-round); background: none; cursor: pointer; }
+.draw-colour::before { content: ""; position: absolute; inset: 5px; border-radius: inherit; background: var(--shade); box-shadow: inset 0 0 0 1px var(--hair2); transition: transform var(--dur-fast) var(--ease); }
+.draw-colour:hover::before { transform: scale(1.14); }
+.draw-colour[aria-pressed="true"]::after { content: ""; position: absolute; inset: 1px; border-radius: inherit; box-shadow: 0 0 0 2px var(--ink2) inset; }
+.draw-colour:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.draw-width i { display: block; border-radius: var(--r-round); background: currentColor; }
+.draw-width span { font-weight: var(--fw-semibold); line-height: 1; }
+.draw-whole[aria-pressed="true"] { background: var(--sel); color: var(--ink); }
+
+.draw-stage { position: relative; flex: 1; min-height: 160px; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; }
+.draw-stage:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.draw-stage > canvas { position: absolute; inset: 0; width: 100%; height: 100%; color: var(--accent-text); pointer-events: none; }
+.draw-hint { position: absolute; inset: 0; margin: 0; display: grid; place-items: center; color: var(--faint); font-size: var(--fs-lead); pointer-events: none; }
+.draw-write { position: absolute; margin: 0; padding: 0; border: 0; outline: 1px dashed var(--ctl-line); outline-offset: var(--sp-1); background: none; resize: none; overflow: hidden; white-space: pre; user-select: text; -webkit-user-select: text; }
+.draw-zoom { position: absolute; right: var(--sp-3); bottom: var(--sp-3); display: flex; align-items: center; gap: var(--sp-05); padding: var(--sp-05); border-radius: var(--r-lg); background: var(--pop); box-shadow: var(--card-lift); cursor: default; }
+.draw-percent { min-width: 48px; min-height: 26px; padding: 0 var(--sp-1); border: 0; border-radius: var(--r-sm); background: none; color: var(--ink2); font: inherit; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; cursor: pointer; }
+.draw-percent:hover { background: var(--hover); }
+.draw-percent:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -1px; }
+.draw-problem { flex: none; padding: var(--sp-2) var(--sp-4); border-top: 1px solid var(--hair); }
+
+.draw-page > .df { flex-wrap: nowrap; padding-left: var(--sp-4); }
+.draw-name { flex: 0 1 300px; min-width: 0; display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-sm); color: var(--muted); }
+.draw-name .inp { flex: 1; min-width: 0; }
+.draw-space { flex: 1; }
+.draw-page > .df > .btn { flex: none; }
+
+/* No room for one row: colours and widths get a row of their own under the tools. */
+@container draw (max-width: 719.9px) {
+  .draw-bar { flex-wrap: wrap; justify-content: space-between; padding-left: var(--sp-2); padding-right: var(--sp-2); }
+  .draw-look { order: 3; flex: 1 0 100%; padding: 0; border: 0; min-height: 34px; justify-content: space-between; }
+  .draw-look:empty { display: none; }
+  .draw-tools, .draw-steps { gap: 0; }
+}
+@media (pointer: coarse) {
+  .draw-colour { width: 32px; height: 36px; }
+  .draw-colour::before { inset: 7px 5px; }
+  .draw-colour[aria-pressed="true"]::after { inset: 3px 1px; }
+}
+/* Everything stays on two rows in the narrowest pane: what is pressed gets a little narrower, never lower. */
+@container draw (max-width: 440px) {
+  .draw-bar { column-gap: 0; }
+  .draw-bar :is(.ib.mini-ib, .draw-width.ib) { min-width: 0; width: 34px; }
+  .draw-bar .draw-more.ib.mini-ib { width: 16px; }
+  .draw-look { gap: var(--sp-05); }
+  .draw-look > .mini-ib { flex: none; }
+  .draw-colours { flex: 1; gap: 0; }
+  .draw-colour { flex: 1 1 0; width: auto; max-width: 32px; min-width: 20px; }
+  .draw-colour::before { inset: auto; left: calc(50% - 8px); top: calc(50% - 8px); width: 16px; height: 16px; }
+  .draw-colour[aria-pressed="true"]::after { inset: auto; left: calc(50% - 12px); top: calc(50% - 12px); width: 24px; height: 24px; }
+  .draw-widths .ib.mini-ib { width: 28px; }
+}
+@media (max-width: 560px) {
+  .mini-dialog.draw-page { --dlg-top: 0px; left: 0; right: 0; height: var(--vvh); border-radius: 0; }
+  .draw-page > .df { padding-inline: var(--sp-3); }
+  .draw-name > span { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+}
+@media (forced-colors: active) {
+  .draw :is(.draw-tool, .draw-width, .draw-colour)[aria-pressed="true"] { outline: 2px solid Highlight; }
+  .draw-colour::before { forced-color-adjust: none; }
+}
