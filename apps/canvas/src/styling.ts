@@ -28,7 +28,7 @@ export const PLAIN_LINE: LineStyle = { route: "elbow", from: "none", to: "arrow"
 export const stylableLine = (s: Shape | undefined): s is Connector => isConnector(s) && s.cable === undefined && s.via === undefined && !isLocked(s);
 /** A shape with an outline of its own: not plain text, a table, a picture, a card or a page, whose look is worked out from what they hold. */
 export const stylableBox = (s: Shape | undefined): s is BoxShape =>
-  isBox(s) && s.kind !== "text" && s.kind !== "table" && !isLocked(s) && s.code === undefined && !cardOf(s) && !thingOf(s, false) && !pageOf(s) && !pictureOf(s) && !mapOf(s);
+  isBox(s) && s.kind !== "text" && s.kind !== "table" && s.kind !== "drawing" && !isLocked(s) && s.code === undefined && !cardOf(s) && !thingOf(s, false) && !pageOf(s) && !pictureOf(s) && !mapOf(s);
 
 export interface Stylable { lines: ShapeId[]; boxes: ShapeId[] }
 /** Which of the selected shapes a style can be picked for. */

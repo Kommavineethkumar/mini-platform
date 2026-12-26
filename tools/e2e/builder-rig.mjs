@@ -161,7 +161,8 @@ export async function team(names) {
   const email = (name) => `${name.toLowerCase()}@e2e.test`;
   const invited = async (name) => ({ email: email(name), name, password: pw(), inviteToken: (await pcall("POST", `/orgs/${org}/invites`, operator, { email: email(name), role: "member", workspaceIds: [ws] })).token });
   const admin = async () => { const m = (await pcall("GET", `/orgs/${org}/members`, operator)).members.find((x) => (x.email ?? x.user?.email) === email(names[0])); await pcall("POST", `/workspaces/${ws}/members`, operator, { userId: m.userId ?? m.user?.id, role: "admin" }); };
-  browser = await chromium.launch({ executablePath: chromePath(), args: ["--no-sandbox", "--no-proxy-server"] });
+  // `--dist` (builder-saved-data): a page this script serves itself may call the Mini on this computer.
+  browser = await chromium.launch({ executablePath: chromePath(), args: ["--no-sandbox", "--no-proxy-server", ...(process.argv.includes("--dist") ? ["--disable-features=LocalNetworkAccessChecks"] : [])] });
   const all = await Promise.all(names.map(async (name, i) => (name === "Lee" ? person(name) : person(name, portalUrl, await invited(name), { org, ws, ...(i === 0 ? { joined: admin } : {}) }))));
   return { all, portalUrl, pcall, operator, operatorPassword, org, ws };
 }

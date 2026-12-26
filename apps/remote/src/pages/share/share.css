@@ -1,0 +1,65 @@
+/* Saving button pages to a file and opening one. The preview reads as a list of plain cards: the page, its buttons, and under each every
+   step it takes. Marks for what deletes, sends or costs are words on a wash, never colour alone. Tokens only. */
+.btn.pg-from-file { align-self: flex-start; }
+.ps-file { display: flex; align-items: center; gap: var(--sp-2); margin: 0; min-width: 0; }
+.ps-file > svg { flex: none; color: var(--muted); }
+.ps-file > span { display: flex; flex-wrap: wrap; gap: 0 var(--sp-2); min-width: 0; overflow-wrap: anywhere; }
+.ps-count { font-size: var(--fs-sm); color: var(--muted); min-width: 0; }
+.ps-h { margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); }
+
+/* ---- lines that say something about the file */
+.ps-sum { list-style: none; margin: 0; padding: var(--sp-2) var(--sp-25); display: flex; flex-direction: column; gap: var(--sp-15); border-radius: var(--r-lg); background: var(--wash); }
+.ps-sum > .ps-line { padding: 0; background: none; }
+.ps-line { display: flex; gap: var(--sp-2); margin: 0; padding: var(--sp-2) var(--sp-25); border-radius: var(--r-lg); background: var(--wash); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.ps-line > svg { flex: none; margin-top: var(--sp-05); color: var(--muted); }
+.ps-line > div { display: flex; flex-direction: column; gap: var(--sp-15); min-width: 0; }
+.ps-line p { margin: 0; }
+.ps-line[data-kind="warn"]:not(li) { background: var(--warn-wash); }
+.ps-line[data-kind="warn"] > svg { color: var(--warn-ink); }
+.ps-line[data-kind="ok"]:not(li) { background: var(--ok-wash); }
+.ps-line[data-kind="ok"] > svg { color: var(--ok-ink); }
+
+/* ---- the words that go along */
+.ps-words { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-15); font-size: var(--fs-sm); }
+.ps-words > li { display: flex; flex-wrap: wrap; gap: 0 var(--sp-2); min-width: 0; overflow-wrap: anywhere; }
+.ps-words > li > .ps-value { flex: 1 1 60%; }
+.ps-box { max-height: 260px; overflow: auto; padding: var(--sp-25) var(--sp-3); border-radius: var(--r-lg); background: var(--wash); }
+.ps-value { display: inline-flex; flex-direction: column; align-items: flex-start; gap: var(--sp-05); min-width: 0; max-width: 100%; }
+.ps-value-text { white-space: pre-wrap; overflow-wrap: anywhere; unicode-bidi: plaintext; -webkit-user-select: text; user-select: text; }
+
+/* ---- a page in the file */
+.ps-page { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; padding: var(--sp-3); border-radius: var(--r-xl); background: color-mix(in oklab, var(--pg-tone) 6%, var(--raised)); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--pg-tone) 16%, transparent); }
+.ps-page-head { display: flex; align-items: center; gap: var(--sp-25); min-width: 0; }
+.ps-page-head > :first-child, .ps-page-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.ps-page-head > .mini-check { align-items: center !important; /* style-ok: the kit sets the top inline, and a picture stands beside the name here */ }
+.ps-page-name { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--sp-2); }
+.ps-page-name > .muted { font-size: var(--fs-sm); }
+.ps-buttons { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-15); }
+.ps-button { display: flex; flex-direction: column; gap: var(--sp-15); min-width: 0; padding: var(--sp-25); border-radius: var(--r-lg); background: var(--raised); box-shadow: inset 0 0 0 1px var(--hair); }
+.ps-button[data-off] { background: none; }
+.ps-button[data-off] .ps-steps, .ps-button[data-off] .pg-mini { opacity: .62; }
+.ps-button-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15) var(--sp-2); min-width: 0; }
+.ps-button-head > .mini-check { flex: 1 1 200px; min-width: 0; align-items: center !important; /* style-ok: the kit sets the top inline, and a picture stands beside the name here */ }
+.ps-button-name { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; overflow-wrap: anywhere; }
+.ps-marks { display: flex; flex-wrap: wrap; gap: var(--sp-1); min-width: 0; }
+
+/* ---- what it does */
+.ps-steps { list-style: none; margin: 0; padding: 0; padding-inline-start: var(--sp-6); display: flex; flex-direction: column; gap: var(--sp-25); font-size: var(--fs-sm); }
+.ps-steps > li { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: var(--sp-2); }
+.ps-n { display: grid; place-items: center; width: 20px; height: 20px; border-radius: var(--r-round); background: var(--fill2); color: var(--ink2); font-size: var(--fs-micro); font-variant-numeric: tabular-nums; }
+.ps-step { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-1); min-width: 0; }
+.ps-step p { margin: 0; overflow-wrap: anywhere; }
+.ps-step-title { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--sp-15); min-height: 20px; }
+.ps-step-title > :first-child { flex: none; }
+.ps-step .ps-why { color: var(--danger-ink); }
+.ps-note { color: var(--muted); }
+.ps-values { margin: 0; display: flex; flex-direction: column; gap: var(--sp-1); width: 100%; padding: var(--sp-15) var(--sp-2); border-radius: var(--r-md); background: var(--wash); box-sizing: border-box; }
+.ps-values > div { display: grid; grid-template-columns: minmax(70px, 26%) minmax(0, 1fr); gap: var(--sp-2); }
+.ps-values dt { color: var(--muted); overflow-wrap: anywhere; }
+.ps-values dd { margin: 0; min-width: 0; }
+@media (max-width: 480px) {
+  .ps-page { padding: var(--sp-2); }
+  .ps-steps { padding-inline-start: 0; }
+  .ps-values > div { grid-template-columns: minmax(0, 1fr); gap: 0; }
+}
+@media (forced-colors: active) { .ps-page, .ps-button, .ps-sum, .ps-line:not(li), .ps-values, .ps-box { border: 1px solid CanvasText; } }

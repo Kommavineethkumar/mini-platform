@@ -129,7 +129,6 @@ export type LabId =
   | "afterwards"
   | "agentids"
   | "agree"
-  | "allsizes"
   | "annotate"
   | "another"
   | "appdates"
@@ -273,6 +272,7 @@ export type LabId =
   | "filestory"
   | "filetables"
   | "filetree"
+  | "fileviews"
   | "filldetails"
   | "fillhours"
   | "fillsign"
@@ -3282,6 +3282,13 @@ export const LABS: readonly Lab[] = [
     switch: { kind: "app", app: FILES_APP, key: "labsStart" },
   },
   {
+    id: "fileviews",
+    name: "Icons, columns and groups in Files",
+    sentence: "Look at a folder as a list, as icons with the pictures themselves, or in columns where each folder opens in the next one. Group it by kind, by when files changed or by size, and fold a group away. Each folder keeps its own view.",
+    where: "Files: the three buttons at the top, and the one beside them",
+    switch: { kind: "app", app: FILES_APP, key: "labsViews" },
+  },
+  {
     id: "newhere",
     name: "What is new here",
     sentence: "See what was added, changed or went away in a folder since you last looked. New files carry a small dot, and one page lists them by day. Look back over a day, a week or since a day you choose.",
@@ -4722,15 +4729,6 @@ export const LABS: readonly Lab[] = [
     sentence: "In Builder, an app you make that reads your notes, tasks or files can show the real ones before you add it to Mini. Press Use my data under the app, and Back to sample data to stop. The preview is closed off while it shows them: nothing in it is saved or sent. Only for apps you made from the start in Builder, not for a teammate's app or one made in a session.",
     where: "Builder: under an app that reads your other apps",
     switch: { kind: "app", app: BUILDER_APP, key: "labsRealPreview" },
-  },
-  // Every size at once (docs/design/builder-sizes.md): Builder's Device size switch gains All, which shows the app at phone,
-  // tablet and wide side by side, says under each whether it fits, and offers a fix. Off: no All (apps/builder/src/core/sizes.ts).
-  {
-    id: "allsizes",
-    name: "Every size at once",
-    sentence: "In Builder, pick All on the Device size switch to see your app on a phone, a tablet and a wide screen side by side. Each size says whether it fits, outlines the part that runs off the side, and one press asks for a fix.",
-    where: "Builder: the Device size switch above your app",
-    switch: { kind: "app", app: BUILDER_APP, key: "labsAllSizes" },
   },
   // Line up changes (docs/design/builder-lineup.md): while Builder makes one change, Enter lines up the next ones under it; they
   // start by themselves, one turn each, and a change that fails or is stopped holds the rest. Off: Enter waits as before

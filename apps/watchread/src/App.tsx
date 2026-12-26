@@ -19,7 +19,8 @@ import { GoalDialog } from "./GoalDialog";
 import { goalNow, type YearGoals } from "./goals";
 import { ImportDialog } from "./ImportDialog";
 import type { Given } from "./listFile";
-import { atText, compareRows, foundInNotes, KIND_WORD, LENGTH_WORD, type Row, search, STATE_WORD, tellText, usedOf, VERDICT_WORD, yearsOf } from "./rows";
+import { ListCard, RenameDialog } from "./OwnLists";
+import { atText, bySoonest, compareRows, foundInNotes, listAsText, KIND_WORD, LENGTH_WORD, type Row, search, STATE_WORD, tellText, usedOf, VERDICT_WORD, yearsOf } from "./rows";
 import { fold, type Kind, KINDS, type Length, LENGTHS, type State, type Verdict, VERDICTS } from "./title";
 import { Dots, Tile } from "./Tile";
 import { finishedGroups, openGroups, TitleList } from "./TitleList";
@@ -40,7 +41,7 @@ const CHOOSE_FROM = 5;
 /** As much of a search as stands on the button that adds it. */
 const UNKNOWN_MAX = 60;
 
-type Open = { kind: "add"; /** What a search did not find, to begin with. */ text?: string } | { kind: "export" | "deleted" | "goals" } | { kind: "import"; brought?: BroughtFile[] } | { kind: "edit"; row: Row };
+type Open = { kind: "add"; /** What a search did not find, to begin with. */ text?: string } | { kind: "export" | "deleted" | "goals" } | { kind: "rename"; list: string } | { kind: "import"; brought?: BroughtFile[] } | { kind: "edit"; row: Row };
 type Tab = "open" | "finished" | "year";
 
 const titleOf = (params: unknown): string | null => { const id = (params as { title?: unknown } | null | undefined)?.title; return typeof id === "string" && id ? id : null; };
@@ -78,19 +79,21 @@ export function App() {
   const { list, error, reload } = useTitles(), wide = useWide();
   const [openId, setOpenId] = useState<string | null>(() => titleOf(mini.view?.params)), [dialog, setDialog] = useState<Open | null>(null), [more, setMore] = useState<{ x: number; y: number } | null>(null);
   const [toasts, setToasts] = useState<StackToast[]>([]), toastId = useRef(0);
-  const [tab, setTab] = useState<Tab>(() => tabOf(mini.view?.params) ?? "open"), [yearSaid, setYear] = useState<number>(), [query, setQuery] = useState(""), [kindSaid, setKind] = useState<Kind>(), [lengthSaid, setLength] = useState<Length | "">(""), [whereSaid, setWhere] = useState(""), [fromSaid, setFrom] = useState(""), [verdictSaid, setVerdict] = useState<Verdict | "">("");
+  const [tab, setTab] = useState<Tab>(() => tabOf(mini.view?.params) ?? "open"), [yearSaid, setYear] = useState<number>(), [query, setQuery] = useState(""), [kindSaid, setKind] = useState<Kind>(), [lengthSaid, setLength] = useState<Length | "">(""), [whereSaid, setWhere] = useState(""), [fromSaid, setFrom] = useState(""), [listSaid, setList] = useState(""), [verdictSaid, setVerdict] = useState<Verdict | "">("");
   const [picked, setPicked] = useState<{ id: string; of: number; seen: string[] } | null>(null);
   const beside = useRef<HTMLElement>(null), goAlong = useRef(false), all = useRef<HTMLElement>(null);
   const close = () => setDialog(null);
 
   const rows = list?.titles ?? [], today = list?.today ?? localDay(Date.now());
   const finished = tab === "finished", looking = tab === "year", goals = list?.goals ?? {}, here = useMemo(() => rows.filter((r) => (r.state === "finished") === finished), [rows, finished]);
-  const usual = useMemo(() => ({ people: usedOf(rows, "from"), places: usedOf(rows, "where") }), [rows]);
+  const usual = useMemo(() => ({ people: usedOf(rows, "from"), places: usedOf(rows, "where"), lists: list?.lists.map((l) => l.name) ?? [] }), [rows]);
+  // A list stays chosen where none of its titles stands: they may all be finished.
+  const own = list?.lists ?? [], chosen = own.find((l) => fold(l.name) === fold(listSaid));
   // A choice counts only while something here still has it: the last one from Ravi may just have been finished.
   const places = usedOf(here, "where"), people = usedOf(here, "from"), lengths = LENGTHS.filter((l) => here.some((r) => r.length === l));
   const where = places.find((p) => fold(p) === fold(whereSaid)) ?? "", from = people.find((p) => fold(p) === fold(fromSaid)) ?? "", length = lengths.find((l) => l === lengthSaid) ?? "", verdicts = VERDICTS.filter((v) => here.some((r) => r.verdict === v)), verdict = finished ? verdicts.find((v) => v === verdictSaid) ?? "" : "";
   const kinds = KINDS.map((k) => ({ kind: k, count: here.filter((r) => r.kind === k).length })).filter((k) => k.count), kind = kinds.length > 1 ? kinds.find((k) => k.kind === kindSaid)?.kind : undefined;
-  const wanted = { query, kind, length: length || undefined, where, from, verdict: verdict || undefined }, key = JSON.stringify([tab, wanted]), narrowed = !!(query.trim() || kind || length || where || from || verdict);
+  const wanted = { query, list: chosen?.name, kind, length: length || undefined, where, from, verdict: verdict || undefined }, key = JSON.stringify([tab, wanted]), narrowed = !!(query.trim() || chosen || kind || length || where || from || verdict);
   const shown = useMemo(() => search(here, wanted), [here, key]), elsewhere = narrowed && !shown.length ? search(rows.filter((r) => (r.state === "finished") !== finished), wanted).length : 0;
   const waiting = shown.filter((r) => r.state === "waiting" && !r.soon), pick = picked && waiting.find((r) => r.id === picked.id);
   const open = rows.find((r) => r.id === openId);
@@ -190,10 +193,18 @@ export function App() {
     await reload();
     if (undo) say("Saved your goals", undo);
   }
+  async function changeList(name: string, to: string) {
+    const { undo } = await watchread.call("watchread.lists.change.v1", { list: name, to });
+    close();
+    await reload();
+    setList(to);
+    say(to ? `Renamed to: ${to}` : `Removed the list: ${name}`, undo);
+  }
+  const copyList = (name: string) => { const on = search(rows, { list: name }).sort(compareRows), text = listAsText(name, [...on.filter((r) => !r.soon), ...bySoonest(on.filter((r) => r.soon))]); void copyText(text).then((ok) => (ok ? say(`Copied the list: ${name}`) : failed(new Error("This window cannot copy.")))); };
   const copyYear = () => { if (review) void copyText(yearText(review)).then((ok) => (ok ? say(`Copied your ${review.year}`) : failed(new Error("This window cannot copy.")))); };
   async function pickOne(seen: string[]) {
     await attempt(async () => {
-      const choice = { query, ...(kind ? { kind } : {}), ...(length ? { length } : {}), where, from };
+      const choice = { query, ...(chosen ? { list: chosen.name } : {}), ...(kind ? { kind } : {}), ...(length ? { length } : {}), where, from };
       let r = await watchread.call("watchread.pick.v1", { ...choice, not: seen });
       // All were shown once: from the beginning, though not the same one twice in a row.
       if (!r.title && seen.length) { seen = seen.slice(-1); r = await watchread.call("watchread.pick.v1", { ...choice, not: seen }); }
@@ -201,16 +212,16 @@ export function App() {
     });
   }
 
-  const adding = { rows, usual, today, kind, onAdd: add, onAddMany: addMany };
-  const page = open && <TitlePage key={open.id} row={open} today={today} onMove={move} onNext={next} onEdit={(row) => setDialog({ kind: "edit", row })} onDelete={remove} onCopy={copy} onSchedule={schedule} onKeep={keep} />;
-  const searching = here.length >= SEARCH_FROM || !!query, choosing = here.length >= CHOOSE_FROM || narrowed;
+  const adding = { rows, usual, today, kind, list: chosen?.name, onAdd: add, onAddMany: addMany };
+  const page = open && <TitlePage key={open.id} row={open} today={today} lists={own} onMove={move} onNext={next} onEdit={(row) => setDialog({ kind: "edit", row })} onDelete={remove} onCopy={copy} onSchedule={schedule} onKeep={keep} say={say} />;
+  const searching = here.length >= SEARCH_FROM || !!query, choosing = here.length >= CHOOSE_FROM || narrowed || own.length > 0;
   const choose = <T extends string>(label: string, none: string, value: T | "", options: { value: T; label: string }[], set: (v: T | "") => void) =>
     options.length > 0 && <Select ariaLabel={label} value={value} onChange={set} options={[{ value: "" as T | "", label: none }, ...options]} />;
   const named = (names: string[]) => names.map((n) => ({ value: n, label: n }));
-  const filters = [finished && choose("How it was", "How it was", verdict, verdicts.map((v) => ({ value: v, label: VERDICT_WORD[v] })), setVerdict), choose("How long it takes", "Length", length, lengths.map((l) => ({ value: l, label: LENGTH_WORD[l] })), setLength), choose("Where to find it", "Where", where, named(places), setWhere), choose("Who told you", "Told by", from, named(people), setFrom)].filter(Boolean);
+  const filters = [choose("Your lists", "List", chosen?.name ?? "", named(usual.lists), setList), finished && choose("How it was", "How it was", verdict, verdicts.map((v) => ({ value: v, label: VERDICT_WORD[v] })), setVerdict), choose("How long it takes", "Length", length, lengths.map((l) => ({ value: l, label: LENGTH_WORD[l] })), setLength), choose("Where to find it", "Where", where, named(places), setWhere), choose("Who told you", "Told by", from, named(people), setFrom)].filter(Boolean);
   /** What was typed and is nowhere here, also not behind what else was chosen. */
   const unknown = !shown.length && !elsewhere && !search(rows, { query }).length ? query.trim().slice(0, UNKNOWN_MAX) : "";
-  const clear = () => { setQuery(""); setKind(undefined); setLength(""); setWhere(""); setFrom(""); setVerdict(""); };
+  const clear = () => { setQuery(""); setKind(undefined); setLength(""); setWhere(""); setFrom(""); setVerdict(""); setList(""); };
   const openFirst = () => { const first = (finished ? finishedGroups(shown, years) : openGroups([...shown].sort(compareRows), today))[0]?.rows[0]; if (query.trim() && first) openTitle(first.id, true); };
   /** Down goes from the search box into the list, and Up from its first row comes back. */
   const box = () => all.current?.querySelector<HTMLElement>(".wr-filters input[type=search]");
@@ -244,6 +255,7 @@ export function App() {
               {choosing && filters}
               {choosing && kinds.length > 1 && <ChipGroup label="Show only">{kinds.map((k) => <Chip key={k.kind} pressed={kind === k.kind} count={k.count} onClick={() => setKind(kind === k.kind ? undefined : k.kind)}>{KIND_WORD[k.kind].many}</Chip>)}</ChipGroup>}
             </div>}
+            {chosen && <ListCard list={chosen} onCopy={() => copyList(chosen.name)} onRename={() => setDialog({ kind: "rename", list: chosen.name })} onRemove={() => void changeList(chosen.name, "").catch(failed)} onClose={() => setList("")} />}
             {/* Nothing found is said by the panel below. */}
             <p class="sr-only" role="status">{narrowed && shown.length > 0 ? `${shown.length} ${shown.length === 1 ? "title" : "titles"} found` : ""}</p>
             {shown.length > 0 ? (
@@ -277,6 +289,7 @@ export function App() {
         // An import that was taken back takes the older line that offers its Undo along.
         : dialog.kind === "import" ? <ImportDialog rows={rows} today={today} brought={dialog.brought} onSay={(words, undo) => { if (!undo) setToasts([]); say(words, undo); }} reload={reload} onClose={close} />
         : dialog.kind === "export" ? <ExportDialog rows={rows} today={today} onSay={say} onClose={close} />
+        : dialog.kind === "rename" ? <RenameDialog list={dialog.list} onRename={(to) => changeList(dialog.list, to)} onClose={close} />
         : dialog.kind === "goals" ? <GoalDialog year={yearOf(today)} goals={goals[yearOf(today)] ?? {}} rows={rows} onSave={setGoals} onClose={close} />
         : <DeletedDialog onRestore={async (id) => { await watchread.call("watchread.restore.v1", { ids: [id] }); setToasts([]); await reload(); }} onClose={close} />
       )}
