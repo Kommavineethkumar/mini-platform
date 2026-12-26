@@ -112,7 +112,7 @@ function Figures({ desk, group: g, data: o, money, open, onShow, onEntry, onExpl
         <div class="ins-col">
           {o.costs > 0 && (
             <Part id="ins-people" title="Who paid, and whose share" more={o.payments.costs ? `${countWord(o.payments.costs, "payment")} between you, ${say(o.payments.total)} in all, ${o.payments.costs === 1 ? "is" : "are"} not counted here. ${o.payments.costs === 1 ? "It settles" : "They settle"} what was spent already.` : undefined}>
-              <Rows label="Who paid, and whose share">
+              <Rows label="Who paid, and whose share" widest={Math.max(...people.flatMap((p) => [say(p.paid).length, say(p.part).length]))}>
                 {shown.map((p) => {
                   const key = `person ${p.id}`, name = p.me ? "You" : p.name, says = differenceWords(p, money);
                   return (
@@ -153,16 +153,15 @@ function Part({ id, title, more, children }: { id: string; title: string; /** Wh
   return <section class="part" aria-labelledby={id}><div class="part-head"><h2 id={id}>{title}</h2></div>{children}{more && <p class="all muted">{more}</p>}</section>;
 }
 /** One stop for Tab; the arrow keys go from row to row, and through the costs of the one that is open. */
-function Rows({ label, children }: { label: string; children: ComponentChildren }) {
+function Rows({ label, widest, children }: { label: string; /** The longest amount beside the bars, in characters: all bars are as long then, so they can be held against each other. */ widest?: number; children: ComponentChildren }) {
   // biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none
-  return <ul class="figs mini-home-list" role="list" aria-label={label} onKeyDown={moveRows}>{children}</ul>;
+  return <ul class="figs mini-home-list" role="list" aria-label={label} style={widest ? { "--num": widest } : undefined} onKeyDown={moveRows}>{children}</ul>;
 }
 function Bar({ name, note, amount, part, running, open, onPress }: { name: string; note: string; amount: string; part: number; /** Its time is not over: drawn striped, and its name says so. */ running?: boolean; open: boolean; /** Left out where there is nothing behind it. */ onPress?: () => void }) {
   return (
     <button type="button" class="fig" data-col="row" aria-disabled={!onPress || undefined} aria-expanded={onPress && open} aria-label={`${name}: ${amount}, ${note}`} onClick={onPress}>
-      <span class="fig-name" title={name}>{name}</span><b class="num">{amount}</b>
+      <span class="fig-name" title={`${name}, ${note}`}>{name} <span class="fig-note muted">{note}</span></span><b class="num">{amount}</b>
       <span class="fig-bar" aria-hidden="true"><span style={{ "--part": part }} data-none={part ? undefined : ""} data-running={running ? "" : undefined} /></span>
-      <span class="fig-note muted">{note}</span>
     </button>
   );
 }
