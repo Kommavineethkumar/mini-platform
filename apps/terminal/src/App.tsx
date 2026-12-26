@@ -307,6 +307,8 @@ export function App() {
   const retryingProfiles = useRef(false);
   const [snippets, setSnippets] = useState<Snippet[]>([]);
   const dragTab = useRef<number | null>(null);
+  /** The tab the dragged one is over: a line beside it says where it will stand. */
+  const [dropAt, setDropAt] = useState<number | null>(null);
   const history = useRef(new CommandHistory()).current;
   const historyFeed = useRef(new HistoryFeed(history)).current;
   const searchHistory = useCallback((q: string) => history.search(q), [history]);
@@ -1015,6 +1017,13 @@ export function App() {
     if (t?.name && t.layout.kind === "pane") setTabs(tabsRef.current.map((x) => (x.key === t.key ? { ...x, name: "" } : x)));
     await refresh();
   };
+  /** Close every tab but one. One where a command still runs stays, and the line says so: nothing is asked for each of them. */
+  const closeOthers = async (key: string) => {
+    const others = desk.shown(tabsRef.current).filter((t) => t.key !== key), stay = others.filter((t) => stillRunning(panes(t.layout)).length > 0);
+    setTabs(tabsRef.current, key);
+    for (const t of others) if (!stay.includes(t)) await closeTab(t.key);
+    if (stay.length) mini.ui.toast(stay.length === 1 ? `A command is running in ${tabLabel(stay[0] as Tab)}, so it stays open` : `Commands are running in ${stay.length} tabs, so they stay open`);
+  };
   const closeEnded = async () => { for (const id of endedHere) await close(id); };
   const closedName = () => {
     const c = lastClosed();
@@ -1114,7 +1123,7 @@ export function App() {
       if (q && (q !== f.query || !f.open)) {
         const pane = activeRef.current, opening = findSeq.current;
         setTimeout(() => {
-          if (pane === activeRef.current && opening === findSeq.current && findRef.current.open && findRef.current.query === q) runFind(next, 1, true);
+          if (pane === activeRef.current && opening === findSeq.current && findRef.current.open && findRef.current.query === q) runFind(next, sel ? 1 : -1, true); // what is selected is itself the match
         }, 0);
       }
       return next;
@@ -1137,7 +1146,7 @@ export function App() {
     const next = { ...findRef.current, ...patch };
     findRef.current = next;
     setFind(next);
-    runFind(next, 1, "query" in patch);
+    if ("query" in patch) runFind(next, -1, true); else runFind(next);
   };
 
   // ---- command history (Ctrl+Alt+R) and snippets: insert a line
@@ -2137,12 +2146,13 @@ export function App() {
           // The close button stands beside its tab and is drawn on it: a control inside a tab is one a screen reader never hears of.
           // biome-ignore lint/a11y/noStaticElementInteractions: only takes a drop, a middle click and a right click for the two inside, which have keys of their own
           <div key={t.key} class="tab-cell" role="presentation"
-            onDragOver={(e) => e.preventDefault()}
-            onDrop={(e) => { e.preventDefault(); if (dragTab.current !== null) setTabs(moveShown(tabsRef.current, desk.shown(tabsRef.current), dragTab.current, i)); dragTab.current = null; }}
+            data-drop={dropAt === i && dragTab.current !== null && dragTab.current !== i ? (i > dragTab.current ? "after" : "before") : undefined}
+            onDragOver={(e) => { e.preventDefault(); if (dragTab.current !== null) setDropAt(i); }}
+            onDrop={(e) => { e.preventDefault(); setDropAt(null); if (dragTab.current !== null) setTabs(moveShown(tabsRef.current, desk.shown(tabsRef.current), dragTab.current, i)); dragTab.current = null; }}
             onAuxClick={(e) => { if (e.button === 1) { e.preventDefault(); askCloseTab(t.key); } }}
             onContextMenu={(e) => { e.preventDefault(); setTabMenu({ x: e.clientX, y: e.clientY, key: t.key }); }}>
           <div role="tab" data-tab-key={t.key} tabIndex={t.key === stopKey ? 0 : -1} aria-selected={t.key === activeTab} aria-label={renaming?.key === t.key ? undefined : tabSaid({ name: dup > 0 ? `${name} ${dup}` : name, sessions: ids.length, state: work.on ? "idle" : state, agent: ta ? (ta.status === "idle" ? ta.agent.label : ta.text) : work.word(named), broadcast: !!t.broadcast, bell, repeats: repeats.repeats(ids), project: mark?.said })} class={`tab ${state}${bell ? " bell" : ""}${t.broadcast ? " bc" : ""}${ta ? ` agent-${ta.status}` : ""}`}
-            draggable onDragStart={() => { dragTab.current = i; }}
+            draggable onDragStart={(e) => { dragTab.current = i; e.dataTransfer?.setData("application/x-mini-terminal-tab", t.key); if (e.dataTransfer) e.dataTransfer.effectAllowed = "move"; }} onDragEnd={() => { dragTab.current = null; setDropAt(null); }}
             onClick={() => setTabs(tabsRef.current, t.key)}
             onFocus={(e) => { setTabStop(t.key); if (e.currentTarget.matches(":focus-visible")) e.currentTarget.scrollIntoView?.({ block: "nearest", inline: "nearest" }); }}
             onDblClick={() => setRenaming({ key: t.key, value: ownName(t) })}
@@ -2192,7 +2202,8 @@ export function App() {
       {inProjects.word}
       {busy && !empty && <Spinner />}
       {(compact || lists.open) && work.button(sk("overview"))}
-      <span style={{ flex: 1 }} />
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: the + beside it is the button for it */}
+      <span class="tab-room" onDblClick={() => { if (!noStart) void newSession(); }} />
       <span class="acts" data-mini-region="tab-bar/actions" data-mini-region-label="Tab bar actions">{actions}</span>
     </div>
   );
@@ -2256,7 +2267,7 @@ export function App() {
             <span hidden />
             {find.open && activeId && <FindBar state={find} focusTick={findTick} onChange={changeFind} onStep={stepFind} onClose={closeFind} />}
             {histOpen && activeId && <HistoryPicker search={searchHistory} ended={!!active?.ended} onPick={(command) => pickHistory(histOpen, command)} onClose={closeHistory}
-              past={past.view(activeId)} onOpen={(command, ran) => void openPast(histOpen, command, ran)} onEverywhere={inProjects.on ? (command) => inProjects.show(command) : undefined} />}
+              past={past.view(activeId)} onOpen={(command, ran) => void openPast(histOpen, command, ran)} onEverywhere={inProjects.on ? (command) => inProjects.show(command) : undefined} onForget={(command) => { if (history.remove(command)) saveHistory(); }} />}
             {snipOpen && activeId && <SnippetPicker key={snipForm.current} snippets={snippets} ended={!!active?.ended} history={history.list()} draft={snipOpen.draft} onPick={(text, run) => pickSnippet(snipOpen, text, run)} onSave={saveSnippets}
               team={team.snippets && { ...team.snippets, onPick: (text) => pickTeamSnippet(snipOpen, text) }} onClose={() => { setSnipOpen(null); activeLive()?.focus(); }} />}
             {scriptsLab.picker}
@@ -2453,6 +2464,7 @@ export function App() {
           {projectTabs.row(menuTab, tabMenu, () => setTabMenu(null))}
           <MenuSep />
           <MenuItem icon="x" onClick={() => { setTabMenu(null); askCloseTab(menuTab.key); }}>{panes(menuTab.layout).length > 1 ? `Close tab (${panes(menuTab.layout).length} sessions)` : "Close tab"}</MenuItem>
+          {shown.length > 1 && <MenuItem icon="layers" onClick={() => { setTabMenu(null); void closeOthers(menuTab.key); }}>Close other tabs</MenuItem>}
           {closedName() && <MenuItem icon="undo" disabled={noStart} onClick={() => { setTabMenu(null); void reopenClosed(); }} shortcut={sk("reopenTab")} sub={closedName()}>Reopen closed tab</MenuItem>}
         </Popover>
       )}
