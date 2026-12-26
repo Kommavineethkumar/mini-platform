@@ -170,6 +170,45 @@ it("compares two texts with a sign and a word for each change", async () => {
   expect(document.querySelector("ins")?.textContent).toBe("+added: milk");
 });
 
+describe("choosing what to keep from two texts", () => {
+  const compareThem = async () => { await open({ text: "Tea on Monday at the old house" }); await press("Compare"); await write("After", "Tea on Tuesday at the new house"); await press("Choose what to keep"); await settle(30); };
+  const made = () => find<HTMLTextAreaElement>("New text").value;
+  it("goes through the changes, one press each, with the keyboard kept in place", async () => {
+    await compareThem();
+    expect(page()).toContain("Change 1 of 2"); expect(page()).toContain("Press the words you want to keep"); expect(made()).toBe("Tea on Tuesday at the new house");
+    expect(nameOf(document.activeElement as Element)).toBe("BeforeMonday");
+    await press("BeforeMonday"); expect(made()).toBe("Tea on Monday at the new house"); expect(page()).toContain("Change 2 of 2");
+    expect(document.activeElement?.className).toBe("side before");
+    await press("Afternew"); expect(page()).toContain("All chosen");
+    // A choice can be changed again, and then nothing moves on.
+    await press("Change 1:"); expect(find("BeforeMonday").getAttribute("aria-pressed")).toBe("true");
+    await press("AfterTuesday"); expect(page()).toContain("Change 1 of 2"); expect(made()).toBe("Tea on Tuesday at the new house");
+    await press("Keep all from Before"); expect(made()).toBe("Tea on Monday at the old house");
+  });
+  it("keeps the choices while the person looks elsewhere or mends another part of a text", async () => {
+    await compareThem(); await press("BeforeMonday");
+    await press("Change"); await press("Compare"); expect(made()).toContain("Monday");
+    await write("After", "Tea on Tuesday at the new house, then"); expect(made()).toBe("Tea on Monday at the new house, then");
+    await press("Done"); expect(has("Next change")).toBe(false); expect(nameOf(document.activeElement as Element)).toBe("Choose what to keep");
+    await press("Choose what to keep"); expect(page()).toContain("1 chosen, 2 to go"); expect(page()).toContain("Change 2 of 3");
+  });
+  it("copies the new text, sends it, and makes it the text with a way back", async () => {
+    h.sent = []; await compareThem(); await press("BeforeMonday");
+    await press("Copy"); expect(h.copied).toBe("Tea on Monday at the new house");
+    await press("Send to…"); expect(h.sent).toEqual([{ intent: "share.text", choose: true, data: { text: "Tea on Monday at the new house", title: "Tea on Monday at the new house" } }]);
+    await press("Use as text"); expect(find<HTMLTextAreaElement>("Your text").value).toBe("Tea on Monday at the new house");
+    await press("Undo"); expect(made()).toBe("Tea on Monday at the new house"); expect(find<HTMLTextAreaElement>("Before").value).toBe("Tea on Monday at the old house");
+  });
+  it("starts again when the texts change places, and can take that back", async () => {
+    await compareThem(); await press("BeforeMonday"); await press("Swap the texts");
+    expect(page()).toContain("Press the words you want to keep"); expect(made()).toBe("Tea on Monday at the old house");
+    await press("Undo"); expect(page()).toContain("1 chosen, 1 to go"); expect(made()).toBe("Tea on Monday at the new house");
+  });
+  it("is not offered while the texts are the same", async () => {
+    await open({ text: "same" }); await press("Compare"); await write("After", "same"); expect(has("Choose what to keep")).toBe(false);
+  });
+});
+
 describe("keeping the text", () => {
   it("is off: nothing is there the next time, and nothing is stored", async () => {
     await open(); await write("Your text", "secret"); await settle(350); await close(); await open();

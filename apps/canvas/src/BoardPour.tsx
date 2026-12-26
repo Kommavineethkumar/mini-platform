@@ -7,17 +7,17 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import { PourMenu, pourLab, usePourPocket, type CollabPeerLike, type PourHandle, type PourTile, type RectLike } from "@mini/kit";
 import { boundsOfAll } from "./fit";
-import { DEFAULT_SIZE, KINDS, type BoxKind } from "./kinds";
+import { DEFAULT_SIZE, KINDS, type PlacedKind } from "./kinds";
 import { topLevel, type DocOp, type Rect, type ShapeId } from "./model";
 import { pieceBounds, pieceLabel, pieceOf, pourOps, type BoardPiece } from "./pourBoard";
 import type { Layout } from "./spatial";
 import type { Mode } from "./tools";
 
 /** The board's tiles, in order: the six most used shapes, the rest behind More. A connector needs two ends, so it stays a tool. */
-export const POUR_KINDS: readonly BoxKind[] = ["sticky", "text", "rect", "ellipse", "frame", "diamond", "pill", "hexagon", "cylinder", "table"];
+export const POUR_KINDS: readonly PlacedKind[] = ["sticky", "text", "rect", "ellipse", "frame", "diamond", "pill", "hexagon", "cylinder", "table"];
 
 /** A small picture of each kind, drawn in the tile's colour. */
-const GLYPH: Partial<Record<BoxKind, ComponentChild>> = {
+const GLYPH: Partial<Record<PlacedKind, ComponentChild>> = {
   sticky: <path d="M5 4h14v11l-5 5H5z M14 20v-5h5" />,
   text: <path d="M5 6V4h14v2 M12 4v16 M9 20h6" />,
   rect: <rect x="3" y="6" width="18" height="12" rx="2" />,
@@ -29,7 +29,7 @@ const GLYPH: Partial<Record<BoxKind, ComponentChild>> = {
   cylinder: <path d="M5 6c0-3 14-3 14 0v12c0 3-14 3-14 0z M5 6c0 3 14 3 14 0" />,
   table: <path d="M3 5h18v14H3z M3 9.5h18 M3 14h18 M10 9.5V19" />,
 };
-const glyph = (kind: BoxKind) => (
+const glyph = (kind: PlacedKind) => (
   <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">{GLYPH[kind]}</svg>
 );
 
@@ -43,7 +43,7 @@ export interface BoardPourArgs {
   mode: { current: Mode };
   /** Cancels a drag: it puts the shapes back where they were. */
   cancelDrag(): void;
-  create(kind: BoxKind, rect: Rect): void;
+  create(kind: PlacedKind, rect: Rect): void;
   commit(ops: DocOp[]): boolean;
   fits(more: number): boolean;
   nextId(): ShapeId;

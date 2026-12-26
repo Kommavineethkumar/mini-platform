@@ -29,7 +29,7 @@ export function keyAction(e: { key: string; shiftKey?: boolean; metaKey?: boolea
 
 const NOUN: Partial<Record<ShapeKind, string>> = {
   rect: "rectangle", ellipse: "ellipse", text: "text", frame: "frame", diamond: "diamond", pill: "pill", hexagon: "hexagon",
-  cylinder: "cylinder", sticky: "sticky note", table: "table", icon: "icon", sticker: "sticker", connector: "connector",
+  cylinder: "cylinder", sticky: "sticky note", table: "table", icon: "icon", sticker: "sticker", drawing: "drawing", connector: "connector",
   // The library's shapes go by their own names ("arrow right").
   ...Object.fromEntries(MORE_KINDS.map((k) => [k, MORE_SHAPES[k].name.toLowerCase()])),
 };

@@ -33,6 +33,7 @@ import { artSvg } from "./art";
 import { innerOf, MORE_KINDS, outlineOf, wordBox, type MoreKind } from "./moreShapes";
 import { segsText } from "./segs";
 import { exportMarks, HAIR_ALPHA, QUIET, WASH_ALPHA } from "./timelineDraw";
+import { inkMarkup } from "./ink/paint";
 import { isTranslation } from "./transform";
 
 export interface SvgOptions {
@@ -316,7 +317,7 @@ const art: ShapeWriter = (s, box, cx) => artSvg(s, box.x, box.y, (s.fill === "no
 
 export const SHAPE_WRITERS: Record<BoxKind, ShapeWriter> = {
   text, frame, rect: outlined(rect), ellipse: outlined(ellipse), diamond: outlined(diamond), pill: outlined(pill), hexagon: outlined(hexagon),
-  cylinder: outlined(cylinder), sticky: outlined(rect), table, icon: art, sticker: art,
+  cylinder: outlined(cylinder), sticky: outlined(rect), table, icon: art, sticker: art, drawing: (s, r, cx) => inkMarkup(s, r, cx.palette),
   ...(Object.fromEntries(MORE_KINDS.map((k) => [k, outlined(more(k))])) as Record<MoreKind, ShapeWriter>),
 };
 

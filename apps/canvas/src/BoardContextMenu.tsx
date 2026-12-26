@@ -10,7 +10,7 @@ import { ADD_WORK_ICON, ADD_WORK_LABEL } from "./addWork";
 import { alikeLabel, moreAlike, type Alike } from "./alike";
 import { hintText } from "./CommandMenu";
 import { KIND_NAME } from "./kinds";
-import { isBox, isConnector, isKnown, type Doc, type ShapeId } from "./model";
+import { holdsWords, isBox, isConnector, isKnown, type Doc, type ShapeId } from "./model";
 import { isArtKind } from "./art";
 import { kindOf, RESHAPE_KINDS, reshapable, type ReshapeKind } from "./reshape";
 import type { OrderSide } from "./stacking";
@@ -182,7 +182,7 @@ export function selectionRows(o: { doc: Doc; order: readonly ShapeId[]; selectio
     ...under("Find", ...same, zoom),
     ...under("Share and plan", ...stand, ...(ten ? [link] : []), ...task, ...(o.keep ? [{ ...o.keep, ...(frame ? {} : { seldom: 2.6 }) }] : []), ...time, ...(o.dates ?? [])),
   ]), groups: [
-    opens.length ? opens : only !== undefined && isKnown(o.doc.get(only)) ? [{ label: editLabel(o.doc, only), icon: "edit", ...(o.inList ? {} : { keys: "Enter" }), run: () => a.edit(only) }] : tidy,
+    opens.length ? opens : only !== undefined && holdsWords(o.doc.get(only)) ? [{ label: editLabel(o.doc, only), icon: "edit", ...(o.inList ? {} : { keys: "Enter" }), run: () => a.edit(only) }] : tidy,
     [
       { label: "Cut", keys: "Mod+X", run: a.cut },
       copy,

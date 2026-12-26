@@ -13,12 +13,15 @@ export interface KindDef {
   stroke: Fill;
   /** The size a click (not a drag) of the tool gives. */
   size: { w: number; h: number };
-  /** The tool that draws it: its label and its one-key shortcut. A kind of the library (LibraryPanel.tsx) has no key and no place in the toolbar's menu. */
-  tool: { label: string; key: string };
+  /**
+   * The tool that draws it: its label and its one-key shortcut. A kind of the library (LibraryPanel.tsx) has no key and no
+   * place in the toolbar's menu; a drawing has three tools of its own (`INK_TOOLS`).
+   */
+  tool?: { label: string; key: string };
 }
 
 /** The library's own shapes, as kinds. */
-const MORE = Object.fromEntries(MORE_KINDS.map((k) => { const { name, colour, size } = MORE_SHAPES[k]; return [k, { name, fill: colour, stroke: colour, size, tool: { label: name, key: "" } }]; })) as Record<MoreKind, KindDef>;
+const MORE = Object.fromEntries(MORE_KINDS.map((k) => { const { name, colour, size } = MORE_SHAPES[k]; return [k, { name, fill: colour, stroke: colour, size, tool: { label: name, key: "" } }]; })) as Record<MoreKind, Required<KindDef>>;
 
 /** Kinds that are a box: placed at x, y with a size and a turn. Their order here is the order the app lists them. */
 export const KINDS = {
@@ -37,10 +40,24 @@ export const KINDS = {
   // A picture by name (art.ts): an icon is drawn in its fill's own colour, a sticker in its own.
   icon: { name: "Icon", fill: "neutral", stroke: "none", size: { w: 56, h: 56 }, tool: { label: "Icon", key: "" } },
   sticker: { name: "Sticker", fill: "none", stroke: "none", size: { w: 88, h: 88 }, tool: { label: "Sticker", key: "" } },
+  // A pen or highlighter stroke (ink/ink.ts). Drawn by hand, never placed at a size.
+  drawing: { name: "Drawing", fill: "none", stroke: "neutral", size: { w: 100, h: 60 } },
 } satisfies Record<string, KindDef>;
 
 export type BoxKind = keyof typeof KINDS;
+/** The kinds a tool places as a box, by a click or by dragging out its size: all but a drawing. */
+export type PlacedKind = Exclude<BoxKind, "drawing">;
 export const BOX_KINDS = Object.keys(KINDS) as readonly BoxKind[];
+export const PLACED_KINDS = BOX_KINDS.filter((k): k is PlacedKind => k !== "drawing");
+
+/** The tools that draw by hand, and the one that rubs it out. They share one place in the toolbar. */
+export const INK_TOOLS = [
+  { value: "pen", label: "Pen", key: "b" },
+  { value: "highlighter", label: "Highlighter", key: "m" },
+  { value: "eraser", label: "Eraser", key: "x" },
+] as const;
+export type InkTool = (typeof INK_TOOLS)[number]["value"];
+export const isInkTool = (t: string): t is InkTool => t === "pen" || t === "highlighter" || t === "eraser";
 
 const perKind = <T>(of: (def: KindDef) => T) => Object.fromEntries(BOX_KINDS.map((k) => [k, of(KINDS[k])])) as Record<BoxKind, T>;
 
@@ -61,10 +78,11 @@ export const kindName = (kind: string): string => (isKnownKind(kind) ? KIND_NAME
 export const defaultFillOf = (kind: string): { fill: Fill; stroke: Fill } => BASE_FILL[isBoxKind(kind) ? kind : "rect"];
 
 /** One button of the toolbar: what it selects, what it is called, and its one-key shortcut. */
-export interface ToolEntry { value: "select" | BoxKind | "connector"; label: string; key: string }
-/** The toolbar, in order: select, each kind of box that has a key, then the connector. */
+export interface ToolEntry { value: "select" | PlacedKind | "connector" | InkTool; label: string; key: string }
+/** The toolbar, in order: select, each kind of box that has a key, the connector, then drawing by hand. */
 export const TOOL_ENTRIES: ToolEntry[] = [
   { value: "select", label: "Select", key: "v" },
-  ...BOX_KINDS.filter((value) => KINDS[value].tool.key).map((value) => ({ value, ...KINDS[value].tool })),
+  ...PLACED_KINDS.filter((value) => KINDS[value].tool.key).map((value) => ({ value, ...KINDS[value].tool })),
   { value: "connector", label: KIND_NAME.connector, key: "l" },
+  ...INK_TOOLS,
 ];

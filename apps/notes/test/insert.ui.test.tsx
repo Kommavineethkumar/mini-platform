@@ -87,15 +87,22 @@ describe("with the switch on", () => {
     await mount(true);
     toEnd();
     await type("/");
-    expect(rows().slice(0, 3)).toEqual(["Heading", "Small heading", "To-do"]);
+    expect(rows().slice(0, 3)).toEqual(["Heading", "To-do", "Bulleted list"]);
     expect(lit()).toBe("Heading");
     expect(box().getAttribute("aria-activedescendant")).toBe(menu()?.querySelector('[aria-selected="true"]')?.id);
     expect(box().getAttribute("aria-controls")).toBe(menu()?.querySelector('[role="listbox"]')?.id);
     expect(host.querySelector('.panes [role="status"]')?.textContent).toMatch(/^\d+ choices\./);
-    await press("ArrowDown"); await press("ArrowDown");
+    // Ten rows at most; the rest open in place, with the keyboard on the first of them.
+    expect(rows().length).toBeLessThanOrEqual(10);
+    expect(rows()).not.toContain("Divider");
+    await press("ArrowDown");
     expect(lit()).toBe("To-do");
-    await press("ArrowUp"); await press("ArrowUp"); await press("ArrowUp");
-    expect(lit()).toBe("Part of another note");
+    await press("ArrowUp"); await press("ArrowUp");
+    expect(lit()).toBe("More…");
+    await press("Enter");
+    expect(lit()).toBe("Small heading");
+    expect(rows()).toEqual(expect.arrayContaining(["Heading", "Divider", "Part of another note"]));
+    expect(rows()).not.toContain("More…");
     await type("to");
     expect(rows()[0]).toBe("To-do");
     expect(lit()).toBe("To-do");
@@ -180,7 +187,7 @@ describe("with the switch on", () => {
     expect([ta.value, ta.selectionStart, ta.selectionEnd]).toEqual(["Weekly plan\nBuy milk", 3, 5]);
     toEnd();
     await type(" /");
-    expect(rows().slice(0, 3)).toEqual(["Heading", "Small heading", "To-do"]);
+    expect(rows().slice(0, 3)).toEqual(["Heading", "To-do", "Bulleted list"]);
     await flip(false);
     expect(menu()).toBeNull();
     expect(ta.hasAttribute("aria-activedescendant")).toBe(false);

@@ -1,0 +1,71 @@
+/* The drawing tray (InkTray.tsx): at the foot of the board, over the agent's pill when there is one, only while a pen, a highlighter or the
+   eraser is in hand. The instruments stand in it and the one in use is drawn up; the sizes in px are the drawings' own. */
+/* As wide as the board, so the tray can fold by the room it has; the board under it still takes the pointer. */
+.canvas-app .ink-foot { position: absolute; inset-inline: 0; bottom: calc(var(--sp-3) + var(--bottom-inset, 0px)); z-index: 7; display: flex; justify-content: center; container: ink-stage / inline-size; pointer-events: none; } /* style-ok: z-index 7 sits over the bubbles (6), under the agent's pill (8) and the toasts (10) */
+.canvas-app .ink-foot fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
+.canvas-app .ink-foot .ink-tray { pointer-events: auto; display: flex; align-items: center; justify-content: center; gap: 0 var(--sp-3); box-sizing: border-box; width: max-content; max-width: calc(100% - 2 * var(--sp-3)); padding: 0 var(--sp-3); border-radius: var(--r-xl); background: var(--mat-regular, var(--pop)); -webkit-backdrop-filter: var(--mat-thin-filter); backdrop-filter: var(--mat-thin-filter); box-shadow: var(--mat-rim), var(--pop-shadow); animation: ink-tray-in var(--dur-layout, 140ms) var(--ease, ease-out) both; }
+@keyframes ink-tray-in { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
+/* What the app says at the foot of the board stands on the tray, not over it. */
+.canvas-app:has(.ink-tray) .toast-wrap { bottom: calc(72px + var(--sp-3) + var(--bottom-inset, 0px)); }
+
+.canvas-app [data-ink] { --ink-c: var(--ink); }
+.canvas-app [data-ink="accent"] { --ink-c: var(--accent); }
+.canvas-app [data-ink="ok"] { --ink-c: var(--ok); }
+.canvas-app [data-ink="progress"] { --ink-c: var(--progress); }
+.canvas-app [data-ink="danger"] { --ink-c: var(--danger); }
+.canvas-app [data-ink="private"] { --ink-c: var(--private); }
+
+.canvas-app .ink-tray button { padding: 0; border: 0; background: none; cursor: pointer; }
+.canvas-app .ink-tray button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+/* The instruments are cut off by the tray's lower edge and stand out over its upper one, so the row clips below only. */
+.canvas-app .ink-foot .ink-tools { display: flex; height: 56px; padding: 0 var(--sp-1); clip-path: inset(-20px 0 0 0); }
+.canvas-app .ink-tool { display: flex; justify-content: center; align-items: flex-start; width: 44px; height: 56px; border-radius: var(--r-md) var(--r-md) 0 0; }
+.canvas-app .ink-tool svg { display: block; flex: none; transform: translateY(20px); transition: transform var(--dur-layout) var(--ease); overflow: visible; }
+.canvas-app .ink-tool:hover svg { transform: translateY(14px); }
+.canvas-app .ink-tool[aria-pressed="true"] svg { transform: translateY(-4px); }
+.canvas-app .ink-body { fill: var(--raised); stroke: var(--hair3); }
+.canvas-app .ink-neck { fill: var(--ground-solid, var(--ground)); stroke: var(--hair3); }
+.canvas-app .ink-shade { fill: var(--ink); fill-opacity: .07; }
+.canvas-app .ink-tip { fill: var(--ink-c, var(--ink)); }
+.canvas-app .ink-band { fill: var(--accent); }
+.canvas-app .ink-rubber { fill: var(--danger-wash); stroke: var(--danger); stroke-opacity: .5; }
+
+.canvas-app :is(.ink-colours, .ink-nibs) { display: flex; align-items: center; }
+.canvas-app .ink-foot :is(.ink-nibs, .ink-rub) { position: relative; padding-left: var(--sp-3); }
+.canvas-app :is(.ink-nibs, .ink-rub)::before { content: ""; position: absolute; left: 0; top: 50%; height: 24px; width: 1px; translate: 0 -50%; background: var(--hair3); }
+.canvas-app .ink-rub { flex: none; padding-block: var(--sp-2); }
+.canvas-app :is(.ink-colour, .ink-nib) { display: grid; place-items: center; width: 32px; height: 40px; border-radius: var(--r-md); }
+.canvas-app .ink-colour > span { width: 20px; height: 20px; border-radius: var(--r-round); background: var(--ink-c); transition: transform var(--dur-layout) var(--ease); }
+.canvas-app .ink-colour:hover > span { transform: scale(1.12); }
+/* The colour in use has a ring of itself round it, with the tray showing between. */
+.canvas-app .ink-colour[aria-pressed="true"] > span { box-shadow: 0 0 0 2px var(--pop), 0 0 0 4px var(--ink-c); } /* style-ok: a ring in the colour it stands for, not a shadow */
+.canvas-app .ink-nib:hover { background: var(--hover); }
+.canvas-app .ink-nib[aria-pressed="true"] { background: var(--sel); }
+/* Each width as the mark it makes: a dot of the pen, a square of the highlighter. */
+.canvas-app .ink-nib > span { width: var(--d); height: var(--d); border-radius: var(--r-round); background: var(--ink-c); }
+.canvas-app .ink-nib { --d: 5px; }
+.canvas-app .ink-nib[data-nib="1"] { --d: 9px; }
+.canvas-app .ink-nib[data-nib="2"] { --d: 15px; }
+.canvas-app .ink-nibs[data-tool="highlighter"] .ink-nib > span { width: 18px; border-radius: 1px; opacity: .55; } /* style-ok: the mark of a square nib, not a control */
+
+.canvas-app:not([data-readonly]):is([data-tool="pen"], [data-tool="highlighter"], [data-tool="eraser"]) .stage canvas { cursor: var(--ink-cursor, crosshair); }
+
+@media (pointer: coarse) {
+  :root:not([data-pointer="fine"]) .canvas-app :is(.ink-colour, .ink-nib) { width: var(--hit); height: var(--hit); }
+}
+/* Narrow: the instruments and the widths share a row, and the colours take the one under it. */
+@container ink-stage (max-width: 520px) {
+  .canvas-app .ink-foot .ink-tray { flex-wrap: wrap; padding: 0 var(--sp-2); }
+  .canvas-app .ink-foot .ink-colours { order: 3; flex: 1 0 100%; justify-content: center; border-top: 1px solid var(--hair3); }
+}
+:root[data-motion="reduced"] .canvas-app .ink-tray { animation: none; }
+:root[data-motion="reduced"] .canvas-app :is(.ink-tool svg, .ink-colour > span) { transition: none; }
+@media (prefers-reduced-motion: reduce) {
+  .canvas-app .ink-tray { animation: none; }
+  .canvas-app :is(.ink-tool svg, .ink-colour > span) { transition: none; }
+}
+@media (forced-colors: active) {
+  .canvas-app .ink-foot .ink-tray { border: 1px solid; }
+  .canvas-app :is(.ink-colour, .ink-nib) > span, .canvas-app .ink-tool svg { forced-color-adjust: none; }
+  .canvas-app :is(.ink-tool, .ink-colour, .ink-nib)[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
+}

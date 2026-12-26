@@ -12,7 +12,7 @@ A canvas is an unbounded board made of shapes. A shape is one box on the board: 
 
 ### The toolbar
 
-The row along the top of the Canvas starts with a group labelled `Tool`. It shows five tabs, each a small drawing and its name: `Select`, `Rectangle` (or the shape picked last), `Text`, `Sticky note` and `Connector`. The current tool is the pressed one. The chevron after them (`Pick a shape`) opens the other shapes: `Rectangle`, `Ellipse`, `Diamond`, `Pill`, `Hexagon`, `Cylinder`, `Table` and `Frame`, each with its key; it shows as active while one of them is the tool. `More shapes and stickers…` under them opens [the shape and sticker library](#the-shape-and-sticker-library). Each tab's tooltip adds the key that picks it, for example `Connector (L)`. The letters are also listed under Keyboard shortcuts, in the Board table, and the command menu shows each one next to its `... tool` entry.
+The row along the top of the Canvas starts with a group labelled `Tool`. It shows six tabs, each a small drawing and its name: `Select`, `Rectangle` (or the shape picked last), `Text`, `Sticky note`, `Connector` and `Draw` (see [Drawing by hand](#drawing-by-hand)). The current tool is the pressed one. The chevron after them (`Pick a shape`) opens the other shapes: `Rectangle`, `Ellipse`, `Diamond`, `Pill`, `Hexagon`, `Cylinder`, `Table` and `Frame`, each with its key; it shows as active while one of them is the tool. `More shapes and stickers…` under them opens [the shape and sticker library](#the-shape-and-sticker-library). Each tab's tooltip adds the key that picks it, for example `Connector (L)`. The letters are also listed under Keyboard shortcuts, in the Board table, and the command menu shows each one next to its `... tool` entry.
 
 After the tools, the toolbar holds the following controls, left to right. It stays one calm row: controls that apply only now and then appear when they apply, and everything else is in `More` (the `...` button at the end).
 
@@ -273,6 +273,25 @@ Say of a frame whether it is being worked on, waits for a look or is settled. Ri
 A `Sticky note` is an ordinary 160 × 160 shape with a blue fill and no outline. The next one you place takes the colour you last gave a sticky note on this device.
 
 To write several in a row, press `Tab` while typing: what you typed is kept, and a new note in the same colour opens for typing to the right. A spot that is taken is passed over, and at the edge of a frame the notes go on in a new row. In an empty note `Tab` leaves the note instead. `Add a sticky note beside this one` in the command menu does the same for a selected note.
+
+### Drawing by hand
+
+`Draw` in the toolbar takes up the pen, or the highlighter if that was used last. While one is in hand, a tray stands at the foot of the board with the pen (`B`), the highlighter (`M`) and the eraser (`X`), and beside them what the one in use can be told. The tool stays in hand from stroke to stroke; `Escape` or `Select` puts it down.
+
+| Tool | What it does | What you can choose |
+| --- | --- | --- |
+| `Pen` | Draws a smooth line. A stylus that feels pressure makes it thinner and thicker as you press. | Six colours, and `Thin`, `Medium` or `Thick` (2, 4 or 8 canvas units). |
+| `Highlighter` | Draws a wide see-through band. It colours what is under it and leaves words at full strength, on a light board and a dark one. | Six colours, and `Thin`, `Medium` or `Thick` (12, 20 or 32 canvas units). |
+| `Eraser` | Rubs out drawings, and nothing else. What will go fades while you hold it. | `Whole drawing`, or `Part of it` to rub out only what the eraser passes over. |
+
+- Hold `Shift` for a straight line. One that is nearly level, upright or at 45° snaps to it. Let go of `Shift` to carry on by hand.
+- The first colour is the ink words are in: black on a light board, white on a dark one. The colours and widths are remembered on this device, for the pen and the highlighter each.
+- Once you have used a stylus, a finger moves the board while a drawing tool is in hand, so a resting palm leaves no mark. The eraser end of a stylus erases whichever tool is picked.
+- `Escape` or a second finger gives up a stroke, or puts back what the eraser took. Each stroke, and each pass of the eraser, is one undo step.
+
+A stroke is a shape like any other, called `Drawing`: with `Select`, click its line to select it, then move, resize, turn, recolour, copy, lock or order it. Drawn over a frame, it belongs to the frame. It holds no words and does not become another shape. A part cut off by the eraser is a drawing of its own; the longest part stays the one it was, so lines joined to it and comments on it stay.
+
+Others see a stroke while you draw it. PNG, SVG and slide exports hold drawings; on a slide each is a line of one width that can be recoloured. A stroke is kept as the few points its curve needs, usually some hundred bytes and never more than 8,000 characters, so a very long scribble keeps a little less detail. A copy of Mini older than drawings shows a dashed box named `drawing` in its place and leaves it unchanged.
 
 ## Tables
 
@@ -548,7 +567,7 @@ There are no section headings. The menu is one list. When the search box is empt
 
 | Commands | Listed when |
 | --- | --- |
-| `Select tool`, `Rectangle tool`, `Ellipse tool`, `Text tool`, `Frame tool`, `Diamond tool`, `Pill tool`, `Hexagon tool`, `Cylinder tool`, `Sticky note tool`, `Table tool`, `Connector tool` (shown with the keys `V`, `R`, `O`, `T`, `F`, `D`, `P`, `H`, `Y`, `S`, `G`, `L`) | You can edit the board. |
+| `Select tool`, `Rectangle tool`, `Ellipse tool`, `Text tool`, `Frame tool`, `Diamond tool`, `Pill tool`, `Hexagon tool`, `Cylinder tool`, `Sticky note tool`, `Table tool`, `Connector tool`, `Pen tool`, `Highlighter tool`, `Eraser tool` (shown with the keys `V`, `R`, `O`, `T`, `F`, `D`, `P`, `H`, `Y`, `S`, `G`, `L`) | You can edit the board. |
 | `Add a table`, `Paste as a table` | You can edit the board. |
 | `Edit the cells of this table`, `Add a row`, `Add a column`, `Heading row on or off`, `Heading column on or off` | One table is selected. All but the first need edit access. |
 | `Undo` (`Mod+Z`), `Redo` (`Mod+Shift+Z`) | You can edit, and there is something to undo or redo. |
@@ -1705,6 +1724,9 @@ Board keys act when the focus is on the canvas, on the page background, or in th
 | Keys | Action |
 | --- | --- |
 | `V` | Select tool. |
+| `B` | Pen. |
+| `M` | Highlighter. |
+| `X` | Eraser. |
 | `R` | Rectangle tool. |
 | `O` | Ellipse tool. |
 | `T` | Text tool. |

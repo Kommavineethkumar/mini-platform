@@ -2,7 +2,7 @@
 // and the ones used last on this device. Pure but for that memory.
 import { ICON_WORDS } from "./art";
 import { keepChoice, readChoice } from "./deviceChoices";
-import { KINDS, type BoxKind } from "./kinds";
+import { KINDS, type PlacedKind } from "./kinds";
 import type { DocOp, BoxShape, Shape, Doc, ShapeId } from "./model";
 import { isBox } from "./model";
 import { MORE_KINDS, MORE_SHAPES } from "./moreShapes";
@@ -10,10 +10,10 @@ import { STICKER_NAMES, STICKERS } from "./stickers";
 
 export type LibraryTab = "shapes" | "stickers" | "icons";
 export const LIBRARY_TABS: readonly { value: LibraryTab; label: string }[] = [{ value: "shapes", label: "Shapes" }, { value: "stickers", label: "Stickers" }, { value: "icons", label: "Icons" }];
-export interface LibraryItem { key: string; tab: LibraryTab; kind: BoxKind; art?: string; name: string; group: string; find: string }
+export interface LibraryItem { key: string; tab: LibraryTab; kind: PlacedKind; art?: string; name: string; group: string; find: string }
 
 /** The toolbar's own shapes that belong beside the others, with other words for them. */
-const USUAL: readonly (readonly [BoxKind, string])[] = [["rect", "box square process"], ["ellipse", "circle round oval"], ["diamond", "decision rhombus"], ["pill", "start end stadium"], ["hexagon", "six prepare"], ["cylinder", "database storage"]];
+const USUAL: readonly (readonly [PlacedKind, string])[] = [["rect", "box square process"], ["ellipse", "circle round oval"], ["diamond", "decision rhombus"], ["pill", "start end stadium"], ["hexagon", "six prepare"], ["cylinder", "database storage"]];
 export const LIBRARY: readonly LibraryItem[] = [
   ...USUAL.map(([kind, find]): LibraryItem => ({ key: `shape:${kind}`, tab: "shapes", kind, name: KINDS[kind].name, group: "Basic", find })),
   ...MORE_KINDS.map((kind): LibraryItem => ({ key: `shape:${kind}`, tab: "shapes", kind, name: MORE_SHAPES[kind].name, group: MORE_SHAPES[kind].group, find: MORE_SHAPES[kind].find })),
