@@ -4,7 +4,8 @@
 // muted, its downloads held, and closed as soon as it is read. What either may cost is core/backgroundLimits.ts.
 import { decodeText, fromBase64 } from "../../../articles/src/core/bytes";
 import { overLimit, restBefore, BACKGROUND_LIMITS } from "../core/backgroundLimits";
-import { looksSignedIn, NEVER_KV_KEY, onNeverList, readNeverList } from "../core/lookAgain";
+import { NEVER_KV_KEY, onNeverList, readNeverList } from "../core/neverList";
+import { looksSignedIn } from "../core/signedIn";
 import type { PartRef } from "../core/pagePart";
 import { outlineScript, treeOfAnswer, treeOfHtml } from "../core/pagePartTree";
 import { type PageTable, readTables } from "../core/pageTables";
@@ -16,7 +17,7 @@ import { checkIn, READ_SCRIPT, readAnswer, readHtml, watchUrl } from "./core/pag
 import { onlyPart, saysAsPicked } from "./core/part";
 import { asSeen, findTable, tableLines, type TableRef } from "./table/ref";
 import type { ProblemCode, Reading, Via } from "./core/types";
-import { get } from "./store";
+import { get } from "./stored";
 import { shopPage, shopScript } from "../shop/core/shopScript";
 
 export interface LoadCtx { cap(capability: string, op: string, args?: Record<string, unknown>): Promise<any> }

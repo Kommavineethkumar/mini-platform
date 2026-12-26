@@ -1,6 +1,6 @@
 // Whether what came back is the page at all. A watch must never take an error page, a robot check, a sign-in form or half a page for
 // news, and must never go quiet about a page it cannot read. Pure. What is said about it, and when, is core/trouble.ts.
-import { looksSignedIn } from "../../core/lookAgain";
+import { looksSignedIn } from "../../core/signedIn";
 import { sizeOf, wordsOn } from "./page";
 import { readShopText, sells } from "./shop";
 import type { Memory, ProblemCode, Reading } from "./types";

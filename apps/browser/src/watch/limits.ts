@@ -2,7 +2,7 @@
 // organisation keeps Mini from, and what such looks may cost the computer in a day. Apart from worker.ts, so that a small worker can use it.
 import { blockedBy, parsePolicy } from "../core/orgRules";
 import { admit, emptyLedger, finished, started, type Conditions, type Ledger } from "../core/backgroundLimits";
-import { NEVER_KV_KEY, onNeverList, readNeverList } from "../core/lookAgain";
+import { NEVER_KV_KEY, onNeverList, readNeverList } from "../core/neverList";
 import { KV, type Tab, type TabsState } from "../core/types";
 import { carriesSignIn } from "@mini/types/pageAddress";
 import { watchUrl } from "./core/page";
