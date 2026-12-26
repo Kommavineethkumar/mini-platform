@@ -5,6 +5,7 @@ import { Button, Checkbox, Dialog, ErrorNote, LinkButton, Segmented, Select, Tex
 import { isAutomatic } from "./checkinBody";
 import { healthLabel, type Context, type Health, type Update } from "./core";
 import { dateWords } from "./days";
+import { goalLines, type Goal } from "./goals";
 import { postSummary } from "./postSummary";
 import type { Client } from "./service";
 import type { Highlights } from "./useHighlights";
@@ -17,13 +18,13 @@ const HEALTHS: Health[] = ["on_track", "at_risk", "off_track"];
 /** What was written for a week, and the text it began from. */
 interface Written { text: string; from: string }
 interface Props {
-  feed: Update[]; ctx: Context; client: Client; way: Way; good: Highlights; me: string | null;
+  feed: Update[]; ctx: Context; client: Client; way: Way; good: Highlights; goals: readonly Goal[]; me: string | null;
   /** The week the list is filtered to, if it is. */
   picked: { start: number } | null;
   onPosted(update: Update, place: string): void;
 }
 /** What the person has written stays while the page is closed, until it is posted. */
-interface Kept { written: Record<number, Written>; health: Record<number, Health>; /** Highlights and thanks were left out. */ plain?: boolean }
+interface Kept { written: Record<number, Written>; health: Record<number, Health>; /** Highlights and thanks were left out, or the goals. */ plain?: boolean; noGoals?: boolean }
 
 export function SumUp(p: Props) {
   const [open, setOpen] = useState(false), [kept, setKept] = useState<Kept>({ written: {}, health: {} });
@@ -42,11 +43,11 @@ const weekWords = (back: number, now: number, inside = false): string => {
   return inside ? (back > 1 ? `the week${words.slice(4)}` : words.toLowerCase()) : words;
 };
 
-function Page({ feed, ctx, client, way, good, me, onPosted, backs, first, kept, setKept, onClose }: Props & { backs: number[]; first: number; kept: Kept; setKept(change: (k: Kept) => Kept): void; onClose(): void }) {
+function Page({ feed, ctx, client, way, good, goals, me, onPosted, backs, first, kept, setKept, onClose }: Props & { backs: number[]; first: number; kept: Kept; setKept(change: (k: Kept) => Kept): void; onClose(): void }) {
   // The page stays on the weeks it was opened with, past midnight on Sunday too.
   const [now] = useState(() => Date.now()), [back, setBack] = useState(first);
   const people = usePeople(ctx, client, feed);
-  const sum = useMemo(() => summaryOf({ feed, back, now, me: me ?? "", people, entries: way.ready ? way.entries : [], nameOf: way.nameOf, ...(kept.plain ? {} : { good: good.moments }) }), [feed, back, now, me, people, way.ready, way.entries, kept.plain, good.moments]);
+  const sum = useMemo(() => summaryOf({ feed, back, now, me: me ?? "", people, entries: way.ready ? way.entries : [], nameOf: way.nameOf, ...(kept.plain ? {} : { good: good.moments }), ...(kept.noGoals ? {} : { goals }) }), [feed, back, now, me, people, way.ready, way.entries, kept.plain, good.moments, kept.noGoals, goals]);
   const made = useMemo(() => summaryText(sum), [sum]), written = kept.written[sum.start], text = written?.text ?? made;
   const health = kept.health[sum.start] ?? summaryHealth(feed, sum);
   const [said, setSaid] = useState(""), [problem, setProblem] = useState<string | null>(null), [posting, setPosting] = useState(false), [undo, setUndo] = useState<Written | null>(null);
@@ -71,7 +72,7 @@ function Page({ feed, ctx, client, way, good, me, onPosted, backs, first, kept, 
     onClose();
     onPosted(out.update, way.place);
   };
-  const some = good.moments.some(m => m.said >= sum.start && m.said < sum.end);
+  const someGoals = goalLines(goals, sum.start, sum.end, true).length > 0, some = good.moments.some(m => m.said >= sum.start && m.said < sum.end);
   const notes = summaryNotes(sum, way.ready, people !== undefined);
   return <Dialog title="Sum up the check-ins" sub={sum.week} width={640} onClose={() => { if (!busy.current) onClose(); }} footer={<>
     <span class="muted lab-small roundup-said" role="status">{said}</span>
@@ -82,6 +83,7 @@ function Page({ feed, ctx, client, way, good, me, onPosted, backs, first, kept, 
       {backs.length > 1 && <Segmented label="Week" value={String(back)} onChange={v => { calm(); setUndo(null); setBack(Number(v)); }} items={backs.map(b => ({ value: String(b), label: weekWords(b, now) }))} />}
       <TextArea label="Summary" value={text} rows={14} resizable disabled={posting} onInput={v => { calm(); setUndo(null); put({ text: v, from: written?.from ?? made }); }}
         hint={`Put together from ${sum.used} ${sum.used === 1 ? "check-in" : "check-ins"}, in their own words. Change it as you like.`} />
+      {someGoals && <Checkbox checked={!kept.noGoals} label="With how the goals moved" onChange={on => { calm(); setUndo(null); setKept(k => ({ ...k, noGoals: !on })); }} />}
       {some && <Checkbox checked={!kept.plain} label="With highlights and thanks" onChange={on => { calm(); setUndo(null); setKept(k => ({ ...k, plain: !on })); }} />}
       {written && written.from !== made && <p>The check-ins changed since you began to write. <LinkButton onClick={() => { calm(); setUndo(written); put(undefined); }}>Put it together again</LinkButton></p>}
       {undo && !written && <p><span role="status">Put together again.</span> <LinkButton onClick={() => { put({ ...undo, from: made }); setUndo(null); }}>Undo</LinkButton></p>}

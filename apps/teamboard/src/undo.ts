@@ -6,7 +6,9 @@ import { groupByColumn, moveLocal } from "./core";
 import type { Column, Task } from "./core";
 import { freedWords, type TimeLeft } from "./timeLeft";
 import type { DeletedTask, ProjectMade } from "./personal";
+import type { CellSet } from "./tableCells";
 import { shortDay } from "./plan";
+import type { RowChange } from "./rows";
 
 export const UNDO_MS = 8000;
 export const UNDO_DELETE_MS = 20_000;
@@ -28,6 +30,8 @@ export interface UndoMove {
   time?: TimeLeft;
   /** Then, when the message would have gone without it: it is still the same one. */
   since?: number;
+  /** It went to another row too (rows.ts): what that made of it, and what it was. */
+  row?: { change: RowChange; back: RowChange };
   expires: number;
 }
 
@@ -47,25 +51,27 @@ export interface UndoProject { kind: "project"; id: string; title: string; made:
 export interface TimeOffer { kind: "time"; id: string; title: string; time: TimeLeft; expires: number }
 /** That time was freed: `key` is what Schedule puts it back by. */
 export interface UndoFreed { kind: "freed"; id: string; title: string; key: string; freed: number; expires: number }
+/** Cells changed in the table (useTableEdits.ts). `title` is "" for several tasks; `words` say what was done, `made` what each task was given and had. */
+export interface UndoCells { kind: "cells"; id: string; title: string; words: string; made: { id: string; title: string; set: CellSet; back: CellSet; /** Its place in the column it was moved out of. */ index?: number }[]; expires: number }
 /** What the undo bar can take back. */
-export type UndoStep = UndoMove | UndoDue | UndoTitle | UndoMine | UndoDelete | UndoProject | UndoAdded | TimeOffer | UndoFreed;
+export type UndoStep = UndoMove | UndoDue | UndoTitle | UndoMine | UndoDelete | UndoProject | UndoAdded | TimeOffer | UndoFreed | UndoCells;
 
 /** How long the bar for a step stays. */
-export const undoFor = (u: UndoStep): number => (u.kind === "due" || u.kind === "title" || u.kind === "mine" || (!u.kind && !u.time) ? UNDO_MS : UNDO_DELETE_MS);
+export const undoFor = (u: UndoStep): number => (u.kind === "due" || u.kind === "title" || u.kind === "mine" || (u.kind === "cells" && u.made.length === 1) || (!u.kind && !u.time) ? UNDO_MS : UNDO_DELETE_MS);
 
 /** Plan the undo of moving `id` to `column` at `index` (default the end), before the move is made. Null when it would change nothing. */
-export function planUndo(tasks: Task[], columns: Column[], id: string, column: string, index: number | undefined, now: number): UndoMove | null {
+export function planUndo(tasks: Task[], columns: Column[], id: string, column: string, index: number | undefined, now: number, row?: UndoMove["row"]): UndoMove | null {
   const t = tasks.find((x) => x.id === id);
   if (!t) return null;
   const before = groupByColumn(columns, tasks);
   const fromIndex = (before[t.column] ?? []).findIndex((x) => x.id === id);
   const after = groupByColumn(columns, moveLocal(tasks, id, column, index));
   const toIndex = (after[column] ?? []).findIndex((x) => x.id === id);
-  if (toIndex < 0 || (t.column === column && fromIndex === toIndex)) return null;
+  if (toIndex < 0 || (!row && t.column === column && fromIndex === toIndex)) return null;
   const name = (c: string) => columns.find((x) => x.id === c)?.name ?? c;
   return {
     id, title: t.title, fromColumn: t.column, fromName: name(t.column), fromIndex: Math.max(0, fromIndex),
-    toColumn: column, toName: name(column), toIndex, toCount: (after[column] ?? []).length, expires: now + UNDO_MS,
+    toColumn: column, toName: name(column), toIndex, toCount: (after[column] ?? []).length, ...(row ? { row } : {}), expires: now + UNDO_MS,
   };
 }
 
@@ -81,12 +87,16 @@ export function undoMessage(u: Exclude<UndoStep, TimeOffer>): string {
   if (u.kind === "project") return `Added ${u.made.added.length} tasks`;
   if (u.kind === "title") return "Renamed";
   if (u.kind === "mine") return "Assigned to you";
+  if (u.kind === "cells") return u.words;
   if (u.kind === "due") return u.to ? `Due ${shortDay(u.to)}` : "No due date";
+  if (u.row) return u.fromColumn === u.toColumn ? u.row.change.said : `Moved to ${u.toName} · ${u.row.change.said}`;
   return u.fromColumn === u.toColumn ? `Reordered in ${u.toName}` : `Moved to ${u.toName}`;
 }
 
 /** For screen readers, which hear no drop: where the card went. */
 export function moveAnnouncement(u: UndoMove): string {
+  if (u.row && u.fromColumn === u.toColumn) return `${u.title}: ${u.row.change.said}`;
+  if (u.row) return `Moved ${u.title} to ${u.toName}. ${u.row.change.said}`;
   return `Moved ${u.title} to ${u.toName}, position ${u.toIndex + 1} of ${u.toCount}`;
 }
 
@@ -106,11 +116,12 @@ export function addedBack(gone: number, stay: number): string {
   return gone ? `${tasks(gone)} taken back${stay ? `; ${kept}` : ""}` : stay === 1 ? "This task was changed since, so it stays" : `Nothing was taken back: ${kept}`;
 }
 
-export function undoAnnouncement(u: Exclude<UndoStep, UndoAdded | TimeOffer | UndoFreed>): string {
+export function undoAnnouncement(u: Exclude<UndoStep, UndoAdded | TimeOffer | UndoFreed | UndoCells>): string {
   if (u.kind === "delete") return `${u.title} is back on the board`;
   if (u.kind === "project") return `${u.title} is off the board again`;
   if (u.kind === "title") return `Rename undone. It is “${u.from}” again`;
   if (u.kind === "mine") return `${u.title} is unassigned again`;
   if (u.kind === "due") return `Date change undone. ${u.title} is ${u.from ? `due ${shortDay(u.from)}` : "without a date"} again`;
+  if (u.row && u.fromColumn === u.toColumn) return `Undone. ${u.title} is back in its row`;
   return `Move undone. ${u.title} is back in ${u.fromName}, position ${u.fromIndex + 1}`;
 }

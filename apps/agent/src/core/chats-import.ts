@@ -5,12 +5,14 @@
 // has a `mapping` of messages that name their parent, and `current_node`, the last message of the thread that was on screen.
 // Claude's is a ZIP with conversations.json: a list with `chat_messages` in order. Neither is documented field by field; the shapes
 // here are written from memory of real exports, so everything is optional and what does not fit is left out, not guessed.
-// Mini's own export carries the same words in conversations.json beside its Markdown files, marked `mini`.
+// Mini's own export carries the same words in conversations.json beside its Markdown files, marked `mini`. One chat that was saved as a
+// web page or as Markdown is read back too (takeout/readBack.ts).
 import { openBigZip, type BigZipLimits } from "@mini/bring/bigZip";
 import { jsonItems } from "@mini/bring/jsonItems";
 import { FileRefusal } from "@mini/bring/text";
 import { broughtHistory, type BroughtChat, type BroughtFrom, type SaidThere } from "./brought";
 import { sha256Hex } from "@mini/sdk/sha256";
+import { chatInMarkdown, chatInPage } from "./takeout/readBack";
 import type { Conversation } from "./types";
 
 const MB = 1024 * 1024;
@@ -156,12 +158,22 @@ export function readChat(value: unknown, now: number): ReadChat | "empty" | unde
   return { key: sha256Hex(`${from}:${id}`).slice(0, 24), from, title: titleOf(raw.title ?? raw.name, turns), startedAt: Math.min(first, now), lastAt: Math.min(last, now), left, ...kept };
 }
 
+/** One chat that was saved from here as a web page or as Markdown (takeout/), as the list the other exports are. */
+async function savedChat(file: Blob): Promise<Blob | undefined> {
+  if (file.size > RAW_CHAT_MAX) return undefined;
+  const start = (await file.slice(0, 400).text()).replace(/^\ufeff/, "").trimStart();
+  const chat = /^<!doctype html/i.test(start) ? chatInPage(await file.text()) : start.startsWith("# ") ? chatInMarkdown(await file.text()) : undefined;
+  return chat && new Blob([JSON.stringify([chat])]);
+}
+
 /** Where the chats are in what the person chose. Made again for each reading, so the limits count from nothing each time. */
 async function* streams(files: readonly Blob[]): AsyncGenerator<ReadableStream<Uint8Array>> {
   let found = 0;
   for (const file of files) {
     const head = new Uint8Array(await file.slice(0, 4).arrayBuffer());
     if (head[0] !== 0x50 || head[1] !== 0x4b) {
+      const saved = await savedChat(file);
+      if (saved) { found++; yield saved.stream() as ReadableStream<Uint8Array>; continue; }
       if (file.size > FILE_LIMITS.total) throw new FileRefusal("This file is larger than Mini can read.", "too-big");
       found++;
       yield file.stream() as ReadableStream<Uint8Array>;

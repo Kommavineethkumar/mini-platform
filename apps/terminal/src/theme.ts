@@ -62,7 +62,7 @@ export function termTheme(dark: boolean, read: TokenReader = readToken): ITheme 
 
 export const SCHEME_IDS = ["mini", "midnight", "paper", "contrast"] as const;
 export type SchemeId = (typeof SCHEME_IDS)[number];
-export const SCHEME_NAMES: Record<SchemeId, string> = { mini: "Mini (follows the theme)", midnight: "Midnight", paper: "Paper", contrast: "High contrast" };
+export const SCHEME_NAMES: Record<SchemeId, string> = { mini: "Mini", midnight: "Midnight", paper: "Paper", contrast: "High contrast" };
 
 /** Fixed schemes. `contrast` has a dark and a light form and follows Mini's theme; the others are always dark or light. */
 export const SCHEMES = {
