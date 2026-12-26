@@ -1,6 +1,6 @@
 // What a countdown is, and what it says today. Pure: the worker and the view both use it.
 import { sayDate } from "@mini/sdk/days";
-import { addDays, dateText, daysBetween, isDay, isTime, localDay, momentOf, nextYearly, plural, spanText, timeText, workingDays } from "./days";
+import { addDays, addMonths, dateText, daysBetween, isDay, isTime, localDay, momentOf, nextYearly, parts, plural, spanText, timeText, workingDays } from "./days";
 import { readLine } from "./read";
 
 export const TONES = [{ id: "pink", hue: 7 }, { id: "violet", hue: 6 }, { id: "blue", hue: 1 }, { id: "green", hue: 2 }, { id: "orange", hue: 0 }] as const;
@@ -52,6 +52,19 @@ export function fromStore(v: unknown): Countdown | null {
 /** Every field, so that writing it brings `c` back exactly. */
 export const allFields = (c: Countdown): Required<Fields> => ({ name: c.name, date: c.date, time: c.time ?? "", yearly: !!c.yearly, weekdays: !!c.weekdays, up: !!c.up, note: c.note ?? "", tone: c.tone ?? "" });
 
+/** The day it was added, which its id begins with (`newId` in worker.ts); today for one that is not kept yet. */
+function madeOn(c: Countdown, today: string): string {
+  const at = Number.parseInt(c.id.slice(0, 8), 36), day = c.id.length > 8 && at > 0 && at < 8.64e15 ? localDay(at) : "";
+  return isDay(day) && day <= today ? day : today;
+}
+/** How many years a yearly date has by `day`: "67 years old", "20 years". Only when it was given with a year that had been: one written
+ *  without a year is kept as the next one there was, and 29 February as the last one. */
+function yearsText(c: Countdown, day: string, today: string): string {
+  const made = madeOn(c, today), n = parts(day)[0] - parts(c.date)[0];
+  if (!c.yearly || n < 1 || c.date >= (c.date.endsWith("02-29") ? addMonths(made, -48) : made)) return "";
+  return `${plural(n, "year")}${/birthday|\bb-?day\b|\bborn\b/i.test(c.name) ? " old" : ""}`;
+}
+
 const HOUR = 3_600_000, MIN = 60_000;
 
 export function rowOf(c: Countdown, now: number): Row {
@@ -67,10 +80,15 @@ export function rowOf(c: Countdown, now: number): Row {
   count ||= String(n);
   const near = days === 1 ? "Tomorrow" : days === 0 && units ? "Today" : "";
   const date = (near || dateText(day, today)) + (c.time ? `, ${timeText(c.time)}` : ""), long = days < 0 ? spanText(day, today) : "";
-  const when = group === "since" && days < 0 ? `Since ${date}` : c.yearly ? `${date} · every year` : date;
+  const years = yearsText(c, day, today);
+  const when = group === "since" && days < 0 ? `Since ${date}` : c.yearly ? `${date} · ${years.endsWith("old") ? years : `every year${years && ` · ${years}`}`}` : date;
   const said = count === "Today" ? "today" : group === "coming" ? `in ${count} ${units}` : group === "since" ? `${count} ${units} so far` : `${count} ${units} ago`;
   const { v: _v, ...rest } = c;
-  return { ...rest, group, day, days, count, unit: group === "passed" && units ? `${units} ago` : units, when: group === "since" && long && (c.weekdays || long !== plural(-days, "day")) ? `${long} · ${when.charAt(0).toLowerCase()}${when.slice(1)}` : when, text: `${c.name}: ${said}, ${near ? date.charAt(0).toLowerCase() + date.slice(1) : date}` };
+  return { ...rest, group, day, days, count, unit: group === "passed" && units ? `${units} ago` : units, when: group === "since" && long && (c.weekdays || long !== plural(-days, "day")) ? `${long} · ${when.charAt(0).toLowerCase()}${when.slice(1)}` : when, text: `${c.name}: ${said}, ${near ? date.charAt(0).toLowerCase() + date.slice(1) : date}${years && `, ${years}`}` };
+}
+/** For a day more than a month away, how long that is by the calendar: "2 months, 18 days". */
+export function farText(r: Row, today: string): string {
+  return r.group === "coming" && addMonths(today, 1) <= r.day ? spanText(today, r.day) : "";
 }
 
 /** Coming ones by when they come; those counting up and those that passed, the latest first. */
