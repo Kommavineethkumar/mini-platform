@@ -17,6 +17,8 @@ export interface ViewProps {
   canType: boolean;
   /** Shows a row in the table. */
   onRow: (row: number, col?: number) => void;
+  /** Opens a row by itself, to read and change all of it. */
+  onOpen: (row: number) => void;
 }
 export interface ViewKind {
   /** Small letters only. It is kept with files, so it never changes. */

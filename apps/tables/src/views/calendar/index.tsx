@@ -21,7 +21,7 @@ import { Small } from "./Small";
 import { useRoom, Wide } from "./Weeks";
 import "./calendar.css";
 
-type Props = ViewProps & { /** Opens a row by itself. */ onOpen?: (row: number) => void };
+type Props = ViewProps;
 /** Where the person was on a sheet, while its file is open: the day they were at and the column of dates that was found for them. */
 interface Been { day?: number; date?: Ref; guess?: { for: string; is: Picked } }
 const been = new WeakMap<OpenFile, Map<number, Been>>();
@@ -89,7 +89,7 @@ function Dated({ date, been: b, ...p }: Props & { date: number; been: Been }) {
     pin();
     if (desk.typeSaid([{ row, col: date, text: "" }], `Took the date off ${titleOfRow(deck, row).slice(0, 40)}`)) setHeld(row);
   };
-  const open = (row: number) => { setFull(undefined); (p.onOpen ?? p.onRow)(row); };
+  const open = (row: number) => { setFull(undefined); p.onOpen(row); };
   const mine = useRef(false);
   const add = (to: number) => {
     const row = shown.rows;
@@ -152,7 +152,7 @@ function Dated({ date, been: b, ...p }: Props & { date: number; been: Been }) {
       {going && <GoTo start={plainDate(msOf(day))} at={going} onGo={(d) => { setGoing(undefined); go(d); }} onClose={() => setGoing(undefined)} />}
       {choosing && <Choices deck={deck} at={choosing} onSet={onSet} onDate={(c) => { b.day = undefined; onSet({ date: refOf(shown, c) }); }} onClose={() => setChoosing(undefined)} />}
       {full && <DayRows day={full.day} rows={rowsOn(days, full.day)} deck={deck} acts={acts} movable={movable} at={full.at} onAdd={adds ? () => { setFull(undefined); add(full.day); } : undefined} onClose={() => setFull(undefined)} />}
-      {menu && <CardMenu at={menu.at} from={menu.from} dated={onDay(menu.row) !== null} movable={movable(menu.row)} onOpen={p.onOpen ? () => open(menu.row) : undefined} onTable={() => { setFull(undefined); p.onRow(menu.row, date); }} onMove={() => { setFull(undefined); setMoving(menu.row); }}
+      {menu && <CardMenu at={menu.at} from={menu.from} dated={onDay(menu.row) !== null} movable={movable(menu.row)} onOpen={p.onOpen === p.onRow ? undefined : () => open(menu.row)} onTable={() => { setFull(undefined); p.onRow(menu.row, date); }} onMove={() => { setFull(undefined); setMoving(menu.row); }}
         onDays={(by) => { setFull(undefined); put(menu.row, (onDay(menu.row) ?? day) + by, true); }} onNone={() => { setFull(undefined); takeOff(menu.row); }} onClose={() => setMenu(undefined)} />}
       {moving !== undefined && <MoveDialog title={titleOfRow(deck, moving)} start={plainDate(msOf(onDay(moving) ?? day))} says={(d) => writeDate(shown, date, msOf(d), moving)} onClose={() => setMoving(undefined)} onMove={(d) => { setMoving(undefined); put(moving, d, true); }} />}
     </div>
