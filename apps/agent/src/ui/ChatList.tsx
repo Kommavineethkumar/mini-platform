@@ -543,7 +543,8 @@ export function ConvList({ c, s, onTasks, tasksOpen, onNewBot, onPicked, onNewWo
   const searchKey = (e: KeyboardEvent) => {
     if (e.defaultPrevented || composingNow.current || e.isComposing || e.keyCode === 229 || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
     if (e.key === "ArrowDown") {
-      const first = chatRows.current?.querySelector<HTMLElement>(".conv-open, .hit, .list-head.toggle");
+      // To the first chat, past the heading over it (one Up from there, to fold the group); a list of folded groups starts at a heading.
+      const first = chatRows.current?.querySelector<HTMLElement>(".conv-open, .hit") ?? chatRows.current?.querySelector<HTMLElement>(".list-head.toggle");
       if (!first) return;
       e.preventDefault();
       first.focus();

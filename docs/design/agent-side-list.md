@@ -57,6 +57,6 @@ Second round, the same day, after looking at how other places for chats and agen
 
 ## Keep
 
-* Every control that moved keeps its name, and the keyboard: Down from the search goes into the list and Up comes back, one Tab
+* Every control that moved keeps its name, and the keyboard: Down from the search goes to the first chat and Up comes back past its heading (Enter there folds the group), one Tab
   stop for all rows, F2 renames, Delete asks.
 * `list-head`, `conv-open`, `row` and `data-flip-key` are what the tests and the list's motion hold on to.
