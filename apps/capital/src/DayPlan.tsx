@@ -1,13 +1,13 @@
 import { useState } from "preact/hooks";
-import { Checkbox, TimeField } from "@mini/kit";
+import { Button, Checkbox, TimeField } from "@mini/kit";
 import { DAY_ROWS, type DayHour, type DayRow, dayHours, dayStart, rowTimes } from "./dayHours";
 import { focusSoon } from "./focusSoon";
 import { clockWord, dayInWords, dayWord } from "./planTimes";
 import { dayOf } from "./todayGlanceModel";
 import "./day-plan.css";
 
-/** Capital's first screen: a whole day as a short timeline to tick and reword, added with one press (and one Undo). */
-export function DayPlan({ rows, setRows, onAdd }: { rows: readonly DayRow[]; setRows: (rows: DayRow[]) => void; onAdd: (hours: DayHour[]) => Promise<boolean> }) {
+/** The other way to begin: a whole day as a short timeline to tick and reword, added with one press (and one Undo). */
+export function DayPlan({ rows, setRows, onAdd, onOne }: { rows: readonly DayRow[]; setRows: (rows: DayRow[]) => void; onAdd: (hours: DayHour[]) => Promise<boolean>; /** Back to the form for one hour. */ onOne: () => void }) {
   const [{ date, start: first }] = useState(() => dayStart(new Date()));
   const [picked, setPicked] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -19,7 +19,7 @@ export function DayPlan({ rows, setRows, onAdd }: { rows: readonly DayRow[]; set
     if (await onAdd(hours)) focusSoon(() => document.querySelector<HTMLElement>("[data-close-out]") ?? document.getElementById("intention"));
     else setBusy(false);
   };
-  return <section data-flip-key="day-plan" class="day-plan"><h2>{date === day ? "Plan my day in one go" : `Plan ${dayInWords(date, day)} in one go`}</h2>
+  return <section data-flip-key="day-plan" class="day-plan"><div class="card-head"><h2>{date === day ? "Plan the whole day" : `Plan the whole of ${dayInWords(date, day)}`}</h2><Button size="sm" onClick={onOne}>Plan one hour</Button></div>
     <p class="quiet">Tick the hours you want and change the words. Nothing is planned until you add them.</p>
     <form onSubmit={e => { e.preventDefault(); void add(); }}>
       <ol aria-label={`${dayWord(date, day)}, as it will be`}>

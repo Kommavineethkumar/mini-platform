@@ -421,7 +421,7 @@ fn refuse_listen(actor: &Actor, app_id: &str, remote: bool, view: bool) -> MiniR
 const FIRST_PARTY_VAULT_ID: &str = "dev.mini.vault";
 
 /// What the Vault app does with the person's items on its own page. Any other app is asked for each use of one of these.
-const VAULT_MANAGES: [&str; 14] = ["list", "health", "create", "delete", "totpCode", "deleted", "restore", "purge", "earlier", "putBack", "forgetEarlier", "update", "organise", "renameTag"];
+const VAULT_MANAGES: [&str; 16] = ["list", "health", "create", "delete", "totpCode", "totpCodes", "setTotp", "deleted", "restore", "purge", "earlier", "putBack", "forgetEarlier", "update", "organise", "renameTag"];
 
 /// Is this the genuine first-party Vault app managing its own vault items (CONTRACT § 3)? Only then is the per-use
 /// credential question skipped. All of these must hold:
@@ -458,7 +458,7 @@ fn vault_yes_covers(state: &S, g: &mini_contract::Grant, op: &str) -> bool {
 }
 
 /// Per-use vault check: a matching rule decides; an "always allow" grant from an earlier request
-/// of the same kind ([`vault_yes_covers`]) lets it through (never `saveLogin` or `update`, which are asked every time); the first-party Vault managing its own items ([`vault_manages_own_items`]) needs no
+/// of the same kind ([`vault_yes_covers`]) lets it through (never `saveLogin`, `update` or `setTotp`, which are asked every time); the first-party Vault managing its own items ([`vault_manages_own_items`]) needs no
 /// question unless the person set a rule that says to ask; otherwise the person is asked (or an
 /// `allow_once`/`allow_task` for exactly this call is used).
 async fn vault_check(state: &S, actor: &Actor, app: &mini_contract::InstalledApp, op: &str, args: &Value, ctx: &Context) -> MiniResult<()> {
@@ -479,7 +479,7 @@ async fn vault_check(state: &S, actor: &Actor, app: &mini_contract::InstalledApp
     } else {
         let always = state.store.grants_for(&app.id, "vault")?.iter().any(|g| vault_yes_covers(state, g, op));
         // A lasting yes never covers writing a password: saving a login is asked every time, whoever asks.
-        if (always && !matches!(op, "saveLogin" | "update")) || vault_manages_own_items(actor, app, op) {
+        if (always && !matches!(op, "saveLogin" | "update" | "setTotp")) || vault_manages_own_items(actor, app, op) {
             return Ok(());
         }
     }
@@ -690,6 +690,8 @@ async fn ask_for_capability(
         }
         ("vault", "organise") => format!("{who} wants to change the tags and favourites of your saved items"),
         ("vault", "renameTag") => format!("{who} wants to rename or remove a tag on your saved items"),
+        ("vault", "totpCodes") => format!("{who} wants to read the current 2FA codes of all your saved logins"),
+        ("vault", "setTotp") => format!("{who} wants to {} the 2FA setup key of a saved login in your vault", if args.get("replace").and_then(Value::as_bool) == Some(true) { "replace" } else { "add" }),
         ("vault", "totpCode") => format!("{who} wants to read a current 2FA code from your vault"),
         _ => format!("{who} wants to use {cap} ({op})"),
     };
@@ -1170,6 +1172,7 @@ fn activity_read(state: &S, call: CapCall) -> MiniResult<CapOutput> {
         since: a.get("since").and_then(|v| v.as_i64()),
         before: a.get("before").and_then(|v| v.as_i64()),
         limit: a.get("limit").and_then(|v| v.as_u64()).unwrap_or(100) as usize,
+        ..Default::default()
     };
     let items = state.store.activity_query(&q)?;
     Ok(CapOutput::Json(json!({ "items": items })))

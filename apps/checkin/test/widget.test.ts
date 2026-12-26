@@ -84,7 +84,7 @@ describe("the Check-ins widget", () => {
 
   it("its preview can be drawn and names only this app's own actions", () => {
     const own = new Set(manifest.actions.map((a) => a.id));
-    for (const w of manifest.widgets) { expect(checkWidgetData(w.preview)).toBeNull(); expect(own.has(w.preview.add.id)).toBe(true); }
+    for (const w of manifest.widgets) { expect(checkWidgetData(w.preview)).toBeNull(); expect(own.has(w.action)).toBe(true); if (w.preview.add) expect(own.has(w.preview.add.id)).toBe(true); }
   });
 
   it("a line typed in it is a check-in, and a board that cannot be read costs only the release line", async () => {

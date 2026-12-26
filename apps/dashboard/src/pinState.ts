@@ -10,6 +10,7 @@ import { asDashError } from "./client";
 import { MAX_ITEMS } from "./core/doc";
 import { TASKS_MAX, isLive, isPart, noteIsGone, readChat, readEvent, readNote, readTask, tickNote, type Live, type LiveNote } from "./core/livePins";
 import { arrivalMark, isPin, liveRef, pinFromIntent, pinOf, pinTile, pinTitle, samePin, setCheck, type LiveRef, type Pin } from "./core/pins";
+import { pageNamed } from "./core/pages";
 import type { Instance } from "./core/types";
 import type { Store } from "./store";
 
@@ -45,7 +46,12 @@ export class Pins {
     if (opened && (await this.store.kv.get(PIN_MARK_KEY, ws).catch(() => null)) === mark) return;
     void this.store.kv.set(PIN_MARK_KEY, mark, ws).catch(() => { /* at worst it is offered once more */ });
     if (this.store.doc.peek()) await this.store.adopt();
-    this.whenLoaded(() => (a.intent === "tile" ? this.reveal((a.data as { id: string }).id) : this.take(pinFromIntent(a))));
+    this.whenLoaded(() => {
+      if (a.intent === "tile") void this.find((a.data as { id: string }).id);
+      else if (a.intent === "dashboard") void this.goTo((a.data as { id: string }).id);
+      else if (a.intent === "dashboard.new") this.askNew();
+      else this.take(pinFromIntent(a));
+    });
   }
   /** This page's pane, set once by main.tsx. */
   pane = "";
@@ -79,6 +85,21 @@ export class Pins {
     const cut = pin.kind === "note" && pin.cut ? ` It is long, so only the first part is on the tile${app ? `. The rest is in ${app}` : ""}.` : "";
     s.did(`“${title}” is on your Dashboard.${s.orgWorkspace() ? " Only you can see it." : ""}${cut}`);
   }
+
+  /** Show a tile again, on whichever dashboard it is. */
+  private async find(id: string): Promise<void> {
+    const s = this.store, page = s.doc.peek()?.items.some((i) => i.id === id) ? null : await s.pages.holding(id);
+    if (page) await s.pages.go(page);
+    this.reveal(id);
+  }
+  /** The command bar, a link or the Agent names a dashboard. */
+  private async goTo(id: string): Promise<void> {
+    const p = this.store.pages, page = pageNamed(p.list.peek(), id);
+    if (this.store.fixed.peek()) return;
+    if (page) await p.go(page.id); else this.store.say("That dashboard is no longer here.", "info");
+  }
+  /** Set by the app: opens the choice of a new dashboard. */
+  askNew: () => void = () => undefined;
 
   reveal(id: string): void {
     const inst = this.store.doc.peek()?.items.find((i) => i.id === id);
@@ -179,6 +200,13 @@ export interface PinWires {
   store: Pick<Store, "pins">;
 }
 const tileOf = (p: unknown): string | null => { const t = (p as { tile?: unknown } | null | undefined)?.tile; return typeof t === "string" && t !== "" && t.length <= 100 ? t : null; };
+/** What the Dashboard's own view params ask for: `{tile}`, `{dashboard}` by its id or name, or `{newDashboard: true}`. */
+function askOf(p: unknown): Arrival | null {
+  const tile = tileOf(p), o = (p ?? {}) as { dashboard?: unknown; newDashboard?: unknown };
+  if (tile) return { intent: "tile", data: { id: tile } };
+  if (typeof o.dashboard === "string" && o.dashboard && o.dashboard.length <= 100) return { intent: "dashboard", data: { id: o.dashboard } };
+  return o.newDashboard === true ? { intent: "dashboard.new", data: null } : null;
+}
 
 /**
  * Listen for what other apps send here, and for the Dashboard's own `{tile}` that shows one tile again. What the pane was opened
@@ -186,9 +214,9 @@ const tileOf = (p: unknown): string | null => { const t = (p as { tile?: unknown
  */
 export function wirePins({ view, initial, onIntent, onParams, store }: PinWires): void {
   store.pins.pane = view?.instance ?? "";
-  const first = initial(), opened = first ? null : tileOf(view?.params);
+  const first = initial(), opened = first ? null : askOf(view?.params);
   let start = first ? JSON.stringify(first) : "";
   onIntent((it) => { const was = start !== "" && JSON.stringify(it) === start; if (was) start = ""; void store.pins.receive(it, was); });
-  if (opened) void store.pins.receive({ intent: "tile", data: { id: opened } }, true);
-  onParams((p) => { const id = tileOf(p); if (id) void store.pins.receive({ intent: "tile", data: { id } }); });
+  if (opened) void store.pins.receive(opened, true);
+  onParams((p) => { const ask = askOf(p); if (ask) void store.pins.receive(ask); });
 }

@@ -5,7 +5,7 @@ import type { InvoiceOut } from "./answers";
 import { invoiceOut } from "./answers";
 import { type Around, dayFrom, needsBeforeSending, textOf, withContent } from "./content";
 import { dayOf, daysBetween, shortDay, yearOf } from "./days";
-import { type Client, type Invoice, type Link, matcher, type Row } from "./invoice";
+import { type Client, type Invoice, type Link, matcher, type Party, type Row } from "./invoice";
 import { toDecimal } from "./money";
 import { freeFrom, inYear, numberKey } from "./numbers";
 import { type Answer, asInvoice, byAnswer, expiringSoon, HOLD_DAYS, invoiceFrom, lateBy, type Quote, QUOTE_STATES, type QuoteContent, type QuoteRow, quoteRowOf, type QuoteState, quoteState, quotesWaiting, REASON_MAX, withQuote } from "./quote";
@@ -38,7 +38,7 @@ export interface Shared {
   newId: (kind: string) => string;
   assists: (ctx: WorkerCtx) => boolean;
   undoing: (token: string, title: string) => Undo;
-  keepClient: (d: Draft, of: Pick<Invoice, "client" | "currency" | "taxes" | "inclusive">) => void;
+  keepClient: (d: Draft, of: Pick<Invoice, "client" | "currency" | "taxes" | "inclusive">, was?: Party) => void;
   blank: (d: Draft, now: string) => Invoice;
   around: (d: Draft, id: string) => Around;
   count: (d: Draft, inv: Invoice) => void;
@@ -161,7 +161,7 @@ export function quoteActions({ pick, newId, assists, undoing, keepClient, blank,
         const renamed = numberKey(next.number) !== numberKey(was.number);
         if (renamed && (was.sent || was.out)) all.book.gone = [...all.book.gone, numberKey(was.number)];
         const q = all.put(next);
-        keepClient(d, q);
+        keepClient(d, q, was.client);
         if (renamed) all.count(q);
         return { q, message: `Saved ${q.number}${forWhom(q)}.`, ...(renamed ? { detail: `Its number was ${was.number}.` } : {}), back: `Put ${was.number} back as it was` };
       });
