@@ -1,9 +1,9 @@
 // The question engine of Mini's tables: a question goes in as data and an answer comes out with the rows behind every figure.
 // Pure: nothing here draws, stores, or asks a model anything (model.ts only writes the letter and checks the reply).
-export { answer, figure } from "./answer";
+export { answer, figure, type Total, total } from "./answer";
 export { codeOf, compareWords, EMPTY, type Keys, keysOf, NUMBER, once, OTHER, type Words, wordsOf } from "./cells";
 export { canCompare, canLimit, canMean, canMeasure, canShare, fits, mended } from "./fits";
-export { canBeLatest, everyFor } from "./groups";
+export { canBeLatest, everyFor, split } from "./groups";
 export { modelAnswer, modelRequest } from "./model";
 export { type Reading, read } from "./read";
 export { find, keep, order, values } from "./rows";

@@ -8,11 +8,12 @@ import { fingerprint, readAll, refusalOf, replaceFile, same, Stopped, writeNew, 
 import { Edits, type Mark, type Shape, type Typed } from "./edits";
 import { changesOf, fitsDraft, fitsMade, MAX_DRAFT_BYTES, type Draft, type Keep, type Recent, type SheetPlace } from "./keep";
 import { EMPTY, fileNameOf, type Made, newKey, type Source } from "./made";
-import { answer, csvBytes, find, fits, holdsAnything, keep, type Making, newTable, openTable, order, pastedTable, read, rowsIn, runsOf, starters, withChanges, xlsxBytes, type Fix, countFilled, Work as Turns, usesOf, workTo } from "./parts";
-import { filtersTo, questionTo } from "./shifted";
-import { packLook, PLAIN, renamed, type Look } from "./views/look";
+import { answer, csvBytes, find, fits, holdsAnything, keep, type GridLayout, type Making, newTable, openTable, order, pastedTable, read, rowsIn, runsOf, starters, withChanges, xlsxBytes, type Fix, countFilled, Work as Turns, usesOf, workTo } from "./parts";
+import { filtersTo, questionTo, sortTo } from "./shifted";
+import { packLook, PLAIN, renamed, TABLE, type Look } from "./views/look";
 import type { Seen } from "./views/saved";
 import { Shelf } from "./views/shelf";
+import { layoutTo, widthsIn, widthsTo } from "./gridLook";
 import { keptBy, savedAs } from "./works";
 import { basename, folderOf, joinPath, requireTable, wrongKind } from "./policy";
 import { copyFailure, count, goneButKept, openFailure, saveFailure, type Failure } from "./words";
@@ -131,6 +132,7 @@ export interface DeskDeps {
 const MAX_IDLE = 5;
 /** Words are looked for at once in a table up to this long, and after a short rest in a longer one. */
 const QUICK_ROWS = 5000;
+const clean = (o: Record<string, unknown>): Record<string, unknown> => Object.fromEntries(Object.entries(o).filter(([, x]) => x !== undefined));
 const all = (n: number): number[] => Array.from({ length: n }, (_, i) => i);
 
 export class Desk {
@@ -310,7 +312,8 @@ export class Desk {
     if (at) {
       const { ask, ...place } = at, kept = unpackAsk(v.base, ask);
       Object.assign(v, place, kept, { byModel: kept.byModel, hand: kept.asked ? kept.only.filter((f) => has(kept.was, f)) : kept.only, at: { top: at.top, left: at.left } });
-      if (v.sort && v.sort.column >= v.base.columns.length) v.sort = null;
+      if (v.sort && [v.sort, ...(v.sort.also ?? [])].some((s) => s.column >= v.base.columns.length)) v.sort = null;
+      v.widths = widthsIn(v.base, v.look.sets[TABLE]);
     }
     // A long table is drawn first and its answer worked out after.
     if (v.asked && v.base.rows > QUICK_ROWS) this.calmly(key, 100, () => { this.reckon(v); this.arrange(v); this.tell(); }); else this.reckon(v);
@@ -492,7 +495,7 @@ if (d.path === f.path || (this.find(d.path)?.status ?? "failed") !== "failed" ||
   setChoices(kind: string, change: Record<string, unknown>): void {
     const f = this.front, v = this.view();
     if (!f || !v) return;
-    v.look = { ...v.look, sets: { ...v.look.sets, [kind]: Object.fromEntries(Object.entries({ ...v.look.sets[kind], ...change }).filter(([, x]) => x !== undefined)) } };
+    v.look = { ...v.look, sets: { ...v.look.sets, [kind]: clean({ ...v.look.sets[kind], ...change }) } };
     this.note(f);
     this.tell();
   }
@@ -503,7 +506,23 @@ if (d.path === f.path || (this.find(d.path)?.status ?? "failed") !== "failed" ||
     if (!f || !v) return;
     const only = [...seen.only];
     Object.assign(v, { look: seen.look, sort: seen.sort, words: seen.words, only, hand: only, saved, asked: null, answer: null, was: [], chosen: null, byModel: undefined, past: [], turn: "", spoken: "", talk: { words: "" }, before: {}, top: 0, left: 0, at: { top: 0, left: 0 } });
+    if (seen.look.kind === TABLE) v.widths = widthsIn(v.shown, seen.look.sets[TABLE]);
     this.counted(f, v);
+  }
+  /** Lays the table out in another way: which columns, groups, colours. With `said`, something went out of sight, and Undo brings it back. */
+  layOut(change: Partial<GridLayout>, said?: string): void {
+    const f = this.front, v = this.view();
+    if (!f || !v) return;
+    const to = layoutTo(v.shown, change), was = v.look.sets[TABLE] ?? {}, back = Object.fromEntries(Object.keys(to).map((k) => [k, was[k]]));
+    this.setChoices(TABLE, to);
+    if (said) this.d.toast(said, "Undo", () => { if (this.view(f) === v && this.front === f) this.setChoices(TABLE, back); });
+  }
+  /** The widths the person gave. An edge that is dragged says a new one with every step, so they are kept when it rests. */
+  setWidths(widths: (number | undefined)[]): void {
+    const f = this.front, v = this.view();
+    if (!f || !v) return;
+    v.widths = widths;
+    this.later(`widths:${f.id}`, 400, () => { v.look = { ...v.look, sets: { ...v.look.sets, [TABLE]: clean({ ...v.look.sets[TABLE], ...widthsTo(v.shown, v.widths) }) } }; this.note(f); });
   }
   setWords(words: string): void {
     const f = this.front, v = this.view();
@@ -932,8 +951,8 @@ if (d.path === f.path || (this.find(d.path)?.status ?? "failed") !== "failed" ||
     }
     if (was?.columns === now?.columns) return undefined;
     const own = base.columns.map((_, i) => i), old = was?.columns?.map((c) => c.col) ?? own.slice(0, wide), next = now?.columns?.map((c) => c.col) ?? own, to = (c: number): number => next.indexOf(old[c]);
-    v.sort = v.sort && to(v.sort.column) >= 0 ? { ...v.sort, column: to(v.sort.column) } : null;
-    if (v.before.sort) v.before.sort = to(v.before.sort.column) >= 0 ? { ...v.before.sort, column: to(v.before.sort.column) } : null;
+    v.sort = sortTo(v.sort, to);
+    if (v.before.sort) v.before.sort = sortTo(v.before.sort, to);
     // The questions before this one speak of columns by where they stood.
     v.past = []; v.turn = "";
     v.widths = next.map((id) => v.widths[old.indexOf(id)]);

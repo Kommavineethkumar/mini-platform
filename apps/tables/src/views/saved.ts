@@ -11,7 +11,7 @@ export interface Seen { look: Look; sort: RowSort | null; only: readonly Filter[
 /** The same with its columns named. */
 export interface Held {
   kind: string; set: Choices;
-  sort?: { by: Ref; down: boolean };
+  sort?: { by: Ref; down: boolean; /** The columns after the first, for rows that are the same in it. */ also?: readonly { by: Ref; down: boolean }[] };
   /** Conditions: a `Filter` with `on` in place of the column's number. */
   only: readonly (Readonly<Record<string, unknown>> & { on: Ref })[];
   words: string;
@@ -35,7 +35,7 @@ const each = <T>(list: readonly T[]): T[] => [...new Set(list)];
 export function pack(sheet: Pick<Sheet, "columns">, v: Seen): Held {
   return {
     kind: v.look.kind, set: v.look.sets[v.look.kind] ?? {}, words: v.words.trim().slice(0, 200),
-    ...(v.sort ? { sort: { by: refOf(sheet, v.sort.column), down: v.sort.down } } : {}),
+    ...(v.sort ? { sort: { by: refOf(sheet, v.sort.column), down: v.sort.down, ...(v.sort.also?.length ? { also: v.sort.also.map((s) => ({ by: refOf(sheet, s.column), down: s.down })) } : {}) } } : {}),
     only: v.only.map(({ column, ...f }) => ({ on: refOf(sheet, column), ...f })),
   };
 }
@@ -52,11 +52,11 @@ export function fitted(sheet: Sheet, h: Held): Fitted {
     const kept = fits(sheet, { measure: { of: "rows" }, only: [{ ...f, column }] });
     if (kept) only.push(...kept.only); else unfit.push(on.col);
   }
-  const by = h.sort ? place(h.sort.by) : -1;
+  const keys = h.sort ? [h.sort, ...(h.sort.also ?? [])].map((s) => ({ column: place(s.by), down: s.down })).filter((s) => s.column >= 0) : [];
   // The view itself copes with a choice of a column that is gone (look.ts); here it is only said.
   const walk = (v: unknown): void => { if (Array.isArray(v)) { for (const x of v) walk(x); return; } const r = rec(v); if (!r) return; if (typeof r.col === "string") place(r as unknown as Ref); else for (const x of Object.values(r)) walk(x); };
   walk(h.set);
-  return { sort: h.sort && by >= 0 ? { column: by, down: h.sort.down } : null, only, gone: each(gone), unfit: each(unfit) };
+  return { sort: keys[0] ? { ...keys[0], ...(keys.length > 1 ? { also: keys.slice(1) } : {}) } : null, only, gone: each(gone), unfit: each(unfit) };
 }
 
 const quoted = (names: readonly string[]): string => { const said = names.slice(0, 3).map((n) => `“${n.length > 40 ? `${n.slice(0, 39)}…` : n}”`), more = names.length - said.length; const list = more ? [...said, `${more} more`] : said; return list.length > 1 ? `${list.slice(0, -1).join(", ")} and ${list.at(-1)}` : list[0] ?? ""; };
@@ -79,7 +79,9 @@ function plain(v: unknown): unknown {
 }
 const said = (sheet: Sheet, h: Held): string => {
   const f = fitted(sheet, h), again = pack(sheet, { look: { kind: h.kind, sets: { [h.kind]: h.set } }, sort: f.sort, only: f.only, words: h.words });
-  return JSON.stringify([plain({ ...again, only: [] }), again.only.map((x) => JSON.stringify(plain(x))).sort()]);
+  // How wide a column was drawn is no other way of seeing the table.
+  const { widths: _, ...set } = again.set;
+  return JSON.stringify([plain({ ...again, set, only: [] }), again.only.map((x) => JSON.stringify(plain(x))).sort()]);
 };
 /** Whether the person changed something since the sheet was put this way. What could not fit is no change of theirs. */
 export const differs = (sheet: Sheet, saved: Held, now: Seen): boolean => said(sheet, saved) !== said(sheet, pack(sheet, now));
@@ -92,11 +94,11 @@ export function readView(raw: unknown): SavedView | null {
   const v = rec(raw), sheet = rec(v?.sheet), sort = rec(v?.sort), by = rec(sort?.by), set = rec(v?.set);
   if (!v || typeof v.id !== "string" || !/^[\w-]{1,64}$/.test(v.id) || typeof v.name !== "string" || !v.name.trim() || typeof v.kind !== "string" || !/^[a-z]{1,24}$/.test(v.kind) || !Array.isArray(v.only)) return null;
   const ref = (r: Record<string, unknown> | null): Ref | null => (r && typeof r.col === "string" ? { col: r.col, ...(typeof r.nth === "number" && r.nth > 1 ? { nth: r.nth } : {}) } : null);
-  const only = v.only.flatMap((f) => { const x = rec(f), on = ref(rec(x?.on)); return x && on && typeof x.is === "string" ? [{ ...x, on }] : []; }), at = ref(by);
+  const only = v.only.flatMap((f) => { const x = rec(f), on = ref(rec(x?.on)); return x && on && typeof x.is === "string" ? [{ ...x, on }] : []; }), at = ref(by), also = (Array.isArray(sort?.also) ? sort.also : []).flatMap((s) => { const x = rec(s), b = ref(rec(x?.by)); return b ? [{ by: b, down: x?.down === true }] : []; }).slice(0, 2);
   const out: SavedView = {
     id: v.id, name: v.name.trim().slice(0, LONGEST_NAME), kind: v.kind, set: set ?? {}, only, words: typeof v.words === "string" ? v.words.slice(0, 200) : "",
     sheet: { at: typeof sheet?.at === "number" && Number.isInteger(sheet.at) && sheet.at >= 0 ? sheet.at : 0, name: typeof sheet?.name === "string" ? sheet.name : "" },
-    ...(at ? { sort: { by: at, down: sort?.down === true } } : {}),
+    ...(at ? { sort: { by: at, down: sort?.down === true, ...(also.length ? { also } : {}) } } : {}),
   };
   return packed(out) ? out : null;
 }
