@@ -5,7 +5,7 @@ import { GridCtl } from "../src/ui/gridctl";
 import type { Store } from "../src/store";
 
 let width = 1000, resized: () => void = () => {};
-afterEach(() => { vi.unstubAllGlobals(); document.body.innerHTML = ""; width = 1000; });
+afterEach(() => { vi.unstubAllGlobals(); document.body.innerHTML = ""; width = 1000; delete document.documentElement.dataset.motion; });
 
 function grid() {
   vi.stubGlobal("ResizeObserver", class { constructor(cb: () => void) { resized = cb; } observe() {} disconnect() {} });
@@ -31,6 +31,14 @@ it("follows the window at once, and a scroll bar too", () => {
   expect(box.classList.contains("noanim")).toBe(true);
   box.classList.remove("noanim");
   width = 688; resized();
+  expect(box.classList.contains("noanim")).toBe(true);
+  ctl.detach();
+});
+
+it("takes its places at once with reduced motion", () => {
+  const { box, ctl } = grid();
+  document.documentElement.dataset.motion = "reduced";
+  width = 696; resized();
   expect(box.classList.contains("noanim")).toBe(true);
   ctl.detach();
 });

@@ -92,7 +92,7 @@ export class GridCtl {
       this.width = w; this.cols = columnsFor(w); this.win = win;
       // A window being dragged narrower should follow at once, not trail 280 ms behind. The widget catalog coming in beside the
       // grid, or leaving, is one step: the tiles glide to their new places.
-      if (!beside) {
+      if (!beside || reducedMotion()) {
         box.classList.add("noanim"); window.clearTimeout(this.quiet);
         this.quiet = window.setTimeout(() => box.classList.remove("noanim"), 160);
       }
