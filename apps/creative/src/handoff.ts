@@ -6,7 +6,7 @@
 //
 // Private state stays here: who voted for what, and people's names, are never sent. While the votes are hidden, no count and
 // no order made from them leaves Creative either: the cards go in the order they were written.
-import { isKind, isLabel, KIND_LABEL, LABEL_TEXT, LIMITS, oneLine, tallyOf, voteCount, type Board, type CardView, type Kind } from "./model";
+import { isKind, isLabel, KIND_LABEL, LABEL_TEXT, LIMITS, oneLine, tallyOf, voteCount, type Board, type CardView, type Kind, type LaneView } from "./model";
 
 export const HANDOFF_KEY = "handoff";
 export const HANDOFF_V = 1;
@@ -101,6 +101,11 @@ export const LEAD: Record<Kind, readonly string[]> = {
   review: ["change", "question", "good"],
   meeting: ["actions", "agenda", "notes"],
 };
+/** The lanes of a board in that order. One that people added comes after them, where it stands among the others they added. */
+export function leadFirst(kind: Kind, lanes: readonly LaneView[]): LaneView[] {
+  const order = LEAD[kind], at = (l: LaneView) => (order.includes(l.lane.id) ? order.indexOf(l.lane.id) : order.length);
+  return [...lanes].sort((a, b) => at(a) - at(b));
+}
 
 export interface ToBuilder { handoff: { v: 1; id: string; at: number; from: "creative"; title: string; prefill: string; back: SessionBack } }
 
@@ -112,8 +117,7 @@ const cap = (text: string) => (text.length > SEND_LIMITS.prefill ? `${text.slice
  * box; nothing is made until the person presses Make it there.
  */
 export function sessionPrefill(s: SessionBack, board: Board, veiled: boolean): string {
-  const order = LEAD[s.kind];
-  const lanes = [...board.lanes].sort((a, b) => order.indexOf(a.lane.id) - order.indexOf(b.lane.id)).filter((l) => l.cards.length > 0);
+  const lanes = leadFirst(s.kind, board.lanes).filter((l) => l.cards.length > 0);
   const out = [`Make an app from the session "${oneLine(s.title, LIMITS.title)}".`];
   let n = 0;
   for (const { lane, cards } of lanes) {
