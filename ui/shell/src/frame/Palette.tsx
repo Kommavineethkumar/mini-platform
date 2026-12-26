@@ -164,7 +164,7 @@ import { KEEP_KEY, useKeptSearches } from "./palette/useKeptSearches";
 import { thingMenu } from "./picker/thingMenu";
 import { ThingDetail, thingChanges, thingMark } from "./picker/ThingParts";
 import { typedOf, typedRows } from "./picker/typedRows";
-import { ALIAS_GROUP_KEY, ASKED_GROUP_KEY, aliasMatch, appCommandRows, doubled, launchOf, leadRow, ownCommandRows, screenActions, shownRows, withScreenUse } from "./picker/rows";
+import { ALIAS_GROUP_KEY, ASKED_GROUP_KEY, aliasMatch, appCommandRows, doubled, launchOf, leadRow, NAMED_GROUP_KEY, namedOwn, ownCommandRows, saidBack, screenActions, shownRows, withScreenUse } from "./picker/rows";
 import { LongText } from "./palette/LongText";
 import { Peek, lineOverPeek, scrollPeek, usePeekMemory } from "./palette/Peek";
 import { GlanceDetail } from "./palette/GlanceDetail";
@@ -1045,7 +1045,8 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   const team = teamOn && q.trim().length >= CROSS_MIN_CHARS ? teamItems.value : null;
   // An alias beats every other match: the row it names leads, and takes what is typed after it. So does the row the launcher
   // was opened at (an app or the agent showed it), while nothing is typed.
-  const alias = useMemo(() => (scope === "all" && !locked && !scopedOn && !only ? aliasMatch(all, custom.aliases, q) ?? foundByWord(mine, q, ws, (id) => { const a = appById.value.get(id); return a?.enabled ? a.manifest.name : null; }, crossItems) : null), [all, custom, mine, ws, q, scope, locked, scopedOn, only]);
+  const named = useMemo(() => saidBack(namedOwn(all, q), Date.now()), [all, q]);
+  const alias = useMemo(() => (scope === "all" && !locked && !scopedOn && !only ? saidBack(aliasMatch(all, custom.aliases, q), Date.now()) ?? named ?? foundByWord(mine, q, ws, (id) => { const a = appById.value.get(id); return a?.enabled ? a.manifest.name : null; }, crossItems) : null), [all, custom, mine, named, ws, q, scope, locked, scopedOn, only]);
   // "open budget", "find budget note": what the sentence is about, looked for by its own words (palette/leadWords.ts).
   const city = useCityOffer({ calc, actions, workspace: ws, context: contexts.value?.active, opening: session.seq, before: keepSelected });
   const lead = useLead({ on: !locked && !scopedOn && !only && !reelFocus && !calc && !pasted && !quick.length && !glance.items.length, scope, q, all, usage, cross, ws, rows: crossItems });
@@ -1337,7 +1338,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
   const withApps = useFoundApps({ on: (scope === "all" || scope === "apps") && !locked && !scopedOn && !only && !reelFocus && !calc && !pasted && !linkItem && !alias, q, all, before: keepSelected });
   const ranks = useMemo((): PaletteGroup[] => needs.place(placeChanges(walk.place(nextUp.place(lines.place(people.place(placeSheet(inProjects.place(placeHere(elsewhere.place(nowNew(reminders.place(byTeam.place(byTime.place(withApps(((): PaletteGroup[] => {
     const set = { keep: alias ? 1 : 0, all: scope === "all" };
-    if (alias) return placeGlance(placeSettings(placeQuickAdd(leadRow(listed, alias.item, ALIAS_GROUP_KEY, OWN_WORD_TITLE), quick, q, 1), q, set), glance.glance, glance.items, 1);
+    if (alias) return placeGlance(placeSettings(placeQuickAdd(leadRow(listed, alias.item, alias === named ? NAMED_GROUP_KEY : ALIAS_GROUP_KEY, alias === named ? "Your command" : OWN_WORD_TITLE), quick, q, 1), q, set), glance.glance, glance.items, 1);
     if (tools.found.rows.length) return placeTextTools(placeQuickAdd(listed, quick, q), tools.found, q);
     const row = askedFor && !q.trim() ? every.find((i) => i.id === askedFor) : undefined;
     return row ? leadRow(listed, row, ASKED_GROUP_KEY, "Shown to you") : placeGlance(placeSettings(placeQuickAdd(placeCityOffer(lead.place(listed), city), quick, q), q, set), glance.glance, glance.items);
@@ -1850,8 +1851,10 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
     link: (url) => { if (standalone) dispatchPalettePayload({ kind: "openUrl", url }); else openUrl(url); },
     close,
   };
+  /** The page where a person's own commands are made and changed (pages/commands): at one of them, or at a new one. */
+  const editCommand = (id: string) => { close(); if (standalone) dispatchPalettePayload({ kind: "route", route: `commands/${id}` }); else openCore("commands", id, { at: Date.now() }); };
   const commands = launcher({
-    host, settings: custom, actions, push, pop, live: () => mounted.current, fail: failToast, busy: launching,
+    edit: editCommand, host, settings: custom, actions, push, pop, live: () => mounted.current, fail: failToast, busy: launching,
     replace: (p) => setPlaces((l) => [...l.filter((x) => x.kind !== "form"), p]),
     ask: (text) => {
       if (tooLong({ kind: "agent", text })) return;
@@ -2150,7 +2153,7 @@ export function Palette({ standalone = false }: import("preact").RenderableProps
         if (d.snippet) { pickSnippet(d.snippet); return; }
         // "Open app…": stay in the palette, show every app (fuzzy search over all of them).
         if (d.command === "openApps") { setScope("apps"); setQ(""); input.current?.focus(); return; }
-        if (d.command === "launcher.newCommand") { commands.newCommand(); return; }
+        if (d.command === "launcher.newCommand") { editCommand("new"); return; }
         if (d.command === SHEET_COMMAND) { setScope("all"); setQ(SHEET_KEY); setSel(0); input.current?.focus(); return; }
         // "Go to something open…": stay, and list it.
         if (d.command === GO_TO_OPEN && !standalone) { setScope("all"); setQ(GO_TO_WORDS); input.current?.focus(); return; }
