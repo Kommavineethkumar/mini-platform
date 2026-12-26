@@ -43,7 +43,7 @@ export function BarDryRunView({ run }: { run: RecipesDryRun }) {
   const more = run.kind === "run" || run.kind === "routineRun" ? run.more : 0;
   return (
     <div class="bar-dry" data-dry={run.kind}>
-      <div class="bar-dry-cap"><span class="bar-dry-tag">Preview</span><span class="bar-dry-what">{dryCaption(run)}. Nothing has run yet.</span></div>
+      <div class="bar-dry-cap"><span class="bar-dry-tag">Test run</span><span class="bar-dry-what">{dryCaption(run)}. Nothing has run yet.</span></div>
       {steps.length > 0 && (
         <ol class="bar-dry-steps" aria-label="Steps">
           {steps.map((s, i) => (

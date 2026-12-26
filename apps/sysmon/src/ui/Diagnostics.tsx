@@ -17,6 +17,10 @@ import type { Live } from "../live";
 import { type MiniPage, partAdvice } from "../core/advice";
 import { folderAdvice } from "../core/folderAdvice";
 import { niceBytes } from "../core/chart";
+import { PartPage } from "../part/later";
+import type { PartAsk } from "../part/model";
+import { type OpenPart, PartLink } from "../part/PartLink";
+import { partName } from "../timeline/parts";
 import { SpacePage } from "../space/later";
 import { Bars, type BarRow } from "./Bars";
 import { BusyBanner, useBusyNote } from "./BusyBanner";
@@ -25,6 +29,8 @@ import { PageMore, type MoreRow } from "./PageMore";
 import { PondSection, type PondView } from "./Pond";
 import { Since } from "./Since";
 import { Spark } from "./Spark";
+import { Limits } from "../alerts/Limits";
+import type { MomentAsk } from "../core/momentAsk";
 import { Timeline } from "../timeline/Timeline";
 import { TakenNote } from "./Taken";
 import { useHeld, useSteady } from "./useHeld";
@@ -186,9 +192,11 @@ function diskRows(cats: MetricsDiskCategory[], busy: boolean, scanning: boolean,
 /**
  * `addOns`: opened from the shell's Add-on performance warning (core/addOns.ts): the page shows Numbers with those add-ons'
  * parts of Mini marked, and a note that can be closed. A new hand-off (a new object) shows again.
+ * `momentAsk`: opened from a notice about a limit (core/momentAsk.ts): Numbers, where "Over time" goes to that moment.
+ * `partAsk`: a link to one part of Mini (part/model.ts): its page, with Diagnostics behind it.
  * `cachesAsk`: opened from the System use widget's "Free up" (core/showCaches.ts): the Disk card, with its question asked.
  */
-export function Diagnostics({ live, actions, appVersion, pond = false, addOns = null, cachesAsk = null, openLibrary }: { live: Live; actions: Actions; appVersion: string; pond?: boolean; addOns?: AddOnFocus | null; cachesAsk?: object | null; openLibrary?: () => void }) {
+export function Diagnostics({ live, actions, appVersion, pond = false, addOns = null, cachesAsk = null, momentAsk = null, partAsk = null, openLibrary }: { live: Live; actions: Actions; appVersion: string; pond?: boolean; addOns?: AddOnFocus | null; cachesAsk?: object | null; momentAsk?: MomentAsk | null; partAsk?: PartAsk | null; openLibrary?: () => void }) {
   useLive(live);
   const [view, setView] = useState<PondView>("pond");
   const [focus, setFocus] = useState<AddOnFocus | null>(addOns);
@@ -241,7 +249,23 @@ export function Diagnostics({ live, actions, appVersion, pond = false, addOns = 
   const keepCaches = () => { setConfirm(false); diskCard.current?.querySelector<HTMLElement>(".bar-actions button:not(.bar-ask)")?.focus(); };
   // The disk space map (space/) takes the page's place while it is open; a hand-off for this page brings this page back.
   const [space, setSpace] = useState(false);
-  useEffect(() => { if (cachesAsk || addOns) setSpace(false); }, [cachesAsk, addOns]);
+  useEffect(() => { if (cachesAsk || addOns || momentAsk) setSpace(false); if (momentAsk) setView("numbers"); }, [cachesAsk, addOns, momentAsk]);
+  // The page of one part (part/) stands in front of this page, or of the space map, which stays as it is behind it: Back finds
+  // the same scroll, the same moment and the same open details, and the keyboard goes back to the name that was pressed.
+  const [part, setPart] = useState<PartAsk | null>(partAsk), partNow = useRef(part), cameFrom = useRef<{ el: HTMLElement | null; y: number }>({ el: null, y: 0 });
+  partNow.current = part;
+  const openPart: OpenPart = (name, from = null) => { cameFrom.current = { el: from, y: window.scrollY }; setPart({ name }); };
+  const closePart = () => {
+    const name = part?.name, { el, y } = cameFrom.current;
+    setPart(null);
+    setTimeout(() => {
+      try { window.scrollTo(0, y); } catch { /* no window to scroll (tests) */ }
+      const to = el?.isConnected ? el : [...document.querySelectorAll<HTMLElement>("[data-part]")].find((x) => x.dataset.part === name);
+      if (to) to.focus({ preventScroll: el === to }); else toMore();
+    }, 0);
+  };
+  useEffect(() => { if (partAsk) { cameFrom.current = { el: null, y: 0 }; setPart(partAsk); } }, [partAsk]);
+  useEffect(() => { if (cachesAsk || addOns || momentAsk) setPart(null); }, [cachesAsk, addOns, momentAsk]);
   const [busy, setBusy] = useState(false);
   // Results are quiet lines, not banners: `said` under the header for Copy, `diskSaid` in the Disk card for the cache actions.
   const [said, setSaid] = useState<Said | null>(null);
@@ -268,7 +292,7 @@ export function Diagnostics({ live, actions, appVersion, pond = false, addOns = 
   useEffect(() => {
     if (shown !== "numbers") return;
     const k = (e: KeyboardEvent) => {
-      if (!isFilterSlash(e)) return;
+      if (!isFilterSlash(e) || partNow.current) return;
       e.preventDefault();
       if (!techNow.current) setTechOpen(true);
       setWantFilter(true);
@@ -313,7 +337,7 @@ export function Diagnostics({ live, actions, appVersion, pond = false, addOns = 
       if (p.rss > rssPeak) rssPeak = p.rss;
     }
     const memRows: BarRow[] = [...snap.groups].sort((a, b) => b.rssBytes - a.rssBytes).map((g) => ({
-      id: g.id, label: nameOf(g), about: partAdvice(g.kind, g.appId ? { id: g.appId, name: appName(g.appId) } : null), value: g.rssBytes, display: bytes(g.rssBytes), note: `${pct(g.cpu)} processor`,
+      id: g.id, label: nameOf(g), part: partName(g.id), about: partAdvice(g.kind, g.appId ? { id: g.appId, name: appName(g.appId) } : null), value: g.rssBytes, display: bytes(g.rssBytes), note: `${pct(g.cpu)} processor`,
       way: { text: plural(g.processes, "process", "processes"), label: `Show ${plural(g.processes, "process", "processes")} of ${nameOf(g)}`, go: () => { setProcQ(""); setFocusGroup(g.id); } },
     }));
     return {
@@ -340,7 +364,12 @@ export function Diagnostics({ live, actions, appVersion, pond = false, addOns = 
     if (live.taken) return <main class="sm page"><TakenNote live={live} openLibrary={openLibrary} /></main>;
     return live.error ? <main class="sm page"><ReadError live={live} onGone={toMore} /></main> : <Waiting />;
   }
-  if (space) return <SpacePage live={live} actions={actions} openLibrary={openLibrary} onBack={() => { setSpace(false); setTimeout(() => diskCard.current?.querySelector<HTMLElement>("[data-space-open]")?.focus(), 0); }} />;
+  /** `behind`: the page the part was opened from. */
+  const withPart = (behind: ComponentChildren) => <>
+    {part && <PartPage ask={part} live={live} back={space ? "Space map" : "Diagnostics"} onBack={closePart} openPage={actions.openPage} openLibrary={openLibrary} />}
+    <div class="sm-behind" style={{ display: part ? "none" : "contents" }}>{behind}</div>
+  </>;
+  if (space) return withPart(<SpacePage live={live} actions={actions} openLibrary={openLibrary} openPart={openPart} onBack={() => { setSpace(false); setTimeout(() => diskCard.current?.querySelector<HTMLElement>("[data-space-open]")?.focus(), 0); }} />);
   const { times, cpuSeries, memSeries, cpuSpark, memSpark, memRows, cpuTop, memTop } = derived;
   const marked = new Set(focus ? focusGroups(snap.groups, focus) : []);
   const note = focus ? focusNote(focus, marked.size) : null;
@@ -381,7 +410,7 @@ export function Diagnostics({ live, actions, appVersion, pond = false, addOns = 
   moreRows.push({ label: "Copy diagnostics", icon: "copy", onSelect: () => void copy() });
   const answer = loadStatus(snap);
 
-  return (
+  return withPart(
     <main ref={page} class="sm page">
       <header class="page-h" data-mini-region="page-head" data-mini-region-label="Diagnostics header">
         <div>
@@ -429,7 +458,7 @@ export function Diagnostics({ live, actions, appVersion, pond = false, addOns = 
       <section class="card" aria-label="Memory right now">
         <header class="card-h"><div><h2>Memory right now</h2><p class="muted">Parts can add up to more than the total, because some memory is shared.</p></div></header>
         {!taken && <Since snap={snap} hist={hist} nameOf={nameOf} />}
-        <Bars rows={memRows} label="Memory by part of Mini" openPage={actions.openPage} />
+        <Bars rows={memRows} label="Memory by part of Mini" openPage={actions.openPage} openPart={openPart} />
       </section>
 
       <section ref={diskCard} tabIndex={-1} class="card" aria-label="Disk">
@@ -450,7 +479,6 @@ export function Diagnostics({ live, actions, appVersion, pond = false, addOns = 
             </div>
           </div>
         )}
-        {actions.watch && !taken && disk.scannedAt && <p class="muted sm-since">Mini can look every week, and tell you only when it takes too much. <LinkButton onClick={() => actions.watch?.(snap)}>Set it up…</LinkButton></p>}
         <div role="status" class={diskSaid?.ok ? undefined : "sr-only"}>{diskSaid?.ok && <p class="sm-said">{diskSaid.text}</p>}</div>
         {diskSaid && !diskSaid.ok && <p class="sm-said" role="alert" data-fail="">{diskSaid.text}</p>}
       </section>
@@ -459,7 +487,10 @@ export function Diagnostics({ live, actions, appVersion, pond = false, addOns = 
 
       <ChartCard title="Memory" sub="Over the last minutes, by part of Mini" peak={memTop} times={times} series={memSeries} format={bytes} floor={64 * 1024 * 1024} axisEnd={niceBytes} label="Memory use by part of Mini over the last minutes" table={tables} />
 
-      <Timeline live={live} table={tables} openLibrary={openLibrary} />
+      <Timeline live={live} table={tables} openLibrary={openLibrary} openPart={openPart} />
+
+      {/* The one place that offers to tell the person. The weekly look by Recipes is under its More. */}
+      <Limits live={live} openPart={openPart} openPage={actions.openPage} openLibrary={openLibrary} weekly={actions.watch && !taken && disk.scannedAt ? () => actions.watch?.(snap) : undefined} />
 
       {/* Closed at rest; opens itself for an add-on hand-off and for Show all numbers. */}
       <details class="sm-disc" open={techOpen} onToggle={(e) => {
@@ -490,7 +521,7 @@ export function Diagnostics({ live, actions, appVersion, pond = false, addOns = 
             <thead><tr><th scope="col" aria-sort={procSort === "name" ? "ascending" : undefined}>Part of Mini</th><th scope="col">Process</th><th scope="col" class="r" aria-sort={procSort === "cpu" ? "descending" : undefined}>Processor</th><th scope="col" class="r" aria-sort={procSort === "memory" ? "descending" : undefined}>Memory</th></tr></thead>
             <tbody ref={procRows} {...procHeld.on}>
               {procGroups.flatMap((g) => [
-                <tr class={marked.has(g.id) ? "grp addon-mark" : "grp"} key={g.id} data-group={g.id} data-addon-mark={marked.has(g.id) ? "" : undefined}><th scope="row" tabIndex={-1}>{nameOf(g)}{marked.has(g.id) && <span class="muted"> · add-on in {focus?.hostName}</span>}</th><td class="muted">{plural(g.processes, "process", "processes")}</td><td class="r num">{pct(g.cpu)}</td><td class="r num">{bytes(g.rssBytes)}</td></tr>,
+                <tr class={marked.has(g.id) ? "grp addon-mark" : "grp"} key={g.id} data-group={g.id} data-addon-mark={marked.has(g.id) ? "" : undefined}><th scope="row" tabIndex={-1}><PartLink part={partName(g.id)} open={openPart}>{nameOf(g)}</PartLink>{marked.has(g.id) && <span class="muted"> · add-on in {focus?.hostName}</span>}</th><td class="muted">{plural(g.processes, "process", "processes")}</td><td class="r num">{pct(g.cpu)}</td><td class="r num">{bytes(g.rssBytes)}</td></tr>,
                 ...g.procs.map((p, i) => <tr key={`${g.id}/${p.pid}/${i}`}><td /><td>{p.name}<span class="muted"> · {p.role}</span></td><td class="r num">{pct(p.cpu)}</td><td class="r num">{bytes(p.rssBytes)}</td></tr>),
               ])}
             </tbody>

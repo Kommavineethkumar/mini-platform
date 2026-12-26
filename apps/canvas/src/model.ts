@@ -159,6 +159,19 @@ export interface BoxShape {
    * (`tableOf`): one that does not read draws an empty box, and the shape stands. `w` and `h` follow from it (`sizedTable`).
    */
   table?: unknown;
+  /** Which picture a shape of kind "icon" or "sticker" is, by name (art.ts), and only there. A name this build does not have is kept. */
+  art?: string;
+  /**
+   * Set on a frame that arranges what it holds (autoStack.ts), and only on a frame: `{ v: 1, dir, gap, pad, align, wrap?, cols? }`. Its items
+   * stand in the order of their `parent.pos`, and their places and the frame's size are written as on any frame. Read leniently (`stackOf`):
+   * one that does not read is a plain frame. A build that does not know the field keeps it and draws the frame with its items where they are.
+   */
+  stack?: unknown;
+  /**
+   * The line a drawing follows (ink/ink.ts), on that kind only: its points in a short string, how wide the nib was, and whether it is a
+   * highlighter's. Its colour is the shape's `stroke`. Read strictly (`readInk`): one that does not read is drawn as an empty box.
+   */
+  ink?: unknown;
   /**
    * Set from Layers (layerFlags.ts): `locked`, a press or a box drawn round it does not pick the shape; `hidden`, neither it nor what it
    * holds is drawn or exported. Absent means not. On any kind of shape, a connector too. A build that does not know them keeps
@@ -315,8 +328,10 @@ const BOX_KIND_SET: ReadonlySet<string> = new Set(BOX_KINDS);
 export const isKnown = (s: Kinded): s is KnownShape => !!s && isKnownKind(s.kind);
 /** One of this build's box kinds: not a connector, and not a kind it does not know, whatever fields that carries. */
 export const isBox = (s: Kinded): s is BoxShape => !!s && BOX_KIND_SET.has(s.kind);
-/** A box with an outline that "Change shape" can make another one: neither text nor a frame. */
-export const isOutlined = (s: Kinded): s is BoxShape => isBox(s) && s.kind !== "text" && s.kind !== "frame";
+/** A box with an outline that "Change shape" can make another one: neither text, a frame nor a drawing. */
+export const isOutlined = (s: Kinded): s is BoxShape => isBox(s) && s.kind !== "text" && s.kind !== "frame" && s.kind !== "drawing";
+/** Whether words can be typed into it: any shape this build knows but a drawing. */
+export const holdsWords = (s: Kinded): s is KnownShape => isKnown(s) && s.kind !== "drawing";
 export const isOpaque = (s: Kinded): s is OpaqueShape => !!s && !isKnownKind(s.kind);
 /** An opaque shape with a usable box: x, y, w, h finite, no negative size, and a finite `rot` if it has one. */
 export const isPlaceholderBox = (s: Kinded): s is OpaqueShape => {
@@ -348,7 +363,7 @@ const finite = (n: unknown): n is number => typeof n === "number" && Number.isFi
 
 const CONNECTOR_KEYS: ReadonlySet<string> = new Set(["kind", "parent", "from", "to", "route", "fromHead", "toHead", "stroke", "line", "text", "cable", "via", "locked", "hidden", "curve", "fromMark", "toMark", "weight", "dash", "piece"]);
 /** A shape inside a linked copy of a part, or the copy's own frame: nothing is dropped into it, as its original says what it holds (parts.ts). */
-const inCopy = (s: BoxShape): boolean => typeof s.piece === "object" && s.piece !== null && typeof s.piece.b === "object";
+export const inCopy = (s: BoxShape): boolean => typeof s.piece === "object" && s.piece !== null && typeof s.piece.b === "object";
 const LINE_ONLY: ReadonlySet<string> = new Set(["from", "to", "route", "fromHead", "toHead", "line", "cable", "via", "curve", "fromMark", "toMark"]);
 /** Whether a shape of this kind stores `key`: a connector has no box or fill, a box has no ends. */
 export const hasField = (s: Shape, key: string): boolean => (isConnector(s) ? CONNECTOR_KEYS.has(key) : !LINE_ONLY.has(key));
@@ -362,7 +377,7 @@ function validEnd(e: unknown): boolean {
 }
 
 /** What only a box stores. On a connector these are refused: left there, one would be read as geometry or a fill. */
-const BOX_ONLY: ReadonlySet<string> = new Set(["x", "y", "w", "h", "rot", "fill", "mind", "skip", "clip", "notInApp", "madeIn", "sketched", "talk", "review", "notes", "card", "source", "timeline", "thing", "code", "page", "table", "part"]);
+const BOX_ONLY: ReadonlySet<string> = new Set(["x", "y", "w", "h", "rot", "fill", "mind", "skip", "clip", "notInApp", "madeIn", "sketched", "talk", "review", "notes", "card", "source", "timeline", "thing", "code", "page", "table", "stack", "part", "ink", "art"]);
 
 /**
  * A connector is checked field by field. A box's field on one is refused; a key this build does not know is let
@@ -399,13 +414,14 @@ export function validShape(id: string, value: unknown): string | null {
   if (![s.x, s.y, s.w, s.h, s.rot].every(finite) || s.w! < 0 || s.h! < 0) return "the geometry is not numbers";
   if (!FILLS.includes(s.fill as Fill) || !FILLS.includes(s.stroke as Fill)) return "unknown fill";
   if (s.text !== undefined && (typeof s.text !== "string" || s.text.length > MAX_TEXT)) return "the text is too long";
+  if (s.art !== undefined && (typeof s.art !== "string" || s.art.length > 40)) return "a picture is a short name";
   if (s.mind !== undefined && !validMind(s.mind)) return "the mind map mark is {dir?, folded?}";
   if (s.skip !== undefined && typeof s.skip !== "boolean") return "skip is true or false";
   if (s.clip !== undefined && typeof s.clip !== "boolean") return "clip is true or false";
   if (s.notInApp !== undefined && !validNotInApp(s.notInApp)) return "the not-in-the-app mark is {at}";
   if (s.madeIn !== undefined && (s.kind !== "frame" || !validMadeIn(s.madeIn))) return "the made mark is {app, name, at}, on a frame";
-  // `source` (shapeSource.ts), `thing` (things.ts), `page` (pages/page.ts), `sketched`, `talk`, `review` and `timeline` are not refused here: one that does not
-  // read (`sourceOf`, `thingOf`, `pageOf`, `readSketched`, `frameTalkKey`, `frameReviewKey`, `timelineOf`) is read as none, and the rest stands.
+  // `source` (shapeSource.ts), `thing` (things.ts), `page` (pages/page.ts), `sketched`, `talk`, `review`, `stack` and `timeline` are not refused here: one that does not
+  // read (`sourceOf`, `thingOf`, `pageOf`, `readSketched`, `frameTalkKey`, `frameReviewKey`, `stackOf`, `timelineOf`) is read as none, and the rest stands.
   if (s.notes !== undefined && (s.kind !== "frame" || typeof s.notes !== "string" || s.notes.length > MAX_TEXT)) return "the speaker notes are text, on a frame";
   return null;
 }

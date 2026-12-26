@@ -25,7 +25,15 @@ import { useLabSwitch } from "./labSwitch";
 import { MoreMenu } from "./Menu";
 import { articleLeaves, listReturns, placeOfTitle, usePageSettles, type From } from "./motion";
 import { Fewer } from "./Fewer";
-import { inOrder, NewTab } from "./NewTab";
+import { FileInTopics } from "./topics/FileInTopics";
+import { loadTopics } from "./topics/keep";
+import { only, tally, topicsOfPage, topicsOfPost, topicsOfSite } from "./topics/model";
+import { TopicBar } from "./topics/TopicBar";
+import { TopicEmpty, TopicsDialog } from "./topics/TopicsDialog";
+import { FrontSkeleton } from "./front/FrontPage";
+import { useArranged, useLook } from "./front/look";
+import { noteOpened } from "./front/opened";
+import { inFrontOrder, inOrder, NewTab } from "./NewTab";
 import { readPlaces } from "./places";
 import { keyOf, placeOf, type Reading, type Tab } from "./params";
 import { SavedTab } from "./SavedTab";
@@ -53,6 +61,12 @@ const covered = () => !!document.querySelector('[role="dialog"], .mini-menu');
 export function App() {
   const store = useMemo(() => new Store(), []);
   const state = useStore(store);
+  /** The topic that is read now, for this visit: `seen` is what the lists show of it, `state` stays all there is. */
+  const [topicId, setTopicId] = useState<string | null>(null), topic = state.topics.topics.find((t) => t.id === topicId);
+  const part = useMemo(() => (topic ? only(state.topics, topic.id, state) : null), [topic, state.topics, state.sites, state.news, state.saved]);
+  const seen = useMemo<State>(() => (part ? { ...state, sites: part.from, news: part.news, saved: part.saved } : state), [state, part]);
+  /** The window with all topics: true, or the topic whose things are chosen. */
+  const [topicsOpen, setTopicsOpen] = useState<boolean | string>(false);
   const bringer = useMemo(() => new Bringer(store), []);
   const bring = useBringer(bringer);
   const [bringing, setBringing] = useState(false), [brought, setBrought] = useState<BroughtFile[]>();
@@ -66,7 +80,6 @@ export function App() {
   });
   const root = useRef<HTMLElement>(null), list = useRef<HTMLDivElement>(null), pageBox = useRef<HTMLDivElement>(null);
   const size = useSize(root);
-  const wide = size === "l" || size === "xl";
   const [tab, setTab] = useState<Tab>("new");
   const [siteId, setSiteId] = useState<string | null>(null);
   /** The page that is open under Saved: "Highlights", or what the team shares. */
@@ -77,6 +90,10 @@ export function App() {
   const short = useMemo(() => new ShortRun(), []), shortOn = useLabSwitch("labsShort");
   const inShort = useShortRun(short).open && shortOn && tab === "new";
   const search = useMemo(() => new SearchRun(), []), inSearch = useSearchRun(search).open;
+  // The front page and the cards have the whole window, and an article opens over them; the list stands beside its article when there is room.
+  const look = useLook(), front = useArranged(seen.news, seen.sites, look.now), known = state.ready && look.now !== null;
+  const paged = tab === "new" && !inSearch && !inShort && !state.place && !state.error && (look.now === "front" || look.now === "cards") && (!!front || !state.ready);
+  const wide = (size === "l" || size === "xl") && !paged;
   const [searchAsked, setSearchAsked] = useState(0);
   const [reading, setReading] = useState<Reading | null>(null);
   const [add, setAdd] = useState<{ url: string; page: boolean } | null>(null);
@@ -84,15 +101,15 @@ export function App() {
   const [textStep, setTextStep] = useState(0);
   const from = useRef<From | null>(null);
   const acts = useRef<ArticleActs | null>(null);
-  const now = useRef({ reading, tab, siteId, wide, state, inShort, inSearch, under: underSaved, team });
-  now.current = { reading, tab, siteId, wide, state, inShort, inSearch, under: underSaved, team };
+  const now = useRef({ reading, tab, siteId, wide, paged, state, inShort, inSearch, under: underSaved, team });
+  now.current = { reading, tab, siteId, wide, paged, state, inShort, inSearch, under: underSaved, team };
   const site = tab === "sites" && siteId ? state.sites.find((s) => s.id === siteId) : undefined;
   const bare = state.ready && !state.error && !state.sites.length && !mine(state.saved).length && !state.marked.length && !team?.articles?.length && !inTeam && !bring;
   const next = useMemo(() => {
     if (reading?.kind !== "post" || reading.find) return null;
-    const all = inShort ? latest(short.posts(), state) : inOrder(state), at = all.findIndex((p) => p.id === reading.id);
+    const all = inShort ? latest(short.posts(), state) : paged && front ? inFrontOrder(seen, front) : inOrder(seen), at = all.findIndex((p) => p.id === reading.id);
     return at < 0 ? null : all.slice(at + 1).find((p) => !p.readAt) ?? all.find((p) => !p.readAt && p.id !== reading.id) ?? null;
-  }, [reading, state.news, state.sites, inShort]);
+  }, [reading, seen.news, seen.sites, inShort, paged, front]);
 
   const rowOf = (key: string) => list.current?.querySelector<HTMLElement>(`[data-row="${CSS.escape(key)}"]`) ?? null;
   /** The row of an article in the list that is on screen. The team's list has its own, whichever copy of the article opened. */
@@ -107,7 +124,7 @@ export function App() {
   }, []);
   const openPost = useCallback((p: Post) => {
     read({ kind: "post", siteId: p.siteId, id: p.id });
-    if (!p.readAt) void store.mark([p], true);
+    if (!p.readAt) { noteOpened(p.siteId); void store.mark([p], true); }
   }, []);
   const openPage = useCallback((p: Pick<SavedPage, "id">) => read({ kind: "page", id: p.id }), []);
 
@@ -257,7 +274,7 @@ export function App() {
     const t = setTimeout(() => { const all = rows(); if (!document.activeElement || document.activeElement === document.body) all[Math.min(at, all.length - 1)]?.focus({ preventScroll: true }); }, 250);
     return () => clearTimeout(t);
   }, [state.fewer]);
-  const toShort = () => short.open(state.sites, state.news);
+  const toShort = () => short.open(seen.sites, seen.news);
   const pick = (to: Tab) => { if (state.place) store.go(null); if (to === tab && siteId) { closeSite(); return; } setTab(to); setSiteId(null); setSub(null); if (list.current) list.current.scrollTop = 0; };
 
   const go = useCallback((params: unknown) => {
@@ -281,7 +298,7 @@ export function App() {
     void store.load().then(() => store.look(true, settled));
     const off = [
       mini.onViewParams((p) => go(p)),
-      mini.on("visibility", (on) => { if (on) { void store.back(settled, () => { putBack.current = holdPlace(list.current); }); void store.renewMarked(); } }),
+      mini.on("visibility", (on) => { if (on) { void store.back(settled, () => { putBack.current = holdPlace(list.current); }); void store.renewMarked(); void loadTopics(store); } }),
     ];
     const ready = keepSearchable();
     const line = () => store.set({ offline: !navigator.onLine });
@@ -335,6 +352,8 @@ export function App() {
         case "k": case "K": done(); step(-1); break;
         // In the article the arrows scroll the text, as they do everywhere.
         case "ArrowDown": case "ArrowUp": if (!inPane) { done(); step(e.key === "ArrowDown" ? 1 : -1); } break;
+        // Posts that stand side by side: to the one before and after.
+        case "ArrowRight": case "ArrowLeft": if (!inPane && now.current.paged) { done(); step(e.key === "ArrowRight" ? 1 : -1); } break;
         case "Escape":
           if (reading) { done(); back(wide && inPane); } else if (now.current.inSearch) { done(); closeSearch(); } else if (now.current.state.place) { done(); store.go(null); } else if (siteId) { done(); closeSite(); } else if (now.current.inShort) { done(); short.close(); } else if (now.current.under) { done(); setSub(null); }
           break;
@@ -366,8 +385,15 @@ export function App() {
     return () => window.removeEventListener("keydown", onKey);
   });
 
-  const unread = state.news.some((p) => !p.readAt);
+  const unread = seen.news.some((p) => !p.readAt);
   const under = !!reading && !wide;
+  const barOn = known && !bare && !state.error && state.topics.topics.length > 0 && !inShort && (inSearch || (!state.place && !site && !underSaved));
+  const counts = useMemo(() => {
+    if (!barOn || inSearch) return undefined;
+    const { topics: t, sites } = state, got = tally(tab === "new" ? state.news.filter((p) => !p.readAt).map((p) => topicsOfPost(t, p, sites)) : tab === "saved" ? mine(state.saved).map((p) => topicsOfPage(t, p, sites)) : sites.map((s) => topicsOfSite(t, s.id)));
+    for (const x of t.topics) if (!got.has(x.id)) got.set(x.id, 0);
+    return got;
+  }, [barOn, inSearch, tab, state.news, state.saved, state.sites, state.topics]);
   // Try again is gone once the sites are here: the keyboard goes on with the first post, else with what there is to press.
   const troubled = useRef(false);
   useLayoutEffect(() => {
@@ -375,7 +401,7 @@ export function App() {
     troubled.current = !!state.error;
     if (was && !state.error && document.hasFocus() && (!document.activeElement || document.activeElement === document.body)) pageBox.current?.querySelector<HTMLElement>("[data-row],button")?.focus({ preventScroll: true });
   }, [state.error]);
-  usePageSettles(pageBox, !state.ready || state.error || bare || state.place || underSaved || (tab === "sites" && site) ? "" : inSearch ? "search" : inShort ? "short" : tab);
+  usePageSettles(pageBox, !state.ready || state.error || bare || state.place || underSaved || (tab === "sites" && site) ? "" : inSearch ? "search" : inShort ? "short" : paged ? `new ${look.now}` : tab);
   return (
     <main class="articles" ref={root} data-size={size} data-layout={bare ? "bare" : wide ? "beside" : "over"}>
       <div class="side" data-under={under ? "" : undefined} inert={under}>
@@ -387,8 +413,9 @@ export function App() {
             <MoreMenu>{(close) => <>
               {/* Nothing followed yet, nothing to look for: these come with the first site. */}
               {state.sites.length > 0 && <><MenuItem icon="refresh" shortcut="R" disabled={state.looking} onClick={() => { close(); void store.look(); }}>Look for new posts</MenuItem>
-              <MenuItem icon="check" disabled={!unread} onClick={() => { close(); void store.markAll(); }}>Mark all as read</MenuItem>
-              <MenuItem icon="filter" onClick={() => { close(); store.go({ at: "words" }); }}>Words to watch or leave out</MenuItem>
+              <MenuItem icon="check" disabled={!unread} onClick={() => { close(); void store.markAll(seen.news); }}>{topic ? `Mark all in ${topic.name} as read` : "Mark all as read"}</MenuItem>
+              <MenuItem icon="filter" onClick={() => { close(); store.go({ at: "words" }); }}>Words to watch or leave out</MenuItem></>}
+              {(state.sites.length > 0 || state.topics.topics.length > 0) && <><MenuItem icon="tag" onClick={() => { close(); setTopicsOpen(true); }}>Topics</MenuItem>
               <MenuSep /></>}
               <MenuItem icon="upload" disabled={bringer.busy} onClick={() => { close(); setBringing(true); }}>Bring sites from another reader</MenuItem>
               {state.sites.length > 0 && <MenuItem icon="download" onClick={() => { close(); takeSites(store); }}>Take your sites with you</MenuItem>}
@@ -398,34 +425,40 @@ export function App() {
             <Button kind="primary" icon="plus" onClick={() => setAdd({ url: "", page: false })}>Add</Button>
           </header>
         )}
+        {barOn && <TopicBar topics={state.topics} now={topic?.id ?? null} counts={counts} what={inSearch ? "" : tab === "new" ? "unread" : tab === "saved" ? "saved" : "sites"} onEdit={() => setTopicsOpen(true)}
+          onPick={(id) => { setTopicId(id); if (list.current) list.current.scrollTop = 0; }} />}
         {bring && <BringLine bringer={bringer} bring={bring} />}
         <div class="scroll" ref={list} role="tabpanel" aria-label={inSearch ? "Search" : TABS.find((t) => t.value === tab)?.label}>
-          <div class="page" ref={pageBox}>
-            {!state.ready ? <RowSkeletons />
+          <div class={paged ? "page page-wide" : "page"} ref={pageBox}>
+            {!known ? (paged && look.now ? <FrontSkeleton look={look.now} /> : <RowSkeletons />)
               : state.error ? <div class="trouble"><ErrorNote error={state.error} /><Button onClick={() => void store.load()}>Try again</Button></div>
               : bare ? <Welcome onAdd={() => setAdd({ url: "", page: false })} onBring={() => setBringing(true)} />
-              : inSearch ? <SearchResults store={store} state={state} run={search} reading={reading} onOpen={openFound} />
+              : inSearch ? <SearchResults store={store} state={state} topic={topic} onAll={() => setTopicId(null)} run={search} reading={reading} onOpen={openFound} />
               : state.place?.at === "words" ? <WordsPage store={store} state={state} siteId={state.place.siteId} />
               : state.place ? <LeftPage store={store} state={state} reading={reading} onOpen={openPost} />
               : inShort ? <ShortVersion store={store} state={state} run={short} reading={reading} onOpen={openPost} />
-              : tab === "new" ? (state.sites.length ? <NewTab store={store} state={state} reading={reading} onOpen={openPost} onSite={(id) => { setTab("sites"); setSiteId(id); if (list.current) list.current.scrollTop = 0; }} onShort={shortOn && state.news.filter((p) => !p.readAt).length >= FROM ? toShort : undefined} /> : <><TeamLink team={team} onOpen={() => toSub("team")} /><NoSites /></>)
+              : topic && !site && (tab === "sites" ? !part?.sites.length : tab === "new" && !part?.sites.length && !topic.words?.length) ? <TopicEmpty topic={topic} what="sites" onFill={() => setTopicsOpen(topic.id)} />
+              : topic && tab === "saved" && !underSaved && !mine(seen.saved).length ? <TopicEmpty topic={topic} what="saved pages" onFill={() => setTopicsOpen(topic.id)} />
+              : tab === "new" ? (state.sites.length ? <NewTab store={store} state={seen} reading={reading} front={paged ? front : null} look={look.now ?? "list"} onLook={look.choose} onOpen={openPost} onSite={(id) => { setTab("sites"); setSiteId(id); if (list.current) list.current.scrollTop = 0; }} onShort={shortOn && seen.news.filter((p) => !p.readAt).length >= FROM ? toShort : undefined} /> : <><TeamLink team={team} onOpen={() => toSub("team")} /><NoSites /></>)
               : inMarks ? <HighlightsPage store={store} state={state} current={openId} onOpen={(a, h) => void openHighlight(a, h)} onBack={() => setSub(null)} />
               : inTeam && team ? <TeamPage store={store} team={team} current={openShared?.id ?? null} onOpen={openTeam} onBack={() => setSub(null)} />
-              : tab === "saved" ? <><TeamLink team={team} onOpen={() => toSub("team")} /><HighlightsLink marked={state.marked} onOpen={() => toSub("marks")} /><SavedTab store={store} state={state} reading={reading} onOpen={openPage} /></>
+              : tab === "saved" ? <><TeamLink team={team} onOpen={() => toSub("team")} /><HighlightsLink marked={state.marked} onOpen={() => toSub("marks")} /><SavedTab store={store} state={topic ? { ...state, saved: seen.saved } : state} reading={reading} onOpen={openPage} /></>
               : site ? <SitePage store={store} state={state} site={site} reading={reading} onOpen={openPost} onBack={closeSite} />
               : bring?.state === "running" && !state.sites.length ? <RowSkeletons />
-              : state.sites.length ? <SitesTab store={store} state={state} onSite={(s: Site) => { setSiteId(s.id); if (list.current) list.current.scrollTop = 0; }} /> : <NoSites />}
+              : state.sites.length ? <SitesTab store={store} state={part ? { ...state, sites: part.sites } : state} onSite={(s: Site) => { setSiteId(s.id); if (list.current) list.current.scrollTop = 0; }} /> : <NoSites />}
           </div>
         </div>
       </div>
       {reading
         ? <ArticlePane key={`${keyOf(reading)} ${reading.find ?? ""}`} store={store} state={state} reading={reading} beside={wide} tight={size === "s"} from={from.current} next={next} last={!!post && !reading.find && state.news.some((p) => p.id === post.id) && !unread} textStep={textStep} onTextStep={resize} onBack={() => back()} onNext={() => { if (next) openPost(next); }} acts={acts} jump={jump} onHighlights={() => toSub("marks")} team={team} onTeam={() => toSub("team")} />
-        : wide && !bare && state.ready && !state.error && <Cover state={state} tab={tab} onPost={openPost} onPage={openPage} />}
+        : wide && !bare && known && !state.error && <Cover state={seen} tab={tab} onPost={openPost} onPage={openPage} />}
       {add && <AddDialog store={store} state={state} start={add.url} page={add.page} onClose={() => setAdd(null)}
         onSite={(id) => { setTab("sites"); setSiteId(id); setReading(null); }} onSaved={(id) => { setTab("saved"); setSiteId(null); openPage({ id }); }} />}
       {bringing && !bringer.busy && <BringDialog sites={state.sites} brought={brought} onClose={() => { setBringing(false); setBrought(undefined); }}
         onFollow={(picked) => { setBringing(false); setBrought(undefined); setTab("sites"); setSiteId(null); void bringer.start(picked); }} />}
       {state.fewer && <Fewer key={state.fewer.id} store={store} state={state} post={state.fewer} />}
+      {state.filing && <FileInTopics key={state.filing.id} store={store} state={state} filing={state.filing} />}
+      {topicsOpen && <TopicsDialog store={store} state={state} fill={topicsOpen === true ? undefined : topicsOpen} onClose={() => setTopicsOpen(false)} />}
       {keys && <Shortcuts onClose={() => setKeys(false)} />}
       <p class="sr-only" role="status">{state.said}</p>
       <ToastStack items={state.toasts} onDismiss={(id) => store.dismiss(id)} center pauseOnHover pauseWhenHidden undoWindowMs={UNDO_WINDOW_MS} />

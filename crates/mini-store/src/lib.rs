@@ -5,6 +5,7 @@
 
 pub use mini_contract;
 
+mod activity_stats;
 mod damage;
 mod docs_index;
 #[cfg(test)]
@@ -18,6 +19,7 @@ mod restore;
 mod restore_undo;
 mod app_update;
 mod wal_shm;
+pub use activity_stats::{ActivityTally, LocalClock};
 pub use app_update::PROBATION_NS;
 mod sealed;
 pub use docs_index::{DocsBuild, DocsFallback, DocsPrewarm, DocsSearch, NOTE_PREFIX};
@@ -416,7 +418,12 @@ pub const LEASH_HISTORY_MAX_PER_LINE: i64 = 500;
 
 #[derive(Debug, Clone, Default)]
 pub struct ActivityQuery {
+    /// One kind of actor, or several with commas between them (`agent,external`).
     pub actor_kind: Option<String>,
+    /// `ok`, `denied`, `error` or `pending`.
+    pub result: Option<String>,
+    /// The kind of event, such as `request.decided`.
+    pub kind: Option<String>,
     pub app_id: Option<String>,
     pub q: Option<String>,
     pub since: Option<i64>,
@@ -2914,12 +2921,20 @@ impl Store {
         });
         let mut p: Vec<Box<dyn rusqlite::ToSql>> = Vec::new();
         if let Some(a) = &q.actor_kind {
-            p.push(Box::new(a.clone()));
-            sql.push_str(&format!(" AND actor_kind = ?{}", p.len()));
+            let kinds: Vec<String> = a.split(',').take(8).map(|k| k.trim().to_string()).collect();
+            let from = p.len() + 1;
+            let marks: Vec<String> = (from..from + kinds.len()).map(|n| format!("?{n}")).collect();
+            sql.push_str(&match marks.as_slice() {
+                [one] => format!(" AND actor_kind = {one}"),
+                more => format!(" AND actor_kind IN ({})", more.join(", ")),
+            });
+            p.extend(kinds.into_iter().map(|k| Box::new(k) as Box<dyn rusqlite::ToSql>));
         }
-        if let Some(a) = &q.app_id {
-            p.push(Box::new(a.clone()));
-            sql.push_str(&format!(" AND app_id = ?{}", p.len()));
+        for (column, wanted) in [("app_id", &q.app_id), ("result", &q.result), ("kind", &q.kind)] {
+            if let Some(v) = wanted {
+                p.push(Box::new(v.clone()));
+                sql.push_str(&format!(" AND {column} = ?{}", p.len()));
+            }
         }
         if let Some(s) = q.since {
             p.push(Box::new(s));
@@ -3734,6 +3749,18 @@ impl Store {
     }
 
     /// `(keys, bytes)` stored in namespaces starting with `prefix`.
+    /// What each namespace under `namespace_prefix` holds: `(namespace, values, bytes)`, in one read. The bytes are the keys and
+    /// values as they are kept, without what the database adds around them.
+    pub fn kv_usage_each(&self, namespace_prefix: &str) -> MiniResult<Vec<(String, i64, i64)>> {
+        let upper = next_prefix(namespace_prefix).unwrap_or_else(|| "\u{10FFFF}".into());
+        let conn = self.reader();
+        let mut st = conn
+            .prepare_cached("SELECT namespace, COUNT(*), COALESCE(SUM(length(CAST(key AS BLOB)) + length(CAST(value AS BLOB))), 0) FROM kv WHERE namespace >= ?1 AND namespace < ?2 GROUP BY namespace")
+            .map_err(db_err)?;
+        let rows = st.query_map(params![namespace_prefix, upper], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).map_err(db_err)?;
+        rows.collect::<Result<_, _>>().map_err(db_err)
+    }
+
     pub fn kv_usage(&self, namespace_prefix: &str) -> MiniResult<(i64, i64)> {
         let conn = self.reader();
         if namespace_prefix.is_empty() {
@@ -4771,6 +4798,9 @@ mod tests {
             vec!["notes", "notes2"]
         );
         assert_eq!(s.kv_usage("app:x:").unwrap().0, 2);
+        let each = s.kv_usage_each("app:x:").unwrap();
+        assert_eq!(each.iter().map(|(_, items, _)| items).sum::<i64>(), 2);
+        assert!(each.iter().all(|(namespace, _, bytes)| namespace.starts_with("app:x:") && *bytes > 0));
         assert!(s.kv_delete("app:x:user", "notes").unwrap());
         assert_eq!(s.kv_get("app:x:user", "notes").unwrap(), None);
         assert_eq!(s.kv_delete_namespace_prefix("app:x:").unwrap(), 1);
@@ -5582,6 +5612,14 @@ mod tests {
             })
             .unwrap();
         assert_eq!(ext.len(), 2);
+        let several = |kinds: &str| {
+            s.activity_query(&ActivityQuery { actor_kind: Some(kinds.into()), ..Default::default() }).unwrap().len()
+        };
+        assert_eq!((several("external,user"), several("agent,external"), several("agent")), (5, 2, 0));
+        let told = |result: Option<&str>, kind: Option<&str>| {
+            s.activity_query(&ActivityQuery { result: result.map(Into::into), kind: kind.map(Into::into), ..Default::default() }).unwrap().len()
+        };
+        assert_eq!((told(Some("ok"), None), told(Some("denied"), None), told(None, Some("action.invoke")), told(None, Some("request.decided"))), (5, 0, 5, 0));
         let q = s
             .activity_query(&ActivityQuery {
                 q: Some("note 3".into()),

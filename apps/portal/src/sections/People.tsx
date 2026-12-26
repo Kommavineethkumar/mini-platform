@@ -1,5 +1,5 @@
 // Everyone in the organisation, as a list, as an org chart (who reports to whom) or as the network of people and their
-// bots (who hands work to whom), and a sheet per person.
+// bots (who hands work to whom), who is away in the coming weeks (TimeAway.tsx), and a sheet per person.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Segmented, Select, Table, Who } from "@mini/kit";
 import * as api from "../portal";
@@ -14,8 +14,12 @@ import * as profileApi from "../profileApi";
 import { ORG_ROLES, ROLE_LABEL } from "../perms";
 import { useLive, useSession } from "../session";
 import { statusLine } from "../statuses";
+import { current, isNow, ofPerson } from "../timeAway";
 import { useStatuses } from "../useStatuses";
+import { useTimeAway } from "../useTimeAway";
+import { isoDay } from "../projects";
 import { bare, fmtDate, plural } from "../util";
+import { AwayTag } from "./AwayNote";
 import { EditProfile } from "./EditProfile";
 import { NetworkCanvas, NetworkToolbar } from "./Network";
 import { NetworkPanel } from "./NetworkPanel";
@@ -24,16 +28,18 @@ import { openBoard } from "./Projects";
 import { PersonSheet } from "./PersonSheet";
 import { TimeCell } from "./ProfileCard";
 import { ProfileAsk } from "./ProfileAsk";
+import { TimeAway } from "./TimeAway";
 import type { Member, Person } from "../types";
 import { Panel } from "../moves";
 
-type View = "list" | "chart" | "network";
+type View = "list" | "chart" | "network" | "away";
 
 const VIEWS: { value: View; label: string }[] = [{ value: "list", label: "List" }, { value: "chart", label: "Org chart" }, { value: "network", label: "Network" }];
+const AWAY_VIEW: { value: View; label: string } = { value: "away", label: "Time away" };
 
 /** The view a link asks for; guests only get the list. */
 export function initialView(param: string | undefined, guest: boolean): View {
-  return !guest && (param === "chart" || param === "network") ? param : "list";
+  return !guest && (param === "chart" || param === "network" || param === "away") ? param : "list";
 }
 
 /**
@@ -73,7 +79,12 @@ export function People() {
   const s = useSession();
   const org = bare(s.org.id);
   const guest = s.role === "guest";
-  const [view, setView] = useState<View>(initialView(s.nav.params.view, guest));
+  const [picked, setView] = useState<View>(initialView(s.nav.params.view, guest));
+  // A link that names a view opens it on a page that is already there too.
+  useEffect(() => { if (s.nav.params.view) setView(initialView(s.nav.params.view, guest)); }, [s.nav.params.view, s.nav.params.at]);
+  // Who is away: an extra under the names, and a view of its own where the portal has it (null from one that does not).
+  const time = useTimeAway(s), hasAway = !guest && !!time.data, view: View = picked === "away" && time.data === null ? "list" : picked;
+  const awayNow = useMemo(() => { const by = new Map<string, ReturnType<typeof current>[number]>(); for (const a of current(time.data?.away ?? [], time.now).filter((x) => x.from <= isoDay(time.now))) if (!by.has(bare(a.userId))) by.set(bare(a.userId), a); return by; }, [time.data, Math.floor(time.now.getTime() / 60_000)]);
   const [q, setQ] = useState("");
   const [role, setRole] = useState("");
   const [team, setTeam] = useState("");
@@ -192,11 +203,13 @@ export function People() {
 
   return (
     <Page>
-      <PageHead title="People" sub={listCount ? `${s.org.name} · ${listCount}` : s.org.name}
-        right={hasChart ? <Segmented<View> label="View" value={view} onChange={setView} items={VIEWS} /> : undefined}
-        more={(narrow && profiles) || emails.length > 1 ? [...(narrow && profiles ? [{ label: "Your profile", icon: "edit", onClick: () => setEditing(true) }] : []), ...(emails.length > 1 ? [{ label: `Copy ${plural(emails.length, "email address", "email addresses")}`, icon: "copy", onClick: () => void copyAddresses() }] : [])] : undefined} />
+      <PageHead title="People" sub={view === "away" ? s.org.name : listCount ? `${s.org.name} · ${listCount}` : s.org.name}
+        right={hasChart ? <Segmented<View> label="View" value={view} onChange={setView} items={hasAway || view === "away" ? [...VIEWS, AWAY_VIEW] : VIEWS} /> : undefined}
+        more={(narrow && profiles) || (view !== "away" && emails.length > 1) ? [...(narrow && profiles ? [{ label: "Your profile", icon: "edit", onClick: () => setEditing(true) }] : []), ...((view !== "away" && emails.length > 1) ? [{ label: `Copy ${plural(emails.length, "email address", "email addresses")}`, icon: "copy", onClick: () => void copyAddresses() }] : [])] : undefined} />
       <Panel shows={view}>
-      {view === "network" && hasChart ? (
+      {view === "away" && !guest ? (
+        <TimeAway res={time} now={time.now} people={people} teams={teams} onPerson={(id) => setOpenId(people.find((p) => bare(p.userId) === id)?.userId ?? id)} asked={s.nav.params.add ? s.nav.params.at ?? "1" : undefined} />
+      ) : view === "network" && hasChart ? (
         <Async res={visibleNet} rows={6} isEmpty={netEmpty}
           empty={net.data === null
             ? <EmptyState icon="users" title="Network isn't available" sub="This portal doesn't have the network yet. Use the list or the org chart." />
@@ -237,8 +250,8 @@ export function People() {
                   : narrow ? <span style={{ display: "block", whiteSpace: "normal", overflowWrap: "anywhere" }}>{m.title || m.email}</span> : m.email;
                 // Found by what they can help with or speak: said here where no column shows it.
                 const why = m.found && (narrow || m.found.kind === "language") ? <span class="pt-prof-why">{foundWords(m.found)}</span> : null;
-                const status = said.get(bare(m.userId));
-                return <Who name={m.name || m.email} sub={status ? <>{sub}<span class="ell" title={statusLine(status, now)} style={{ display: "block", maxWidth: "32ch" }}>{statusLine(status, now)}</span>{why}</> : why ? <>{sub}{why}</> : sub} />;
+                const status = said.get(bare(m.userId)), off = awayNow.get(bare(m.userId)), tag = off && <AwayTag away={off} now={time.now} />;
+                return <Who name={m.name || m.email} sub={status ? <>{sub}{tag}<span class="ell" title={statusLine(status, now)} style={{ display: "block", maxWidth: "32ch" }}>{statusLine(status, now)}</span>{why}</> : tag || why ? <>{sub}{tag}{why}</> : sub} />;
               } },
               // A column that nobody has a word in is a row of dashes: it comes with the first title, and the first manager.
               ...(hasChart && !narrow && people.some((p) => p.title) ? [{ key: "title", title: "Title", render: (m: Member) => m.title ? <span class="ell pt-cell" title={m.title}>{m.title}</span> : <span class="faint">—</span> }] : []),
@@ -247,7 +260,7 @@ export function People() {
                 const { show, more } = firstTags(profiles?.get(m.userId)?.help ?? [], m.found, 2);
                 return show.length ? <span class="pt-prof-few">{show.map((t) => <span key={t} class="pt-prof-tag" data-found={m.found?.text === t || undefined}>{t}</span>)}{more > 0 && <span class="muted" title={profiles?.get(m.userId)?.help.join(", ")}>+{more}</span>}</span> : <span class="faint">—</span>;
               } }] : []),
-              ...(times ? [{ key: "time", title: "Local time", width: narrow ? 110 : 125, render: (m: Member) => <TimeCell profile={profiles?.get(m.userId)} now={now} self={m.userId === me} /> }] : []),
+              ...(times ? [{ key: "time", title: "Local time", width: narrow ? 110 : 125, render: (m: Member) => <TimeCell profile={profiles?.get(m.userId)} now={now} self={m.userId === me} away={ofPerson(time.data?.away, m.userId).some((a) => isNow(a, time.now))} days={time.data?.away} /> }] : []),
               { key: "role", title: "Role", width: narrow ? 90 : 120, render: (m) => ROLE_LABEL[m.role as keyof typeof ROLE_LABEL] ?? m.role },
               // With what people say about themselves in the list, the plain facts give way: who they report to and when they joined are in their sheet.
               ...(narrow || (rich && visible.every((m) => m.status === "active")) ? [] : [{ key: "status", title: "Status", width: 120, render: (m: Member) => <StatusPill status={m.status} /> }]),

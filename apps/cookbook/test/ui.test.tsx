@@ -379,6 +379,80 @@ describe("cooking", () => {
     // Stopped in Mini meanwhile: it goes from here too.
     h.gone = true; await press("Pause the timer for Step 1"); expect(document.querySelector(".timer-bar")).toBeNull();
   });
+  it("shows a dish in other measures, on its page and while cooking, and as written again", async () => {
+    const id = await add("Bread", ["2 cups flour", "8 oz butter", "1 tsp salt"], { serves: 2, steps: ["Heat the oven to 350°F.", "Rub the butter into the flour in a 9 inch tin.", "Bake."] });
+    await open({ dish: id }); expect(text()).toContain("2 cups flour"); expect(text()).not.toContain("Show as written");
+    await press("More"); await press(/^Measures/); await press(/^Metric/);
+    expect(text()).toContain("about 240 g flour"); expect(text()).toContain("225 g butter"); expect(text()).toContain("Heat the oven to 180 °C."); expect(text()).toContain("in a 23 cm tin"); expect(text()).toContain("Turned into metric measures. “About” means the weight of a cup");
+    await press("More"); await press("Copy as text"); expect(h.copied).toContain("- 225 g butter");
+    // More people, still metric; the dish itself stays as it was written.
+    await write("Serves", "4"); expect(text()).toContain("450 g butter"); expect((await run<{ dish: { ingredients: { text: string }[] } }>("cookbook.dish.get.v1", { id })).dish.ingredients[1]?.text).toBe("8 oz butter");
+    await press("Cook"); expect(text()).toContain("Heat the oven to 180 °C."); await press("Next step"); expect(needs()).toEqual(["450 g butter", "480 g flour"]);
+    await press("Show as written"); expect(needs()).toEqual(["1 lb butter", "4 cups flour"]); expect(text()).not.toContain("Turned into"); await press("Next step"); await press("Finish");
+  });
+  it("says what to use instead, what is missing first, from the dish and while cooking", async () => {
+    await run("cookbook.pantry.add.v1", { text: "Milk, Lemon juice, Eggs" });
+    const id = await add("Pancakes", ["2 eggs", "250 ml buttermilk", "200 g flour"], { serves: 2, steps: ["Mix.", "Fry."] });
+    await open({ dish: id }); await press("More"); await press("Use something else");
+    const swaps = (): string[] => [...document.querySelectorAll(".swaps > li")].map((e) => (e.textContent ?? "").replace(/\s+/g, " ").trim());
+    expect(swaps()).toHaveLength(2); expect(swaps()[0]).toMatch(/^250 ml buttermilk Not at home250 ml milk and 16 ml lemon juice At homeHas milk\.Stir/); expect(swaps()[1]).toMatch(/^2 eggs2 tbsp ground flaxseed/);
+    await press("Done"); expect(document.querySelector(".swaps")).toBeNull();
+    // For more people while cooking, and without what they leave out.
+    await run("cookbook.avoid.change.v1", { add: ["dairy"] });
+    await press("Cook"); await write("People", "4"); await press("Run out of something?"); expect(swaps()).toHaveLength(1); expect(swaps()[0]).toContain("4 tbsp ground flaxseed"); await press("Done");
+    await press("Next step"); await press("Finish");
+  });
+  it("says when to start each dish of today to eat at a chosen time, and reminds them", async () => {
+    Object.assign(h, { timers: [], apps: [{ id: "dev.mini.platform", enabled: true }] });
+    const dal = await add("Slow dal", ["1 cup dal"], { minutes: 90 }), rice = await add("Plain rice", ["1 cup rice"], { minutes: 25 });
+    await run("cookbook.week.plan.v1", { date: "2026-12-24", dish: rice });
+    await open({ dish: dal }); await press("More"); await press("When to start");
+    const starts = (): string[] => [...document.querySelectorAll(".starts li")].map((e) => (e.textContent ?? "").replace(/\s+/g, " ").trim());
+    expect(starts()).toHaveLength(2); expect(starts()[0]).toMatch(/^(5:30 PM|17:30)Slow dal/); expect(starts()[1]).toMatch(/^(6:35 PM|18:35)Plain rice/);
+    await press("Remind me"); expect(h.timers).toEqual([{ name: "Start cooking Slow dal", minutes: 450 }, { name: "Start cooking Plain rice", minutes: 515 }]); expect(text()).toContain("Mini tells you when to start Slow dal at"); expect(document.querySelector(".starts")).toBeNull();
+    // Mini did not answer: they can try again.
+    h.timers = []; h.refuse = "timer.start"; await press("More"); await press("When to start"); await press("Remind me"); expect(text()).toContain("Mini is not answering."); expect(h.timers).toEqual([]);
+    h.refuse = null; await press("Remind me"); expect(h.timers).toHaveLength(2);
+    // Too soon: it says when they can eat. What is left out is not counted.
+    await press("More"); await press("When to start"); await write("Eat at", "11:00"); expect(starts()[0]).toMatch(/^NowSlow dal/); expect(text()).toContain("That is too soon for Slow dal. If you start now, you can eat at");
+    await press("Use that"); expect(text()).not.toContain("too soon"); await press("Plain rice"); expect(starts()).toHaveLength(1);
+  });
+  describe("read aloud", () => {
+    let said: string[] = [], voices: { lang: string; localService: boolean; default: boolean }[] = [];
+    beforeEach(() => {
+      said = []; voices = [{ lang: "en-US", localService: true, default: true }];
+      vi.stubGlobal("SpeechSynthesisUtterance", class { onend: (() => void) | null = null; constructor(public text: string) {} });
+      vi.stubGlobal("speechSynthesis", { getVoices: () => voices, speak: (u: { text: string }) => { said.push(u.text); }, cancel: () => { said.push("(quiet)"); } });
+    });
+    afterEach(() => { vi.unstubAllGlobals(); });
+    it("reads the step in front with what goes in, and each one they go to", async () => {
+      await open({ dish: await curry(), cook: true }); expect(said).toEqual([]); expect(has("Read it again")).toBe(false);
+      await press("Read the steps aloud"); expect(find("Read the steps aloud").getAttribute("aria-pressed")).toBe("true");
+      expect(said).toEqual(["Step 1.", "Heat half of the oil and fry the onion for 8 minutes.", "You need 1 tablespoon oil, 1 onion."]);
+      said = []; await press("Next step"); expect(said).toEqual(["(quiet)", "Step 2.", "Add the tomatoes and the rest of the oil.", "You need 400 grams tinned tomatoes, some of the 2 tablespoons oil."]);
+      said = []; await press("Read it again"); expect(said.slice(0, 2)).toEqual(["(quiet)", "Step 2."]);
+      said = []; await press("All steps"); expect(said).toEqual(["(quiet)"]);
+      await press("One step"); said = []; await press("Read the steps aloud"); expect(said).toEqual(["(quiet)"]); await press("Next step"); expect(said).toEqual(["(quiet)"]);
+      await press("Finish");
+    });
+    it("goes quiet when they stop cooking", async () => {
+      const id = await curry(); await open({ dish: id, cook: true }); await press("Read the steps aloud");
+      said = []; await press("Stop cooking"); expect(said).toEqual(["(quiet)"]);
+    });
+    it("says that a timer is up, once", async () => {
+      Object.assign(h, { timers: [], gone: false, apps: [{ id: "dev.mini.platform", enabled: true }] });
+      await open({ dish: await curry(), cook: true }); await press("Read the steps aloud"); await press("Start a timer for 8 minutes"); said = [];
+      await act(async () => { await h.host.clock.advance(9 * 60_000); await new Promise((r) => setTimeout(r, 1100)); }); await settle(); expect(said).toEqual(["Time is up for step 1."]);
+      await press("Next step"); expect(said.filter((x) => x.startsWith("Time is up"))).toHaveLength(1);
+      await press("Done"); await press("Read the steps aloud"); await press("Next step"); await press("Finish");
+    });
+    it("says so when this device has no voice of its own", async () => {
+      voices = [{ lang: "en-US", localService: false, default: true }];
+      await open({ dish: await curry(), cook: true }); await press("Read the steps aloud");
+      expect(said).toEqual([]); expect(text()).toContain("This device has no voice for this."); expect(find("Read the steps aloud").getAttribute("aria-pressed")).toBe("false");
+      await press("Next step"); await press("Next step"); await press("Finish");
+    });
+  });
   it("says when time is up, and gives one more minute", async () => {
     Object.assign(h, { timers: [], gone: false, apps: [{ id: "dev.mini.platform", enabled: true }] });
     await open({ dish: await curry(), cook: true }); await press("Start a timer for 8 minutes");

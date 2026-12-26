@@ -40,10 +40,10 @@ function useNarrow(): boolean {
 }
 const key = (held: Held) => ("item" in held ? `item ${held.item.id}` : `hour ${held.hour.id}`);
 
-export function PlanWeek({ loaded, days, today, now, ahead, turn, onBack, events, lookedAt, hours, backlog, act, changes, undoAll, toBacklog, onClose }: {
+export function PlanWeek({ loaded, days, today, now, ahead, turn, onBack, events, lookedAt, hours, backlog, act, workingOn, changes, undoAll, toBacklog, onClose }: {
   /** Whether the hours and the backlog have been read. */ loaded: boolean;
   days: WeekDay[]; today: string; now: Date; ahead: number; turn: (weeks: number) => void; onBack: () => void;
-  events: readonly DayEvent[]; lookedAt: number; hours: Row[]; backlog: Row[]; act: Act;
+  events: readonly DayEvent[]; lookedAt: number; hours: Row[]; backlog: Row[]; act: Act; /** The hour being worked on, by its id. */ workingOn?: string;
   /** How many changes were made here since it opened, and the way to take all of them back. */ changes: number; undoAll: () => void;
   toBacklog: () => void; onClose: () => void;
 }) {
@@ -162,7 +162,7 @@ export function PlanWeek({ loaded, days, today, now, ahead, turn, onBack, events
             onComplete={item => void send("backlog.complete", { id: item.id }, `Completed “${String(item.title)}”`, () => null)}/>}
         {loaded && waiting.length === 0 && <Button size="sm" onClick={toBacklog}>Go to the backlog</Button>}
       </section>
-      {narrow ? <div class="pw-list">{drawn.map(d => <NarrowDay key={d.day.date} {...d} today={today} open={open} toggle={toggle} form={form}/>)}</div>
+      {narrow ? <div class="pw-list">{drawn.map(d => <NarrowDay key={d.day.date} {...d} workingOn={workingOn} today={today} open={open} toggle={toggle} form={form}/>)}</div>
         : <div class="pw-week">
           <div class="pw-grid" style={{ "--pw-rows": rows }}>
             <div class="pw-clock" aria-hidden="true">{Array.from({ length: rows }, (_, i) => <span key={i}>{clockWord(toTime(span.from + i * HOUR)).replace(/:00/, "")}</span>)}</div>
@@ -176,7 +176,7 @@ export function PlanWeek({ loaded, days, today, now, ahead, turn, onBack, events
                 <div class={`pw-col${can ? " can-land" : ""}`} onDragOver={e => over_(e, day.date, under(e))} onDrop={letGo}>
                   {past > span.from && <div class="pw-past" style={{ height: top(Math.min(past, span.to)) }}/>}
                   {busy.filter(e => e.end > span.from && e.start < span.to).map(e => <EventBlock key={`${e.start} ${e.title}`} event={e} under={day.hours.some(h => { const m = toMinutes(h.startTime); return m !== null && m <= Math.max(e.start, span.from) && m + HOUR > Math.max(e.start, span.from); })} top={top(Math.max(e.start, span.from))} height={((Math.min(e.end, span.to) - Math.max(e.start, span.from)) / HOUR) * ROW}/>)}
-                  {day.hours.map(h => { const m = toMinutes(h.startTime), l = lane.get(h.id); return m === null || !l ? null : <HourBlock key={h.id} hour={h} clash={clash.get(h.id) ?? ""} open={open === `hour ${h.id}`} toggle={toggle} held={held !== null && key(held) === `hour ${h.id}`} swaps={mine?.swap?.id === h.id} drag={drag}
+                  {day.hours.map(h => { const m = toMinutes(h.startTime), l = lane.get(h.id); return m === null || !l ? null : <HourBlock key={h.id} hour={h} now={h.id === workingOn} clash={clash.get(h.id) ?? ""} open={open === `hour ${h.id}`} toggle={toggle} held={held !== null && key(held) === `hour ${h.id}`} swaps={mine?.swap?.id === h.id} drag={drag}
                     style={{ top: top(m), insetInlineStart: `${(l.lane / l.of) * 100}%`, width: `calc(${100 / l.of}% - 2px)` }}/>; })}
                   {ghost !== null && ghost !== undefined && mine && <div class={`pw-ghost${mine.swap ? " is-swap" : ""}`} style={{ top: top(ghost) }} aria-hidden="true"><b>{clockWord(mine.startTime)}</b>{mine.swap ? "Change places" : held && heldName(held)}</div>}
                 </div>
@@ -198,21 +198,21 @@ function DayHead({ date, today, full }: { date: string; today: string; full: Ful
 }
 const EventBlock = ({ event, under, top, height }: { event: Busy; /** An hour lies over its start, so its name stands at its end. */ under: boolean; top: string; height: number }) => <div class={`pw-event${under ? " is-under" : ""}`} title={`${eventName(event)}, ${spanWords(event.start, event.end)}`} style={{ top, height: `${Math.max(height, 12)}px` }}><span class="sr-only">On your schedule: </span>{height >= 22 && <span>{eventName(event)}</span>}{height < 22 && <span class="sr-only">{eventName(event)}</span>}</div>;
 
-function HourBlock({ hour: h, clash, open, toggle, held, swaps, drag, style }: { hour: Row; /** What it runs into. */ clash: string; open: boolean; toggle: (key: string) => void; held: boolean; swaps: boolean; drag: { start: (what: Held, e: DragEvent) => void; end: () => void }; style: Record<string, string> }) {
+function HourBlock({ hour: h, now, clash, open, toggle, held, swaps, drag, style }: { hour: Row; /** It is being worked on. */ now: boolean; /** What it runs into. */ clash: string; open: boolean; toggle: (key: string) => void; held: boolean; swaps: boolean; drag: { start: (what: Held, e: DragEvent) => void; end: () => void }; style: Record<string, string> }) {
   const name = String(h.intention), closed = h.status === "completed", can = canMove(h);
-  const inner = <>{(closed || clash) && <Icon name={closed ? "check" : "warn"} size={12}/>}<span class="pw-hname">{name}</span><span class="sr-only">, {clockWord(h.startTime)}{closed ? ", closed" : ""}{clash ? `, clashes with ${clash}` : ""}</span></>;
-  const cls = `pw-hour${style.width.startsWith("calc(100%") ? "" : " is-half"}${closed ? " is-done" : ""}${clash && !closed ? " is-clash" : ""}${held ? " is-held" : ""}${swaps ? " is-swap" : ""}`, title = `${name}, ${clockWord(h.startTime)}${clash ? `. Clashes with ${clash}` : ""}`;
+  const inner = <>{(closed || clash) && <Icon name={closed ? "check" : "warn"} size={12}/>}<span class="pw-hname">{now && <b class="pw-now">Now </b>}{name}</span><span class="sr-only">, {clockWord(h.startTime)}{closed ? ", closed" : ""}{clash ? `, clashes with ${clash}` : ""}</span></>;
+  const cls = `pw-hour${style.width.startsWith("calc(100%") ? "" : " is-half"}${closed ? " is-done" : ""}${now ? " is-now" : ""}${clash && !closed ? " is-clash" : ""}${held ? " is-held" : ""}${swaps ? " is-swap" : ""}`, title = `${name}, ${clockWord(h.startTime)}${now ? ". You are working on it now" : ""}${clash ? `. Clashes with ${clash}` : ""}`;
   return can ? <button type="button" class={cls} style={style} title={title} data-cat={colourOf(h.category)} data-pick={`hour ${h.id}`} aria-expanded={open} draggable onDragStart={e => drag.start({ hour: h }, e)} onDragEnd={drag.end} onClick={() => toggle(`hour ${h.id}`)}>{inner}</button>
     : <div class={cls} style={style} title={title} data-cat={colourOf(h.category)}>{inner}</div>;
 }
 
-function NarrowDay({ day, busy, full, clash, today, open, toggle, form }: { day: WeekDay; busy: Busy[]; full: Fullness; clash: Map<string, string>; today: string; open: string; toggle: (key: string) => void; form: (what: Held) => preact.ComponentChildren }) {
+function NarrowDay({ day, workingOn, busy, full, clash, today, open, toggle, form }: { day: WeekDay; workingOn?: string; busy: Busy[]; full: Fullness; clash: Map<string, string>; today: string; open: string; toggle: (key: string) => void; form: (what: Held) => preact.ComponentChildren }) {
   if (day.date < today && !day.hours.length) return null;
   const lines = [...day.hours.map(h => ({ at: toMinutes(h.startTime) ?? DAY, hour: h })), ...busy.map(event => ({ at: event.start, event }))].sort((a, b) => a.at - b.at);
   return <section class={`pw-nday${day.date === today ? " is-today" : ""}`} aria-label={dayWord(day.date, today)}><div class="pw-dayhead"><DayHead date={day.date} today={today} full={full}/></div>
     {lines.length > 0 && <ul>{lines.map(l => {
       if ("event" in l) return <li key={`${l.at} ${l.event.title}`} class="pw-nevent"><span class="pw-ntime">{clockWord(toTime(l.event.start))}</span>{eventName(l.event)}</li>;
-      const h = l.hour, k = `hour ${h.id}`, why = clash.get(h.id), words = <><span class="pw-ntime">{clockWord(h.startTime)}</span><i class="pw-dot" data-cat={colourOf(h.category)} aria-hidden="true"/><span class="pw-nname">{String(h.intention)}{why && <span class="pw-nclash">Clashes with {why}</span>}</span></>;
+      const h = l.hour, k = `hour ${h.id}`, why = clash.get(h.id), words = <><span class="pw-ntime">{clockWord(h.startTime)}</span><i class="pw-dot" data-cat={colourOf(h.category)} aria-hidden="true"/><span class="pw-nname">{String(h.intention)}{h.id === workingOn && <span class="pw-nnow">Working on it now</span>}{why && <span class="pw-nclash">Clashes with {why}</span>}</span></>;
       return <li key={h.id}>{canMove(h) ? <button type="button" class="pw-nhour" data-pick={k} aria-expanded={open === k} onClick={() => toggle(k)}>{words}<span class="pw-nact">Move</span></button> : <div class="pw-nhour is-done">{words}{h.status === "completed" && <span class="pw-nact">Closed</span>}</div>}
         {open === k && form({ hour: h })}</li>;
     })}</ul>}</section>;

@@ -3,13 +3,15 @@
 import { Button, Chip, EmptyPanel, IconButton, LinkButton, Segmented } from "@mini/kit";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { bytes, cpu as pct } from "../core/format";
+import { type OpenPart, PartLink } from "../part/PartLink";
 import { PageMore, type MoreRow } from "../ui/PageMore";
 import { Chart, Strip } from "./Chart";
 import { csvName, toCsv } from "./csv";
+import { alertsOf } from "../alerts/feed";
 import type { Feed } from "./feed";
 import { REST } from "./parts";
 import { besideUsual, compareWords, gapsIn, gapWords, highest, type Metric, momentWords, nearest, partsAt, type Range, rangesFor, say, slotsIn, SPAN, span, unusualIn, upper, usualOf, usualWords, amountOf, when, windowOf } from "./read";
-import { emptyRecord, midOf, type Slot } from "./record";
+import { emptyRecord, HOUR, midOf, type Slot } from "./record";
 import "./timeline.css";
 
 const RANGES: Record<Range, string> = { hour: "Hour", day: "Day", week: "Week" };
@@ -18,7 +20,7 @@ const RANGE_KEY = "sysmon.timeRange", METRIC_KEY = "sysmon.timeMetric";
 const kept = (key: string) => { try { return localStorage.getItem(key); } catch { return null; } };
 const keep = (key: string, v: string) => { try { localStorage.setItem(key, v); } catch { /* for this page only */ } };
 /** The rows under the chart before "more". */
-const NOTES = 3, NOTE_ORDER = ["odd", "top", "gap"];
+const NOTES = 3, NOTE_ORDER = ["over", "odd", "top", "gap"];
 
 function saveFile(name: string, text: string): boolean {
   try {
@@ -34,7 +36,7 @@ function saveFile(name: string, text: string): boolean {
 const change = (by: number, m: "mem" | "cpu") => (Math.abs(by) < (m === "mem" ? 5 * 1024 ** 2 : 0.5) ? "same" : `${by > 0 ? "+" : "−"}${say(Math.abs(by), m)}`);
 
 /** The parts of one moment, largest first; `pin`: with what changed since that one. */
-function Parts({ slot, pin, metric }: { slot: Slot; pin: Slot | null; metric: "mem" | "cpu" }) {
+function Parts({ slot, pin, metric, open }: { slot: Slot; pin: Slot | null; metric: "mem" | "cpu"; open?: OpenPart }) {
   const rows = partsAt(slot, metric), top = Math.max(1e-9, ...rows.map((p) => p[metric])), was = new Map(pin?.parts.map((p) => [p.name, p[metric]]));
   if (!rows.length) return <p class="muted tl-none">Mini hardly used the processor then.</p>;
   return (
@@ -42,7 +44,7 @@ function Parts({ slot, pin, metric }: { slot: Slot; pin: Slot | null; metric: "m
     <ul class="tl-parts" role="list" aria-label={metric === "mem" ? "Memory by part of Mini" : "Processor by part of Mini"}>
       {rows.map((p) => (
         <li key={p.name}>
-          <span class="tl-part-n">{p.name}</span>
+          <span class="tl-part-n">{open && p.name !== REST ? <PartLink part={p.name} open={open} /> : p.name}</span>
           <span class="tl-part-b" aria-hidden="true"><span class={p.name === REST ? "rest" : undefined} style={{ width: `${Math.max(1, (p[metric] / top) * 100)}%` }} /></span>
           <span class="num tl-part-v">{say(p[metric], metric)}</span>
           {pin && <span class="num muted tl-part-c">{p.name === REST ? "" : change(p[metric] - (was.get(p.name) ?? 0), metric)}</span>}
@@ -52,7 +54,7 @@ function Parts({ slot, pin, metric }: { slot: Slot; pin: Slot | null; metric: "m
   );
 }
 
-export function TimelineCard({ feed, table, openLibrary }: { feed: Feed; table: boolean; openLibrary?: () => void }) {
+export function TimelineCard({ feed, table, openLibrary, openPart }: { feed: Feed; table: boolean; openLibrary?: () => void; openPart?: OpenPart }) {
   const [, bump] = useState(0);
   useEffect(() => feed.subscribe(() => bump((n) => n + 1)), [feed]);
   const record = feed.record, now = useMemo(() => feed.now(), [record]);
@@ -63,6 +65,9 @@ export function TimelineCard({ feed, table, openLibrary }: { feed: Feed; table: 
   const [pointed, setPointed] = useState<number | null>(null), [stay, setStay] = useState<number | null>(null), [pinned, setPinned] = useState<number | null>(null);
   const [all, setAll] = useState(false), [asking, setAsking] = useState(false), [busy, setBusy] = useState(false);
   const [said, setSaid] = useState<{ text: string; ok: boolean } | null>(null), [heard, setHeard] = useState("");
+  // The person's limits (alerts/): their line, and the times they were passed, are marked here.
+  const alerts = alertsOf(feed);
+  useEffect(() => alerts?.subscribe(() => bump((n) => n + 1)), [alerts]);
   const card = useRef<HTMLElement>(null);
   const toMore = () => card.current?.querySelector<HTMLElement>(".card-h button")?.focus();
   useLayoutEffect(() => { if (asking) card.current?.querySelector<HTMLElement>(".confirm button")?.focus(); }, [asking]);
@@ -74,6 +79,18 @@ export function TimelineCard({ feed, table, openLibrary }: { feed: Feed; table: 
   }), [record]);
   const usual = metric === "disk" ? null : known[metric];
   const odd = useMemo(() => (metric === "disk" ? [] : unusualIn(slots, gaps, metric, usual)), [record, metric]);
+
+  // A moment asked for from a notice or from the list of past alerts: the day around it, with the moment itself being read.
+  const asked = useRef<unknown>(null);
+  useEffect(() => {
+    const ask = feed.asked;
+    if (!ask || !record || asked.current === ask) return;
+    asked.current = ask;
+    const there = nearest(slots, ask.at), known = there !== null && Math.abs(midOf(there) - ask.at) < HOUR, t = known ? ask.at : null;
+    setMetric(ask.what); setPinned(null); setPointed(null); setStay(t);
+    if (t !== null) { setWanted("day"); setEnd(t + SPAN.day / 4 >= now ? null : t + SPAN.day / 4); setHeard(`Showing ${when(t, now)}.`); } else setSaid({ text: "That moment is no longer in the record.", ok: true });
+    requestAnimationFrame(() => { card.current?.scrollIntoView?.({ block: "start" }); (card.current?.querySelector<HTMLElement>(".tl-chart") ?? card.current?.querySelector<HTMLElement>("button"))?.focus({ preventScroll: true }); });
+  }, [feed.asked, record]);
 
   const attempt = async (f: () => Promise<string>) => {
     setBusy(true); setSaid(null);
@@ -101,10 +118,10 @@ export function TimelineCard({ feed, table, openLibrary }: { feed: Feed; table: 
       {asking && (
         <div class="confirm" role="alertdialog" aria-labelledby="tl-clr-t" aria-describedby="tl-clr-d" onKeyDown={(e) => { if (e.key === "Escape" && !busy) { e.preventDefault(); e.stopPropagation(); setAsking(false); toMore(); } }}>
           <b id="tl-clr-t">Clear the record?</b>
-          <p id="tl-clr-d" class="muted">What Mini used since {slots[0] ? when(slots[0].from, now) : "it began"} is deleted and cannot be brought back. {feed.on ? "Recording goes on from now." : ""}</p>
+          <p id="tl-clr-d" class="muted">What Mini used since {slots[0] ? when(slots[0].from, now) : "it began"} is deleted and cannot be brought back{alerts?.state?.episodes.length ? ", and the past alerts with it" : ""}. {feed.on ? "Recording goes on from now." : ""}</p>
           <div class="row-gap">
             <Button disabled={busy} onClick={() => { setAsking(false); toMore(); }}>Keep the record</Button>
-            <Button kind="danger" disabled={busy} onClick={() => void attempt(async () => { await feed.clear(); setEnd(null); setStay(null); setPinned(null); setPointed(null); return "Cleared the record."; }).then(() => { setAsking(false); toMore(); })}>{busy ? "Clearing…" : "Clear the record"}</Button>
+            <Button kind="danger" disabled={busy} onClick={() => void attempt(async () => { await feed.clear(); await alerts?.forget().catch(() => undefined); setEnd(null); setStay(null); setPinned(null); setPointed(null); return "Cleared the record."; }).then(() => { setAsking(false); toMore(); })}>{busy ? "Clearing…" : "Clear the record"}</Button>
           </div>
         </div>
       )}
@@ -128,6 +145,14 @@ export function TimelineCard({ feed, table, openLibrary }: { feed: Feed; table: 
   const moveTo = (to: number) => setEnd(to >= now ? null : Math.max(first + size, to));
   /** Another part of the record: what is read is there too, not a moment out of sight. */
   const pan = (to: number) => { setStay(null); setPointed(null); moveTo(to); };
+  /** The same from a button: it says what is on screen then, and a button that cannot go further hands the keyboard to the other. */
+  const step = (to: number) => {
+    const on = to >= now ? now : Math.max(first + size, to), start = on - size;
+    pan(to);
+    setHeard(on >= now ? "Showing up to now." : `${upper(span(start, on, now))}.`);
+    const ends = on >= now ? "Earlier" : start <= first ? "Later" : null;
+    if (ends) requestAnimationFrame(() => { if (!document.activeElement?.closest("button:not(:disabled)")) card.current?.querySelector<HTMLElement>(`.tl-move [aria-label="${ends}"]`)?.focus(); });
+  };
   const choose = (r: Range) => {
     // The moment being read stays in sight in the new range.
     const t = stay ?? (end === null ? null : (shown.from + shown.to) / 2);
@@ -165,8 +190,12 @@ export function TimelineCard({ feed, table, openLibrary }: { feed: Feed; table: 
 
   // ---------------------------------------------------------------- what stands out on screen
   const top = metric === "disk" ? null : highest(here, metric), inView = odd.filter((u) => u.to >= shown.from && u.from <= shown.to);
-  const notes: { t: number; key: string; kind: "odd" | "top" | "gap"; text: string; go?: () => void }[] = [
-    ...inView.map((u) => ({ t: u.from, key: `u${u.from}`, kind: "odd" as const, text: `Much more than usual, ${span(u.from, u.to, now)}${u.mostly ? `, mostly ${u.mostly}` : ""}`, go: () => go(u.top) })),
+  const limits = alerts?.state, limit = limits?.on ? limits.limits[metric]?.at ?? null : null;
+  const over = (limits?.episodes ?? []).filter((e) => e.what === metric && (e.to ?? now) >= shown.from && e.from <= shown.to);
+  const notes: { t: number; key: string; kind: "over" | "odd" | "top" | "gap"; text: string; go?: () => void }[] = [
+    ...over.map((e) => ({ t: e.from, key: `o${e.id}`, kind: "over" as const, text: `Over your limit of ${say(e.limit, metric)}, ${e.to === null ? `since ${when(e.from, now)}` : span(e.from, e.to, now)}${e.part ? `, mostly ${e.part}` : ""}`, go: () => go(nearest(slots, e.topAt)) })),
+    // The same stretch is not listed twice.
+    ...inView.filter((u) => !over.some((e) => u.from < (e.to ?? now) && u.to > e.from)).map((u) => ({ t: u.from, key: `u${u.from}`, kind: "odd" as const, text: `Much more than usual, ${span(u.from, u.to, now)}${u.mostly ? `, mostly ${u.mostly}` : ""}`, go: () => go(u.top) })),
     ...(top && !inView.some((u) => top.from >= u.from && top.to <= u.to) ? [{ t: midOf(top), key: "top", kind: "top" as const, text: `Highest ${say(amountOf(top, metric) ?? 0, metric)}, ${when(midOf(top), now)}`, go: () => go(top) }] : []),
     ...gapsIn(gaps, shown).map((g) => ({ t: g.from, key: `g${g.from}`, kind: "gap" as const, text: `Nothing recorded, ${span(g.from, g.to, now)}: ${gapWords(g)}` })),
   ].sort((a, b) => NOTE_ORDER.indexOf(a.kind) - NOTE_ORDER.indexOf(b.kind) || b.t - a.t);
@@ -182,16 +211,18 @@ export function TimelineCard({ feed, table, openLibrary }: { feed: Feed; table: 
     <div class="tl-time">
       <p class="num">{label}</p>
       {moves && <span class="tl-move">
-        {!following && <Button size="sm" kind="ghost" onClick={() => { setEnd(null); setStay(null); }}>Back to now</Button>}
-        <IconButton icon="left" label="Earlier" disabled={shown.from <= first} onClick={() => pan(shown.to - size / 2)} />
-        <IconButton icon="right" label="Later" disabled={following} onClick={() => pan(shown.to + size / 2)} />
+        {!following && <Button size="sm" kind="ghost" onClick={() => step(now)}>Back to now</Button>}
+        <IconButton icon="left" label="Earlier" disabled={shown.from <= first} onClick={() => step(shown.to - size / 2)} />
+        <IconButton icon="right" label="Later" disabled={following} onClick={() => step(shown.to + size / 2)} />
       </span>}
     </div>
     {table ? <SlotTable slots={here} now={now} /> : <>
-      <Chart slots={slots} gaps={gaps} shown={shown} metric={metric} usual={usual} unusual={odd} at={at} pin={pin} label={`${METRICS.find((m) => m.value === metric)?.label} over time`} words={words} onPoint={setPointed} onStay={(t) => go(nearest(here, t))} onKey={onKey} />
+      <Chart slots={slots} gaps={gaps} shown={shown} metric={metric} usual={usual} unusual={odd} at={at} pin={pin} limit={limit} over={over} label={`${METRICS.find((m) => m.value === metric)?.label} over time`} words={words} latest={chosen === null} onPoint={setPointed} onStay={(t) => go(nearest(here, t))} onKey={onKey} />
       {moves && <Strip slots={slots} gaps={gaps} whole={{ from: first, to: now }} shown={shown} metric={metric} label={label} onMove={pan} />}
-      {metric !== "disk" && usual && <ul class="tl-legend muted" aria-hidden="true">
-        <li><span class="tl-k tl-k-usual" />Usual</li>
+      {(metric !== "disk" && usual || limit !== null || over.length > 0) && <ul class="tl-legend muted" aria-hidden="true">
+        {metric !== "disk" && usual && <li><span class="tl-k tl-k-usual" />Usual</li>}
+        {limit !== null && <li><span class="tl-k tl-k-limit" />Your limit, {say(limit, metric)}</li>}
+        {over.length > 0 && <li><span class="tl-k tl-k-over" />Over your limit</li>}
         {inView.length > 0 && <li><span class="tl-k tl-k-odd" />Much more than usual</li>}
         {gapsIn(gaps, shown).length > 0 && <li><span class="tl-k tl-k-gap" />Nothing recorded</li>}
       </ul>}
@@ -204,7 +235,7 @@ export function TimelineCard({ feed, table, openLibrary }: { feed: Feed; table: 
             {beside && <p class="tl-beside" data-much={beside === "much more than usual" ? "" : undefined}>{upper(beside)}</p>}
             <p class="muted num">{metric === "cpu" ? `${bytes(at.mem)} of memory` : `Processor ${pct(at.cpu)}`}</p>
           </div>
-          {metric === "disk" ? <p class="muted tl-none">Mini measures its folders every few hours. What is in them is under Disk, above.</p> : <Parts slot={at} pin={pin === at ? null : pin} metric={metric} />}
+          {metric === "disk" ? <p class="muted tl-none">Mini measures its folders every few hours. What is in them is under Disk, above.</p> : <Parts slot={at} pin={pin === at ? null : pin} metric={metric} open={openPart} />}
         </>}
       </div>
       {pin ? (

@@ -11,7 +11,8 @@ const pages: { leave(): Promise<void> }[] = [];
 afterEach(async () => { for (const p of pages.splice(0)) await p.leave(); vi.doUnmock("@mini/sdk"); });
 
 /** Check-ins as one person: a fresh copy of its modules, over that person's real `mini`. */
-async function pageOf(mini: Mini) {
+async function pageOf(mini: Mini, params?: unknown) {
+  if (params) mini = Object.assign(Object.create(mini), { onViewParams: (cb: (p: unknown) => void) => { cb(params); return () => {}; } });
   vi.resetModules();
   vi.doMock("@mini/sdk", async importOriginal => ({ ...await importOriginal<object>(), mini }));
   const [{ render, h }, { act }, { App }] = await Promise.all([import("preact"), import("preact/test-utils"), import("../src/App")]);
@@ -83,5 +84,29 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a goal is everybody's, and what is said
     const again = await pageOf(b);
     await again.press(/^Goals$/);
     await again.says("Eleven shops");
+  } finally { for (const p of pages.splice(0)) await p.leave(); await t.end(); }
+}, 90_000);
+
+it.skipIf(!process.env.MINI_E2E_BINARY)("a goal the project has on Home is used here, and what is said of it can be shown there", async () => {
+  const PLATFORM = "dev.mini.platform", t = await team({ people: ["Asha"], apps: [APP, PLATFORM, "dev.mini.dashboard"], project: "Launch" });
+  try {
+    const asha = t.of("Asha"), a = await asha.mini(APP), home = await a.collab.scope(), path = `orgs/${home.orgId}/collab/project/${home.projectId}/core/goals/ops`;
+    await a.portal.request(home.account ?? "", "POST", path, { session: "home-test", ops: [{ op: "set", id: "goal-abc", ifSeq: 0, value: { v: 1, title: "Open the beta", day: "2027-01-15", tasks: [], milestones: [], shelf: [], pos: 1 } }] });
+    // Home keeps what a team has there to the person and their assistants, so the goal comes along when it is handed over.
+    await expect(a.call("platform.team.goals.v1", {})).rejects.toMatchObject({ code: "forbidden" });
+    // The Dashboard answers an app, with what this computer saw last.
+    expect(await a.call("dashboard.team.list.v1", {})).toMatchObject({ goals: [] });
+    const pa = await pageOf(a, { goalFromHome: { id: "abc", title: "Open the beta", day: "2027-01-15" }, at: Date.now() });
+    await pa.press(/^Add goal$/);
+    await pa.says("It is on Home too.");
+    await pa.press(/^Say where it is$/);
+    await pa.type("Where is it now?", "30");
+    await pa.press(/^Save$/);
+    await pa.says("0% to 30%");
+    // What Mini's Home reads (ui/shell/src/state/goalWords.ts).
+    const listed = await until("the copy", async () => { const out = await a.call<{ goals: { linkedTo?: unknown; now: string; sure?: string }[] }>("checkin.goals.list.v1", {}); return out.goals[0]?.sure ? out : null; });
+    expect(listed.goals).toMatchObject([{ linkedTo: { app: "home", goal: "abc" }, now: "30% of 100%", sure: "Likely" }]);
+    // The widget on the sidebar and the Dashboard, run by the real host in its short time.
+    expect(await a.call("checkin.widget.goals.v1", {})).toMatchObject({ kind: "list", items: [{ title: "Open the beta", subtitle: "30% of 100% · likely in time", open: { params: { place: "goals" } } }] });
   } finally { for (const p of pages.splice(0)) await p.leave(); await t.end(); }
 }, 90_000);

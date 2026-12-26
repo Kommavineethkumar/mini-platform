@@ -1,13 +1,13 @@
 // What the pointer is doing, as one state machine instead of a handful of flags. `step` is pure: the app turns pointer
 // events into inputs (with hit tests already done) and carries out the effects (writes, selection, presence, panning).
 import { COLLAB_LIMITS } from "@mini/types";
-import { DEFAULT_SIZE } from "./kinds";
+import { DEFAULT_SIZE, isInkTool, type InkTool, type PlacedKind } from "./kinds";
 import { dragGroup, keepGroup, type GroupStart } from "./groupResize";
-import type { BoxKind, Rect, ShapeId, ShapeKind, Side } from "./model";
+import type { Rect, ShapeId, Side } from "./model";
 import { centreOf, turnTo } from "./turn";
 
-/** `connector` drags a line between shapes; every other kind drags out a box. */
-export type Tool = "select" | ShapeKind;
+/** `connector` drags a line between shapes, the ink tools draw by hand (ink/useInk.ts), and every other kind drags out a box. */
+export type Tool = "select" | PlacedKind | "connector" | InkTool;
 export interface Pt { x: number; y: number }
 /** World coordinates of the view's top-left corner, and the scale: screen = (world - x, y) * zoom. */
 export interface Viewport { x: number; y: number; zoom: number }
@@ -23,13 +23,15 @@ export type Tip = { shape: ShapeId; side?: Side } | { at: Pt };
 export type Mode =
   | { kind: "idle" }
   /** `to` is where the pointer is; `square` (Shift held) makes the box as wide as tall when it is let go. */
-  | { kind: "drawing"; shape: BoxKind; from: Pt; to: Pt; square?: boolean }
+  | { kind: "drawing"; shape: PlacedKind; from: Pt; to: Pt; square?: boolean }
   /**
    * Dragging one end of a connector: a new one (`id` null; `fixed` is the end the press began on) or an existing one's
    * `end`. `tip` is where the dragged end is now. `square` (Shift held) turns a new connector's loose end onto the
    * nearest eighth of a turn about `start` when it is let go. `at` is where the pointer is now, wherever the tip is.
    */
   | { kind: "connecting"; id: ShapeId | null; end: "from" | "to"; fixed: Tip | null; start: Pt; tip: Tip; square?: boolean; at?: Pt }
+  /** A pen, a highlighter or an eraser is on the board: ink/useInk.ts has the stroke, and hears when it is given up. */
+  | { kind: "inking" }
   /** A marquee: what was selected before it (shift adds to it), and the corner it started from. */
   | { kind: "selecting"; from: Pt; to: Pt; base: ShapeId[] }
   /**
@@ -83,7 +85,7 @@ export type Input =
 export type Live = { drag: { ids: ShapeId[]; dx: number; dy: number } };
 export type Effect =
   | { type: "select"; ids: ShapeId[] }
-  | { type: "create"; kind: BoxKind; rect: Rect }
+  | { type: "create"; kind: PlacedKind; rect: Rect }
   /** Make a connector from `fixed` to `tip` (`id` null), or put the `end` of connector `id` at `tip`. */
   | { type: "connect"; id: ShapeId | null; end: "from" | "to"; fixed: Tip | null; tip: Tip }
   /** Move the shapes this much further than what was written before. `final` closes the gesture (drop into frames, one undo step). */
@@ -253,9 +255,11 @@ const tipAt = (at: Pt, over: ShapeId | null | undefined, side?: Side | null): Ti
 
 function down(e: Extract<Input, { type: "down" }>, c: Ctx): { mode: Mode; effects: Effect[] } {
   if (e.pan) return none({ kind: "panning", from: e.screen, start: c.viewport });
+  // Drawing by hand begins in ink/useInk.ts, never here.
+  if (isInkTool(c.tool) && !c.readOnly) return none(idle);
   const square = e.shift ? { square: true } : {};
   if (c.tool === "connector" && !c.readOnly) return none({ kind: "connecting", id: null, end: "to", fixed: tipAt(e.at, e.over, e.side), start: e.at, tip: { at: e.at }, ...square });
-  if (c.tool !== "select" && c.tool !== "connector" && !c.readOnly) return none({ kind: "drawing", shape: c.tool, from: e.at, to: e.at, ...square });
+  if (c.tool !== "select" && c.tool !== "connector" && !isInkTool(c.tool) && !c.readOnly) return none({ kind: "drawing", shape: c.tool, from: e.at, to: e.at, ...square });
   const only = c.selection.length === 1 ? c.selection[0] : undefined;
   if (e.end && only !== undefined && !c.readOnly) return none({ kind: "connecting", id: only, end: e.end, fixed: null, start: e.at, tip: { at: e.at } });
   // A press in a corner's turning zone (Turn, Labs): the pointer layer only says so when the switch is on.
@@ -324,6 +328,9 @@ export function step(mode: Mode, e: Input, c: Ctx): { mode: Mode; effects: Effec
       if (e.type === "up" && tap && !tap.moved && c.selection.length) return { mode: idle, effects: [{ type: "select", ids: [] }] };
       return e.type === "up" || e.type === "cancel" ? none(idle) : none(mode);
     }
+
+    case "inking":
+      return e.type === "up" || e.type === "cancel" ? none(idle) : none(mode);
 
     case "drawing": {
       if (e.type === "move") return none({ ...mode, to: e.at, ...(e.shift !== undefined ? { square: e.shift } : {}) });

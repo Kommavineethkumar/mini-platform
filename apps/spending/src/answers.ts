@@ -8,10 +8,13 @@ import { monthText } from "./forNote";
 import { entriesWord } from "./importPlan";
 import { example, plainMoney, toDecimal } from "./money";
 import { type BudgetState, countsUnder, shortWords, type Standing, standing } from "./budgets";
+import { intact } from "./split";
 import { byCategory, type CategorySum, compareWords, limitWords, type Say, soFar } from "./month";
 
 export interface CurrencyOut { code: string; name: string; symbol: string; decimals: number }
-export interface EntryOut { id: string; date: string; amount: number; currency: string; what: string; category: string; moneyBack: boolean; note?: string; /** The app that wrote it, by name. */ addedBy?: string }
+export interface EntryOut { id: string; date: string; amount: number; currency: string; what: string; category: string; moneyBack: boolean; note?: string; /** The app that wrote it, by name. */ addedBy?: string;
+  /** For one part of an entry that was split: the amount of the whole, and whether all its parts are there, so it can be put back together. */
+  partOf?: number; allParts?: true }
 /** `carried` and `state` are there beside a budget: what moved in from the month before, and how it stands (budgets.ts). */
 export interface CategoryOut { name: string; total: number; count: number; limit: number | null; carried?: number; state?: BudgetState }
 
@@ -41,9 +44,11 @@ export function currencyOut(book: Book): CurrencyOut {
   return { code, name, symbol, decimals: digits };
 }
 
-export const entryOut = (e: Entry, book: Book): EntryOut => ({
+/** `whole`: the split entries whose parts are all there (split.ts), where the caller has looked. */
+export const entryOut = (e: Entry, book: Book, whole?: ReadonlySet<string>): EntryOut => ({
   id: e.id, date: e.date, amount: toDecimal(e.amount, book.cash), currency: book.cash.code, what: e.what, category: categoryName(book, e.cat), moneyBack: !!e.back,
   ...(e.note ? { note: e.note } : {}), ...(e.by ? { addedBy: appName(e.by.app) } : {}),
+  ...(e.part ? { partOf: toDecimal(e.part.of, book.cash), ...(whole?.has(e.part.id) ? { allParts: true as const } : {}) } : {}),
 });
 
 /** What to call an entry: its words, or its category when it has none. */
@@ -61,7 +66,7 @@ const standsIn = (c: CategorySum, entries: readonly Entry[], book: Book, carried
   c.limit === null ? null : standing(entries.filter((e) => countsUnder(e, book) === c.id), c.limit, carried.get(c.id) ?? 0, month, today);
 
 export function monthOut(month: string, entries: readonly Entry[], before: readonly Entry[], now: Book, today: string, limit: number, carried: ReadonlyMap<string, number> = new Map()): MonthOut {
-  const book = bookIn(now, month), say = sayIn(book), total = sum(entries), running = month === monthOf(today);
+  const book = bookIn(now, month), say = sayIn(book), total = sum(entries), running = month === monthOf(today), whole = intact(entries);
   // With nothing before to compare with, the sentence would only say the total again.
   const both = before.length && entries.length && month <= monthOf(today) ? { now: soFar(entries, running, today), before: soFar(before, running, today) } : null, compared = both?.before ? both : null;
   const dec = (n: number): number => toDecimal(n, book.cash);
@@ -74,7 +79,7 @@ export function monthOut(month: string, entries: readonly Entry[], before: reado
       const s = standsIn(c, entries, book, carried, month, today);
       return { name: c.name, total: dec(c.total), count: c.count, limit: c.limit === null ? null : dec(c.limit), ...(s ? { ...(s.carried ? { carried: dec(s.carried) } : {}), state: s.state } : {}) };
     }),
-    entries: entries.slice(0, limit).map((e) => entryOut(e, book)), more: Math.max(0, entries.length - limit),
+    entries: entries.slice(0, limit).map((e) => entryOut(e, book, whole)), more: Math.max(0, entries.length - limit),
     text: monthText(month, entries, book, today, [comparison, limitNote], say),
   };
 }

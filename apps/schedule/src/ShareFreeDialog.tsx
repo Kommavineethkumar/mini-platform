@@ -23,6 +23,8 @@ export interface ShareFreeProps {
   onlyMe: OnlyMeRead;
   /** Their times in other workspaces (Labs, otherPlaces.ts): never offered as free. The copied text holds open times only, so it says nothing of them. */
   also?: readonly Span[] | undefined;
+  /** The way to this person's events and back (travel.ts): left out of what is offered, and never said to anybody. */
+  travel?: readonly Span[];
   /** The times the team keeps free of meetings (kept.ts): a time to meet is not offered then. */
   kept?: readonly KeptTime[];
   /** Who said they are away, and when (away.ts): this person's own days are not offered. */
@@ -38,7 +40,7 @@ export interface ShareFreeProps {
   onClose: () => void;
 }
 
-export function ShareFreeDialog({ stored, me, ready, onlyMe, also, kept, away, offline, now, hour12, otherZone, hours, hoursWords, onClose }: ShareFreeProps) {
+export function ShareFreeDialog({ stored, me, ready, onlyMe, also, travel, kept, away, offline, now, hour12, otherZone, hours, hoursWords, onClose }: ShareFreeProps) {
   const [count, setCount] = useState<number>(5);
   const [shortest, setShortest] = useState<number>(60);
   // Left out by its end: the start of a time that is open now moves as the clock does, its end does not.
@@ -57,8 +59,8 @@ export function ShareFreeDialog({ stored, me, ready, onlyMe, also, kept, away, o
     const days = workingDays(now, count, hours);
     const [first, last] = [days[0], days[days.length - 1]];
     if (!read || first === undefined || last === undefined) return [];
-    return openTimes({ occurrences: expandEvents(stored, { start: first, end: addDays(last, 1) }), also: [...(also ?? []), ...gone], ...(kept ? { kept: keptSpans(kept, { start: first, end: addDays(last, 1) }) } : {}), days, me: onlyMe === "none" ? null : me, shortest, now, hours });
-  }, [read, stored, me.id, me.name, onlyMe, also, gone, kept, count, shortest, now, hours]);
+    return openTimes({ occurrences: expandEvents(stored, { start: first, end: addDays(last, 1) }), also: [...(also ?? []), ...(travel ?? []), ...gone], ...(kept ? { kept: keptSpans(kept, { start: first, end: addDays(last, 1) }) } : {}), days, me: onlyMe === "none" ? null : me, shortest, now, hours });
+  }, [read, stored, me.id, me.name, onlyMe, also, travel, gone, kept, count, shortest, now, hours]);
   const text = freeText(times.filter((s) => !left.has(s.end)), { own, other: otherZone }, hour12);
 
   const tick = (end: number, on: boolean) => setLeft((was) => {

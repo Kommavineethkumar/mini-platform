@@ -11,6 +11,7 @@
 // names off is nobody's: this file never asks which of those are this person's own.
 //
 // Pure but for `readSession`, which is handed the rooms.
+import { saidBy, whensOf } from "./cardDays";
 import { LIVE_KEY, livePhase, parseLiveState, type CollabRoom, type MiniCollab } from "@mini/sdk";
 import { actionId, type ActionItem } from "./actionItems";
 import { agreementOf } from "./agree";
@@ -20,16 +21,15 @@ import { askedOut, calmOf, mayJoin, withoutCalm } from "./calm";
 import { shortLinks } from "./CardWords";
 import { standing, tasksOf, type BoardRead, type Standing, type TaskEntry } from "./cardTasks";
 import type { CardTaskHere } from "./cardTaskItems";
-import { boardOf, dateText, fold, isLabel, isTask, LABEL_TEXT, oneLine, roomOf, rulesOf, validItem, writerOf, type Card, type Entry, type Item, type Label, type Lane, type Listed, type Person, type SessionList } from "./model";
+import { boardOf, dateText, fold, isLabel, LABEL_TEXT, oneLine, roomOf, rulesOf, validItem, writerOf, type Entry, type Item, type Label, type Listed, type Person, type SessionList } from "./model";
 import { ticketsOf, withoutParked } from "./park";
+import { DONE_LANES, OUTCOMES, outcomeOf, WORK_LANES, type Outcome } from "./outcomeKinds";
 import { ME } from "./rooms";
 import { downOf, roundOf, roundOn, withoutDown } from "./round";
 import { roomSettled } from "./trail";
 import { guessOwner } from "./whoWhen";
 
-/** What came of a session, one kind to a card: the first that fits, as the session's own line counts them (result.ts). */
-export const OUTCOMES = ["decision", "action", "question", "change"] as const;
-export type Outcome = (typeof OUTCOMES)[number];
+export { OUTCOMES, type Outcome } from "./outcomeKinds";
 export const OUTCOME_ICON: Record<Outcome, string> = { decision: "check", action: "flag", question: "chat", change: "edit" };
 export const OUTCOME_ONE: Record<Outcome, string> = { decision: "Decision", action: "Action", question: "Question", change: "Change" };
 export const OUTCOME_MANY: Record<Outcome, string> = { decision: "Decisions", action: "Actions", question: "Questions", change: "Changes" };
@@ -66,19 +66,6 @@ export const keyOf = (session: string, card: string): string => `${session}\n${c
 
 // ------------------------------------------------------------------ one session
 
-/** The lanes of a finished piece of work: what is there is done. */
-const DONE_LANES: ReadonlySet<string> = new Set(["done"]);
-/** The lanes whose every card is work, beside a meeting's Actions. */
-const WORK_LANES: ReadonlySet<string> = new Set(["todo", "doing", "done"]);
-
-/** What a card came to, or null for one that only talks: an idea, a note, what works well. */
-function outcomeOf(lane: Lane, card: Card, o: { asks: boolean; agreed: boolean; item: boolean }): Outcome | null {
-  if (lane.id === "decided" || o.agreed) return "decision";
-  if (o.asks) return "question";
-  if (lane.id === "change") return "change";
-  return isTask(lane, card) || o.item || WORK_LANES.has(lane.id) || card.label === "action" ? "action" : null;
-}
-
 export interface SessionIn {
   row: Pick<Listed, "session" | "kind">;
   entries: readonly (Entry<Item> & { seq?: number; at?: number })[];
@@ -105,16 +92,18 @@ export function foundIn({ row, entries, arrangement = {}, me, now, park = false,
   const hidden = rulesOf(up).hidden, board = boardOf(up, row.kind, me, !hidden), q = questionsOf(up, row.kind, me), { sealed } = agreementOf(up);
   const tasks = tasksOf(up as unknown as readonly TaskEntry[], now);
   const items = new Map(up.flatMap(({ id, value }) => (value.t === "todo" && id === actionId(value.card) ? [[value.card, value] as const] : [])));
+  // Who and when a card has on the session's timeline, for one that is no action item.
+  const whens = whensOf(up);
   const found: Found[] = [];
   for (const { lane, cards } of board.lanes) for (const { id, card, votes } of cards) {
-    const text = card.text.trim(), agreed = sealed.get(id)?.with, item = items.get(id);
+    const text = card.text.trim(), agreed = sealed.get(id)?.with, item = items.get(id), dated = saidBy(whens.get(id));
     const outcome = text ? outcomeOf(lane, card, { asks: q.asks.has(id), agreed: !!agreed, item: !!item }) : null;
     if (!outcome || (card.taken && listed(card.taken.session))) continue;
     const task = tasks.get(id), settled = outcome === "question" ? q.answered.has(id) : DONE_LANES.has(lane.id) || !!card.changed;
     found.push({
       key: keyOf(row.session, id), session: row.session, card: id, outcome, text, at: card.at, settled, ...(outcome === "action" && WORK_LANES.has(lane.id) ? { step: lane.title } : {}),
       ...(isLabel(card.label) ? { label: card.label } : {}), writer: writerOf(card), ...(card.by ? { by: card.by } : {}),
-      ...(votes > 0 && !hidden ? { votes } : {}), ...(item ? { item: { owner: item.owner, due: item.due } } : {}), ...(task ? { task } : {}),
+      ...(votes > 0 && !hidden ? { votes } : {}), ...(item || dated ? { item: item ? { owner: item.owner, due: item.due } : dated } : {}), ...(task ? { task } : {}),
       answers: (q.answers.get(id) ?? []).map((a) => `${a.value.by.name}: ${oneLine(a.value.text)}`), ...(agreed?.length ? { agreed } : {}),
     });
   }

@@ -1,0 +1,31 @@
+/* Settings › General › Take your settings with you: the save dialog, and the look at what a file would change. Tokens only. */
+.sfile { display: flex; flex-direction: column; gap: var(--sp-4); }
+.sfile :is(p, ul, h3) { margin: 0; }
+.sfile ul { padding: 0; list-style: none; }
+.sfile-safe, .sfile-done { display: flex; align-items: flex-start; gap: var(--sp-3); padding: var(--sp-3) var(--sp-4); border-radius: var(--r-lg); background: color-mix(in srgb, var(--sys-accent) 7%, transparent); font-size: var(--fs-sm); line-height: var(--lh); color: var(--ink2); }
+.sfile-safe b, .sfile-done b { color: var(--ink); font-weight: var(--fw-semibold); }
+.sfile-safe-i { flex: none; width: 32px; height: 32px; display: grid; place-items: center; border-radius: var(--r-md); background: color-mix(in srgb, var(--sys-accent) 15%, transparent); color: var(--accent-text); }
+.sfile-done p { align-self: center; font-size: var(--fs-body); }
+.sfile-from { font-size: var(--fs-sm); color: var(--muted); }
+.sfile-note { font-size: var(--fs-sm); color: var(--muted); overflow-wrap: anywhere; }
+.sfile-warn { display: flex; align-items: flex-start; gap: var(--sp-2); font-size: var(--fs-sm); line-height: var(--lh); color: var(--ink2); }
+.sfile-warn > svg { flex: none; margin-top: var(--sp-05); color: var(--warn-ink); }
+.sfile-parts { border-radius: var(--r-lg); box-shadow: 0 0 0 1px var(--hair); overflow: hidden; }
+.sfile-part + .sfile-part { border-top: 1px solid var(--hair-0); }
+.sfile-part-h { display: flex; align-items: center; gap: var(--sp-3); min-height: calc(var(--row) + var(--sp-2)); padding-inline: var(--sp-3); }
+.sfile-part-h > :first-child { flex: 1; min-width: 0; font-weight: var(--fw-medium); }
+.sfile-n { font-size: var(--fs-sm); color: var(--muted); }
+.sfile-more { display: inline-flex; align-items: center; gap: var(--sp-2); min-height: var(--hit-sm); padding: 0 var(--sp-2); margin-inline-end: calc(-1 * var(--sp-2)); border: 0; border-radius: var(--r-sm); background: none; color: var(--muted); font: inherit; font-size: var(--fs-sm); cursor: default; }
+.sfile-more:hover { background: var(--hover); color: var(--ink); }
+.sfile-more:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.sfile .sfile-rows { padding: 0 var(--sp-3) var(--sp-3) calc(var(--sp-3) + var(--sp-6)); display: flex; flex-direction: column; gap: var(--sp-3); }
+.sfile-to { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--sp-05) var(--sp-15); overflow-wrap: anywhere; }
+.sfile-to b { color: var(--ink); font-weight: var(--fw-medium); }
+.sfile-rows > li[data-off] .sfile-to b { color: inherit; font-weight: var(--fw-regular); }
+.sfile-loses { flex-basis: 100%; color: var(--warn-ink); }
+.sfile-out { font-size: var(--fs-sm); }
+.sfile-out > :is(summary, h3) { font-size: var(--fs-sm); font-weight: var(--fw-medium); color: var(--ink2); }
+.sfile .sfile-out ul { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-2) 0 0 var(--sp-4); }
+.sfile-out li { overflow-wrap: anywhere; }
+.sfile-out .why { display: block; color: var(--muted); }
+@media (forced-colors: active) { .sfile-parts, .sfile-safe, .sfile-done { border: 1px solid ButtonText; } }

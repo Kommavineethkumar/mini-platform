@@ -52,8 +52,8 @@ describe("More options", () => {
     expect(opensMore(draft({ people: "Ana" }), { ...plain, meeting: true, readOnly: true })).toBe(true);
   });
   it("names every field that has a value, and otherwise what there is to fill in", () => {
-    expect(extrasSaid(draft(), { notesInSight: false, oneDate: false })).toBe("Repeat, people, join link, live session, notes");
-    expect(extrasSaid(draft(), { notesInSight: true, oneDate: true })).toBe("People, join link, live session");
+    expect(extrasSaid(draft(), { notesInSight: false, oneDate: false })).toBe("Repeat, people, place, join link, live session, notes");
+    expect(extrasSaid(draft(), { notesInSight: true, oneDate: true })).toBe("People, place, join link, live session");
     expect(extrasSaid(draft({ repeat: "weekly", every: "2", people: "Asha, Ben, Priya, Lena", link: "https://x.example", live: true, notes: "Read" }), { notesInSight: false, oneDate: false }))
       .toBe("Every 2 weeks · Asha, Ben and 2 more · join link · live session · notes");
     expect(extrasSaid(draft({ link: "https://x.example" }), { notesInSight: false, oneDate: false })).toBe("Join link");
