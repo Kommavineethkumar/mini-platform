@@ -20,6 +20,7 @@ function ColorPick({ value, onChange }: { value: LabelColor; onChange: (c: Label
   return (
     <RadioGroup label="Colour" class="label-colors">
       {COLOR_IDS.map((c) => (
+        // biome-ignore lint/a11y/useSemanticElements: a swatch with a check in it, and the group moves the focus
         <button key={c} type="button" role="radio" aria-checked={c === value} aria-label={LABEL_COLORS[c].name} title={LABEL_COLORS[c].name} class="label-color" style={paint({ color: c })} onClick={() => onChange(c)}>
           {c === value && <Icon name="check" size={14} />}
         </button>

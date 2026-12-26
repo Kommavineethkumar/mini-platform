@@ -50,6 +50,7 @@ const options = (now: number) => [...new Set<number>([...CHOICES, now])].sort((a
 export function TravelFields({ way, at, shared, hour12, onChange }: { way: Way; at: Span | null; /** Others see the event, and not this. */ shared: boolean; hour12: boolean; onChange: (way: Way) => void }) {
   const said = at ? waySaid(at, way, hour12) : "";
   return (
+    // biome-ignore lint/a11y/useSemanticElements: a fieldset brings a border and a legend that the form has no room for
     <div class="travel" role="group" aria-label="Your travel time">
       <div class="travel-row">
         <Select label="Time to get there" value={String(way.there)} options={options(way.there)} onChange={(v) => { const there = Number(v); onChange({ there, back: way.back === way.there ? there : way.back }); }} />
