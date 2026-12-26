@@ -11,6 +11,8 @@ body { margin: 0; background: var(--ground); color: var(--ink); }
 
 .head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); min-height: var(--hit-lg); }
 .head h1 { flex: 1; min-width: max-content; }
+/* The menu stays beside the choice, also when both go under the title. */
+.head-do { display: flex; align-items: center; gap: var(--sp-2); }
 .tools { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
 
 /* The text at the left and the result at the right; one under the other where that is too narrow. */

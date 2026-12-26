@@ -138,6 +138,8 @@ details.entry > :is(p, .stack, .btn) { margin: var(--sp-2) 0 0; }
 /* What stands beside the heading keeps together at the end of the row. */
 .feed-head h2 { margin: 0; margin-inline-end: auto; }
 .round-start { display: contents; }
+/* How long ago, beside the day that heads one's own check-in. */
+.entry .entry-ago { margin-inline-start: var(--sp-2); font-size: var(--fs-sm); font-weight: var(--fw-regular); }
 .streak { font-size: var(--fs-sm); }
 /* Search past check-ins: a pill field with a "/" keycap hint. */
 .feed-search .inp { border-radius: var(--r-pill); }

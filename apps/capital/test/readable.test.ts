@@ -21,3 +21,9 @@ test("the week's bars stay drawn in Windows contrast themes", () => {
   const rules = forced("patterns.css");
   for (const part of [".pt-bar > span", ".pt-col > span"]) expect(rules).toContain(part);
 });
+
+test("the words of an hour go under its time where larger text leaves them no room beside it", () => {
+  const rules = css("day-plan.css");
+  expect(rules).toMatch(/\.day-plan li \{[^}]*flex-wrap: wrap/);
+  expect(rules).toMatch(/\.day-plan li > input \{ flex: 1 1 calc\(180px \* var\(--text-scale\)\)/);
+});

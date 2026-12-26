@@ -120,7 +120,7 @@ export function App() {
           {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
           <ul role="list" class="qr-card mini-home-list">{shown.map((r) => (
             <li key={r.id} data-id={r.id} data-flip-key={r.id}>
-              <ListRow size="lg" lead={<KindTile icon={KIND_ICONS[r.kind]} glyph={r.kind === "wifi" ? wifiGlyph : r.kind === "upi" ? banknoteGlyph : undefined} tone={KIND_TONES[r.kind]} />} title={r.name} sub={r.detail} onClick={() => void open(r.id)} actions={<IconButton icon="trash" label={`Delete ${r.name}`} onClick={() => void remove(r)} />} />
+              <ListRow size="lg" wrap lead={<KindTile icon={KIND_ICONS[r.kind]} glyph={r.kind === "wifi" ? wifiGlyph : r.kind === "upi" ? banknoteGlyph : undefined} tone={KIND_TONES[r.kind]} />} title={r.name} sub={r.detail} onClick={() => void open(r.id)} actions={<IconButton icon="trash" label={`Delete ${r.name}`} onClick={() => void remove(r)} />} />
             </li>
           ))}</ul>
         </section>

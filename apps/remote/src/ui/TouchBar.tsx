@@ -18,7 +18,7 @@ import { TopbarList, alertCount } from "./Topbar";
 /** Said in the bar while Mini has no other app with something to press. */
 const NO_APP = "Add another app to Mini, and its buttons appear here.";
 
-export interface LaunchOpts { action?: RemoteActionSchema; preset?: Record<string, unknown>; confirm?: string; title?: string; key?: string; onDone?: () => void }
+export interface LaunchOpts { action?: RemoteActionSchema; preset?: Record<string, unknown>; confirm?: string; title?: string; key?: string; onDone?: (output?: unknown) => void }
 
 /** Press an action: run it at once, or open the sheet when it needs input or a confirmation. */
 export function launch(ctl: RemoteCtl, app: RemoteAppDescriptor, actionId: string, o: LaunchOpts = {}) {
@@ -32,7 +32,7 @@ export function launch(ctl: RemoteCtl, app: RemoteAppDescriptor, actionId: strin
     ctl.setSheet({ appId: app.id, actionId, title, ...(action ? { action } : {}), ...(o.preset ? { preset: o.preset } : {}), confirm, key, ...(o.onDone ? { onDone: o.onDone } : {}) });
     return;
   }
-  void ctl.run(app.id, actionId, o.preset ?? {}, key).then((r) => { if (r.ok && r.status !== "pending") o.onDone?.(); });
+  void ctl.run(app.id, actionId, o.preset ?? {}, key).then((r) => { if (r.ok && r.status !== "pending") o.onDone?.(r.output); });
 }
 
 const isPaused = (r: RemoteAgentRun) => !!r.paused || r.status === "paused";
