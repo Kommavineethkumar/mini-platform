@@ -312,6 +312,7 @@ export default defineWorker<Actions>({
       if (!back) throw refuse("That can no longer be taken back.", "not_found");
       d.spent = token;
       let renumbered = "", made = 0;
+      const lost: string[] = [];
       const free = d.book.next === back.next.now, quotes = readBack(back.quotes), all = await Quotes.open(ctx, d).catch((e: unknown) => { if (quotes) throw e; return null; });
       for (const { id, was, rev } of back.invoices) {
         const inv = await d.get(id);
@@ -321,7 +322,7 @@ export default defineWorker<Actions>({
           remove(d, inv);
           // The date of one that a repeating invoice made by itself stays done, or its draft would be there again at once.
           if (inv.repeat && !back.repeats) made++;
-          if (![...d.rows(), ...(all?.rows() ?? [])].some((r) => numberKey(r.client) === numberKey(inv.client.name))) d.clients = d.clients.filter((c) => numberKey(c.name) !== numberKey(inv.client.name));
+          lost.push(inv.client.name);
           continue;
         }
         const clash = inv ? null : clashes(was, all, d.rows());
@@ -331,14 +332,17 @@ export default defineWorker<Actions>({
         if (number !== was.number) renumbered = `${was.number} is in use now, so it came back as ${number}.`;
         d.put({ ...was, number, ...(inv?.out || was.out ? { out: true } : {}) }, number === was.number ? was.rev : undefined);
       }
-      await undoRepeats(d, back);
+      const repeats = await undoRepeats(d, back);
+      lost.push(...repeats.lost);
       if (free) d.book.next = back.next.was;
       if (quotes && all) {
         renumbered ||= await all.takeBack(quotes);
-        // A client who was only on the quote that went is not kept.
-        for (const { id, was } of quotes.list) { const name = was ? "" : all.lost(id); if (name && ![...d.rows(), ...all.rows()].some((r) => numberKey(r.client) === numberKey(name))) d.clients = d.clients.filter((c) => numberKey(c.name) !== numberKey(name)); }
+        lost.push(...quotes.list.flatMap(({ id, was }) => (was ? [] : [all.lost(id)])));
         all.write();
       }
+      // A client who was only on what went is not kept. One who is on an invoice, a quote or a repeating invoice stays.
+      const inUse = new Set([...d.rows(), ...(all?.rows() ?? []), ...repeats.rows].map((r) => numberKey(r.client))), unused = new Set(lost.map(numberKey).filter((n) => !inUse.has(n)));
+      if (unused.size) d.clients = d.clients.filter((c) => !unused.has(numberKey(c.name)));
       if (back.setup) { const { next, ...setup } = back.setup; Object.assign(d.book, setup); if (free) d.book.next = next; }
       if (back.client && !d.clients.some((c) => c.id === back.client?.id)) d.clients = [...d.clients, back.client];
       d.settleNext();

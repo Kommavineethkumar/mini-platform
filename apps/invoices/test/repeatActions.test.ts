@@ -35,6 +35,27 @@ const only = async () => { const [r] = (await list()).repeats; if (!r) throw new
 const invoices = async (): Promise<string[]> => (await run("invoices.list.v1", { limit: 500 })).invoices.map((i) => `${i.date} ${i.state}`).sort();
 const undo = (d: { undo: { input: { change: string } } | null }) => run("invoices.undo.v1", d.undo?.input ?? { change: "" });
 
+const clients = async (): Promise<string[]> => (await run("invoices.setup.v1", {})).clients.map((c) => c.name).sort();
+
+describe("who is kept as a client after an undo", () => {
+  it("keeps one who is still on a repeating invoice", async () => {
+    await save();
+    await undo(await run("invoices.create.v1", { client: "Tern Films", lines: LINES }));
+    await undo(await run("invoices.quote.create.v1", { client: "Tern Films", lines: LINES }));
+    expect(await clients()).toEqual(["Tern Films"]);
+    day(2027, 1, 1);
+    await undo(await make());
+    expect(await clients()).toEqual(["Tern Films"]);
+  });
+  it("keeps one who is still on a quote, and lets go of one who is on nothing", async () => {
+    const quote = await run("invoices.quote.create.v1", { client: "Lindgren", lines: LINES });
+    await undo(await save({ client: "Lindgren" }));
+    expect(await clients()).toEqual(["Lindgren"]);
+    await undo(quote);
+    expect(await clients()).toEqual([]);
+  });
+});
+
 describe("making drafts", () => {
   it("makes a draft on its date, with the next number and the words filled in, and never marks it as sent", async () => {
     const r = await save({ dueDays: 7 });
@@ -56,6 +77,13 @@ describe("making drafts", () => {
     expect(await invoices()).toEqual([]);
     expect((await list()).repeats).toEqual([]);
     expect((await run("invoices.setup.v1", {})).clients).toEqual([]);
+  });
+  it("offers nothing to take back when the missed dates were made from another window meanwhile", async () => {
+    const r = await save({ unit: "week" });
+    day(2027, 3, 20);
+    const id = r.repeat.id, [first, second] = [await make({ id, missed: "all" }), await make({ id, missed: "all" })];
+    expect(first.made.length).toBe(12);
+    expect(second).toMatchObject({ message: "No draft is due.", made: [], undo: null });
   });
   it("makes one for each date that was missed, and asks above a sensible number", async () => {
     await save({ unit: "week", first: "2027-01-04" });
