@@ -1,0 +1,80 @@
+/* A profile: somebody's time of day, a few words, and what they can help with. The form that fills it in is below. */
+.pt-prof { display: flex; flex-direction: column; gap: var(--sp-4); }
+/* The time panel takes the light of the hour it is there: a warm wash by day, the accent's at the ends of it, a deeper one at night. */
+.pt-prof-time {
+  --pt-sky: var(--warn);
+  display: flex; flex-direction: column; gap: var(--sp-25);
+  padding: var(--sp-3) var(--sp-4) var(--sp-3);
+  border: 1px solid color-mix(in srgb, var(--pt-sky) 24%, var(--hair));
+  border-radius: var(--r-xl);
+  background: radial-gradient(120% 150% at 0% 0%, color-mix(in srgb, var(--pt-sky) 20%, transparent), transparent 62%), var(--raised);
+}
+.pt-prof-time[data-sky="dawn"], .pt-prof-time[data-sky="dusk"] { --pt-sky: color-mix(in srgb, var(--warn) 55%, var(--danger)); }
+.pt-prof-time[data-sky="night"] { --pt-sky: var(--accent); }
+.pt-prof-clock { display: flex; align-items: center; gap: var(--sp-3); }
+.pt-prof-sky { display: grid; place-items: center; flex: none; width: 38px; height: 38px; border-radius: var(--r-round); color: var(--ink); background: color-mix(in srgb, var(--pt-sky) 26%, transparent); }
+.pt-prof-when { min-width: 0; }
+.pt-prof-big { font-size: calc(var(--fs-lg) * 1.35); font-weight: var(--fw-semibold); line-height: var(--lh-tight); letter-spacing: var(--tracking-tight); }
+.pt-prof-place { font-size: var(--fs-sm); color: var(--muted); overflow-wrap: anywhere; }
+.pt-prof-state { display: inline-flex; align-self: flex-start; align-items: center; gap: var(--sp-15); max-width: 100%; box-sizing: border-box; padding: var(--sp-1) var(--sp-25); border-radius: var(--r-pill); background: var(--fill2); color: var(--ink); font-size: var(--fs-sm); font-weight: var(--fw-medium); }
+.pt-prof-state > svg { flex: none; }
+.pt-prof-state[data-in] { background: var(--ok-wash); color: var(--ok-ink); }
+.pt-prof-hours { font-size: var(--fs-meta); color: var(--muted); }
+
+/* One day from midnight to midnight. */
+.pt-prof-track { position: relative; height: 10px; border-radius: var(--r-pill); background: var(--fill2); }
+.pt-prof-band { position: absolute; inset-block: 0; border-radius: var(--r-pill); background: color-mix(in srgb, var(--ok) 62%, transparent); }
+.pt-prof-track[data-off] .pt-prof-band { background: none; outline: 1.5px solid color-mix(in srgb, var(--ink) 30%, transparent); outline-offset: -1.5px; }
+.pt-prof-now { position: absolute; top: -4px; width: 4px; height: 18px; margin-inline-start: calc(var(--sp-05) * -1); border-radius: var(--r-pill); background: var(--ink); outline: 2px solid var(--raised); }
+.pt-prof-ticks { display: flex; justify-content: space-between; align-items: center; margin-top: var(--sp-15); font-size: var(--fs-micro); line-height: 1; color: var(--muted); font-variant-numeric: tabular-nums; }
+
+.pt-prof-about { margin: 0; font-size: var(--fs-body); line-height: var(--lh); white-space: pre-wrap; overflow-wrap: anywhere; }
+.pt-prof-part h3 { margin: 0 0 var(--sp-15); font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--muted); }
+.pt-prof-tags { display: flex; flex-wrap: wrap; gap: var(--sp-15); margin: 0; padding: 0; list-style: none; }
+.pt-prof-tag { display: inline-flex; align-items: center; max-width: 100%; box-sizing: border-box; padding: var(--sp-1) var(--sp-25); border-radius: var(--r-pill); background: color-mix(in srgb, var(--accent) 11%, transparent); color: var(--ink); font-size: var(--fs-sm); line-height: 1.35; overflow-wrap: anywhere; }
+.pt-prof-part:last-child .pt-prof-tag { background: var(--fill2); }
+
+/* In the list of people. */
+.pt-people-bar > .portal-searchbox { flex: 1 1 240px; max-width: 340px; }
+.pt-prof-cell { display: flex; flex-direction: column; line-height: 1.3; }
+.pt-prof-dot { display: inline-flex; align-items: center; gap: var(--sp-1); font-size: var(--fs-meta); color: var(--muted); white-space: nowrap; }
+.pt-prof-dot::before { content: ""; box-sizing: border-box; width: 7px; height: 7px; flex: none; border: 1.5px solid currentColor; border-radius: var(--r-round); }
+.pt-prof-dot[data-in] { color: var(--ok-ink); }
+.pt-prof-dot[data-in]::before { background: currentColor; }
+.pt-prof-few { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); max-width: 34ch; }
+.pt-prof-few .pt-prof-tag { padding: var(--sp-05) var(--sp-2); font-size: var(--fs-meta); }
+/* What the search was about: a line around it and heavier words, so it does not rest on the colour. */
+.pt-prof-few .pt-prof-tag[data-found] { outline: 1.5px solid var(--accent); outline-offset: -1.5px; font-weight: var(--fw-semibold); }
+.pt-prof-why { display: block; font-size: var(--fs-meta); color: var(--muted); overflow-wrap: anywhere; }
+
+/* The one invitation to fill in an empty profile. */
+.pt-prof-ask { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); margin-bottom: var(--sp-3); padding: var(--sp-25) var(--sp-3) var(--sp-25) var(--sp-4); border: 1px solid var(--hair); border-radius: var(--r-xl); background: radial-gradient(90% 200% at 0% 0%, color-mix(in srgb, var(--accent) 12%, transparent), transparent 70%), var(--raised); }
+.pt-prof-ask > div { flex: 1 1 16rem; min-width: 0; }
+.pt-prof-ask strong { display: block; font-weight: var(--fw-semibold); }
+
+/* The form. */
+.pt-prof-form { display: flex; flex-direction: column; gap: var(--sp-4); }
+.pt-prof-when-form { display: flex; flex-direction: column; gap: var(--sp-3); }
+.pt-prof-hours-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--sp-2) var(--sp-3); }
+.pt-prof-hours-row > div { flex: 0 1 140px; }
+.pt-pick-box { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); min-height: var(--row); box-sizing: border-box; padding: var(--sp-1) var(--sp-15); border-radius: var(--r-md); background: var(--field); box-shadow: inset 0 0 0 1px var(--hair2); cursor: text; }
+.pt-pick-box:focus-within { outline: 2px solid var(--focus-ring); }
+.pt-pick-box[data-full] { cursor: default; }
+.pt-pick-box input[type="text"], .pt-pick-box input[type="text"]:is(:hover, :focus, :focus-visible) { flex: 1 1 9rem; min-width: 0; min-height: 24px; padding: 0 var(--sp-1); border: 0; outline: 0; box-shadow: none; background: none; color: inherit; font: inherit; font-size: var(--fs-body); }
+.pt-pick-box input::placeholder { color: var(--muted); }
+.pt-pick-tag { gap: var(--sp-1); padding-block: var(--sp-05); padding-inline-end: var(--sp-05); }
+.pt-pick-tag button { display: grid; place-items: center; flex: none; width: 20px; height: 20px; padding: 0; border: 0; border-radius: var(--r-round); background: none; color: var(--muted); }
+.pt-pick-tag button:hover { background: var(--fill2); color: var(--ink); }
+.pt-pick-tag button:focus-visible { outline: 2px solid var(--focus-ring); }
+.pt-pick-list { display: flex; flex-wrap: wrap; gap: var(--sp-15); margin-top: var(--sp-15); }
+.pt-pick-list[hidden] { display: none; }
+.pt-pick-one { padding: var(--sp-1) var(--sp-25); border-radius: var(--r-pill); box-shadow: inset 0 0 0 1px var(--hair2); font-size: var(--fs-sm); line-height: 1.35; cursor: default; }
+.pt-pick-one:hover { background: var(--hover); }
+.pt-pick-one[aria-selected="true"] { background: var(--sel); outline: 1.5px solid var(--accent); outline-offset: -1.5px; }
+
+@media (forced-colors: active) {
+  .pt-prof-band { background: Highlight; }
+  .pt-prof-now { background: CanvasText; }
+  .pt-pick-box:focus-within { outline: 2px solid Highlight; }
+  .pt-pick-one[aria-selected="true"] { outline: 2px solid Highlight; }
+}

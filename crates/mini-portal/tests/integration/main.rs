@@ -68,6 +68,7 @@ mod policy_preview;
 mod portfolio;
 mod private_catalog;
 mod project_access;
+mod profiles;
 mod project_access_request;
 mod project_management;
 mod project_search;
