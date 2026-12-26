@@ -240,12 +240,12 @@ it("each workspace has its own", async () => {
   expect(m.mem.get(PARTS_KEY)).toEqual({ a: "evening" });
 });
 
-it("beside Only what changed, Wrap up and Look closer: a waiting tile is not compared, and one card, one line, three controls", async () => {
+it("beside Only what changed, Wrap up and Look closer: a waiting tile is not compared, and one card, one line, four controls", async () => {
   vi.setSystemTime(at(16, 30));
   const m = await mount({ settings: { ...ON, labsCalmboard: true, labsWrapup: true, labsLookcloser: true }, parts: { a: "evening", b: "day" } });
   await vi.waitFor(() => expect(root.querySelector('[data-testid="wrapup"]')).not.toBeNull());
   await press("Only what changed");
-  expect([...root.querySelectorAll(".bar button")]).toHaveLength(3);
+  expect([...root.querySelectorAll(".bar button")]).toHaveLength(4);
   expect(line()).toContain("1 more for the evening");
   const away = async (from: number, to: number) => { vi.setSystemTime(from); await act(async () => { m.store.setHidden("t", true); }); vi.setSystemTime(to); await act(async () => { m.store.setHidden("t", false); }); await settle(); };
   await away(at(16, 40), at(17, 5));

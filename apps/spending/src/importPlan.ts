@@ -34,15 +34,24 @@ export interface Plan {
  * may become categories, when that was decided for the whole of it before (an import is written in steps).
  */
 export function planImport(given: FileRead | readonly FileRead[], kept: readonly Entry[], book: Book, learned: Learned, allow?: ReadonlySet<string>): Plan {
-  type Known = Pick<Entry, "date" | "amount" | "back" | "what" | "src" | "ref">;
+  type Known = Pick<Entry, "date" | "amount" | "back" | "what" | "src" | "ref" | "part">;
   const files = "rows" in given ? [given] : given;
   let count = 0;
   const marks = new Map<string, number[]>(), refs = new Map<string, number[]>();
   const put = (map: Map<string, number[]>, key: string, i: number): void => { const at = map.get(key); if (at) at.push(i); else map.set(key, [i]); };
+  // The parts of an entry that was split stand together for the one row it came from, however many of them are left. Only a file Spending
+  // made itself, after the split, has the parts as rows: a bank's row of a part's amount is another payment.
+  const splits = new Map<string, number>(), parts = new Map<string, number[]>();
   const note = (e: Known): void => {
-    const i = count++;
-    for (const mark of new Set([markOf(e, book.cash), ...(e.src ? [e.src] : [])])) put(marks, mark, i);
-    if (e.ref) put(refs, `${e.ref}|${e.amount}`, i);
+    const known = e.part && splits.get(e.part.id), i = known ?? count++;
+    if (e.part) {
+      splits.set(e.part.id, i);
+      put(parts, markOf(e, book.cash), count++);
+      if (e.part.whole) put(marks, markOf({ date: e.date, amount: e.part.of, back: e.back, what: e.part.whole.what }, book.cash), i);
+      if (known !== undefined) return;
+    }
+    for (const mark of new Set([...(e.part ? [] : [markOf(e, book.cash)]), ...(e.src ? [e.src] : [])])) put(marks, mark, i);
+    if (e.ref) put(refs, `${e.ref}|${e.part?.of ?? e.amount}`, i);
   };
   kept.forEach(note);
 
@@ -53,7 +62,10 @@ export function planImport(given: FileRead | readonly FileRead[], kept: readonly
     const take = (at: readonly number[] | undefined): boolean => { const i = at?.find((x) => !used.has(x)); if (i !== undefined) used.add(i); return i !== undefined; };
     // The bank's ids first, for the whole file: they still fit when the words changed, and then leave the marks to the other rows.
     for (const row of file.rows) if (row.ref && take(refs.get(`${row.ref}|${row.amount}`))) here.add(row);
-    for (const row of file.rows) if (!here.has(row) && take(marks.get(markOf({ ...row, back: row.back ? true : undefined }, book.cash)))) here.add(row);
+    for (const row of file.rows) {
+      const mark = here.has(row) ? null : markOf({ ...row, back: row.back ? true : undefined }, book.cash);
+      if (mark !== null && (take(marks.get(mark)) || (file.own && take(parts.get(mark))))) here.add(row);
+    }
     plan.known += here.size;
     for (const row of file.rows) {
       if (here.has(row)) continue;
