@@ -89,6 +89,7 @@ export const SHORTCUTS: readonly { keys: string; label: string; group: string }[
   { keys: "escape", label: "Close find", group: "Find in this chat" },
   { keys: "enter", label: "Open the first match", group: "Search chats" },
   { keys: "down", label: "Go to the list (Up from its first row goes back)", group: "Search chats" },
+  { keys: "mod+shift+u", label: "Highlight the words you selected in an answer", group: "This chat" },
   { keys: "mod+shift+a", label: "Quote the words you selected in the message box", group: "This chat" },
   { keys: "@", label: "Mention a bot, skill, memory or file", group: "Message box" },
 ];
@@ -154,6 +155,7 @@ export function paletteCommands(c: Controller, s: UiState, o: { onTasks?: () => 
   if (typeof c.toggleFollowRemote === "function") {
     out.push({ id: "remote.follow", label: s.followRemote !== false ? "Stop following chats started from another device" : "Follow chats started from another device", group: "Workspace", icon: "sync", words: "switch remote prompt phone another device open here", run: () => c.toggleFollowRemote() });
   }
+  if (s.convs.length) out.push({ id: "highlights", label: "Open highlights", group: "Workspace", icon: "edit", words: "marked passages notes tags quotes colour color kept saved pinned", run: () => c.set({ goPage: "highlights" }) });
   if (conv) out.push({ id: "chat.find", label: "Find in this chat", group: "This chat", icon: "search", keys: "mod+f", words: "search messages answers text", run: () => openFindInChat() });
   out.push({ id: "shortcuts", label: "Keyboard shortcuts", group: "Workspace", icon: "keyboard", keys: "mod+/", run: () => c.toggleShortcuts(true) });
   const preset = chatModeOf(s.interactionMode, s.mode);
