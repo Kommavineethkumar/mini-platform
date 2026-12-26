@@ -112,8 +112,10 @@ export function App() {
     <main class="texttools mini-root" ref={root}>
       <header class="head">
         <h1 class="mini-home-figure">Text tools</h1>
-        <Segmented label="What to do" value={tab} onChange={setTab} items={[{ value: "change", label: "Change" }, { value: "compare", label: "Compare" }]} />
-        <IconButton icon="more" label="More" haspopup="menu" expanded={menu?.of === "more"} onClick={openMenu("more")} />
+        <div class="head-do">
+          <Segmented label="What to do" value={tab} onChange={setTab} items={[{ value: "change", label: "Change" }, { value: "compare", label: "Compare" }]} />
+          <IconButton icon="more" label="More" haspopup="menu" expanded={menu?.of === "more"} onClick={openMenu("more")} />
+        </div>
       </header>
       {error && <ErrorNote error={error} />}
       {tab === "compare" ? <CompareView before={text} after={after} onBefore={setText} onAfter={setAfter} onSwap={() => { setText(after); setAfter(text); }} /> : (

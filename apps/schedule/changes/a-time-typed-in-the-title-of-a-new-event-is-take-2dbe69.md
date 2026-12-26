@@ -1,0 +1,1 @@
+minor: A time typed in the title of a new event is taken over with Enter, on the day the form is for; the length is one press; Ctrl or Command with Enter saves from any field; leaving a new event can create it

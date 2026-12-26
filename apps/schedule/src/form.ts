@@ -153,6 +153,14 @@ export function startMoved(d: Pick<Draft, "start" | "end">, start: string, was =
   return { start, end: `${two(Math.floor(at / 60))}:${two(at % 60)}` };
 }
 
+/** The end of an event that starts then and lasts this many minutes, or null while the start is half typed. Past midnight it is the next day's. */
+export function endAfter(start: string, minutes: number): string | null {
+  const from = minuteOfInput(start);
+  if (from === null) return null;
+  const at = (from + minutes) % DAY_MINUTES;
+  return `${two(Math.floor(at / 60))}:${two(at % 60)}`;
+}
+
 /**
  * The people a comma-separated list names. Someone already known (a teammate here now, a person on another event)
  * keeps their id, also by a first name that only one of them has; a new name gets an id made from the name, so the same name is the

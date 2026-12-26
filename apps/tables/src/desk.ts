@@ -10,6 +10,7 @@ import { changesOf, fitsDraft, fitsMade, MAX_DRAFT_BYTES, type Draft, type Keep,
 import { EMPTY, fileNameOf, type Made, newKey, type Source } from "./made";
 import { answer, csvBytes, find, fits, holdsAnything, keep, type Making, newTable, openTable, order, pastedTable, read, rowsIn, runsOf, starters, withChanges, xlsxBytes, type Fix, countFilled, Work as Turns, usesOf, workTo } from "./parts";
 import { filtersTo, questionTo } from "./shifted";
+import { packLook, PLAIN, renamed, type Look } from "./views/look";
 import { keptBy, savedAs } from "./works";
 import { basename, folderOf, joinPath, requireTable, wrongKind } from "./policy";
 import { copyFailure, count, goneButKept, openFailure, saveFailure, type Failure } from "./words";
@@ -54,6 +55,8 @@ export interface SheetView extends SheetPlace, AskPlace {
   shape: Shape | undefined;
   /** The number of the last row the file had, by which its line of totals is known. */
   lastRow(): number;
+  /** How it is being looked at: as a table, or in one of the other views (views/registry.ts). */
+  look: Look;
   /** The widths the person gave the columns, while the file is open. */
   widths: (number | undefined)[];
   /** Where the table is to be scrolled to. Another object: go there now. */
@@ -278,7 +281,7 @@ export class Desk {
     if (again) return again;
     const v: SheetView = {
       base, shown: base, rows: [], sort: null, words: "", top: 0, left: 0, only: [], asked: null, chosen: null, was: [], hand: [], answer: null,
-      starters: null, talk: { words: "" }, shape: undefined, lastRow: () => (v.shape?.rows ? f.edits.placeOf(i, base.rows - 1) : base.rows - 1), widths: [], at: { top: 0, left: 0 }, before: {}, past: [], turn: "", spoken: "",
+      starters: null, talk: { words: "" }, shape: undefined, lastRow: () => (v.shape?.rows ? f.edits.placeOf(i, base.rows - 1) : base.rows - 1), widths: [], at: { top: 0, left: 0 }, before: {}, past: [], turn: "", spoken: "", look: PLAIN,
     };
     f.sheets.set(i, v);
     this.settle(v, at, `reckon:${f.id}:${i}`);
@@ -464,6 +467,22 @@ if (d.path === f.path || (this.find(d.path)?.status ?? "failed") !== "failed" ||
     if (!f || !v) return;
     v.sort = sort;
     this.arrange(v);
+    this.note(f);
+    this.tell();
+  }
+  /** Sees the sheet as a board, a calendar, ... or as the table again. The rows, their order and the conditions stay as they are. */
+  setLook(kind: string): void {
+    const f = this.front, v = this.view();
+    if (!f || !v || v.look.kind === kind) return;
+    v.look = { ...v.look, kind };
+    this.note(f);
+    this.tell();
+  }
+  /** Changes what the person chose in one view. A choice that is undefined goes. */
+  setChoices(kind: string, change: Record<string, unknown>): void {
+    const f = this.front, v = this.view();
+    if (!f || !v) return;
+    v.look = { ...v.look, sets: { ...v.look.sets, [kind]: Object.fromEntries(Object.entries({ ...v.look.sets[kind], ...change }).filter(([, x]) => x !== undefined)) } };
     this.note(f);
     this.tell();
   }
@@ -862,7 +881,7 @@ if (d.path === f.path || (this.find(d.path)?.status ?? "failed") !== "failed" ||
       const had = v.shown.rows, shape = f.edits.shape(i), was = v.shape, before = v.shown;
       v.shown = withChanges(v.base, f.edits.changed(i));
       const { rows } = v.shown;
-      if (shape !== was) { v.shape = shape; this.follow(v, was, had, before.columns.length); } else if (rows !== had) v.rows = [...v.rows.filter((r) => r < rows), ...all(rows).slice(had)];
+      if (shape !== was) { v.shape = shape; this.follow(v, was, had, before.columns.length, before); } else if (rows !== had) v.rows = [...v.rows.filter((r) => r < rows), ...all(rows).slice(had)];
       if (f.made || shape?.columns !== was?.columns) this.calmly(`starters:${f.id}:${i}`, rows <= QUICK_ROWS ? 60 : 300, () => { v.starters = holdsAnything(v.shown) ? starters(v.shown) : []; this.tell(); });
       if (!v.asked) continue;
       const again = () => { const chosen = v.chosen; this.reckon(v); if (chosen && !v.chosen) this.arrange(v); };
@@ -870,7 +889,7 @@ if (d.path === f.path || (this.find(d.path)?.status ?? "failed") !== "failed" ||
     }
   }
   /** Rows or columns came or went: the rows on screen, the order, the conditions and the question go by their places, which moved. */
-  private follow(v: SheetView, was: Shape | undefined, had: number, wide: number): void {
+  private follow(v: SheetView, was: Shape | undefined, had: number, wide: number, before: FileSheet): void {
     const { base } = v, now = v.shape, numbers = (s: Shape | undefined, n: number): Int32Array => rowsIn(s?.rows ?? [[0, n]]);
     if (was?.rows !== now?.rows || v.shown.rows !== had) {
       const old = numbers(was, had), next = numbers(now, v.shown.rows), place = new Map<number, number>();
@@ -889,6 +908,7 @@ if (d.path === f.path || (this.find(d.path)?.status ?? "failed") !== "failed" ||
     // The questions before this one speak of columns by where they stood.
     v.past = []; v.turn = "";
     v.widths = next.map((id) => v.widths[old.indexOf(id)]);
+    v.look = renamed(v.look, before, v.shown, to);
     const kept = v.only.length;
     v.only = filtersTo(v.only, to); v.hand = filtersTo(v.hand, to); v.was = filtersTo(v.was, to);
     const asked = v.asked && questionTo(v.asked, to);
@@ -932,7 +952,7 @@ if (d.path === f.path || (this.find(d.path)?.status ?? "failed") !== "failed" ||
   }
   private recentOf(f: OpenFile): Recent {
     const places: Record<string, SheetPlace> = { ...this.places.get(f) };
-    for (const [i, v] of f.sheets) { const ask = packAsk(v.shown, v); places[i] = { sort: v.sort, words: v.words, top: v.top, left: v.left, ...(ask ? { ask } : {}) }; }
+    for (const [i, v] of f.sheets) { const ask = packAsk(v.shown, v); places[i] = { sort: v.sort, words: v.words, top: v.top, left: v.left, ...(ask ? { ask } : {}), ...(packLook(v.look) ? { look: v.look } : {}) }; }
     const unsaved = this.unsaved(f) || (this.aside.has(f) ? changesOf(this.aside.get(f) as Draft) : 0);
     return { path: f.path, at: f.usedAt, sheet: f.sheet, places, ...(unsaved ? { unsaved } : {}) };
   }
