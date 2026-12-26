@@ -15,7 +15,8 @@ import { api } from "../../api/client";
 import { appById, apps, hooks, islandEntries, paletteOpen, sidebarMode, sidebarWidth, toast, winH, winW } from "../../state/store";
 import { ISLAND_ID, VOICE_ID, VOICE_ISLAND_ID, takeoverApp, voiceCommandApp, voiceSessionApp } from "../../state/island";
 import { occlude, postDesktop, whenOcclusionReady } from "../../state/occlusion";
-import { activityNow, activityState, buildPresented, routeAct } from "../../state/islandActivities";
+import { activityState, routeAct } from "../../state/islandActivities";
+import { bandNow } from "../../state/islandPresented";
 import { audienceContext } from "../../state/audience";
 import { canStartTimers } from "../../state/reminderTimers";
 import { effectiveLook } from "../../state/glass";
@@ -183,15 +184,15 @@ export function IslandHost() {
       // waiting request that may be answered in place carries its cells with Deny and a guarded Approve (./tideIslandApp.ts),
       // and the Needs you entry says how long it has waited and when it expires once that is near (./tideIslandWait.ts), and
       // offers Go to the pane the request came from when it is on screen and not in front (./tideIslandGoTo.ts).
-      const items = tideWaitItems(tideGoToItems(tideAnswerItems([...buildPresented(activityState.value, islandEntries.value, nameOf, activityNow.value, audienceContext.value), ...islandSettled()])));
+      const items = tideWaitItems(tideGoToItems(tideAnswerItems([...bandNow(), ...islandSettled()])));
       // `hold`: One island as a controller (labs.islandcc) is on, so a press and hold on the app's pill opens the control centre.
-      post(host, { type: "island.state", v: 1, now: Date.now(), items, reduceMotion: reduced(), hold: labIslandControls.peek(), timers: canStartTimers.peek() });
+      post(host, { type: "island.state", v: 1, now: Date.now(), items, reduceMotion: reduced(), hold: labIslandControls.peek(), timers: canStartTimers.peek(), place: true });
       noteTidePushed();
     };
     let lastSig = "";
     const stopSettled = watchSettledExpiry();
     const stopState = effect(() => {
-      const items = tideWaitItems(tideGoToItems(tideAnswerItems([...buildPresented(activityState.value, islandEntries.value, nameOf, activityNow.value, audienceContext.value), ...islandSettled()])));
+      const items = tideWaitItems(tideGoToItems(tideAnswerItems([...bandNow(), ...islandSettled()])));
       // The presenter is in it: what was pushed before the app took the island over went nowhere, so it is told again.
       const sig = `${presenter.value}${labIslandControls.value ? 1 : 0}${canStartTimers.value ? 1 : 0}${JSON.stringify(items)}`;
       if (sig === lastSig) return;

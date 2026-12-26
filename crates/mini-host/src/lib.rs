@@ -138,6 +138,7 @@ pub mod usage; // AK10: local usage counters for widget suggestions
 #[cfg(feature = "caps")]
 mod vaultkeys;
 pub mod vibe; // the vibe check of an app that is shared (docs/design/builder-styles.md)
+pub mod webapi; // the capability `web.api`: websites as APIs for any app, with the person's sign-in and their yes (CONTRACT § 3.20)
 pub mod webdata; // the capability `web.data`: rows from websites for any app, one yes for each source (CONTRACT § 3.19)
 pub mod widgetrt;
 pub mod widgets;
@@ -442,6 +443,7 @@ impl HostBuilder {
             together: Default::default(),
             app_sessions: Mutex::new(Default::default()),
             net_asks: Default::default(),
+            webapi: Default::default(),
             webdata: Default::default(),
             task_owners: Mutex::new(Default::default()),
             guest_sessions: Mutex::new(Default::default()),
@@ -736,6 +738,8 @@ impl Host {
         widgetrt::spawn(state.clone(), stop_rx.clone());
         // Proactive top-bar activities (AK18): triggers on the event stream start ordinary island activities.
         proactive::spawn(state.clone(), stop_rx.clone());
+        // The live entries (CONTRACT § 3.11): what an earlier Mini kept comes back, and what changes is written.
+        live_entries::spawn(state.clone(), stop_rx.clone());
         // Services and background tasks (AK11): triggers, within their budgets, while Mini is alive.
         bgwork::spawn(state.clone(), stop_rx.clone());
         // Personal boards' bot work (botwork.rs): Team board's driver, woken when a local workspace's board changes.

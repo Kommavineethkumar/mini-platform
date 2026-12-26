@@ -235,7 +235,7 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 .ed .cm-host { position: absolute; inset: 0; }
 .ed .cm-host.off { display: none; }
 .ed .cm-editor { height: 100%; }
-.ed .cm-editor .cm-scroller { font-family: var(--mono); }
+.ed .cm-editor .cm-scroller { font-family: var(--code-font, var(--mono)); }
 /* Gravity (labs): the line a pinned file's place goes back to, lit for a moment (placeLight.ts, placeLitField.ts). */
 .ed .cm-editor .cm-line.cm-place-lit { background: var(--warn-wash); box-shadow: inset 2px 0 0 var(--warn); /* style-ok: a 2px edge mark on the lit line, as Notes draws its lit box */ }
 .ed .cm-editor .cm-line.cm-place-lit-out { background: transparent; box-shadow: none; }
@@ -821,3 +821,13 @@ body { overflow: hidden; background: var(--ground); color: var(--ink); -webkit-f
 @container (max-width: 42em) { .ed .status:has(.ed-branch, .ed-lastrun, .ed-run[data-phase]) :is(.sb.pick, .sb.unsaved .kbd) { display: none; } }
 @container (max-width: 36em) { .ed .status:has(.ed-branch):has(.ed-lastrun, .ed-run[data-phase]) > .sb.num { display: none; } }
 @container (max-width: 30em) { .ed .status:has(.ed-branch):has(.ed-lastrun, .ed-run[data-phase]) > .sb.saved { display: none; } }
+
+/* Focus reading (codelook/): what is around the part steps back, and comes nearer under the pointer. */
+.ed .cm-away { opacity: .3; }
+.ed .cm-content:hover .cm-away:hover { opacity: .75; }
+.ed.reading .cm-over { visibility: hidden; }
+.ed.reading .cm-editor:has(> .cm-over:not([hidden])) .cm-scroller { margin-right: 0; }
+.ed.reading .cm-host:has(.cm-over) ~ .sel-actions { margin-right: 0; bottom: calc(var(--sp-6) * 2); }
+.ed .reading-pill { position: absolute; right: var(--sp-4); bottom: var(--sp-4); z-index: 14; /* style-ok: over the text, under what comes up for a selection */ display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-1) var(--sp-1) var(--sp-1) var(--sp-3); border-radius: var(--r-pill); background: var(--pop); color: var(--ink2); font-size: var(--fs-sm); box-shadow: var(--sh-pop); }
+@media (prefers-reduced-motion: no-preference) { :root:not([data-motion="reduced"]) .ed.reading .cm-line { transition: opacity var(--dur-base) var(--ease); } }
+@media (forced-colors: active) { .ed .cm-away { opacity: 1; color: GrayText; } }

@@ -19,7 +19,7 @@ const SAVE_MS = 600;
 
 export interface TitlePageProps {
   row: Row; today: string; /** The person's own lists, all of them. */ lists: readonly OwnList[];
-  onMove: (row: Row, to: State, stopped?: boolean) => void; onNext: (row: Row, season?: boolean) => void; onEdit: (row: Row) => void; onDelete: (row: Row) => void; onCopy: (row: Row) => void; onSchedule: (row: Row) => void; /** "Remind me": one reminder of Mini's own that opens this title again. */ onRemind: (row: Row) => void; /** It was given back. */ onBack: (row: Row) => void;
+  onMove: (row: Row, to: State, stopped?: boolean) => void; onNext: (row: Row, season?: boolean) => void; onEdit: (row: Row) => void; onDelete: (row: Row) => void; onCopy: (row: Row) => void; onSchedule: (row: Row) => void; /** "Remind me": one reminder of Mini's own that opens this title again. */ onRemind: (row: Row) => void; /** "Up next": put first or last there, or taken out. */ onUpNext: (row: Row, to: "first" | "last" | "off") => void; /** It was given back. */ onBack: (row: Row) => void;
   /** Kept without a word: what was typed is its own sign. */
   onKeep: (row: Row, fields: Details & Dates) => Promise<void>;
   say: (text: string, undo?: Undo | null) => void;
@@ -83,7 +83,7 @@ function stateText(r: Row, today: string): string {
   return `${r.stopped ? "Stopped halfway" : STATE_WORD.finished}${r.ended ? ` ${r.ended === today ? "today" : fullDate(r.ended)}` : ""}${r.stopped && r.at ? `, at ${r.at.toLowerCase()}` : ""}`;
 }
 
-export function TitlePage({ row, today, lists, onMove, onNext, onEdit, onDelete, onCopy, onSchedule, onRemind, onBack, onKeep, say }: TitlePageProps) {
+export function TitlePage({ row, today, lists, onMove, onNext, onEdit, onDelete, onCopy, onSchedule, onRemind, onUpNext, onBack, onKeep, say }: TitlePageProps) {
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null), page = useRef<HTMLDivElement>(null), acts = useRef<HTMLDivElement>(null);
   useKeepFocus(page);
   const step = row.state === "underway" ? stepWord(row) : undefined, pick = (what: () => void) => () => { setMenu(null); what(); };
@@ -121,6 +121,7 @@ export function TitlePage({ row, today, lists, onMove, onNext, onEdit, onDelete,
       {facts.length > 0 && <dl class="wr-facts">{facts.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>}
       {menu && <Popover x={menu.x} y={menu.y} width={MENU} label={`More for ${row.name}`} onClose={() => setMenu(null)}>
         <MenuItem icon="edit" onClick={pick(() => onEdit(row))}>Edit</MenuItem>
+        {row.state === "waiting" && !row.soon && (row.next ? <><MenuItem icon="up" onClick={pick(() => onUpNext(row, "first"))}>Put first in “Up next”</MenuItem><MenuItem icon="x" onClick={pick(() => onUpNext(row, "off"))}>Take out of “Up next”</MenuItem></> : <MenuItem icon="up" onClick={pick(() => onUpNext(row, "last"))}>Put up next</MenuItem>)}
         <MenuItem icon="copy" onClick={pick(() => onCopy(row))}>Copy to send to someone</MenuItem>
         <MenuItem icon="bell" onClick={pick(() => onRemind(row))}>Remind me about it…</MenuItem>
         {row.state === "underway" && row.kind === "series" && <MenuItem icon="right" onClick={pick(() => onNext(row, true))}>Next season</MenuItem>}

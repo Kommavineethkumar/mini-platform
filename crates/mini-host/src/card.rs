@@ -232,7 +232,7 @@ fn words_preview(text: &str) -> CardPreview {
     words_up_to(text, 280)
 }
 
-fn words_up_to(text: &str, max: usize) -> CardPreview {
+pub(crate) fn words_up_to(text: &str, max: usize) -> CardPreview {
     let turns = |c: char| matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}');
     let head: String = text.chars().take(max).map(|c| if turns(c) { '\u{fffd}' } else { c }).collect();
     let more = text.chars().count().saturating_sub(max) as u64;

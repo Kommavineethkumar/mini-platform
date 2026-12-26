@@ -176,6 +176,8 @@ export interface PointerHost {
 }
 
 export interface PointerApi {
+  /** K went down (the pointer draws with the laser until it comes up), or came up. */
+  laserHold(on: boolean): void;
   /** The stroke this person is drawing, for everybody else to see; null once it is on the board or given up. */
   sendInk(l: LiveInk | null, now: boolean): void;
   /** One input through the tool machine: the mode moves on and its effects are applied. */
@@ -284,9 +286,11 @@ export function usePointerInput(host: PointerHost): PointerApi {
   /** Laser (Labs): the stroke being drawn, the last stroke's number, and the timer that takes a finished trail down. */
   const stroke = useRef<{ pointer: number; st: Stroke } | null>(null);
   const strokeSeq = useRef(0);
+  /** K is held (useLaser.ts): the pointer draws without a press, and what it draws stays until K is let go. */
+  const laserHeld = useRef(false);
   const laserDone = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const laserSend = (l: LiveLaser | null, now: boolean) => {
-    const room = bindLive();
+  const laserSend = (to: LiveLaser | null, now: boolean) => {
+    const room = bindLive(), l = to && laserHeld.current ? { ...to, hold: true as const } : to;
     liveParts.current.laser = l;
     hostRef.current.laserEcho?.(l);
     if (now) sendLiveNow(room); else sendLiveThrottled(room);
@@ -326,11 +330,24 @@ export function usePointerInput(host: PointerHost): PointerApi {
       ids = ringed(cur.st.pts, candidates, (id) => layout.bounds(id as ShapeId));
     }
     laserSend(sendOf(cur.st, ids), true);
-    const s = cur.st.s;
+    laserLater(cur.st.s);
+  };
+  /** Takes stroke `s` down once it has faded for everyone. */
+  const laserLater = (s: number) => {
+    if (laserDone.current !== null) clearTimeout(laserDone.current);
     laserDone.current = setTimeout(() => {
       laserDone.current = null;
       if (!stroke.current && liveParts.current.laser?.s === s) laserSend(null, true);
     }, LASER_FADE_MS);
+  };
+  const laserHold = (on: boolean) => {
+    if (on === laserHeld.current) return;
+    laserHeld.current = on;
+    if (on) { if (!stroke.current && hoverAt.current && hostRef.current.mode.current.kind === "idle") laserStart(-1, hoverAt.current); return; }
+    if (stroke.current) { laserEnd(true); return; }
+    // Let go off the board: its last stroke ended as the pointer left, and is still kept.
+    const { hold, ...last } = liveParts.current.laser ?? { hold: undefined };
+    if (hold && "s" in last) { laserSend(last, true); laserLater(last.s); }
   };
   useEffect(() => () => { if (laserDone.current !== null) clearTimeout(laserDone.current); }, []);
   /** Follow along (Labs): the middle of my view and my zoom, sent a few times a second while it moves; null takes it down. */
@@ -606,7 +623,7 @@ export function usePointerInput(host: PointerHost): PointerApi {
   const toWorld = (p: Pt): Pt => { const v = hostRef.current.vpRef.current; return { x: v.x + p.x / v.zoom, y: v.y + p.y / v.zoom }; };
   const sendCursor = (cursor: { x: number; y: number } | null) => {
     // Off the board: no "+" stays lit.
-    if (cursor === null) { setSproutHot(null); setTurnHot(null); setBorrowHot(null); hoverAt.current = null; }
+    if (cursor === null) { setSproutHot(null); setTurnHot(null); setBorrowHot(null); hoverAt.current = null; if (laserHeld.current) stroke.current = null; }
     const room = hostRef.current.roomRef.current, ct = cursorThrottle.current;
     if (cursor === null || ct.room !== room) {
       if (ct.timer !== null) { clearTimeout(ct.timer); ct.timer = null; }
@@ -835,7 +852,7 @@ export function usePointerInput(host: PointerHost): PointerApi {
     // Comments to the Agent: no selecting or dragging; no mousedown either, so the canvas does not take focus back from the composer.
     if (annotating.current.picking && e.button === 0 && !spaceDown.current) { e.preventDefault(); setComposeFor(hitTest(layout, at.x, at.y, 3 / z)); return; }
     // Laser (Labs): a press draws a trail for everyone and does nothing else, on a board I can only read too.
-    if (hostRef.current.laserRef?.current && e.button === 0 && !spaceDown.current) { e.preventDefault(); activePointer.current = e.pointerId; laserStart(e.pointerId, at); return; }
+    if ((hostRef.current.laserRef?.current || laserHeld.current) && e.button === 0 && !spaceDown.current) { e.preventDefault(); activePointer.current = e.pointerId; if (!laserHeld.current || !stroke.current) laserStart(e.pointerId, at); return; }
     // Drawing by hand (ink/hands.ts). The other end of a pen that has one is an eraser, whatever is in hand.
     const { ink, readOnly } = hostRef.current, tool = toolRef.current, rubber = e.pointerType === "pen" && e.button === 5;
     if (e.pointerType === "pen") penHere.current = true;
@@ -888,7 +905,12 @@ export function usePointerInput(host: PointerHost): PointerApi {
     sendCursor({ x: Math.round(at.x), y: Math.round(at.y) });
     const m = mode.current;
     if (activePointer.current === e.pointerId) lastPoint.current = { at, screen };
-    if (stroke.current && stroke.current.pointer === e.pointerId) { strokeAdd(stroke.current.st, at); laserSend(sendOf(stroke.current.st), false); }
+    if (laserHeld.current) {
+      if (m.kind === "idle") {
+        if (!stroke.current) laserStart(e.pointerId, at);
+        else { strokeAdd(stroke.current.st, at); laserSend(sendOf(stroke.current.st), false); }
+      }
+    } else if (stroke.current && stroke.current.pointer === e.pointerId) { strokeAdd(stroke.current.st, at); laserSend(sendOf(stroke.current.st), false); }
     // The board was replaced or changed under the pen: the stroke goes with it.
     if (m.kind !== "inking") hostRef.current.ink?.cancel();
     if (m.kind === "inking") { if (activePointer.current === e.pointerId) hostRef.current.ink?.move(pressesOf(e), e.shiftKey); return; }
@@ -905,7 +927,7 @@ export function usePointerInput(host: PointerHost): PointerApi {
     setMeasureHot(at, e.altKey);
     const turning = free && !grip && !sprouting ? turnUnder(at, e.pointerType === "touch" || e.pointerType === "pen") : null;
     setTurnHot(turning);
-    const cursor = hostRef.current.laserRef?.current ? "crosshair" : grip ? handleCursor(grip.handle, grip.rot) : now.kind === "panning" || now.kind === "turning" || (now.kind === "labelling" && now.moved) || (pulls && now.kind === "connecting") ? "grabbing" : borrowing || (now.kind === "dragging" && now.copy) ? "copy" : now.kind === "dragging" && now.moved ? "move" : sprouting ? "pointer" : turning || pulls || spaceDown.current ? "grab" : "";
+    const cursor = hostRef.current.laserRef?.current || laserHeld.current ? "crosshair" : grip ? handleCursor(grip.handle, grip.rot) : now.kind === "panning" || now.kind === "turning" || (now.kind === "labelling" && now.moved) || (pulls && now.kind === "connecting") ? "grabbing" : borrowing || (now.kind === "dragging" && now.copy) ? "copy" : now.kind === "dragging" && now.moved ? "move" : sprouting ? "pointer" : turning || pulls || spaceDown.current ? "grab" : "";
     // The shape a press would select is outlined faintly; not for a finger, nor while something else is under the pointer.
     const bare = free && !cursor && e.pointerType !== "touch" && !annotating.current.picking;
     const over = bare ? shapeAt(at) : null;
@@ -1005,7 +1027,8 @@ export function usePointerInput(host: PointerHost): PointerApi {
     if (activePointer.current !== e.pointerId) return;
     // The browser then releases capture normally; that follow-on event must not cancel the result.
     activePointer.current = null;
-    if (stroke.current) { laserEnd(true); return; }
+    if (laserHeld.current && hostRef.current.mode.current.kind === "idle") return;
+    if (stroke.current && !laserHeld.current) { laserEnd(true); return; }
     const { mode, store, canvasRef } = hostRef.current;
     if (mode.current.kind === "inking") { mode.current = { kind: "idle" }; hostRef.current.ink?.up(); return; }
     hostRef.current.ink?.cancel();
@@ -1025,7 +1048,8 @@ export function usePointerInput(host: PointerHost): PointerApi {
     if (e.pointerType === "touch" && touchUp(e)) return;
     if (activePointer.current !== e.pointerId) return;
     activePointer.current = null;
-    if (stroke.current) { laserEnd(false); return; }
+    if (laserHeld.current && hostRef.current.mode.current.kind === "idle") return;
+    if (stroke.current && !laserHeld.current) { laserEnd(false); return; }
     const { mode, canvasRef } = hostRef.current;
     if (mode.current.kind !== "idle" && mode.current.kind !== "editingText") dispatch({ type: "cancel" });
     if (canvasRef.current) canvasRef.current.style.cursor = "";
@@ -1061,5 +1085,5 @@ export function usePointerInput(host: PointerHost): PointerApi {
     create("text", { x: at.x, y: at.y - (TEXT_SIZE * LINE) / 2, ...DEFAULT_SIZE.text });
   };
 
-  return { sendInk, dispatch, finishText, rename, keepRemovedText, local, under, sendCursor, present, say, shareView, spotlight, cheer, timer, vote, ballot, cell, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onDblClick };
+  return { laserHold, sendInk, dispatch, finishText, rename, keepRemovedText, local, under, sendCursor, present, say, shareView, spotlight, cheer, timer, vote, ballot, cell, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onDblClick };
 }

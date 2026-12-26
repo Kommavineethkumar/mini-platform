@@ -4,7 +4,7 @@ import { Icon } from "@mini/kit";
 import type { Filter } from "@mini/tables";
 import type { Desk, OpenFile, SheetView } from "../../desk";
 
-interface Back { sheet: number; was: Filter[]; words: string; now: string; from: string; chart: string }
+interface Back { sheet: number; was: Filter[]; words: string; /** The conditions and the words as they were set here, and how many columns there were: what the person changed since is theirs. */ now: string; found: string; wide: number; from: string; chart: string }
 const backs = new WeakMap<OpenFile, Back>();
 let came = "";
 /** The chart the person comes back to, once: the keyboard goes on there. */
@@ -16,16 +16,16 @@ export function showRows(desk: Desk, file: OpenFile, view: SheetView, only: Filt
   if (view.asked) desk.putAway();
   if (chart.all && words) desk.setWords("");
   desk.setOnly(only);
-  backs.set(file, { sheet: file.sheet, was, words, now: JSON.stringify(only), from: chart.name, chart: chart.id });
+  backs.set(file, { sheet: file.sheet, was, words, now: JSON.stringify(only), found: chart.all ? "" : words, wide: view.shown.columns.length, from: chart.name, chart: chart.id });
   desk.setLook("table");
   requestAnimationFrame(() => document.querySelector<HTMLElement>(".ch-back button")?.focus({ preventScroll: true }));
 }
 export function BackToCharts({ desk, file, view }: { desk: Desk; file: OpenFile; view: SheetView }) {
   const b = backs.get(file);
-  if (!b || b.sheet !== file.sheet || view.look.kind !== "table" || view.asked || JSON.stringify(view.only) !== b.now) return null;
+  if (!b || b.sheet !== file.sheet || view.look.kind !== "table" || view.asked || JSON.stringify(view.only) !== b.now || view.shown.columns.length !== b.wide) return null;
   return (
     <div class="ch-back">
-      <button type="button" class="btn sm" onClick={() => { backs.delete(file); came = b.chart; if (view.words !== b.words) desk.setWords(b.words); desk.setOnly(b.was); desk.setLook("charts"); }}><Icon name="left" size={12} /><span>Back to the charts</span></button>
+      <button type="button" class="btn sm" onClick={() => { backs.delete(file); came = b.chart; if (view.words === b.found) desk.setWords(b.words); desk.setOnly(b.was); desk.setLook("charts"); }}><Icon name="left" size={12} /><span>Back to the charts</span></button>
       <span>The rows of one part of <b>{b.from}</b></span>
     </div>
   );

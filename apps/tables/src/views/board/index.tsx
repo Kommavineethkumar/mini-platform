@@ -38,7 +38,7 @@ function Board({ by, been: b, ...p }: ViewProps & { by: number; been: Been }) {
   // ---- what is kept of the columns -----------------------------------------------------------------------------
   const named = lanes.filter((l) => l.key !== REST), order = named.map((l) => l.label);
   const keep = (change: Partial<Kept>) => onSet({ by: refOf(shown, by), per: keeping(shown, set.per, by, { order, ...change }) });
-  const pin = () => { if (colOf(shown, set.by) < 0 || order.join("\n") !== kept.order.join("\n")) keep({}); };
+  const pin = () => { if (colOf(shown, set.by) < 0 || order.join("\n") !== kept.order.join("\n")) desk.saved.pinned(p.file, () => keep({})); };
   const shift = (key: string, to: number) => {
     const from = named.findIndex((l) => l.key === key), next = [...order];
     if (from < 0 || to < 0 || to >= next.length || from === to) return;
@@ -90,7 +90,7 @@ function Board({ by, been: b, ...p }: ViewProps & { by: number; been: Been }) {
   const inMenu = menu && lanes.find((l) => l.key === menu.key), menuAt = menu ? named.findIndex((l) => l.key === menu.key) : -1;
   /** A value no row of the table has: only its column is left of it. */
   const unused = (key: string): boolean => { const code = codeOf(shown, by, key); return code < 0 || wordsOf(shown, by).counts[code] === 0; };
-  const bare = rows.length > 0 && named.length === 1 && !named[0].key;
+  const bare = !shown.rows || (rows.length > 0 && named.length === 1 && !named[0].key);
 
   return (
     <div ref={root} class="bd" onKeyDown={(e) => onKeys(e, root.current, { move, menu: (row, el) => { const r = el.getBoundingClientRect(); work.acts.menu(row, { x: r.left + 8, y: r.bottom }, el); } })}>
@@ -101,7 +101,7 @@ function Board({ by, been: b, ...p }: ViewProps & { by: number; been: Been }) {
         <button type="button" class="vb-pick" aria-haspopup="dialog" aria-expanded={!!choosing} title="Choose what the cards show" onClick={(e) => setChoosing(choosing ? undefined : under(e.currentTarget, 288))}><Icon name="sliders" size={14} /><span>Cards</span></button>
       </div>
       {work.line || (rest ? <div class="vb-say"><span>{column.name} has many different values. The most common ones have a column, and {count(rest.values ?? 0, "other")} {rest.values === 1 ? "is" : "are"} under Everything else.</span><button type="button" class="vb-link" onClick={(e) => setPicking(under(e.currentTarget, 240))}>Choose another column</button></div>
-        : bare ? <div class="vb-say"><span>{work.adds ? `No row has a ${column.name} yet. Start a column, then drag cards into it.` : `No row has a ${column.name} yet.`}</span></div> : null)}
+        : bare ? <div class="vb-say"><span>{!shown.rows ? (work.adds ? `There are no rows yet. ${named.length ? "Add a card to a column" : `Start a column for a ${column.name}, then add a card to it`}.` : "There are no rows yet.") : work.adds ? `No row has a ${column.name} yet. Start a column, then drag cards into it.` : `No row has a ${column.name} yet.`}</span></div> : null)}
       <div class="bd-lanes" data-scrolls="" data-lifted={carried === null ? undefined : carried < 0 ? "lane" : "card"}>
         {seen.map((l, n) => <Lane key={l.key} lane={l} n={n} shut={isShut(l.key)} sum={sums?.get(l.key)} hue={l.key && l.key !== REST ? hue(l.label) : null} grab={l.key !== REST && named.length > 1} takes={work.adds} adds={work.adds} deck={deck} acts={work.acts} held={work.held} movable={work.movable} extra={l.key === REST ? by : undefined}
           lanes={{ menu: (key, el) => setMenu({ key, at: under(el, 220), from: el }), open: (key) => fold(key, false), add: work.add }} />)}

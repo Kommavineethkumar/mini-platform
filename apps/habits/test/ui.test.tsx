@@ -586,7 +586,7 @@ describe("fewer steps", () => {
     expect((await list())[0]).toMatchObject({ status: "paused", pausedUntil: back(-3) });
     expect(document.body.textContent).toContain("Read is paused until Sunday 27 December.");
     await press("More for Read"); await press("Change when it starts again…");
-    expect((control("Start again on") as HTMLInputElement).value).toBe(back(-3));
+    expect((control("Start again on") as HTMLInputElement).value).toBe("27/12/2026");
     await type("Start again on", back(0)); await key("Enter");
     expect(document.querySelector("[role=dialog]")?.textContent).toContain("Choose a day that is still to come.");
     await press("Cancel"); if (document.body.textContent?.includes("Leave without saving?")) await press("Leave without saving");
