@@ -1012,7 +1012,7 @@ describe("the timeline view", () => {
     expect(host.querySelector(".tl")).toBeTruthy();
     expect(sdk.kv.get("teamboard.view.prj_1")).toEqual({ view: "timeline", sort: null });
     const tabs = [...host.querySelectorAll('[role="tablist"][aria-label="View"] button')].map((b) => b.textContent?.trim());
-    expect(tabs).toEqual(["Board", "Table", "Timeline", "Calendar"]);
+    expect(tabs).toEqual(["Board", "Table", "Timeline", "Calendar", "Insights"]);
     await key("v");
     expect(host.querySelector('.cal [data-day] [data-task="a1"], .cal .cal-tray [data-task]')).toBeTruthy();
     await key("v");

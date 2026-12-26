@@ -343,6 +343,8 @@ In Labs, off until you turn it on:
 
 - **Reply to a check-in:** Answer a teammate's check-in right under it, and turn a blocker into a task on the board with one press.
 - **Thanks and highlights:** Mark a finished line with a star, thank a teammate for it in a few words, or give a short answer like "Well done". Highlights gathers them by week or month to find, copy, or put in the week's summary. On your own it is a private record of good work.
+- **Goals:** Set a few goals for a month, a quarter or a year, each with what done looks like, who looks after it and a number, a percent, or done or not done. With a check-in you say in one step how a goal moved and how sure you are, and tie what you finished to it. A goal's page shows how it moved, what is in its way and when it was last talked about. The weekly check is now under More, beside the views.
+- **Calendar:** See who checked in on which day and how it went, a week or two at a time, or a month of your own. Press a day to read it with its replies, or a name to see what that person finished and what kept getting in the way. Copy or save the days you pick.
 - **What is in the way:** See every open blocker in the project in one list, say you are helping, or ask a teammate for help with yours.
 - **Go round together:** Go through everyone's check-ins as a team, one person at a time, with the same one on every screen.
 - **Check-in days:** Agree on the days and time for your team's check-ins and see how many are still to come. You can turn on a reminder for yourself, which is off at first.
@@ -636,6 +638,10 @@ New app. Add it from the Library.
 - **Keep the costs with the trip:** Open the Costs tab to start a group in Shared costs, add a cost, and see how you stand.
 - **Set up a trip in one request:** Tell the Agent where and when you go, and it sets up the trip with its plan, bookings, things to do and packing list.
 - **Your Schedule goes along:** When you change a shared trip's dates, its days on your Schedule change too. When a teammate changes them, the trip offers one button to update.
+- **Today, while you travel:** During a trip, see what is on now, what comes next, where you sleep tonight and how tomorrow starts.
+- **The days in a row:** See every day of the trip at a glance, press one to go to it, or drag something from the plan onto another day.
+- **Where you sleep:** See which nights have a place to stay, and add one for the nights that do not.
+- **Things at the same time:** A booking that overlaps with something else on the day says so.
 - **Call from a booking:** Press the phone number on a booking to call it.
 
 ### Chores

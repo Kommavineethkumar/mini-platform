@@ -8,12 +8,12 @@ use serde_json::{json, Value};
 
 pub struct VaultCap;
 
-fn vault_item_id(args: &Value) -> MiniResult<String> {
+pub(crate) fn vault_item_id(args: &Value) -> MiniResult<String> {
     let field = if args.get("id").is_some() { "id" } else { "itemId" };
     Ok(arg_str(args, field)?.to_string())
 }
 
-fn open_unlocked_vault(dir: &std::path::Path) -> MiniResult<Vault> {
+pub(crate) fn open_unlocked_vault(dir: &std::path::Path) -> MiniResult<Vault> {
     let vault = Vault::open(dir)?;
     if vault.status().locked {
         return Err(MiniError::forbidden("the vault is locked"));
@@ -38,13 +38,19 @@ impl Capability for VaultCap {
             "delete",
             "generatePassword",
             "checkPassword",
+            "deleted",
+            "restore",
+            "purge",
+            "earlier",
+            "putBack",
+            "forgetEarlier",
         ]
     }
     fn op_side_effect(&self, op: &str) -> SideEffect {
         match op {
-            "status" | "list" | "health" | "generatePassword" | "checkPassword" => SideEffect::None,
-            "create" | "saveLogin" => SideEffect::Local,
-            "delete" => SideEffect::Destructive,
+            "status" | "list" | "health" | "deleted" | "earlier" | "generatePassword" | "checkPassword" => SideEffect::None,
+            "create" | "saveLogin" | "restore" | "putBack" => SideEffect::Local,
+            "delete" | "purge" | "forgetEarlier" => SideEffect::Destructive,
             "fill" | "use" | "totpCode" => SideEffect::External,
             _ => SideEffect::External,
         }
@@ -157,6 +163,8 @@ impl Capability for VaultCap {
                         return Err(MiniError::forbidden("agents may not delete vault items"));
                     }
                     let id = vault_item_id(&call.args)?;
+                    // Asked for in so many words, or else it goes to Recently deleted.
+                    let forever = option_bool(&call.args, "forever", false)?;
                     let dir = call.env.profile_dir();
                     blocking(move || {
                         let vault = open_unlocked_vault(&dir)?;
@@ -165,10 +173,15 @@ impl Capability for VaultCap {
                         if item.kind == "portal_token" {
                             return Err(MiniError::forbidden("portal tokens are managed by the portal login flow"));
                         }
-                        vault.delete(&id)?;
+                        if forever {
+                            vault.delete(&id)?;
+                        } else {
+                            vault.trash(std::slice::from_ref(&id))?;
+                        }
                         Ok(json!({ "ok": true, "id": id }))
                     }).await.map(json)?
                 }
+                "deleted" | "restore" | "purge" | "earlier" | "putBack" | "forgetEarlier" => crate::vault_kept::call(call).await,
                 "fill" => {
                     let webview = arg_str(&call.args, "webviewId")?.to_string();
                     let item_id = arg_str(&call.args, "itemId")?.to_string();
@@ -285,7 +298,7 @@ fn save_login(vault: &Vault, site: String, username: String, password: String) -
     Ok(json!({ "status": "created", "item": meta_json(vault.create(item)?)? }))
 }
 
-fn option_bool(args: &Value, name: &str, default: bool) -> MiniResult<bool> {
+pub(crate) fn option_bool(args: &Value, name: &str, default: bool) -> MiniResult<bool> {
     match args.get(name) {
         None => Ok(default),
         Some(v) => v

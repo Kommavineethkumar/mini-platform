@@ -7,8 +7,9 @@ import { FOLDED_MAX } from "./rows";
 import { readSetup, type TableSetup } from "./tableSetup";
 import { readCalendar, type CalendarPrefs } from "./calendar";
 
-/** `week` is Labs (week.ts): offered, and shown, only while its switch is on. */
-export type ViewMode = "board" | "table" | "timeline" | "calendar" | "week";
+/** `week` is Labs (week.ts): offered, and shown, only while its switch is on. `insights` shows how the work goes (insights.ts) and no cards, so no
+ *  saved view is of that kind, and `v` does not stop there: it has a key of its own. */
+export type ViewMode = "board" | "table" | "timeline" | "calendar" | "week" | "insights";
 export const VIEW_ORDER: ViewMode[] = ["board", "table", "timeline", "calendar"];
 /** The view `v` switches to: board, table, timeline, calendar (and the week, while it is on), and round again. */
 export const nextView = (v: ViewMode, week = false): ViewMode => { const all: ViewMode[] = week ? [...VIEW_ORDER, "week"] : VIEW_ORDER; return all[(all.indexOf(v) + 1) % all.length] ?? "board"; };
@@ -24,6 +25,9 @@ export const DEFAULT_PREFS: ViewPrefs = { view: "board", sort: null };
 /** The view and sort are remembered per board: the workspace's own, or one project's. */
 export const prefsKey = (ctx: Pick<Ctx, "project">): string => `teamboard.view.${bare(ctx.project) || "workspace"}`;
 
+/** What a person chose in Insights: the time, what the work is shown by, and from when a task is counted. */
+export const insightsKey = (ctx: Pick<Ctx, "project">): string => `teamboard.insights.${bare(ctx.project) || "workspace"}`;
+
 /** Whatever was stored, read forgivingly: anything unexpected falls back to the board. */
 export function parsePrefs(raw: unknown): ViewPrefs {
   if (!raw || typeof raw !== "object") return { ...DEFAULT_PREFS };
@@ -31,7 +35,7 @@ export function parsePrefs(raw: unknown): ViewPrefs {
   const s = o.sort as { key?: unknown; dir?: unknown } | null | undefined;
   const sort: Sort | null = s && typeof s.key === "string" && s.key && (s.dir === "asc" || s.dir === "desc") ? { key: s.key, dir: s.dir } : null;
   const table = readSetup(o.table), calendar = readCalendar(o.calendar), look = parseLook(o.look), folded = Array.isArray(o.folded) ? o.folded.filter((k): k is string => typeof k === "string" && k.length > 0 && k.length <= 400).slice(-FOLDED_MAX) : [];
-  return { view: o.view === "table" || o.view === "timeline" || o.view === "calendar" || o.view === "week" ? o.view : "board", sort,
+  return { view: o.view === "table" || o.view === "timeline" || o.view === "calendar" || o.view === "week" || o.view === "insights" ? o.view : "board", sort,
     ...(typeof o.group === "string" && o.group && o.group.length <= 200 ? { group: o.group } : {}),
     ...(TIMELINE_GROUPS.includes(o.timeline as TimelineGroup) ? { timeline: o.timeline as TimelineGroup } : {}),
     ...(look ? { look } : {}), ...(folded.length ? { folded } : {}), ...(o.empties === true ? { empties: true as const } : {}), ...(table ? { table } : {}), ...(calendar ? { calendar } : {}) };
