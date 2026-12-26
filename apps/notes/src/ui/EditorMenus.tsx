@@ -40,12 +40,12 @@ export function focusMore() {
 
 type At = { x: number; y: number };
 
-export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, deleting, board, surface, copy, onCopyNote, onChecklist, files, find, comments, onAskRead, onShareBrief, onPublish, onDelete, changeKind, onLook, setAgentAccess, onFollowUp, onBoard, boardWords, onRunRecipe, onSteps, onSources, openTogether, onAddToTask, onStickies, layOut, onSession, onMakeApp, onMakeCards, onGather, support, onArrange, onTemplate, onConnections, onBringBack, onMoveWords, going, onCalm, selected, sendTo, onForSomeone }: {
+export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, deleting, board, surface, copy, onCopyNote, onChecklist, files, find, comments, onAskRead, onShareBrief, onPublish, onDelete, changeKind, onLook, setAgentAccess, onFollowUp, onBoard, boardWords, onRunRecipe, onSteps, onSources, openTogether, onAddToTask, onStickies, layOut, onSession, onMakeApp, onMakeCards, onGather, onDraw, support, onArrange, onTemplate, onConnections, onBringBack, onMoveWords, going, onCalm, selected, sendTo, onForSomeone }: {
   sel: Sel; current: NoteView | undefined; draft: string; readOnly: boolean; team: boolean; personalCopy: boolean; deleting: string | null;
   /** Offer "Open Team board": someone is signed in, or the note has open items to take there. */
   board: boolean;
   /** The note as a file, and files as notes. `files.pick` is absent where importing does not apply. */
-  files: Pick<NoteFiles, "exportAs" | "exportWord" | "copyOut" | "exportSlides" | "exportAll" | "print" | "pick">;
+  files: Pick<NoteFiles, "written" | "exportAs" | "exportWord" | "copyOut" | "exportSlides" | "exportAll" | "print" | "pick">;
   /** Find in this note (labs): opens its bar. Absent: not offered. */
   find?: () => void;
   /** Comments on the text (labs): opens their panel. Absent: not a shared note, or the switch is off. */
@@ -79,6 +79,8 @@ export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, 
   onSession?: (() => void) | undefined;
   /** "Your sources" beside the note (gather/): add a quote from what the person kept. Absent where the text cannot be changed. */
   onGather?: () => void;
+  /** Make a drawing where the caret is (pictures/draw/). Absent where the text cannot be changed. */
+  onDraw?: (() => void) | undefined;
   /** "Find support for this" (support/): a row only while words are chosen or the caret is in a sentence. */
   support?: { offered: () => boolean; start: () => void };
   /** Move and split the note's parts (labs, parts/): offered once it has two headings. */
@@ -149,7 +151,7 @@ export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, 
     count(onFollowUp, onTemplate, onRunRecipe, onSteps, onSources, onPublish && current),
     count(onSentence, onLook, onArrange, openTogether, onMoveWords, onBringBack, onConnections, files.print, onCalm),
   ];
-  const front = count(going, find, onGather, comments, onAskRead, !blank && onForSomeone, !blank, !blank, locked, canDelete);
+  const front = count(going, find, onDraw, onGather, comments, onAskRead, !blank && onForSomeone, !blank, !blank, locked, canDelete);
   let wait = 0;
   let shown = front + groups.reduce((n, g) => n + g, 0);
   for (; shown + (wait ? 1 : 0) > MENU_MOST && wait < groups.length; wait++) shown -= groups[wait] ?? 0;
@@ -232,6 +234,7 @@ export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, 
           {going && <MenuItem icon="play" onClick={() => { close(); setTimeout(going.go, 0); }}>{going.label}</MenuItem>}
           {/* The menu gives the keyboard back to its button as it closes; the bar takes it after that. */}
           {find && <MenuItem icon="search" shortcut={formatShortcut("Mod+F")} onClick={() => { close(); setTimeout(find, 0); }}>Find in this note</MenuItem>}
+          {onDraw && <MenuItem icon="edit" onClick={() => { close(); setTimeout(onDraw, 0); }}>Add a drawing…</MenuItem>}
           {onGather && <MenuItem icon="bookmark" shortcut={formatShortcut(GATHER_KEYS)} onClick={() => { close(); setTimeout(onGather, 0); }}>Add from your sources…</MenuItem>}
           {wait < 4 && calmRow}
           {wait < 4 && supportRow}
@@ -242,7 +245,7 @@ export function EditorMore({ sel, current, draft, readOnly, team, personalCopy, 
           {wait < 4 && bringBackRow}
           {comments && <MenuItem icon="chat" onClick={() => { close(); setTimeout(comments, 0); }}>Comments on the text</MenuItem>}
           {onAskRead && <MenuItem icon="eye" disabled={deleting !== null} onClick={() => { close(); setTimeout(onAskRead, 0); }}>Ask people to read this…</MenuItem>}
-          {!blank && <MenuItem icon="copy" disabled={!draft.trim()} onClick={() => { close(); if (files.copyOut("copyFormatted")) return; void copyFormatted(draft).then((ok) => { if (ok) void mini.ui.toast("Copied with its formatting"); else void mini.ui.toastError("Could not copy"); }); }}>Copy with formatting</MenuItem>}
+          {!blank && <MenuItem icon="copy" disabled={!draft.trim()} onClick={() => { close(); if (files.copyOut("copyFormatted")) return; void copyFormatted(files.written()).then((ok) => { if (ok) void mini.ui.toast("Copied with its formatting"); else void mini.ui.toastError("Could not copy"); }); }}>Copy with formatting</MenuItem>}
           {wait < 3 && sourcesRow}
           {wait < 4 && connectionsRow}
           {!long && markdownRow}

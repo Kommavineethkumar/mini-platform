@@ -9,6 +9,7 @@ import { summaryShown } from "../../state/summaryShown";
 import { REMINDER_FIRE } from "../../state/reminderTimersModel";
 import { numbersMasked } from "../../state/stainNumber";
 import { detailMasked, linesMasked } from "../../state/trustModel";
+import { resultMatches, type ResultFilter } from "./views";
 
 export interface Stats { days: { date: string; count: number }[]; totals?: Record<string, number> }
 
@@ -155,7 +156,7 @@ export function sinceFor(range: RangeKey, now = Date.now()): number {
   return now - (range === "7d" ? 7 : range === "30d" ? 30 : 90) * 86_400_000;
 }
 
-export interface Filter { actor: ActorFilter; app: string; q: string; range: RangeKey }
+export interface Filter { actor: ActorFilter; app: string; q: string; range: RangeKey; /** One of the quick filters (views.ts). */ result?: ResultFilter }
 
 /**
  * Round two hundred and ninety-two: the words the search reads for an event, worked out once per event and kept beside it (an event
@@ -182,6 +183,7 @@ export function applyFilter(events: readonly ActivityEvent[], f: Filter, now = D
     if (e.at < since) return false;
     if (!actorMatches(e.actor, f.actor)) return false;
     if (f.app && e.appId !== f.app) return false;
+    if (f.result && !resultMatches(e, f.result)) return false;
     if (q && !wordsOf(e).includes(q)) return false;
     return true;
   });

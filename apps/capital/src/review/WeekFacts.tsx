@@ -3,6 +3,8 @@
 import type { ComponentChildren } from "preact";
 import { useState } from "preact/hooks";
 import { categoryName, type Row } from "../core";
+import { Shares } from "../projects/Shares";
+import type { ShareLine } from "../projects/projectModel";
 import { clockWord } from "../planTimes";
 import { headline, hoursWord, isEmptyWeek, lineOf, valueWords, versusWords, type WeekFacts as Facts } from "./reviewModel";
 
@@ -16,7 +18,7 @@ function Block({ hour, faded }: { hour: Row; faded: boolean }) {
   return <span class={`rv-block${closed ? "" : " is-open"}${faded ? " is-faded" : ""}`} title={`${clockWord(hour.startTime)} ${text(hour.intention)}, ${closed ? "closed" : "still open"}`.trim()}/>;
 }
 
-export function WeekFacts({ facts, today, head }: { facts: Facts; today: string; /** Which week it is, and what can be done with the page. */ head: ComponentChildren }) {
+export function WeekFacts({ facts, today, head, projects = [] }: { /** Where the hours went by project. */ projects?: ShareLine[]; facts: Facts; today: string; /** Which week it is, and what can be done with the page. */ head: ComponentChildren }) {
   const { now, before, open, days, went } = facts, over = facts.to < today, [lit, setLit] = useState("");
   const value = valueWords(now.averageValue, before.averageValue), shown = went.some(c => c.category === lit) ? lit : "";
   const most = Math.max(1, ...went.map(c => Math.max(c.hours, c.before)));
@@ -50,6 +52,7 @@ export function WeekFacts({ facts, today, head }: { facts: Facts; today: string;
         <span class="rv-bar" aria-hidden="true"><span style={{ width: `${(c.hours / most) * 100}%` }}/>{c.before > 0 && <i style={{ insetInlineStart: `${(c.before / most) * 100}%` }}/>}</span>
       </button></li>;
     })}</ul>
+    <Shares lines={projects}/>
     {before.count > 0 && <p class="rv-key" aria-hidden="true"><span><i class="rv-mark"/>The week before</span></p>}</>}
   </section>;
 }

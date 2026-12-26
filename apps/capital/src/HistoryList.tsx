@@ -3,6 +3,9 @@ import { AutoChunkSentinel, Chip, ChipGroup, Icon, LinkButton, listStep, useAuto
 import type { ComponentChildren } from "preact";
 import { categoryName, type Row } from "./core";
 import { categoryCounts, filterHours, groupByDay, highlight, hourLines, isoDay, weekSummary } from "./history";
+import { hoursOf, ProjectFilter } from "./projects/ProjectFilter";
+import { ProjectTag } from "./projects/parts";
+import { useProjects } from "./projects/useProjects";
 import { firstWeekday } from "./weekPlan";
 import { focusSoon } from "./focusSoon";
 import { clockWord } from "./planTimes";
@@ -41,6 +44,7 @@ export function HistoryList({ hours, today = isoDay(new Date()), onExport, chang
   const closeForm = (id: string) => { setChanging(""); focusSoon(() => document.querySelector<HTMLElement>(`[data-change="${id}"]`)); };
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState<string | null>(null);
+  const { projects, choose, byId, of } = useProjects(), [picked, setPicked] = useState(""), project = byId(picked) ? picked : "";
   /** The days opened and closed by hand, for the whole list and for the search or category now on: a day closed in the one does not
    *  hide what the other found. */
   const [folds, setFolds] = useState<Record<string, Record<string, boolean>>>({});
@@ -58,16 +62,16 @@ export function HistoryList({ hours, today = isoDay(new Date()), onExport, chang
   }, []);
   const counts = useMemo(() => categoryCounts(hours), [hours]);
   const active = category && counts.some((c) => c.category === category) ? category : null;
-  const shown = useMemo(() => filterHours(hours, query, active, today), [hours, query, active, today]);
+  const shown = useMemo(() => filterHours(hoursOf(hours, project), query, active, today, h => of(h)?.name ?? ""), [hours, query, active, today, project, projects]);
   const groups = useMemo(() => groupByDay(shown, today), [shown, today]);
   const week = useMemo(() => weekSummary(hours, today, firstWeekday()), [hours, today]);
-  const filtering = Boolean(query.trim() || active);
-  const view = filtering ? `${query.trim()}\n${active ?? ""}` : "", open = folds[view] ?? {};
+  const filtering = Boolean(query.trim() || active || project);
+  const view = filtering ? `${query.trim()}\n${active ?? ""}\n${project}` : "", open = folds[view] ?? {};
   const setOpen = (days: Record<string, boolean>) => setFolds({ "": folds[""] ?? {}, [view]: days });
   const isOpen = (day: string, i: number) => open[day] ?? (filtering || i === 0 || groups.length <= 3), allOpen = groups.every((g, i) => isOpen(g.day, i));
   const found = shown.length ? `${shown.length} of ${hours.length} ${hours.length === 1 ? "hour" : "hours"}` : "No hours match. Try fewer words, or a day such as yesterday.";
   // A year of days: the first are drawn at once, the rest as the page is scrolled.
-  const chunk = useAutoChunk(groups.length, { initial: DAYS_FIRST, step: DAYS_FIRST, resetKey: `${query}\n${active ?? ""}` });
+  const chunk = useAutoChunk(groups.length, { initial: DAYS_FIRST, step: DAYS_FIRST, resetKey: `${query}\n${active ?? ""}\n${project}` });
   const drawn = groups.slice(0, chunk.shown), stop = drawn.some((g) => g.day === at) ? at : drawn[0]?.day;
   const onDayKey = (e: KeyboardEvent, i: number) => {
     if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
@@ -95,12 +99,14 @@ export function HistoryList({ hours, today = isoDay(new Date()), onExport, chang
         <Chip pressed={!active} count={hours.length} onClick={() => setCategory(null)}>All</Chip>
         {counts.map((c) => <Chip key={c.category} pressed={active === c.category} count={c.count} onClick={() => setCategory(active === c.category ? null : c.category)}>{categoryName(c.category)}</Chip>)}
       </ChipGroup>}
+      <ProjectFilter hours={hours} value={project} onChange={setPicked}/>
     </div>
     {/* Always here: a line that comes with its words in it is not read out. */}
     <span class="sr-only" role="status">{filtering ? found : ""}</span>
     {filtering && <div class="ch-hist-found">
       <span>{found}</span>
-      {shown.length === 0 && <LinkButton onClick={() => { setQuery(""); setCategory(null); input.current?.focus(); }}>Show all hours</LinkButton>}
+      {shown.length === 0 && <LinkButton onClick={() => { setQuery(""); setCategory(null); setPicked(""); input.current?.focus(); }}>Show all hours</LinkButton>}
+      {projects.length > 0 && query.trim() !== "" && shown.length > 0 && <LinkButton onClick={() => choose({ hours: shown, items: [] })}>Put these in a project</LinkButton>}
       {onExport && shown.length > 0 && <LinkButton onClick={() => onExport(shown)}>Export these as CSV</LinkButton>}
     </div>}
     {groups.length > 1 && <div class="ch-hist-all"><LinkButton onClick={() => setOpen(Object.fromEntries(groups.map((g) => [g.day, !allOpen])))}>{allOpen ? "Collapse all days" : "Expand all days"}</LinkButton></div>}
@@ -111,7 +117,7 @@ export function HistoryList({ hours, today = isoDay(new Date()), onExport, chang
         <button type="button" class="ch-hist-toggle" tabIndex={g.day === stop ? 0 : -1} onFocus={() => setAt(g.day)} onKeyDown={(e) => onDayKey(e, i)} aria-expanded={expanded} aria-controls={`ch-hist-day-${g.day}`} aria-label={`${expanded ? "Collapse" : "Expand"} ${g.label}`} onClick={() => setOpen({ ...open, [g.day]: !expanded })}>{expanded ? "Collapse" : "Expand"}</button></h3>
       <DayHours id={`ch-hist-day-${g.day}`} open={expanded}>{expanded && g.hours.map((h) => {
         const form = change && changing === h.id ? change(h, () => closeForm(String(h.id))) : null;
-        return <HourPlace key={String(h.id)} form={form}><article>{change && h.status === "completed" && <button type="button" class="row-extra ch-hist-change" data-change={String(h.id)} aria-label={`Change ${String(h.intention ?? "this hour")}`} onClick={() => setChanging(String(h.id))}>Change</button>}<strong>{clockWord(h.startTime)} · <Marked text={String(h.intention ?? "")} query={query} /></strong>{typeof h.category === "string" && h.category ? <span class="ch-hist-cat">{categoryName(h.category)}</span> : null}{h.status === "planned" ? <span class="ch-hist-cat">{g.day < today ? "Not closed out" : "Planned"}</span> : null}{hourLines(h, query).map((l) => <p key={l.name}>{l.name !== "Output" && `${l.name}: `}<Marked text={l.text} query={query} /></p>)}</article></HourPlace>;
+        return <HourPlace key={String(h.id)} form={form}><article>{change && h.status === "completed" && <button type="button" class="row-extra ch-hist-change" data-change={String(h.id)} aria-label={`Change ${String(h.intention ?? "this hour")}`} onClick={() => setChanging(String(h.id))}>Change</button>}<strong>{clockWord(h.startTime)} · <Marked text={String(h.intention ?? "")} query={query} /></strong>{typeof h.category === "string" && h.category ? <span class="ch-hist-cat">{categoryName(h.category)}</span> : null}{h.status === "planned" ? <span class="ch-hist-cat">{g.day < today ? "Not closed out" : "Planned"}</span> : null}<ProjectTag row={h} dot={false}/>{hourLines(h, query).map((l) => <p key={l.name}>{l.name !== "Output" && `${l.name}: `}<Marked text={l.text} query={query} /></p>)}</article></HourPlace>;
       })}</DayHours>
     </section>;
     })}</div>

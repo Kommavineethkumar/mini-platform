@@ -221,6 +221,40 @@ export interface BoardMaking {
   open(task: string): void;
 }
 
+/** Makes the one task of a card, on the Board at `place`, with the way back to that very card, and lets its action item say who and when as
+ *  the task does. The session's own dialog and sheet come here, and so does the list over all sessions (Library.tsx). */
+export async function taskFromCard({ room, place, back, card, words, ask, me, current }: {
+  room: Room<Item>; place: TaskPlace; back: SessionBack; card: string; words: { title: string; notes: string }; ask: TaskAsk; me: Person;
+  /** This is still where the person pressed. */
+  current(): boolean;
+}): Promise<Outcome> {
+  // The way back to this very card, which the task keeps as a link.
+  const work = CARD_ID.test(card) ? cardWork(back, card) : undefined;
+  const input = (to?: string): NewTask => {
+    const notes = [words.notes.trim(), !to && ask.name ? `For ${ask.name}.` : ""].filter(Boolean).join("\n");
+    return { title: words.title, ...(notes ? { notes } : {}), ...(to ? { assignee: to } : {}), ...(ask.due ? { due: ask.due } : {}), ...(ask.labels ? { labels: ask.labels } : {}) };
+  };
+  const out = await makeCardTask({
+    room: room as unknown as TaskRoom, card, by: me, input: input(ask.to), ...(ask.to && ask.name ? { spare: input() } : {}),
+    read: () => boardNow(place),
+    create: (task) => mini.call(CREATE_TASK, { ...task, ...(work ? { work } : {}) }, { ...inPlace(place), timeoutMs: CREATE_MS }),
+    current,
+  });
+  // The card's action item says who and when as its task does.
+  const e = out.is === "made" ? room.get(actionId(card)) : undefined, item = e?.value;
+  if (e && item?.t === "todo") {
+    const next = { ...item, due: ask.due || null, ...(ask.owner === undefined ? {} : { owner: ask.owner }) };
+    if (JSON.stringify(next) !== JSON.stringify(item)) await room.update(actionId(card), next, { ifSeq: e.seq }).catch(() => { /* someone just changed it */ });
+  }
+  return out;
+}
+/** The people a task on this Board can be given to. */
+export async function peopleOn(place: TaskPlace): Promise<TaskPerson[]> {
+  const list = readPeople(await mini.call<unknown>(LIST_PEOPLE, {}, { ...inPlace(place), timeoutMs: 15_000 }));
+  if (!list) throw new Error("No list of people.");
+  return list;
+}
+
 /** The session's tasks: `value` for `CardTasksProvider` around its board, the dialog while one is being made, and `many` where this
  *  person can make tasks on a Board. */
 export function useCardTasks(o: UseCardTasks): { value: CardTasks; dialog: preact.ComponentChild; many: BoardMaking | null } {
@@ -294,27 +328,8 @@ export function useCardTasks(o: UseCardTasks): { value: CardTasks; dialog: preac
     };
   }, [links, sent, reads, isLooked, waiting, o.readonly]);
 
-  const make = async (r: Room<Item>, at: TaskPlace, back: SessionBack, card: string, words: { title: string; notes: string }, ask: TaskAsk): Promise<Outcome> => {
-    // The way back to this very card, which the task keeps as a link.
-    const work = CARD_ID.test(card) ? cardWork(back, card) : undefined;
-    const input = (to?: string): NewTask => {
-      const notes = [words.notes.trim(), !to && ask.name ? `For ${ask.name}.` : ""].filter(Boolean).join("\n");
-      return { title: words.title, ...(notes ? { notes } : {}), ...(to ? { assignee: to } : {}), ...(ask.due ? { due: ask.due } : {}), ...(ask.labels ? { labels: ask.labels } : {}) };
-    };
-    const out = await makeCardTask({
-      room: r as unknown as TaskRoom, card, by: me, input: input(ask.to), ...(ask.to && ask.name ? { spare: input() } : {}),
-      read: () => boardNow(at),
-      create: (task) => mini.call(CREATE_TASK, { ...task, ...(work ? { work } : {}) }, { ...inPlace(at), timeoutMs: CREATE_MS }),
-      current: () => now.current.room === r,
-    });
-    // The card's action item says who and when as its task does.
-    const e = out.is === "made" ? r.get(actionId(card)) : undefined, item = e?.value;
-    if (e && item?.t === "todo") {
-      const next = { ...item, due: ask.due || null, ...(ask.owner === undefined ? {} : { owner: ask.owner }) };
-      if (JSON.stringify(next) !== JSON.stringify(item)) await r.update(actionId(card), next, { ifSeq: e.seq }).catch(() => { /* someone just changed it */ });
-    }
-    return out;
-  };
+  const make = (r: Room<Item>, at: TaskPlace, back: SessionBack, card: string, words: { title: string; notes: string }, ask: TaskAsk): Promise<Outcome> =>
+    taskFromCard({ room: r, place: at, back, card, words, ask, me, current: () => now.current.room === r });
   const create = async (fields: TaskFields, owner?: Person | null): Promise<Outcome> => {
     const at = now.current.place;
     if (!asking || !at) return { is: "gone" };
@@ -333,9 +348,8 @@ export function useCardTasks(o: UseCardTasks): { value: CardTasks; dialog: preac
 
   const label = scope?.label, where = place?.context ? oneLine(label?.project ?? label?.workspace ?? "this workspace") : null;
   const people = async (): Promise<TaskPerson[]> => {
-    const list = place && readPeople(await mini.call<unknown>(LIST_PEOPLE, {}, { ...inPlace(place), timeoutMs: 15_000 }));
-    if (!list) throw new Error("No list of people.");
-    return list;
+    if (!place) throw new Error("No list of people.");
+    return peopleOn(place);
   };
   const dialog = asking && asking.room === room && place ? (
     <MakeTaskDialog key={asking.card} start={asking.start} suggest={asking.suggest} more={asking.more} me={me.id} where={where}
