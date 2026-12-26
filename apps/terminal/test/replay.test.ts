@@ -113,6 +113,14 @@ describe("a recording as it is made", () => {
     expect(all(b.stop("stopped").events)).toHaveLength(SIZE_MAX);
     expect(b.stop("stopped").why).toBe("size");
   });
+  it("lists a command once when the host sends the whole session again", () => {
+    const r = new Recorder(80, 24, () => 0, () => {});
+    const run = (name: string) => `\x1b]7771;cmd;${btoa(name)}\x07\x1b]133;C\x07out of ${name}\r\n`;
+    r.output(bytes(run("one"))); r.wipe(); r.output(bytes(run("one"))); r.output(bytes(run("two")));
+    const events = cleaned(r.stop("stopped").events);
+    expect(events.filter((e) => e[1] === "m").map((e) => e[2])).toEqual(["one", "two"]);
+    expect(all(events.filter((e) => e[1] === "o")).split("out of one")).toHaveLength(3);
+  });
   it("draws the screen as it stood: colours, wrapped rows, wide letters, the cursor, a full-screen program", async () => {
     const write = (t: Terminal, s: string) => new Promise<void>((r) => t.write(s, r));
     const make = () => new Terminal({ cols: 20, rows: 6, allowProposedApi: true });
