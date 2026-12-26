@@ -6,7 +6,7 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { call, copyText, words } from "./api";
 import { CompareView } from "./CompareView";
 import { change, type Group, type Step, STEPS_MAX, stepTitle, TOOLS } from "./core";
-import { count, counted, num, readingTime } from "./count";
+import { charactersOf, count, counted, linesLeft, num, readingTime, wordsOf } from "./count";
 import { stepKeys, useChanged, useSwapped } from "./motion";
 import { StepDialog } from "./StepDialog";
 import { TextBox } from "./TextBox";
@@ -14,6 +14,8 @@ import { TextBox } from "./TextBox";
 const GROUPS = Object.keys(TOOLS) as Group[], KEEP_MS = 600, MENU = 300;
 const EXAMPLE = "Shopping   for   Saturday\n\nmilk\nBread\n10 lemons\n2 onions\nbread\nMilk\nmilk\n\n\n\nPick up   the cake at 4.";
 const LANG = typeof navigator === "undefined" ? undefined : navigator.language;
+/** The words of a step that is being written, or of the one at `nth` that is being changed. */
+type Asking = { kind: "replace" | "keep"; nth?: number };
 type Menu = { of: Group | "more"; x: number; y: number };
 let ids = 0;
 /** A text another app or the launcher gave: by "Send to…", or as it is. */
@@ -26,7 +28,7 @@ export function App() {
   const [tab, setTab] = useState<"change" | "compare">("change");
   const [text, setText] = useState(""), [steps, setSteps] = useState<Step[]>([]), [after, setAfter] = useState("");
   const [keep, setKeep] = useState(false), [loaded, setLoaded] = useState(false), [error, setError] = useState("");
-  const [menu, setMenu] = useState<Menu | null>(null), [asking, setAsking] = useState<"replace" | "keep" | null>(null);
+  const [menu, setMenu] = useState<Menu | null>(null), [asking, setAsking] = useState<Asking | null>(null), [picked, setPicked] = useState("");
   const [toasts, setToasts] = useState<StackToast[]>([]);
   const root = useRef<HTMLElement>(null), now = useRef({ text, steps });
   now.current = { text, steps };
@@ -68,16 +70,24 @@ export function App() {
     if (steps.length >= STEPS_MAX) { tell(`${STEPS_MAX} steps is the most. Press Use as text to go on from here.`); return; }
     setSteps([...steps, s]);
   };
-  const focusAt = (nth: number) => requestAnimationFrame(() => {
-    const left = root.current?.querySelectorAll<HTMLElement>(".steps button");
-    (left?.[Math.min(nth, (left?.length ?? 0) - 1)] ?? root.current?.querySelector<HTMLElement>(".tools button"))?.focus();
+  const focusAt = (nth: number, which = "button:last-child") => requestAnimationFrame(() => {
+    const left = root.current?.querySelectorAll<HTMLElement>(".steps > *");
+    (left?.[Math.min(nth, (left?.length ?? 0) - 1)]?.querySelector<HTMLElement>(which) ?? root.current?.querySelector<HTMLElement>(".tools button"))?.focus();
   });
+  const rewrite = (nth: number, s: Step) => { setAsking(null); setSteps(steps.map((was, i) => (i === nth ? s : was))); focusAt(nth, "button"); };
   const remove = (nth: number) => { setSteps(steps.filter((_, i) => i !== nth)); focusAt(nth); };
   const replaceWith = (t: string, said: string) => {
     const before = { text, steps };
     setText(t); setSteps([]); setTaken((n) => n + 1);
     tell(said, () => { setText(before.text); setSteps(before.steps); });
     requestAnimationFrame(() => root.current?.querySelector("textarea")?.focus());
+  };
+  /** The text and its result go beside each other, with every change marked. */
+  const showChanges = () => {
+    const was = after;
+    setAfter(result); setTab("compare");
+    if (was.trim() && was !== result) tell("The result took the place of the later text.", () => setAfter(was));
+    requestAnimationFrame(() => root.current?.querySelector<HTMLElement>(".head [aria-selected=true]")?.focus());
   };
   const copy = async () => { tell((await copyText(result)) ? "Copied." : "This window could not copy. Select the result and copy it yourself."); };
   const send = (from: HTMLElement) => {
@@ -106,22 +116,22 @@ export function App() {
         <IconButton icon="more" label="More" haspopup="menu" expanded={menu?.of === "more"} onClick={openMenu("more")} />
       </header>
       {error && <ErrorNote error={error} />}
-      {tab === "compare" ? <CompareView before={text} after={after} onBefore={setText} onAfter={setAfter} /> : (
+      {tab === "compare" ? <CompareView before={text} after={after} onBefore={setText} onAfter={setAfter} onSwap={() => { setText(after); setAfter(text); }} /> : (
         <>
           <div class="tools">
             {GROUPS.map((g) => <Button key={g} haspopup="menu" expanded={group === g} onClick={openMenu(g)}>{g}<Icon name="down" size={12} /></Button>)}
-            <Button onClick={() => setAsking("replace")}>Find and replace</Button>
+            <Button onClick={() => setAsking({ kind: "replace" })}>Find and replace</Button>
           </div>
           {steps.length > 0 && (
             <ChipGroup label="Steps, in order" class="steps">
-              {steps.map((s, i) => <Chip key={keys[i]} onRemove={() => remove(i)} removeLabel={`Take off ${stepTitle(s)}`}>{stepTitle(s)}</Chip>)}
+              {steps.map((s, i) => <Chip key={keys[i]} {...(s.do === "replace" || s.do === "keep" ? { onClick: () => setAsking({ kind: s.do as Asking["kind"], nth: i }), haspopup: "dialog", label: `Change ${stepTitle(s)}`, title: "Change the words" } as const : {})} onRemove={() => remove(i)} removeLabel={`Take off ${stepTitle(s)}`}>{stepTitle(s)}</Chip>)}
             </ChipGroup>
           )}
           <div class="pair">
-            <TextBox label="Your text" value={text} onText={setText} placeholder="Type or paste a text">
+            <TextBox label="Your text" value={text} onText={setText} onPick={setPicked} placeholder="Type or paste a text">
               {counts.characters > 0 ? (
                 <div class="count">
-                  <p class="muted">{`${counted(counts.words, "word")}, ${readingTime(counts)}`}</p>
+                  <p class="muted">{picked ? `Selected: ${counted(wordsOf(picked).length, "word")}, ${counted(charactersOf(picked), "character")}` : `${counted(counts.words, "word")}, ${readingTime(counts)}`}</p>
                   <Disclosure title="Full count">
                     <dl>
                       <div><dt>Characters</dt><dd>{num(counts.characters)}</dd></div>
@@ -139,7 +149,10 @@ export function App() {
                 <Button size="sm" icon="send" disabled={!result.trim()} onClick={(e) => send(e.currentTarget as HTMLElement)}>{SEND_TO}</Button>
                 <Button size="sm" kind="primary" icon="copy" onClick={() => void copy()}>Copy</Button>
               </>}>
-              <p class="count muted" role="status">{!text || !steps.length ? "" : same ? "This changes nothing in your text" : !result ? "Nothing is left of the text" : counted(result.split("\n").length, "line")}</p>
+              <div class="count">
+                <p class="muted" role="status">{!text || !steps.length ? "" : same ? "This changes nothing in your text" : !result ? "Nothing is left of the text" : linesLeft(text, result)}</p>
+                {steps.length > 0 && !same && result && <Button size="sm" kind="ghost" onClick={showChanges}>See what changed</Button>}
+              </div>
             </TextBox>
           </div>
         </>
@@ -147,7 +160,7 @@ export function App() {
       {menu && (
         <Popover x={menu.x} y={menu.y} width={MENU} label={group ?? "More"} onClose={() => setMenu(null)}>
           {group && TOOLS[group].map((t) => <MenuItem key={t.do} sub={t.sub} onClick={() => add({ do: t.do })}>{t.title}</MenuItem>)}
-          {group === "Lines" && <MenuItem sub="Leaves out every other line" onClick={() => { setMenu(null); setAsking("keep"); }}>Only lines with…</MenuItem>}
+          {group === "Lines" && <MenuItem sub="Leaves out every other line" onClick={() => { setMenu(null); setAsking({ kind: "keep" }); }}>Only lines with…</MenuItem>}
           {!group && <>
             <MenuItem check={keep} sub={keep ? "On: it stays on this computer" : "Off: your text is gone when you close this"} onClick={() => void toggleKeep()}>Keep my text here</MenuItem>
             <MenuSep />
@@ -155,7 +168,7 @@ export function App() {
           </>}
         </Popover>
       )}
-      {asking && <StepDialog kind={asking} text={result} onAdd={add} onClose={() => setAsking(null)} />}
+      {asking && <StepDialog kind={asking.kind} start={asking.nth === undefined ? undefined : steps[asking.nth]} text={asking.nth === undefined ? result : change(text, steps.slice(0, asking.nth), LANG)} onAdd={asking.nth === undefined ? add : (s) => rewrite(asking.nth as number, s)} onClose={() => setAsking(null)} />}
       <ToastStack items={toasts} onDismiss={drop} pauseOnHover pauseWhenHidden />
     </main>
   );

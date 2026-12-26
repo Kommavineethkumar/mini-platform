@@ -23,6 +23,7 @@ body { margin: 0; background: var(--ground); color: var(--ink); }
 .box textarea { flex: 1; width: 100%; min-height: 240px; padding: var(--sp-3); font: inherit; line-height: var(--lh); overflow-wrap: anywhere; }
 .box textarea:read-only { background: var(--fill); }
 .count { min-height: var(--sp-10); }
+.count > .btn.ghost { margin-inline-start: calc(-1 * var(--sp-2)); }
 .count .mini-disc { margin-inline-start: calc(-1 * var(--sp-2)); }
 .count dl { display: flex; flex-direction: column; gap: var(--sp-1); padding-block: var(--sp-1); font-size: var(--fs-sm); }
 .count dl div { display: flex; gap: var(--sp-3); }
