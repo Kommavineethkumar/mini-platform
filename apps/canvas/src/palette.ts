@@ -7,7 +7,7 @@ import { FILL_TOKENS, type Palette } from "./render";
 export function readPalette(el: Element): Palette {
   const css = getComputedStyle(el);
   const v = (name: string) => (name ? css.getPropertyValue(name).trim() : "") || "transparent";
-  const fills = {} as Palette["fills"], hair = css.getPropertyValue("--hair3").trim(), shadow = css.getPropertyValue("--scrim-picker").trim(), danger = css.getPropertyValue("--danger-ink").trim();
+  const fills = {} as Palette["fills"], hair = css.getPropertyValue("--hair3").trim(), shadow = css.getPropertyValue("--scrim-picker").trim(), danger = css.getPropertyValue("--danger-ink").trim(), warn = css.getPropertyValue("--warn-wash").trim();
   for (const f of FILLS) fills[f] = { fill: v(FILL_TOKENS[f][0]), stroke: v(FILL_TOKENS[f][1]) };
   // Under Liquid Glass the board itself is see-through (`--ground`), while what has to hide a line needs a colour (`--ground-solid`).
   const stage = v("--ground"), ground = css.getPropertyValue("--ground-solid").trim() || stage;
@@ -22,5 +22,6 @@ export function readPalette(el: Element): Palette {
     // No soft shade in this theme: stickies and shapes in hand are drawn flat.
     ...(shadow ? { shadow } : {}),
     ...(danger ? { danger } : {}),
+    ...(warn ? { warn: { fill: warn, stroke: v("--warn") } } : {}),
   };
 }
