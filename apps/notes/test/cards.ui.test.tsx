@@ -99,11 +99,11 @@ describe("the switch and the choice", () => {
     expect(titles()).toEqual(["Studio", "Kitchen budget", "Lisbon", "Old map"]);
     expect(groups()[0]).toBe("Pinned");
     expect(host.querySelector(".editor")).toBeNull();
-    expect(at.fake.store.get("cards:view")).toEqual({ on: true, by: "day" });
+    expect(at.fake.store.get("cards:view")).toMatchObject({ on: true, by: "day" });
     await press(button("Show as cards"));
     expect(cards()).toEqual([]);
     expect(host.querySelector(".editor")).toBeTruthy();
-    expect(at.fake.store.get("cards:view")).toEqual({ on: false, by: "day" });
+    expect(at.fake.store.get("cards:view")).toMatchObject({ on: false, by: "day" });
   });
   it("chosen while a note is open: its words are saved and it is closed first", async () => {
     await start({ labsCards: true }, false);
@@ -124,19 +124,54 @@ describe("the switch and the choice", () => {
 });
 
 describe("the groups", () => {
-  const by = async (name: string) => { await press(button(/^Arrange the cards/)); await press([...document.querySelectorAll('[role="menuitem"]')].find((m) => m.textContent === name)); };
+  const by = async (name: string) => { await press(button(/^Arrange the cards/)); const pick = [...document.querySelectorAll<HTMLInputElement>(".cards-picks label")].find((l) => l.textContent === name)?.querySelector("input"); expect(pick).toBeTruthy(); await act(async () => { pick?.click(); }); await tick(); await key(document.activeElement, "Escape"); };
   it("by tag and by kind, and the choice is kept", async () => {
     await start();
     await by("Tag");
     expect(groups()).toEqual(["Pinned", "#home", "#trip", "No tag"]);
     await by("Kind");
     expect(groups()).toEqual(["Pinned", "Notes", "Clips"]);
-    expect(at.fake.store.get("cards:view")).toEqual({ on: true, by: "kind" });
+    expect(at.fake.store.get("cards:view")).toMatchObject({ on: true, by: "kind" });
   });
   it("the same order as the list's is asked for in the same menu", async () => {
     await start();
     await by("Title");
     expect(at.updateSettings).toHaveBeenCalledWith({ sort: "title" });
+  });
+  it("by month, without groups, and by the day they were made", async () => {
+    put("n_old", "Written long ago, changed now", 0, { createdAt: Date.now() - 800 * DAY });
+    await start();
+    await by("No groups");
+    expect(groups()).toEqual(["Pinned", "Other notes"]);
+    await by("Last made");
+    expect(titles().slice(1)).toEqual(["Kitchen budget", "Lisbon", "Old map", "Written long ago, changed now"]);
+    expect(at.updateSettings).not.toHaveBeenCalled();
+    await by("Month");
+    expect(groups()[0]).toBe("Pinned");
+    expect(groups().at(-1)).toBe(new Date(Date.now() - 800 * DAY).toLocaleDateString(undefined, { month: "long", year: "numeric" }));
+  });
+  it("one is closed to its name and opened again, and stays so", async () => {
+    await start();
+    await by("Tag");
+    const fold = () => [...host.querySelectorAll<HTMLElement>(".cards-fold")].find((b) => b.textContent?.includes("#home"));
+    await press(fold());
+    expect(fold()?.getAttribute("aria-expanded")).toBe("false");
+    expect(titles()).not.toContain("Kitchen budget");
+    expect(at.fake.store.get("cards:view")).toMatchObject({ closed: ["tag #home"] });
+    await press(fold());
+    expect(titles()).toContain("Kitchen budget");
+  });
+  it("+ and - change the size, and a cover and an icon stand on the card unless they are switched off", async () => {
+    put("n_a", "Kitchen budget\nUnder what we said. #home", 0, { look: { icon: "🍳", cover: "gradient:dawn" } });
+    await start();
+    expect(card("n_a").querySelector('.look-cover[data-cover="gradient:dawn"]')).toBeTruthy();
+    await focus(card("n_a"));
+    await key(card("n_a"), "+");
+    expect(host.querySelector(".cards")?.getAttribute("data-size")).toBe("l");
+    expect(here()).toBe("n_a");
+    await press(button(/^Arrange the cards/)); await press(document.querySelector('[role="switch"]'));
+    expect(card("n_a").querySelector(".look-cover")).toBeNull();
+    expect(card("n_a").querySelector(".look-icon")?.textContent).toBe("🍳");
   });
   it("a card says its title, marks and day, and its place in the group", async () => {
     await start();

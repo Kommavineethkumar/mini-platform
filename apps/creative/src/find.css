@@ -1,0 +1,104 @@
+/* Find on the board (Labs, SessionFind.tsx). The bar floats over the top of the board like a drop of glass; while it
+   searches, the cards that match come forward with their words lit, the rest step back, and each lane's heading counts
+   its matches. The match in view rings once as the view arrives at it; a card that comes to match while you look lands
+   with a short glow. Under reduced motion everything changes at once and nothing rings. */
+
+.creative-app .find-slot { position: sticky; top: var(--sp-2); z-index: 6; display: flex; flex-direction: column; align-items: center; gap: var(--sp-1); margin: 0 auto var(--sp-2); width: min(100%, 560px); pointer-events: none; } /* style-ok: local stacking, the find bar floats over this board's lanes and nothing else */
+.creative-app .session-find {
+  pointer-events: auto; display: flex; align-items: center; gap: var(--sp-1); width: 100%; box-sizing: border-box;
+  padding: var(--sp-05) var(--sp-1) var(--sp-05) var(--sp-25); border: 1px solid var(--hair); border-radius: var(--r-pill);
+  background: var(--float-bg, var(--ground)); box-shadow: var(--pop-shadow, var(--raised));
+  backdrop-filter: blur(var(--blur)); -webkit-backdrop-filter: blur(var(--blur));
+  animation: creative-find-drop var(--dur-enter) var(--ease-pop, var(--ease)) both; transform-origin: 50% 0;
+  transition: border-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease);
+}
+.creative-app .session-find:focus-within { border-color: color-mix(in oklab, var(--k) 55%, var(--hair)); box-shadow: var(--pop-shadow, var(--raised)), 0 0 0 3px color-mix(in oklab, var(--k) 18%, transparent); } /* style-ok: a focus ring in the session colour around the find bar, not an elevation */
+.creative-app .session-find[data-none] { animation: creative-find-shrug var(--dur-slow) var(--ease) both; }
+.creative-app .find-glass { display: inline-flex; color: var(--k); flex: none; }
+.creative-app .find-field { flex: 1 1 auto; min-width: 0; border: 0; background: none; color: var(--ink); font: inherit; padding: var(--sp-1) 0; outline: none; }
+.creative-app .find-field::-webkit-search-cancel-button { display: none; }
+.creative-app .find-field::placeholder { color: var(--muted); }
+.creative-app .find-count { position: relative; flex: none; color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.creative-app .session-find[data-none] .find-count { color: var(--ink); }
+.creative-app .find-where { color: var(--muted); }
+.creative-app .find-landed {
+  position: absolute; right: 100%; top: 50%; margin-right: var(--sp-05); padding: 0 var(--sp-05); border-radius: var(--r-pill);
+  background: var(--k-wash, var(--ground)); color: var(--k-ink, var(--ink)); font-weight: var(--fw-semibold);
+  animation: creative-find-landed var(--dur-loop, 1.6s) var(--ease) both;
+}
+.creative-app .find-show {
+  flex: none; display: inline-flex; align-items: center; gap: var(--sp-05); padding: var(--sp-05) var(--sp-15); border: 0; border-radius: var(--r-pill);
+  background: var(--k-wash, var(--ground)); color: var(--k-ink, var(--ink)); font: inherit; font-size: var(--fs-sm); cursor: pointer;
+  transition: background-color var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease);
+}
+.creative-app .find-show:hover { background: color-mix(in oklab, var(--k) 24%, var(--ground)); }
+.creative-app .find-show:active { transform: scale(0.96); }
+.creative-app .find-show:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+
+.creative-app .find-people { pointer-events: auto; display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-1); }
+.creative-app .find-person {
+  --find-face: var(--peer, var(--k));
+  display: inline-flex; align-items: center; gap: var(--sp-1); padding: var(--sp-05) var(--sp-15) var(--sp-05) var(--sp-05);
+  border: 1px solid var(--hair); border-radius: var(--r-pill); background: var(--float-bg, var(--ground)); color: var(--ink);
+  font: inherit; font-size: var(--fs-sm); cursor: pointer; box-shadow: var(--raised);
+  animation: creative-find-drop var(--dur-enter) var(--ease-pop, var(--ease)) both;
+  transition: transform var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease);
+}
+.creative-app .find-person:nth-child(2) { animation-delay: calc(var(--dur-fast) / 4); }
+.creative-app .find-person:nth-child(3) { animation-delay: calc(var(--dur-fast) / 2); }
+.creative-app .find-person:hover { transform: translateY(-1px); border-color: var(--find-face); }
+.creative-app .find-person:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.creative-app .find-face {
+  display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: var(--r-round);
+  background: var(--find-face); color: var(--ground); font-size: var(--fs-micro); font-weight: var(--fw-semibold);
+}
+.creative-app .find-person[data-here] .find-face { box-shadow: 0 0 0 2px var(--ground), 0 0 0 3px var(--find-face); } /* style-ok: a ring around the face of someone here now, not an elevation */
+.creative-app .find-person-n { color: var(--muted); }
+
+/* The board while finding. */
+.creative-app .lanes[data-finding] .card { transition: opacity var(--dur-base, var(--dur-fast)) var(--ease), filter var(--dur-base, var(--dur-fast)) var(--ease), transform var(--dur-base, var(--dur-fast)) var(--ease), box-shadow var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease); }
+.creative-app .lanes[data-finding] .card:not([data-find]) { opacity: 0.32; filter: saturate(0.35); transform: scale(0.985); }
+.creative-app .lanes[data-finding] .card[data-find] { border-color: color-mix(in oklab, var(--k) 45%, var(--hair)); }
+.creative-app .lanes[data-finding] .card[data-find="here"] { position: relative; border-color: var(--k); box-shadow: var(--c-card-sh, none), 0 0 0 2px color-mix(in oklab, var(--k) 35%, transparent), var(--raised2, var(--raised)); transform: translateY(-2px); } /* style-ok: a ring in the session colour around the card you are on, not an elevation */
+.creative-app .lanes[data-finding] .card[data-find="new"] { animation: creative-find-new var(--dur-loop, 1.6s) var(--ease) both; }
+.creative-app .card[data-find-ping] { position: relative; }
+.creative-app .card[data-find-ping]::after {
+  content: ""; position: absolute; inset: -2px; border-radius: inherit; pointer-events: none;
+  box-shadow: 0 0 0 2px var(--k); animation: creative-find-ping var(--dur-slow) var(--ease-settle, var(--ease)) both; /* style-ok: the ring around a card you just landed on, not an elevation */
+}
+.creative-app .lanes[data-finding] .lane > h2 { transition: opacity var(--dur-fast) var(--ease); }
+.creative-app .lanes[data-finding] .lane > h2[data-find-n="0"] { opacity: 0.45; }
+.creative-app .lanes[data-finding] .lane > h2[data-find-n]::after {
+  content: attr(data-find-n) " found"; margin-left: var(--sp-05); padding: 0 var(--sp-1); border-radius: var(--r-pill);
+  background: var(--k-wash, var(--ground)); color: var(--k-ink, var(--ink)); font-size: var(--fs-micro); font-weight: var(--fw-semibold);
+  animation: creative-find-drop var(--dur-enter) var(--ease-pop, var(--ease)) both;
+}
+.creative-app .lanes[data-finding] .lane > h2[data-find-n="0"]::after { content: none; }
+.creative-app .lanes[data-finding] .lane > h2[data-find-n] .count { opacity: 0.5; }
+.creative-app ::highlight(creative-find) { background-color: color-mix(in oklab, var(--k) 30%, transparent); color: var(--ink); }
+
+@keyframes creative-find-drop { from { opacity: 0; transform: translateY(-6px) scale(0.96); } to { opacity: 1; transform: none; } }
+@keyframes creative-find-shrug { 0%, 100% { transform: none; } 30% { transform: translateX(-3px); } 60% { transform: translateX(2px); } }
+@keyframes creative-find-ping { from { opacity: 0.9; transform: scale(1); } to { opacity: 0; transform: scale(1.06); } }
+@keyframes creative-find-new {
+  0% { box-shadow: 0 0 0 0 color-mix(in oklab, var(--k) 0%, transparent); }
+  25% { box-shadow: 0 0 0 4px color-mix(in oklab, var(--k) 35%, transparent); } /* style-ok: the ping ring, not an elevation */
+  100% { box-shadow: 0 0 0 0 color-mix(in oklab, var(--k) 0%, transparent); }
+}
+@keyframes creative-find-landed { 0% { opacity: 0; transform: translateY(40%) scale(0.8); } 15% { opacity: 1; transform: translateY(-50%) scale(1); } 80% { opacity: 1; transform: translateY(-50%); } 100% { opacity: 0; transform: translateY(-110%); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .creative-app .session-find, .creative-app .find-person, .creative-app .find-landed, .creative-app .lanes[data-finding] .card,
+  .creative-app .lanes[data-finding] .lane > h2[data-find-n]::after, .creative-app .card[data-find-ping]::after { animation: none; transition: none; }
+  .creative-app .lanes[data-finding] .card:not([data-find]), .creative-app .lanes[data-finding] .card[data-find="here"] { transform: none; }
+  .creative-app .find-landed { transform: translateY(-50%); }
+}
+:root[data-motion="reduced"] .creative-app .session-find, :root[data-motion="reduced"] .creative-app .find-person,
+:root[data-motion="reduced"] .creative-app .find-landed, :root[data-motion="reduced"] .creative-app .lanes[data-finding] .card,
+:root[data-motion="reduced"] .creative-app .lanes[data-finding] .lane > h2[data-find-n]::after, :root[data-motion="reduced"] .creative-app .card[data-find-ping]::after { animation: none; transition: none; }
+:root[data-motion="reduced"] .creative-app .lanes[data-finding] .card:not([data-find]), :root[data-motion="reduced"] .creative-app .lanes[data-finding] .card[data-find="here"] { transform: none; }
+@media (forced-colors: active) {
+  .creative-app .lanes[data-finding] .card:not([data-find]) { opacity: 0.5; }
+  .creative-app .lanes[data-finding] .card[data-find="here"] { outline: 2px solid Highlight; } /* style-ok: a ring in the session colour around the card you are on, not an elevation */
+  .creative-app ::highlight(creative-find) { background-color: Mark; color: MarkText; }
+}

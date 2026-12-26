@@ -93,7 +93,8 @@ describe("Capital's dry runs", () => {
   it("declares a valid preview on each action it dry-runs, and on no read", () => {
     const manifest = JSON.parse(readFileSync(new URL("../manifest.json", import.meta.url), "utf8")) as { actions: { id: string; sideEffect: string; preview?: unknown; input: unknown }[] };
     const drawn = manifest.actions.filter((a) => capitalDryRun({ action: a.id, input: {} }, ctx()) !== null);
-    expect(drawn.map((a) => a.id).sort()).toEqual(manifest.actions.filter((a) => a.preview).map((a) => a.id).sort());
+    // A destructive action (deleting a week review) is asked first, on a card that shows its preview; the bar never runs it.
+    expect(drawn.map((a) => a.id).sort()).toEqual(manifest.actions.filter((a) => a.preview && a.sideEffect !== "destructive").map((a) => a.id).sort());
     for (const a of drawn) {
       expect(a.sideEffect).toBe("local");
       expect(checkActionPreview(a.preview, a.input).ok).toBe(true);

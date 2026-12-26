@@ -493,6 +493,24 @@
               "agentAccess": {
                 "type": "string",
                 "description": "read when agents and apps may not change it. Left out otherwise"
+              },
+              "look": {
+                "type": "object",
+                "description": "Its icon and cover. Left out when it has neither",
+                "properties": {
+                  "icon": {
+                    "type": "string",
+                    "description": "One emoji shown before the title"
+                  },
+                  "cover": {
+                    "type": "string",
+                    "description": "color:blue, gradient:dawn or pattern:waves and the like, or the path of a picture in this workspace"
+                  },
+                  "at": {
+                    "type": "number",
+                    "description": "For a picture: which part shows, 0 the top to 100 the foot"
+                  }
+                }
               }
             },
             "required": [
@@ -2082,7 +2100,7 @@
     {
       "id": "notes.update.v1",
       "title": "Update a note",
-      "description": "Changes a note's text, pinned state and/or kind. A note whose agentAccess is read may be read by agents and never changed, moved to Trash or put back by them; only the person can change that mark.",
+      "description": "Changes a note's text, pinned state, kind and/or its icon and cover (look). A note whose agentAccess is read may be read by agents and never changed, moved to Trash or put back by them; only the person can change that mark.",
       "input": {
         "type": "object",
         "properties": {
@@ -2106,6 +2124,28 @@
               "notebook"
             ],
             "description": "Change what the note is: note, clip, bookmark, transcript, recipe or notebook"
+          },
+          "look": {
+            "type": "object",
+            "description": "Its icon and cover, never in the text. Only what is named changes; an empty value takes it away",
+            "properties": {
+              "icon": {
+                "type": "string",
+                "description": "One emoji shown before the title",
+                "maxLength": 40
+              },
+              "cover": {
+                "type": "string",
+                "description": "One of color:orange, amber, green, teal, blue, violet, pink, red; gradient:dawn, sorbet, meadow, lagoon, ocean, dusk, orchid, ember, aurora, mist, sand, night; pattern:dots, grid, stripes, waves, hills, rings, leaves, confetti; or the path of a picture in this workspace",
+                "maxLength": 400
+              },
+              "at": {
+                "type": "number",
+                "description": "For a picture: which part shows, 0 the top to 100 the foot",
+                "minimum": 0,
+                "maximum": 100
+              }
+            }
           },
           "expectedWorkspace": {
             "type": "string",
@@ -2164,6 +2204,24 @@
               "agentAccess": {
                 "type": "string",
                 "description": "read when agents and apps may not change it. Left out otherwise"
+              },
+              "look": {
+                "type": "object",
+                "description": "Its icon and cover. Left out when it has neither",
+                "properties": {
+                  "icon": {
+                    "type": "string",
+                    "description": "One emoji shown before the title"
+                  },
+                  "cover": {
+                    "type": "string",
+                    "description": "color:blue, gradient:dawn or pattern:waves and the like, or the path of a picture in this workspace"
+                  },
+                  "at": {
+                    "type": "number",
+                    "description": "For a picture: which part shows, 0 the top to 100 the foot"
+                  }
+                }
               }
             },
             "required": [
@@ -4414,7 +4472,7 @@
       "key": "labsToday",
       "type": "boolean",
       "title": "Labs: A note for today",
-      "description": "Adds Today to the notes list: it opens a note titled with today's date, made the first time you press it. To-dos left open in your last daily note can be brought over in one press, with Undo, and arrows walk between the days. For notes on this device, not shared ones. Off by default; also in Settings › Advanced › Labs.",
+      "description": "Adds Today to the notes list: it opens a note titled with today's date, made the first time you press it. To-dos left open in your last daily note can be brought over in one press, with Undo, and arrows walk between the days. Journal shows your days on a calendar, with moods, questions to start from, what you wrote on this day before, and a look back. For notes on this device, not shared ones. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
@@ -4624,10 +4682,17 @@
       "default": false
     },
     {
+      "key": "labsNoteLook",
+      "type": "boolean",
+      "title": "Labs: An icon and a cover for a note",
+      "description": "Adds “Icon and cover…” to a note's menus. Choose an emoji, and a colour, a gradient, a pattern or one of the note's own pictures as its cover. They show on top of the note, in the list and on cards, and the note's words stay as they are. Off by default; also in Settings › Advanced › Labs.",
+      "default": false
+    },
+    {
       "key": "labsCards",
       "type": "boolean",
       "title": "Labs: See your notes as cards",
-      "description": "Adds a Cards view to the notes list. It lays your notes out as cards with their first lines, open to-dos and first picture, pinned ones first, grouped by day, tag or kind. Filters and search work as in the list. Press a card to open the note, and Back returns you to the same place. Off by default; also in Settings › Advanced › Labs.",
+      "description": "Adds a Cards view to the notes list. It lays your notes out as cards with their cover or first picture, their first lines and open to-dos, pinned ones first. Choose their size, sort them, and group them by day, month, tag or kind. Filters and search work as in the list. Press a card to open the note, and Back returns you to the same place. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
