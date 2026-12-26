@@ -1769,6 +1769,7 @@ async fn pristine(
         r.catch(&ctx).map_err(|e| caught_to_error(&ctx, e))
     })
     .await
+    .map_err(|e| MiniError::internal(format!("cannot prepare worker context: {e}")))?
     .map_err(|e| MiniError::internal(format!("cannot prepare worker context: {}", e.message)))?;
     Ok(Pristine {
         ctx,
@@ -2199,6 +2200,23 @@ async fn execute(
     };
     // The call is over: whatever it left in the runtime no longer reaches the host through the bridges.
     *lock(&slot) = None;
+    let job_failed = matches!(&ended, Some(Err(_)));
+    let ended = match ended {
+        Some(Ok(result)) => Some(result),
+        Some(Err(error)) => {
+            let error = ctx
+                .with(|ctx| match error.into_value(&ctx) {
+                    Ok(value) => {
+                        let thrown = ctx.throw(value);
+                        caught_to_error(&ctx, CaughtError::from_error(&ctx, thrown))
+                    }
+                    Err(_) => MiniError::new(ErrorCode::WorkerError, error.to_string()),
+                })
+                .await;
+            Some(Err(error))
+        }
+        None => None,
+    };
     // Measured before the reply on purpose: the host judges this call's heap against the app's budget from it.
     let heap_used = rt.memory_usage().await.memory_used_size.max(0) as u64;
     {
@@ -2214,8 +2232,8 @@ async fn execute(
     let was_cancelled = cancel.is_cancelled();
     let exhausted = matches!(&ended, Some(Err(e)) if exhaustion_message(e, heap_mb).is_some());
     // A runtime serves the next context only after a call that ran to its end without hitting a limit: a result or
-    // an ordinary JS error. Out of heap or stack, a deadline, or a stop leave QuickJS in a state not worth trusting.
-    let reusable = ended.is_some() && !was_timed_out && !was_cancelled && !exhausted;
+    // an ordinary JS error. A failed queued job also retains its exception in the runtime. Retire that runtime.
+    let reusable = ended.is_some() && !was_timed_out && !was_cancelled && !exhausted && !job_failed;
     let failed = !matches!(ended, Some(Ok(_)));
     let used = Used {
         ctx,
