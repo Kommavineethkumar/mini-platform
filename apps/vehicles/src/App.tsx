@@ -7,7 +7,7 @@ import { mineKey } from "@mini/sdk/linked";
 import { Button, EmptyPanel, ErrorNote, IconButton, type KindPicture, KindTile, LinkButton, ListRow, MenuItem, MenuSep, pictureOf, Pill, Popover, Select, Skeleton, RollingFigures, type StackToast, ToastStack, useKeepFocus, useListMotion, useMakesRoom } from "@mini/kit";
 import { fileCheckGlyph, fuelGlyph, wrenchGlyph, zapPlugGlyph } from "@mini/kit/src/parts/homeGlyphs";
 import type { ComponentChildren } from "preact";
-import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { explain, vehicles } from "./api";
 import { amountText, type Book, distanceText, economyText, type FillRow, type Kind, type PaperRow, type WorkRow } from "./core";
 import { guessCurrency } from "@mini/types/currencies";
@@ -171,23 +171,23 @@ export function App() {
               <IconButton icon="more" label="More" haspopup="menu" onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMore({ x: Math.max(8, r.right - MORE_WIDTH), y: r.bottom + 4 }); }} />
             </header>
             <div ref={whole} class="vh-book">
-            {figures.length > 0 && <dl ref={top} class="vh-figures">{figures.map((f) => <div key={f.name} data-flip-key={f.name}><dt>{f.name}</dt><dd class="num"><RollingFigures text={f.value} /></dd></div>)}</dl>}
-            <Part of={v.id} title="Runs out next" add="Add what runs out" onAdd={() => setDialog({ kind: "paper" })} rows={book.papers} draw={(r) => (
-              <ListRow size="lg" wrap lead={<KindTile {...pictureOf(r.what, PAPER)} />} title={r.what} sub={r.text} onClick={() => setDialog({ kind: "paper", row: r })} meta={r.state === "later" ? undefined : <Pill kind={r.state === "over" ? "danger" : "warn"}>{r.state === "over" ? "Overdue" : "Soon"}</Pill>} />
-            )}>
-              {book.papers.length === 0 && <div class="vh-none"><p class="muted">Which papers have a last day?</p><div class="vh-inline">{PAPER_STARTERS.map((s) => <Button key={s} size="sm" haspopup="dialog" onClick={() => setDialog({ kind: "paper", start: s })}>{s}</Button>)}</div></div>}
-            </Part>
-            <Part of={v.id} title={v.fuel === "kwh" ? "Charges" : "Fill-ups"} rows={book.fills} draw={(r) => (
-              <ListRow size="lg" wrap lead={<KindTile {...(v.fuel === "kwh" ? CHARGE : FILL)} />} onClick={() => setDialog({ kind: "fill", row: r })} title={[amountText(r.amount, v), ...(r.cost === undefined ? [] : [say(r.cost)])].join(" · ")} sub={`${dateText(r.day, today)} · ${distanceText(r.odometer, v)}${r.full ? "" : " · not full"}`}
-                meta={r.economy === undefined ? undefined : <span class="num">{economyText(r.economy, v)}</span>} />
-            )}>
-              {book.economy === undefined && <p class="muted">{book.fills.length === 0 ? "Next time you fill up, write down what the odometer shows." : "How far it goes shows after two full tanks, with nothing left out between them."}</p>}
-            </Part>
-            <Part of={v.id} title="Work done" add="Add work done" onAdd={() => setDialog({ kind: "work" })} rows={book.works} draw={(r) => (
-              <ListRow size="lg" wrap lead={<KindTile {...pictureOf(r.what, WORK)} />} onClick={() => setDialog({ kind: "work", row: r })} title={r.what} sub={[dateText(r.day, today), ...(r.odometer === undefined ? [] : [distanceText(r.odometer, v)]), ...(r.note ? [r.note] : [])].join(" · ")} meta={r.cost === undefined ? undefined : <span class="num">{say(r.cost)}</span>} />
-            )}>
-              {book.works.length === 0 && <p class="muted">A service, new tyres, a battery: when it was, and what it cost.</p>}
-            </Part>
+              {figures.length > 0 && <dl ref={top} class="vh-figures">{figures.map((f) => <div key={f.name} data-flip-key={f.name}><dt>{f.name}</dt><dd class="num"><RollingFigures text={f.value} /></dd></div>)}</dl>}
+              <Part of={v.id} title="Runs out next" add="Add what runs out" onAdd={() => setDialog({ kind: "paper" })} rows={book.papers} draw={(r) => (
+                <ListRow size="lg" wrap lead={<KindTile {...pictureOf(r.what, PAPER)} />} title={r.what} sub={r.text} onClick={() => setDialog({ kind: "paper", row: r })} meta={r.state === "later" ? undefined : <Pill kind={r.state === "over" ? "danger" : "warn"}>{r.state === "over" ? "Overdue" : "Soon"}</Pill>} />
+              )}>
+                {book.papers.length === 0 && <div class="vh-none"><p class="muted">Which papers have a last day?</p><div class="vh-inline">{PAPER_STARTERS.map((s) => <Button key={s} size="sm" haspopup="dialog" onClick={() => setDialog({ kind: "paper", start: s })}>{s}</Button>)}</div></div>}
+              </Part>
+              <Part of={v.id} title={v.fuel === "kwh" ? "Charges" : "Fill-ups"} rows={book.fills} draw={(r) => (
+                <ListRow size="lg" wrap lead={<KindTile {...(v.fuel === "kwh" ? CHARGE : FILL)} />} onClick={() => setDialog({ kind: "fill", row: r })} title={[amountText(r.amount, v), ...(r.cost === undefined ? [] : [say(r.cost)])].join(" · ")} sub={`${dateText(r.day, today)} · ${distanceText(r.odometer, v)}${r.full ? "" : " · not full"}`}
+                  meta={r.economy === undefined ? undefined : <span class="num">{economyText(r.economy, v)}</span>} />
+              )}>
+                {book.economy === undefined && <p class="muted">{book.fills.length === 0 ? "Next time you fill up, write down what the odometer shows." : "How far it goes shows after two full tanks, with nothing left out between them."}</p>}
+              </Part>
+              <Part of={v.id} title="Work done" add="Add work done" onAdd={() => setDialog({ kind: "work" })} rows={book.works} draw={(r) => (
+                <ListRow size="lg" wrap lead={<KindTile {...pictureOf(r.what, WORK)} />} onClick={() => setDialog({ kind: "work", row: r })} title={r.what} sub={[dateText(r.day, today), ...(r.odometer === undefined ? [] : [distanceText(r.odometer, v)]), ...(r.note ? [r.note] : [])].join(" · ")} meta={r.cost === undefined ? undefined : <span class="num">{say(r.cost)}</span>} />
+              )}>
+                {book.works.length === 0 && <p class="muted">A service, new tyres, a battery: when it was, and what it cost.</p>}
+              </Part>
             </div>
           </>}
       </div>
