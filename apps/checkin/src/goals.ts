@@ -11,7 +11,7 @@
 //
 // A goal is where its latest word puts it. Nobody is counted or compared: the page tells how a goal moved, never who moved it most.
 // Milestones (service.ts) are something else: they count the tasks and sign-offs one release still waits for.
-import { authorId, entryLines, newestFirst, parseCheckin, sameWords } from "./checkinBody";
+import { authorId, entryLines, newestFirst, parseCheckin, sameWords, writtenParts } from "./checkinBody";
 import type { Update } from "./core";
 import { dateWords, dayStart, dayString, localDay, plusDays } from "./days";
 import { takenAway } from "./highlights";
@@ -40,8 +40,10 @@ export const sureOf = (s: Sure) => SURES.find(x => x.id === s) ?? LIKELY;
 export type Measure = { type: "number"; start: number; target: number; unit: string } | { type: "percent"; start: number; target: number } | { type: "done" };
 export type Ending = "reached" | "stopped" | "carried";
 export interface End { how: Ending; note: string; at: number; name: string; /** The goal it goes on as. */ to?: string }
+/** The goal of the same project that it stands for, on Home or on the Dashboard, as somebody picked it (otherGoals.ts). */
+export interface GoalLink { app: "home" | "dashboard"; id: string; title: string }
 /** `from` and `to`: its first and last day. `born`: when it was added. `was`: the goal it carries on from. `name`: who wrote this last. */
-export interface GoalValue { kind: "goal"; title: string; done: string; who: Person | null; measure: Measure; from: string; to: string; born: number; name: string; end?: End; was?: string; gone?: number }
+export interface GoalValue { kind: "goal"; title: string; done: string; who: Person | null; measure: Measure; from: string; to: string; born: number; name: string; end?: End; was?: string; link?: GoalLink; gone?: number }
 export interface Tied { words: string; line: string }
 /** `at`: when it was said, which for one that came with a check-in is when that was posted. `value`: for `done`, 1 once it is. */
 export interface SaidValue { kind: "said"; goal: string; at: number; on?: string; value: number; sure: Sure; note: string; lines: Tied[]; blockers: Tied[]; name: string }
@@ -54,7 +56,7 @@ export const saidId = (goal: string, of: string, by: string): string => `m:${goa
 const text = (v: unknown, max: number, min = 1): v is string => typeof v === "string" && v.trim().length >= min && v.length <= max;
 const time = (v: unknown): v is number => typeof v === "number" && Number.isSafeInteger(v) && Math.abs(v) < 8.64e15;
 export const isAmount = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v) && Math.abs(v) <= AMOUNT_MAX;
-const isDay = (v: unknown): v is string => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) && Number.isFinite(Date.parse(`${v}T00:00Z`)) && new Date(`${v}T00:00Z`).toISOString().startsWith(v);
+export const isDay = (v: unknown): v is string => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) && Number.isFinite(Date.parse(`${v}T00:00Z`)) && new Date(`${v}T00:00Z`).toISOString().startsWith(v);
 const isGoalId = (v: unknown): v is string => typeof v === "string" && /^[\w-]{1,64}$/.test(v);
 const isTied = (v: unknown): v is Tied[] => Array.isArray(v) && v.length <= TIED_MAX && v.every(t => !!t && typeof t === "object" && text(t.words, LINE_MAX) && text(t.line, LINE_MAX));
 /** Never ends in half a character. */
@@ -70,6 +72,10 @@ function isEnd(v: unknown): v is End {
   const e = v as Partial<Record<string, unknown>> | null;
   return !!e && typeof e === "object" && (e.how === "reached" || e.how === "stopped" || e.how === "carried") && text(e.note, NOTE_MAX, 0) && time(e.at) && text(e.name, NAME_MAX, 0) && (e.to === undefined || isGoalId(e.to));
 }
+function isLink(v: unknown): v is GoalLink {
+  const l = v as Partial<GoalLink> | null;
+  return !!l && typeof l === "object" && (l.app === "home" || l.app === "dashboard") && typeof l.id === "string" && /^[\w.-]{1,100}$/.test(l.id) && text(l.title, TITLE_MAX);
+}
 /** Why a value cannot be kept, or null. What does not fit is refused on the way out and left out on the way in. */
 export function goalsProblem(id: string, value: unknown): string | null {
   const v = value as Partial<Record<string, unknown>> | null;
@@ -79,7 +85,7 @@ export function goalsProblem(id: string, value: unknown): string | null {
     if (id !== goalId(key) || !isGoalId(key) || !text(v.title, TITLE_MAX) || !text(v.done, DONE_MAX, 0) || !time(v.born)) return "a goal needs its words";
     if (who !== null && (typeof who !== "object" || !text(who.id, ID_MAX) || !text(who.name, NAME_MAX, 0))) return "not somebody who can look after it";
     if (!isDay(v.from) || !isDay(v.to) || v.to < v.from) return "a goal needs its first and last day";
-    return isMeasure(v.measure) && (v.end === undefined || isEnd(v.end)) && (v.was === undefined || isGoalId(v.was)) && (v.gone === undefined || time(v.gone)) ? null : "a goal needs a measure";
+    return isMeasure(v.measure) && (v.end === undefined || isEnd(v.end)) && (v.was === undefined || isGoalId(v.was)) && (v.link === undefined || isLink(v.link)) && (v.gone === undefined || time(v.gone)) ? null : "a goal needs a measure";
   }
   if (v.kind !== "said" || !isGoalId(v.goal) || !id.startsWith(`m:${v.goal}:`) || !id.slice(id.lastIndexOf("~") + 1) || !id.includes("~")) return "not about a goal";
   return time(v.at) && isAmount(v.value) && SURES.some(s => s.id === v.sure) && text(v.note, NOTE_MAX, 0) && isTied(v.lines) && isTied(v.blockers) && (v.on === undefined || text(v.on, ID_MAX)) ? null : "it needs where the goal is and how sure you are";
@@ -90,7 +96,7 @@ export function goalsProblem(id: string, value: unknown): string | null {
 export interface Said { entry: string; id: string; name: string; mine: boolean; at: number; on?: string; /** The check-in is in the list, so it can be opened. */ listed: boolean; waiting: boolean; before: number; value: number; sure: Sure; note: string; lines: Tied[]; blockers: Tied[] }
 export interface Goal {
   id: string; title: string; done: string; who: Person | null; mine: boolean; measure: Measure; from: string; to: string; born: number;
-  end?: End; was?: string; /** Of its entry, to write over the one that was read. */ seq: number; value: GoalValue; waiting: boolean;
+  end?: End; was?: string; link?: GoalLink; /** Of its entry, to write over the one that was read. */ seq: number; value: GoalValue; waiting: boolean;
   /** The oldest first. */
   said: Said[]; last: Said | null;
   /** Where it is, and how much of the way that is, 0 to 1. */
@@ -123,14 +129,21 @@ export function goalsOf(entries: readonly GoalEntry[], { feed, me, shared, nameO
     if (v.kind !== "goal" || v.gone !== undefined) return [];
     const id = e.id.slice(2), { measure } = v;
     let before = startOf(measure);
+    /** One's own check-in can be worded anew: a line it no longer has was not finished for this goal after all. */
+    const kept = (s: SaidValue): Pick<SaidValue, "lines" | "blockers"> => {
+      const post = !shared && s.on && s.lines.length + s.blockers.length ? listed.get(s.on) : undefined, parts = post && writtenParts(post.body);
+      if (!parts) return s;
+      const has = (list: Tied[], part: string[]) => { const now = tiedIn(part.join("\n")); return list.flatMap(t => now.find(n => n.words === t.words) ?? []); };
+      return { lines: has(s.lines, parts.done), blockers: has(s.blockers, parts.blockers) };
+    };
     const words = (said.get(id) ?? []).map(x => ({ x, v: x.value as SaidValue })).map(({ x, v: s }) => ({ x, s, at: x.pending ? s.at : Math.min(s.at, x.at) }))
       .sort((a, b) => a.at - b.at || a.x.seq - b.x.seq || a.x.id.localeCompare(b.x.id)).map(({ x, s, at }): Said => {
-        const one: Said = { entry: x.id, id: x.by, name: nameOf(x.by) || s.name || "Someone", mine: x.by === me, at, ...(s.on ? { on: s.on } : {}), listed: !!s.on && listed.has(s.on), waiting: x.pending === true, before, value: s.value, sure: s.sure, note: s.note.trim(), lines: s.lines, blockers: s.blockers };
+        const tied = kept(s), one: Said = { entry: x.id, id: x.by, name: nameOf(x.by) || s.name || "Someone", mine: x.by === me, at, ...(s.on ? { on: s.on } : {}), listed: !!s.on && listed.has(s.on), waiting: x.pending === true, before, value: s.value, sure: s.sure, note: s.note.trim(), lines: tied.lines, blockers: tied.blockers };
         before = s.value;
         return one;
       });
     const last = words.at(-1) ?? null, now = last?.value ?? startOf(measure);
-    return [{ id, title: v.title, done: v.done.trim(), who: v.who && person(v.who), mine: v.who?.id === me, measure, from: v.from, to: v.to, born: v.born, ...(v.end ? { end: v.end } : {}), ...(v.was ? { was: v.was } : {}),
+    return [{ id, title: v.title, done: v.done.trim(), who: v.who && person(v.who), mine: v.who?.id === me, measure, from: v.from, to: v.to, born: v.born, ...(v.end ? { end: v.end } : {}), ...(v.was ? { was: v.was } : {}), ...(v.link ? { link: v.link } : {}),
       seq: e.seq, value: v, waiting: e.pending === true, said: words, last, now, share: shareOf(measure, now), talked: Math.max(v.born, last?.at ?? 0) }];
   }).sort((a, b) => a.to.localeCompare(b.to) || a.born - b.born || a.id.localeCompare(b.id));
 }
@@ -269,10 +282,10 @@ export function saidValue(s: Saying, g: Goal, from: { done: Tied[]; blockers: Ti
 
 // ------------------------------------------------------------------ writing a goal down
 
-export interface GoalForm { title: string; done: string; who: string; type: Measure["type"]; start: string; target: string; unit: string; from: string; to: string }
+export interface GoalForm { title: string; done: string; who: string; type: Measure["type"]; start: string; target: string; unit: string; from: string; to: string; /** The goal elsewhere it stands for. */ link: GoalLink | null }
 export function formOf(g: Goal | null, now: number, me: string): GoalForm {
   const first = periodChoices(now)[0] as PeriodChoice, m = g?.measure;
-  return { title: g?.title ?? "", done: g?.done ?? "", who: g ? g.who?.id ?? "" : me, type: m?.type ?? "number", start: m && m.type !== "done" ? String(m.start) : "0", target: m && m.type !== "done" ? String(m.target) : "", unit: m?.type === "number" ? m.unit : "", from: g?.from ?? first.from, to: g?.to ?? first.to };
+  return { title: g?.title ?? "", done: g?.done ?? "", who: g ? g.who?.id ?? "" : me, type: m?.type ?? "number", start: m && m.type !== "done" ? String(m.start) : "0", target: m && m.type !== "done" ? String(m.target) : "", unit: m?.type === "number" ? m.unit : "", from: g?.from ?? first.from, to: g?.to ?? first.to, link: g?.link ?? null };
 }
 /** What still has to be filled in, by its field. */
 export function formProblems(f: GoalForm): Partial<Record<"title" | "start" | "target" | "to", string>> {
@@ -288,7 +301,8 @@ export function formValue(f: GoalForm, was: Goal | null, people: readonly Person
   const start = typedAmount(f.start) ?? 0, target = typedAmount(f.target) ?? 0;
   const measure: Measure = f.type === "done" ? { type: "done" } : f.type === "percent" ? { type: "percent", start, target } : { type: "number", start, target, unit: cut(f.unit.trim(), UNIT_MAX) };
   const who = people.find(p => p.id === f.who) ?? (was?.who?.id === f.who ? was.who : null);
-  return { ...(was?.value ?? { kind: "goal", born: now }), title: f.title.trim(), done: cut(f.done.trim(), DONE_MAX), who: who && { id: who.id, name: cut(who.name, NAME_MAX) }, measure, from: f.from, to: f.to, name } as GoalValue;
+  const { link: _, ...kept } = was?.value ?? { kind: "goal", born: now } as GoalValue;
+  return { ...kept, ...(f.link ? { link: f.link } : {}), title: f.title.trim(), done: cut(f.done.trim(), DONE_MAX), who: who && { id: who.id, name: cut(who.name, NAME_MAX) }, measure, from: f.from, to: f.to, name };
 }
 /** The goal as it goes on in the next period, from where it is now. One that is past its number starts there again. */
 export function carriedOn(g: Goal, name: string, now: number): GoalValue {

@@ -10,6 +10,7 @@ import { getPages } from "../state/pages";
 import { orderedWorkspaces, workspaceGoNumber } from "../state/workspaceStepModel";
 import {
   appById, confirmDlg, holdToasts, contexts, eventTaps, createWorkspace, dismissedRequests, dismissToast, layout, moveDialogFor, moveToWorkspace, navigate, newWorkspaceOpen, pendingRequests, phoneMode, refreshRequests, reviewRequestId, shortcutsOpen, toastTimedOut, toasts, failToast, toast,
+  focused,
 } from "../state/store";
 import { phoneFocusBack } from "../state/phoneShellStore";
 import { findItem } from "../state/layout";
@@ -54,10 +55,10 @@ import { CLICK_GUARD_MS, kindLabel, alwaysLimits, cardFor, cardKey, decideRefusa
 import { appWords, askSentence, askingApp } from "../state/askWords";
 import { summaryShown } from "../state/summaryShown";
 import { redactSecrets } from "../pages/common/redact";
-import { activeBindings, chordLabel, shortcutOs } from "../state/shortcuts";
+import { activeBindings, chordLabel, shortcutOs, shortcutPrefs } from "../state/shortcuts";
 import { ARRANGE_CHORDS, DEFAULT_KEYS, EXTRA_COMMANDS, formatChord, spokenChord, TOAST_GO } from "../state/shortcutsModel";
 import { SaidWhenSettled } from "../pages/common/said";
-import { buildSheet, filterSheet, type Keys, type RegistryEntry, type SheetRow } from "../state/shortcutsSheetModel";
+import { appSheetGroup, buildSheet, filterSheet, type Keys, type RegistryEntry, type SheetRow } from "../state/shortcutsSheetModel";
 import { loadCommands } from "./commandsLoader";
 import { lassoPrefs } from "../state/lasso";
 import { ApprovalCardBody, ApprovalCardButtons, RadioChoices, ScopeSheet, useClickGuard, type StainKeptLink, type StainSwapControls } from "./ApprovalCard";
@@ -427,7 +428,9 @@ export function ShortcutsSheet() {
     os: shortcutOs, bindings: activeBindings.value, registry: reg.titles, carried: reg.carried, hand: withPaletteRows(lab),
     shown: (cmd) => (LAB_KEYED[cmd]?.() ?? true) && jumpExists(cmd), appName: (id) => appById.value.get(id)?.manifest.name,
   });
-  const groups = filterSheet(all, query, shortcutOs);
+  const front = focused.value && focused.value.slot !== "sidebar-panel" ? appById.value.get(focused.value.appId) : undefined;
+  const ofApp = appSheetGroup(front && { id: front.id, name: front.manifest.name }, shortcutPrefs.value.overrides, shortcutOs);
+  const groups = filterSheet([...ofApp, ...all], query, shortcutOs);
   return (
     <Dialog title="Keyboard shortcuts" width={520} onClose={() => { shortcutsOpen.value = false; }}
       footer={<><span style={{ flex: 1 }} /><Button onClick={() => { shortcutsOpen.value = false; navigate("settings/shortcuts"); }}>Change keys…</Button></>}>

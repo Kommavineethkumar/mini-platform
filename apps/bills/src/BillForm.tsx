@@ -24,7 +24,7 @@ const oftenOf = (every: number, unit: Unit): Often => USUAL.find((u) => u === `$
 const planText = (p: PlanPrice): string => `${p.plan ? `${p.plan}, ` : ""}${sayThere(pageAmount(p), p.currency)} ${rhythmText(p.every, p.unit)}${p.each ? " for each person" : ""}`;
 type Problem = { at?: "name" | "amount" | "every" | "next" | "from" | "paidWith" | "page"; text: string };
 
-export function BillForm({ bill, page, bills = [], spending, watches, onOpen, onSave, onClose }: { bill?: BillOut; /** What was read on a web page, for a new bill: filled in, to be checked. */ page?: PageBill; /** The bills there are, to say when one is there already. */ bills?: readonly BillOut[]; onOpen?: (b: BillOut) => void; spending: Spending; /** There is a Browser that can look at a price page. */ watches?: boolean; onSave: (v: FormValues) => Promise<void>; onClose: () => void }) {
+export function BillForm({ bill, page, day = "", bills = [], spending, watches, onOpen, onSave, onClose }: { bill?: BillOut; /** What was read on a web page, for a new bill: filled in, to be checked. */ page?: PageBill; /** The day its next payment is on, for a new bill from the calendar. */ day?: string; /** The bills there are, to say when one is there already. */ bills?: readonly BillOut[]; onOpen?: (b: BillOut) => void; spending: Spending; /** There is a Browser that can look at a price page. */ watches?: boolean; onSave: (v: FormValues) => Promise<void>; onClose: () => void }) {
   const m = useMoney(), box = useRef<HTMLFormElement>(null), code = m.cash.code;
   // The one price of the page is the bill's. Of several, only the person knows which is theirs.
   const prices = (page?.prices ?? []).map((p) => inTheirs(p, code)), first = prices.length === 1 ? prices[0] : undefined, due = page?.due && inTheirs(page.due, code);
@@ -39,7 +39,7 @@ export function BillForm({ bill, page, bills = [], spending, watches, onOpen, on
   const [often, setOften] = useState<Often>(bill?.howOften === "once" || due ? "once" : oftenOf(wasEvery, wasUnit));
   const [every, setEvery] = useState<number | null>(wasEvery);
   const [unit, setUnit] = useState<Unit>(wasUnit);
-  const [next, setNext] = useState(wasNext || (page?.next ?? ""));
+  const [next, setNext] = useState(wasNext || (page?.next ?? day));
   const [lastDay, setLastDay] = useState(bill?.lastDayOfMonth ?? false);
   const [mine, setMine] = useState(bill?.payMyself ?? !!due);
   const [chosenKind, setKind] = useState<Kind | null>(bill?.kind ?? null);

@@ -26,7 +26,8 @@ import { pickedRefId } from "../core/picked";
 import { REF_ICON } from "../core/sources";
 import { dayLabel } from "../core/stream/days";
 import { pastMessages, recallStep, type Recalled } from "./pastMessages";
-import { BUILTIN_TEMPLATES, UI_SLASH_COMMANDS, mentionAt, savedWords, type AtMention, type MentionKind } from "../core/templates";
+import { ownPrompts, readyPrompts, slashLibrary } from "../core/promptLibrary";
+import { BUILTIN_TEMPLATES, UI_SLASH_COMMANDS, mentionAt, type AtMention, type MentionKind } from "../core/templates";
 import { CHAT_MODE_INFO, CHAT_MODES, chatModeOf, foldsWork, type ChatMode } from "../core/chat-mode";
 import { INTERACTION_MODES, type BudgetQuestion, type InteractionMode, type Mode, type ModelInfo, type ProviderGroup, type SkillInfo, type PromptTemplate, type RunOwnerView } from "../core/types";
 import { worthLooking } from "../core/team/asked";
@@ -775,8 +776,8 @@ function useRoomAbove(ref: { current: HTMLElement | null }, max: number): number
   return room;
 }
 
-const SLASH_GROUPS: [SlashSuggestion["kind"], string][] = [["saved", "Saved prompts"], ["team", "Team prompts"], ["command", "Commands"], ["template", "Templates"], ["skill", "Skills"]];
-const SLASH_ICON: Record<SlashSuggestion["kind"], string> = { saved: "pin", team: "users", command: "layers", template: "doc", skill: "wand" };
+const SLASH_GROUPS: [SlashSuggestion["kind"], string][] = [["saved", "Saved prompts"], ["team", "Team prompts"], ["command", "Commands"], ["template", "Templates"], ["skill", "Skills"], ["ready", "Prompts from Mini"]];
+const SLASH_ICON: Record<SlashSuggestion["kind"], string> = { saved: "pin", ready: "chat", team: "users", command: "layers", template: "doc", skill: "wand" };
 
 /** The open list of suggestions (`/` or `@`), and each of its rows: the box names the row Enter takes, so it is read as the arrows move. */
 const SUGGESTIONS_ID = "ag-suggestions";
@@ -816,7 +817,7 @@ function SlashMenu({ items, active, onPick, skills, filter, onFilter, save }: { 
               const sub = [it.description, it.kind === "skill" ? skillSource(it.name, skills) : undefined].filter(Boolean).join(" · ");
               return (
                 <button type="button" role="option" tabIndex={-1} id={suggestionId(items.indexOf(it))} aria-selected={items.indexOf(it) === active} class="mrow" onMouseDown={(e) => { e.preventDefault(); onPick(it.name); }}>
-                  <span class="l"><Icon name={SLASH_ICON[it.kind]} size={14} />/{it.name}{it.argumentHint && <span class="muted" style={{ fontWeight: "var(--fw-regular)" }}>{it.argumentHint}</span>}</span>
+                  <span class="l"><Icon name={SLASH_ICON[it.kind]} size={14} />{it.title ? <>{it.title}<span class="muted" style={{ fontWeight: "var(--fw-regular)" }}>/{it.name}</span></> : `/${it.name}`}{it.argumentHint && <span class="muted" style={{ fontWeight: "var(--fw-regular)" }}>{it.argumentHint}</span>}</span>
                   {sub && <span class="s">{sub}</span>}
                 </button>
               );
@@ -1079,6 +1080,7 @@ function AttachPicker({ c, s, sources, onPickImages, onPickDocuments, onInsert, 
                   : row("file", "Attach files…", "PDF, Word, Excel, PowerPoint or text, from this computer", () => { close(); onPickDocuments(); })}
                 {(context.length > 0 || onInsert) && row("doc", "Add context", contextSub.charAt(0).toUpperCase() + contextSub.slice(1), () => setView("context"))}
                 {besideNew.length > 0 && row("doc", "What's beside this", besideNew.slice(0, 3).map((r) => `${r.what}: ${r.label}`).join(", ") + (besideNew.length > 3 ? ` and ${besideNew.length - 3} more` : ""), () => { close(); void c.attachAllBeside(); })}
+                {typeof c.prompts?.open === "function" && row("chat", "A prompt…", "One you kept, or one from Mini, with blanks to fill in", () => { close(); void c.prompts.open(); })}
                 {row("upload", "Add an image", shots.length ? "From disk or a Browser screenshot; or paste or drop one" : "PNG, JPEG, HEIC, WebP or GIF; or paste or drop one", () => {
                   if (shots.length) setView("image");
                   else { close(); onPickImages(); }
@@ -1480,6 +1482,8 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero, help, 
   const edits = useRef(0);
   /** Holds a message handed over to be sent, while there is no model to send it to. */
   const holdPrefill = useRef<(at: number) => void>();
+  /** Sends words the person pressed Send on elsewhere (a prompt they filled in), as if they had been typed here. */
+  const goPrefill = useRef<(value: string) => void>();
   const picker = useRef<HTMLInputElement>(null);
   const docPicker = useRef<HTMLInputElement>(null);
   /** "Sort a receipt": one picker for a photo or a PDF. */
@@ -1612,6 +1616,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero, help, 
         if (!retry || focusDraft) el?.focus();
         if (pre.skill) { setCaret(next.length); if (el) requestAnimationFrame(() => { if (el.ownerDocument.activeElement === el) el.setSelectionRange(next.length, next.length); }); }
         c.consumePrefill(pre.n);
+        if (pre.go && next === pre.text) goPrefill.current?.(next);
       } else if (existing && !el?.value) {
         edits.current++;
         setText(existing);
@@ -1735,7 +1740,11 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero, help, 
         return;
       }
       const tpl = taken ? undefined : expandSlashTemplate(submitted, s.templates ?? []);
+      // A prompt with blanks shows its form first; what was typed after its name is its first answer.
+      const asks = taken || (tpl && !tpl.template.blanks?.length) ? undefined : [...ownPrompts(s.templates ?? []), ...readyPrompts()].find((p) => p.name === name && (p.ready ? !tpl : p.id === tpl?.template.id));
+      if (asks?.blanks.length && c.prompts) { done(); c.prompts.use(asks, arg); return; }
       if (tpl) {
+        if (tpl.template.saved) c.prompts?.used(tpl.template.id);
         c.applyCommandOptions(tpl.template);
         if (tpl.template.interactionMode) c.setInteractionMode(tpl.template.interactionMode);
         void c.send(tpl.text, { literal: true, ...(how ? { how } : {}) }).then((sent) => { if (sent) done(); });
@@ -1758,6 +1767,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero, help, 
     });
   };
   const submitNow = (flip = false) => sendText(text, { flip, fromBox: true });
+  goPrefill.current = (value) => sendText(value, { fromBox: true });
   // Sent with no model: the words wait in the box, and go by themselves once there is one (NoModel.tsx).
   const holdFor = noModels && !modelCheckFailed;
   const { held, hold, drop } = useHeldMessage({ edit: edits.current, ready: s.models.length > 0 && !draftLocked && !s.failedSend, send: () => submitNow() });
@@ -1872,6 +1882,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero, help, 
           return arg.slice(whole ? bot.title.length : word.length).trim();
         }
         case "memory": await c.openMemory(); return true;
+        case "prompts": await c.prompts.open(); return true;
         case "tasks":
           if (onTasks) onTasks(); else openView(c, { view: "tasks", slot: "full-page" });
           return true;
@@ -1901,7 +1912,9 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero, help, 
   const sources = c.attachSources();
   const team = useTeamSlash(text, s);
   const asked = useAskedBefore(text, !convId && !s.failedSend && !draftLocked);
-  const slashAll = slashSuggestions(text, s.skills ?? [], s.templates ?? [], 40, team.list);
+  const typedSlash = /^\/([a-z0-9_-]*)$/i.exec(text)?.[1];
+  const library = useMemo(() => (typedSlash === undefined ? [] : slashLibrary(ownPrompts(s.templates ?? [], s.promptMarks), readyPrompts(s.promptMarks), typedSlash)), [typedSlash, s.templates, s.promptMarks]);
+  const slashAll = slashSuggestions(text, s.skills ?? [], s.templates ?? [], 40, team.list, library);
   // AGT-30: All / Mine / Team over the list when team skills are about, and "Save as a skill…" under it.
   const teamChips = slashAll.length > 0 && hasTeamSkills(s.skills ?? []);
   const slash = teamChips ? slashSkillFilter(slashAll, s.skills ?? [], slashFilter) : slashAll;
@@ -2052,10 +2065,12 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero, help, 
   };
   /** A saved prompt, or one the team shares, comes back as its own words, to send or change; the rest as `/name `. */
   const pick = (name: string) => {
-    const shared = team.list.find((t) => t.name === name);
+    const kind = slash.find((x) => x.name === name)?.kind, shared = kind === "team" ? team.list.find((t) => t.name === name) : undefined;
     if (shared) return fill(shared.text);
-    const saved = s.templates?.find((t) => t.saved && t.name === name);
-    fill(saved ? savedWords(saved) : `/${name} `);
+    const prompt = kind === "saved" || kind === "ready" ? library.find((p) => p.name === name) : undefined;
+    if (prompt?.blanks.length) { fill(""); return c.prompts.use(prompt); }
+    if (prompt) c.prompts.used(prompt.id);
+    fill(prompt ? prompt.words : `/${name} `);
   };
   /** The row under the "/" list. The "/" only opened the list, so it goes. */
   const savingLast = useRef(false);
@@ -2494,7 +2509,7 @@ export function Composer({ c, s, compact, placeholder, to, onTasks, hero, help, 
               } else if (e.key === "Enter" && !e.shiftKey) {
                 e.preventDefault();
                 // "/tri" + Enter completes the name; "/triage" + Enter sends.
-                if (menuLen && slashOpen && (active === saveAt || slash[active]?.kind === "team" || text.trim() !== `/${slash[active].name}`)) takeSlash();
+                if (menuLen && slashOpen && (active === saveAt || slash[active]?.kind === "team" || slash[active]?.kind === "ready" || text.trim() !== `/${slash[active].name}`)) takeSlash();
                 else submit(e.altKey);
               }
             }}
