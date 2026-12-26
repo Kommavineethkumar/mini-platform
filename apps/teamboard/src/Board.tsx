@@ -9,7 +9,7 @@ import { tellFirstDone } from "@mini/sdk/firstDone";
 import type { Context } from "@mini/types";
 import { userAddress, type Address } from "@mini/types";
 import { Banner, AppIcon, Button, Chip, ChipGroup, Dialog, Dot, Empty, EmptyPanel, ErrorNote, Icon, IconButton, Kbd, MenuGroup, MenuItem, MenuSep, PageHead, Pill, Popover, Segmented, RollingNumber, Skeleton, inShell, mayShareHere, useListMotion, useMakeApp, useMenuGroups, useSettle, SETTLE_SM, Waiting } from "@mini/kit";
-import { FILTERABLE, GROUPABLE, agentNames, assignedUserId, assigneeName, assigneeValue, bare, canForce, inOrganisation, isAssignedTo, isBotTask, applyFieldFilter, applyFilter, cardFieldDefs, dayString, dueInfo, explain, fieldChoices, fieldsPatch, groupByColumn, groupTasks, indexFromY, isEmptyValue, missingRequired, moveLocal, valueWords, visibleFields } from "./core";
+import { FILTERABLE, GROUPABLE, agentNames, assignedUserId, assigneeName, assigneeValue, bare, canForce, inOrganisation, isAssignedTo, labelFilterDef, LABEL_FILTER, isBotTask, applyFieldFilter, applyFilter, cardFieldDefs, dayString, dueInfo, explain, fieldChoices, fieldsPatch, groupByColumn, groupTasks, indexFromY, isEmptyValue, missingRequired, moveLocal, valueWords, visibleFields } from "./core";
 import type { BlockedBy, BoardData, Column, Ctx, FieldDef, FieldValues, Filter, Milestone, Person, Task, TaskGroup } from "./core";
 import { apiFor, readBoardForInspection, whoAmI } from "./api";
 import { useAskedLater } from "./useAskedLater";
@@ -39,7 +39,7 @@ import { runPersonalTask, stopPersonalTask } from "./bots";
 import { agentHandoff, runBlockedReason, sharedHandoffReason } from "./handoff";
 import type { HandoffContext } from "./handoff";
 import { adjustProgress, agentGate, applyMilestone, blockedGate, canApproveRuns, isDay, leavesFirstColumnBlocked, milestoneOption, milestoneProgress, orderMilestones, shortDay } from "./plan";
-import type { AgentGate } from "./plan";
+import type { AgentGate, TimelineGroup } from "./plan";
 import { POLL_LIVE_MS, POLL_PLAIN_MS, useLiveSync } from "./live";
 import { QUICK_FILTERS, applyQuick, blockedByServer, openBlockers, quickCounts, searchTasks, toggleQuick } from "./triage";
 import type { Quick } from "./triage";
@@ -367,6 +367,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const [dropAt, setDropAt] = useState<{ column: string; index: number } | null>(null);
   const [fieldFilter, setFieldFilter] = useState<{ id: string; value: string } | null>(null);
   const [groupId, setGroupId] = useState("");
+  const [timelineGroup, setTimelineGroup] = useState<TimelineGroup>();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [bringOpen, setBringOpen] = useState(false);
   const [wantTick, setWantTick] = useState(0);
@@ -757,6 +758,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
     currentViewPrefs.current = value;
     setView(value.view);
     setSort(value.sort);
+    setTimelineGroup(value.timeline);
   };
   useEffect(() => {
     let off = false;
@@ -766,6 +768,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
       const resolved = { ...parsePrefs(raw), ...pending };
       prefsRead.pending = undefined;
       showPrefs(resolved);
+      if (resolved.group) setGroupId(resolved.group);
       // A click made while storage was loading wins for just that preference.
       if (pending && Object.keys(pending).length) savePrefs(resolved);
     }).catch(() => { if (!off) prefsRead.pending = undefined; });
@@ -816,6 +819,15 @@ export function Board({ ctx }: { ctx: Ctx }) {
     if (!discard) draft.input?.focus({ preventScroll: true });
     else if (!keepPendingAdd()) { setAdding(null); switchView(review.to); }
   };
+  /** How the cards and the timeline are grouped is how the person looks at this board: it is there the next time, as the view and the sort are. */
+  const keepGrouping = (part: { group?: string; timeline?: TimelineGroup }) => {
+    const { group: _was, ...rest } = currentViewPrefs.current, next: ViewPrefs = "group" in part && !part.group ? rest : { ...currentViewPrefs.current, ...part };
+    currentViewPrefs.current = next;
+    setTimelineGroup(next.timeline);
+    if (prefsRead.pending) Object.assign(prefsRead.pending, part);
+    else savePrefs(next);
+  };
+  const chooseGroup = (id: string) => { setGroupId(id); keepGrouping({ group: id }); };
   const chooseSort = (key: string) => {
     // Continue the sort cycle from the latest choice, not the last painted Table.
     const next = { ...currentViewPrefs.current, sort: nextSort(currentViewPrefs.current.sort, key) };
@@ -1015,7 +1027,8 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const people = data?.people ?? [];
   const defs = data?.board.fields ?? [];
   const shownDefs = visibleFields(defs);
-  const filterDefs = shownDefs.filter((f) => FILTERABLE.includes(f.type));
+  const labelDef = useMemo(() => labelFilterDef(tasks), [tasks]);
+  const filterDefs = useMemo(() => [...(labelDef ? [labelDef] : []), ...shownDefs.filter((f) => FILTERABLE.includes(f.type))], [labelDef, shownDefs]);
   const groupDefs = shownDefs.filter((f) => GROUPABLE.includes(f.type));
   const ffDef = fieldFilter ? filterDefs.find((f) => f.id === fieldFilter.id) : undefined;
   const groupDef = groupDefs.find((f) => f.id === groupId);
@@ -1463,7 +1476,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
   // ---- adding
   const linePlan = useLinePlan({ active: activeUndo, show: setUndo, say, today }); // Labs: a new task's time, said with it
   /** What a task typed into a column has besides its title: what the person filled in, and what keeps it among the tasks shown. */
-  const joinsShown = (values: FieldValues, dueOn?: string, whoSaid?: string): Pick<NewTask, "assignee" | "fields" | "milestoneId" | "due"> => {
+  const joinsShown = (values: FieldValues, dueOn?: string, whoSaid?: string): Pick<NewTask, "assignee" | "fields" | "milestoneId" | "due" | "labels"> => {
     const fields = fieldsPatch(shownDefs, {}, values);
     // while a task list is filtered by a field value, a new task gets that value so it does not vanish from the view
     if (ffDef && fieldFilter?.value && fieldFilter.value !== "none" && !(ffDef.id in fields) && (ffDef.type === "select" || ffDef.type === "person" || ffDef.type === "agent")) fields[ffDef.id] = fieldFilter.value;
@@ -1472,7 +1485,9 @@ export function Board({ ctx }: { ctx: Ctx }) {
     // …and while one day of Due dates ahead (Labs) is shown alone, it is due that day
     const day = dueOn ?? (due.only && due.only !== "past" ? due.only : undefined);
     const who = whoSaid ?? (filter === "me" ? meId : "");
-    return { assignee: who ? userAddress(who) ?? undefined : undefined, fields: Object.keys(fields).length ? fields : undefined, milestoneId, ...(day ? { due: day } : {}) };
+    // …and a label that is filtered by is put on it
+    const label = ffDef?.id === LABEL_FILTER && fieldFilter?.value !== "none" ? ffDef.options?.find((o) => o.id === fieldFilter?.value)?.label : undefined;
+    return { ...(label ? { labels: [label] } : {}), assignee: who ? userAddress(who) ?? undefined : undefined, fields: Object.keys(fields).length ? fields : undefined, milestoneId, ...(day ? { due: day } : {}) };
   };
   /** Lines pasted into the box of a column: a task each, one after another, with one Undo for all of them. */
   const quickAddLines = async (column: string, { tasks: lines, over, done }: PastedTasks, values: FieldValues): Promise<boolean> => {
@@ -2353,9 +2368,16 @@ export function Board({ ctx }: { ctx: Ctx }) {
         <div class="tb-bar" data-mini-region="toolbar" data-mini-region-label="Toolbar">
           <span class="tb-ctl tb-find" data-mini-region="search-bar" data-mini-region-label="Search">
             <span class="tb-find-icon" aria-hidden="true"><Icon name="search" size={14} /></span>
-            <input ref={searchRef} class="inp sm" type="search" aria-label="Search tasks" aria-keyshortcuts="/" placeholder="Search tasks" value={query}
+            <input ref={searchRef} class="inp sm" type="search" aria-label="Search tasks" enterkeyhint="search" aria-keyshortcuts="/" placeholder="Search tasks" value={query}
               onInput={(e) => setQuery((e.target as HTMLInputElement).value)}
               onKeyDown={(e) => {
+                // From the words to what they found: Enter or Down goes to the first task shown, and arrows, Enter and M go on from there.
+                if ((e.key === "Enter" || e.key === "ArrowDown") && e.currentTarget.value.trim() && !e.isComposing && e.keyCode !== 229) {
+                  e.preventDefault();
+                  setDebouncedQuery(query);
+                  window.setTimeout(() => viewArea.current?.querySelector<HTMLElement>("[data-task]")?.focus(), 0);
+                  return;
+                }
                 if (e.key !== "Escape") return;
                 e.stopPropagation();
                 if (e.isComposing || e.keyCode === 229 || e.defaultPrevented) return;
@@ -2371,7 +2393,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
           </span>
           <Button size="sm" icon="filter" expanded={filtersShown} onClick={() => setFiltersOpen((o) => !o)}>{activeCount > 0 ? `Filters · ${activeCount}` : "Filters"}</Button>
           {/* Beside the count it clears, so it never drops onto a line of its own under the filters. */}
-          {(activeCount > 0 || views.on) && <Button size="sm" kind="ghost" class="tb-clear" onClick={() => { setFilter("everyone"); setKind("all"); setFieldFilter(null); setQuick([]); quiet.clear(); since.clear(); follows.clear(); asked.clear(); due.clear(); mineHere.clear(); setMsFilter(""); setGroupId(""); views.leave(); }}>Clear filters</Button>}
+          {(activeCount > 0 || views.on) && <Button size="sm" kind="ghost" class="tb-clear" onClick={() => { setFilter("everyone"); setKind("all"); setFieldFilter(null); setQuick([]); quiet.clear(); since.clear(); follows.clear(); asked.clear(); due.clear(); mineHere.clear(); setMsFilter(""); chooseGroup(""); views.leave(); }}>Clear filters</Button>}
           <span class="grow" />
           {data && searchPending && <span class="muted" role="status">Searching tasks… Showing previous results.</span>}
           {data && filtering && !searchPending && <span class="muted num tb-count">{shown.length} of {tasks.length} {tasks.length === 1 ? "task" : "tasks"}</span>}
@@ -2389,8 +2411,9 @@ export function Board({ ctx }: { ctx: Ctx }) {
           <Button size="sm" kind="danger" onClick={() => settleViewDiscard(viewDiscardHere, true)}>Discard and switch</Button>
         </fieldset>}
         <section class="tb-bar tb-filters mini-settle-sm" id="tb-filters" aria-label="Filters" hidden={!filtersShown}>
-          <Segmented<Filter> kind="choice" label="Show tasks for" value={filter} onChange={setFilter}
-            items={[{ value: "everyone", label: <><Icon name="users" size={14} /> Everyone</> }, { value: "me", label: <><Icon name="user" size={14} /> Me</> }, { value: "agents", label: <><Icon name="agent" size={14} /> Agents</> }]} />
+          {/* Every task of a personal board is yours, and none says so: "Me" would leave nothing. Once an agent has one, those can be shown alone. */}
+          {(!personal || filter !== "everyone" || tasks.some(isBotTask)) && <Segmented<Filter> kind="choice" label="Show tasks for" value={filter} onChange={setFilter}
+            items={[{ value: "everyone", label: <><Icon name="users" size={14} /> {personal ? "All" : "Everyone"}</> }, ...(!personal || filter === "me" ? [{ value: "me" as const, label: <><Icon name="user" size={14} /> Me</> }] : []), { value: "agents", label: <><Icon name="agent" size={14} /> Agents</> }]} />}
           {/* What the board has none of is not offered, unless it is on. */}
           {(kind !== "all" || hasDecisions) && <Segmented<KindFilter> kind="choice" label="Show tasks or decisions" value={kind} onChange={setKind}
             items={[{ value: "all", label: "All" }, { value: "tasks", label: "Tasks" }, { value: "decisions", label: "Decisions" }]} />}
@@ -2434,7 +2457,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
           {groupDefs.length > 0 && view === "board" && (
             <span class="tb-ctl" role="group" aria-label="Group cards">
               <Icon name="layers" size={14} />
-              <select class="inp sm" aria-label="Group cards by" value={groupDef?.id ?? ""} onChange={(e) => setGroupId((e.target as HTMLSelectElement).value)}>
+              <select class="inp sm" aria-label="Group cards by" value={groupDef?.id ?? ""} onChange={(e) => chooseGroup((e.target as HTMLSelectElement).value)}>
                 <option value="">No grouping</option>
                 {groupDefs.map((f) => <option value={f.id}>Group by {f.name}</option>)}
               </select>
@@ -2515,7 +2538,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
       )}
 
       {view === "timeline" && (
-        <TimelineView noMatches={noMatches} doneColumn={doneColumn} tasks={shown} milestones={timelineMs} milestonesUnavailable={!!timelineMilestoneError} columns={columns} today={today} selected={openId} filtered={filtering} total={tasks.length} alsoOn={surface.alsoOn}
+        <TimelineView group={timelineGroup} onGroup={(g) => keepGrouping({ timeline: g })} noMatches={noMatches} doneColumn={doneColumn} tasks={shown} milestones={timelineMs} milestonesUnavailable={!!timelineMilestoneError} columns={columns} today={today} selected={openId} filtered={filtering} total={tasks.length} alsoOn={surface.alsoOn}
           onOpen={(t) => setOpenId(t.id)} onOpenMilestone={(m) => setMsManager({ focus: m.id })} onReschedule={can.write ? reschedule : undefined}
           onRescheduleSuperseded={() => {
             if (liveBoardApi.current === api) mini.ui.toast("The due date changed while you were dragging. Your move wasn’t applied.");
@@ -2621,7 +2644,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
             setOpenId(null);
             void applyMove(open.id, column, undefined);
           }} onOpenTask={setOpenId} onDuplicate={(t) => void duplicateTask(t)} onCopyTo={copyTo.offer ? copyTo.ask : undefined} comesRound={round} onRunWithAgent={onRun} onBotAssigned={() => void drive()} {...(local ? { onStartWork: (t: Task) => void startWork(t), heldReport: (t: Task) => local.work.held(t.id), onPostReport: (t: Task, text: string, reviewed: PersonalHeld) => void postReport(t, text, reviewed), onDeclineWork: (t: Task, reviewed?: PersonalHeld) => void declineWork(t, reviewed) } : {})} onCommented={afterComment}
-          onDeleted={(id, was, no) => { setOpenId(null); tookOff(open, was, no); }} />
+          onDeleted={(_id, was, no) => { setOpenId(null); tookOff(open, was, no); }} />
       )}
       {data && open && linkingTo === open.id && (
         <LinkFind key={`link:${open.id}`} task={open} links={links.get(open.id) ?? []} names={names} workspace={ctx.workspace} place={{ team: !personal, canShare: can.write, project: !!ctx.project }}

@@ -90,9 +90,11 @@ it("says what changed on coming back, and Show them keeps just those cards, with
 });
 
 it("shows every changed card, whatever was filtered before", async () => {
-  await visitThenAway(); await mount();
-  await press(button("Me"));
-  expect(cards()).toEqual(["b"]);
+  // An agent has "still", before and after: the board then offers to show the agents' tasks alone.
+  const agents = () => { const kept = h.kv.get(personalKey(WS)) as PersonalState; save(kept.tasks.map((t) => (t.id === "still" ? { ...t, assignee: "bot:u1/claude" as Task["assignee"], assigneeLabel: "Claude" } : t))); };
+  agents(); await mount(); await close(); away(); agents(); later(HOUR); await mount();
+  await press(button("Agents"));
+  expect(cards()).toEqual(["still"]);
   await press(button("Show them"));
   expect(cards()).toHaveLength(4);
 });

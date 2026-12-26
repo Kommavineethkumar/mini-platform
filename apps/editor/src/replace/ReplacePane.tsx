@@ -12,11 +12,12 @@ import type { ReplaceHost } from "./useReplaceFiles";
  * `res`: what the search found with the files' texts, or null while it looks. `onAgain`: search once more, after a job.
  * `focusList`: a count that goes up when the arrow keys in the search field ask for the list.
  */
-export function ReplacePane({ host, res, query, caseSensitive, otherOf, focusList, onPick, onAgain, onClose, children }: {
+export function ReplacePane({ host, res, query, caseSensitive, wholeWord, otherOf, focusList, onPick, onAgain, onClose, children }: {
   host: ReplaceHost;
   res: SearchResult | null;
   query: string;
   caseSensitive: boolean;
+  wholeWord?: boolean;
   /** The other project a file is in (./desk/finding.ts). */
   otherOf?(path: string): DeskProject | null;
   focusList: number;
@@ -27,7 +28,7 @@ export function ReplacePane({ host, res, query, caseSensitive, otherOf, focusLis
   children?: ComponentChild;
 }) {
   const [text, setText] = useState(host.memory.text), field = useRef<HTMLInputElement>(null);
-  const plan = useMemo(() => (res ? planFiles(res.groups, res.texts ?? new Map(), query, { caseSensitive }) : null), [res, query, caseSensitive]);
+  const plan = useMemo(() => (res ? planFiles(res.groups, res.texts ?? new Map(), query, { caseSensitive, wholeWord }) : null), [res, query, caseSensitive, wholeWord]);
   const groups = useMemo((): SheetGroup[] => [{ id: "found", files: plan ? changing(plan.files, text) : [] }], [plan, text]);
   const sheet = useSheet(host, groups, res), { busy, end, ending, n, total, files, showEnd, setShowEnd, list } = sheet;
   const cut = !!res?.truncated || !!plan?.cut;
