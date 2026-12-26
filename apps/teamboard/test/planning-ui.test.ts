@@ -1012,7 +1012,7 @@ describe("the timeline view", () => {
     expect(host.querySelector(".tl")).toBeTruthy();
     expect(sdk.kv.get("teamboard.view.prj_1")).toEqual({ view: "timeline", sort: null });
     const tabs = [...host.querySelectorAll('[role="tablist"][aria-label="View"] button')].map((b) => b.textContent?.trim());
-    expect(tabs).toEqual(["Board", "Table", "Timeline"]);
+    expect(tabs).toEqual(["Board", "Table", "Timeline", "Insights"]);
     await key("v");
     expect(host.querySelector(".tb-cols")).toBeTruthy();
   });
