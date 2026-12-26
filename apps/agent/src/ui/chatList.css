@@ -108,7 +108,7 @@
 .ag-more-bots:hover { background: var(--c-row-hov-c, var(--hover)); color: var(--ink); }
 
 /* What waits on the person stands first, on a line in the agent's colour. */
-.ag-list .row.wants { width: auto; margin-inline-start: var(--row-pad); border-start-start-radius: 0; border-end-start-radius: 0; box-shadow: inset 2px 0 0 var(--agent); }
+.ag-list .row.wants { width: auto; margin-inline-start: var(--row-pad); border-start-start-radius: 0; border-end-start-radius: 0; border-inline-start: 2px solid var(--agent); } /* style-ok: the line the eye finds first */
 
 /* The open chat, in ink: the one filled thing of the page, so where you are is seen from across the room. */
 .ag-list .row[aria-current="page"], .ag-list .row[aria-current="page"]:hover { background: var(--ink-fill); color: var(--on-ink); }
