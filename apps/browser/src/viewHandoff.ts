@@ -208,6 +208,11 @@ async function applyViewParams(given: Record<string, unknown>, opts: HandoffMeta
     if (!opts.resume && !(await reopenClosedTab())) opts.say?.("There is no closed tab to bring back.");
     return;
   }
+  // Website data: a widget, the top bar's entry or an app leads to the list, or to one of them.
+  if ((params.open === "data" || typeof params.data === "string") && params.tabId === undefined && params.url === undefined) {
+    if (!opts.resume) await (await import("./websiteData")).openData(typeof params.data === "string" ? params.data : undefined);
+    return;
+  }
   // The summary of watched pages (watch/updates.ts): all of them, on the page that lists them.
   if (params.updates === true && params.tabId === undefined && params.url === undefined) {
     if (opts.resume) return;

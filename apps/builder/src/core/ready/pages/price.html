@@ -1,0 +1,536 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Price calculator</title>
+<style>
+body { --stuff: #b4552d; --time: #d99a2b; --rest: #8d7a68; --mine: #2c7a4b; --tax: #7d8794; --off: color-mix(in srgb, var(--text) 8%, transparent); }
+:root.dark body, :root[data-theme="dark"] body { --stuff: #e08a5f; --time: #efc067; --rest: #b7a592; --mine: #63c088; --tax: #9aa5b3; }
+section[data-tab] { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+.name-row { display: flex; gap: 8px; align-items: center; }
+.name-row .field { flex: 1; font-size: 18px; font-weight: 600; min-height: 46px; }
+.example { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding: 10px 14px; border-radius: 10px; background: var(--accent-soft); font-size: 13px; }
+.example span { flex: 1 1 200px; }
+.bench { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-items: start; }
+.side { display: contents; }
+.label-card { order: 0; }
+.inputs { order: 1; display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+.details { order: 2; display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+
+/* The price, on a label with a hole for the string. */
+.label-card { position: relative; padding-top: 14px; }
+.label-card > svg { position: absolute; left: 10px; bottom: calc(50% - 7px); width: 78px; height: 96px; color: var(--muted); z-index: 1; pointer-events: none; }
+.label-face { position: relative; display: grid; align-content: center; gap: 4px; min-height: 164px; padding: 20px 22px 20px 68px; border-radius: 16px; background: var(--accent); color: var(--on-accent); clip-path: polygon(38px 0, 100% 0, 100% 100%, 38px 100%, 0 calc(100% - 38px), 0 38px); }
+.label-face::before { content: ""; position: absolute; left: 24px; top: 50%; width: 22px; height: 22px; margin-top: -11px; border-radius: 50%; background: var(--page); box-shadow: 0 0 0 4px color-mix(in srgb, var(--on-accent) 30%, transparent); }
+.label-face p { overflow-wrap: anywhere; }
+.label-face .what { font-weight: 600; }
+.label-face .amount { font-size: clamp(38px, 11vw, 58px); font-weight: 700; line-height: 1.05; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
+
+/* What goes in. */
+.inputs .panel { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; container-type: inline-size; }
+.inputs h2 { display: flex; justify-content: space-between; gap: 12px; }
+.inputs h2 span { font-weight: 500; font-variant-numeric: tabular-nums; }
+.lines { display: grid; gap: 8px; }
+.line { display: grid; grid-template-columns: minmax(90px, 1fr) 62px 12px 84px minmax(64px, auto) 32px; align-items: center; gap: 6px; }
+.line.pct { grid-template-columns: minmax(90px, 1fr) 72px 12px minmax(64px, auto) 32px; }
+.line .field { padding: 0 10px; }
+.line .sum { text-align: end; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.line i { color: var(--muted); font-style: normal; text-align: center; }
+.line .button { width: 32px; min-height: 32px; padding: 0; color: var(--muted); }
+.line-head { color: var(--muted); font-size: 12px; }
+.line-head span { padding-inline-start: 2px; }
+.line-head span:nth-child(5) { text-align: end; }
+.said { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.said .field { width: 84px; flex: none; }
+.number { text-align: end; font-variant-numeric: tabular-nums; }
+@container (max-width: 400px) {
+  .line { grid-template-columns: 62px 12px 84px minmax(0, 1fr) 32px; padding-bottom: 8px; border-bottom: 1px solid var(--border); }
+  .line > :first-child { grid-column: 1 / 5; }
+  .line > .button { grid-column: 5; grid-row: 1; }
+  .line.pct { grid-template-columns: 72px 12px minmax(0, 1fr) 32px; }
+  .line.pct > :first-child { grid-column: 1 / 4; }
+  .line.pct > .button { grid-column: 4; }
+  .line-head { display: none; }
+}
+fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
+.either { display: grid; grid-template-columns: 1fr 1fr; padding: 3px; border-radius: 12px; background: var(--off); }
+.either label { position: relative; display: grid; place-items: center; min-height: 34px; padding: 0 8px; border-radius: 9px; font-weight: 500; text-align: center; cursor: pointer; }
+.either input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.either label:has(:checked) { background: var(--card); box-shadow: 0 1px 3px rgba(0, 0, 0, .16); }
+.either label:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+.slide { display: flex; align-items: center; gap: 12px; }
+.slide input[type="range"] { flex: 1; min-width: 0; height: 28px; margin: 0; accent-color: var(--accent); }
+.slide .field { width: 76px; flex: none; }
+
+/* What the price is made of. */
+.bar { display: block; width: 100%; height: 46px; border-radius: 9px; background: var(--off); overflow: hidden; }
+.key { display: grid; gap: 0; margin-top: 12px; }
+.key div { display: grid; grid-template-columns: 14px minmax(0, 1fr) auto 48px; align-items: center; gap: 8px; padding: 5px 0; font-variant-numeric: tabular-nums; }
+.key i { width: 12px; height: 12px; border-radius: 4px; }
+.key span:last-child { text-align: end; color: var(--muted); }
+.key .mine { font-weight: 650; border-top: 1px solid var(--border); margin-top: 4px; padding-top: 9px; }
+.keep { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.keep strong { font-size: 24px; }
+.off-words { margin-top: 10px; }
+.off-words[data-loss] strong { color: var(--danger); }
+.panel > h2 + * { margin-top: 0; }
+.details .panel > h2 { margin-bottom: 12px; }
+
+/* Every product beside the others. */
+.shelf { display: grid; }
+.product { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 14px; padding: 14px 0; border-top: 1px solid var(--border); }
+.product:first-child { border-top: 0; }
+.product .open { padding: 0; border: 0; background: none; color: inherit; font: inherit; font-size: 15px; font-weight: 600; text-align: start; cursor: pointer; min-height: 28px; overflow-wrap: anywhere; }
+.product .open:hover { text-decoration: underline; }
+.product .price { font-size: 18px; font-weight: 650; text-align: end; }
+.product .mini-bar { grid-column: 1 / -1; }
+.mini-bar svg { display: block; height: 16px; border-radius: 5px; }
+.product .toolbar { justify-content: flex-end; }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 14px; }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.legend i { width: 10px; height: 10px; border-radius: 3px; }
+.toolbar select.field { width: auto; }
+@media (min-width: 820px) {
+  .bench { grid-template-columns: minmax(0, 1.35fr) minmax(320px, 1fr); gap: 20px; }
+  .inputs { order: 0; }
+  .side { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; order: 1; }
+  .label-face .amount { font-size: 52px; }
+}
+</style>
+</head>
+<body>
+<main class="page">
+  <header class="toolbar">
+    <div class="grow"><h1>Price calculator</h1><p class="sub" id="headline">Works out what to ask for something you make or sell</p></div>
+    <button class="button primary" type="button" id="new">New product</button>
+  </header>
+  <nav class="view-tabs" role="tablist" aria-label="Views">
+    <button type="button" role="tab" data-view="price" aria-selected="true">Price</button>
+    <button type="button" role="tab" data-view="products" aria-selected="false">Saved products</button>
+  </nav>
+
+  <section data-tab="price" id="price">
+    <p class="example" id="example" hidden><span>This is an example, so you can look around. Change it, or start with your own product.</span><button class="button" type="button" id="own">Start my own</button></p>
+    <div class="name-row">
+      <input class="field" id="name" maxlength="60" aria-label="Name of the product" placeholder="What are you pricing?" autocomplete="off">
+      <div class="menu-anchor"><button class="button" type="button" id="more" aria-haspopup="menu" aria-expanded="false">More</button>
+        <div class="menu-list" id="more-list" role="menu" hidden>
+          <button type="button" role="menuitem" id="copy-this">Make a copy</button>
+          <button type="button" role="menuitem" id="clear-this">Remove this product</button>
+        </div></div>
+    </div>
+    <div class="bench">
+      <div class="side">
+        <section class="label-card" aria-label="The price">
+          <svg viewBox="0 0 78 96" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M26 96C2 70 2 34 22 16 34 6 46 10 44 22 42 38 24 44 25 92"></path></svg>
+          <div class="label-face"><p class="what" id="what"></p><p class="amount" id="amount" aria-live="polite"></p><p id="amount-more"></p></div>
+        </section>
+        <div class="details">
+          <section class="panel" aria-labelledby="made-title"><h2 id="made-title">What the price is made of</h2><div id="bar"></div><div class="key" id="key"></div></section>
+          <section class="panel" id="off-panel" aria-labelledby="off-title"><h2 id="off-title">If you give a discount</h2>
+            <div class="slide"><input type="range" id="off" min="0" max="60" step="1" aria-label="Discount in per cent"><output class="digits" id="off-now" for="off"></output></div>
+            <p class="off-words" id="off-words" aria-live="polite"></p><p class="sub" id="off-more"></p>
+          </section>
+        </div>
+      </div>
+
+      <form class="inputs" id="form" autocomplete="off" novalidate>
+        <section class="panel" aria-labelledby="cost-title">
+          <h2 id="cost-title">What it costs you <span id="cost-sum"></span></h2>
+          <div class="said"><label for="makes">These costs make</label><input class="field number" id="makes" data-key="makes" inputmode="numeric"><span id="makes-word"></span></div>
+          <div class="lines" id="stuff"></div>
+          <button class="button" type="button" id="add-stuff" style="justify-self:start">Add a cost</button>
+          <h3>Your time</h3>
+          <div class="said"><input class="field number" id="minutes" data-key="minutes" inputmode="decimal" aria-label="Minutes of work"><label for="minutes">minutes at</label><input class="field number" id="rate" data-key="rate" inputmode="decimal" aria-label="What an hour of your work costs"><span>an hour</span></div>
+          <h3>Other costs, in per cent of the rest</h3>
+          <div class="lines" id="others"></div>
+          <button class="button" type="button" id="add-other" style="justify-self:start">Add another</button>
+        </section>
+        <section class="panel" aria-labelledby="earn-title">
+          <h2 id="earn-title">What you want to earn</h2>
+          <fieldset aria-label="How you count it"><div class="either">
+            <label><input type="radio" name="mode" value="markup" id="mode-markup">On top of the cost</label>
+            <label><input type="radio" name="mode" value="margin" id="mode-margin">Share of the price</label>
+          </div></fieldset>
+          <div class="slide"><input type="range" id="pct-slide" min="0" step="1" aria-label="What you earn, in per cent"><input class="field number" id="pct" data-key="pct" inputmode="decimal" aria-label="What you earn, in per cent, as a number"><span>%</span></div>
+          <p class="sub" id="pct-words"></p>
+        </section>
+        <section class="panel" aria-labelledby="ask-title">
+          <h2 id="ask-title">What the customer sees</h2>
+          <div class="form-grid" style="grid-template-columns:repeat(auto-fit,minmax(130px,1fr))">
+            <label class="label">Tax added, in %<input class="field" id="tax" data-key="tax" inputmode="decimal"></label>
+            <label class="label">Round the price<select class="field" id="round"></select></label>
+            <label class="label">Also show the price for<input class="field" id="batch" data-key="batch" inputmode="numeric"></label>
+            <label class="label">Currency<select class="field" id="currency"></select></label>
+          </div>
+        </section>
+        <p class="form-error" id="error" role="alert" hidden></p>
+      </form>
+    </div>
+  </section>
+
+  <section data-tab="products" id="products" hidden>
+    <div class="panel empty" id="products-empty" hidden>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 11V5a1 1 0 0 1 1-1h6l9 9-7 7z"></path><circle cx="8.5" cy="8.5" r="1.25"></circle></svg>
+      <h2>No products yet</h2><p>Work out a price and it is saved here, ready to compare with the next.</p><button class="button primary" type="button" id="first">Work out a price</button>
+    </div>
+    <div class="toolbar" id="products-bar"><div class="legend sub grow" id="legend"></div><select class="field" id="sort" aria-label="Order"><option value="name">By name</option><option value="price">Highest price first</option><option value="left">Most left for you first</option><option value="hour">Best pay for the time first</option></select></div>
+    <div class="panel shelf" id="shelf"></div>
+  </section>
+</main>
+
+<script>
+const CURRENCIES = ["USD", "EUR", "GBP", "CHF", "CAD", "AUD", "NZD", "SEK", "NOK", "DKK", "PLN", "CZK", "HUF", "RON", "TRY", "INR", "JPY", "CNY", "KRW", "SGD", "HKD", "THB", "PHP", "IDR", "AED", "ILS", "BRL", "MXN", "ARS", "COP", "NGN", "KES", "ZAR"];
+const REGIONS = { US: "USD", GB: "GBP", CH: "CHF", CA: "CAD", AU: "AUD", NZ: "NZD", SE: "SEK", NO: "NOK", DK: "DKK", PL: "PLN", CZ: "CZK", HU: "HUF", RO: "RON", TR: "TRY", IN: "INR", JP: "JPY", CN: "CNY", KR: "KRW", SG: "SGD", BR: "BRL", MX: "MXN", ZA: "ZAR" };
+const PARTS = [["stuff", "Materials"], ["time", "Your time"], ["rest", "Other costs"], ["mine", "Left for you"], ["tax", "Tax"]];
+const EXAMPLE = {
+  demo: true, name: "Beeswax candle", makes: 12, minutes: 90, rate: 24, mode: "markup", pct: 60, tax: 0, round: "none", batch: 6, off: 10,
+  stuff: [{ name: "Beeswax, 2 kg", qty: 2, price: 17.5 }, { name: "Wicks", qty: 12, price: 0.25 }, { name: "Glass jars", qty: 12, price: 1.4 }, { name: "Labels", qty: 12, price: 0.18 }],
+  others: [{ name: "Packing and waste", pct: 8 }],
+};
+const $ = (id) => document.getElementById(id);
+
+let products = load("products", null);
+let currentId = load("current", null);
+let currency = load("currency", null) || REGIONS[(/-([A-Z]{2})\b/.exec(navigator.language || "") || [])[1]] || "USD";
+let view = load("view", "price");
+let sort = load("sort", "name");
+
+function el(tag, attrs, ...kids) {
+  const node = document.createElement(tag);
+  node.append(...kids.flat().filter((k) => k !== null && k !== undefined && k !== false));
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v === null || v === undefined || v === false) continue;
+    if (k.startsWith("on")) node.addEventListener(k.slice(2), v);
+    else if (k === "value") node.value = v;
+    else node.setAttribute(k, v === true ? "" : v);
+  }
+  return node;
+}
+
+// ---- Numbers and words -----------------------------------------------------------------------
+
+let digits = 2, moneyFormat = null;
+function setCurrency(code) {
+  currency = CURRENCIES.includes(code) ? code : "USD";
+  moneyFormat = new Intl.NumberFormat(undefined, { style: "currency", currency });
+  digits = moneyFormat.resolvedOptions().maximumFractionDigits;
+}
+const money = (n) => moneyFormat.format(Math.abs(n) < 0.5 / 10 ** digits ? 0 : n);
+const plain = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 });
+const per = (n) => `${plain.format(n)}%`;
+/** A typed number, with a point or a comma; null for what is not one. */
+function read(text) {
+  let t = String(text).replace(/[\s']/g, "");
+  if (t === "") return 0;
+  if (t.includes(",") && t.includes(".")) t = t.lastIndexOf(",") > t.lastIndexOf(".") ? t.replace(/\./g, "").replace(",", ".") : t.replace(/,/g, "");
+  else t = t.replace(",", ".");
+  const n = Number(t);
+  return Number.isFinite(n) && n >= 0 && n < 1e9 ? n : null;
+}
+const written = (n) => (n ? String(Math.round(n * 10000) / 10000) : "");
+
+// ---- The sum ---------------------------------------------------------------------------------
+
+/** Everything the app shows about one product, for one piece: all numbers come from here. `off` is a discount in per cent. */
+function work(p, off = 0) {
+  const makes = Math.max(1, p.makes || 1);
+  const stuff = p.stuff.reduce((n, l) => n + (l.qty || 0) * (l.price || 0), 0) / makes;
+  const time = ((p.minutes || 0) / 60) * (p.rate || 0) / makes;
+  const rest = (stuff + time) * p.others.reduce((n, o) => n + (o.pct || 0), 0) / 100;
+  const cost = stuff + time + rest;
+  const net = p.mode === "margin" ? cost / (1 - Math.min(p.pct, 95) / 100) : cost * (1 + p.pct / 100);
+  const full = roundUp(net * (1 + p.tax / 100), p.round);
+  const price = full * (1 - off / 100);
+  const before = price / (1 + p.tax / 100);
+  return { stuff, time, rest, cost, full, price, tax: price - before, before, mine: before - cost, hours: (p.minutes || 0) / 60 / makes };
+}
+/** Always up, so rounding never takes from what was chosen. Yen and the like have no cents, so their steps are a hundred times as big. */
+function roundUp(n, how) {
+  const unit = digits === 0 ? 100 : 1, tiny = 1e-9;
+  if (n <= 0) return 0;
+  if (how === "99") return Math.max(0, Math.ceil(n / unit - 0.99 - tiny)) * unit + 0.99 * unit;
+  if (how === "5" || how === "10") return Math.ceil(n / (Number(how) * unit) - tiny) * Number(how) * unit;
+  return Math.round(n * 10 ** digits) / 10 ** digits;
+}
+function roundWords(how) {
+  const unit = digits === 0 ? 100 : 1;
+  return how === "99" ? (unit === 1 ? "Up, to end in .99" : "Up, to end in 99") : how === "none" ? "No rounding" : `Up to the next ${Number(how) * unit}`;
+}
+/** The bar: one rect for each part, as wide as its share of `whole`. */
+function barOf(w, whole, height) {
+  let at = 0;
+  const rects = PARTS.map(([key, word]) => {
+    const width = Math.max(0, w[key]) / whole * 100, x = at;
+    at += width;
+    return width > 0 ? `<rect x="${x.toFixed(2)}" y="0" width="${Math.max(0.2, width - 0.35).toFixed(2)}" height="${height}" style="fill:var(--${key})"><title>${word}: ${money(w[key])}</title></rect>` : "";
+  }).join("");
+  const words = PARTS.filter(([k]) => w[k] > 0).map(([k, word]) => `${word} ${money(w[k])}`).join(", ");
+  return `<svg class="bar" viewBox="0 0 100 ${height}" preserveAspectRatio="none" role="img" aria-label="${words}">${rects}</svg>`;
+}
+
+// ---- Products --------------------------------------------------------------------------------
+
+const blank = () => ({ id: uid(), name: "", makes: 1, minutes: 0, rate: 0, mode: "markup", pct: 50, tax: 0, round: "none", batch: 10, off: 10, stuff: [{ name: "", qty: 1, price: 0 }], others: [] });
+const started = (p) => !p.demo && (p.name.trim() !== "" || work(p).cost > 0);
+const nameOf = (p) => p.name.trim() || "Product without a name";
+const now = () => products.find((p) => p.id === currentId);
+if (!Array.isArray(products)) products = load("seeded", null) ? [] : [{ ...JSON.parse(JSON.stringify(EXAMPLE)), id: "example" }];
+if (!now()) {
+  if (!products.length) products.push(blank());
+  currentId = products[products.length - 1].id;
+}
+
+function tellMini() {
+  const mine = products.filter(started);
+  save("widget", mine.length ? { label: "Your prices", caption: `${mine.length === 1 ? "1 product" : `${mine.length} products`} worked out`, items: mine.slice(-8).reverse().map((p) => { const w = work(p); return { title: nameOf(p), subtitle: `${money(w.mine)} left for you`, badge: money(w.price) }; }) } : null);
+}
+/** After a change by the person: the example becomes theirs, and all is kept. */
+function keep() {
+  save("products", products);
+  save("current", currentId);
+  tellMini();
+}
+function touched() { const p = now(); if (p.demo) { delete p.demo; $("example").hidden = true; } keep(); figures(); }
+/** Products nobody filled in are not kept when another one opens. */
+function tidy() { products = products.filter((p) => p.id === currentId || started(p)); }
+function openProduct(p) {
+  if (!products.includes(p)) products.push(p);
+  currentId = p.id;
+  tidy();
+  keep();
+  draw();
+  openView("price");
+}
+function newProduct() {
+  const last = now(), p = blank();
+  // What is about the person and not the product comes along.
+  if (last && !last.demo) Object.assign(p, { rate: last.rate, mode: last.mode, pct: last.pct, tax: last.tax, round: last.round });
+  openProduct(p);
+  $("name").focus();
+}
+function copyOf(p) {
+  const twin = JSON.parse(JSON.stringify(p));
+  delete twin.demo;
+  Object.assign(twin, { id: uid(), name: `${nameOf(p)}, copy` });
+  openProduct(twin);
+  $("name").focus();
+  $("name").select();
+}
+function removeProduct(p) {
+  const was = JSON.stringify(products), wasId = currentId;
+  products = products.filter((x) => x.id !== p.id);
+  if (currentId === p.id) {
+    if (!products.length) products.push(blank());
+    currentId = products[products.length - 1].id;
+  }
+  keep();
+  draw();
+  undoToast(`${nameOf(p)} removed`, () => { products = JSON.parse(was); currentId = wasId; keep(); draw(); });
+}
+
+// ---- The form --------------------------------------------------------------------------------
+
+/** Ties a field to a number: what is no number is marked, and the last good one stays. */
+function bind(input, set) {
+  input.addEventListener("input", () => {
+    const n = read(input.value);
+    input.setAttribute("aria-invalid", String(n === null));
+    $("error").hidden = !$("form").querySelector('[aria-invalid="true"]');
+    $("error").textContent = "Use a number, like 12 or 12.50. The last one that fitted is still used.";
+    if (n === null) return;
+    set(n);
+    touched();
+  });
+}
+const cross = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"></path></svg>';
+function takeOut(list, i, word) {
+  const b = el("button", { class: "button quiet", type: "button", "aria-label": `Take out ${word}`, title: "Take out", onclick: () => {
+    const p = now(), gone = list.splice(i, 1)[0];
+    touched();
+    drawLines();
+    undoToast(`${gone.name || "Line"} taken out`, () => { list.splice(i, 0, gone); if (products.includes(p)) { keep(); draw(); } });
+  } });
+  b.innerHTML = cross;
+  return b;
+}
+function drawLines() {
+  const p = now();
+  $("stuff").replaceChildren(
+    ...(p.stuff.length ? [el("div", { class: "line line-head", "aria-hidden": "true" }, el("span", null, "Material or part"), el("span", null, "Amount"), el("span"), el("span", null, "Price of one"), el("span", null, "Together"), el("span"))] : []),
+    ...p.stuff.map((l, i) => {
+      const n = i + 1;
+      const name = el("input", { class: "field", value: l.name, maxlength: 60, placeholder: "Material or part", "aria-label": `Name of cost ${n}`, oninput: (e) => { l.name = e.target.value; touched(); } });
+      const qty = el("input", { class: "field number", value: written(l.qty), inputmode: "decimal", placeholder: "0", "aria-label": `Amount of cost ${n}` });
+      const price = el("input", { class: "field number", value: written(l.price), inputmode: "decimal", placeholder: "0", "aria-label": `Price of one, cost ${n}` });
+      const sum = el("span", { class: "sum" }, money(l.qty * l.price));
+      const show = () => { sum.textContent = money(l.qty * l.price); };
+      bind(qty, (v) => { l.qty = v; show(); });
+      bind(price, (v) => { l.price = v; show(); });
+      price.addEventListener("keydown", (e) => { if (e.key === "Enter" && i === p.stuff.length - 1) { e.preventDefault(); addStuff(); } });
+      return el("div", { class: "line" }, name, qty, el("i", { "aria-hidden": "true" }, "\u00d7"), price, sum, takeOut(p.stuff, i, l.name || `cost ${n}`));
+    }));
+  $("others").replaceChildren(...p.others.map((o, i) => {
+    const pct = el("input", { class: "field number", value: written(o.pct), inputmode: "decimal", placeholder: "0", "aria-label": `Per cent of other cost ${i + 1}` });
+    const sum = el("span", { class: "sum", "data-other": i });
+    bind(pct, (v) => { o.pct = v; });
+    return el("div", { class: "line pct" }, el("input", { class: "field", value: o.name, maxlength: 60, placeholder: "Packing, waste, fees", "aria-label": `Name of other cost ${i + 1}`, oninput: (e) => { o.name = e.target.value; touched(); } }), pct, el("i", null, "%"), sum, takeOut(p.others, i, o.name || `other cost ${i + 1}`));
+  }));
+  figures();
+}
+function addStuff() {
+  now().stuff.push({ name: "", qty: 1, price: 0 });
+  drawLines();
+  $("stuff").querySelector(".line:last-child input").focus();
+}
+$("add-stuff").addEventListener("click", addStuff);
+$("add-other").addEventListener("click", () => { now().others.push({ name: "", pct: 0 }); drawLines(); $("others").querySelector(".line:last-child input").focus(); });
+for (const input of document.querySelectorAll("[data-key]")) {
+  bind(input, (n) => {
+    const p = now(), key = input.dataset.key;
+    p[key] = key === "makes" || key === "batch" ? Math.max(1, Math.round(n)) : key === "pct" && p.mode === "margin" ? Math.min(95, n) : n;
+    if (key === "pct") $("pct-slide").value = p.pct;
+  });
+  // Leaving a field shows the number that is used.
+  input.addEventListener("blur", () => { if (input.getAttribute("aria-invalid") !== "true") input.value = written(now()[input.dataset.key]) || "0"; });
+}
+$("form").addEventListener("submit", (e) => e.preventDefault());
+$("name").addEventListener("input", (e) => { now().name = e.target.value; touched(); });
+$("pct-slide").addEventListener("input", (e) => { now().pct = Number(e.target.value); $("pct").value = String(now().pct); touched(); });
+for (const id of ["mode-markup", "mode-margin"]) $(id).addEventListener("change", (e) => {
+  const p = now(), mode = e.target.value;
+  if (p.mode === mode) return;
+  // The same price, said the other way.
+  p.pct = Math.round((mode === "margin" ? (p.pct / (100 + p.pct)) : p.pct / (100 - Math.min(95, p.pct))) * 10000) / 100;
+  p.mode = mode;
+  drawFields();
+  touched();
+});
+$("round").addEventListener("change", (e) => { now().round = e.target.value; touched(); });
+$("off").addEventListener("input", (e) => { now().off = Number(e.target.value); touched(); });
+$("currency").append(...CURRENCIES.map((c) => {
+  let word = c;
+  try { word = `${c}, ${new Intl.DisplayNames(undefined, { type: "currency" }).of(c)}`; } catch { /* The code says it too. */ }
+  return el("option", { value: c }, word);
+}));
+$("currency").addEventListener("change", (e) => { setCurrency(e.target.value); save("currency", currency); keep(); draw(); });
+
+function drawFields() {
+  const p = now();
+  $("name").value = p.name;
+  for (const input of document.querySelectorAll("[data-key]")) { input.value = written(p[input.dataset.key]) || "0"; input.removeAttribute("aria-invalid"); }
+  $("error").hidden = true;
+  $("mode-markup").checked = p.mode !== "margin";
+  $("mode-margin").checked = p.mode === "margin";
+  $("pct-slide").max = p.mode === "margin" ? 95 : Math.max(200, p.pct);
+  $("pct-slide").value = p.pct;
+  $("round").replaceChildren(...["none", "99", "5", "10"].map((how) => el("option", { value: how }, roundWords(how))));
+  $("round").value = p.round;
+  $("currency").value = currency;
+  $("off").value = p.off;
+  $("example").hidden = !p.demo;
+}
+/** Every figure on the page. The fields stay as they are, so typing is never disturbed. */
+function figures() {
+  const p = now(), w = work(p), ready = w.cost > 0;
+  $("what").textContent = p.name.trim() || "Your price";
+  $("amount").textContent = money(w.price);
+  $("amount-more").textContent = !ready ? "Add what it costs you, and the price shows here." : [`for one${p.tax ? `, with ${per(p.tax)} tax` : ""}`, p.batch > 1 && `${money(w.price * p.batch)} for ${plain.format(p.batch)}`].filter(Boolean).join(" \u00b7 ");
+  $("cost-sum").textContent = p.makes > 1 ? `${money(w.cost)} each` : money(w.cost);
+  $("makes-word").textContent = p.makes === 1 ? "piece" : "pieces";
+  p.others.forEach((o, i) => { const s = $("others").querySelector(`[data-other="${i}"]`); if (s) s.textContent = money((w.stuff + w.time) * (p.makes || 1) * (o.pct || 0) / 100); });
+  const example = ready ? w.cost : 10, sold = p.mode === "margin" ? example / (1 - Math.min(p.pct, 95) / 100) : example * (1 + p.pct / 100);
+  $("pct-words").textContent = p.mode === "margin"
+    ? `This is a margin: of every price before tax, ${per(p.pct)} is yours. Something that costs ${money(example)} sells for ${money(sold)}.`
+    : `This is a markup: you add ${per(p.pct)} to the cost. Something that costs ${money(example)} sells for ${money(sold)}, a margin of ${per(p.pct / (100 + p.pct) * 100)}.`;
+  $("bar").innerHTML = ready ? barOf(w, w.price, 12) : "";
+  $("key").replaceChildren(...(ready ? PARTS.filter(([k]) => w[k] > 0.004 || k === "mine").map(([k, word]) => el("div", { class: k === "mine" ? "mine" : "" }, el("i", { style: `background:var(--${k})`, "aria-hidden": "true" }), el("span", null, word), el("span", null, money(w[k])), el("span", null, per(w[k] / w.price * 100)))) : [el("p", { class: "sub" }, "Materials, time and what is left for you show here as one bar.")]));
+  if (ready && p.batch > 1) $("key").append(el("p", { class: "sub" }, `On ${plain.format(p.batch)} that is ${money(w.mine * p.batch)} for you${w.time > 0 ? `, and ${money(w.time * p.batch)} for your time` : ""}.`));
+  $("off-panel").hidden = !ready;
+  if (!ready) return;
+  const d = work(p, p.off), loss = d.mine < -0.004, most = Math.max(0, (1 - w.cost / w.before) * 100);
+  $("off-now").textContent = per(p.off);
+  $("off-words").toggleAttribute("data-loss", loss);
+  $("off-words").replaceChildren(...(p.off === 0 ? [`At the full price, ${money(w.mine)} is left for you on each.`] : [`The customer pays ${money(d.price)}. `, el("strong", null, loss ? `You lose ${money(-d.mine)} on each.` : `${money(d.mine)} is left for you on each`), loss ? "" : `, ${money(w.mine - d.mine)} less.`]));
+  const again = Math.ceil(10 * w.mine / d.mine - 1e-9);
+  $("off-more").textContent = p.off > 0 && !loss && d.mine > 0.004 && w.mine > 0 && again > 10 && again < 1000 ? `Selling ${plain.format(again)} at this price earns you the same as 10 at the full price. From ${per(Math.floor(most * 10) / 10)} off nothing is left.` : w.mine > 0.004 ? `Nothing is left for you from ${per(Math.floor(most * 10) / 10)} off.` : "The price only covers the cost, so any discount is a loss.";
+}
+
+// ---- Saved products --------------------------------------------------------------------------
+
+function drawShelf() {
+  const rows = products.filter((p) => p.demo || started(p)).map((p) => ({ p, w: work(p) }));
+  const pay = (r) => (r.w.hours > 0 ? (r.w.mine + r.w.time) / r.w.hours : -1);
+  const by = { price: (a, b) => b.w.price - a.w.price, left: (a, b) => b.w.mine - a.w.mine, hour: (a, b) => pay(b) - pay(a) };
+  rows.sort(by[sort] || ((a, b) => nameOf(a.p).localeCompare(nameOf(b.p))));
+  $("products-empty").hidden = rows.length > 0;
+  $("shelf").hidden = rows.length === 0;
+  $("products-bar").hidden = rows.length === 0;
+  $("sort").hidden = rows.length < 2;
+  $("sort").value = by[sort] ? sort : "name";
+  $("legend").replaceChildren(...PARTS.filter(([k]) => rows.some((r) => r.w[k] > 0)).map(([k, word]) => el("span", null, el("i", { style: `background:var(--${k})` }), word)));
+  const most = Math.max(...rows.map((r) => r.w.price), 0.01);
+  $("shelf").replaceChildren(...rows.map((r) => {
+    const { p, w } = r, bar = el("div", { class: "mini-bar" });
+    if (w.price > 0) {
+      bar.innerHTML = barOf(w, w.price, 12);
+      bar.firstChild.setAttribute("style", `width:${Math.max(4, w.price / most * 100)}%`);
+    }
+    return el("article", { class: "product" },
+      el("div", null, el("button", { class: "open", type: "button", onclick: () => openProduct(p) }, nameOf(p)), el("p", { class: "sub" }, `${p.demo ? "Example \u00b7 " : ""}costs you ${money(w.cost)}, ${money(w.mine)} left for you${w.price > 0 ? ` (${per(w.mine / w.before * 100)})` : ""}`), pay(r) > 0 && el("p", { class: "sub" }, `${money(pay(r))} for an hour of your work, time and earnings together`)),
+      el("p", { class: "price digits" }, money(w.price)), bar,
+      el("div", { class: "toolbar", style: "grid-column:1/-1" }, el("button", { class: "button quiet", type: "button", "aria-label": `Copy ${nameOf(p)}`, onclick: () => copyOf(p) }, "Copy"), el("button", { class: "button quiet danger", type: "button", "aria-label": `Remove ${nameOf(p)}`, onclick: () => removeProduct(p) }, "Remove"), el("button", { class: "button", type: "button", "aria-label": `Open ${nameOf(p)}`, onclick: () => openProduct(p) }, "Open")));
+  }));
+}
+$("sort").addEventListener("change", (e) => { sort = e.target.value; save("sort", sort); drawShelf(); });
+
+// ---- Views and the menu ----------------------------------------------------------------------
+
+function openView(name) {
+  view = name === "products" ? "products" : "price";
+  save("view", view);
+  for (const tab of document.querySelectorAll('[role="tab"]')) {
+    const on = tab.dataset.view === view;
+    tab.setAttribute("aria-selected", String(on));
+    tab.tabIndex = on ? 0 : -1;
+  }
+  for (const s of document.querySelectorAll("[data-tab]")) s.hidden = s.dataset.tab !== view;
+  if (view === "products") drawShelf();
+}
+for (const tab of document.querySelectorAll('[role="tab"]')) {
+  tab.addEventListener("click", () => openView(tab.dataset.view));
+  tab.addEventListener("keydown", (e) => {
+    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+    openView(view === "price" ? "products" : "price");
+    document.querySelector(`[data-view="${view}"]`).focus();
+  });
+}
+function menu(open) {
+  $("more-list").hidden = !open;
+  $("more").setAttribute("aria-expanded", String(open));
+}
+$("more").addEventListener("click", () => { menu($("more-list").hidden); if (!$("more-list").hidden) $("copy-this").focus(); });
+$("more-list").addEventListener("click", () => menu(false));
+$("more-list").addEventListener("keydown", (e) => {
+  if (e.key === "Escape") { menu(false); $("more").focus(); }
+  else if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); (document.activeElement === $("copy-this") ? $("clear-this") : $("copy-this")).focus(); }
+});
+document.addEventListener("click", (e) => { if (!e.target.closest || !e.target.closest(".menu-anchor")) menu(false); });
+$("copy-this").addEventListener("click", () => copyOf(now()));
+$("clear-this").addEventListener("click", () => removeProduct(now()));
+$("new").addEventListener("click", newProduct);
+$("own").addEventListener("click", newProduct);
+$("first").addEventListener("click", () => { openView("price"); $("name").focus(); });
+
+function draw() {
+  drawFields();
+  drawLines();
+  drawShelf();
+}
+setCurrency(currency);
+draw();
+openView(view);
+</script>
+</body>
+</html>

@@ -137,6 +137,7 @@ pub mod usage; // AK10: local usage counters for widget suggestions
 #[cfg(feature = "caps")]
 mod vaultkeys;
 pub mod vibe; // the vibe check of an app that is shared (docs/design/builder-styles.md)
+pub mod webdata; // the capability `web.data`: rows from websites for any app, one yes for each source (CONTRACT § 3.19)
 pub mod widgetrt;
 pub mod widgets;
 mod ws;
@@ -440,6 +441,7 @@ impl HostBuilder {
             together: Default::default(),
             app_sessions: Mutex::new(Default::default()),
             net_asks: Default::default(),
+            webdata: Default::default(),
             task_owners: Mutex::new(Default::default()),
             guest_sessions: Mutex::new(Default::default()),
             stain_origins: Mutex::new(Default::default()),
@@ -752,6 +754,7 @@ impl Host {
         let mcp_hub = state.mcp.clone();
         let relay_state = state.clone();
         let stopping_environments = self.environments.clone();
+        let sidebar_state = state.clone();
         let mut stop_seen = stop_rx.clone();
         let server = axum::serve(listener, app.into_make_service_with_connect_info::<SocketAddr>()).with_graceful_shutdown(async move {
             while !*stop_rx.borrow() {
@@ -790,7 +793,9 @@ impl Host {
                 }
             };
             let helpers = async {
+                let rows = sidebar_state.clone();
                 let kills = tokio::task::spawn_blocking(move || {
+                    sidebar::flush_all_dirty(&rows); // first: the drain below may run out of time
                     services.kill_all_now();
                     engines.kill_all_now();
                     mcp_hub.kill_all_now();
@@ -803,6 +808,7 @@ impl Host {
                 let _ = kills.await;
             };
             let (r, ()) = tokio::join!(drain, helpers);
+            let _ = tokio::task::spawn_blocking(move || sidebar::flush_all_dirty(&sidebar_state)).await; // what the last requests changed
             if write_runtime {
                 let _ = std::fs::remove_file(&rf);
             }
