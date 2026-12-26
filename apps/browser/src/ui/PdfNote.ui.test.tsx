@@ -10,7 +10,7 @@ const pages = signal<Record<string, unknown>>({ a: { wvId: "wv1", loadCompletion
 const tabs = signal<{ activeId: string; tabs: Record<string, unknown>[] }>({ activeId: "a", tabs: [] });
 const openView = vi.fn();
 vi.mock("../pages", () => ({ pages, evalIn: vi.fn(), control: vi.fn(), inspectTab: vi.fn(), reopenTab: vi.fn() }));
-vi.mock("../state", () => ({ tabs }));
+vi.mock("../state", () => ({ tabs, settings: { value: {} } }));
 vi.mock("../mini", () => ({ mini: { context: { workspace: "w" }, actions: { list: async () => [{ id: "x", appId: "dev.mini.reader" }] }, ui: { openView }, on: vi.fn() }, isVisible: () => true }));
 vi.mock("../live", () => ({ quietToast: vi.fn() }));
 vi.mock("../orgPolicy", () => ({ blockFor: () => null }));

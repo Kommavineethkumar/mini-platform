@@ -25,7 +25,7 @@ describe("an entry from a teammate", () => {
 });
 
 it("a name is kept as one line that hides nothing, and what is kept can be read again", () => {
-  for (const name of ["  Our\n call \u202e", "x".repeat(79) + " y", "Plan"]) expect(problemWith(ID, value({ name: cleanName(name) }))).toBeNull();
+  for (const name of ["  Our\n call \u202e", `${"x".repeat(79)} y`, "Plan"]) expect(problemWith(ID, value({ name: cleanName(name) }))).toBeNull();
   expect(cleanName("  Our\n call \u202e")).toBe("Our call");
 });
 

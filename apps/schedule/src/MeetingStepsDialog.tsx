@@ -21,6 +21,8 @@ export interface StepsClient {
   call(action: string, input: unknown, timeoutMs?: number): Promise<unknown>;
   /** The ids of the actions that are here. */
   here(): Promise<ReadonlySet<string>>;
+  /** False where the person may only look at the Board. */
+  mayAdd?(): boolean;
   openView(o: { app: string; view: string; params: Record<string, unknown> }): void;
   /** The workspace and project are still the ones this list was opened in. */
   current(): boolean;
@@ -46,7 +48,7 @@ export function MeetingStepsDialog({ steps, team, me, hour12, client, onClose }:
   const [editing, setEditing] = useState<string | null>(null), [busy, setBusy] = useState<string | null>(null), [done, setDone] = useState<ReadonlyMap<string, Done>>(new Map());
   const [problems, setProblems] = useState<ReadonlyMap<string, string>>(new Map()), [note, setNote] = useState<string | null>(null), [said, setSaid] = useState("");
   useLayoutEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: read once, for the list that was opened
+  // Read once, for the list that was opened
   useEffect(() => {
     void (async () => {
       const here = await client.here().catch((): ReadonlySet<string> => new Set());
@@ -65,7 +67,7 @@ export function MeetingStepsDialog({ steps, team, me, hour12, client, onClose }:
     setRows((all) => all?.map((r) => (r.key === key ? { ...r, ...p } : r)) ?? all);
     setProblems((m) => { const next = new Map(m); next.delete(key); return next; });
   };
-  const noBoard = !has.has(MAKE_TASK), waits = (rows ?? []).filter((r) => r.on && !done.has(r.key) && r.step.kind !== "person");
+  const lookOnly = client.mayAdd?.() === false, noBoard = lookOnly || !has.has(MAKE_TASK), waits = (rows ?? []).filter((r) => r.on && !done.has(r.key) && r.step.kind !== "person");
   const open = (app: string, params: Record<string, unknown>) => { try { client.openView({ app, view: "main", params }); } catch (e) { setNote(`It could not be opened. ${explain(e)}`); } };
 
   const add = async (): Promise<void> => {
@@ -127,7 +129,7 @@ export function MeetingStepsDialog({ steps, team, me, hour12, client, onClose }:
               const was = done.get(r.key), problem = problems.get(r.key), name = cut(r.text, 60), off = busy !== null || !!was, cant = r.step.kind === "task" && noBoard;
               const words = <span class="ns-words"><bdi>{r.text}</bdi></span>;
               const sub = <>{facts(r)}{r.there && !was && <span class="ms-mark">There is an open task with these words already.</span>}
-                {cant && <span class="ms-mark">Board is not installed here.</span>}
+                {cant && <span class="ms-mark">{lookOnly ? "You can only look at the Board here." : "Board is not installed here."}</span>}
                 {r.step.unsure ? <span class="ms-mark">Not found in your notes. Check it first.</span> : r.step.from && <span class="ms-from">From your notes: “<bdi>{r.step.from}</bdi>”</span>}</>;
               return (
                 <li key={r.key} class="ns-row ms-row">

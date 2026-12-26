@@ -6,8 +6,8 @@
 //! has loaded. Every change emits `sidebar.changed {appId, workspace}` to the shell.
 //!
 //! Inputs are validated and normalised: unknown fields are dropped, text is trimmed and cut to a
-//! length, icons are a small `data:` image or a path inside the app's package, thumbnails a `data:`
-//! image of at most 64 KB, and an app keeps at most 500 entries (and 4 MB) per workspace.
+//! length, icons are a small `data:` image or a path inside the app's package, moving icons a `data:`
+//! image of at most 48 KB, thumbnails one of at most 64 KB, and an app keeps at most 500 entries (and 4 MB) per workspace.
 
 use crate::apps;
 use crate::state::{HostState, S};
@@ -22,6 +22,8 @@ const SEP: char = '\u{1f}';
 
 pub const MAX_ENTRIES: usize = 500;
 pub const MAX_ICON_BYTES: usize = 8 * 1024;
+/// `iconMotion`, the icon as it moves: with the still icon it stays within `MAX_DELTA_BYTES`, so a row that has one is sent as it is.
+pub const MAX_ICON_MOTION_BYTES: usize = 48 * 1024;
 pub const MAX_THUMBNAIL_BYTES: usize = 64 * 1024;
 /// All of one app's entries in one workspace, serialised.
 pub const MAX_TOTAL_BYTES: usize = 4 * 1024 * 1024;
@@ -164,6 +166,14 @@ pub fn normalize(v: &Value) -> MiniResult<Value> {
         }
         out.insert("icon".into(), json!(icon));
     }
+    if let Some(motion) = opt_text(o, "iconMotion", MAX_ICON_MOTION_BYTES + 1)? {
+        // The still formats an icon may have besides (JPEG, ICO) never move.
+        let moves = ["image/gif", "image/png", "image/webp", "image/svg+xml"].iter().any(|t| motion.strip_prefix("data:").is_some_and(|m| m.starts_with(t)));
+        if !(moves && data_image(&motion, MAX_ICON_MOTION_BYTES, true)) {
+            return Err(bad(format!("entry {id}: iconMotion must be a GIF, PNG, WebP or SVG data: URL of at most 48 KB")));
+        }
+        out.insert("iconMotion".into(), json!(motion));
+    }
     if let Some(url) = opt_text(o, "url", MAX_URL + 1)? {
         let lower = url.to_ascii_lowercase();
         let ok = url.len() <= MAX_URL
@@ -223,6 +233,14 @@ pub fn normalize(v: &Value) -> MiniResult<Value> {
     }
     if let Some(r) = snooze_repeat(o.get("snoozeRepeat")).map_err(|m| bad(format!("entry {id}: {m}")))? {
         out.insert("snoozeRepeat".into(), r);
+    }
+    // `snoozeChange` (additive): the snoozed row comes back when its page changes; `latest`: at `snoozedUntil` at the latest.
+    match o.get("snoozeChange") {
+        None | Some(Value::Null) => {}
+        Some(c) => {
+            let latest = c.get("latest").and_then(Value::as_bool).ok_or_else(|| bad(format!("entry {id}: snoozeChange.latest must be true or false")))?;
+            out.insert("snoozeChange".into(), json!({ "latest": latest }));
+        }
     }
     // `time` (additive): when what the row stands for takes place. The shell says it in words, so it stays true while the app is closed.
     match o.get("time") {
@@ -960,6 +978,24 @@ mod kin_tests {
     use super::*;
 
     #[test]
+    fn a_moving_icon_is_a_bounded_picture_of_a_kind_that_can_move() {
+        let with = |motion: Value| normalize(&json!({"id":"web", "kind":"tab", "title":"Web", "iconMotion": motion}));
+        for mime in ["image/gif", "image/png", "image/webp", "image/svg+xml"] {
+            let motion = format!("data:{mime};base64,AAAA");
+            assert_eq!(with(json!(motion)).unwrap()["iconMotion"], motion);
+            let longest = format!("{motion}{}", "A".repeat(MAX_ICON_MOTION_BYTES - motion.len()));
+            assert_eq!(with(json!(longest)).unwrap()["iconMotion"], longest);
+            assert!(with(json!(format!("{longest}A"))).is_err());
+        }
+        for no in ["data:image/jpeg;base64,AAAA", "data:image/x-icon;base64,AAAA", "data:text/html,<b>", "icon.gif", "https://a.example/x.gif"] {
+            assert!(with(json!(no)).is_err(), "{no}");
+        }
+        assert!(with(Value::Null).unwrap().get("iconMotion").is_none());
+        // With its still icon, such a row still travels in the event itself.
+        assert!(MAX_ICON_MOTION_BYTES + MAX_ICON_BYTES < MAX_DELTA_BYTES);
+    }
+
+    #[test]
     fn ico_favicons_are_allowed_only_as_bounded_icons() {
         for mime in ["image/x-icon", "image/vnd.microsoft.icon"] {
             let icon = format!("data:{mime};base64,AAABAA==");
@@ -1009,6 +1045,17 @@ mod kin_tests {
             let e = with(bad.clone()).unwrap_err();
             assert_eq!(e.code, mini_contract::ErrorCode::InvalidInput, "{bad}");
             assert!(e.message.contains(says), "{bad}: {}", e.message);
+        }
+    }
+
+    #[test]
+    fn a_snooze_until_the_page_changes_says_whether_it_has_a_latest_day() {
+        let with = |c: Value| normalize(&json!({"id":"t", "kind":"tab", "title":"Tickets", "snoozedUntil":1, "snoozeChange":c}));
+        assert_eq!(with(json!({"latest": true, "since": 5})).unwrap().get("snoozeChange"), Some(&json!({"latest": true})));
+        assert_eq!(with(json!({"latest": false})).unwrap().get("snoozeChange"), Some(&json!({"latest": false})));
+        assert_eq!(with(json!(null)).unwrap().get("snoozeChange"), None);
+        for wrong in [json!(true), json!({}), json!({"latest": "yes"})] {
+            assert_eq!(with(wrong).unwrap_err().code, mini_contract::ErrorCode::InvalidInput);
         }
     }
 
@@ -1193,7 +1240,7 @@ mod kin_tests {
             id: "dev.mini.browser".into(),
             version: "0.1.0".into(),
             dir: dir.path().to_path_buf(),
-            manifest,
+            manifest: manifest.into(),
             scope: mini_contract::Scope { kind: mini_contract::ScopeKind::User, id: None },
             enabled: true,
             required: false,

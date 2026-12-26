@@ -97,7 +97,7 @@ export function recordVisit(list: HistoryEntry[], e: { url: string; title?: stri
   const by = opts.by ?? "you";
   // A queued visit can be older than one another view already stored. Keep the list in visit order.
   let at = list.length;
-  while (at > 0 && list[at - 1]!.visitedAt > e.at) at--;
+  while (at > 0 && list[at - 1].visitedAt > e.at) at--;
   const last = list[at - 1];
   const next = list.slice();
   const title = ownTitle(e.title, e.url) || lastTitle(list, e.url, { by, profile: by === "you" ? opts.profile : undefined }) || e.title || "";
@@ -138,7 +138,7 @@ export function searchHistory(list: HistoryEntry[], q: string, limit = 25, by?: 
   const tokens = historySearchText(q).split(/\s+/).filter(Boolean);
   const out: HistoryEntry[] = [];
   for (let i = list.length - 1; i >= 0 && out.length < limit; i--) {
-    const h = list[i]!;
+    const h = list[i];
     if (by && h.by !== by) continue;
     if (window?.since !== undefined && h.visitedAt < window.since) continue;
     if (window?.until !== undefined && h.visitedAt > window.until) continue;

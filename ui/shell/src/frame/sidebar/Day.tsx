@@ -69,7 +69,7 @@ export function DayList({ onMenu }: { onMenu: (m: MenuAt) => void }) {
       {d.later.length > 0 && (
         <>
           <div class="sb-secrow"><div class="sb-sechead static"><Moon size={13} /><span class="grow" style={{ marginLeft: 3 }}>Later</span><span class="sb-meta num">{d.later.length}</span></div></div>
-          {d.later.map((l) => <EntryRow key={keyOf(l.entry)} node={{ entry: l.entry, children: [] }} onMenu={onMenu} dim sibs="later" {...laterMeta(l)} />)}
+          {d.later.map((l) => <EntryRow key={keyOf(l.entry)} node={{ entry: l.entry, children: [] }} onMenu={onMenu} snooze dim sibs="later" {...laterMeta(l)} />)}
         </>
       )}
 

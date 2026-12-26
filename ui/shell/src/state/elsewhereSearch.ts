@@ -4,13 +4,14 @@
 // crossSearch.ts), and so does its check, which still refuses a hit from anywhere else.
 //
 // Left out before anything is matched: private tabs, bookmarks made in a private tab, the Agent's tabs and the pages it visited.
+import * as MINI from "@mini/types/appIds";
 import type { ActionInfo, Context, InvokeRequest, InvokeResponse } from "@mini/types";
 import { pageUrl } from "@mini/types/pageAddress";
 import {
   checkHit, CROSS_MIN_CHARS, dedupe, hitsFromBookmarks, hitsFromHistory, hitsFromTabs, SEARCH_SOURCE_TIMEOUT_MS, type CheckedHit, type CrossHit,
 } from "./crossSearch";
 
-const BROWSER_APP = "dev.mini.browser"; // not from labs.ts, which starts the store
+const BROWSER_APP = MINI.browser; // not from labs.ts, which starts the store
 export const TABS_READ = "browser.tabs.list.v1", BOOKMARKS_READ = "browser.bookmarks.list.v1", HISTORY_READ = "browser.history.search.v1";
 /** Rows of one workspace, and how many visits are asked for (the Agent's own are dropped here). */
 export const ELSEWHERE_MAX = 8;

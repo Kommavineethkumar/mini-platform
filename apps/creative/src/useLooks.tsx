@@ -13,6 +13,7 @@ import { AskDialog, LooksContext, type LooksBoard } from "./CardLooks";
 import { readPeople } from "./CardTask";
 import { inPlace, LIST_PEOPLE, taskPlace } from "./cardTasks";
 import type { Landing } from "./landing";
+import { tellLook, type LookNews } from "./lookNotice";
 import { already, lookId, looksOf, NO_LOOKS, WHOLE, type AskLook, type LookView, type Looks } from "./askLook";
 import { oneLine, type Entry, type Item, type Person } from "./model";
 import { explain, type Room } from "./rooms";
@@ -31,6 +32,7 @@ export interface UseLooks {
   /** Everything in the room, once `ready`. */
   all: readonly Entry<Item>[]; ready: boolean;
   me: Person; readonly: boolean;
+  /** As the list has it: the inbox names it. */ session: { id: string; title: string };
   /** Where words not sent yet are kept, and the key of an ask's in it. */
   unsent?: Map<string, string>; keyOf: (look: string) => string;
   track: <T>(p: Promise<T>) => Promise<T>;
@@ -95,6 +97,14 @@ export function useLooks(o: UseLooks): { value: LooksBoard; dialog: preact.Compo
     setAsking({ card, about: card === null ? "" : aboutOf(card), room });
   }, []);
 
+  /** After the room has it. The ask and the answer stand also when this is refused, so what is said is only that the inbox has nothing. */
+  const tell = useCallback(async (room: Room<Item>, news: LookNews) => {
+    if (await tellLook(news, now.current.session, room.scope as CollabScope)) return;
+    const words = `${news.to.name} sees this in Creative. It could not be sent to their inbox.`;
+    if (now.current.room === room) now.current.said(words);
+    try { mini.ui.toast(words); } catch { /* not hosted */ }
+  }, []);
+
   const ask = async (who: Person, note: string): Promise<string | null> => {
     const { room, me, track } = now.current, card = asking?.card ?? null, words = note.trim();
     const no = (why: string) => `${who.name} was not asked: ${why}`;
@@ -113,6 +123,7 @@ export function useLooks(o: UseLooks): { value: LooksBoard; dialog: preact.Compo
       return isLook(theirs) && !theirs.value.answer ? already(theirs.value, me.id) : no(explain(e));
     }
     if (now.current.room === room) now.current.said(`Asked ${who.name} to look`);
+    void tell(room, { asks: true, to: value.to, about: card === null ? "session" : "card", note: words });
     return null;
   };
 
@@ -123,7 +134,11 @@ export function useLooks(o: UseLooks): { value: LooksBoard; dialog: preact.Compo
       if (room.status !== "live") return no("you are offline. Try again when you are back online.");
       const cur = room.get(look);
       if (!isLook(cur) || cur.value.to.id !== me.id) return no("you are not asked to look at this any more.");
-      try { await track(room.update(look, { ...cur.value, answer: { at: Date.now(), ...(change ? { change } : {}) } }, { ifSeq: cur.seq })); break; }
+      try {
+        await track(room.update(look, { ...cur.value, answer: { at: Date.now(), ...(change ? { change } : {}) } }, { ifSeq: cur.seq }));
+        void tell(room, { asks: false, to: cur.value.by, about: cur.value.card ? "card" : "session", change });
+        break;
+      }
       // Asked again, or answered in another window of theirs, a moment ago: the answer goes onto the ask as it is now.
       catch (e) { if (codeOf(e) !== "collab_conflict" || tries > 1) return no(explain(e)); }
     }

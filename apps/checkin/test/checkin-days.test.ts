@@ -1,6 +1,7 @@
 // When a check-in day is, on whose clock, and what may be kept about it.
 import { expect, it } from "vitest";
 import { awayId, byWords, clock, dayNow, daysProblem, daysWords, KEY, nextWords, outdated, planIn, postedId, reminderEntry, samePlan, showsFrom, type DaysEntry, type Plan } from "../src/checkinDays";
+import { dueNow, ownEntry } from "../src/remindMe";
 import { wallClock } from "../src/zone";
 
 const at = (iso: string) => Date.parse(iso), HOUR = 3_600_000, DAY = 24 * HOUR;
@@ -106,6 +107,28 @@ it("refuses whatever is not an agreement, a person's own day off or a newest che
   expect(daysProblem(awayId("2026-13-40", "u1"), { kind: "away", day: "2026-13-40", name: "" })).toBeTruthy();
   expect(daysProblem(postedId("u1"), { kind: "posted", id: "c1", at: 5 })).toBeNull();
   expect(daysProblem(postedId("u1"), { kind: "posted", id: "c1", at: NaN })).toBeTruthy();
+});
+
+it("reminds at one's own time once a day, also around the days the clocks change", () => {
+  /** What the person sees after `from`: the host rings by the fixed distance it was given last, and each ring sets it again. */
+  const shown = (time: string, from: string, times: number, days = [0, 1, 2, 3, 4, 5, 6]): string[] => {
+    const plan: Plan = { days, time, zone: "America/New_York" }, out: string[] = [];
+    for (let now = at(from), i = 0; i < times; i++) {
+      const e = ownEntry(plan, now), [h = 0, m = 0] = e.daily.split(":").map(Number), off = e.tzOffsetMinutes * 60_000;
+      let next = Math.floor((now + off) / DAY) * DAY + h * HOUR + m * 60_000 - off;
+      while (next <= now || !e.days.includes(new Date(next + off).getUTCDay())) next += DAY;
+      now = next;
+      if (dueNow(plan, [], now)) { const w = wallClock(now, plan.zone); out.push(`${w.m}/${w.d} ${w.hh}:${String(w.mm).padStart(2, "0")}`); }
+    }
+    return out;
+  };
+  expect(shown("09:00", "2027-03-12T09:00-05:00", 3)).toEqual(["3/13 9:00", "3/14 9:00", "3/15 9:00"]);
+  // In autumn one ring on Sunday comes an hour early and says nothing.
+  expect(shown("09:00", "2027-11-05T09:00-04:00", 4)).toEqual(["11/6 9:00", "11/7 9:00", "11/8 9:00"]);
+  expect(shown("09:00", "2027-11-05T12:00-04:00", 3, [1, 6])).toEqual(["11/6 9:00", "11/8 9:00"]);
+  // A time the clocks jump over comes after the jump, and one that comes twice the first time.
+  expect(shown("02:30", "2027-03-13T01:00-05:00", 3)).toEqual(["3/13 2:30", "3/14 3:30", "3/15 2:30"]);
+  expect(shown("01:30", "2027-11-05T12:00-04:00", 4)).toEqual(["11/6 1:30", "11/7 1:30", "11/8 1:30"]);
 });
 
 it("tidies only my own days off, two weeks on", () => {

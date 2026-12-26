@@ -8,6 +8,7 @@ import { computed, effect, signal, untracked } from "@preact/signals";
 import { collabScopeKey, type CollabScope, type ContextsTree, type MiniEvent } from "@mini/types";
 import { discussionEntryId } from "@mini/types/itemDiscussion";
 import { DID_SHELF } from "@mini/types/teamActivity";
+import { RULE_VIA } from "@mini/types/teamRules";
 import { HostError, explain } from "../api/client";
 import { announce } from "./announce";
 import { parseCoreDoc, readCoreRoom, roomClosed, writeCoreRoom, type CoreOp } from "./coreRooms";
@@ -16,7 +17,7 @@ import { afterRead, missedOps, patchEntries, startedOver } from "./itemDiscussio
 import { CORE } from "./layout";
 import { PREVIEW } from "./packPreview";
 import { selfWindowId } from "./runtimeBus";
-import { itemDid, sharedViews, type SharedView, onShowIn } from "./sharedItems";
+import { didTaps, type DoneItem, itemDid, itemMoment, sharedRef, sharedViews, type SharedView, onShowIn } from "./sharedItems";
 import { appById, connection, contexts, eventTaps, toast } from "./store";
 import { SHELF_MAX, cleanNote, firstPos, moved, parseShelfEntry, retitled, shelfOrder, shelfValue, type ShelfEntry } from "./teamShelfLogic";
 
@@ -192,7 +193,7 @@ const refused = (what: string, e: unknown): void => { toast(`${what} ${whyNot(e)
 export const keptEntry = (v: Pick<SharedView, "scope" | "appId" | "key">): ShelfEntry | undefined => shelfOf(v.scope)?.entries.get(itemId(v));
 
 /** Put an item on the shelf, in front. */
-export async function keepForTeam(v: Pick<SharedView, "scope" | "appId" | "viewId" | "key" | "title">): Promise<boolean> {
+export async function keepForTeam(v: Pick<SharedView, "scope" | "appId" | "viewId" | "key" | "title" | "discussion">): Promise<boolean> {
   const id = itemId(v), at = Date.now(), by = { id: v.scope.self?.id ?? "", name: v.scope.self?.name || "A teammate" };
   let there = false;
   try {
@@ -203,26 +204,46 @@ export async function keepForTeam(v: Pick<SharedView, "scope" | "appId" | "viewI
       return { set: [{ id, app: v.appId, view: v.viewId, key: v.key, title: v.title, by, at, pos: firstPos(shelfOrder(now.values())), seq: 0 }] };
     });
   } catch (e) { refused("Not kept.", e); return false; }
-  if (!there) itemDid(v, DID_SHELF);
+  if (!there) { itemDid(v, DID_SHELF); itemMoment(v, { m: "kept" }); }
   toast(there ? "It is on the team shelf already" : `${v.title} is on the team shelf`, shelfSheet.peek() ? {} : { action: "Show shelf", onAction: () => openShelf(v.scope) });
   return true;
 }
 
-/** As above without a word to the person, for something larger that says it itself (starterMake.ts). False when it is not there after. */
-export async function keepQuietly(scope: CollabScope, item: { appId: string; viewId?: string; key: string; title: string }): Promise<boolean> {
+/** As above without a word to the person, for something larger that says it itself (starterMake.ts, teamRulesRun.ts). "there" when the team
+ *  had it already, and null when it is not there after. */
+export async function keepQuietly(scope: CollabScope, item: { appId: string; viewId?: string; key: string; title: string; /** What kept it for the person: a rule of the team's. */ via?: string }): Promise<"put" | "there" | null> {
   const id = itemId(item), by = { id: scope.self?.id ?? "", name: scope.self?.name || "A teammate" };
+  let there = false;
   try {
     await change(scope, (now) => {
-      if (now.has(id)) return {};
+      there = now.has(id);
+      if (there) return {};
       if (now.size >= SHELF_MAX) throw new Told("The team shelf is full.");
-      return { set: [{ id, app: item.appId, view: item.viewId, key: item.key, title: item.title, by, at: Date.now(), pos: firstPos(shelfOrder(now.values())), seq: 0 }] };
+      return { set: [{ id, app: item.appId, view: item.viewId, key: item.key, title: item.title, by, ...(item.via ? { via: item.via } : {}), at: Date.now(), pos: firstPos(shelfOrder(now.values())), seq: 0 }] };
     });
-    return true;
-  } catch { return false; }
+    return there ? "there" : "put";
+  } catch { return null; }
 }
-/** Take off what `keepQuietly` put on. */
-export async function dropQuietly(scope: CollabScope, item: { appId: string; key: string }): Promise<boolean> {
-  try { await change(scope, (now) => { const del = now.get(itemId(item)); return del ? { del } : {}; }); return true; } catch { return false; }
+/** Take off what `keepQuietly` put on. With `via`, only while it is as that put it for this person: false when a teammate has kept it anew or
+ *  written a line on it since. Thrown when Mini could not reach the team. */
+export async function dropQuietly(scope: CollabScope, item: { appId: string; key: string; via?: string }): Promise<boolean> {
+  let mine = true;
+  await change(scope, (now) => { const del = now.get(itemId(item)); mine = !del || !item.via || (del.by.id === scope.self?.id && del.via === item.via && !del.note); return del && mine ? { del } : {}; });
+  return mine;
+}
+
+/** Its owner took the item back (state/takenBack.ts): nobody can open it from the shelf any more. Thrown when it does not go through. */
+export async function offShelf(scope: CollabScope, id: string): Promise<void> {
+  let was: ShelfEntry | undefined;
+  await change(scope, (now) => { was = now.get(id) ?? was; const del = now.get(id); return del ? { del } : {}; });
+  if (was) backed.set(sharedRef(scope.key, was.app, was.key), { was, at: Date.now() });
+}
+/** What went off with its owner's item. Shared again within a minute, which is Undo in its app, it stands where it was. */
+const backed = new Map<string, { was: ShelfEntry; at: number }>();
+const UNDO_MS = 60_000;
+function sharedAgain(item: DoneItem): void {
+  const ref = sharedRef(item.scope.key, item.appId, item.key), b = backed.get(ref);
+  if (b && backed.delete(ref) && Date.now() - b.at < UNDO_MS) void putBack(item.scope, { ...b.was, title: item.title });
 }
 
 /** Take an item off, with Undo, which puts back what was there: its line, its place, and who kept it. */
@@ -309,7 +330,7 @@ export function rowsOf(scope: CollabScope): ShelfRow[] {
     const blocked = blockedWords(app);
     return {
       id: e.id, key: e.key, title, appId: e.app, ...(app ? { app: app.manifest.name } : {}), ...(e.note ? { note: e.note } : {}),
-      by: `${e.by.id === scope.self?.id ? "you" : e.by.name}${e.via ? ` via ${e.via}` : ""}`, at: e.at, ...(blocked ? { blocked } : {}),
+      by: `${e.by.id === scope.self?.id ? "you" : e.by.name}${e.via === RULE_VIA ? " via a team rule" : e.via ? ` via ${e.via}` : ""}`, at: e.at, ...(blocked ? { blocked } : {}),
       open: () => {
         if (!blocked && openItemOf({ appId: e.app, key: e.key, viewId: e.view }, scope)) return true;
         toast(`${title} cannot be opened. ${blocked ?? "Its app did not open it."}`, { icon: "warn" });
@@ -349,6 +370,7 @@ export function wireShelf(): void {
   if (wired) return;
   wired = true;
   eventTaps.add(onEvent);
+  didTaps.add(sharedAgain);
   effect(() => {
     const want = new Map<string, CollabScope>();
     for (const s of [activeTeamScope.value, shelfSheet.value, ...[...sharedViews.value.values()].map((v) => v.scope)]) if (s) want.set(s.key, s);
@@ -372,4 +394,4 @@ export function wireShelf(): void {
 }
 
 /** For tests: forget everything this window holds. */
-export function resetShelfForTests(): void { shelves.value = new Map(); reads.clear(); shelfSheet.value = null; }
+export function resetShelfForTests(): void { shelves.value = new Map(); reads.clear(); backed.clear(); shelfSheet.value = null; }

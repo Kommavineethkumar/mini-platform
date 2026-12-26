@@ -22,11 +22,15 @@ const root = document.createElement("div");
 const flush = async () => { for (let i = 0; i < 4; i++) await act(async () => { await new Promise((r) => setTimeout(r, 10)); }); };
 const tell = (site: unknown) => act(async () => { f.on.get("coding.site:state")?.({ v: 1, site }); });
 const row = () => [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => b.textContent?.startsWith("See your site beside"));
-const more = async () => {
-  const button = await vi.waitFor(() => { const b = root.querySelector<HTMLElement>('.phead button[aria-label="More"]'); if (!b) throw new Error("no More yet"); return b; }, { timeout: 15_000 });
-  await act(async () => { button.click(); }); await flush();
-  await vi.waitFor(() => expect(document.querySelector('[role="menuitem"]')).not.toBeNull(), { timeout: 8000 });
-};
+/** Opens the More menu. A header that is still being drawn can take the button away under the press, so it is pressed until the menu is there. */
+const more = () => vi.waitFor(async () => {
+  if (!document.querySelector('[role="menuitem"]')) {
+    const button = root.querySelector<HTMLElement>('.phead button[aria-label="More"]');
+    if (!button) throw new Error("no More yet");
+    await act(async () => { button.click(); }); await flush();
+  }
+  expect(document.querySelector('[role="menuitem"]')).not.toBeNull();
+}, { timeout: 20_000 });
 beforeEach(async () => { document.body.append(root); await act(async () => { render(<App />, root); }); await flush(); });
 afterEach(async () => { await act(async () => { render(null, root); }); document.body.replaceChildren(); f.on.clear(); f.sent.mockClear(); });
 

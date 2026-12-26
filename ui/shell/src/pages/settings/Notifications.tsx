@@ -15,7 +15,7 @@ import { DoNotDisturb } from "./DoNotDisturb";
 import { InboxBell } from "./InboxBell";
 import { NotificationApps } from "./NotificationApps";
 import { NotificationExample } from "./NotificationExample";
-import { activeOrgName, SectionHead, Setting, SettingGroup } from "./SettingsUi";
+import { activeOrgName, Room, SectionHead, Setting, SettingGroup } from "./SettingsUi";
 
 export function Notifications(props: PageProps) {
   const load = useLoad(async () => notificationsOf(await api.notifications()), []);
@@ -74,9 +74,9 @@ export function Notifications(props: PageProps) {
             </div>
           </div>
         )}
-        {info?.supported && info.enabled && (
+        <Room shows={info?.supported && info.enabled ? "test" : ""}>{info?.supported && info.enabled && (
           <div style={{ padding: "0 0 var(--sp-35)" }}><Button onClick={() => void test()} disabled={act.busy}>Send a test notification</Button></div>
-        )}
+        )}</Room>
         <details class="set-disc">
           <summary>What a notification can say</summary>
           <ul class="ntf-what">{WHAT_IS_SENT.map((t) => <li key={t}>{t}</li>)}</ul>

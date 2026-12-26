@@ -30,7 +30,8 @@ export interface TeamTemplates {
   share: (name: string, text: string) => Promise<TeamTemplate | string>;
   /** `from`: only while it still has that name. */
   rename: (id: string, name: string, from?: string) => Promise<Outcome>;
-  remove: (id: string) => Promise<Outcome>;
+  /** `from`: only while it still has that name (Undo of sharing it). */
+  remove: (id: string, from?: string) => Promise<Outcome>;
   putBack: (t: TeamTemplate) => Promise<Outcome>;
   retry: () => void;
 }
@@ -93,7 +94,8 @@ export function useTeamTemplates(on: boolean): TeamTemplates | null {
   /** Put a new entry in, or none: one that could not be sent does not wait here to turn up later. */
   const add = async (r: Room, id: string, value: SharedValue): Promise<void> => {
     try { if (!(await r.update(id, value, { ifSeq: 0 })).pending) return; } catch (e) { await r.discardUnsent([id]).catch(() => {}); throw e; }
-    await r.remove(id).catch(() => {});
+    // Only what waits here is taken back: one a teammate put there meanwhile is theirs.
+    await r.remove(id, { ifSeq: 0 }).catch(() => {});
     throw Object.assign(new Error("offline"), { collabCode: "collab_offline" });
   };
   return {
@@ -118,7 +120,13 @@ export function useTeamTemplates(on: boolean): TeamTemplates | null {
       if (next !== was.name) await r.patch(id, { name: next }, was);
       return null;
     }),
-    remove: (id) => change(async (r) => { if (r.get(id)) await r.remove(id); return null; }),
+    remove: (id, from) => change(async (r) => {
+      const was = r.get(id);
+      if (!was) return null;
+      if (from !== undefined && was.value.name !== from) return "Somebody gave it another name since, so it stays.";
+      await r.remove(id, from !== undefined && !was.pending ? { ifSeq: was.seq } : undefined);
+      return null;
+    }),
     putBack: ({ id, ...value }) => change(async (r, now) => {
       if (r.get(id)) return null;
       if (now.length >= MOST_SHARED) return FULL;

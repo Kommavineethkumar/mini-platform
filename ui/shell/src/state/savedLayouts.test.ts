@@ -124,7 +124,7 @@ describe("capturing and applying saved layouts", () => {
     const r = bundleLayout(now, b, benv());
     expect(columns(r.layout).map((c) => [c.id, c.appId])).toEqual([["old-agent", "agent"], ["old-notes", "notes"]]);
     // An open view keeps its own params (it is not reloaded); a new one gets the saved ones.
-    expect(columns(r.layout)[0]!.params).toEqual({ thread: "live" });
+    expect(columns(r.layout)[0].params).toEqual({ thread: "live" });
     expect(dockOf(r.layout)).toMatchObject({ id: "new1", appId: "term", size: 260 });
     expect(sidePanelOf(r.layout)).toMatchObject({ id: "new2", appId: "files" });
     expect(r.closed.map((i) => i.id)).toEqual(["other"]);
@@ -162,7 +162,7 @@ describe("capturing and applying saved layouts", () => {
   });
 
   it("names a layout after its apps, or after its shape", () => {
-    const title = (i: ViewItem) => i.appId[0]!.toUpperCase() + i.appId.slice(1);
+    const title = (i: ViewItem) => i.appId[0].toUpperCase() + i.appId.slice(1);
     expect(suggestName(scene, 3, title, true)).toBe("Agent + Notes + Term");
     expect(suggestName(scene, 3, title, true, ["agent + notes + term"])).toBe("Agent + Notes + Term 2");
     expect(suggestName(scene, 3, title, false)).toBe("Focus 67/33 + Dock");

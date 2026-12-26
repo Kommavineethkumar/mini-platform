@@ -4,7 +4,7 @@ import { type CollabRoom, type CollabScope, type MiniCollab, mini } from "@mini/
 import { drawn, newId } from "../comments/model";
 import type { Named } from "../comments/mentions";
 import { mayHaveComments, pathKey } from "../comments/policy";
-import { didShared, nameShared } from "../sharedItem";
+import { didShared, goneShared, nameShared } from "../sharedItem";
 import * as m from "./model";
 
 export interface Snap {
@@ -22,12 +22,16 @@ export interface Snap {
   forMe: number;
   /** The one that is open over the text. */
   open: m.Change | null;
+  /** It was open and was deleted while this person was writing about it: as it was, for the words they did not send. */
+  lost: m.Change | null;
   busy: boolean;
   /** Things that could not be sent, kept on this device. */
   unsent: number;
   said: string;
 }
-export interface Ask { path: string; parts: m.Part[]; left: number; words: string; to: Named[]; from: m.Base }
+/** Words that were typed about a change and not sent. `at`: the line they are for, or null for "What needs changing". `of` and `n`: the lines and the version they are about. */
+export interface Draft { key: string; at: { side: m.Side; line: number } | null; of: string; n: number; text: string }
+export interface Ask { path: string; parts: m.Part[]; left: number; /** The words of the parts left out, kept here only. */ out?: readonly string[]; words: string; to: Named[]; from: m.Base }
 /** Null: it is shared. Otherwise what went wrong, in words. */
 export type Failed = string | null;
 
@@ -56,13 +60,18 @@ export class Looks {
   private heard = false;
   private failed = false;
   private openId: string | null = null;
+  private lost: m.Change | null = null;
   private linked: string | null = null;
+  /** Where the person was told that the linked change opens later. */
+  private told: string | null = null;
   private busy = false;
   private said = "";
   private stopped = false;
   private readonly stopScope: () => void = () => {};
-  /** What was typed and not sent, for this session: by change, then by what it is. */
-  private readonly drafts = new Map<string, string>();
+  /** What was typed and not sent, for this session: by place, change, lines and what it is. */
+  private readonly drafts = new Map<string, Draft>();
+  /** What was left out of a version shared from here, for this session: by its change, with the version it belongs to. */
+  private readonly out = new Map<string, { of: string; texts: string[] }>();
   snap: Snap;
 
   constructor(private readonly host: { workspace(): string }) {
@@ -78,7 +87,7 @@ export class Looks {
   private leave(): void {
     for (const off of this.offs.splice(0)) off();
     if (this.room && this.room.status !== "closed") this.room.close();
-    this.room = null; this.list = []; this.heard = false; this.failed = false; this.openId = null; this.busy = false; this.said = "";
+    this.room = null; this.list = []; this.heard = false; this.failed = false; this.openId = null; this.lost = null; this.busy = false; this.said = "";
     nameShared("looks", null);
   }
 
@@ -89,6 +98,8 @@ export class Looks {
     this.scope = null;
     try { this.scope = c?.scope() ?? null; } catch { /* not ready: onScope says when */ }
     const scope = this.scope;
+    // A link that was to open later was for the place they have left.
+    if (scope && this.told !== null && this.told !== scope.key) { this.linked = null; this.told = null; }
     this.changed();
     if (scope?.kind === "personal" && this.linked) { this.linked = null; mini.ui.toast("That change is in a team workspace. Go there, then open the link again."); }
     if (!c || !scope || scope.kind === "personal") return;
@@ -116,10 +127,16 @@ export class Looks {
     const list = this.readable() ? m.changesOf(room.entries(), this.me) : [], settled = room.status !== "loading";
     // What was there when they first came in is not news; the counts say it.
     if (this.heard) this.said = m.newsOf(this.list, list, this.me) || this.said;
+    const had = this.list.find((c) => c.id === this.openId);
     this.list = list;
     if (settled) this.heard = true;
-    if (this.openId && !list.some((c) => c.id === this.openId)) { this.openId = null; if (this.readable()) this.said = NOT_HERE; }
-    if (this.linked && settled) { const id = this.linked; this.linked = null; if (list.some((c) => c.id === id)) this.openId = id; else mini.ui.toast(NOT_HERE); }
+    if (this.openId && !list.some((c) => c.id === this.openId)) { this.openId = null; if (had && this.readable() && this.writtenOn(had).length) this.lost = had; if (this.readable()) this.said = NOT_HERE; }
+    if (this.linked && settled) {
+      const id = this.linked, found = list.some((c) => c.id === id);
+      // Offline this is only what was seen last, so it cannot say that a change is gone.
+      if (!found && room.status === "offline") { if (this.told === null) { this.told = room.scope.key; mini.ui.toast("You are offline. That change opens when you are back online."); } }
+      else { this.linked = null; this.told = null; if (found) { this.openId = id; this.lost = null; } else mini.ui.toast(NOT_HERE); }
+    }
     this.changed();
   }
 
@@ -129,7 +146,7 @@ export class Looks {
     const onlyLooks = !!room && room.readOnly, me = this.me;
     return {
       team, state, onlyLooks, canWrite: state === "live" && !onlyLooks, me, list: this.list, forMe: onlyLooks ? 0 : this.list.filter((c) => m.waits(c, me) && m.names(c, me)).length,
-      open: this.list.find((c) => c.id === this.openId) ?? null, busy: this.busy, unsent: room && this.readable() ? room.unsent().length : 0, said: this.said,
+      open: this.list.find((c) => c.id === this.openId) ?? null, lost: this.lost, busy: this.busy, unsent: room && this.readable() ? room.unsent().length : 0, said: this.said,
     };
   }
   private changed(): void {
@@ -143,22 +160,31 @@ export class Looks {
 
   // ---------------------------------------------------------------- one change over the text
 
-  open(id: string): void { this.openId = id; this.said = ""; this.changed(); }
-  close(): void { if (this.openId) { this.openId = null; this.changed(); } }
+  open(id: string): void { this.openId = id; this.lost = null; this.said = ""; this.changed(); }
+  close(): void { if (this.openId || this.lost) { this.openId = null; this.lost = null; this.changed(); } }
   /** A teammate's link to a change, through Mini. It waits until the changes are here. */
   openShared(id: string): void {
-    this.linked = id;
+    this.linked = id; this.told = null;
     if (this.failed || (this.scope?.kind === "personal")) void this.enter();
     else if (this.room && this.room.status !== "loading") this.arrived();
   }
 
   /** Whether a change to the file in front may be shared from here: not one that holds keys, nor one outside the workspace. */
   mayAsk(path: string | null): boolean { return !!path && !!this.room && this.readable() && !this.snap.onlyLooks && this.host.workspace() === this.scope?.workspaceId && mayHaveComments(path); }
+  /** The parts that were left out of this version, where it was shared from here. Nobody else is told which they are. */
+  leftOutOf(c: m.Change): string[] | null { const x = this.out.get(c.id); return x && x.of === c.of ? x.texts : null; }
   /** This person's open change of a file: asking about it again is its next version. */
   mineOf(path: string): m.Change | null { return this.list.find((c) => c.mine && !c.closed && pathKey(c.path) === pathKey(path)) ?? null; }
 
-  draft(key: string): string { return this.drafts.get(`${this.scope?.key ?? ""}\n${key}`) ?? ""; }
-  keepDraft(key: string, text: string): void { const k = `${this.scope?.key ?? ""}\n${key}`; if (text) this.drafts.set(k, text); else this.drafts.delete(k); }
+  /** A comment belongs to the lines it was written on, so it never turns up on the same number of the next version. An answer goes along. */
+  private draftKey(c: m.Change, at: Draft["at"]): string { return `${this.scope?.key ?? ""}\n${c.id}\n${at ? `${c.of}\n${at.side}${at.line}` : "answer"}`; }
+  draft(c: m.Change, at: Draft["at"]): string { return this.drafts.get(this.draftKey(c, at))?.text ?? ""; }
+  keepDraft(c: m.Change, at: Draft["at"], text: string): void { const key = this.draftKey(c, at); if (text) this.drafts.set(key, { key, at, of: c.of, n: c.n, text }); else this.letDraftGo(key); }
+  letDraftGo(key: string): void { if (this.drafts.delete(key)) this.changed(); }
+  /** What was written about lines that are not on show any more, by a newer version or because it was closed. */
+  leftOf(c: m.Change): Draft[] { return this.writtenOn(c).filter((d) => c === this.lost || (d.at ? d.of !== c.of : c.closed !== null)); }
+  /** All that was written about a change and not sent. */
+  private writtenOn(c: m.Change): Draft[] { const on = `${this.scope?.key ?? ""}\n${c.id}\n`; return [...this.drafts.values()].filter((d) => d.key.startsWith(on) && d.text.trim() !== ""); }
 
   // ---------------------------------------------------------------- what is sent
 
@@ -193,6 +219,8 @@ export class Looks {
     const id = was?.id ?? newId();
     let old: string[] = [];
     const failed = await this.send(async (room, by) => {
+      // Asked about already, from another window or computer of this person: that one is the change, and this its next version.
+      if (!was && this.mineOf(ask.path)) throw Object.assign(new Error("asked already"), { collabCode: "collab_conflict" });
       const entries = room.entries(), value = this.valueOf(ask, was, by);
       old = m.outdated(entries, Date.now());
       const left = old.length ? entries.filter((e) => !old.includes(e.id)) : entries;
@@ -202,6 +230,7 @@ export class Looks {
       this.openId = id;
       return sent;
     }, was ? "shared a new version" : "asked teammates to look");
+    if (!failed) this.out.set(id, { of: m.hashOf(ask.parts), texts: [...(ask.out ?? [])] });
     if (!failed) { this.said = was ? `Version ${was.n + 1} is shared` : "Shared"; this.changed(); }
     return failed;
   }
@@ -244,7 +273,9 @@ export class Looks {
   /** Take all of it out, for everyone. */
   async remove(c: m.Change): Promise<Failed> {
     if (!c.mine) return null;
-    return this.send(async (room) => { await room.batch(room.entries().filter((e) => e.id.split(".")[1] === c.id).map((e) => ({ op: "del" as const, id: e.id }))); return undefined; });
+    const failed = await this.send(async (room) => { await room.batch(room.entries().filter((e) => e.id.split(".")[1] === c.id).map((e) => ({ op: "del" as const, id: e.id }))); return undefined; });
+    if (!failed) goneShared(m.linkKey(c.id));
+    return failed;
   }
 
   async sendAgain(): Promise<void> {

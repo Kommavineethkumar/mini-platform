@@ -50,6 +50,8 @@ export interface MindMapHost {
   pasteNoticeTarget(): () => boolean;
   /** Starts one edit; false when it cannot start. An observer sees only that edit's numbered receipts. */
   commit: (ops: DocOp[], extend?: boolean, onSettled?: (receipt: EditReceipt | null) => void) => boolean;
+  /** These changes are about to be written: the nodes they only move are drawn on their way to their new places. */
+  makeRoom?: (ops: readonly DocOp[]) => void;
   /** Whether this many more shapes still fit on the board; says so when they do not. */
   fits: (more: number) => boolean;
   setSelection: (ids: ShapeId[]) => void;
@@ -94,6 +96,9 @@ export function looksLikeOutline(text: string): boolean {
   const lines = text.split(/\r?\n/).filter((l) => l.trim()), mark = /^\s*([-*+•]|\d+[.)]|#{1,6})\s+\S/;
   return lines.length > 1 && lines.every((l, i) => mark.test(l) || (i === 0 && !/^\s/.test(l)));
 }
+
+/** The letters of FLAG_KEYS (layerFlags.ts). */
+const FLAG_LETTER = /^[lh]$/i;
 
 export type PasteStatus = "pending" | "unconfirmed" | EditReceipt;
 interface PasteNotice {
@@ -283,6 +288,8 @@ export function useMindMap(host: MindMapHost): MindMap {
       const h = live.current, id = node();
       // Delete takes every selected node's branch, so several selected nodes go as one step too.
       const all = !id && h.ready && !h.readOnly && h.selection.length > 1 && h.selection.every((s) => isMindNode(h.layout().doc.get(s)));
+      // Shift+L and Shift+H lock and hide a node as they do any shape (keymap.ts). A map typed with any other letter starts with it.
+      if (id && FLAG_LETTER.test(e.key) && e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) return false;
       const k = id || all ? mindKey(e) : null;
       if (!k || (!id && k.do !== "remove")) return false;
       // Read only: the arrows still walk the map, and every other key is left to do what it does on any shape.
@@ -312,7 +319,11 @@ export function useMindMap(host: MindMapHost): MindMap {
       if (e.key === "Tab" && isMindNode(h.layout().doc.get(id))) run(addChildOps(ctx(), id));
       return true;
     },
-    text: (id, text) => textOps(ctx(), id, text)?.ops ?? null,
+    text: (id, text) => {
+      const ops = textOps(ctx(), id, text)?.ops ?? null;
+      if (ops) live.current.makeRoom?.(ops);
+      return ops;
+    },
     textSize: (ids, size) => nodeTextSizeOps(ctx(), ids, size),
     carried: (ids) => carried(live.current.layout().doc, ids),
     over: (ids, at) => { const id = dragged(ids), h = live.current.layout(); return id ? dropTarget(h.doc, id, at, (i) => h.rectOf(i)) : null; },

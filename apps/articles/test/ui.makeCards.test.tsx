@@ -10,7 +10,7 @@ afterEach(() => stop());
 
 it("hands over the title, the words and the address without what can carry a session", () => {
   const p = (text: string) => ({ t: "p" as const, spans: [{ text }] });
-  expect(makeCardsFrom("https://a.example/tides?token=x", "Tides", [p("One."), p("Two.")])).toEqual({ prompt: expect.stringContaining("“Tides”"), attachments: [{ kind: "page", title: "Tides", url: "https://a.example/tides", text: "One.\n\nTwo." }] });
+  expect(makeCardsFrom("https://a.example/tides?token=x", "Tides", [p("One."), p("Two.")])).toEqual({ intent: "ask.agent", data: { prompt: expect.stringContaining("the article “Tides”"), attachments: [{ kind: "page", title: "Tides", url: "https://a.example/tides", text: "One.\n\nTwo." }] } });
   expect(makeCardsFrom("https://a.example/tides", "Tides", [])).toBeNull();
 });
 

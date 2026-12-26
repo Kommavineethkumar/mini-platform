@@ -2,10 +2,10 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Banner, ErrorNote, Icon, IconButton, MenuItem, SETTLE_SM, Skeleton, useSettle } from "@mini/kit";
 import { COUNTS_ID, LINE_ID, RAW_ID, TABLE_ID, typeName, type ViewDef, type ViewSpec } from "../core/views";
-import { errorText } from "../core/lang/errors";
-import { csvText, tableText } from "../core/tableText";
+import { errorText } from "@mini/moldscript";
+import { csvText, MARKDOWN_ROWS, markdownText, tableText } from "../core/tableText";
 import type { Services } from "../services";
-import type { Inspect } from "./BasicViews";
+import { numberColumns, type Inspect } from "./BasicViews";
 import { toTable } from "./ChartViews";
 import { MenuButton } from "./MenuButton";
 import type { PaneState } from "./panes";
@@ -83,7 +83,7 @@ export function Pane({ pane, index, count, services, rev, onInspect, onPin, onCl
     if (to === undefined) return;
     e.preventDefault();
     const next = (to + views.length) % views.length;
-    const view = views[next]!;
+    const view = views[next];
     select(view);
     // The tab may only be drawn after this render (it was under "More views"), so focus it by id once it is.
     requestAnimationFrame(() => document.getElementById(tabId(view))?.focus());
@@ -98,13 +98,19 @@ export function Pane({ pane, index, count, services, rev, onInspect, onPin, onCl
   const copyTable = async () => {
     if (!asTable) return;
     const rows = shownRows.current ?? asTable.rows;
-    setSaid((await services.copy(tableText(asTable.columns, rows))) ? `Copied ${rows.length} ${rows.length === 1 ? "row" : "rows"}.` : "Could not copy the table.");
+    setSaid((await services.copy(tableText(asTable.columns, rows))) ? `Copied ${rows.length.toLocaleString("en-US")} ${rows.length === 1 ? "row" : "rows"}.` : "Could not copy the table.");
+  };
+  const copyMarkdown = async () => {
+    if (!asTable) return;
+    const rows = shownRows.current ?? asTable.rows, n = rows.length;
+    const said = n > MARKDOWN_ROWS ? `Copied the first ${MARKDOWN_ROWS} of ${n.toLocaleString("en-US")} rows.` : `Copied ${n} ${n === 1 ? "row" : "rows"} as Markdown.`;
+    setSaid((await services.copy(markdownText(asTable.columns, rows, numberColumns(asTable)))) ? said : "Could not copy the table.");
   };
   const saveTable = () => {
     if (!asTable) return;
     const rows = shownRows.current ?? asTable.rows;
     // The mark at the start tells a spreadsheet the file is UTF-8, or it reads "é" as two letters.
-    try { saveBlob(new Blob(["\ufeff", csvText(asTable.columns, rows)], { type: "text/csv;charset=utf-8" }), fileName(pane.label, "Table", "csv")); setSaid(`Sent ${rows.length} ${rows.length === 1 ? "row" : "rows"} to your downloads.`); } catch { setSaid("Could not save the table."); }
+    try { saveBlob(new Blob(["\ufeff", csvText(asTable.columns, rows)], { type: "text/csv;charset=utf-8" }), fileName(pane.label, "Table", "csv")); setSaid(`Sent ${rows.length.toLocaleString("en-US")} ${rows.length === 1 ? "row" : "rows"} to your downloads.`); } catch { setSaid("Could not save the table."); }
   };
 
   // The drawing on screen, when the pane shows one: as a table there is none.
@@ -133,6 +139,7 @@ export function Pane({ pane, index, count, services, rev, onInspect, onPin, onCl
               <>
                 <MenuItem icon="pin" shortcut="Alt+P" onClick={() => { close(); onPin(); }}>{pane.pinned ? "Unpin this pane" : "Keep this pane open"}</MenuItem>
                 {asTable && <MenuItem icon="copy" onClick={() => { close(); void copyTable(); }}>Copy as a table</MenuItem>}
+                {asTable && <MenuItem icon="copy" onClick={() => { close(); void copyMarkdown(); }}>Copy as a Markdown table</MenuItem>}
                 {asTable && <MenuItem icon="download" onClick={() => { close(); saveTable(); }}>Save as a CSV file</MenuItem>}
                 {chart && <MenuItem icon="image" onClick={() => { close(); void picture(chart, "copy"); }}>Copy as a picture</MenuItem>}
                 {chart && <MenuItem icon="download" onClick={() => { close(); void picture(chart, "save"); }}>Save as a picture</MenuItem>}

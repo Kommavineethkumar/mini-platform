@@ -43,6 +43,8 @@ export async function lookGoals(again = false): Promise<void> {
     if (placeOf(activeTeamScope.peek()) === place) goalsRead.value = { ...got, place, recaps: recapsOf(entries) };
   } catch { asked.delete(place); }
 }
+/** Goals of a place that were reached lately, when it is the one in front and they were read. */
+export const reachedHere = (scope: CollabScope): Goal[] => (goalsRead.value && goalsRead.value.place === placeOf(scope) ? goalsRead.value.reached : []);
 let later: ReturnType<typeof setTimeout> | undefined;
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 /** A teammate changed a goal, or work moved on a board: a few moves in a row are read once. */

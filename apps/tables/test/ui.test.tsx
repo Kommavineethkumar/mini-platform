@@ -65,6 +65,25 @@ describe("a table made from files", () => {
 });
 
 describe("the start screen", () => {
+  it("goes from the box to the files with Down, opens the first one found with Enter, and is emptied by Escape", async () => {
+    for (let i = 0; i < 9; i++) host.put(`list-${i}.csv`, CSV);
+    await mount();
+    const box = () => document.querySelector<HTMLInputElement>('[aria-label="Find a file"]') as HTMLInputElement, names = () => all(".files-open .files-name").map((n) => n.textContent);
+    const plain = (k: string) => key(k, { ctrlKey: false });
+    box().focus();
+    await fill(box(), "list-4");
+    expect(names()).toEqual(["list-4.csv"]);
+    await plain("Escape");
+    expect([box().value, document.activeElement === box(), names().length > 1]).toEqual(["", true, true]);
+    await plain("Enter");
+    expect(document.querySelector("tbody")).toBeNull();
+    await plain("ArrowDown");
+    expect(document.activeElement).toBe(all(".files-open")[0]);
+    box().focus();
+    await fill(box(), "list-4"); await plain("Enter");
+    expect(document.querySelectorAll("tbody tr")).toHaveLength(3);
+  });
+
   it("lists the table files of the workspace, newest first, and then the ones opened lately", async () => {
     await mount();
     expect(all(".files-open").map((b) => b.querySelector(".files-name")?.textContent)).toEqual(["b.xlsx", "a.csv"]);
@@ -128,6 +147,33 @@ describe("the start screen", () => {
     await press("Save copy");
     expect(host.text("from desk.csv")).toBe(CSV);
     expect([cell("0:0")?.value, line()]).toEqual(["pear", ""]);
+  });
+
+  it.each([["MacIntel", true], ["Win32", true], ["Linux x86_64", false]])("offers to drop a file only where a dropped file arrives: %s", async (platform, offered) => {
+    vi.spyOn(navigator, "platform", "get").mockReturnValue(platform);
+    vi.spyOn(navigator, "userAgent", "get").mockReturnValue("");
+    await mount();
+    expect(document.querySelector(".start-head p")?.textContent).toBe(`CSV and Excel files.${offered ? " You can also drop one here." : ""}`);
+    vi.restoreAllMocks();
+  });
+
+  it("says how to open a file that the window hears of and is not given, as on Linux", async () => {
+    const letGo = async (held: Partial<Record<string, string>>) => {
+      const at = root.querySelector(".tables"), e = new Event("ondrop" in root ? "drop" : "Drop", { bubbles: true, cancelable: true });
+      await act(async () => { at?.dispatchEvent(Object.assign(e, { dataTransfer: { types: Object.keys(held), files: [], getData: (type: string) => held[type] ?? "" } })); });
+      return e.defaultPrevented;
+    };
+    await mount();
+    expect(await letGo({ "text/uri-list": "", "text/html": "" })).toBe(true);
+    expect(host.toasts).toEqual([{ text: "Linux doesn't hand Tables a dropped file. Press the button to open a file from this computer.", error: true }]);
+    expect(button("From this computer")).toBeTruthy();
+    // A link and words are no file: nothing is said, and they go where they would.
+    expect([await letGo({ "text/uri-list": "https://mini.test" }), await letGo({ "text/uri-list": "", "text/plain": "a" }), await letGo({ "text/plain": "a" })]).toEqual([false, false, false]);
+    expect(host.toasts).toHaveLength(1);
+    // With a table open the button is a step away.
+    await open("money/a.csv");
+    await letGo({ "text/uri-list": "" });
+    expect(host.toasts.at(-1)?.text).toMatch(/^Linux doesn't hand Tables a dropped file\. Press .+O, then the button to open a file from this computer\.$/);
   });
 });
 
@@ -404,5 +450,17 @@ describe("a table that is no file yet", () => {
     const box = document.querySelector<HTMLTextAreaElement>(".paste-box");
     await fill(box, "Name\tCost\nTea\t4\nCake\t5");
     expect([cell("1:0")?.value, host.title]).toEqual(["Cake", "Pasted table •"]);
+  });
+
+  it("waits for the button when its cells are typed, not made at the first letter", async () => {
+    await mount();
+    await press("Paste cells");
+    const box = document.querySelector<HTMLTextAreaElement>(".paste-box");
+    const key = async (value: string) => act(() => { if (!box) throw new Error("no box"); box.value = value; box.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertText" })); });
+    await key("N");
+    expect([document.querySelector(".paste-box") !== null, host.title]).toEqual([true, "Tables"]);
+    await key("Name,Cost\nTea,4");
+    await press("Make a table");
+    expect([cell("0:0")?.value, host.title]).toEqual(["Tea", "Pasted table •"]);
   });
 });

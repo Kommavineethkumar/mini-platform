@@ -11,6 +11,7 @@ describe("reading a pasted list", () => {
     ["colon", "Brot: bread\nKäse:cheese"],
     ["semicolon", "Brot; bread\nKäse;cheese"],
     ["comma", "Brot, bread\nKäse,cheese"],
+    ["equals", "Brot = bread\nKäse  =  cheese"],
   ])("splits at a %s", (mark, text) => {
     const list = parseList(text);
     expect(list.mark).toBe(mark);
@@ -87,6 +88,30 @@ describe("reading a pasted list", () => {
     const start = performance.now();
     expect(parseList(text).rows).toHaveLength(5000);
     expect(performance.now() - start).toBeLessThan(1500);
+  });
+});
+
+describe("notes from a chapter", () => {
+  it("takes an equals sign, and only where nothing else of the list splits the line", () => {
+    expect(pairs("Loam = sand, silt and clay\nHumus = rotted matter")).toEqual([["Loam", "sand, silt and clay"], ["Humus", "rotted matter"]]);
+    expect(pairs("2 + 2 = 4\n3 + 3 = 6")).toEqual([["2 + 2", "4"], ["3 + 3", "6"]]);
+    expect(pairs("Force: F = m a\nEnergy: E = m c²")).toEqual([["Force", "F = m a"], ["Energy", "E = m c²"]]);
+    expect(pairs("Humus: rotted matter\nLeaching: washed out\nLoam = sand and clay")).toEqual([["Humus", "rotted matter"], ["Leaching", "washed out"], ["Loam", "sand and clay"]]);
+  });
+  it("takes the line under a question for its answer", () => {
+    expect(pairs("Humus: rotted matter\nWhat do worms do?\nThey mix it, and open it to air.\nLeaching: washed out")).toEqual([["Humus", "rotted matter"], ["What do worms do?", "They mix it, and open it to air."], ["Leaching", "washed out"]]);
+    expect(pairs("1. What is loam?\nSand and clay.\n2. What is needed?\nTwo things: heat and water.\n3. Why?\nIt rots.")).toEqual([["What is loam?", "Sand and clay."], ["What is needed?", "Two things: heat and water."], ["Why?", "It rots."]]);
+  });
+  it("leaves questions alone, and a card whose back is one", () => {
+    expect(parseList("What is loam?\nWhat is humus?\n\nWhy?").bad.map((b) => b.front)).toEqual(["What is loam?", "What is humus?", "Why?"]);
+    expect(pairs("Wie geht's: how are you?\nDanke: thanks\nBitte: please")).toEqual([["Wie geht's", "how are you?"], ["Danke", "thanks"], ["Bitte", "please"]]);
+    expect(pairs("What is it?\n\nLoam - sand and clay\nHumus - rotted")).toEqual([["Loam", "sand and clay"], ["Humus", "rotted"]]);
+  });
+  it("drops bullets, and the numbers of a list inside the notes", () => {
+    expect(pairs("Humus: rotted\n• Leaching: washed out\nSoil: earth\nClay: fine\nSilt: finer\n1. Topsoil: upper layer\n2. Subsoil: layer below")).toEqual([
+      ["Humus", "rotted"], ["Leaching", "washed out"], ["Soil", "earth"], ["Clay", "fine"], ["Silt", "finer"], ["Topsoil", "upper layer"], ["Subsoil", "layer below"]]);
+    // One number is part of the card, and so are numbers that do not count from 1.
+    expect(pairs("Humus: rotted\n1. Mai: Labour Day\nSoil: earth\n24. Dezember: Christmas Eve\n25. Dezember: Christmas Day\nA: b\nC: d").slice(1, 5).map(([f]) => f)).toEqual(["1. Mai", "Soil", "24. Dezember", "25. Dezember"]);
   });
 });
 

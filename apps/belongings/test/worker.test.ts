@@ -14,8 +14,15 @@ import { misfit, type Schema } from "./schema";
 const NOW = new Date(2026, 11, 24, 10, 0), TODAY = "2026-12-24";
 let host: ReturnType<typeof createTestHost>, restore: () => void;
 let muted = false;
+/** The reminder's entry in Mini's schedule. */
+let entry: { id: string; enabled: boolean; tzOffsetMinutes: number; spec: { at: string } } | null = null;
+const schedule = (op: string, a: { daily: string; tzOffsetMinutes: number }) => {
+  if (op === "list") return { schedules: entry ? [entry] : [] };
+  entry = op === "remove" ? null : { id: "morning", enabled: true, tzOffsetMinutes: a.tzOffsetMinutes, spec: { at: a.daily } };
+  return {};
+};
 const notify = () => { if (muted) throw new Error("not now"); return {}; };
-beforeEach(() => { muted = false; host = createTestHost({ manifest, now: NOW, kv: { money: { v: 1, currency: "EUR" } }, caps: { notify } }); restore = host.clock.install(); });
+beforeEach(() => { muted = false; entry = null; host = createTestHost({ manifest, now: NOW, kv: { money: { v: 1, currency: "EUR" } }, caps: { notify, schedule } }); restore = host.clock.install(); });
 afterEach(() => restore());
 
 /** Runs an action as the host does and holds its answer to the manifest. No answer may hold a picture. */
@@ -38,7 +45,7 @@ const cover = (id: string) => (host.kv.get(`cover:${id}`) as Cover | undefined)?
 
 describe("the manifest", () => {
   it("describes exactly the actions the worker has, with previews that hold", () => {
-    expect(manifest.actions.map((a) => a.id).sort()).toEqual(Object.keys(worker).sort());
+    expect(manifest.actions.filter((a) => a.handler === "worker").map((a) => a.id).sort()).toEqual(Object.keys(worker).sort());
     for (const a of manifest.actions) {
       if (a.sideEffect === "none") continue;
       expect(checkActionPreview((a as { preview?: unknown }).preview, a.input), a.id).toMatchObject({ ok: true });
@@ -346,6 +353,49 @@ describe("the team's things, where Belongings is not open", () => {
     kv.set(`${AT}/access-removed`, true);
     expect((await find()).sections).toBeUndefined();
   });
+  const linked = async (input: object, caller: object = HERE, actor: object = { kind: "app", appId: "dev.mini.platform" }) => {
+    const out = await host.run<{ items: { key: string }[] }>(worker, "belongings.linked.items.v1", input, { ...caller, actor } as object);
+    expect(misfit(out, (manifest.actions.find((a) => a.id === "belongings.linked.items.v1")?.output ?? {}) as Schema)).toBeNull();
+    return out.items;
+  };
+  const ownCamera = async () => (await host.run<{ thing: { id: string } }>(worker, "belongings.add.v1", { name: "Camera bag" }, HERE)).thing.id;
+  it("can be linked to items of other apps by the key a teammate's link has, beside my own, and never says who has one", async () => {
+    const id = await ownCamera(), mine = { key: `mine:${id}`, title: "Camera bag", kind: "Belonging" }, camera = { key: "i:2", title: "Camera", kind: "Belonging", detail: "Shared in Studio" };
+    kept("w:x", { kind: "want", ...asha, what: "Camera stand", on: "2026-12-22", by: "2026-12-30" });
+    expect(await linked({ keys: ["i:1", "i:2", mine.key, "i:9", "mine:2", "mine:i:2", "2", id, "w:x"] })).toEqual([mine, camera, { key: "i:1", title: "Projector", kind: "Belonging", detail: "Shared in Studio · Cellar" }]);
+    expect(await linked({ query: "camera" }, HERE, { kind: "agent" })).toEqual([mine, camera]);
+    await expect(linked({ query: "camera" }, HERE, { kind: "app", appId: "dev.acme.spy" })).rejects.toMatchObject({ code: "forbidden" });
+  });
+  it("are named for a link only where they are shared, and no more once I am off the team or was not there for long", async () => {
+    const own = `mine:${await ownCamera()}`, keys = async (caller?: object) => (await linked({ keys: [own, "i:2"] }, caller)).map((i) => i.key);
+    expect(await keys()).toEqual([own, "i:2"]);
+    for (const at of [{ context: { workspace: "ws" } }, { context: { ...HERE.context, workspace: "ws2" } }, { context: { ...HERE.context, project: "p1" } }]) expect(await keys(at)).not.toContain("i:2");
+    kv.set(`me:${SCOPE}`, { v: 1, id: "u2", on: "2026-11-20", in: "Studio" });
+    expect(await keys()).toEqual([own]);
+    kv.set(`me:${SCOPE}`, { v: 1, id: "u2", on: "2026-12-20", in: "Studio" }); kv.set(`${AT}/access-removed`, true);
+    expect(await keys()).toEqual([own]); expect((await linked({ query: "camera" })).map((i) => i.key)).toEqual([own]);
+  });
+});
+
+describe("belongings.linked.items.v1", () => {
+  const ask = async (input: Actions["belongings.linked.items.v1"]["input"], actor: { kind: "app" | "agent"; appId?: string }) => {
+    const out = await worker["belongings.linked.items.v1"](input, { ...host.ctx, actor, task: undefined } as never);
+    expect(misfit(out, (manifest.actions.find((a) => a.id === "belongings.linked.items.v1")?.output ?? {}) as Schema)).toBeNull();
+    return out;
+  };
+  const PERSON = { kind: "app" as const, appId: "dev.mini.platform" };
+  it("names things by their key or by words, with the place and never a price or a serial number", async () => {
+    expect(manifest.provides).toContainEqual({ id: "linked.items", version: "1.0.0" });
+    const { id } = await add("Washing machine", { place: "Kitchen", price: 449.5, serial: "FD 9907", bought: "2026-03-10" }), ring = await add("Ring");
+    const row = { key: `mine:${id}`, title: "Washing machine", kind: "Belonging", detail: "Kitchen" };
+    expect(await ask({ keys: [`mine:${id}`, id, "mine:gone"] }, PERSON)).toEqual({ items: [row] });
+    expect(await ask({ query: "washing" }, { kind: "agent" })).toEqual({ items: [row] });
+    expect(await ask({ query: "9907" }, PERSON)).toEqual({ items: [] });
+    expect(await ask({ keys: [`mine:${ring.id}`] }, PERSON)).toEqual({ items: [{ key: `mine:${ring.id}`, title: "Ring", kind: "Belonging" }] });
+    await run("belongings.delete.v1", { id });
+    expect(await ask({ keys: [`mine:${id}`] }, PERSON)).toEqual({ items: [] });
+  });
+  it("refuses another app", async () => { await expect(ask({ query: "ring" }, { kind: "app", appId: "dev.acme.spy" })).rejects.toMatchObject({ code: "forbidden" }); });
 });
 
 describe("on Notes' shelf", () => {
@@ -408,6 +458,31 @@ describe("the morning reminder", () => {
     await expect(remind()).rejects.toThrow("not now");
     muted = false;
     expect(await remind()).toMatchObject({ sent: true });
+  });
+  it("waits for its own time when a missed run is caught up in the small hours", async () => {
+    await add("Boots", { returnUntil: "2026-12-26" });
+    host.clock.set(new Date(2026, 11, 25, 2)); expect(await remind()).toEqual({ sent: false });
+    host.clock.set(new Date(2026, 11, 25, 9)); expect(await remind()).toEqual({ sent: true, text: "Something can be returned until tomorrow" });
+  });
+  it("keeps its time after the clocks change, also while the app is never opened, and goes when it is off", async () => {
+    const zone = process.env.TZ;
+    process.env.TZ = "America/New_York";
+    try {
+      entry = { id: "morning", enabled: true, tzOffsetMinutes: -300, spec: { at: "09:00" } };
+      await add("Boots", { returnUntil: "2027-03-14" }); await add("Coat", { returnUntil: "2027-11-08" });
+      const seen: string[] = [];
+      for (const [y, m, d] of [[2027, 2, 13], [2027, 10, 6]] as const) {
+        host.clock.set(new Date(y, m, d, 8, 59));
+        for (let i = 0; i < 3; i++) {
+          // When the host rings next, by the fixed distance it was given.
+          const now = Date.now(), off = (entry?.tzOffsetMinutes ?? 0) * 60_000, first = Math.floor((now + off) / 86_400_000) * 86_400_000 + 9 * 3_600_000 - off;
+          host.clock.set(new Date(first > now ? first : first + 86_400_000));
+          if ((await remind()).sent) seen.push(`${new Date().getDate()} at ${new Date().getHours()}`);
+        }
+      }
+      expect(seen).toEqual(["13 at 9", "14 at 9", "6 at 9", "7 at 9"]);
+      await remind({ ...SELF, settings: { remind: false } }); expect(entry).toBeNull();
+    } finally { if (zone === undefined) delete process.env.TZ; else process.env.TZ = zone; }
   });
   describe("of the team's things", () => {
     const AT = "collab/v1/t/w:acc/org/ws/equipment", asha = { id: "u1", name: "Asha" }, ben = { id: "u2", name: "Ben" };

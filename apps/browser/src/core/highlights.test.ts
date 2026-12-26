@@ -14,7 +14,7 @@ const blocks = [
   { text: "Time is but the stream I go a-fishing in." },
 ];
 const page = { url: "https://example.com/walden?ch=2#where", title: "Walden" };
-const part = (block: number, start: number, end: number) => ({ block, start, end, text: blocks[block]!.text.slice(start, end) });
+const part = (block: number, start: number, end: number) => ({ block, start, end, text: blocks[block].text.slice(start, end) });
 const hl = (id: string, parts: ReturnType<typeof part>[], color: Highlight["color"] = "yellow"): Highlight => ({ id, color, parts, at: 1 });
 
 describe("pageKey", () => {
@@ -42,7 +42,7 @@ describe("partsFrom", () => {
   });
   it("cuts a very long passage at the quote limit", () => {
     const long = [{ text: "x".repeat(LIMITS.quote + 500) }];
-    expect(partsFrom(long, [{ block: 0, start: 0, end: LIMITS.quote + 500 }])![0]!.text.length).toBe(LIMITS.quote);
+    expect(partsFrom(long, [{ block: 0, start: 0, end: LIMITS.quote + 500 }])![0].text.length).toBe(LIMITS.quote);
   });
 });
 
@@ -53,7 +53,7 @@ describe("adding, changing and removing", () => {
     s = addHighlight(s, page, hl("a", [part(0, 0, 6)]), 11)!;
     expect(Object.keys(s)).toEqual(["https://example.com/walden?ch=2"]);
     expect(highlightsFor(s, "https://example.com/walden?ch=2#later").map((h) => h.id)).toEqual(["a", "b"]);
-    expect(s["https://example.com/walden?ch=2"]!.updatedAt).toBe(11);
+    expect(s["https://example.com/walden?ch=2"].updatedAt).toBe(11);
   });
 
   it("a new mark over an old one replaces it instead of stacking", () => {
@@ -75,7 +75,7 @@ describe("adding, changing and removing", () => {
     let s = addHighlight({}, page, hl("a", [part(0, 0, 6)]))!;
     s = addHighlight(s, page, hl("b", [part(1, 0, 8)]))!;
     s = recolor(s, page.url, "a", "green");
-    expect(highlightsFor(s, page.url)[0]!.color).toBe("green");
+    expect(highlightsFor(s, page.url)[0].color).toBe("green");
     expect(recolor(s, page.url, "nope", "pink")).toBe(s);
     s = removeHighlight(s, page.url, "a");
     expect(highlightsFor(s, page.url).map((h) => h.id)).toEqual(["b"]);
@@ -101,9 +101,9 @@ describe("limits and reading what was saved", () => {
     const key = pageKey(page.url)!;
     expect(readStore(JSON.parse(JSON.stringify(good)))).toEqual(good);
     const bad = {
-      [key]: { ...good[key], items: [...good[key]!.items, { id: "x", color: "purple", parts: [part(0, 0, 3)] }, { id: "y", color: "blue", parts: [{ block: 0, start: 0, end: 3, text: "too long" }] }] },
-      "https://other.example/": { url: "https://elsewhere.example/", title: "", items: good[key]!.items, updatedAt: 0 },
-      "mini://history": { url: "mini://history", title: "", items: good[key]!.items, updatedAt: 0 },
+      [key]: { ...good[key], items: [...good[key].items, { id: "x", color: "purple", parts: [part(0, 0, 3)] }, { id: "y", color: "blue", parts: [{ block: 0, start: 0, end: 3, text: "too long" }] }] },
+      "https://other.example/": { url: "https://elsewhere.example/", title: "", items: good[key].items, updatedAt: 0 },
+      "mini://history": { url: "mini://history", title: "", items: good[key].items, updatedAt: 0 },
     };
     expect(readStore(bad)).toEqual(good);
   });
@@ -117,13 +117,13 @@ describe("finding a passage again", () => {
   it("follows the words when the article moved them, nearest first", () => {
     const changed = [{ text: "A new opening paragraph." }, ...blocks];
     expect(anchorPart(changed, part(1, 0, 8))).toEqual({ block: 2, start: 0, end: 8, text: "Our life" });
-    const edited = [blocks[0]!, { text: "Indeed, our life is frittered away by detail. Our life again." }, blocks[2]!];
+    const edited = [blocks[0], { text: "Indeed, our life is frittered away by detail. Our life again." }, blocks[2]];
     expect(anchorPart(edited, { block: 1, start: 0, end: 8, text: "Our life" })).toEqual({ block: 1, start: 46, end: 54, text: "Our life" });
   });
   it("says a highlight is lost when its words are gone", () => {
     const [a] = anchorAll([{ text: "Nothing alike." }], [hl("a", [part(1, 0, 8)])]);
-    expect(a!.found).toBe(false);
-    expect(a!.parts).toEqual([]);
+    expect(a.found).toBe(false);
+    expect(a.parts).toEqual([]);
   });
 });
 
@@ -350,13 +350,13 @@ describe("where a page came from", () => {
 
   it("is kept with the page when it is first marked, and the first one known stays", () => {
     const s1 = addHighlight({}, { ...page, from }, hl("a", [part(0, 0, 6)]))!;
-    expect(s1[pageKey(page.url)!]!.from).toEqual(from);
+    expect(s1[pageKey(page.url)!].from).toEqual(from);
     const s2 = addHighlight(s1, { ...page, from: { url: "https://example.net/other", title: "Other" } }, hl("b", [part(2, 0, 4)]))!;
-    expect(s2[pageKey(page.url)!]!.from).toEqual(from);
+    expect(s2[pageKey(page.url)!].from).toEqual(from);
     // Marked first with no known source, a later mark that knows it fills it in.
     const s3 = addHighlight(addHighlight({}, page, hl("a", [part(0, 0, 6)]))!, { ...page, from }, hl("b", [part(2, 0, 4)]))!;
-    expect(s3[pageKey(page.url)!]!.from).toEqual(from);
-    expect(addHighlight({}, page, hl("a", [part(0, 0, 6)]))![pageKey(page.url)!]!.from).toBeUndefined();
+    expect(s3[pageKey(page.url)!].from).toEqual(from);
+    expect(addHighlight({}, page, hl("a", [part(0, 0, 6)]))![pageKey(page.url)!].from).toBeUndefined();
   });
 
   it("survives recolouring, thoughts and removing one highlight, and goes with the page", () => {
@@ -365,7 +365,7 @@ describe("where a page came from", () => {
     s = recolor(s, page.url, "a", "pink");
     s = setNote(s, page.url, "a", "why");
     s = removeHighlight(s, page.url, "b");
-    expect(s[key]!.from).toEqual(from);
+    expect(s[key].from).toEqual(from);
     expect(clearPage(s, page.url)[key]).toBeUndefined();
   });
 
@@ -373,11 +373,11 @@ describe("where a page came from", () => {
     const key = pageKey(page.url)!;
     const saved = addHighlight({}, { ...page, from }, hl("a", [part(0, 0, 6)]))!;
     const back = readStore(JSON.parse(JSON.stringify(saved)));
-    expect(back[key]!.from).toEqual(from);
-    expect(gatheredPages(back)[0]!.from).toEqual(from);
+    expect(back[key].from).toEqual(from);
+    expect(gatheredPages(back)[0].from).toEqual(from);
     const tampered = readStore({ [key]: { ...saved[key], from: { url: "file:///etc/passwd", title: "x" } } });
-    expect(tampered[key]!.from).toBeUndefined();
-    expect(tampered[key]!.items).toHaveLength(1);
+    expect(tampered[key].from).toBeUndefined();
+    expect(tampered[key].items).toHaveLength(1);
   });
 
   it("counts toward the space the store may use", () => {

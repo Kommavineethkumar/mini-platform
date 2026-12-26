@@ -69,6 +69,17 @@ export function withoutCard(text: string): string {
   return t.includes(REDACTED) ? t.split(REDACTED).join(" ").replace(/[ \t]{2,}/g, " ").replace(/\s+([,.;:)])/g, "$1").trim() : t;
 }
 
+/**
+ * The words of a PDF with every card number taken out. A PDF's letters are exact, so a long number is a card's only when its check
+ * digit fits, and the rest (an invoice number, a barcode) stays. A row of dots is a line that leads to an amount, not a hidden digit.
+ */
+export function pdfWithoutCards(text: string): string {
+  let t = text;
+  for (const at of cardNumbersIn(t).reverse()) t = `${t.slice(0, at.index)}${LEFT_OUT}${t.slice(at.end)}`;
+  return t.replace(MASKED, (m) => (/[*xX•·#]{2}|^\d+$/.test(m) ? LEFT_OUT : m));
+}
+const LEFT_OUT = "[card number left out]";
+
 /** What the model sent, with card numbers taken out of every text in it, before the call is kept with the chat. */
 export function receiptInputSafe(v: unknown): unknown {
   if (typeof v === "string") return withoutCard(v);
@@ -102,7 +113,7 @@ const RHYTHM_WORDS: Record<string, string> = { daily: "1 day", weekly: "1 week",
 export function rhythmOf(v: unknown): { every: number; unit: "day" | "week" | "month" | "year"; text: string } | undefined {
   const t = words(v, 40).toLowerCase(), m = RHYTHM.exec(RHYTHM_WORDS[t] ?? t);
   if (!m) return undefined;
-  const every = m[1] ? Number(m[1]) : 1, unit = m[2]!.toLowerCase() as "month";
+  const every = m[1] ? Number(m[1]) : 1, unit = m[2].toLowerCase() as "month";
   return every > 0 ? { every, unit, text: `${every} ${unit}${every === 1 ? "" : "s"}` } : undefined;
 }
 
@@ -146,7 +157,7 @@ export interface AppsNow {
 /** One time a receipt was saved: under `receiptKey`, newest last. */
 export interface SavedReceipt { review: string; at: number; shop: string; number?: string; entries: SavedEntry[] }
 /** An entry that was saved, by the row it came from, with how its app takes it back. */
-export interface SavedEntry { row: string; app: ReceiptApp; title: string; undo?: { action: string; input: unknown } }
+export interface SavedEntry { row: string; app: ReceiptApp; title: string; /** What the app calls it, to open it there. */ id?: string; undo?: { action: string; input: unknown } }
 
 /** Where a receipt is remembered. Its day and total are what every reading of it has in common; `sameReceipt` compares the rest. */
 export const receiptKey = (date: string, total: number): string => `receipt:${date}:${Math.round(total * 1000)}`;
@@ -231,8 +242,8 @@ export async function reviewReceipt(raw: unknown, ctx: { today: string; id: stri
   }
   return {
     id: ctx.id, ...(total === undefined ? {} : { key: receiptKey(date, total) }), shop, date, ...(dateDoubt && rows.some((x) => x.app !== "bills") ? { dateDoubt } : {}), ...(number ? { number } : {}), rows,
-    ...(before.length ? { savedBefore: before[before.length - 1]!.at } : {}),
-    currency: Object.fromEntries((Object.keys(RECEIPT_APPS) as ReceiptApp[]).flatMap((a) => (apps[a]?.currency ? [[a, apps[a]!.currency]] : []))),
+    ...(before.length ? { savedBefore: before[before.length - 1].at } : {}),
+    currency: Object.fromEntries((Object.keys(RECEIPT_APPS) as ReceiptApp[]).flatMap((a) => (apps[a]?.currency ? [[a, apps[a].currency]] : []))),
     ...(apps.spending ? { categories: apps.spending.categories } : {}), ...(missing.length ? { missing } : {}),
   };
 }

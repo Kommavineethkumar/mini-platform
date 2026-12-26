@@ -291,8 +291,8 @@ describe("on this device (a pass to a room)", () => {
     s = undoGive(give.state, give.pass.id, T + 3).state;
     expect(parsePaper(serialisePaper(s), T + 4)).toEqual(s);
     const raw = JSON.parse(serialisePaper(s)) as { passes: Record<string, unknown>[] };
-    raw.passes[0]!.place = { roomId: "rm_x", key: 3 };
-    raw.passes[0]!.from = { roomId: "rm_x" };
+    raw.passes[0].place = { roomId: "rm_x", key: 3 };
+    raw.passes[0].from = { roomId: "rm_x" };
     const back = parsePaper(JSON.stringify(raw), T + 4);
     expect(must(back.passes[0]).place).toBeUndefined();
     expect(must(back.passes[0]).from).toBeUndefined();
@@ -435,8 +435,8 @@ describe("asking for it back, and lending to a window (on this device)", () => {
     expect(read.passes[1]).toMatchObject({ givenBackAt: T + 4, back });
     // a malformed window or a give handed back with nowhere to go are dropped
     const raw = JSON.parse(serialisePaper(s)) as { passes: Record<string, unknown>[] };
-    raw.passes[0]!.window = { windowId: "", appId: "x" };
-    raw.passes[1]!.back = { roomId: "rm_r" };
+    raw.passes[0].window = { windowId: "", appId: "x" };
+    raw.passes[1].back = { roomId: "rm_r" };
     const bad = parsePaper(JSON.stringify(raw), T + 5);
     expect(bad.passes[0]?.window).toBeUndefined();
     expect(bad.passes[1]?.givenBackAt).toBeUndefined();

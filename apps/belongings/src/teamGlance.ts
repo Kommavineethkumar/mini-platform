@@ -1,12 +1,13 @@
 // What the team shares where Belongings is not open: the launcher's "Find a belonging", the "Coming up" widget, and an agent that is asked
-// who has the camera. All of it from the copy on this device (teamCopy.ts), so each says which day that was read. Pure.
+// who has the camera. All of it from the copy on this device (@mini/sdk/teamCopy), so each says which day that was read. Pure.
+import type { LinkedItem } from "@mini/sdk/linked";
 import type { LauncherItem, LauncherSection, WidgetItem } from "@mini/types";
 import { careText, dueText, nextCare, OFTEN } from "./care";
 import { lostText, seenText } from "./check";
 import { addDays, dateText, fullDate } from "./days";
 import { type Booking, booked, bookedOn, faultText, has, type Me, type Row, rowsOf, rowText, search, spanText, stateText, sumText, type Value, wants } from "./equipment";
 import { recallText } from "./recall";
-import { type Copy, TEAM_WORDS } from "./teamCopy";
+import { type Copy, TEAM_WORDS } from "@mini/sdk/teamCopy";
 import { together } from "./together";
 
 const APP = "dev.mini.belongings";
@@ -36,6 +37,11 @@ export function teamSection(c: TeamCopy, query: string, today: string, max: numb
   const me = meOf(c), rows = rowsOf(c.entries, c.me, today);
   return { title: [`Shared in ${c.name}`, asOf(c, today)].filter(Boolean).join(", ").slice(0, 60), items: search(rows, query).slice(0, max).map((r) => item(r, rows, me, today)) };
 }
+
+/** For links from other apps: where a thing is kept, never who has it. */
+export const teamLinks = (c: TeamCopy, today: string): LinkedItem[] => rowsOf(c.entries, c.me, today).map(({ key, item: i }) => ({ key, title: i.name, kind: "Belonging", detail: [`Shared in ${c.name}`, i.place].filter(Boolean).join(" · ") }));
+/** Whether the team shares any thing here. */
+export const teamHas = (c: TeamCopy, today: string): boolean => rowsOf(c.entries, c.me, today).length > 0;
 
 /** What this person has to do something about within a week: bring back what they have, take what they booked, or look after what is theirs to. The first day first. */
 export function teamComing(c: TeamCopy, today: string): WidgetItem[] {

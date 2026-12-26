@@ -268,7 +268,7 @@ function down(e: Extract<Input, { type: "down" }>, c: Ctx): { mode: Mode; effect
     }
   }
   if (e.handle && c.selection.length === 1 && !c.readOnly) {
-    const id = c.selection[0]!, box = c.rectOf(id);
+    const id = c.selection[0], box = c.rectOf(id);
     if (box) {
       const start: Rect = { x: box.x, y: box.y, w: box.w, h: box.h };
       return none({ kind: "resizing", id, handle: e.handle, from: e.at, start, rot: box.rot ?? 0, rect: start, written: start, writtenAt: c.now });

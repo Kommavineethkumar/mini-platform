@@ -4,7 +4,7 @@
 import type { JSX } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Toast } from "@mini/kit";
-import { contextNow, type TaskPlace } from "./boardTasks";
+import { codeOf, contextNow, type TaskPlace } from "./boardTasks";
 import { movedTo, moveTask, notMoved, unsure, type TaskColumn } from "./taskMove";
 import { thingKey, type TaskThing, type ThingState } from "./things";
 
@@ -49,11 +49,11 @@ export function useTaskMoves(host: TaskMovesHost): TaskMovesNow {
       setNotice(null);
       setGoing((m) => new Map(m).set(key, to));
       let failed: unknown;
-      try { await moveTask(t.id, to.id, place); } catch (e) { failed = e ?? new Error(""); }
+      try { await moveTask(t.id, to.id, was.moves.at, place); } catch (e) { failed = e ?? new Error(""); }
       busy.delete(key);
       if (failed === undefined && here()) live.current.keep(key, movedTo(was, to));
       setGoing((m) => { const next = new Map(m); next.delete(key); return next; });
-      if (failed !== undefined) { say(notMoved(failed), false); if (unsure(failed) && here()) await live.current.again(t); return; }
+      if (failed !== undefined) { say(notMoved(failed), false); if ((unsure(failed) || codeOf(failed) === "conflict") && here()) await live.current.again(t); return; }
       if (back) say(`Moved back to ${to.name}.`, true);
       else if (here()) setNotice({ here: at, at: Date.now(), text: `Moved to ${to.name}`, undo: () => { if (from) void run(t, from, place, true); } });
       if (here()) await live.current.again(t);

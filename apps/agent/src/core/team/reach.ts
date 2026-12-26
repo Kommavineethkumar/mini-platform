@@ -3,7 +3,7 @@
 import type { ConvItem } from "../types";
 import type { Mine } from "./device";
 
-export interface Reach { share: string; /** The last message that was there when it was shared. */ after: string; /** Messages before it that were left out. */ without: number }
+export interface Reach { share: string; /** The last message that was there when it was shared. */ after: string; /** Messages up to it that went. */ went: number; /** And those that were left out. */ without: number }
 
 /** One for each time the chat is shared. None where nothing came after, or where the shared messages are not in this version of the chat. */
 export function reachesOf(items: readonly ConvItem[], shares: Readonly<Record<string, Mine>>): Reach[] {
@@ -13,6 +13,7 @@ export function reachesOf(items: readonly ConvItem[], shares: Readonly<Record<st
     // A chat's own lines ("Earlier messages were summarized") are nobody's message.
     const end = items[last];
     if (!end || !items.slice(last + 1).some((it) => it.kind !== "note") || !items.some((it) => sent.has(it.id))) return [];
-    return [{ share, after: end.id, without: items.slice(0, last + 1).filter((it) => kept.has(it.id)).length }];
+    const upTo = items.slice(0, last + 1);
+    return [{ share, after: end.id, went: upTo.filter((it) => sent.has(it.id)).length, without: upTo.filter((it) => kept.has(it.id)).length }];
   });
 }

@@ -5,17 +5,11 @@
 import type { RefObject } from "preact";
 import { useLayoutEffect, useRef } from "preact/hooks";
 import { motionLevel } from "./motion";
+import { toMs } from "./ms";
 
 const FALLBACK_MS = 240;
 /** How far a badge grows at the top of its pop. */
 export const BUMP_SCALE = 1.22;
-
-function toMs(raw: string, fallback: number): number {
-  const m = /^([\d.]+)(ms|s)$/.exec(raw.trim());
-  if (!m) return fallback;
-  const n = Number(m[1]) * (m[2] === "s" ? 1000 : 1);
-  return Number.isFinite(n) ? n : fallback;
-}
 
 /** Pop `el` once (see the file comment). Returns the animation, or null when nothing was played. */
 export function bump(el: HTMLElement): Animation | null {

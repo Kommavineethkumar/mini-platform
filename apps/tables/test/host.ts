@@ -27,6 +27,7 @@ export class FakeHost {
   collab: unknown;
   /** What Mini shows teammates as open here, what was said to be done to it, and who opens an item by its key. */
   onShow: { key: string; title: string } | null = null;
+  linkable: { key: string; title: string } | null = null;
   did: { words: string; key?: string; title?: string }[] = [];
   openers = new Set<(key: string) => unknown>();
   settings: Record<string, unknown> = {};
@@ -63,7 +64,7 @@ export class FakeHost {
         case "read": {
           if (!node) throw fail("not_found", "file not found");
           const bytes = node.bytes.slice(a.offset ?? 0, (a.offset ?? 0) + (a.length ?? 0));
-          return { data: btoa(String.fromCharCode(...bytes)), size: node.bytes.length, offset: a.offset, length: bytes.length };
+          return { data: Buffer.from(bytes).toString("base64"), size: node.bytes.length, offset: a.offset, length: bytes.length };
         }
         case "create":
           if (node) throw fail("conflict", "a file with that name already exists");
@@ -79,6 +80,9 @@ export class FakeHost {
           const to = rel(a.to);
           if (!node) throw fail("not_found", "nothing to rename at that path");
           if (this.files.has(to) && !a.overwrite) throw fail("conflict", "something already exists at the destination");
+          // The file may be written between the app's last look and this: `before` does that.
+          const { was } = a as { was?: { size: number; mtime: number } }, there = this.files.get(to);
+          if (was && (there?.bytes.length !== was.size || there.mtime !== was.mtime)) throw Object.assign(fail("conflict", "the file at the destination was changed meanwhile"), { detail: { reason: "changed" } });
           this.files.delete(path); this.files.set(to, node);
           return { ok: true };
         }
@@ -113,6 +117,7 @@ export class FakeHost {
       get collab() { return host.collab; },
       shared: {
         show: (item: { key: string; title: string } | null) => { host.onShow = item; },
+        linkable: (item: { key: string; title: string } | null) => { host.linkable = item; },
         onOpen: (fn: (key: string) => unknown) => { host.openers.add(fn); return () => { host.openers.delete(fn); }; },
         did: (words: string, item?: { key: string; title: string }) => { const at = item ?? host.onShow; if (at) host.did.push({ words, key: at.key, title: at.title }); },
       },
@@ -133,6 +138,12 @@ export class FakeHost {
         get: async (k: string, ws?: string) => { guard(ws); return structuredClone(host.kv.get(key(k))); },
         set: async (k: string, v: unknown, ws?: string) => { guard(ws); host.kv.set(key(k), structuredClone(v)); },
         delete: async (k: string, ws?: string) => { guard(ws); host.kv.delete(key(k)); },
+        compareExchange: async (k: string, was: unknown, next: unknown, ws?: string) => {
+          guard(ws);
+          if (JSON.stringify(host.kv.get(key(k))) !== JSON.stringify(was)) return false;
+          if (next === undefined) host.kv.delete(key(k)); else host.kv.set(key(k), structuredClone(next));
+          return true;
+        },
         getPrefix: async (p: string, _n?: number, ws?: string) => { guard(ws); return [...host.kv].filter(([k]) => k.startsWith(key(p))).map(([k, value]) => ({ key: k.slice(host.workspace.length + 1), value: structuredClone(value) })); },
       },
       on: (name: string, fn: (v: never) => void) => listen(host.listeners, name, fn),
@@ -162,6 +173,6 @@ export class FakeHost {
   async touched(path: string): Promise<void> { for (const w of this.watches) if (w.path === path) w.tell(); }
   reset(): void {
     for (const m of [this.files, this.kv, this.rows, this.listeners, this.handlers, this.sidebar]) m.clear();
-    this.active.clear(); this.offered = []; this.asked = []; this.answer = () => null; this.apply.clear(); this.watches.clear(); this.calls = []; this.letters = []; this.model = undefined; this.settings = {}; this.toasts = []; this.opened = []; this.sent = []; this.sendBreaks = false; this.params = {}; this.workspace = "ws-a"; this.collab = undefined; this.onShow = null; this.did = []; this.openers.clear(); this.fault = this.after = undefined;
+    this.active.clear(); this.offered = []; this.asked = []; this.answer = () => null; this.apply.clear(); this.watches.clear(); this.calls = []; this.letters = []; this.model = undefined; this.settings = {}; this.toasts = []; this.opened = []; this.sent = []; this.sendBreaks = false; this.params = {}; this.workspace = "ws-a"; this.collab = undefined; this.onShow = this.linkable = null; this.did = []; this.openers.clear(); this.fault = this.after = undefined;
   }
 }

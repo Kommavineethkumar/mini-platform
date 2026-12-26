@@ -18,7 +18,7 @@ import { isTeamBoard } from "./teamBoards";
 
 export const TASKS_ROOM = "canvas-tasks";
 export const BOARD_APP = "dev.mini.teamboard";
-export const LIST_TASKS = "teamboard.tasks.list.v1", CREATE_TASK = "teamboard.task.create.v1", LIST_PEOPLE = "teamboard.project.people.v1";
+export const LIST_TASKS = "teamboard.tasks.list.v1", CREATE_TASK = "teamboard.task.create.v1", UPDATE_TASK = "teamboard.task.update.v1", LIST_PEOPLE = "teamboard.project.people.v1";
 /** The most the Board lists at once. A task that is missing from a full list may still be there. */
 export const LIST_MAX = 500;
 export const TITLE_MAX = 200, NOTES_MAX = 4000;
@@ -166,7 +166,7 @@ export type Outcome =
 const refused = (why: string): Outcome => ({ is: "refused", why });
 const OFFLINE = "You are offline, so no task was made. Try again when you are back online.";
 /** Failures after which the task may be there all the same: only the answer was lost. */
-const UNSURE = new Set(["timeout", "network_error", "upstream_error"]);
+export const UNSURE = new Set(["timeout", "network_error", "upstream_error"]);
 export const codeOf = (e: unknown): string => String((e as { collabCode?: unknown; code?: unknown } | null)?.collabCode ?? (e as { code?: unknown } | null)?.code ?? "");
 const sentence = (e: unknown): string => { const s = oneLine(e instanceof Error ? e.message : String(e)); return !s ? "" : /[.?!]$/.test(s) ? s : `${s}.`; };
 const sameWords = (a: string, b: string): boolean => oneLine(a).toLowerCase() === oneLine(b).toLowerCase();
@@ -190,7 +190,7 @@ export async function makeShapeTask(o: MakeShapeTask): Promise<Outcome> {
   }
   const giveUp = () => room.remove(key, { ifSeq: place.seq }).catch(() => { /* free again after MAKING_MS */ });
   // Kept on this device only: nobody else knows yet, so two people could both go on.
-  if (place.pending) { await room.remove(key).catch(() => {}); return refused(OFFLINE); }
+  if (place.pending) { await room.remove(key, { ifSeq: before?.seq ?? 0 }).catch(() => {}); return refused(OFFLINE); }
   if (!o.current()) { await giveUp(); return { is: "gone" }; }
 
   /** A task on the Board under these words that no other shape has. */
@@ -292,13 +292,13 @@ export function useBoardReads(place: TaskPlace | undefined, tasks: readonly stri
   const now = useRef({ here, place, want });
   now.current = { here, place, want };
   const self = useMemo(() => {
-    let alive = true, busy = false, again = false, at = 0, last: { here: string; asked: Set<string> } | null = null;
+    let alive = true, busy = false, again: "new" | "asked" | null = null, at = 0, last: { here: string; asked: Set<string> } | null = null;
     const load = async (why: "new" | "back" | "asked"): Promise<void> => {
       const { here: from, place: where, want: names } = now.current;
       if (!alive || !where || !onScreen()) return;
       const ids = names ? names.split(" ") : [], known = last?.here === from && ids.every((id) => last?.asked.has(id));
       if (why === "new" ? known : why === "back" && known && Date.now() - at < AGAIN_MS) return;
-      if (busy) { if (why === "new") again = true; return; }
+      if (busy) { if (why !== "back" && again !== "asked") again = why; return; }
       busy = true;
       at = Date.now();
       last = { here: from, asked: new Set(ids) };
@@ -312,7 +312,7 @@ export function useBoardReads(place: TaskPlace | undefined, tasks: readonly stri
         // An answer that did not come says nothing: what was read before stays.
         return { here: from, installed: actions ? can : old?.installed ?? false, tried: new Set(ids), read: read === undefined ? old?.read ?? null : read };
       });
-      if (again) { again = false; void load("new"); }
+      if (again) { const next = again; again = null; void load(next); }
     };
     return { load, start: () => { alive = true; }, stop: () => { alive = false; } };
   }, []);

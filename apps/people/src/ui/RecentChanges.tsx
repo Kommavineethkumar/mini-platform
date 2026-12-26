@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { ago, Button, ErrorNote, Sheet, Skeleton } from "@mini/kit";
 import { call, explain } from "../client";
 import { type Change, LIMITS } from "../types";
-import { moveRows, useRowStops } from "./rowStops";
+import { moveRows, useRowStops } from "@mini/kit/src/rowStops";
 
 export function RecentChanges({ onUndo, onClose }: { onUndo: (change: Change) => Promise<void>; onClose: () => void }) {
   const [changes, setChanges] = useState<Change[] | null>(null);
@@ -22,7 +22,7 @@ export function RecentChanges({ onUndo, onClose }: { onUndo: (change: Change) =>
     if (now && now !== document.body && !now.matches(":disabled")) return;
     const left = list.current?.querySelectorAll<HTMLElement>("button") ?? [];
     (left[Math.min(at, left.length - 1)] ?? list.current?.closest('[role="dialog"]')?.querySelector<HTMLElement>("button"))?.focus();
-  }, [busy]);
+  }, [busy, changes]);
   const undo = async (c: Change, at: number) => {
     if (busy) return;
     pressed.current = at;
@@ -32,6 +32,7 @@ export function RecentChanges({ onUndo, onClose }: { onUndo: (change: Change) =>
   return (
     <Sheet title="Recent changes" width={400} scrim onClose={onClose} footer={<span class="pp-quiet pp-sheet-note">Removed cards are gone for good after {LIMITS.changeDays} days.</span>}>
       {error && <ErrorNote error={error} />}
+      {error && !changes && <div><Button size="sm" onClick={() => { pressed.current = 0; void load(); }}>Try again</Button></div>}
       {!changes && !error && <div class="pp-skel" role="status" aria-label="Loading changes"><Skeleton height={14} /><Skeleton height={14} width="70%" /></div>}
       {changes?.length === 0 && <p class="pp-quiet">Nothing has changed yet. What you add, edit, merge or remove shows here, so you can take it back.</p>}
       <div ref={list} hidden={!changes?.length}>{!!changes?.length && (

@@ -10,7 +10,7 @@ export function pictureSvg(chart: SVGSVGElement, paper: string): { svg: string; 
   const from = [chart, ...chart.querySelectorAll<SVGElement>("*")], to = [copy, ...copy.querySelectorAll<SVGElement>("*")];
   from.forEach((el, i) => {
     const look = getComputedStyle(el), style = LOOK.flatMap((p) => { const v = look.getPropertyValue(p); return v ? [`${p}:${v}`] : []; });
-    to[i]!.setAttribute("style", style.join(";"));
+    to[i].setAttribute("style", style.join(";"));
   });
   for (const el of copy.querySelectorAll(PASSING)) el.remove();
   const [x = 0, y = 0, w = 560, h = 220] = (chart.getAttribute("viewBox") ?? "").split(/[\s,]+/).filter(Boolean).map(Number);

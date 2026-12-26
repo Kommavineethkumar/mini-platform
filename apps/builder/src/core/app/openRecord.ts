@@ -87,7 +87,7 @@ interface TableApi {
   update(id: string, patch: Record<string, unknown>, opened?: AppRecord): AppRecord;
   onChange(fn: () => void): () => void;
 }
-type Api = { table(name: string): TableApi };
+type Api = { table(name: string): TableApi; comments?(table: string, id: string): { count: number; open(): void; hand?(): void } | null; viewing?(table?: string | null, id?: string | null, sheet?: boolean): void };
 type Plug = (host: { onOpen?(fn: (at: OpenedAt) => void): void } | null, local: unknown, fail: (err: unknown) => void, mini: () => Api) => Record<string, unknown>;
 
 /** Adds `mini.onOpen` and answers what Mini opens, through the runtime's `__mb.plug`. In the preview nothing is ever opened. */
@@ -141,6 +141,7 @@ function recordSheet(doc: Document, tables: TableSpec[], words: ReturnType<typeo
     "dialog{box-sizing:border-box;width:min(27rem,calc(100vw - 2rem));max-height:calc(100vh - 4rem);padding:0;border:1px solid var(--border,var(--hair));border-radius:var(--r-2xl,14px);background:var(--card,var(--pop,Canvas));color:var(--text,var(--ink,CanvasText));box-shadow:var(--pop-shadow,none);font:400 var(--fs-body,13px)/1.5 var(--font,system-ui,sans-serif);overflow:hidden}",
     "dialog[open]{display:flex;flex-direction:column}",
     "dialog::backdrop{background:var(--scrim-modal,transparent)}",
+    "footer{flex-wrap:wrap}",
     "header,footer{display:flex;align-items:center;gap:var(--sp-2,8px);padding:var(--sp-3,12px) var(--sp-4,16px)}",
     "header{align-items:flex-start;padding-top:var(--sp-4,16px)}",
     "header>div{flex:1;min-width:0}",
@@ -221,6 +222,7 @@ function recordSheet(doc: Document, tables: TableSpec[], words: ReturnType<typeo
     editing = false;
     if (dialog.open) dialog.close();
     holder.remove();
+    mini().viewing?.(null, null, true);
   };
   const head = (kind: string, title: string): HTMLElement => {
     const h = el("header");
@@ -278,6 +280,10 @@ function recordSheet(doc: Document, tables: TableSpec[], words: ReturnType<typeo
     }
     if (!body.childElementCount) body.append(el("p", "Nothing else is filled in yet.", "more"));
     const foot = el("footer");
+    // Shared records have comments. Mini shows them in its own line in the page, so this window makes way.
+    const said = mini().comments?.(t.name, r.id);
+    if (said) foot.append(button(said.count ? `${said.count} comment${said.count === 1 ? "" : "s"}` : "Comment", () => { close(); said.open(); }));
+    if (said?.hand) foot.append(button("Hand to a teammate…", () => said.hand?.()));
     foot.append(button("Edit", () => { editing = true; draw(); }, "main"));
     put(head(words.cap(t.one), words.title(t, r) || `${words.cap(t.one)} without a name`), body, foot);
   };
@@ -288,7 +294,7 @@ function recordSheet(doc: Document, tables: TableSpec[], words: ReturnType<typeo
     const body = el("div", "", "body");
     const given = new Map<string, { was: unknown; now: () => unknown }>();
     t.fields.forEach((f, i) => {
-      if (f.type === "file") return;
+      if (f.type === "file" || f.works) return;
       const v = r[f.name];
       const box = el("div", "", f.type === "yesno" ? "box tick" : "box");
       const name = el("label", words.label(f));
@@ -368,6 +374,7 @@ function recordSheet(doc: Document, tables: TableSpec[], words: ReturnType<typeo
     if (!at) return;
     const r = mini().table(at.t.name).get(at.id);
     if (!r) return gone(at.t);
+    mini().viewing?.(at.t.name, r.id, true);
     if (editing) edit(at.t, r);
     else {
       view(at.t, r);

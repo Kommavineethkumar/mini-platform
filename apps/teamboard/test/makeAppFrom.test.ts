@@ -1,8 +1,8 @@
 // What Builder is handed of a task and of a board: what they hold, and nobody's name.
-import { makeAppRequest, SEED_LIMITS } from "@mini/sdk";
+import { makeAppRequest } from "@mini/sdk";
 import { describe, expect, it } from "vitest";
 import type { Board, Task } from "../src/core";
-import { boardSeed, SHOWN_ROWS, taskSeed } from "../src/makeAppFrom";
+import { boardSeed, taskSeed } from "../src/makeAppFrom";
 
 let made = 0;
 const task = (over: Partial<Task> = {}): Task => ({
@@ -34,7 +34,10 @@ describe("a task", () => {
 describe("a board", () => {
   it("goes as a list when its open tasks hold only titles", () => {
     expect(boardSeed({ board: board(), tasks: [task({ title: "One" }), task({ title: "Old", column: "done", due: "2026-01-01" }), task({ title: "Two" })], people }))
-      .toEqual({ kind: "tasks", title: "Website", list: [{ text: "One", done: false }, { text: "Two", done: false }] });
+      .toEqual({
+        kind: "tasks", title: "Website", list: [{ text: "One", done: false }, { text: "Two", done: false }],
+        sheet: { columns: [{ name: "Task", type: "text", known: true }, { name: "Done", type: "yesno", known: true }], rows: [["One", "No"], ["Two", "No"]], count: 2 },
+      });
   });
   it("goes as a table with the columns that hold something, and choices from its own names", () => {
     const fields: Board["fields"] = [
@@ -52,14 +55,14 @@ describe("a board", () => {
       kind: "tasks", title: "Website",
       table: {
         columns: [
-          { name: "Task", type: "text" }, { name: "Status", type: "choice", choices: ["To do", "Doing", "Done"] }, { name: "Due", type: "date" }, { name: "Priority", type: "choice", choices: ["Low", "High"] },
-          { name: "Estimate", type: "number" }, { name: "Signed off", type: "yesno" }, { name: "Spec", type: "link" }, { name: "Labels", type: "text" },
+          { name: "Task", type: "text", known: true }, { name: "Status", type: "choice", known: true, choices: ["To do", "Doing", "Done"] }, { name: "Due", type: "date", known: true }, { name: "Priority", type: "choice", known: true, choices: ["Low", "High"] },
+          { name: "Estimate", type: "number", known: true }, { name: "Signed off", type: "yesno", known: true }, { name: "Spec", type: "link", known: true }, { name: "Labels", type: "text", known: true },
         ],
         rows: [["First", "To do", "2026-12-30", "High", "3", "", "https://a.co/spec/1", ""], ["Second", "Doing", "", "", "0", "Yes", "", "Web, Copy"]],
         count: 2,
       },
     });
-    if (out) expect(makeAppRequest(out).data).toMatchObject(out);
+    if (out) expect(makeAppRequest(out).data.sheet).toEqual(out.table);
   });
   it("names nobody: not who a task is given to, and no field or label that holds a person's name", () => {
     const fields: Board["fields"] = [
@@ -73,10 +76,9 @@ describe("a board", () => {
     expect(names(board({ fields }), tasks)).toEqual(["Task", "Status", "Due", "Labels"]);
     expect(JSON.stringify(boardSeed({ board: board({ fields }), tasks, people }))).not.toMatch(/priya|sam left|scout|lin ode/i);
   });
-  it("sends the first rows and says how many there are", () => {
-    expect(SHOWN_ROWS).toBe(SEED_LIMITS.rows);
+  it("sends every open task", () => {
     const table = boardSeed({ board: board(), tasks: Array.from({ length: 9 }, () => task({ due: "2026-12-30" })), people })?.table;
-    expect([table?.rows.length, table?.count]).toEqual([5, 9]);
+    expect([table?.rows.length, table?.count]).toEqual([9, 9]);
   });
   it("sends finished tasks only when nothing is open, and nothing for an empty board", () => {
     expect(boardSeed({ board: board(), tasks: [task({ title: "Old", column: "done" })], people })?.list).toEqual([{ text: "Old", done: true }]);

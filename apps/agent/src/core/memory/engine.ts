@@ -14,7 +14,7 @@ import { deepCopy } from "../copy";
 import type { KvStore } from "../types";
 import { KEY } from "./keys";
 import { memoryEnabled } from "./switch";
-import { dropParts, rollDigests, shadowed } from "./digest";
+import { dayLabel, dropParts, rollDigests, shadowed } from "./digest";
 import { vetDream, type Dropped } from "./dream";
 import { PASTE_HOLD, splitPaste } from "./importText";
 import { BM25_MIN, BM25_REL_MIN, MAX_DETAIL, MAX_TEXT, cleanAbout, cleanAliases, cleanText, guessType, mergeAliases, newItemId, normalize, retentionScore, scopeBoost, scopeLabel, searchText } from "./helpers";
@@ -23,7 +23,7 @@ import { IMPORT_MAX_CHARS } from "./limits";
 import { SENSITIVE_WORD, firstSensitiveSite } from "./sensitiveHosts";
 import { foodNotes } from "./foods";
 import { renderTree, treeEntries, type MemoryFile, type TreeNames } from "./files";
-import { commitTree, diffHead, mergeLogs, prune, readHistory, withChanges, type Commit, type History } from "./history";
+import { commitTree, diffHead, mergeLogs, isHistory, prune, readHistory, withChanges, type Commit, type History } from "./history";
 import { pageValid, writePage, type ScopedPage } from "./onepager";
 import { screen, webRisk } from "./safety";
 import { usableNote } from "./notebook";
@@ -137,9 +137,14 @@ export class MemoryEngine {
   private chain: Promise<unknown> = Promise.resolve();
   /** The notes a shard held when it was read, so a write can tell that one has left it (see `scrub`). */
   private held = new WeakMap<Shard, ReadonlySet<string>>();
+  /** Shards whose stored notes could not be read: shown as empty, never written over. */
+  private unread = new WeakSet<Shard>();
+  /** Notes of a shard that could not be read one by one: written back with it as they were. */
+  private odd = new WeakMap<Shard, unknown[]>();
   private migration: Promise<void> | undefined;
 
-  private tz: number;
+  /** Minutes east of UTC where the person is: the days a note shows are theirs. */
+  readonly tz: number;
 
   constructor(d: EngineDeps) {
     this.kv = d.kv;
@@ -194,14 +199,16 @@ export class MemoryEngine {
       raw = await store.get(locKey(l));
     } catch (e) {
       if (strict) throw e;
-      // person-wide storage that the host refuses behaves like an empty store
+      // person-wide storage that the host refuses reads like an empty store
+      this.unread.add(empty);
       return empty;
     }
     if (!raw || typeof raw !== "object") {
       if (raw === undefined || raw === null) this.held.set(empty, new Set());
+      else this.unread.add(empty);
       return empty;
     }
-    const s = raw as Partial<Shard>;
+    const s = raw as Partial<Omit<Shard, "v">> & { v?: unknown };
     const items = Array.isArray(s.items) ? s.items.filter((i): i is MemoryItem => !!i && typeof i.id === "string" && typeof i.text === "string") : [];
     const shard: Shard = {
       v: 2, items, log: Array.isArray(s.log) ? s.log : [], sweptAt: s.sweptAt, declined: Array.isArray(s.declined) ? s.declined : [],
@@ -211,6 +218,9 @@ export class MemoryEngine {
       ...(s.page && typeof s.page === "object" && typeof s.page.text === "string" ? { page: s.page } : {}),
     };
     this.held.set(shard, new Set(items.map((i) => i.id)));
+    if ((s.items !== undefined && !Array.isArray(s.items)) || (typeof s.v === "number" && s.v > 2)) this.unread.add(shard);
+    const odd = Array.isArray(s.items) ? (s.items as unknown[]).filter((i) => i && !items.includes(i as MemoryItem)) : [];
+    if (odd.length) this.odd.set(shard, odd);
     return shard;
   }
 
@@ -219,23 +229,26 @@ export class MemoryEngine {
     const { hist, ...flags } = o;
     const store = this.storeOf(l);
     if (!store) throw new MemoryError("Person-wide memory is not available here.", "unavailable");
+    if (this.unread.has(shard)) throw new MemoryError("What Mini remembers here could not be read. Nothing was changed, and what was kept is still there. An update of Mini, or a backup, may bring it back.", "unavailable");
     shard.log = shard.log.slice(-MAX_LOG);
     // A page goes with the first change to a note behind it, so storage never keeps a summary of something forgotten.
     if (shard.page && !pageValid(shard.page, shard.items)) delete shard.page;
-    const size = JSON.stringify(shard).length;
+    const odd = this.odd.get(shard), stored = odd ? { ...shard, items: [...shard.items, ...odd] } : shard;
+    const size = JSON.stringify(stored).length;
     if (size > MAX_SHARD_BYTES) throw new MemoryError("This memory is full; forget some notes first.", "limit");
-    await store.set(locKey(l), shard, l.scope === "person" ? flags : undefined);
+    await store.set(locKey(l), stored, l.scope === "person" ? flags : undefined);
     if (l.scope === "project" && l.id) await this.indexProject(l.id);
     await this.scrub(l, shard, flags, hist);
   }
 
-  /** A scope's commit history, or nothing when it has none or cannot be read just now (it is then left as it is). */
+  /** A scope's commit history, or nothing when it has none or cannot be read, now or at all (it is then left as it is). */
   private async loadHist(l: Loc): Promise<History | undefined> {
     const key = histKey(l);
     const store = this.storeOf(l);
     if (!key || !store) return undefined;
     try {
-      return readHistory(await store.get(key));
+      const raw = await store.get(key);
+      return raw === undefined || raw === null || isHistory(raw) ? readHistory(raw) : undefined;
     } catch {
       return undefined;
     }
@@ -289,7 +302,7 @@ export class MemoryEngine {
   private async projects(strict = false): Promise<string[]> {
     const reading = this.kv.get<{ projects?: string[] }>(KEY.index);
     const idx = strict ? await reading : await reading.catch(() => undefined);
-    return Array.isArray(idx?.projects) ? idx!.projects! : [];
+    return Array.isArray(idx?.projects) ? idx.projects : [];
   }
 
   /** The shards a chat in `ctx` can see, most general first. */
@@ -416,10 +429,12 @@ export class MemoryEngine {
       if (hasMd || hasTasks) {
         const now = this.now();
         const shard = await this.load({ scope: "workspace" });
+        // The older memory stays where it is until it can be added to what is here.
+        if (this.unread.has(shard)) return;
         const have = new Set(shard.items.map((i) => normalize(i.text)));
         const added: MemoryItem[] = [];
         if (hasMd) {
-          for (const line of md!.split("\n")) {
+          for (const line of md.split("\n")) {
             const m = /^\s*[-*]\s+(.*\S)\s*$/.exec(line);
             if (!m) continue;
             const text = m[1].replace(/\s+/g, " ").trim().slice(0, MAX_TEXT);
@@ -429,7 +444,7 @@ export class MemoryEngine {
           }
         }
         if (hasTasks) {
-          for (const t of tasks!) {
+          for (const t of tasks) {
             if (!t || typeof t.expiresAt !== "number" || t.expiresAt <= now || typeof t.prompt !== "string") continue;
             const run = t.runId ? await this.kv.get<{ conversationId?: string }>(`run:${t.runId}`).catch(() => undefined) : undefined;
             const chatId = typeof run?.conversationId === "string" ? run.conversationId : undefined;
@@ -829,8 +844,8 @@ export class MemoryEngine {
       if (ctx.org) {
         // An organization's workspace may not teach the person-wide store (D19). Only an explicit "about me" gets through: the
         // person's own word goes in, anything the agent infers waits for a yes.
-        if (!req.aboutMe) return { loc: home, note: "What an organization's workspace teaches stays in that workspace." };
-        if (who.author !== "person") return { loc: { scope: "person" }, why: "Learned in an organization's workspace. Confirm that it is about you before it goes into your person-wide memory." };
+        if (!req.aboutMe) return { loc: home, note: "What an organisation's workspace teaches stays in that workspace." };
+        if (who.author !== "person") return { loc: { scope: "person" }, why: "Learned in an organisation's workspace. Confirm that it is about you before it goes into your person-wide memory." };
       }
       return { loc: { scope: "person" } };
     }
@@ -993,7 +1008,7 @@ export class MemoryEngine {
           if (who.chatId && !it.chats.includes(who.chatId)) it.chats.push(who.chatId);
           it.lastUsedAt = now;
           it.uses++;
-          if (it.status === "dormant") (it.status = "active"), (it.dormantAt = undefined);
+          if (it.status === "dormant") { it.status = "active"; it.dormantAt = undefined; }
           if (typed) it.author = "person";
           // Said by the person now, whatever it was first learned from.
           else if (own && unconfirmed(it)) it.source.said = true;
@@ -1157,7 +1172,7 @@ export class MemoryEngine {
       else delete item.aliases;
       item.updatedAt = now;
       item.author = "person";
-      if (item.status === "dormant") (item.status = "active"), (item.dormantAt = undefined);
+      if (item.status === "dormant") { item.status = "active"; item.dormantAt = undefined; }
       return { status: "saved" as const, item, undo: e.id };
     });
     return out ?? { status: "refused", code: "invalid", reason: "That note is gone." };
@@ -1166,7 +1181,7 @@ export class MemoryEngine {
   async pin(id: string, on: boolean, ctx: MemoryContext): Promise<boolean> {
     return !!(await this.mutate(id, ctx, (shard, item) => {
       item.pinned = on;
-      if (on && item.status === "dormant") (item.status = "active"), (item.dormantAt = undefined);
+      if (on && item.status === "dormant") { item.status = "active"; item.dormantAt = undefined; }
       shard.log.push({ id: this.newId(), at: this.now(), op: "pin", itemId: id, by: "person" });
       return true;
     }));
@@ -1256,7 +1271,7 @@ export class MemoryEngine {
     if (!hit) return { status: "refused", code: "invalid", reason: "That note is gone." };
     const it = hit.item;
     if (it.digest) return { status: "refused", code: "invalid", reason: "A digest stays with the tasks it sums up." };
-    if (to === "person" && (ctx.org || it.origin.org)) return { status: "refused", code: "invalid", reason: "What an organization's workspace taught stays in that workspace." };
+    if (to === "person" && (ctx.org || it.origin.org)) return { status: "refused", code: "invalid", reason: "What an organisation's workspace taught stays in that workspace." };
     if (to === "person" && !this.hasPerson) return { status: "refused", code: "unavailable", reason: "Person-wide memory is off or not available here." };
     if (to === "project" && !ctx.project) return { status: "refused", code: "invalid", reason: "There is no project here." };
     if (to === "chat" && !ctx.chatId) return { status: "refused", code: "invalid", reason: "There is no chat here." };
@@ -1337,7 +1352,7 @@ export class MemoryEngine {
 
   private vouch(item: MemoryItem, now: number): void {
     item.checkedAt = item.cleared = item.lastUsedAt = now;
-    if (item.status === "dormant") (item.status = "active"), (item.dormantAt = undefined);
+    if (item.status === "dormant") { item.status = "active"; item.dormantAt = undefined; }
   }
 
   /** The notes that disagree with this one, and with each other, in its scope. */
@@ -1472,6 +1487,8 @@ export class MemoryEngine {
       if ((scope === "project" && !ctx.project) || (scope === "chat" && !ctx.chatId)) return 0;
       const shard = await this.load(loc);
       const before = shard.items.length;
+      // The person asked for all of it to go, so what cannot be read goes too.
+      if (!o.type) { this.unread.delete(shard); this.odd.delete(shard); }
       shard.items = o.type ? shard.items.filter((i) => i.type !== o.type) : [];
       shard.log = shard.log.filter((e) => shard.items.some((i) => i.id === e.itemId));
       await this.store(loc, shard, { aboutMe: true });
@@ -1492,7 +1509,7 @@ export class MemoryEngine {
           shard.items = shard.items.filter((i) => i.id !== e.itemId);
           dropParts(shard, { ids: new Set([e.itemId]) }, this.tz);
           for (const i of shard.items) {
-            if (i.supersededBy === e.itemId) (i.status = "active"), (i.supersededBy = undefined), (i.supersededAt = undefined);
+            if (i.supersededBy === e.itemId) { i.status = "active"; i.supersededBy = undefined; i.supersededAt = undefined; }
             if (i.conflictWith?.includes(e.itemId)) i.conflictWith = i.conflictWith.filter((x) => x !== e.itemId);
           }
           shard.log = shard.log.filter((x) => x.itemId !== e.itemId);
@@ -1857,7 +1874,7 @@ export class MemoryEngine {
           if (!want.has(i.id)) continue;
           i.lastUsedAt = now;
           i.uses = Math.min(1_000_000, i.uses + 1);
-          if (i.status === "dormant") (i.status = "active"), (i.dormantAt = undefined);
+          if (i.status === "dormant") { i.status = "active"; i.dormantAt = undefined; }
           changed = true;
         }
         if (changed) await this.store(loc, shard, { aboutMe: true }).catch(() => undefined);
@@ -1952,7 +1969,7 @@ export class MemoryEngine {
     for (const [label, list] of by) {
       lines.push(`## ${label}`, "");
       for (const i of list) {
-        const when = new Date(i.createdAt).toISOString().slice(0, 10);
+        const when = dayLabel(i.createdAt, this.tz);
         const flags = [i.type, i.status !== "active" ? i.status : "", i.pinned ? "pinned" : "", `${i.author === "person" ? "you added" : i.author === "import" ? "imported" : "learned by the agent"} ${when}`].filter(Boolean).join(", ");
         lines.push(`- ${i.type === "episode" ? `${i.text}${i.detail ? ` → ${i.detail}` : ""}` : i.text} _(${flags})_`);
       }

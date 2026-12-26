@@ -13,3 +13,7 @@
 .t-ask-said { outline: none; min-height: var(--hit-sm); margin: var(--sp-1) 0 0; padding: 0 var(--sp-2); display: flex; align-items: center; gap: var(--sp-1); color: var(--muted); font-size: var(--fs-meta); }
 .t-ask-said > svg { flex: none; }
 .t-ask { margin-top: var(--sp-1); }
+/* Help for a holder who is stuck (StuckHelp.tsx), and the holder's own row under the assignee. */
+.hg-help { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-1); min-width: 0; outline: none; }
+.hg-help .hg-line { flex-wrap: wrap; align-items: center; }
+.hg-box { outline: none; }

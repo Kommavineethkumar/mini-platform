@@ -14,6 +14,8 @@
 pub mod discussion;
 #[path = "task_given.rs"]
 pub mod given;
+#[path = "task_deleted.rs"]
+pub mod deleted;
 #[path = "task_work.rs"]
 pub mod work;
 #[path = "task_run_control.rs"]
@@ -345,21 +347,24 @@ pub fn request_approval(tx: &mut Tx<'_>, user: &User, id: &str, input: ApprovalI
     approval_response(tx, user, &t)
 }
 
-/// Whether the org member may approve or reject the task's high-risk approval: an active org owner, admin or approver, or a
-/// non-guest who is the task's workspace admin or project manager.
+/// Whether the org member may approve or reject the task's high-risk approval: an active org owner or admin, an org approver
+/// with any seat in the task's workspace or project, or a non-guest who is the workspace's admin or the project's manager.
 fn can_decide_approval(tx: &mut Tx<'_>, m: &OrgMember, t: &TaskRow) -> MiniResult<bool> {
     if m.status != MemberStatus::Active {
         return Ok(false);
     }
-    if matches!(m.role, OrgRole::Owner | OrgRole::Admin | OrgRole::Approver) {
+    if matches!(m.role, OrgRole::Owner | OrgRole::Admin) {
         return Ok(true);
     }
     if m.role == OrgRole::Guest {
         return Ok(false);
     }
-    Ok(tx.scope_member_role(MemberScope::Workspace, &t.workspace_id, &m.user_id)?.as_deref() == Some(WsRole::Admin.as_str())
-        || t.project_id.as_deref().map(|p| tx.scope_member_role(MemberScope::Project, p, &m.user_id)).transpose()?.flatten().as_deref()
-            == Some(ProjectRole::Manager.as_str()))
+    let workspace = tx.scope_member_role(MemberScope::Workspace, &t.workspace_id, &m.user_id)?;
+    let project = t.project_id.as_deref().map(|p| tx.scope_member_role(MemberScope::Project, p, &m.user_id)).transpose()?.flatten();
+    if m.role == OrgRole::Approver {
+        return Ok(workspace.is_some() || project.is_some());
+    }
+    Ok(workspace.as_deref() == Some(WsRole::Admin.as_str()) || project.as_deref() == Some(ProjectRole::Manager.as_str()))
 }
 
 /// Whether `user` may decide the task's high-risk approval now.
@@ -376,7 +381,7 @@ pub fn decide_approval(tx: &mut Tx<'_>, user: &User, id: &str, input: ApprovalIn
         return Err(MiniError::forbidden("A person decides an approval; an agent or app writing for them cannot."));
     }
     if !can_decide(tx, user, &t)? {
-        return Err(MiniError::forbidden("Only an organization owner, admin or approver, workspace admin, or project manager can decide task approval."));
+        return Err(MiniError::forbidden("Only an organisation owner, admin or approver, workspace admin, or project manager can decide task approval."));
     }
     if t.risk != Risk::High || t.approval_status != "pending" {
         return Err(MiniError::invalid("This task has no pending high-risk approval."));
@@ -828,6 +833,8 @@ pub fn get_board(
         // `columns` is "may change this board's setup" (columns and fields); `force` is "may move a card past its
         // unfinished blockers"; `levels` says where a template may be applied
         "can": {"write": can_write, "delete": can_write && can_manage, "columns": can_columns,
+                // a deleted task is kept for a while: `GET …/board/deleted`, `POST /tasks/{id}/restore`
+                "restore": can_write,
                 "force": can_write && can_columns,
                 "levels": {"org": can_org, "workspace": can_manage, "project": sc.project_id.is_some() && can_columns}},
     }))
@@ -3285,7 +3292,7 @@ pub fn update_task(tx: &mut Tx<'_>, user: &User, id: &str, mut p: TaskPatch) -> 
         }
     }
     if let Some(a) = t.assignee.as_ref().filter(|a| before.as_ref() != Some(*a)) {
-        assigned(tx, user, None, &t, a)?;
+        assigned(tx, user, via.as_deref(), &t, a)?;
     }
     // Nobody is asked to do what somebody else has now, or what is done.
     let done = changes_column && cfg.done_column() == Some(t.column_id.as_str());
@@ -3368,7 +3375,7 @@ pub fn add_dependency(
     require(tx, user, Perm::ReadTasks, &blocker_scope)?;
     if blocker.org_id != task.org_id {
         return Err(MiniError::invalid(
-            "Both tasks must belong to the same organization.",
+            "Both tasks must belong to the same organisation.",
         ));
     }
     // First slice: a dependency stays on one board (one project, or one workspace's own tasks); no cross-project graph.
@@ -3549,6 +3556,7 @@ pub fn delete_task(tx: &mut Tx<'_>, user: &User, id: &str) -> MiniResult<Value> 
 fn delete_task_row(tx: &mut Tx<'_>, user: &User, t: TaskRow) -> MiniResult<Value> {
     let sc = Scope::of_task(&t);
     let board = board_or_default(tx, &sc)?;
+    let kept_until = deleted::keep(tx, user, &t, now_ms())?;
     tx.delete_task(&t.id)?;
     compact(tx, &board, &t.column_id)?;
     audit(
@@ -3561,7 +3569,7 @@ fn delete_task_row(tx: &mut Tx<'_>, user: &User, t: TaskRow) -> MiniResult<Value
         &t.id,
         json!({"title": t.title, "column": column_name(&board, &t.column_id), "createdBy": t.created_by, "workspaceId": t.workspace_id, "projectId": t.project_id}),
     )?;
-    Ok(json!({"ok": true}))
+    Ok(json!({"ok": true, "keptUntil": kept_until}))
 }
 
 pub fn list_comments(tx: &mut Tx<'_>, user: &User, id: &str) -> MiniResult<Value> {
@@ -3591,6 +3599,8 @@ const TAKEN: &str = "I have this.";
 const LOOKED: [&str; 2] = ["Sent back.", "Looks good."];
 /// How the request itself starts (`readyBody`).
 const ASKED_TO_LOOK: &str = "Ready for review.";
+/// What a rule of the team wrote for whoever set it off (`RULE_VIA` in `sdk/types/teamRules.ts`): not that person's answer to anybody.
+pub(crate) const BY_RULE: &str = "Team rule";
 
 pub fn add_comment(tx: &mut Tx<'_>, user: &User, id: &str, input: CommentIn) -> MiniResult<Value> {
     add_comment_to(tx, user, id, input, None)
@@ -3629,13 +3639,14 @@ fn add_comment_to(tx: &mut Tx<'_>, user: &User, id: &str, input: CommentIn, answ
         from,
     };
     tx.insert_task_comment(&c)?;
-    if c.from.is_none() {
+    let in_person = c.from.is_none() && c.via.as_deref() != Some(BY_RULE);
+    if in_person {
         tx.notifications_answered(&t.id, &user.id)?;
     }
-    if c.from.is_none() && c.body.starts_with(TAKEN) {
+    if in_person && c.body.starts_with(TAKEN) {
         tx.notifications_taken(&t.id, &user.id)?;
     }
-    if c.from.is_none() && LOOKED.iter().any(|w| c.body.starts_with(w)) {
+    if in_person && LOOKED.iter().any(|w| c.body.starts_with(w)) {
         // An answer to an earlier request says nothing of what was asked since.
         tx.notifications_reviewed(&t.id, &user.id, answered.filter(|a| a.body.starts_with(ASKED_TO_LOOK)).map(|a| a.created_at))?;
     }
@@ -4024,11 +4035,11 @@ fn column_name(board: &Board, id: &str) -> String {
 
 /// Tells whoever answers for `a` that the task is theirs now: an `org_notifications` row (none when they assigned it
 /// themselves, their own bots included) and a `task.assign` audit row that the event hub announces as `task.assigned`
-/// to the task's scope. The assignee is always in that audience: they, or the bot's owner, can at least read the board.
+/// to the task's scope. Both say `via`, the agent or the team's rule that did it for them. The assignee is always in that audience: they, or the bot's owner, can at least read the board.
 fn assigned(tx: &mut Tx<'_>, user: &User, via: Option<&str>, t: &TaskRow, a: &Address) -> MiniResult<()> {
     let owner = a.owner();
     if owner != user.id {
-        tx.notification_put(&t.org_id, NotificationAbout::TaskAssigned { task: &t.id, assignee: a }, &owner, &user.id, &t.title)?;
+        tx.notification_put(&t.org_id, NotificationAbout::TaskAssigned { task: &t.id, assignee: a, via }, &owner, &user.id, &t.title)?;
     }
     let detail = json!({
         "title": t.title, "assignee": a, "assigneeLabel": event_label(tx, t)?, "owner": owner,
@@ -4094,7 +4105,7 @@ fn validate_assignee(
     // Someone else's bot is theirs alone unless the org shares bots (docs/design/company-and-federation.md § 2, Decisions).
     // Said the same whether it is registered or not, so the refusal tells nothing about another person's bots.
     if a.owner() != user.id && current != Some(&a) && !crate::service::bots::shared_in(tx, &sc.org_id)? {
-        return Err(MiniError::invalid("Bots are not shared in this organization: only their owner gives them work.").with_detail(json!({"code": "bot_not_shared"})));
+        return Err(MiniError::invalid("Bots are not shared in this organisation: only their owner gives them work.").with_detail(json!({"code": "bot_not_shared"})));
     }
     let member = tx.bot_member(&sc.org_id, &a)?.ok_or_else(|| {
         MiniError::invalid(format!("That bot of {} is not registered to take work: its owner turns on \"Can take work\" in Bot Studio.", u.name))

@@ -1,13 +1,32 @@
 // "Start by goal", the live half (the list and its rules: @mini/types startGoals.ts). Opens a goal's one or two apps ready to
 // work, and first adds the ones that are not installed, from the apps that come with Mini. First run, the command bar and the
 // choice after "Skip for now" all start a goal here.
-import { goalApps, goalMissing, goalsHere, type StartGoal } from "@mini/types";
+import { signal } from "@preact/signals";
+import { goalApps, goalMissing, goalsHere, startGoal, type StartGoal } from "@mini/types";
 import { api } from "../api/client";
 import { announce } from "./announce";
 import { bundledApps, loadBundledApps } from "./bundledApps";
 import { columns } from "./layout";
 import { activeWorkspaceId, apps, focusView, focusedId, launchable, layout, openView, refreshApps, toast } from "./store";
-import { canMakeFolder, folderPlace, makeFolder } from "./workspaceFolder";
+import { canMakeFolder, folderWords, makeFolder } from "./workspaceFolder";
+
+/** The goals started on this device, by workspace, oldest first: the Dashboard's first card moves on from them. */
+const STARTED_KEY = "mini.goals.started.v1";
+const STARTED_MAX = 20;
+export const startedGoals = signal<Record<string, string[]>>(readStarted());
+function readStarted(): Record<string, string[]> {
+  try {
+    const v: unknown = JSON.parse(localStorage.getItem(STARTED_KEY) ?? "{}");
+    if (!v || typeof v !== "object") return {};
+    return Object.fromEntries(Object.entries(v).filter((e): e is [string, string[]] => Array.isArray(e[1])).map(([ws, ids]) => [ws, ids.filter((id) => !!startGoal(id)).slice(-STARTED_MAX)]));
+  } catch { return {}; }
+}
+function noteStarted(id: string): void {
+  const ws = activeWorkspaceId.peek(), was = startedGoals.peek()[ws] ?? [];
+  if (!ws || was.includes(id)) return;
+  startedGoals.value = { ...startedGoals.peek(), [ws]: [...was, id] };
+  try { localStorage.setItem(STARTED_KEY, JSON.stringify(startedGoals.peek())); } catch { /* kept for this session */ }
+}
 
 const openable = (): string[] => launchable.peek().map((a) => a.id);
 
@@ -32,9 +51,9 @@ export const goalSub = (g: StartGoal): string => (goalMakesFolder(g) ? `Makes a 
 async function goalFolder(g: StartGoal): Promise<void> {
   const id = activeWorkspaceId.peek();
   if (!g.folder || !canMakeFolder(id)) return;
-  try { await makeFolder(id); } catch { return; }
-  const at = await folderPlace();
-  toast(`Your files go in ${at ?? "a folder Mini made"}`, { icon: "folder" });
+  let at: string | undefined;
+  try { at = await makeFolder(id); } catch { return; }
+  toast(`Your files go in ${at ? folderWords(at) : "a folder Mini made"}`, { icon: "folder" });
 }
 
 /** Open a goal's apps: the first in front with the focus, the second beside it. False when one of them cannot be opened. */
@@ -42,6 +61,7 @@ export function openGoal(g: StartGoal): boolean {
   if (goalMissing(g, openable()).length) return false;
   const [a, b] = g.open;
   const first = openView({ appId: a.app, viewId: a.view, params: a.params });
+  if (first) noteStarted(g.id);
   if (!first || !b) return !!first;
   // With three panes there is no room for one more, and "beside" would take the place of the pane just opened: it takes a neighbour's.
   const cols = columns(layout.peek());
@@ -75,6 +95,20 @@ export function addApp(id: string): Promise<string | null> {
   })().finally(() => adding.delete(id));
   adding.set(id, run);
   return run;
+}
+
+/** Add one app and wait until it can be opened. Null when it can (also when it was here all along), else why not, in plain words. */
+export async function addAppReady(id: string): Promise<string | null> {
+  if (openable().includes(id)) return null;
+  await loadBundledApps();
+  const problem = await addApp(id);
+  if (problem) return problem;
+  for (let tries = 0; tries < 5; tries++) {
+    if (tries) await new Promise((r) => setTimeout(r, 100 * tries));
+    await refreshApps().catch(() => {});
+    if (openable().includes(id)) return null;
+  }
+  return `Mini could not open ${bundledApps.peek().get(id)?.name ?? "the app"}. Try again.`;
 }
 
 /**

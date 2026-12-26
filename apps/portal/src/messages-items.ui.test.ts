@@ -209,6 +209,13 @@ describe("a link to an item in a message", () => {
     expect(world.opened).toEqual([{ app: CANVAS, key: "launch", context: { account: "acct", org: "org1", workspace: "acct/ws1" } }]);
   });
 
+  it("leaves a web address in the words one can press, without the sentence around it", async () => {
+    await read(`Both are at https://example.com/headlines. See ${to("launch")}`);
+    const links = [...(body()?.querySelectorAll("a") ?? [])];
+    expect(links.map((a) => [a.textContent, a.getAttribute("href"), a.target, a.rel])).toEqual([["https://example.com/headlines", "https://example.com/headlines", "_blank", "noopener noreferrer"]]);
+    expect(body()?.textContent).toBe("Both are at https://example.com/headlines. See Launch plan · Canvas");
+  });
+
   it("to a message says who wrote it and what it says, for a reader who may read it, and follows a correction", async () => {
     const link = to("message%3Ac7%2Fm9", "&ws=ws1", "dev.mini.portal"), hidden = to("message%3Ac8%2Fm1", "&ws=ws1", "dev.mini.portal");
     world.linked = { m9: { from: "user:bea", body: "The hall is free\non Monday." } };

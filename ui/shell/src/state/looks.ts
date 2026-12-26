@@ -34,7 +34,7 @@ export const allLooks = computed<Look[]>(() => [...BUILTIN_LOOKS, ...userLooks.v
 export const activeLook = computed<string | null>(() => {
   const c = currentLook.value;
   const all = allLooks.value;
-  for (let i = all.length - 1; i >= 0; i--) if (same(all[i]!, c)) return all[i]!.id;
+  for (let i = all.length - 1; i >= 0; i--) if (same(all[i], c)) return all[i].id;
   return null;
 });
 
@@ -61,7 +61,7 @@ export function applyLookById(id: string): boolean {
 }
 /** "Reset appearance": the Default Look (system theme and accent, comfortable, default text, system motion, clear tint), and contrast and transparency back to System. */
 export function resetAppearance(): void {
-  applyLook(BUILTIN_LOOKS[0]!);
+  applyLook(BUILTIN_LOOKS[0]);
   if (contrastPref.peek() !== "system") setContrast("system");
   if (transparencyPref.peek() !== "system") setTransparency("system");
 }

@@ -344,7 +344,7 @@ function cargoMetadata(triple) {
   const base = ["metadata", "--format-version", "1", "--filter-platform", triple, "--locked"];
   const run = (extra) => execFileSync(cargoBin(), [...base, ...extra], { cwd: ROOT, maxBuffer: 1 << 30, stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, CARGO_TERM_COLOR: "never" } });
   try { return JSON.parse(run(["--offline"])); }
-  catch (e1) {
+  catch {
     try { return JSON.parse(run([])); } // cargo itself may download the other platforms' crates
     catch (e2) { throw new Error(`cargo metadata failed for ${triple}: ${String(e2.stderr ?? e2.message).trim().split("\n").slice(0, 6).join("\n")}\n(run \`cargo fetch --locked --target ${triple}\` while online)`); }
   }
@@ -547,7 +547,7 @@ export function build() {
       // No (or unreadable) expression: use the files, and fail the policy so that a person decides.
       problems.push(`${c.ecosystem === "rust" ? "crate" : "package"} ${c.name} ${c.version}: ${c.declared ? `licence expression "${c.declared}" cannot be parsed` : "declares no licence"}`);
     }
-    let el = tree ? elect(tree, extra) : { ok: false, chosen: [] };
+    const el = tree ? elect(tree, extra) : { ok: false, chosen: [] };
     c.elected = el.chosen;
     if (tree && !el.ok) {
       const ids = [...idsOf(tree)];

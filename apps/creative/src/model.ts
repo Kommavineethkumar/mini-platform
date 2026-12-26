@@ -140,7 +140,7 @@ export interface Person { id: string; name: string }
  * the app came from", reviewFollows.ts): Builder's own way back to the app, exactly `{ project }` (its random project id), and
  * nothing else, so any device that lists the session knows which app it became the review of. Read strictly (`listedMadeOf`).
  */
-export interface SessionInfo { title: string; kind: Kind; starts?: number; ends?: number; by: Person; at: number; talk?: string; review?: string; made?: { project: string }; from?: RemixFrom }
+export interface SessionInfo { title: string; kind: Kind; starts?: number; ends?: number; by: Starter; at: number; talk?: string; review?: string; made?: { project: string }; from?: RemixFrom }
 
 /**
  * Remix (Labs; remix.ts): where a remixed session came from, kept so its makers stay credited. The source's id, title
@@ -148,6 +148,11 @@ export interface SessionInfo { title: string; kind: Kind; starts?: number; ends?
  * how many people wrote cards in all, and how many cards came along. Nothing else of the source is copied here.
  */
 export interface RemixFrom { session: string; title: string; kind: Kind; makers: Person[]; people: number; cards: number }
+/**
+ * Who a listing says started it. A remix keeps its credit line here too: versions before remixes write a listing afresh when the
+ * session is opened with another title or time, from the fields they know, and pass only `by` on as they found it.
+ */
+export type Starter = Person & { from?: RemixFrom };
 export const REMIX_MAKERS = 8;
 /** The most cards a remix carries over. */
 export const REMIX_CARDS = 400;
@@ -352,6 +357,10 @@ export function isRemixFrom(x: unknown): x is RemixFrom {
   if (!Array.isArray(x.makers) || x.makers.length > REMIX_MAKERS || !x.makers.every(isPerson)) return false;
   return isCount(x.people, 10_000) && x.people >= x.makers.length && isCount(x.cards, REMIX_CARDS);
 }
+
+/** Which session a listing was remixed from: its credit line, or the copy with who started it when an older version dropped the line. */
+export const remixedFrom = (info: Pick<SessionInfo, "by" | "from"> | undefined): RemixFrom | undefined =>
+  info?.from ?? (isRemixFrom(info?.by.from) ? info.by.from : undefined);
 
 /** Why a value cannot be stored in a session's room; null when it can. */
 export function itemProblem(x: unknown): string | null {
@@ -687,7 +696,9 @@ export function listSessions(entries: Iterable<Entry<SessionInfo>>, now: number)
   const out: SessionList = { now: [], next: [], earlier: [] };
   for (const e of entries) {
     if (!SESSION_ID.test(e.id) || sessionProblem(e.value) !== null) continue;
-    const { title, kind, starts, ends, by, at, from } = e.value;
+    const { title, kind, starts, ends, at } = e.value, from = remixedFrom(e.value);
+    // The copy of a remix's credit line stays in the list: everyone who reads a row gets the person alone.
+    const by: Person = "from" in e.value.by ? { id: e.value.by.id, name: e.value.by.name } : e.value.by;
     const row: Listed = { session: e.id, title, kind, by, at, ...(starts !== undefined && ends !== undefined ? { starts, ends } : {}), ...(from ? { from } : {}) };
     if (starts !== undefined && ends !== undefined && starts <= now && now < ends) out.now.push(row);
     else if (starts !== undefined && starts > now) out.next.push(row);
@@ -812,7 +823,7 @@ export function boardOf(entries: Iterable<Entry<Item>>, kind: Kind, me: string, 
   const lanes = LANES[kind].map((lane): LaneView => ({ lane, cards: [] }));
   const laneById = new Map<string, LaneView>();
   for (const l of lanes) laneById.set(l.lane.id, l);
-  const firstLane = lanes[0]!;
+  const firstLane = lanes[0];
   for (const view of cards.values()) (laneById.get(view.card.lane) ?? firstLane).cards.push(view);
   const written = (a: CardView, b: CardView) => a.card.at - b.card.at || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
   const cmp = byVotes ? (a: CardView, b: CardView) => b.votes - a.votes || written(a, b) : written;
@@ -832,14 +843,16 @@ export function boardOf(entries: Iterable<Entry<Item>>, kind: Kind, me: string, 
 /** A session offers to find a card only when its board holds more cards than this. */
 export const FIND_FROM = 12;
 /** What someone is looking for on a board: words, and one label or any. */
-export interface CardFind { words: string; label: Label | null; /** The id of the person who wrote it. */ by?: string | null }
+export interface CardFind { words: string; label: Label | null; /** The id of the person who wrote it. */ by?: string | null; /** Only questions nobody has answered yet. */ open?: boolean }
 export const NO_FIND: CardFind = { words: "", label: null };
-/** Whether the board is narrowed to a label or to a person's cards. */
-export const filtering = (f: CardFind): boolean => f.label !== null || !!f.by;
+/** Whether the board is narrowed to a label, to a person's cards or to open questions. */
+export const filtering = (f: CardFind): boolean => f.label !== null || !!f.by || !!f.open;
 export const finding = (f: CardFind): boolean => filtering(f) || f.words.trim() !== "";
 
-/** Whether a card has the label asked for, is by the person asked for, and has every word, in any order, in its text or its writer's name. */
-export function cardMatches(card: Pick<Card, "text" | "by" | "fromApp" | "label">, f: CardFind): boolean {
+/** Whether a card has the label asked for, is by the person asked for, and has every word, in any order, in its text or its writer's name.
+ *  `waits`: it asks something and nobody has answered. */
+export function cardMatches(card: Pick<Card, "text" | "by" | "fromApp" | "label">, f: CardFind, waits = false): boolean {
+  if (f.open && !waits) return false;
   if (f.label !== null && card.label !== f.label) return false;
   if (f.by && card.by?.id !== f.by) return false;
   const words = fold(f.words).split(" ").filter(Boolean);
@@ -849,10 +862,10 @@ export function cardMatches(card: Pick<Card, "text" | "by" | "fromApp" | "label"
 }
 
 /** The ids of the cards that match, or null while nothing is being looked for. */
-export function findCards(board: Board, f: CardFind): ReadonlySet<string> | null {
+export function findCards(board: Board, f: CardFind, waits: (card: string) => boolean = () => false): ReadonlySet<string> | null {
   if (!finding(f)) return null;
   const out = new Set<string>();
-  for (const l of board.lanes) for (const c of l.cards) if (cardMatches(c.card, f)) out.add(c.id);
+  for (const l of board.lanes) for (const c of l.cards) if (cardMatches(c.card, f, waits(c.id))) out.add(c.id);
   return out;
 }
 
@@ -903,10 +916,10 @@ export function keepViews(prev: Board | null, next: Board): Board {
     const cards = l.cards.map((c, j) => {
       const o = old.get(c.id);
       const kept = o !== undefined && signed(o) === signed(c) ? o : c;
-      if (laneSame && was!.cards[j] !== kept) laneSame = false;
+      if (laneSame && was.cards[j] !== kept) laneSame = false;
       return kept;
     });
-    if (laneSame) return was!;
+    if (laneSame) return was;
     same = false;
     return { lane: l.lane, cards };
   });
@@ -1027,7 +1040,7 @@ export function nextLabel(label: Label | null | undefined): Label | null {
 
 /** The lane a card is shown in for this kind of session. */
 export function laneOf(card: Card, kind: Kind): Lane {
-  return LANES[kind].find((l) => l.id === card.lane) ?? LANES[kind][0]!;
+  return LANES[kind].find((l) => l.id === card.lane) ?? LANES[kind][0];
 }
 
 /** The writes that take a card away together with every vote for it. */

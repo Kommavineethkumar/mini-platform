@@ -273,7 +273,7 @@ export function StepsList({ steps, notes, canEdit, disabled, hold, moveOn }: {
             <li key={key} class="step" data-step={key} data-done={s.done ? "" : undefined} data-drop={drop?.row === i && drop.to !== keys.indexOf(dragged.current ?? "") ? (drop.after ? "after" : "before") : undefined}
               style={s.depth ? { "--in": Math.min(s.depth, 4) } : undefined} draggable={writable && !editing && list.length > 1}
               onDragStart={(e) => { e.stopPropagation(); dragged.current = key; if (e.dataTransfer) { e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("application/x-mini-step", ""); } }}
-              onDragOver={(e) => over(e, i)} onDragEnd={() => { dragged.current = null; setDrop(null); }}
+              onDragEnter={(e) => over(e, i)} onDragOver={(e) => over(e, i)} onDragEnd={() => { dragged.current = null; setDrop(null); }}
               onDrop={(e) => { const from = keys.indexOf(dragged.current ?? ""); if (from < 0 || !drop) return; e.preventDefault(); e.stopPropagation(); dragged.current = null; setDrop(null); if (drop.to !== from) move(from, drop.to, "check"); }}>
               <Checkbox checked={s.done} disabled={!writable} label={<span class="sr-only">{name}</span>} onChange={(done) => tick(i, done)} />
               {editing

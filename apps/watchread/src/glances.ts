@@ -1,0 +1,71 @@
+// What other parts of Mini show: the "Under way" widget, and finding a title in the launcher. Data only: Mini draws it. Pure.
+import type { LauncherAction, LauncherAnswer, LauncherItem, WidgetData, WidgetItem } from "@mini/types";
+import { dateText, fullDate } from "./days";
+import { compareRows, KIND_ICON, KIND_WORD, LENGTH_WORD, type Row, search, STATE_WORD, VERDICT_WORD } from "./rows";
+import type { Kind } from "./title";
+
+const APP = "dev.mini.watchread";
+const WIDGET_ROWS = 10;
+/** A launcher answer holds at most 200 rows. */
+const SCREEN_ROWS = 100;
+
+/** What one press moves on: an episode or a chapter. Nobody presses for every page. */
+export const stepWord = (r: Pick<Row, "kind" | "page">): string | undefined => (r.kind === "series" || r.kind === "podcast" ? "Next episode" : r.kind === "book" && !r.page ? "Next chapter" : undefined);
+/** Where the person stands, so that a button pressed twice, or on an old picture, does nothing the second time. */
+export const placeKey = (r: Pick<Row, "season" | "episode" | "chapter" | "page">): string => [r.season, r.episode, r.chapter, r.page].map((n) => n ?? 0).join(".");
+
+const open = (id: string) => ({ app: APP, view: "main", params: { title: id } });
+const finish = (r: Row) => ({ id: "watchread.move.v1", label: "Finished", icon: "check", input: { id: r.id, to: "finished" }, done: "Marked as finished" });
+
+function widgetRow(r: Row): WidgetItem {
+  const step = stepWord(r), base = { id: r.id, title: r.name, icon: KIND_ICON[r.kind], subtitle: [r.at ?? KIND_WORD[r.kind].one, r.where].filter(Boolean).join(" · "), open: open(r.id) };
+  if (step) return { ...base, action: { id: "watchread.next.v1", label: step, icon: "right", input: { id: r.id, at: placeKey(r) }, done: "Moved on by one" }, more: [finish(r)] };
+  return r.page ? { ...base, more: [finish(r)] } : { ...base, action: finish(r) };
+}
+
+const ADD = { id: "watchread.add.v1", label: "Add a title", field: "text", done: "Added to your list" };
+
+/** `idea`: something from the list to begin, for when nothing is under way. `have`: whether there is any title at all. */
+export function underwayWidget(underway: readonly Row[], idea: Row | null, have: boolean): WidgetData {
+  const title = "Watch and read", rows = [...underway].sort(compareRows), more = rows.length - WIDGET_ROWS;
+  if (rows.length) return {
+    kind: "list", title, value: rows.length, subtitle: "under way", glance: { icon: "book", text: `${rows.length} under way` },
+    items: rows.slice(0, WIDGET_ROWS).map(widgetRow), add: ADD, ...(more > 0 ? { footer: { text: `${more} more`, open: { app: APP, view: "main" } } } : {}),
+  };
+  if (idea) return {
+    kind: "list", title, value: "", subtitle: "An idea", glance: { icon: "book", text: "Nothing under way" }, add: ADD,
+    items: [{ id: idea.id, title: idea.name, icon: KIND_ICON[idea.kind], subtitle: idea.line, open: open(idea.id), action: { id: "watchread.move.v1", label: "Start", icon: "play", input: { id: idea.id, to: "underway" }, done: "Under way" } }],
+  };
+  return { kind: "empty", title, glance: { icon: "book", text: "Nothing under way" }, add: ADD, empty: { text: have ? "Nothing under way and nothing on your list. Add what somebody tells you about." : "No titles yet. Add the first film, series or book somebody tells you about." } };
+}
+
+function item(r: Row, today: string): LauncherItem {
+  const step = r.state === "underway" ? stepWord(r) : undefined;
+  const facts = [
+    ["List", r.state === "finished" && r.stopped ? "Stopped halfway" : STATE_WORD[r.state]], ["Where you are", r.at], ["Finished", r.ended && fullDate(r.ended)], ["How it was", r.verdict && VERDICT_WORD[r.verdict]],
+    ["Kind", KIND_WORD[r.kind].one], ["By", r.by], ["Year", r.year && String(r.year)], ["Where", r.where], ["Told by", r.from], ["Length", r.length && LENGTH_WORD[r.length]], ["Added", dateText(r.added, today)],
+  ] as const;
+  const run = (title: string, icon: string, action: string, input: Record<string, unknown>): LauncherAction => ({ do: "run", title, icon, action, input, after: "refresh" });
+  return {
+    id: r.id, title: r.name, icon: KIND_ICON[r.kind], subtitle: r.line, ...(r.state === "waiting" ? {} : { tags: [{ text: STATE_WORD[r.state] }] }),
+    detail: { ...(r.notes ? { text: r.notes } : {}), facts: facts.flatMap(([label, value]) => (value ? [{ label, value }] : [])) },
+    actions: [
+      { do: "open", title: "Open in Watch and read", icon: "right", view: "main", params: { title: r.id } },
+      ...(step ? [run(step, "right", "watchread.next.v1", { id: r.id, at: placeKey(r) })] : []),
+      ...(r.state === "waiting" ? [run("Start", "play", "watchread.move.v1", { id: r.id, to: "underway" })] : []),
+      ...(r.state === "finished" ? [] : [run("Finished", "check", "watchread.move.v1", { id: r.id, to: "finished" })]),
+      { do: "copy", title: "Copy title", icon: "copy", text: r.name },
+    ],
+  };
+}
+
+/** What is under way first, then what waits, then what was finished: the question may be “did I see that already?”. */
+export function findScreen(rows: readonly Row[], query: string, kind: Kind | undefined, today: string): LauncherAnswer {
+  const order = { underway: 0, waiting: 1, finished: 2 }, there = (Object.keys(KIND_WORD) as Kind[]).filter((k) => rows.some((r) => r.kind === k));
+  const found = search(rows, { query, kind }).sort((a, b) => order[a.state] - order[b.state] || compareRows(a, b)).slice(0, SCREEN_ROWS);
+  return {
+    screen: "list", search: "app", placeholder: "Title, who told you, where it is", items: found.map((r) => item(r, today)),
+    ...(there.length > 1 ? { filter: { title: "Kind", options: [{ value: "all", title: "Everything" }, ...there.map((k) => ({ value: k, title: KIND_WORD[k].many }))], value: kind ?? "all" } } : {}),
+    empty: rows.length ? { title: "Nothing fits", text: "Try fewer words, or part of the title." } : { title: "No titles yet", text: "Add one with “Add to watch and read”, or open Watch and read." },
+  };
+}

@@ -115,7 +115,7 @@ describe("theme wipe: the sweep", () => {
     expect(wipeRunning()).toBe(true);
     await f.ready();
     expect(f.anims.map((a) => a.pseudo)).toEqual(["::view-transition-new(root)", `::view-transition-new(${WIPE_NAME})`]);
-    expect(f.anims[0]!.keyframes).toEqual([{ clipPath: "inset(0 0 0 1000px)" }, { clipPath: "inset(0 0 0 0px)" }]);
+    expect(f.anims[0].keyframes).toEqual([{ clipPath: "inset(0 0 0 1000px)" }, { clipPath: "inset(0 0 0 0px)" }]);
     expect(f.anims.every((a) => a.timing.duration === 500 && a.timing.fill === "both")).toBe(true);
     await f.end();
     await expect(w.done).resolves.toBe("kept");
@@ -132,7 +132,7 @@ describe("theme wipe: the sweep", () => {
     w.release();
     expect(f.anims.every((a) => a.rates.at(-1) === -WIPE_BACK_RATE)).toBe(true);
     w.release(); // a second let-go changes nothing
-    expect(f.anims[0]!.rates).toHaveLength(1);
+    expect(f.anims[0].rates).toHaveLength(1);
     await f.end();
     await expect(w.done).resolves.toBe("undone");
     expect(t.log).toEqual(["show:dark", "show:light"]);
@@ -191,7 +191,7 @@ describe("theme wipe: the sweep", () => {
     expect(f.marks.styles).toEqual([style]);
     await f.ready();
     expect(f.anims.map((a) => a.pseudo)).toEqual(["::view-transition-new(root)"]);
-    expect(f.anims[0]!.keyframes[0]).toEqual({ clipPath: "circle(0px at 10px 20px)" });
+    expect(f.anims[0].keyframes[0]).toEqual({ clipPath: "circle(0px at 10px 20px)" });
   });
 
   it("one sweep at a time", async () => {
@@ -212,7 +212,7 @@ describe("theme wipe: the shell's theme", () => {
     wipeToTheme("light", t.h, f.env);
     expect(f.started).toBe(1);
     await f.ready();
-    expect(f.anims[0]!.timing.duration).toBe(WIPE_AUTO_SWEEP_MS);
+    expect(f.anims[0].timing.duration).toBe(WIPE_AUTO_SWEEP_MS);
     await f.end();
     expect(t.log).toEqual(["save:dark", "show:light", "save:light"]);
   });
@@ -233,7 +233,7 @@ describe("theme wipe: the shell's theme", () => {
     const w = holdWipe(t.h, f.env)!;
     expect(t.log).toEqual(["show:dark"]);
     await f.ready();
-    expect(f.anims[0]!.timing.duration).toBe(WIPE_HOLD_SWEEP_MS);
+    expect(f.anims[0].timing.duration).toBe(WIPE_HOLD_SWEEP_MS);
     w.release();
     await f.end();
     expect(t.pref).toBe("system");
@@ -283,7 +283,7 @@ describe("theme wipe: holding both Shift keys", () => {
     vi.advanceTimersByTime(WIPE_HOLD_MS);
     await s.f.ready();
     s.key("keyup", "ShiftLeft");
-    expect(s.f.anims[0]!.rates).toEqual([-WIPE_BACK_RATE]);
+    expect(s.f.anims[0].rates).toEqual([-WIPE_BACK_RATE]);
     await s.f.end();
     expect(s.t.pref).toBe("light");
     s.off();
@@ -323,7 +323,7 @@ describe("theme wipe: theme packs", () => {
     expect(t.log).toEqual(["showPack:pencil"]);
     expect(f.marks.styles[0]).toEqual({ from: "left", line: "x-rule", handle: "none" });
     await f.ready();
-    expect(f.anims[0]!.keyframes).toEqual([{ clipPath: "inset(0 1000px 0 0)" }, { clipPath: "inset(0 0px 0 0)" }]);
+    expect(f.anims[0].keyframes).toEqual([{ clipPath: "inset(0 1000px 0 0)" }, { clipPath: "inset(0 0px 0 0)" }]);
     await f.end();
     expect(t.log).toEqual(["showPack:pencil", "savePack:pencil"]);
   });
@@ -342,7 +342,7 @@ describe("theme wipe: theme packs", () => {
     const t = hooks("light", "light", { packs: { shapes: { name: "Shapes", wipe: { from: "point" } } } });
     notePoint(120, 80);
     wipeToPack("shapes", t.h, f.env);
-    expect(f.marks.styles[0]!.at).toEqual({ x: 120, y: 80 });
+    expect(f.marks.styles[0].at).toEqual({ x: 120, y: 80 });
   });
 
   it("the same pack, a pack that is gone, or the lab off: a plain choice", () => {
@@ -360,8 +360,8 @@ describe("theme wipe: theme packs", () => {
     const f = fakeEnv();
     const t = hooks("light", "light", { packs, pack: "poster" });
     wipeToTheme("dark", t.h, f.env);
-    expect(f.marks.styles[0]!.from).toBe("top");
-    expect(f.marks.styles[0]!.label).toBeUndefined(); // a click names nothing: you just chose it
+    expect(f.marks.styles[0].from).toBe("top");
+    expect(f.marks.styles[0].label).toBeUndefined(); // a click names nothing: you just chose it
   });
 
   it("holding goes back through the themes you used, most recent first, skipping the one in use and any that are gone", () => {
@@ -377,7 +377,7 @@ describe("theme wipe: theme packs", () => {
     expect(f.marks.styles[0]).toMatchObject({ label: "Pencil", from: "left" });
     resetWipeForTest();
     holdWipe(hooks("light").h, f.env);
-    expect(f.marks.styles[1]!.label).toBe("Dark");
+    expect(f.marks.styles[1].label).toBe("Dark");
   });
 
   it("holding on after a pack lands walks on to the one before; letting go mid-way keeps the last one that landed", async () => {

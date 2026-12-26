@@ -250,6 +250,26 @@ describe("plain words", () => {
     expect(text(".tb-answer-say")).toContain("Your model was asked too, but this is Mini's own reading.");
   });
 
+  it("says why a column of figures was not added up, beside the rows it counted instead", async () => {
+    host.put("mess.csv", ["Item,Category,Cost", "pear,Food,$10.00", "train,Travel,$30.00", 'soup,Food,"€6,50"', "bus,Travel,$2.00", "lamp,Home,n/a", ""].join("\n"));
+    await open("mess.csv");
+    await ask("total cost for each category");
+    expect([sentence(), text(".tb-note")]).toEqual(["Count the rows for each Category", "Cost is not added up: “€6,50” in row 3 is no number like the others. Change it, then ask again."]);
+    // A model can only ask what the table allows, so its question gets the same line.
+    host.model = async () => '{"measure":{"of":"rows"},"by":{"column":1}}';
+    await ask("total cost for each category ");
+    expect(text(".tb-note")).toContain("Cost is not added up");
+  });
+
+  it("says that a line of totals is counted as well, by its own word, and only where it is", async () => {
+    host.put("sums.csv", ["Item,Category,Cost", "pear,Food,10", "train,Travel,30", "soup,Food,6", "bus,Travel,2", "Total,,48", ""].join("\n"));
+    await open("sums.csv");
+    await ask("total cost");
+    expect([figure(), root.textContent?.includes("The last row is a total, and it is counted here as well.")]).toEqual(["96", true]);
+    await ask("total cost where category is food");
+    expect([figure(), root.textContent?.includes("The last row is a total")]).toEqual(["16", false]);
+  });
+
   it("does not ask the model when the person switched that off", async () => {
     host.model = async () => reply; host.settings = { askModel: false };
     await open();
@@ -324,7 +344,7 @@ describe("keeping an answer", () => {
   it("puts it in a note as words and a small table that name the file and the day, and asks no file of the note", async () => {
     await open();
     await press(BY_CATEGORY);
-    await press("More for this answer"); await press("Put in a note");
+    await press("More for this answer"); await press("Save to Notes");
     expect(host.sent).toHaveLength(1);
     const { intent, data } = host.sent[0] ?? { intent: "", data: {} };
     expect([intent, data.title]).toEqual(["create.note", "trip: Cost added up for each Category"]);

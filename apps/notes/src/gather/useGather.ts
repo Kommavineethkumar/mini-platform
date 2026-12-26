@@ -27,7 +27,7 @@ export interface Gather {
   loading: boolean;
   trouble: Trouble | null;
   retry: () => void;
-  /** A row's words in full: asked of its app when it gave only the start of them. What there is, still marked cut, when it cannot. */
+  /** `wholeRow`, of the app that keeps it. */
   whole: (g: Gathered) => Promise<Gathered>;
 }
 
@@ -118,13 +118,7 @@ export function useGather({ notes, openId, text, query, shared, clientOf = keptC
 
   const quotes = useMemo(() => fromNotes(notes ?? [], openId), [notes, openId]);
   const rows = useMemo(() => gatherAll([...kept.values()].filter((g) => !shared || g.kind !== "app"), quotes), [kept, quotes, shared]);
-  const whole = useCallback(async (g: Gathered): Promise<Gathered> => {
-    if (!g.cut || !g.ask) return g;
-    const r = await clientOf().item(g.ask.provider, g.ask.source, g.ask.id);
-    const text = r.ok ? r.value.text?.trim() : "";
-    // An answer as long as one may be was cut at that length.
-    return text ? { ...g, words: text, cut: text.length >= KEPT_LIMITS.itemText } : g;
-  }, []);
+  const whole = useCallback((g: Gathered) => wholeRow(clientOf(), g), []);
   const retry = useCallback(() => { clientOf().refresh({ held: true }); looked.current.clear(); setAttempt((n) => n + 1); }, []);
   const [appId, bad] = [...failed][0] ?? [];
   const say = appId && bad ? reasonWords(bad.reason, bad.app) : null;
@@ -135,8 +129,17 @@ export function useGather({ notes, openId, text, query, shared, clientOf = keptC
 }
 const NONE: ReadonlySet<string> = new Set();
 
+/** A row's words in full: asked of its app when it gave only the start of them. What there is, still marked cut, when it cannot. */
+export async function wholeRow(client: KeptClient, g: Gathered): Promise<Gathered> {
+  if (!g.cut || !g.ask) return g;
+  const r = await client.item(g.ask.provider, g.ask.source, g.ask.id);
+  const text = r.ok ? r.value.text?.trim() : "";
+  // An answer as long as one may be was cut at that length.
+  return text ? { ...g, words: text, cut: text.length >= KEPT_LIMITS.itemText } : g;
+}
+
 /** The search as the apps are asked it: a moment after the person stops typing. */
-function useAsked(query: string): string {
+export function useAsked(query: string): string {
   const [asked, setAsked] = useState(query);
   useEffect(() => {
     if (query === asked) return;

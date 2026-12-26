@@ -50,11 +50,22 @@ select.inp[multiple], select.inp[size]:not([size="1"]) { height: auto; padding-r
 @media (max-resolution: 1.99dppx) { .inp[aria-invalid="true"], .mini-color[aria-invalid="true"]:not(:focus-visible) { box-shadow: 0 0 0 var(--bw-strong) var(--danger); } }
 .inp[aria-invalid="true"]:focus { box-shadow: 0 0 0 2px var(--focus-ring); } /* style-ok: control geometry (hairline rings, 4px track, 16px thumb) is drawn in px and must not scale with text */
 
+/* TextArea grows with its words (growing.ts): from its own number of rows up to 16 lines or half the window, then it scrolls. An app's own
+   sizes for a text box (`.x textarea`) weigh the same and come later, so they win. */
+textarea.inp:where([data-grows]) {
+  field-sizing: content; min-height: calc(var(--rows, 4) * 1lh + 2 * var(--sp-2));
+  max-height: max(calc(var(--rows, 4) * 1lh + 2 * var(--sp-2)), min(16lh, calc(50 * var(--dvh))));
+}
+/* What is left of a limit, level with the box's label and at the end of its line, so it moves nothing when it shows. */
+.mini-left { position: absolute; top: 0; inset-inline-end: 0; font-size: var(--fs-sm); color: var(--muted); }
+/* A search box with something of its own at its end (a clear button, a count) has no second cross. */
+.inp[type="search"][data-own-end]::-webkit-search-cancel-button { display: none; }
+
 /* TextArea: no browser grip (resizing is opt-in and uses the themed grip below) and a themed scrollbar. */
 textarea.inp { resize: none; line-height: var(--lh-body, 1.45); }
+textarea.inp { vertical-align: top; }
 :root:not([data-platform="mac"]) textarea.inp { scrollbar-width: thin; scrollbar-color: var(--faint) transparent; }
 /* A text area sits on the text baseline by default, which left a line's descent under it: the hint stood 6 px further off than a field's. */
-textarea.inp { vertical-align: top; }
 textarea.inp[data-resizable] { resize: vertical; }
 :root:not([data-platform="mac"]) textarea.inp::-webkit-scrollbar { width: 10px; height: 10px; }
 :root:not([data-platform="mac"]) textarea.inp::-webkit-scrollbar-thumb { background: var(--faint); border-radius: var(--r-round); border: 3px solid var(--field); }
@@ -103,6 +114,9 @@ textarea.inp::-webkit-resizer {
 .mini-fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
 .mini-fieldset > legend { float: left; width: 100%; padding: 0; }
 .mini-fieldset > .mini-fieldset-in { clear: both; }
+/* The same double count for any other group with a legend in view, laid out as a column or a grid: a window opened that much too tall and shrank
+   at the first press. No taller than its own content is always right for a group, and it takes the extra out of the sum. */
+:where(fieldset:has(> legend:not(.sr-only, .sr, .visually-hidden))) { max-height: max-content; }
 
 /* ---------------------------------------------------------------- NumberField */
 .mini-num { position: relative; }
@@ -135,7 +149,7 @@ textarea.inp::-webkit-resizer {
 :where(.inp[type="time"]) { width: calc(var(--picker-room) + var(--sp-25) + 9ch); }
 :where(.inp[type="datetime-local"]) { width: calc(var(--picker-room) + var(--sp-25) + 18ch); }
 .inp[type="date"]::-webkit-datetime-edit, .inp[type="time"]::-webkit-datetime-edit, .inp[type="datetime-local"]::-webkit-datetime-edit,
-.inp[type="month"]::-webkit-datetime-edit, .inp[type="week"]::-webkit-datetime-edit { padding: 0; max-width: 100cqw; overflow: hidden; }
+.inp[type="month"]::-webkit-datetime-edit, .inp[type="week"]::-webkit-datetime-edit { padding: 0; padding-inline-end: 3px; max-width: 100cqw; overflow: hidden; } /* style-ok: the M of "AM" stands a little past its own box, which the edge would cut */
 .inp[type="date"]::-webkit-datetime-edit-fields-wrapper, .inp[type="time"]::-webkit-datetime-edit-fields-wrapper,
 .inp[type="datetime-local"]::-webkit-datetime-edit-fields-wrapper { padding: 0; }
 .inp[type="date"]::-webkit-datetime-edit-text, .inp[type="time"]::-webkit-datetime-edit-text, .inp[type="datetime-local"]::-webkit-datetime-edit-text { color: var(--muted); padding: 0 1px; }
@@ -144,6 +158,15 @@ textarea.inp::-webkit-resizer {
 .inp[type="datetime-local"] ::-webkit-datetime-edit-month-field:focus, .inp[type="datetime-local"] ::-webkit-datetime-edit-day-field:focus, .inp[type="datetime-local"] ::-webkit-datetime-edit-year-field:focus,
 .inp[type="datetime-local"] ::-webkit-datetime-edit-hour-field:focus, .inp[type="datetime-local"] ::-webkit-datetime-edit-minute-field:focus, .inp[type="datetime-local"] ::-webkit-datetime-edit-ampm-field:focus {
   background: var(--accent-fill); color: var(--on-accent); border-radius: var(--r-xs); outline: none;
+}
+/* WebKit (the Mac, iPhone and Linux apps) fills an empty field with today's date and the time now, in grey, so it read as already
+   answered. It says "Day" or "Time" until the keyboard is in it, or a part is typed (then it is :invalid). Chromium shows mm/dd/yyyy.
+   The parts keep their box: a part with no box cannot take the keyboard. */
+@supports (-webkit-nbsp-mode: space) {
+  .mini-datetime[data-empty]:is(:valid, [required]):not(:focus)::-webkit-datetime-edit { position: absolute; opacity: 0; }
+  .mini-datetime[data-empty]:is(:valid, [required]):not(:focus)::before { content: "Day"; color: var(--muted); }
+  .mini-datetime[type="time"][data-empty]:is(:valid, [required]):not(:focus)::before { content: "Time"; }
+  .mini-datetime[type="datetime-local"][data-empty]:is(:valid, [required]):not(:focus)::before { content: "Day and time"; }
 }
 /* Right to left turned the parts themselves round: 09:30 was shown as 30:09. */
 [dir="rtl"] .inp::-webkit-datetime-edit { direction: ltr; }
@@ -192,6 +215,9 @@ textarea.inp::-webkit-resizer {
 
 /* ---------------------------------------------------------------- FilePicker */
 .mini-file { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
+/* While a file is dragged over the window the row says that it takes one, and more so under the pointer. */
+.mini-file[data-drop] { border-radius: var(--r-md); outline: 1px dashed var(--a-drop-edge); outline-offset: var(--sp-1); background: var(--a-drop-rest); }
+.mini-file[data-drop="over"] { outline-style: solid; background: var(--a-drop); }
 .mini-file-in { position: absolute; width: 1px; height: 1px; opacity: 0; overflow: hidden; pointer-events: none; }
 .mini-file-n { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-sm); color: var(--ink); }
 .mini-file-n[data-empty] { color: var(--muted); }
@@ -233,3 +259,10 @@ textarea.inp::-webkit-resizer {
 .versions-text { margin: 0; padding: var(--sp-2) var(--sp-3); border: 1px solid var(--hair); border-radius: var(--r-md); color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 12em; overflow: auto; }
 /* The colour of the project the person is in, beside the words over its things (projectHere.ts). */
 .mini-project-dot { flex: none; display: inline-block; width: 8px; height: 8px; border-radius: var(--r-pill); }
+/* The project whose tabs an app shows, at the front of its tab strip, and a project's colour as a tile (projectChip.tsx). */
+.mini-project-tile { flex: none; display: inline-block; box-sizing: border-box; width: 11px; height: 11px; border-radius: var(--r-xs); }
+.mini-project-tile[data-none] { border: 1.5px solid currentColor; opacity: .55; }
+.mini-project-chip { flex: none; display: inline-flex; align-items: center; gap: var(--sp-15); max-width: 180px; min-height: 24px; padding: 0 var(--sp-15); border: 0; border-radius: var(--r-sm); background: none; color: var(--muted); font: inherit; font-size: var(--fs-sm); cursor: default; }
+.mini-project-chip:hover, .mini-project-chip[aria-expanded="true"] { background: var(--hover); color: var(--ink); }
+.mini-project-chip[data-here] { color: var(--ink); font-weight: 600; }
+.mini-project-chip-n { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

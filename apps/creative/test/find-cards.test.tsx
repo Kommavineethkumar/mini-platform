@@ -183,6 +183,62 @@ describe("finding cards in a session", () => {
     expect(document.activeElement).toBe(search());
   });
 
+  it("narrows by a press on a card's label or its writer's name, together, while Shift and a press still selects", async () => {
+    await open(big());
+    const at = (id: string, only: string) => root.querySelector<HTMLElement>(`.card[data-card="${id}"] [data-only="${only}"]`) as HTMLElement;
+    const press = (el: HTMLElement, shiftKey = false) => act(() => { el.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, shiftKey })); });
+    expect(at("risk", "label").title).toBe("Show only Risk cards");
+    await press(at("risk", "by"));
+    expect(filter()?.textContent).toBe("Zoë");
+    expect([...shown("Ideas"), ...shown("Shortlist")]).toEqual(["risk", "who"]);
+    await press(at("risk", "label"));
+    expect(filter()?.textContent).toBe("Risk, Zoë");
+    expect([...shown("Ideas"), ...shown("Shortlist")]).toEqual(["risk"]);
+    await act(() => { showAll()?.click(); });
+    await press(at("cafe", "label"), true);
+    expect(root.querySelector('.card[data-card="cafe"]')?.classList.contains("picked")).toBe(true);
+    expect(filter()?.textContent).toBe("Filter");
+    // With one selected, a press selects the next, on the label too.
+    await press(at("risk", "label"));
+    expect(root.querySelectorAll(".card.picked")).toHaveLength(2);
+    expect(filter()?.textContent).toBe("Filter");
+  });
+
+  it("offers the same from a card's menu, for the keyboard", async () => {
+    await open(big().slice(8));
+    await act(() => { root.querySelector<HTMLElement>('.card[data-card="risk"]')?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 4, clientY: 4 })); });
+    const more = rows().find((r) => words(r)?.startsWith("More"));
+    if (more) await act(() => { more.click(); });
+    await act(() => { rows().find((r) => words(r) === "Show only Risk cards")?.click(); });
+    expect(shown("Ideas")).toEqual(["risk"]);
+    // A small board has no search of its own, and shows it while it is narrowed.
+    await act(() => { showAll()?.click(); });
+    expect(search()).toBeNull();
+    // W on a card does what a press on its writer's name does.
+    const risk = root.querySelector<HTMLElement>('.card[data-card="risk"]');
+    expect(risk?.getAttribute("aria-keyshortcuts")).toContain(" W ");
+    risk?.focus();
+    await act(() => { risk?.dispatchEvent(new KeyboardEvent("keydown", { key: "w", bubbles: true, cancelable: true })); });
+    expect(document.activeElement).toBe(root.querySelector('.card[data-card="risk"]'));
+    expect([...shown("Ideas"), ...shown("Shortlist")]).toEqual(["risk", "who"]);
+  });
+
+  it("shows the questions nobody has answered yet, and says when the last one is", async () => {
+    const ask = [card("q1", { text: "Which week?", label: "question", at: T0 + 40 }), card("q2", { text: "Who books?", label: "question", at: T0 + 41 })];
+    const answered: Entry<Item> = { id: "a:q1:u2", value: { t: "answer", card: "q1", text: "The second", by: zoe, at: T0 + 50 } };
+    const room = await open([...big(), ...ask, answered]);
+    await act(() => { filter()?.click(); });
+    expect(rows().map(words)).toEqual(["Question, 2", "Risk, 1", "Action, 1", "Not answered yet, 1", "Rico (you), 14", "Zoë, 2"]);
+    await act(() => { rows().find((r) => words(r)?.startsWith("Not answered"))?.click(); });
+    expect(shown("Ideas")).toEqual(["q2"]);
+    expect(filter()?.textContent).toBe("Not answered yet");
+    await act(async () => { await room.update("a:q2:u2", { t: "answer", card: "q2", text: "Me", by: zoe, at: T0 + 60 }); });
+    await vi.waitFor(() => expect(root.querySelector(".card-find [aria-live]")?.textContent).toBe("Every question is answered"));
+    await act(() => { showAll()?.click(); });
+    await act(() => { filter()?.click(); });
+    expect(rows().map(words).some((w) => w?.startsWith("Not answered"))).toBe(false);
+  });
+
   it("lets go of a filter that hides the card a row of the recap goes to", async () => {
     await open(big());
     await pickRow("Zoë");

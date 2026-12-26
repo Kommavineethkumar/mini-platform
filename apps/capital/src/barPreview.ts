@@ -11,7 +11,7 @@
 // today's date), by the worker's own checks and in its order. Nothing is read, written, stored or sent. The sentence for the
 // shell names times, dates and counts, never what an hour or backlog item is called; the strip inside the pane does.
 import { categories, categoryName, type Row } from "./core";
-import { CHANGED_SINCE, undoChanged, undoDeleted, undoMade } from "./undo";
+import { asExpected, CHANGED_SINCE, undoChanged, undoDeleted, undoMade } from "./undo";
 
 /** A request as the SDK hands it over (`mini.bar.onPreview`). */
 export interface DryAsk { action: string; input: Readonly<Record<string, string | number | boolean>> }
@@ -210,7 +210,7 @@ function deleteRun(action: "deleteHour" | "deleteItem", input: DryAsk["input"], 
     if (asUndo) return { run: { kind: "gone", action, what }, label: fitLabel(`That ${what} is already gone, so nothing would change`) };
     return refused(action, `There is no such ${what} in Capital.`);
   }
-  if (asUndo && input.expectedUpdatedAt !== row.updatedAt) return refused(action, CHANGED_SINCE);
+  if (!asExpected(input.expectedUpdatedAt, row)) return refused(action, CHANGED_SINCE);
   const undo = !!undoDeleted(hour ? "hour" : "item", row, ws);
   if (hour) return { run: { kind: "deleteHour", hour: row, undo }, label: fitLabel(`Would delete the hour ${whenOf(row, ctx.today)}`) };
   return { run: { kind: "deleteItem", item: row, undo }, label: fitLabel(Number(row.minutes) > 0 ? `Would delete ${aMinute(Number(row.minutes))} item from the backlog` : "Would delete an item from the backlog") };

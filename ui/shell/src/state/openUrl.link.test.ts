@@ -19,6 +19,8 @@ const store = vi.hoisted(() => ({
   active: { value: null as unknown },
   openView: vi.fn(),
   toast: vi.fn(),
+  setup: { open: false },
+  openCore: vi.fn(),
   refreshContexts: vi.fn(async () => {}),
 }));
 const APPS = vi.hoisted(() => new Map([["dev.mini.canvas", { id: "dev.mini.canvas", enabled: true, manifest: { name: "Canvas", views: [{ id: "main", outsideLinks: true }, { id: "history" }], entry: { ui: "ui/index.html" } } }]]));
@@ -27,12 +29,15 @@ vi.mock("./store", () => ({
   contexts: store.contexts,
   activeContext: { peek: () => store.active.value },
   launchable: { value: [] },
+  firstRun: { peek: () => store.setup.open },
+  openCore: store.openCore,
   openView: store.openView,
   refreshContexts: store.refreshContexts,
   toast: store.toast,
 }));
 vi.mock("./layoutModeModel", () => ({ surfaceAppFor: () => undefined }));
 
+import { takeInvite } from "./joinLink";
 import { openLink } from "./openUrl";
 
 const settle = async () => { for (let i = 0; i < 4; i++) await Promise.resolve(); };
@@ -181,5 +186,27 @@ describe("a link Mini cannot read", () => {
     expect(openLink(link("&prj=prj_1"))).toBe(false);
     expect(store.openView).not.toHaveBeenCalled();
     expect(store.toast).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("an invite", () => {
+  const T = "abcdefghijklmnop1234", INVITE = `mini://join?portal=https%3A%2F%2Fteam.example.test&token=${T}`;
+  it("waits for setup while that is open, and else for the form in Settings, with its code in neither's params", () => {
+    store.setup.open = true;
+    expect(openLink(INVITE, "outside")).toBe(true);
+    expect(store.openCore).not.toHaveBeenCalled();
+    expect(takeInvite()).toBe(`https://team.example.test/invite/${T}`);
+    store.setup.open = false;
+    expect(openLink(INVITE, "outside")).toBe(true);
+    expect(store.openCore).toHaveBeenCalledWith("settings", "accounts", { section: "accounts", join: "invite", n: expect.any(Number) });
+    expect(JSON.stringify(store.openCore.mock.calls)).not.toContain(T);
+    expect(takeInvite()).toBe(`https://team.example.test/invite/${T}`);
+  });
+  it("says so when it is not whole, and goes nowhere", () => {
+    store.openCore.mockReset();
+    expect(openLink("mini://join?token=abc", "outside")).toBe(false);
+    expect(store.toast).toHaveBeenCalledWith(expect.stringContaining("not complete"), { icon: "warn" });
+    expect(store.openCore).not.toHaveBeenCalled();
+    expect(takeInvite()).toBeUndefined();
   });
 });

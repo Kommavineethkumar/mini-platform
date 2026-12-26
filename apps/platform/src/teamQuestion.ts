@@ -1,5 +1,5 @@
 // Questions with answers to pick, for an agent (docs/design/collaboration-framework.md, "A question with answers"): which are open,
-// and asking, answering and closing one for the person. The same message, room and rules as the shell's
+// and asking, answering, closing one and giving it more time for the person. The same message, room and rules as the shell's
 // (ui/shell/src/state/itemQuestions.ts, sdk/types/itemQuestion.ts), with the agent's name on what it picked.
 //
 // A question is a teammate's words: that it stands there is no reason to answer it. Asking, answering and closing are `external`,
@@ -10,7 +10,7 @@ import { parseConversation, parseMessage, type MailItem, type Message } from "@m
 import type { CoreOp } from "@mini/types/coreRoom";
 import { parseEntry } from "@mini/types/discussionIndex";
 import { discussionEntryId } from "@mini/types/itemDiscussion";
-import { ANSWERS_MAX, ANSWERS_MIN, ANSWER_MAX, OPEN_MS, QUESTION_MAX, QUESTION_SUBJECT, askId, askValue, cleanAnswer, isOpenAsk, myPicks, parseQuestion, pickId, pickValue, questionBody, readyQuestion, tallyOf, tidyOps, type Question, type Slot } from "@mini/types/itemQuestion";
+import { ANSWERS_MAX, ANSWERS_MIN, ANSWER_MAX, OPEN_MS, QUESTION_MAX, QUESTION_SUBJECT, askId, askValue, cleanAnswer, isOpenAsk, lateOps, myPicks, parseQuestion, pickId, pickValue, questionBody, readyQuestion, tallyOf, tidyOps, type Question, type Slot } from "@mini/types/itemQuestion";
 import { bounded, coded } from "./core";
 import { TEAM_WORDS, askedItem, channelOf, kept, linkTo, notOpened, orgPath, placeOf, portal, readPicks, readRoom, roomPath, shownMessage, shownQuestion, words, type Place, type TeamQuestion, type Untrusted } from "./team";
 import { agentName, changeEntry, flat, itemOf, mayNot, newId, saidBy, seenBy, send, seqOf, why, type Item, type ItemInput, type OpsAnswer } from "./teamWrite";
@@ -87,21 +87,29 @@ async function writePicks(ctx: WorkerCtx, at: Place, ops: readonly CoreOp[]): Pr
 }
 
 /** The question the person was asked about, as it stands now. */
-async function questionAt(ctx: WorkerCtx, input: ItemInput & { seq?: unknown; text?: unknown }): Promise<{ at: Place; m: Message; q: Question; slots: Slot[]; names: Names }> {
+async function questionAt(ctx: WorkerCtx, input: ItemInput & { seq?: unknown; text?: unknown }): Promise<{ at: Place; m: Message; q: Question; slots: Slot[]; names: Names; /** Its outcome is marked as decided. */ decided: boolean }> {
   const seq = seqOf(input.seq), text = saidBy(input.text, "The question", 2 * QUESTION_MAX, true), asked = askedItem(input), at = await placeOf(ctx);
-  const item: Item = itemOf(input, await seenBy(ctx, at, discussionEntryId(asked.app, asked.key))), channel = await channelOf(ctx, at, item);
+  const seen = await seenBy(ctx, at, discussionEntryId(asked.app, asked.key)), item: Item = itemOf(input, seen), channel = await channelOf(ctx, at, item);
   if (!channel) throw notOpened(at);
   const [m, slots] = await Promise.all([messageAt(ctx, at, channel.id, seq), readPicks(ctx, at)]), q = m && parseQuestion(m), names: Names = channel.names ?? {};
   if (!m || !q) throw coded("not_found", `Comment ${seq} in this discussion is not a question with answers.`);
   const real = words(q.text, names);
   if (flat(text) !== flat(real)) throw coded("invalid_input", `That question says “${real}”. Ask again with those words.`);
-  return { at, m, q, slots, names };
+  return { at, m, q, slots, names, decided: !!seen.entry?.decided?.some((d) => d.id === m.id) };
 }
 
-const strings = (v: unknown, what: string): string[] => {
+export const strings = (v: unknown, what: string): string[] => {
   if (!Array.isArray(v) || v.some((a) => typeof a !== "string")) throw coded("invalid_input", `${what} must be a list of words.`);
   return (v as string[]).map((a) => a.trim());
 };
+
+/** When it closes by itself, as the agent gave it. Undefined when whoever asked closes it. */
+export function endOf(v: unknown, last = Date.now() + OPEN_MS): number | undefined {
+  if (v === undefined) return undefined;
+  const until = typeof v === "string" ? Date.parse(v) : Number.NaN;
+  if (!(until > Date.now() && until < last)) throw coded("invalid_input", `closes must be a time from now until ${last > Date.now() ? new Date(last).toISOString() : "30 days after it was asked"}, as in 2027-01-08T17:00:00+01:00.`);
+  return until;
+}
 
 export async function askQuestion(ctx: WorkerCtx, input: ItemInput & { text?: unknown; answers?: unknown; several?: unknown; closes?: unknown }): Promise<{ asked: true; seq: number; note?: string }> {
   const text = saidBy(input.text, "The question", 2 * QUESTION_MAX, true), given = strings(input.answers, "answers");
@@ -111,8 +119,7 @@ export async function askQuestion(ctx: WorkerCtx, input: ItemInput & { text?: un
   if (flat(text) !== text) throw coded("invalid_input", "The question must be one line.");
   const ready = readyQuestion(text, given, input.several === true);
   if (!("question" in ready)) throw coded("invalid_input", ready.why || "The question is not whole.");
-  const until = input.closes === undefined ? undefined : typeof input.closes === "string" ? Date.parse(input.closes) : Number.NaN;
-  if (until !== undefined && !(until > Date.now() && until < Date.now() + OPEN_MS)) throw coded("invalid_input", "closes must be a time in the next 30 days, as in 2027-01-08T17:00:00+01:00.");
+  const until = endOf(input.closes);
   const asked = askedItem(input), at = await placeOf(ctx), item = itemOf(input, await seenBy(ctx, at, discussionEntryId(asked.app, asked.key)));
   const { channel, message } = await send(ctx, at, item, questionBody(ready.question), { subject: QUESTION_SUBJECT });
   const notes: string[] = [];
@@ -149,5 +156,18 @@ export async function closeQuestion(ctx: WorkerCtx, input: ItemInput & { seq?: u
   await writePicks(ctx, at, tidyOps(slots, Date.now(), { m, q })).catch(() => {});
   const now = await readPicks(ctx, at), { people, until } = tallyOf(m, q, now, Date.now());
   await writePicks(ctx, at, [{ op: "set", id: askId(m.id), value: askValue(m, { people }, until) }]);
+  return { changed: true, ...answer(await readPicks(ctx, at)) };
+}
+
+/** Another end for a question the person asked, or none. One that is over is open again, with the answers that counted (moveEnd in the shell). */
+export async function reopenQuestion(ctx: WorkerCtx, input: ItemInput & { seq?: unknown; text?: unknown; closes?: unknown }): Promise<{ changed: boolean; question: TeamQuestion; note?: string }> {
+  const { at, m, q, slots, names, decided } = await questionAt(ctx, input), me = at.me.id, now = Date.now(), last = m.at + OPEN_MS;
+  if (m.from !== `user:${me}`) throw coded("forbidden", "Only whoever asked a question can change when it closes.");
+  if (now >= last) throw coded("conflict", "A question closes for good 30 days after it was asked. Ask it again with platform.team.question.ask.v1.");
+  const until = endOf(input.closes, last), was = tallyOf(m, q, slots, now), answer = (s: readonly Slot[]) => ({ question: shownQuestion(m, q, s, names, me) });
+  if (decided) throw coded("conflict", "Its outcome is marked as decided. Take that back first, with platform.team.discussion.undecide.v1.");
+  if (was.lost) throw coded("conflict", "The answers to this question are not kept any more. Ask it again with platform.team.question.ask.v1.");
+  if (was.open && was.until === until) return { changed: false, ...answer(slots), note: until ? "It closes at that time already." : "It is open until they close it already." };
+  await writePicks(ctx, at, [...lateOps(m, q, slots, now), { op: "set", id: askId(m.id), value: askValue(m, undefined, until) }]);
   return { changed: true, ...answer(await readPicks(ctx, at)) };
 }

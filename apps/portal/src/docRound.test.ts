@@ -47,7 +47,7 @@ describe("where a shared document stands", () => {
   });
   it("a note is open until somebody deals with it, and again when somebody says so", () => {
     expect(noteState(note("a", BEN, 1, [[ASHA, "Dealt with it already, I think"]])).open).toBe(true);
-    expect(noteState(note("a", BEN, 1, [[ASHA, dealtBody("Moved to Tuesday")], [BEN, "Thanks"]]))).toEqual({ open: false, by: "Asha" });
+    expect(noteState(note("a", BEN, 1, [[ASHA, dealtBody("Moved to Tuesday")], [BEN, "Thanks"]]))).toEqual({ open: false, by: "Asha", byId: "asha" });
     expect(noteState(note("a", BEN, 1, [[ASHA, dealtBody()], [BEN, STILL_OPEN]])).open).toBe(true);
   });
 });
@@ -68,10 +68,11 @@ describe("the next step", () => {
     expect(step(doc(2), room(ask([BEN, CHEN]), answer(BEN, 1, "good")), "asha", true)).toBe("Tell Ben and Chen about revision 2");
     expect(step(doc(2, [note("a", CHEN)]), room(), "asha", true)).toBe("Tell Chen it is ready for another look");
   });
-  it("a closed round waits for nobody, until there is a newer revision to ask about", () => {
+  it("a finished round waits for nobody; a newer revision opens it again, and says so", () => {
     const closed = (at: number) => entry(askId("asha", "drv"), "asha", { ...askValue(ASHA, [BEN]), closed: 1 }, at);
     expect([step(doc(), room(closed(110)), "ben", false), step(doc(), room(closed(110)), "asha", true)]).toEqual([null, null]);
-    expect(step(doc(2), room(closed(110)), "asha", true)).toBe("Ask for a review…");
+    expect(step(doc(2), room(closed(110)), "asha", true)).toBe("Tell Ben about revision 2");
+    expect(standingWords(standingOf(doc(2), room(closed(110))), "asha")).toBe("Finished at revision 1. Revision 2 came after that, and nobody has been asked about it.");
   });
   it("says that it went", () => {
     expect(askedWords(standingOf(doc(), room(ask())), "asha")).toBe("You asked Ben");

@@ -113,7 +113,7 @@ describe("inputs and templates", () => {
     const p = composePrompt(r, "Do it", ["- step: ok"]);
     expect(p).toMatch(/^Do it/);
     expect(p).toMatch(/Results of the recipe's steps/);
-    expect(p).toMatch(/Mode: Ask/);
+    expect(p).toMatch(/Mode: Make changes in Mini/);
   });
   it("hands off to the Agent panel with attachments", () => {
     const h = handoffFor("go", r, [{ action: "recipes.activity.v1", label: "Collect", status: "ok", output: { text: "x" }, ms: 1 }, { action: "b", status: "error", ms: 1 }]);

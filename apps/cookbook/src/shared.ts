@@ -25,7 +25,7 @@ export interface GotValue { name: string }
 export type GetsValue = GotValue;
 export type SharedValue = LineValue | GotValue | GetsValue | BoughtValue;
 export interface SharedEntry { id: string; value: SharedValue; by: string; at: number }
-export type SharedOp = { op: "set"; id: string; value: SharedValue; base?: SharedValue } | { op: "del"; id: string };
+export type SharedOp = { op: "set"; id: string; value: SharedValue; base?: SharedValue; ifSeq?: number } | { op: "del"; id: string; ifSeq?: number };
 
 export const lineKey = (line: string): string => `l:${line}`;
 export const gotKey = (line: string): string => `g:${line}`;
@@ -100,7 +100,7 @@ export function same(a: unknown, b: unknown): boolean {
   const said = (x: unknown): string | undefined => JSON.stringify(x, (_, v: unknown) => (typeof v === "object" && v && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([p], [q]) => (p < q ? -1 : 1))) : v));
   return said(a) === said(b);
 }
-const lineValue = ({ name, group, parts, at }: Line): LineValue => ({ name, group, parts, at });
+export const lineValue = ({ name, group, parts, at }: Line): LineValue => ({ name, group, parts, at });
 
 /** What to write so that `was` becomes `now`. `me`: the name on a tick that is new, or "" when Undo puts one back. */
 export function opsBetween(was: Shopping, now: Shopping, me: string): SharedOp[] {
@@ -115,15 +115,20 @@ export function opsBetween(was: Shopping, now: Shopping, me: string): SharedOp[]
   });
 }
 
-/** Puts back what a change replaced, and leaves alone what someone changed since. */
-export function backTo(was: Shopping, made: Shopping, now: Shopping): Shopping {
+/** Puts back what a change replaced, and leaves alone what someone changed since: `kept` of the `all` it had changed. `theirs`: what someone
+ *  else got or will get, so it stays for them when it is new. */
+export function backTo(was: Shopping, made: Shopping, now: Shopping, theirs: ReadonlySet<string> = new Set()): Shopping & { kept: number; all: number } {
   const lines = { ...now.lines };
+  let kept = 0, all = 0;
   for (const id of new Set([...Object.keys(was.lines), ...Object.keys(made.lines)])) {
     const before = was.lines[id], after = made.lines[id], cur = now.lines[id];
-    if (same(before, after) || !same(after && lineValue(after), cur && lineValue(cur))) continue;
-    if (before) lines[id] = before; else delete lines[id];
+    if (same(before, after)) continue;
+    all++;
+    if (!same(after && lineValue(after), cur && lineValue(cur)) || (!before && theirs.has(id))) { if (!same(before && lineValue(before), cur && lineValue(cur))) kept++; continue; }
+    // Someone ticked it, or took their tick back, since: that stays.
+    if (before) lines[id] = after && cur && isLeft(after) !== isLeft(cur) ? { ...before, ticked: cur.ticked } : before; else delete lines[id];
   }
-  return { ...now, lines };
+  return { ...now, lines, kept, all };
 }
 
 /** A part as others may see it: whose wish it was, and without the ids of this person's own dishes and dinners. */

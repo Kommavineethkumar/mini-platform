@@ -13,7 +13,9 @@
 .new-here-who small[data-here] { color: var(--ok-ink); }
 .new-here-people > .new-here-more { color: var(--muted); }
 .new-here-things { background: transparent; box-shadow: none; border: var(--bw) solid var(--hair-0); }
-.new-here-first { flex: none; padding: var(--sp-05) var(--sp-2); border-radius: var(--r-round); background: var(--wash); color: var(--ink2); font-size: var(--fs-sm); font-weight: var(--fw-medium); }
+.new-here-first { flex: none; padding: var(--sp-05) var(--sp-2); border-radius: var(--r-pill); background: var(--wash); color: var(--ink2); font-size: var(--fs-sm); font-weight: var(--fw-medium); }
+.new-here-own { display: flex; align-items: flex-start; gap: var(--sp-15); margin: 0; color: var(--muted); font-size: var(--fs-sm); line-height: var(--lh); }
+.new-here-own > svg { flex: none; margin-top: calc((1lh - 13px) / 2); } /* style-ok: the icon is 13px */
 .new-here-acts { display: flex; flex-wrap: wrap; gap: var(--sp-15); }
 .new-here ~ :is(.season-card, .mise, .next-thing:not(.team-apps), .starter-offer) { display: none; } /* the team's apps have their own rule: teamApps.css */
 @keyframes new-here-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }

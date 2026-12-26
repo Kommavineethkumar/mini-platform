@@ -128,7 +128,7 @@ describe("parseBookmarkHtml", () => {
       ["Bread", "https://cooking.example/bread", "Recipes"],
     ]);
     expect(r.folders).toEqual(["Work", "Recipes"]);
-    expect(r.items[0]!.addedAt).toBe(1700000001 * 1000);
+    expect(r.items[0].addedAt).toBe(1700000001 * 1000);
     expect(r.skipped).toEqual({ unsafe: 1, duplicate: 1, overCap: 0 });
   });
 
@@ -886,7 +886,7 @@ describe("StartPage", () => {
   });
 
   it("shows recent pages instead of suggestions once there is history", async () => {
-    S.history.value = [{ url: "https://a.example/", title: "A site", visitedAt: 1 } as any];
+    S.history.value = [{ url: "https://a.example/", title: "A site", visitedAt: 1 } as never];
     await mount();
     expect(root.querySelector('section[aria-label="Recently visited"]')!.textContent).toContain("A site");
     expect(root.querySelector('section[aria-label="Suggested sites"]')).toBeNull();
@@ -1023,7 +1023,7 @@ describe("StartPage", () => {
   it("imports a bookmarks file and announces the count", async () => {
     await mount();
     const input = q<HTMLInputElement>('input[type="file"]')!;
-    expect(input.accept).toBe(".html,.htm,.json,.txt,text/html,application/json,text/plain");
+    expect(input.accept).toBe(".html,.htm,.json,.txt,.csv,text/html,application/json,text/plain");
     const file = new File([CHROME], "bookmarks.html", { type: "text/html" });
     Object.defineProperty(input, "files", { value: [file], configurable: true });
     await act(async () => { input.dispatchEvent(new Event("change", { bubbles: true })); });

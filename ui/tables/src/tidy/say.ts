@@ -1,6 +1,6 @@
 // What "Tidy up" says, in plain words: what was found, what a press does and what it did. Pure.
 import type { Sheet } from "../types";
-import type { Apart } from "./apart";
+import type { Apart, Unadded } from "./apart";
 import { type Chosen, size } from "./fix";
 import { rowsOf } from "./look";
 import type { Finding } from "./types";
@@ -89,3 +89,11 @@ export function done(sheet: Sheet, f: Finding, chosen: Chosen): string {
 export const uncountedWords = (sheet: Sheet, u: { column: number; cells: number }): string => `${many(u.cells, "cell")} in ${cut(nameOf(sheet, u.column))} could be read as ${u.cells === 1 ? "a number" : "numbers"}.`;
 /** The line beside an answer whose groups are most likely one. */
 export const apartWords = (a: Apart): string => `${quoted(a.from)} is counted apart from ${quoted(a.to)}${a.more ? `, and ${many(a.more, "more group is", "more groups are")} like it` : ""}.`;
+/** What is said in place of a figure that was asked for: what keeps the column from being added up, and the way on. */
+export function unaddedWords(sheet: Sheet, u: Unadded): string {
+  const name = cut(nameOf(sheet, u.column), 24);
+  if (u.signs.length) return `${name} is not added up: it has ${list(u.signs)} in one column. Keep one currency in it, then ask again.`;
+  const cells = u.odd.map((o) => `${quoted(o.text)} in row ${(o.row + 1).toLocaleString("en-US")}`), n = u.odd.length + u.more;
+  const all = u.more ? `${cells.join(", ")} and ${many(u.more, "more cell")}` : cells.join(" and ");
+  return `${name} is not added up: ${all} ${n === 1 ? "is no number like the others. Change it" : "are no numbers like the others. Change them"}, then ask again.`;
+}

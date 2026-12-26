@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { WorkerCtx } from "@mini/sdk/worker";
 import worker from "../src/worker";
-import { logAnswer, logPlan } from "../src/commits";
+import { NO_PROJECT, logAnswer, logPlan } from "../src/commits";
 
 const at = (day: number, hour = 9) => new Date(2026, 11, day, hour).getTime();
 const NOW = at(24, 15);
@@ -38,5 +38,10 @@ describe("platform.git.log.v1", () => {
     const c = { cap: async (...a: unknown[]) => { calls.push(a); return found; } } as unknown as WorkerCtx;
     expect(await worker["platform.git.log.v1"]({ sinceMs: at(24, 0) }, c)).toMatchObject({ count: 1 });
     expect(calls).toEqual([["host.git", "log", { limit: 500 }]]);
+  });
+  it("a folder that is no Git project is said so in words, and any other problem stays as it is", async () => {
+    const failing = (detail: object) => ({ cap: async () => { throw Object.assign(new Error("that folder is not inside a git repository"), { code: "not_found", detail }); } }) as unknown as WorkerCtx;
+    await expect(worker["platform.git.log.v1"]({}, failing({ reason: "not_a_repository" }))).rejects.toMatchObject({ code: "not_found", message: NO_PROJECT });
+    await expect(worker["platform.git.log.v1"]({}, failing({}))).rejects.toThrow("that folder is not inside a git repository");
   });
 });

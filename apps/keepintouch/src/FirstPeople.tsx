@@ -1,6 +1,6 @@
 // The first people: their names typed or pasted, one on each line. Everyone gets the same rhythm unless their line says another,
 // and one press beside a name says when they last talked, which is all that is needed to say whose turn it is.
-import { BusyButton, Button, Chip, ChipGroup, ErrorNote, Select, TextArea } from "@mini/kit";
+import { BusyButton, Button, Chip, ChipGroup, ErrorNote, Select, TextArea, textPx } from "@mini/kit";
 import { useState } from "preact/hooks";
 import { addDays, addMonths, type Every } from "./days";
 import type { Contact } from "./incoming";
@@ -42,7 +42,7 @@ export function FirstPeople({ today, onAdd, onForm, onImport }: { today: string;
           ))}
         </ul>
         {n > SHOWN && <p class="muted">{`And ${n - SHOWN} more.`}</p>}
-        <div class="kt-every"><span>{n === 1 ? "Talk to them" : "Talk to each"}</span><Select ariaLabel="How often you want to talk" value={every} onChange={setEvery} width={150} options={RHYTHM_CHOICES} /></div>
+        <div class="kt-every"><span>{n === 1 ? "Talk to them" : "Talk to each"}</span><Select ariaLabel="How often you want to talk" value={every} onChange={setEvery} width={textPx(150)} options={RHYTHM_CHOICES} /></div>
       </>}
       <ErrorNote error={error} />
       <div class="kt-do">

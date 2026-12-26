@@ -9,12 +9,13 @@ import { IconButton, MenuItem, MenuSep, Popover, Spinner } from "@mini/kit";
 import type { TeamLook } from "@mini/types";
 import type { CanvasRoom } from "./collab";
 import { copyPng, downloadPng, downloadSlides, downloadSvg, pngSizeWords, type ExportResult } from "./exportImage";
-import { slidesIn } from "./exportSlides";
 import { boardText } from "./copyText";
 import { useRestInPlace } from "./boardMenus";
 import { exportName, scopeIds, type ExportScope } from "./exportScope";
 import { buildTree, textOf, type Doc, type ShapeId } from "./model";
 import type { Palette } from "./render";
+import { slidesIn } from "./slides";
+import { notesOf } from "./speakerNotes";
 import { FRAME_LABEL } from "./textLayout";
 import { keepChoice, readChoice } from "./deviceChoices";
 import type { ThingsNow } from "./thingDraw";
@@ -38,12 +39,16 @@ export interface ExportMenuProps {
   say: (message: string, ok: boolean) => void;
   /** Copy these shapes as a Mermaid flowchart (mermaid.tsx); none means the whole board. Absent: the item is not offered. */
   onCopyMermaid?: (ids: readonly ShapeId[]) => void;
+  /** Save these shapes as a file Canvas opens again (bring/boardFile.ts). Absent: the item is not offered. */
+  onSaveBoard?: ((scope: ExportScope) => void) | undefined;
   /** Write these shapes up as a note (WriteUpDialog.tsx). Absent: the item is not offered. */
   onSaveNotes?: (scope: ExportScope) => void;
   /** The rows for a frame, or with null the whole board, kept as a note or a table (Labs, useCopies.tsx); they stand in for Save to Notes there. */
   keepAs?: ((frame: ShapeId | null) => { icon: string; label: string; run(): void }[]) | null;
   /** Open the Save to Files dialog (useSaveToFiles.tsx) for these shapes; `clear`: a see-through ground. Absent: the item is not offered. */
   onSaveFiles?: (scope: ExportScope, clear: boolean) => void;
+  /** Given: no button is drawn, and this opens the menu under another one (the toolbar's More, in the narrowest pane). */
+  opener?: { current: ((under: HTMLElement) => void) | null };
 }
 
 type ScopeKind = ExportScope["kind"];
@@ -87,7 +92,7 @@ export function ExportMenu(props: ExportMenuProps) {
   return <BoardExportMenu key={props.boardKey ?? ""} {...props} />;
 }
 
-function BoardExportMenu({ room, doc, selection, palette, things, team, say, onCopyMermaid, onSaveNotes, keepAs, onSaveFiles }: ExportMenuProps) {
+function BoardExportMenu({ room, doc, selection, palette, things, team, say, onCopyMermaid, onSaveBoard, onSaveNotes, keepAs, onSaveFiles, opener }: ExportMenuProps) {
   const [at, setAt] = useState<{ x: number; y: number; id: symbol; /** See-through when the menu opened. */ clear: boolean } | null>(null);
   const openReview = useRef<symbol>();
   const present = useRef(true);
@@ -132,7 +137,8 @@ function BoardExportMenu({ room, doc, selection, palette, things, team, say, onC
   const offerScopes = offer.selection || offer.frame;
   const working = busy && at && busy.id === at.id ? busy.what : null;
   // Frames are what slides are made of, so the row is there only when what is being exported holds one.
-  const slides = now && canExport ? slidesIn(now, buildTree(now), kind === "frame" && frame ? { kind, id: frame } : kind === "selection" ? { kind, ids: selected } : { kind: "board" }).length : 0;
+  const deckIds = now && canExport ? slidesIn(now, buildTree(now), kind === "frame" && frame ? { kind, id: frame } : kind === "selection" ? { kind, ids: selected } : { kind: "board" }) : [];
+  const slides = deckIds.length, notes = now !== null && deckIds.some((id) => notesOf(now, id).trim() !== "");
 
   // How large the picture will be, said before it is saved: worked out again only when the board or the choice changes.
   const pngWords = useMemo(() => {
@@ -149,9 +155,9 @@ function BoardExportMenu({ room, doc, selection, palette, things, team, say, onC
     setAt(null);
     return true;
   };
-  const open = (e: MouseEvent) => {
+  const open = (under: HTMLElement) => {
     if (close(openReview.current)) return;
-    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    const r = under.getBoundingClientRect();
     const opened = doc();
     const ids = selection.filter(id => opened.has(id));
     setPicked(ids.length ? "selection" : "board", null, ids);
@@ -163,6 +169,11 @@ function BoardExportMenu({ room, doc, selection, palette, things, team, say, onC
     rest.fold();
     setAt({ x: r.left, y: r.bottom + 4, id, clear: latestBackground.current });
   };
+  useLayoutEffect(() => {
+    if (!opener) return;
+    opener.current = open;
+    return () => { opener.current = null; };
+  });
 
   const scopeNow = (d: Doc): ExportScope | null => {
     const ids = selection.filter(id => d.has(id));
@@ -194,8 +205,8 @@ function BoardExportMenu({ room, doc, selection, palette, things, team, say, onC
     };
     const done = what === "pptx" ? downloadSlides(d, scope, pal, scope.kind === "frame" ? named : "Canvas", name, team?.(), current)
       : what === "png" ? downloadPng(d, scope, opts, name, current)
-      : what === "svg" ? downloadSvg(d, scope, opts, name) : copyPng(d, scope, opts, current);
-    // An SVG is written at once: there is nothing to wait for, so the menu simply closes.
+      : what === "svg" ? downloadSvg(d, scope, opts, name, current) : copyPng(d, scope, opts, current);
+    // Written at once: there is nothing to wait for, so the menu simply closes.
     if (typeof done === "string") { close(id); finish(done); return; }
     setBusy({ what, id });
     void done.then((result) => {
@@ -233,6 +244,12 @@ function BoardExportMenu({ room, doc, selection, palette, things, team, say, onC
     if (scope) onSaveFiles?.(scope, latestBackground.current); else say("Nothing to save. Choose what to save and try again.", false);
   };
 
+  const saveBoard = () => {
+    if (!at || busy?.id === at.id || !close(at.id)) return;
+    const scope = scopeNow(doc());
+    if (scope) onSaveBoard?.(scope); else say("Nothing to save. Choose what to save and try again.", false);
+  };
+
   const copyMermaid = () => {
     if (!at || busy?.id === at.id || !close(at.id)) return;
     const scope = scopeNow(doc());
@@ -255,16 +272,17 @@ function BoardExportMenu({ room, doc, selection, palette, things, team, say, onC
     );
   };
   // Named by its format like the rows above; the count beside it stays short, because the menu's width cuts a longer one.
-  const deck = slides > 0 && <MenuItem icon="present" disabled={working !== null} onClick={() => run("pptx")} sub={`${slides} ${slides === 1 ? "slide" : "slides"}`}>{working === "pptx" ? "Exporting…" : "Download PowerPoint"}</MenuItem>;
+  const deck = slides > 0 && <MenuItem icon="present" disabled={working !== null} onClick={() => run("pptx")} sub={`${slides} ${slides === 1 ? "slide" : "slides"}${notes ? ", notes" : ""}`}>{working === "pptx" ? "Exporting…" : "Download PowerPoint"}</MenuItem>;
   const toNotes = onSaveNotes && <MenuItem icon="note" disabled={!canExport || working !== null} onClick={saveNotes}>{WRITE_UP_LABEL}</MenuItem>;
   const words = <>
+    {onSaveBoard && <MenuItem icon="download" disabled={!canExport || working !== null} onClick={saveBoard}>Save as a board file</MenuItem>}
     <MenuItem icon="copy" disabled={!canExport || working !== null} onClick={copyText}>Copy as text<span class="canvas-new" aria-hidden="true">New</span></MenuItem>
     {onCopyMermaid && <MenuItem icon="code" disabled={!canExport || working !== null} onClick={copyMermaid}>Copy as Mermaid</MenuItem>}
   </>;
 
   return (
     <>
-      <IconButton icon="download" label="Export" title="Export as a picture or slides" expanded={at !== null} haspopup="menu" onClick={open} />
+      {!opener && <IconButton icon="download" label="Export" title="Export as a picture or slides" expanded={at !== null} haspopup="menu" onClick={(e) => open(e.currentTarget as HTMLElement)} />}
       {at && (
         <Popover x={at.x} y={at.y} width={250} onClose={() => close(at.id)} label="Export">
           {offer.selection && <MenuItem check={selectionReviewed} selected={selectionReviewed} disabled={!can.selection} onClick={() => { if (openReview.current === at.id) setPicked("selection", null, selected); }}

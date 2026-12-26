@@ -165,7 +165,7 @@ describe("the row", () => {
   const rows = () => [...document.querySelectorAll<HTMLButtonElement>('[role="menu"] [role="menuitem"]')];
   const row = () => rows().find((b) => b.querySelector(".l")?.textContent === KEEP_STEPS_LABEL);
   const show = async (run: Run, c = controller()) => {
-    await act(() => render(<MessageMenu c={c} itemId="i1" text="Done. It is in your notes." what="answer" notes={{ id: "conv_1", title: "Picnic" }} onRegenerate={() => {}} onRoutine={() => {}} keepSteps={() => keepSteps(c, {}, run)} />, root));
+    await act(() => render(<MessageMenu c={c} itemId="i1" text="Done. It is in your notes." what="answer" notes={{ id: "conv_1", title: "Picnic" }} onRoutine={() => {}} keepSteps={() => keepSteps(c, {}, run)} />, root));
     await act(async () => { root.querySelector<HTMLButtonElement>('[aria-haspopup="menu"]')?.click(); });
   };
   const good = () => ran("Note Milk", [did("notes.create.v1", { text: "Milk" }, note())]);

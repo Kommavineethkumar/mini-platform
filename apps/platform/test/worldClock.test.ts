@@ -59,6 +59,23 @@ describe("world clock", () => {
     expect(await names()).toEqual(["Grandma", "Tokyo", "Delhi", "Paris"]);
   });
 
+  it("says how to take a change of the list back", async () => {
+    const host = createTestHost({ manifest, now: T0 });
+    type Answer = { undo?: { action: string; input: unknown } | null };
+    const run = (id: string, input: unknown) => host.run<Answer>(worker, id, input), names = () => readCities(host.kv.get("clock:cities")).map((c) => c.label);
+    const back = (a: Answer) => run(a.undo?.action ?? "", a.undo?.input);
+    for (const city of ["Tokyo", "Delhi", "Paris"]) await run("platform.clock.add.v1", { city });
+    for (const change of [["add", { city: "Asia/Kolkata", label: "Grandma" }], ["add", { city: "Paris", first: true }], ["remove", { zone: "Asia/Kolkata" }]] as const) {
+      const before = names(), done = await run(`platform.clock.${change[0]}.v1`, change[1]);
+      expect(names(), JSON.stringify(change)).not.toEqual(before);
+      await back(done);
+      expect(names()).toEqual(before);
+    }
+    expect((await run("platform.clock.add.v1", { city: "Tokyo" })).undo).toBeNull();
+    await run("platform.clock.add.v1", { city: "Asia/Kolkata", label: "Grandma" });
+    expect(await run("platform.clock.remove.v1", { zone: "Asia/Kolkata" })).not.toHaveProperty("undo");
+  });
+
   it("makes data Mini can draw, empty or not, as its preview is", () => {
     const d = worldClock([TOKYO, PARIS], T0);
     expect(checkWidgetData(d)).toBeNull();
@@ -67,4 +84,16 @@ describe("world clock", () => {
     expect(checkWidgetData(worldClock([], T0))).toBeNull();
     expect(checkWidgetData(manifest.widgets.find((w) => w.id === "clock")?.preview)).toBeNull();
   });
+});
+
+it("cities that cannot be read are not written over, and one odd city stays with the others", async () => {
+  const host = createTestHost({ manifest: manifest as never }), odd = { place: { zone: "Asia/Tokyo" } }, newer = { v: 2, cities: [TOKYO] };
+  host.kv.set("clock:cities", [odd, PARIS]);
+  await host.run(worker as never, "platform.clock.add.v1", { city: "Delhi" });
+  expect(host.kv.get("clock:cities")).toEqual([PARIS, expect.objectContaining({ label: "Delhi" }), odd]);
+  await host.run(worker as never, "platform.clock.remove.v1", { zone: "Europe/Paris" });
+  expect(host.kv.get("clock:cities")).toContainEqual(odd);
+  host.kv.set("clock:cities", newer);
+  for (const [action, input] of [["platform.clock.add.v1", { city: "Paris" }], ["platform.clock.remove.v1", { zone: "Asia/Tokyo" }]] as const) await expect(host.run(worker as never, action, input)).rejects.toThrow("could not be read. Nothing was changed");
+  expect(host.kv.get("clock:cities")).toEqual(newer);
 });

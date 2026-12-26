@@ -18,7 +18,8 @@ export interface SharedArticle { url: string; title: string; site: string; why?:
 export interface ReadMark { name: string }
 export type ReadingValue = SharedArticle | ReadMark;
 export interface ReadingEntry { id: string; value: ReadingValue; by: string }
-export type ReadingOp = { op: "set"; id: string; value: ReadingValue } | { op: "del"; id: string };
+/** `ifSeq` is the version a change was made on, 0 for "not there yet": the Portal refuses it once somebody else has been there. */
+export type ReadingOp = { op: "set"; id: string; value: ReadingValue; ifSeq?: number } | { op: "del"; id: string; ifSeq?: number };
 
 export const articleKey = (id: string): string => `a:${id}`;
 export const readKey = (id: string, person: string): string => `r:${id}:${person}`;

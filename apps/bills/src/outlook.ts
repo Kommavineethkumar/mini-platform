@@ -1,10 +1,10 @@
 // What the bills add up to and how it is said: rows, groups, sums, the months ahead, and the same as plain text. Pure. Amounts go
 // out as decimals in the app's currency.
 import { type Bill, byHand, cancelBy, costsOf, DECIDE_DAYS, hasPrice, isCancelled, nextPayment, type Payment, paymentsIn, perYear, prices, type Term, termNow, toPay } from "./core";
-import { currencyOf } from "./currencies";
+import { currencyOf } from "@mini/types/currencies";
 import { addDays, addMonths, compareDays, dateText, dayOfMonth, daysBetween, fullDate, lastDayOf, monthName, monthOf, rhythmText, type Unit, whenText } from "./days";
 import type { Kind } from "./kinds";
-import { type Cash, toDecimal } from "./money";
+import { type Cash, toDecimal } from "@mini/sdk/money";
 import { type PageOut, pageOut, siteOf } from "./pricePage";
 
 /** This near, a payment is "soon", and can be marked as paid from a list. */
@@ -44,6 +44,8 @@ export interface BillOut {
   intoSpending?: string;
   /** Its price page, while there is a price to compare. */
   pricePage?: PageOut;
+  /** The web page it was added from. */
+  fromPage?: { url: string; site: string };
 }
 
 /** "March" for a price that changed on the 1st of April, else its last day. */
@@ -83,6 +85,7 @@ export function billOut(b: Bill, cash: Cash, today: string): BillOut {
     ...(after ? { becomes: { amount: money(after.amount), from: dateText(after.from, today) } } : {}),
     ...(cancelled ? { cancelledOn: off } : {}), ...(b.spend && b.manual === undefined ? { intoSpending: b.spend } : {}),
     ...(b.page && hasPrice(b, today) ? { pricePage: pageOut(b.page, costsOf(b, cash, today)) } : {}),
+    ...(b.from ? { fromPage: { url: b.from, site: siteOf(b.from) } } : {}),
   };
 }
 

@@ -2,6 +2,7 @@ import { Banner, Button, EmptyPanel, Icon, IconButton, MenuItem, MenuSep, Select
 import { useCallback, useEffect, useReducer, useRef, useState } from "preact/hooks";
 import { labelOf, nameFor } from "../core/address";
 import { looksLikeCurl, writeCurl } from "../core/curl";
+import { statusWords } from "../core/checks";
 import { plainOptions } from "../core/request";
 import { type Outcome, list } from "../core/run";
 import type { Answer, Req } from "../core/types";
@@ -19,7 +20,7 @@ import { type Panel, RequestBar } from "./RequestBar";
 import { RowBar } from "./Rows";
 import { RunView } from "./RunView";
 import { Side } from "./Side";
-import { More, useWidth } from "./parts";
+import { More, useCame, useWidth } from "./parts";
 
 type Open = { kind: "values" } | { kind: "file" } | { kind: "save"; id: string } | { kind: "pages"; to?: string } | null;
 
@@ -81,12 +82,14 @@ export function App({ m }: { m: Tests }) {
 
 function RequestView({ m, req, outcome, side, dialogs }: { m: Tests; req: Req; outcome?: Outcome; side: boolean; dialogs: { values: () => void } }) {
   const at = m.find(req.id), [panel, setPanel] = useState<Panel | null>(null), [fresh, setFresh] = useState<string | undefined>(), { values } = m.state;
+  const answered = outcome?.answer ? (outcome as Outcome & { answer: Answer }) : undefined, sending = m.state.sending[req.id] !== undefined;
+  const good = answered ? req.checks.filter((c) => answered.checks.find((r) => r.id === c.id)?.ok).length : 0, bad = req.checks.length - good;
+  const said = useCame(sending, answered?.answer, answered ? `Answer: ${answered.answer.status} ${statusWords(answered.answer.status)}.${!req.checks.length ? "" : bad ? ` ${bad} of ${req.checks.length} ${req.checks.length === 1 ? "check" : "checks"} failed.` : " Every check holds."}` : "");
   if (!at) return null;
   const draft = at.set.id === DRAFT, uses = namesOfAll(at.set).length > 0 || values.sets.some((s) => s.values.length) || Object.keys(m.state.kept).length > 0;
   // Whoever filled it in may have named a value of the person's, so the ones that would really go are said.
   const sends = draft ? namesOfAll(at.set).filter((n) => m.look(n)) : [], notes = draft ? m.state.notes[req.id] ?? [] : [];
   const copy = async () => { try { await m.host.copy(writeCurl(req, m.look)); m.say("Copied as curl, with a gap where a key goes"); } catch (e) { m.say(explain(e), undefined, true); } };
-  const answered = outcome?.answer ? (outcome as Outcome & { answer: Answer }) : undefined, sending = m.state.sending[req.id] !== undefined;
   // Nothing was ever sent from this collection, and nothing is there to hold yet.
   const first = !outcome && !Object.keys(m.state.books[at.set.id]?.last ?? {}).length && at.set.requests.every((r) => !r.checks.length && !r.keeps.length && !m.state.outcomes[r.id]);
   const checks = <Checks m={m} req={req} outcome={outcome} fresh={fresh} onFresh={setFresh} />;
@@ -103,6 +106,7 @@ function RequestView({ m, req, outcome, side, dialogs }: { m: Tests; req: Req; o
           {plainOptions(req.options) && <MenuItem icon="sliders" onClick={() => { close(); setPanel("options"); }}>Options</MenuItem>}
           {!draft && <><MenuSep /><MenuItem icon="trash" danger onClick={() => { close(); m.remove(req.id); }}>Delete</MenuItem></>}
         </>}</More>
+        <p class="sr-only" role="status">{said}</p>
       </header>
       <RowBar m={m} />
       {draft && <Banner tone="info" icon="edit" title="Filled in for you." action={<><Button size="sm" onClick={() => m.dropDraft()}>Discard</Button><Button size="sm" onClick={() => m.keepDraft()}>Save it</Button></>}>Look it over before you send it. {sends.length ? `It would send your ${list(sends)}. ` : ""}Nothing was sent or saved.{notes.length > 0 && <ul class="ts-notes">{notes.map((n) => <li key={n}>{n}</li>)}</ul>}</Banner>}

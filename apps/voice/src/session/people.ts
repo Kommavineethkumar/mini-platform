@@ -8,7 +8,7 @@ const PEOPLE = "teamboard.project.people.v1";
 /** Null without Board, or when it cannot say. */
 export async function askPeople(mini: Pick<Mini, "actions" | "invoke">, me: string): Promise<Person[] | null> {
   try {
-    const all = await mini.actions.list();
+    const all = await mini.actions.list({ ids: [PEOPLE] });
     if (!Array.isArray(all) || !all.some((a: { id?: unknown }) => a?.id === PEOPLE)) return null;
     const r = await mini.invoke(PEOPLE, {});
     return r.status === "ok" ? readPeople(r.output, me) : null;

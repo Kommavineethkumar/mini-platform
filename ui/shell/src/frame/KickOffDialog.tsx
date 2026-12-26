@@ -1,5 +1,6 @@
 // Kick off a project (docs/design/project-starters.md): what it is for, by when it should be done, and a first meeting when everybody in it is
 // free. For those who look after it. Nothing is chosen beforehand and nothing changes until the button; the notice takes it back.
+import * as MINI from "@mini/types/appIds";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Dialog, Empty, ErrorNote, Field, Radio, Segmented, Skeleton, TextArea } from "@mini/kit";
 import type { CollabScope } from "@mini/types";
@@ -16,7 +17,7 @@ import { since } from "./KickOffCard";
 import "./firstDay.css";
 
 /** Where a meeting can be held in Mini itself. */
-const MEETS_IN = "dev.mini.creative";
+const MEETS_IN = MINI.creative;
 const LENGTHS = [{ value: "30", label: "30 minutes" }, { value: "60", label: "1 hour" }] as const;
 
 export function KickOffDialog() {

@@ -120,6 +120,22 @@ describe("sharing a group", () => {
     expect(show.mock.calls.every(([x]) => x === null)).toBe(true);
   });
 
+  it("never tells the team where the group's links came from, or which tab was opened for which", async () => {
+    await trip();
+    const from = { appId: "dev.mini.notes", view: "main", params: { noteId: "n_private" }, title: "Surprise for Ben", pages: { k1: "a" } };
+    await act(async () => { await dispatch({ type: "setGroupFrom", id: "gtrip", from }); await wait(); });
+    await share();
+    expect(need(dialog()).textContent).not.toContain("Surprise");
+    await press("Share 2 pages", dialog() ?? undefined);
+    await act(async () => { await open("later", { group: "gtrip" }); await wait(); });
+    await share();
+    await press("Share 1 page", dialog() ?? undefined);
+    expect(entries.size).toBe(4);
+    for (const e of entries.values()) expect(Object.keys(e.value).sort()).toEqual(e.id.startsWith("g:") ? ["at", "by", "name", "v"] : ["at", "by", "title", "url", "v"]);
+    expect(JSON.stringify([...entries.values()])).not.toMatch(/n_private|Surprise|dev\.mini\.notes|"from"|"pages"/);
+    expect(tabs.value.groups.find((g) => g.id === "gtrip")).toMatchObject({ team: expect.any(Array), from });
+  });
+
   it("leaves out what is unticked, and keeps a page opened later to the person until they share it", async () => {
     await trip();
     await share();

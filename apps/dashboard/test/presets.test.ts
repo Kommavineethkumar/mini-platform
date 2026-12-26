@@ -172,14 +172,14 @@ describe("Store: presets and the Today briefing", () => {
     s.dispose();
   });
 
-  it("never changes a dashboard the organization fixed", async () => {
+  it("never changes a dashboard the organisation fixed", async () => {
     const s = new Store({ host: host(ALL, { orgConfig: async () => ({ values: { layout: { items: ["builtin:clock"] }, layoutMode: "fixed" } }) }), kv: memory() });
     await s.load();
     expect(s.fixed.value).toBe(true);
     const before = s.doc.value;
     s.applyPreset("today"); s.addCommandCenter(); s.applyPreset("minimal");
     expect(s.doc.value).toBe(before);
-    expect(s.toastText.value).toContain("Your organization sets this dashboard");
+    expect(s.toastText.value).toContain("Your organisation sets this dashboard");
     s.dispose();
   });
 

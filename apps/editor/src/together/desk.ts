@@ -5,7 +5,7 @@ import type { Text } from "@codemirror/state";
 import { type CollabScope, type MiniCollab, mini } from "@mini/sdk";
 import { mayHaveComments, mayHoldSecret } from "../comments/policy";
 import { basename } from "../paths";
-import { didShared, nameShared } from "../sharedItem";
+import { didShared, goneShared, nameShared } from "../sharedItem";
 import { between, bytesOf } from "./copy";
 import { firstRows, textNow } from "./engine";
 import { lostWords, type Note, Notes } from "./keep";
@@ -421,6 +421,7 @@ export class Desk {
   }
   /** Not shared any more from now on. What is in the shared space goes now, or as soon as that can be done. */
   private end(id: string): void {
+    goneShared(KEY + id);
     delete this.kept.files[id];
     if (!this.kept.ending.includes(id)) this.kept.ending.push(id);
     void this.keep();

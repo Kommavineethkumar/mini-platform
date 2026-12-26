@@ -20,7 +20,7 @@ describe("Labs: Notes on a video setting", () => {
   });
   it("gives no agent, widget or other app a way to the notes", async () => {
     const all = JSON.stringify({ ...(manifest as object), settings: undefined }); for (const k of [KV.videoNotes, KV.videoNotesPage]) expect(all).not.toContain(k);
-    expect((manifest as { actions: { id: string; output?: { properties?: object } }[] }).actions.filter((a) => a.id.includes("video")).map((a) => [a.id, Object.keys(a.output?.properties ?? {})])).toEqual([["browser.video.notes.v1", ["ok"]]]);
+    expect((manifest as { actions: { id: string; output?: { properties?: object } }[] }).actions.filter((a) => a.id.includes("video")).map((a) => [a.id, a.output?.properties])).toEqual([["browser.video.notes.v1", { ok: { type: "boolean" }, message: { type: "string", maxLength: 0 } }]]);
     const { readdirSync, readFileSync } = await import("node:fs"), { join } = await import("node:path");
     const files = readdirSync(import.meta.dirname, { recursive: true, encoding: "utf8" }).filter((f) => /\.tsx?$/.test(f) && !/\.test\.tsx?$/.test(f));
     const users = files.filter((f) => /KV\.videoNotes|browser\.videoNotes/.test(readFileSync(join(import.meta.dirname, f), "utf8"))).map((f) => f.replaceAll("\\", "/")).sort();

@@ -18,8 +18,7 @@ import { startingList, type SiteSearchList } from "../core/siteSearch";
 import { KV } from "../core/types";
 import { toasts } from "../live";
 
-// biome-ignore lint/suspicious/noExplicitAny: a band command's input and answer are whatever that command takes
-const handlers = new Map<string, (input: any) => any>();
+const handlers = new Map<string, (input: unknown) => unknown>();
 let root: HTMLElement;
 let spy: { mockRestore(): void };
 const wait = (ms = 40) => new Promise((r) => setTimeout(r, ms));

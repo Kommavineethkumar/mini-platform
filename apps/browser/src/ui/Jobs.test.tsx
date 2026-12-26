@@ -22,6 +22,8 @@ const onOpen = vi.fn(), onShowTab = vi.fn(), onAll = vi.fn();
 const strip = () => act(async () => { render(h(JobStrip, { onOpen, onShowTab, onAll }), root); await wait(20); });
 const page = () => act(async () => { render(h(AnswersPage, { onOpen, onShowTab }), root); await wait(20); });
 const labels = () => [...root.querySelectorAll("button")].map((b) => b.getAttribute("aria-label") ?? b.textContent?.trim());
+/** A row of the menu that is open. */
+const choose = (label: string) => act(async () => { need([...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((x) => x.textContent?.trim() === label), label).click(); await wait(); });
 const press = async (label: string) => {
   const b = need([...root.querySelectorAll<HTMLButtonElement>("button")].find((x) => (x.getAttribute("aria-label") ?? x.textContent?.trim()) === label), label);
   await act(async () => { b.focus(); b.click(); await wait(); });
@@ -83,6 +85,25 @@ describe("the card under the page", () => {
     expect((await stored())[0]).toMatchObject({ id: "hours", state: "done", seen: true });
   });
 
+  it("hands the keyboard on when the last card is put away", async () => {
+    await seed(done("hours"));
+    const onAway = vi.fn();
+    await act(async () => { render(h(JobStrip, { onOpen, onShowTab, onAll, onAway }), root); await wait(20); });
+    await press("Put this away. It stays in Answers");
+    expect(onAway).toHaveBeenCalledOnce();
+  });
+
+  it("makes a long answer, which scrolls in the card, a stop for the keyboard, and a short one none", async () => {
+    const tall = vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(900);
+    await seed(done("hours"));
+    await strip();
+    expect(root.querySelector(".job-answer")?.getAttribute("tabindex")).toBe("0");
+    expect(root.querySelector(".job-answer")?.getAttribute("aria-label")).toBe("Answer");
+    tall.mockReturnValue(0);
+    await act(async () => { render(null, root); }); await strip();
+    expect(root.querySelector(".job-answer")?.hasAttribute("tabindex")).toBe(false);
+  });
+
   it("says why a job failed and offers it again", async () => {
     await seed(job("hours", { state: "failed", endedAt: Date.now(), problem: "The site did not answer." }));
     await strip();
@@ -111,15 +132,16 @@ describe("the Answers page", () => {
     await page();
     expect([...root.querySelectorAll(".job-item h2")].map((e) => e.textContent)).toEqual(["find b", "find a", "find c"]);
     expect(root.textContent).toContain("Stopped");
-    await press("Remove the answer to find b");
+    await press("More for find b");
+    await choose("Remove");
     expect((await stored()).map((j) => j.id)).toEqual(["a", "c"]);
-    expect(document.activeElement?.getAttribute("aria-label")).toBe("Remove the answer to find a");
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("More for find a");
   });
 
   it("offers no way to remove one under way", async () => {
     await seed(job("a"));
     await page();
-    expect(labels()).toEqual(["Stop"]);
+    expect(labels()).toEqual(["Get one thing from a page", "Stop"]);
     expect(jobs.value).toHaveLength(1);
   });
 });

@@ -1,6 +1,8 @@
 /** Pure domain logic. Imported rows keep all original fields, including fields Capital does not understand. */
 export const categories = ["Learning", "Artifact Creation", "Opportunity Development", "Automation & Leverage", "Work & Domain Depth", "Reflection & Optimization"] as const;
 export type Category = typeof categories[number];
+/** What an hour is until the person says otherwise: most are, and a page of "Learning" would say something nobody chose. */
+export const USUAL_CATEGORY: Category = "Work & Domain Depth";
 /** What a person reads for each. The names above are what is kept, exported and given by agents, so those never change. */
 const CATEGORY_NAMES: Record<string, string> = {
   Learning: "Learning", "Artifact Creation": "Making things", "Opportunity Development": "Finding new work",
@@ -33,14 +35,14 @@ function object(value: unknown): value is Record<string, unknown> {
 
 /** Validate the complete envelope before persisting anything; never silently drop malformed rows. */
 export function parseBackup(value: unknown): Backup {
-  if (!object(value) || value.version !== 1) throw new Error("Unsupported Capital backup version.");
+  if (!object(value) || value.version !== 1) throw Object.assign(new Error("Unsupported Capital backup version."), { code: "invalid_input" });
   for (const name of ["hours", "backlog", "tasks"] as const) {
     const rows = value[name];
     if (!Array.isArray(rows) || rows.some((row) => !object(row) || typeof row.id !== "string" || !row.id)) {
-      throw new Error(`Invalid ${name} in Capital backup.`);
+      throw Object.assign(new Error(`Invalid ${name} in Capital backup.`), { code: "invalid_input" });
     }
     const ids = rows.map((row: Row) => row.id);
-    if (new Set(ids).size !== ids.length) throw new Error(`Duplicate ${name} IDs in Capital backup.`);
+    if (new Set(ids).size !== ids.length) throw Object.assign(new Error(`Duplicate ${name} IDs in Capital backup.`), { code: "invalid_input" });
   }
   // The checks above validate the envelope and every row without altering unknown fields.
   return value as Backup;
@@ -61,9 +63,9 @@ export interface Weekly {
 
 /** Inclusive seven local calendar days, ending on `today` (YYYY-MM-DD). */
 export function weeklyAnalytics(hours: Row[], today: string): Weekly {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(today)) throw new Error("Expected a calendar date.");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(today)) throw Object.assign(new Error("Expected a calendar date."), { code: "invalid_input" });
   const date = new Date(`${today}T00:00:00Z`);
-  if (!Number.isFinite(date.getTime()) || date.toISOString().slice(0, 10) !== today) throw new Error("Expected a valid calendar date.");
+  if (!Number.isFinite(date.getTime()) || date.toISOString().slice(0, 10) !== today) throw Object.assign(new Error("Expected a valid calendar date."), { code: "invalid_input" });
   date.setUTCDate(date.getUTCDate() - 6);
   const cutoff = date.toISOString().slice(0, 10);
   const days: { date: string; hours: number; leverage: number }[] = new Array(7);
@@ -87,7 +89,7 @@ export function weeklyAnalytics(hours: Row[], today: string): Weekly {
   const timeBands = { morning: 0, afternoon: 0, evening: 0 };
   let count = 0, sum = 0, scored = 0, outputCount = 0, interruptions = 0, reactive = 0;
   for (let i = 0; i < hours.length; i++) {
-    const h = hours[i]!;
+    const h = hours[i];
     if (h.status !== "completed" || typeof h.date !== "string" || h.date < cutoff || h.date > today) continue;
     count++;
     const bucket = dayMap.get(h.date);
@@ -95,7 +97,7 @@ export function weeklyAnalytics(hours: Row[], today: string): Weekly {
       bucket.hours++;
       if (typeof h.score === "number" && h.score >= 4) bucket.leverage++;
     }
-    if (typeof h.category === "string" && Object.hasOwn(categoryCounts, h.category)) categoryCounts[h.category]!++;
+    if (typeof h.category === "string" && Object.hasOwn(categoryCounts, h.category)) categoryCounts[h.category]++;
     if (h.workMode === "human" || h.workMode === "agent" || h.workMode === "oversight") modes[h.workMode]++;
     if (typeof h.startTime === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(h.startTime)) {
       const hour = Number(h.startTime.slice(0, 2));
@@ -109,8 +111,8 @@ export function weeklyAnalytics(hours: Row[], today: string): Weekly {
   }
   let strongest: Category = categories[0];
   for (let i = 1; i < categories.length; i++) {
-    const c = categories[i]!;
-    if (categoryCounts[c]! > categoryCounts[strongest]!) strongest = c;
+    const c = categories[i];
+    if (categoryCounts[c] > categoryCounts[strongest]) strongest = c;
   }
   const recommendation = count < 3
     ? `Close ${3 - count} more ${count === 2 ? "hour" : "hours"} and a suggestion for your next one shows here.`
@@ -131,8 +133,8 @@ export const namesFrequent = (recommendation: string): boolean => recommendation
 export function hoursCsv(hours: Row[]): string {
   const fieldSet = new Set<string>();
   for (let i = 0; i < hours.length; i++) {
-    for (const key in hours[i]!) {
-      if (Object.hasOwn(hours[i]!, key)) fieldSet.add(key);
+    for (const key in hours[i]) {
+      if (Object.hasOwn(hours[i], key)) fieldSet.add(key);
     }
   }
   const fields = [...fieldSet];
@@ -143,9 +145,9 @@ export function hoursCsv(hours: Row[]): string {
   const lines: string[] = new Array(hours.length + 1);
   lines[0] = fields.map(cell).join(",");
   for (let i = 0; i < hours.length; i++) {
-    const row = hours[i]!;
+    const row = hours[i];
     const cols: string[] = new Array(fields.length);
-    for (let j = 0; j < fields.length; j++) cols[j] = cell(row[fields[j]!]);
+    for (let j = 0; j < fields.length; j++) cols[j] = cell(row[fields[j]]);
     lines[i + 1] = cols.join(",");
   }
   return lines.join("\r\n");

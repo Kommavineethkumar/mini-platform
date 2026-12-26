@@ -146,7 +146,7 @@ pub fn write_private(path: &Path, bytes: &[u8], force: bool) -> Result<()> {
     f.write_all(bytes).and_then(|()| f.sync_all()).inspect_err(|_| drop(std::fs::remove_file(path))).with_context(cannot)
 }
 
-/// `mini backup --out FILE.minibackup [--no-vault] [secret flags] [--force] [--profile DIR]`
+/// `mini backup --out FILE.minibackup [--no-vault] [--no-pictures] [secret flags] [--force] [--profile DIR]`
 /// `mini backup --status`: how the automatic backups are doing. They are set up in the Mini window only.
 fn automatic(profile: Option<PathBuf>) -> Result<()> {
     let (status, r) = Client::from_profile(profile)?.send("GET", "/api/v1/data/backup/auto", None)?;
@@ -162,7 +162,7 @@ fn automatic_text(r: &Value, now: i64) -> String {
         return "Mini is locked. Unlock it to see its automatic backups.".into();
     }
     if r["on"] != true {
-        return "Automatic backups are off. Turn them on in Settings, Privacy and data.".into();
+        return "Automatic backups are off. Turn them on in Settings › Privacy and security › Privacy and data.".into();
     }
     let text = |v: &Value| v.as_str().unwrap_or_default().to_string();
     let mut lines = vec![format!("Automatic backups are on, every {}, in {}.", text(&r["every"]), text(&r["folder"]))];
@@ -190,7 +190,7 @@ fn ago(ms: i64) -> String {
 }
 
 pub fn backup(mut p: lexopt::Parser) -> Result<()> {
-    let (mut out, mut profile, mut force, mut vault, mut status) = (None::<PathBuf>, None, false, true, false);
+    let (mut out, mut profile, mut force, mut vault, mut pictures, mut status) = (None::<PathBuf>, None, false, true, true, false);
     let mut sf = SecretFlags::default();
     while let Some(arg) = p.next()? {
         match arg {
@@ -202,6 +202,7 @@ pub fn backup(mut p: lexopt::Parser) -> Result<()> {
             Long("out") | Short('o') => out = Some(p.value()?.into()),
             Long("force") => force = true,
             Long("no-vault") => vault = false,
+            Long("no-pictures") => pictures = false,
             Long("status") => status = true,
             other => return Err(other.unexpected().into()),
         }
@@ -216,18 +217,19 @@ pub fn backup(mut p: lexopt::Parser) -> Result<()> {
     let (field, secret) = sf.resolve(None, true)?;
     let client = Client::from_profile(profile)?;
     eprintln!("Waiting for your approval in the Mini window...");
-    let (status, r) = client.send("POST", "/api/v1/data/backup", Some(&json!({ field: secret, "includeVault": vault, "waitMs": WAIT_MS })))?;
+    let (status, r) = client.send("POST", "/api/v1/data/backup", Some(&json!({ field: secret, "includeVault": vault, "includePictures": pictures, "waitMs": WAIT_MS })))?;
     match status {
         200 => {
             let bytes = base64::engine::general_purpose::STANDARD.decode(r["file"].as_str().ok_or_else(|| anyhow!("the host sent no file"))?).context("the host sent a damaged file")?;
             write_private(&out, &bytes, force)?;
             let c = &r["counts"];
             eprintln!(
-                "Saved {} ({} bytes): {} items, {} history entries{}. Keep the {} safe: without it the backup cannot be opened.",
+                "Saved {} ({} bytes): {} items, {} history entries, {} pictures{}. Keep the {} safe: without it the backup cannot be opened.",
                 out.display(),
                 bytes.len(),
                 c["kv"].as_i64().unwrap_or(0),
                 c["history"].as_i64().unwrap_or(0),
+                c["files"].as_i64().unwrap_or(0),
                 if vault { format!(", {} vault items", c["vault"].as_i64().unwrap_or(0)) } else { String::new() },
                 if field == "recoveryKey" { "recovery key" } else { "passphrase" }
             );
@@ -248,6 +250,8 @@ struct RestoreFlags {
     undo: bool,
     newer: bool,
     without_undo: bool,
+    /// Always its own workspace, also on a new Mini.
+    own_workspace: bool,
     apps: Vec<String>,
 }
 
@@ -262,6 +266,8 @@ impl RestoreFlags {
         if self.without_undo {
             b.insert("withoutWayBack".into(), json!(true));
         }
+        // On a new Mini the backup comes into the workspace that is there, so there are not two called Personal.
+        b.insert("into".into(), json!(if self.own_workspace { "own" } else { "auto" }));
         if !self.apps.is_empty() {
             // Choosing apps means those apps and nothing else.
             b.insert("apps".into(), json!(self.apps));
@@ -271,7 +277,7 @@ impl RestoreFlags {
     }
 }
 
-/// `mini restore FILE.minibackup [--look] [--app ID]... [--newer] [--without-undo] [secret flags] [--profile DIR]`, or
+/// `mini restore FILE.minibackup [--look] [--app ID]... [--newer] [--without-undo] [--own-workspace] [secret flags] [--profile DIR]`, or
 /// `mini restore --undo [--profile DIR]`
 pub fn restore(mut p: lexopt::Parser) -> Result<()> {
     let (mut file, mut profile) = (None::<PathBuf>, None);
@@ -288,13 +294,14 @@ pub fn restore(mut p: lexopt::Parser) -> Result<()> {
             Long("undo") => flags.undo = true,
             Long("newer") => flags.newer = true,
             Long("without-undo") => flags.without_undo = true,
+            Long("own-workspace") => flags.own_workspace = true,
             Long("app") => flags.apps.push(p.value()?.string()?),
             Value(v) if file.is_none() => file = Some(v.into()),
             other => return Err(other.unexpected().into()),
         }
     }
     if flags.undo {
-        if file.is_some() || flags.look || !flags.body().is_empty() {
+        if file.is_some() || flags.look || flags.newer || flags.without_undo || flags.own_workspace || !flags.apps.is_empty() {
             bail!("--undo takes back the last restore, so it goes alone\n\n{USAGE}");
         }
         return undo_restore(&Client::from_profile(profile)?);
@@ -310,7 +317,10 @@ pub fn restore(mut p: lexopt::Parser) -> Result<()> {
         bail!("{}", error_text(&info));
     }
     let (field, secret) = sf.resolve(info["wrap"].as_str(), false)?;
-    let mut body = if flags.look { serde_json::Map::new() } else { flags.body() };
+    let mut body = flags.body();
+    if flags.look {
+        body.retain(|k, _| k == "into");
+    }
     body.insert("file".into(), json!(encoded));
     body.insert(field.into(), json!(secret));
     body.insert("waitMs".into(), json!(WAIT_MS));
@@ -368,7 +378,7 @@ fn look_text(seen: &serde_json::Value) -> String {
             n(&a["backupNewer"])
         );
     }
-    for (key, name) in [("workspaces", "Workspaces"), ("history", "Browsing history"), ("activity", "Activity"), ("requests", "Requests"), ("vault", "Vault")] {
+    for (key, name) in [("workspaces", "Workspaces"), ("history", "Browsing history"), ("activity", "Activity"), ("requests", "Requests"), ("skills", "Your own skills"), ("pictures", "Pictures"), ("vault", "Vault")] {
         let v = &seen[key];
         if v["locked"] == true {
             let _ = writeln!(out, "{name}: {} in the backup (the vault here is locked)", n(&v["count"]));
@@ -376,8 +386,28 @@ fn look_text(seen: &serde_json::Value) -> String {
             let _ = writeln!(out, "{name}: {} to add, {} here already", n(&v["add"]), n(&v["here"]));
         }
     }
+    let s = &seen["settings"];
+    if s.is_object() {
+        let differ = if s["replace"] == true { "taken from the backup, because this Mini is new" } else { "set differently here, and they stay" };
+        let _ = writeln!(out, "Settings: {} to add, {} the same, {} {differ}", n(&s["add"]), n(&s["same"]), n(&s["differ"]));
+    }
+    if seen["place"]["into"] == "here" {
+        let _ = writeln!(out, "It goes into {}, the workspace you are in. For a workspace of its own, add --own-workspace.", seen["place"]["to"].as_str().unwrap_or("?"));
+    }
+    out.push_str(&missing_text(&seen["missingApps"]));
     for l in seen["leftOut"].as_array().into_iter().flatten() {
         let _ = writeln!(out, "Left out: {}", l["why"].as_str().unwrap_or("?"));
+    }
+    out
+}
+
+/// The apps of a backup that are not here: a restore never installs one.
+fn missing_text(apps: &serde_json::Value) -> String {
+    use std::fmt::Write;
+    let mut out = String::new();
+    for a in apps.as_array().into_iter().flatten() {
+        let how = if a["add"] == true { "add it from the Library in the Mini window" } else { "it did not come from Mini's Library, so get it again where you got it" };
+        let _ = writeln!(out, "Not here: {} ({}); {how}", a["name"].as_str().unwrap_or("?"), a["id"].as_str().unwrap_or("?"));
     }
     out
 }
@@ -412,6 +442,13 @@ fn restored_text(rep: &serde_json::Value, newer: bool) -> String {
             let _ = writeln!(out, "{kept} items differ from the backup and stay as they are here. To take the newer of the two, restore again with --newer.");
         }
     }
+    if n("settings") + n("pictures") + n("skills") > 0 {
+        let _ = writeln!(out, "Also {} settings, {} pictures and {} of your own skills.", n("settings"), n("pictures"), n("skills"));
+    }
+    if let Some(name) = rep["into"]["name"].as_str() {
+        let _ = writeln!(out, "It is in {name}, the workspace you are in.");
+    }
+    out.push_str(&missing_text(&rep["missingApps"]));
     for l in rep["kv"]["appsLeftOut"].as_array().into_iter().flatten() {
         let _ = writeln!(out, "Left out: {}", l["why"].as_str().unwrap_or("?"));
     }
@@ -446,9 +483,10 @@ mod tests {
 
     #[test]
     fn a_plain_restore_sends_no_choices_and_each_flag_sends_its_own() {
-        assert!(RestoreFlags::default().body().is_empty(), "the host's defaults are the safe ones");
+        assert_eq!(serde_json::Value::Object(RestoreFlags::default().body()), json!({ "into": "auto" }), "the host's defaults are the safe ones");
+        assert_eq!(RestoreFlags { own_workspace: true, ..Default::default() }.body()["into"], "own");
         let f = RestoreFlags { newer: true, without_undo: true, apps: vec!["dev.mini.notes".into()], ..Default::default() };
-        assert_eq!(serde_json::Value::Object(f.body()), json!({ "whenDifferent": "newer", "withoutWayBack": true, "apps": ["dev.mini.notes"], "sections": ["kv"] }));
+        assert_eq!(serde_json::Value::Object(f.body()), json!({ "whenDifferent": "newer", "withoutWayBack": true, "into": "auto", "apps": ["dev.mini.notes"], "sections": ["kv"] }));
     }
 
     #[test]

@@ -64,6 +64,13 @@ beforeEach(() => {
 afterEach(() => { render(null, root); root.remove(); document.body.innerHTML = ""; A.resetAskAuthForTests(); D.resetAskDialogForTests(); Live.prompts.value = []; });
 
 describe("a site's sign-in on the person's own tab", () => {
+  it("keeps the spoken line in the dialog, empty until there is something to say", async () => {
+    await show(auth());
+    const line = document.querySelector('.br-dialog-status[role="status"]');
+    expect(line).not.toBeNull();
+    expect(line?.childNodes.length).toBe(0); // styles.css gives an empty one no row
+  });
+
   it("names the control just used, looked for without drawing", async () => {
     pressed = { name: "Open report" };
     const p = auth();

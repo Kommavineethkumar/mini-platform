@@ -139,7 +139,7 @@ describe("text that looks like what it means", () => {
     await flip(false); expect(layer()).toBeNull(); expect(isLive()).toBe(false);
     await flip(true); agrees();
     render(null, host);
-    await open(true, "viewer");
+    await open(true, "viewer"); await mode("Write");
     expect(box().readOnly).toBe(true); agrees();
   });
 

@@ -9,6 +9,9 @@ import { CURRENT_REVISION, revisionTimeline, type NoteView, type RevisionView } 
 import type { NotePast } from "../past/useNotePast";
 import type { NotesRefs, SaveState, Sel } from "./types";
 
+/** The button after a restore. Not "Undo": the message comes back by its button's words, and "Undo" there takes back a delete. */
+export const UNDO_RESTORE = "Undo restore";
+
 export function useNoteHistory(
   { selRef, workspace, navigation, pending }: NotesRefs,
   { sel, selId, current, draft, save, heldNamed, flush, upsert, batonSaved, setDraft, setSave, setSaveErr, setError, shared }: {
@@ -37,6 +40,8 @@ export function useNoteHistory(
   const setRevSel = (id: string) => { currentRevision.current = id; paintRevSel(id); };
   const [restoring, setRestoring] = useState(false);
   const restoringRevision = useRef(false);
+  /** The last restore, as long as it can be taken back: the words it replaced, and when the note was written with the restored ones. */
+  const lastRestore = useRef<{ id: string; ws: string | undefined; before: string; at: number }>();
   const loadRevisions = useCallback(async (id: string) => {
     const ws = workspace.current;
     if (ws !== mini.context?.workspace || selRef.current.kind !== "note" || selRef.current.id !== id) return;
@@ -103,6 +108,7 @@ export function useNoteHistory(
       if (note?.id !== id || note.text !== reviewed.text) {
         throw new Error("Notes could not confirm this restore. Check the note before trying again.");
       }
+      lastRestore.current = draft === note.text ? undefined : { id, ws, before: draft, at: note.updatedAt };
       upsert(note, true); // a more recent save may have finished while the restore reply was pending
       if (!sameNote()) return;
       batonSaved(id, note.text);
@@ -111,8 +117,32 @@ export function useNoteHistory(
       }
       if (currentOffer()) setRevSel(CURRENT_REVISION);
       await loadRevisions(id);
-      if (sameNote()) mini.ui.toast("Earlier version restored");
+      if (sameNote()) mini.ui.toast("Earlier version restored", lastRestore.current && UNDO_RESTORE);
     } catch (e) { if (sameNote()) setError(explain(e)); }
+    finally { restoringRevision.current = false; setRestoring(false); }
+  };
+  /** The words a restore replaced are a version of their own, so they are brought back like one. A note changed since is left alone. */
+  const undoRestore = async () => {
+    const last = lastRestore.current;
+    if (!last || restoringRevision.current || last.ws !== workspace.current || last.ws !== mini.context?.workspace) return;
+    lastRestore.current = undefined;
+    const open = () => last.ws === workspace.current && selRef.current.kind === "note" && selRef.current.id === last.id;
+    restoringRevision.current = true;
+    setRestoring(true);
+    setError(null);
+    try {
+      if (open() && !await flush()) return;
+      const kept = (await api.revisions(last.id)).find((r) => r.text === last.before);
+      if (!kept) throw new Error("The words from before are no longer kept.");
+      const note = await api.restoreRevision(last.id, kept.id, last.ws, last.at);
+      if (last.ws !== workspace.current || last.ws !== mini.context?.workspace) return;
+      upsert(note, true);
+      if (!open()) return;
+      batonSaved(last.id, note.text);
+      if (pending.current === null) { setDraft(note.text); setSave("saved"); setSaveErr(null); }
+      if (historyView.current.open) { setRevSel(CURRENT_REVISION); await loadRevisions(last.id); }
+      mini.ui.toast("Your version is back");
+    } catch (e) { if (last.ws === workspace.current) setError(explain(e)); }
     finally { restoringRevision.current = false; setRestoring(false); }
   };
   // Worked out only while History is open: the list is not drawn otherwise.
@@ -121,7 +151,7 @@ export function useNoteHistory(
     [historyOpen, team ? team.revisions.map((r) => r.id).join() + (team.by ?? "") : revisions, draft, current?.updatedAt, heldNamed],
   );
   const previewing = historyOpen ? revisions?.find((r) => r.id === revSel) : undefined;
-  return { shared, noteId: selId, historyOpen, historyView, historyRequest, revisions, historyError, waitingForSave: save === "error" && revisions === null, revSel: previewing ? revSel : CURRENT_REVISION, setRevSel, restoring, loadRevisions, toggleHistory, restoreRevision, timeline, previewing };
+  return { shared, noteId: selId, historyOpen, historyView, historyRequest, revisions, historyError, waitingForSave: save === "error" && revisions === null, revSel: previewing ? revSel : CURRENT_REVISION, setRevSel, restoring, loadRevisions, toggleHistory, restoreRevision, undoRestore, timeline, previewing };
 }
 export type NoteHistory = ReturnType<typeof useNoteHistory>;
 
@@ -147,7 +177,7 @@ export function HistoryPanel({ history: { shared, noteId, historyOpen, historyVi
         : waitingForSave ? <EmptyPanel size="compact" kind="error" title="Save your edits to see earlier versions"
           body="Your unsaved edits are still open. Resolve the save error to load history." />
         : revisions === null ? <div class="history-load" role="status"><Spinner color="currentColor" /> Loading earlier versions…</div>
-        : revisions.length === 0 ? <EmptyPanel size="compact" icon="history" title="No earlier versions yet." body={shared ? `Notes keeps one each time someone in ${shared.place} comes back and changes this note.` : "Notes keeps one each time you come back and change this note, up to 10."} />
+        : revisions.length === 0 ? <EmptyPanel size="compact" icon="history" title="No earlier versions yet" body={shared ? `Notes keeps one each time someone in ${shared.place} comes back and changes this note.` : "Notes keeps one each time you come back and change this note, up to 10."} />
         : <RewindScrubber items={timeline} value={revSel} onChange={setRevSel} onRestore={shared?.fixed ? undefined : (id) => void restoreRevision(id)} label="Note versions" restoreLabel={restoring ? "Restoring…" : "Restore"} />}
       {shared && noteId && !historyError && !!revisions?.length && <SharedFoot shared={shared} noteId={noteId} count={revisions.length} />}
     </section>}</div>

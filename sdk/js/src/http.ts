@@ -50,6 +50,9 @@ export class HostClient {
     };
   }
 
+  /** Close opportunistic relay transport and listeners. */
+  dispose(): void { this.relay.dispose(); }
+
   /**
    * A new token to send a refused call again with, or null. `used` is the token it was sent with. Only for a call the host refused
    * for that token (`refusedToken`): the host says so before it reads anything else of the call, so nothing was done yet and sending
@@ -63,13 +66,21 @@ export class HostClient {
     return this.tok !== used ? this.tok : null;
   }
 
-  /** Low-level request: returns the Response even for non-2xx (the caller decides). Network failures become MiniApiError. */
-  async raw(method: string, path: string, body?: unknown, init: RequestInit = {}): Promise<Response> {
+  private sendRaw(method: string, path: string, body: unknown, init: RequestInit = {}, preSerializedJson?: string): Promise<Response> {
     const headers = this.baseHeaders(init.headers);
+    if (preSerializedJson !== undefined) {
+      headers["Content-Type"] = "application/json";
+      return this.send(path, { ...init, method, headers, body: preSerializedJson });
+    }
     // A `FormData`, `Blob`, bytes or `URLSearchParams` body goes as it is (fetch sets the content type, with the multipart boundary); anything else is JSON.
     const rawBody = isRawBody(body);
     if (body !== undefined && !rawBody) headers["Content-Type"] = "application/json";
     return this.send(path, { ...init, method, headers, body: body === undefined ? undefined : rawBody ? (body as BodyInit) : wireJson(body) });
+  }
+
+  /** Low-level request: returns the Response even for non-2xx (the caller decides). Network failures become MiniApiError. */
+  async raw(method: string, path: string, body?: unknown, init: RequestInit = {}): Promise<Response> {
+    return this.sendRaw(method, path, body, init);
   }
 
   /** `fetch` against the host with the app token added: the escape hatch for responses that are not JSON (downloads, streams, multipart). `path` is a host path such as `/api/v1/status`; a full URL is refused, so the token never leaves the host. */
@@ -104,7 +115,7 @@ export class HostClient {
 
   /** Over Relay's socket where there is one, else `raw`, which looks after a refused token itself. */
   private async json(method: string, path: string, body?: unknown, init?: RequestInit): Promise<RelayJsonResult> {
-    const used = this.tok, go = () => this.relay.requestJson(method, path, body, init, () => this.raw(method, path, body, init));
+    const used = this.tok, go = () => this.relay.requestJson(method, path, body, init, (preJson) => this.sendRaw(method, path, body, init, preJson));
     const r = await go();
     return r.kind === "json" && r.status === 401 && refusedToken(r.body) && (await this.renewed(used)) ? go() : r;
   }

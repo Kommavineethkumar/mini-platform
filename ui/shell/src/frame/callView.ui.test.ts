@@ -200,7 +200,7 @@ describe("top-bar strip while an action runs", () => {
     const badge = must(more.parentElement?.querySelector(".quiet-n"), "the count beside More");
     expect(badge.getAttribute("aria-hidden")).toBe("true");
     const note = must(document.getElementById(must(more.getAttribute("aria-describedby"), "aria-describedby")), "the description");
-    expect(note.textContent).toBe(`${badge.textContent!.replace(/ more$/, "")} actions in this menu`);
+    expect(note.textContent).toBe(`${badge.textContent.replace(/ more$/, "")} actions in this menu`);
   });
 });
 
@@ -211,13 +211,13 @@ describe("More actions menu, lab on", () => {
   const subs = () => [...document.querySelectorAll('[role="menu"] .call-sub')].map((s) => s.textContent);
   const open = async () => { act(() => { btn("more").click(); }); await flush(); };
 
-  it("writes each real action's line under its item while ⌥ is held, and none under Customize or a missing action", async () => {
+  it("writes each real action's line under its item while ⌥ is held, and none under Customise or a missing action", async () => {
     act(() => render(h(TopbarActions, {}), root)); await flush();
     await open();
     expect(subs()).toEqual([]);
     await alt(true);
     expect(subs()).toEqual(["mini call app.new.v1", `mini call app.tag.v1 '{"tag":"red","note":"<note>"}'`]);
-    expect(items()[2]!.querySelector(".call-sub")).toBeNull();
+    expect(items()[2].querySelector(".call-sub")).toBeNull();
     await alt(false);
     expect(subs()).toEqual([]);
   });
@@ -226,10 +226,10 @@ describe("More actions menu, lab on", () => {
     act(() => render(h(TopbarActions, {}), root)); await flush();
     await open();
     await alt(true);
-    act(() => { items()[1]!.focus(); });
-    expect(copyKey(items()[1]!).defaultPrevented).toBe(true);
+    act(() => { items()[1].focus(); });
+    expect(copyKey(items()[1]).defaultPrevented).toBe(true);
     expect(writeText).toHaveBeenLastCalledWith(`mini call app.tag.v1 '{"tag":"red","note":"<note>"}'`);
-    act(() => { items()[0]!.click(); }); await flush();
+    act(() => { items()[0].click(); }); await flush();
     expect(writeText).toHaveBeenLastCalledWith("mini call app.new.v1");
     expect(api.invoke).not.toHaveBeenCalled();
   });
@@ -237,7 +237,7 @@ describe("More actions menu, lab on", () => {
   it("without ⌥ an item runs its action", async () => {
     act(() => render(h(TopbarActions, {}), root)); await flush();
     await open();
-    act(() => { items()[0]!.click(); }); await flush();
+    act(() => { items()[0].click(); }); await flush();
     expect(api.invoke).toHaveBeenCalledWith({ action: "app.new.v1", input: {} });
     expect(writeText).not.toHaveBeenCalled();
   });

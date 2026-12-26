@@ -91,6 +91,12 @@ describe("what is typed on one line", () => {
     expect(read("train to Pisa at 9:30")).toEqual(["09:30", "Train to Pisa"]);
     expect(read("dinner with Ana, 8pm")).toEqual(["20:00", "Dinner with Ana"]);
     expect(read("Uffizi from 9:00 to 11:00, tickets are booked")).toEqual(["09:00", "Uffizi, tickets are booked, until 11:00"]);
+    // One "pm" at the end is meant for both times, unless the start would then come after the end.
+    expect([read("1:00-3pm lunch"), read("Lunch 1:00 to 3:00 pm"), read("11:30-1pm brunch"), read("9:00 to 5pm conference"), read("12:00-1am party")])
+      .toEqual([["13:00", "Lunch, until 15:00"], ["13:00", "Lunch, until 15:00"], ["11:30", "Brunch, until 13:00"], ["09:00", "Conference, until 17:00"], ["00:00", "Party, until 01:00"]]);
+    // "9 - 11 am" is from 9 to 11, however it is spaced. A number that names a place is no time.
+    expect(["9 - 11 am Uffizi", "9-11am Uffizi", "9 to 11.30 am Uffizi", "Uffizi 9 - 11 am", "tea, 5-6pm", "11 - 1 pm museum", "13 - 2 pm lunch", "Room 9 - 11 am tour"].map(read))
+      .toEqual([["09:00", "Uffizi, until 11:00"], ["09:00", "Uffizi, until 11:00"], ["09:00", "Uffizi, until 11:30"], ["09:00", "Uffizi, until 11:00"], ["17:00", "Tea, until 18:00"], ["11:00", "Museum, until 13:00"], ["13:00", "Lunch, until 14:00"], ["11:00", "Room 9 tour"]]);
     for (const s of ["Check out by 11:00", "Bus 9:10 or 9:40", "Boat trip 2:30 hours", "Ticket 9.50 euro", "Hike 5h", "Museum free until 18:00", "Gate 4 closes before 7 am", "Ratio 1:2", "Room 25:00"]) expect(parsePlanLine(s)).toEqual({ text: s });
   });
   it("leaves other numbers alone", () => {

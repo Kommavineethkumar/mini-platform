@@ -69,7 +69,7 @@ describe("Shades: the live line", () => {
     expect(afterword(step({ id: "w", title: "Run command · x", status: "waiting" }))).toBeUndefined();
     expect(afterword(step({ id: "w", title: "Run command · x", status: "running" }))).toBe("Allowed: Run command");
     expect(afterword(step({ id: "w", title: "Run command", status: "ok" }))).toBe("Allowed: Run command");
-    expect(afterword(step({ id: "w", title: "Run command", status: "denied" }))).toBe("Denied: Run command");
+    expect(afterword(step({ id: "w", title: "Run command", status: "denied" }))).toBe("Not allowed: Run command");
     expect(afterword(step({ id: "w", title: "Run command", status: "stopped" }))).toBe("Not answered, the run stopped: Run command");
     expect(afterword(step({ id: "q", status: "ok" }), true)).toBe("Answered");
     expect(afterword(undefined)).toBeUndefined();

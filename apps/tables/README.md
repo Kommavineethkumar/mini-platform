@@ -15,6 +15,7 @@ src/disk.ts       saving over a file and to a new name, with every way that can 
 src/append.ts     rows a log adds at the end of a CSV file while no view is open
 src/asking.ts     what is asked of a sheet: one list of conditions for the table and the question, the chosen group, what is kept of it
 src/asker.ts      plain words to a question: read here first, then by the person's model when that is not sure; hostModel.ts is the model
+src/makeTable.ts   the new table Mini's Agent makes; sourceFile.ts and openSource.ts are its File column and "Open march.pdf" (docs/design/folder-facts.md)
 src/agentAnswers.ts what Mini's Agent may be told of a file, and who else is refused (worker only)
 src/answerFile.ts an answer as a CSV file of its own
 src/keep.ts       what is remembered on this device: recent files with the place left, and changes not saved
@@ -54,6 +55,12 @@ at the right (files up to 1 MB). While the file has changes here that are not sa
 answer says `wait`. With `once`, a row that is at the end already is left out, so a call that is made again adds nothing twice. Text of a page is one
 line and never a formula. Not into .xlsx: Mini's workers cannot open a zip.
 
+**A table that follows a page never undoes the person.** `tables.page.start.v1` makes a CSV file with the table of a web page, and
+`tables.page.update.v1` puts in what changed there since ([page-tables.md](../../docs/design/page-tables.md)). `src/pageMerge.ts` compares the
+page as it was, the page now and the file: a cell is written only while it still says what the page had said, the person's columns, rows and
+order are left alone, and rows that are gone from the page are marked, not removed. When the page is not laid out as before it writes nothing
+and says why. `src/pageLink.ts` keeps the link in `tables:page:<id>`, with the page's last table beside it.
+
 **Tidy up** (`ui/tables/src/tidy/`, no model) looks a table over in short turns: figures that are read as words or that a workbook keeps as text, rows
 that are there twice, one word written in several ways, dates written in several ways, stray spaces, empty rows and columns. Certain things start
 ticked, look-alikes ("Travell") never do, and what can be read two ways (3/4/2026, 1,200 beside 12,50) is told about and left. Codes with noughts in
@@ -74,6 +81,7 @@ stay, and the second one gets theirs back in the line over the table, to put in,
 or typed into a row that was removed. One starts with at most 1,500 rows, 50 columns and 3 MB, and can grow to 1,900 rows (a room holds 2,000 entries
 and 4 MB). The columns are fixed. The rows go to the grid under numbers this page gives them, and the grid keeps the person on their row while
 others come and go (`live` in `ui/tables/src/view/Grid.tsx`). Undo takes back only one's own, and only where nobody wrote since. A viewer looks and copies.
+Rows that anybody removed are kept for 30 days in a room beside the table's own (`@mini/past`): More › "Recently deleted…" brings them back for everyone.
 Whoever shared it, or runs the place, takes it off, with Undo. No question, no model and no action reads one, also not the two that answer the Agent below: they open files only.
 
 **A column that works itself out** ("+" after the headings, or a column's menu) is kept as what it says, never as cells: `Work` in
@@ -96,6 +104,7 @@ when a new question is typed; those of the last question do not. Closing the ans
 | "what percentage of the spending is travel" | that part: 24% | every part of the whole, the one asked about standing out |
 | "the 5 biggest orders" | the rows themselves, in their order | which rows have the same value and did not fit; the table shows the same rows |
 | "categories over 1,000 in total" | 4 of 6 | the ones within the limit; the table leaves the others' rows out |
+| "which item sells best" | that item: Sourdough loaf | what it comes to, of the whole, and every item in that order; those that come to the same are all named |
 | "March against April" | $924.69 less | both months side by side; says so when one of them is not over yet |
 | "average spend per month" | the average, and over how many months | each month, with the average as a line across them |
 | "orders per day of the week", "newest first" | the figure for all of it | a list: days of the week do not run on, and time turned round is no chart |
@@ -128,5 +137,7 @@ chat keeps the answer and its step. `private: true` on both keeps the run out of
 chats, and the rows go to the model for that one question only (`apps/agent/src/core/one-question.ts`). The file as saved is what counts, up to 4 MB, and at most as many cells as
 a worker's memory holds. `open` in the answer is what `desk.openAt()` takes, so a press under the Agent's answer shows it here with its rows.
 
-**The Agent cannot change a table through this app.** Do not add an action that does, or give these two a wider door, without the person's word.
-`tables.append.v1`, `tables.create.v1` and `tables.files.v1` refuse an agent, a run and every app but the Browser (`forLog` in `worker.ts`).
+**The Agent may make a new table, and never change one** (the person's words, 25 December 2026: "Yes, new tables only"). `tables.make.v1` (`makeTable.ts`)
+writes one new CSV file with all its rows, for Mini's Agent alone; a taken name gets a number. Do not add an action that changes, adds to or removes a
+table for an agent, or give the two above a wider door, without the person's word.
+`tables.append.v1`, `tables.create.v1`, `tables.files.v1` and the `tables.page.*` actions refuse an agent, a run and every app but the Browser (`forLog` in `worker.ts`).

@@ -40,9 +40,10 @@ export function StartProject({ like, projects = [], places: given, onClose, onCh
   // Read once: what comes along does not change under the person while they choose, or while it is made.
   const read = useResource(async () => {
     if (!row) return undefined;
-    const [details, milestones, board] = await Promise.all([detailsOf(row), api.orMissing(api.milestones(projectId)), api.projectBoard(projectId)]);
+    // The portal's word, not what was read before a lost connection: it is written into another project.
+    const [details, milestones, board] = await api.withFreshPortalReads(() => Promise.all([detailsOf(row), api.orMissing(api.milestones(projectId)), api.projectBoard(projectId)]));
     return { of: projectId, bring: bringFrom({ ...details, milestones: milestones ?? [], ...board }) };
-  }, [s.account, projectId], !row, []);
+  }, [s.account, projectId], !row, [], true);
   // The project picked before stays in `read` until the next one is there: never brought along under the new one's name.
   const bring = !row ? NOTHING : read.data?.of === projectId ? read.data.bring : undefined;
   const [draft, setDraft] = useState<Choice>({ name: "", workspace: "", targetDate: "", milestones: true, tasks: true, columns: true, description: true });
@@ -53,6 +54,8 @@ export function StartProject({ like, projects = [], places: given, onClose, onCh
   const made = useRef(nothingMade()), plan = useRef<Plan | null>(null);
   useLayoutEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
 
+  // Once some of it is made, closing loses nothing: the words are in the project.
+  const opened = useRef([draft, from]).current;
   const stopped = !busy && begun(made.current), locked = busy || stopped;
   const edit = (part: Partial<Choice>) => { if (!running.current && !begun(made.current)) { setProblem(""); setDraft((d) => ({ ...d, ...part })); } };
   const pick = (id: string) => { edit({}); if (!running.current && !begun(made.current)) setFrom(id); };
@@ -97,6 +100,7 @@ export function StartProject({ like, projects = [], places: given, onClose, onCh
 
   const total = (plan.current?.milestones.length ?? 0) + (plan.current?.tasks.length ?? 0);
   const elsewhere = !!place && !!row && place.id !== row.workspaceId;
+  const seen = place && !row ? `Everyone in ${place.name} can open it.` : undefined;
   const held = bring ? heldWords(bring, draft) : "";
   const parts = bring ? [
     ...(bring.milestones.length ? [{ key: "milestones" as const, label: milestoneWords(bring) }] : []),
@@ -106,13 +110,13 @@ export function StartProject({ like, projects = [], places: given, onClose, onCh
   ] : [];
   const brings = parts.some((p) => draft[p.key]);
   return (
-    <Dialog title={like ? `Start another like ${like.name}` : "New project"} width={460} onClose={close}
+    <Dialog title={like ? `Start another like ${like.name}` : "New project"} width={460} onClose={close} typed={stopped ? opened : [draft, from]}
       footer={<><Button disabled={busy} onClick={close}>{stopped ? "Close" : "Cancel"}</Button>
         <Button kind="primary" disabled={busy || !bring} busy={busy} onClick={() => void start()}>{busy ? (total ? `Making… ${count} of ${total}` : "Making…") : stopped ? "Go on" : "Start project"}</Button></>}>
       <Field label="Name" value={draft.name} onInput={(name) => edit({ name })} onEnter={() => void start()} disabled={locked} autoFocus placeholder="Autumn launch" />
       {places.length > 1
-        ? <Select label="Workspace" value={place?.id ?? ""} options={places.map((p) => ({ value: p.id, label: p.name }))} onChange={(workspace) => edit({ workspace })} disabled={locked} />
-        : <div><span class="lbl">Workspace</span><div style={{ overflowWrap: "anywhere" }}>{place?.name}</div></div>}
+        ? <Select label="Workspace" value={place?.id ?? ""} options={places.map((p) => ({ value: p.id, label: p.name }))} onChange={(workspace) => edit({ workspace })} disabled={locked} hint={seen} />
+        : <div><span class="lbl">Workspace</span><div style={{ overflowWrap: "anywhere" }}>{place?.name}</div>{seen && <div class="hint">{seen}</div>}</div>}
       <DateField label="Target date (optional)" value={draft.targetDate} onInput={(targetDate) => edit({ targetDate })} disabled={locked} hint={(bring && row && dateWords(bring, draft, row.name)) || undefined} />
       {sources.length > 0 && <Select label="Start from" value={from} options={[{ value: "", label: "Nothing" }, ...sources.map((p) => ({ value: p.id, label: p.label }))]} onChange={pick} disabled={locked} />}
       {row && (!bring ? (read.error ? <ErrorState error={read.error} onRetry={() => void read.reload()} read /> : <LoadingRows rows={2} />) : <>
@@ -124,7 +128,7 @@ export function StartProject({ like, projects = [], places: given, onClose, onCh
           </div>
         </div> : <p class="muted" style={{ margin: 0 }}>{row.name} has nothing to bring along yet.</p>}
         <div class="hint">People, comments and shared items stay behind.{held && ` ${held}`}</div>
-        {elsewhere && brings && <p style={{ margin: 0 }}>Everyone in {place.name} can see what you bring along.</p>}
+        {elsewhere && brings && <p style={{ margin: 0 }} data-tells>Everyone in {place.name} can see what you bring along.</p>}
       </>)}
       <ErrorNote error={problem} />
     </Dialog>

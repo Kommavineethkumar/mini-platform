@@ -25,6 +25,7 @@ import { widgetProblems } from "@mini/types/widgets.ts";
 import { needsComputerProblem } from "@mini/types/needsComputer.ts";
 import { requiresProblem } from "@mini/types/requires.ts";
 import { launcherProblem } from "@mini/types/launcher.ts";
+import { installHome } from "@mini/types/homeBoot.ts";
 import { LOOK_PROPS } from "./themeLook.ts";
 
 export interface MiniAppOptions {
@@ -143,7 +144,8 @@ function miniSharedKitCss(): Plugin {
  * (ui/shell AppFrame `withBoot`); this classic script, loaded first in `<head>` and blocking, sets the `dark` class, `color-scheme`
  * and the pack's custom properties on the root before anything paints. It is a file of the app's own package, not inline, because
  * the host's CSP for an app allows no inline script. The SDK writes the same values when `init`/`pack` arrive, so nothing changes.
- * A page opened without `mb` (a tab, a dev server) is left as it is.
+ * A page opened without `mb` (a tab, a dev server) is left as it is. `h` in it is where the person is (`Home`, @mini/types/homeBoot):
+ * the script makes that the page's own way to write days, times and numbers, before a module of the app has made a formatter.
  */
 export const BOOT_SCRIPT_FILE = "mini-boot.js";
 export const BOOT_SCRIPT = `(function(){try{var q=new URLSearchParams(location.search).get("mb");if(!q)return;var b=JSON.parse(q),r=document.documentElement;
@@ -154,6 +156,8 @@ if(mm&&!mm.matches&&(r.dataset||{}).contrast!=="more"){var N=${JSON.stringify(LO
 if(c&&typeof c==="object")for(var n in c){var w=c[n];if(N.indexOf(n)>=0&&typeof w==="string"&&w.length<80&&/^[#a-zA-Z0-9%\\s,-]+$/.test(w)){r.style.setProperty("--c-"+n,w);ok=1}}
 if(Array.isArray(b.m))for(i=0;i<b.m.length&&ms.length<12;i++){x=b.m[i];if(typeof x==="string"&&/^[a-z][a-z0-9-]{0,20}$/.test(x)&&ms.indexOf(x)<0)ms.push(x)}
 if((ok||ms.length)&&r.setAttribute)r.setAttribute("data-look",ms.join(" "))}}}catch(e){}})();
+(function(){try{var h=JSON.parse(new URLSearchParams(location.search).get("mb")).h;if(!h)return;new Intl.DateTimeFormat(h.dates);new Intl.NumberFormat(h.numbers);
+(${installHome})(window,h)}catch(e){}})();
 `;
 function miniBootScript(): Plugin {
   return {
@@ -409,19 +413,35 @@ export const TEST_SETUP_FILES: string[] = [createRequire(import.meta.url).resolv
 /** An installed `@mini/kit` imports its own stylesheets, which Node cannot load: Vitest has to run it through Vite, as it does in the workspace. */
 const TEST_SERVER = { deps: { inline: [/@mini[\\/]kit/] } };
 
+function testPrebundleConfig(): { aliases: { find: RegExp; replacement: string }[]; server: { deps: { inline: RegExp[]; external?: RegExp[] } } } {
+  const dir = process.env.VITEST ? process.env.MINI_TEST_PREBUNDLE_DIR : "";
+  if (!dir) return { aliases: [], server: TEST_SERVER };
+  const candidates: [RegExp, string][] = [
+    [/^@mini\/types$/, join(dir, "types.mjs")],
+    [/^@mini\/sdk$/, join(dir, "sdk.mjs")],
+    [/^@mini\/kit$/, join(dir, "kit.mjs")],
+  ];
+  const aliases = candidates.filter(([, p]) => existsSync(p)).map(([find, replacement]) => ({ find, replacement }));
+  if (!aliases.length) return { aliases: [], server: TEST_SERVER };
+  return { aliases, server: { deps: { inline: [/@mini[\\/]kit/], external: [/mini-test-bundles/] } } };
+}
+
 export function defineMiniApp(opts: MiniAppOptions): UserConfig {
   const root = rootDir(opts.root);
   const packageDir = resolve(root, opts.packageDir ?? "dist");
   const outDir = join(packageDir, opts.headless ? ".headless" : "ui");
   const pack = miniPackage(root, packageDir, outDir, opts.packageDir !== undefined, opts.worker);
+  const pre = testPrebundleConfig();
+  const testCfg = { setupFiles: TEST_SETUP_FILES, css: false, server: pre.server };
   if (opts.headless) {
     // Vite wants something to bundle: a virtual empty module, not written to disk. The plugin does the packaging.
     const EMPTY = "\0mini-headless-empty";
     const empty: Plugin = { name: "mini-headless-empty", resolveId: (id) => (id === "mini-headless:empty" ? EMPTY : null), load: (id) => (id === EMPTY ? "export {};" : null) };
     const headless: UserConfig = {
       root, base: "./", plugins: [empty, pack],
+      ...(pre.aliases.length ? { resolve: { alias: pre.aliases } } : {}),
       build: { outDir, emptyOutDir: false, write: false, rollupOptions: { input: "mini-headless:empty" } },
-      test: { setupFiles: TEST_SETUP_FILES, server: TEST_SERVER },
+      test: testCfg,
     };
     return opts.vite ? mergeConfig(headless, opts.vite) : headless;
   }
@@ -429,10 +449,14 @@ export function defineMiniApp(opts: MiniAppOptions): UserConfig {
     root,
     base: "./",
     plugins: [miniBootScript(), ...(opts.sharedKitCss !== false ? [miniSharedKitCss()] : []), ...(opts.sharedFonts !== false ? [miniSharedFonts()] : []), preactJsx(), pack],
-    resolve: { dedupe: ["preact", "preact/hooks", "@preact/signals"] },
+    ...(process.env.VITEST ? { esbuild: { sourcemap: false } } : {}),
+    resolve: {
+      dedupe: ["preact", "preact/hooks", "@preact/signals"],
+      ...(pre.aliases.length ? { alias: pre.aliases } : {}),
+    },
     build: { outDir, emptyOutDir: true, target: "es2022", sourcemap: false, reportCompressedSize: false, chunkSizeWarningLimit: 1600, assetsInlineLimit: 8192 },
     server: { host: "127.0.0.1" },
-    test: { setupFiles: TEST_SETUP_FILES, server: TEST_SERVER },
+    test: testCfg,
   };
   return opts.vite ? mergeConfig(base, opts.vite) : base;
 }

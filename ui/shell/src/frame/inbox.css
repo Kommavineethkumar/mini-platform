@@ -10,7 +10,9 @@
 .inbox { max-height: min(calc(70 * var(--dvh)), 520px); display: flex; flex-direction: column; padding: var(--sp-15) 0; }
 .inbox-head { flex: none; display: flex; align-items: baseline; justify-content: space-between; gap: var(--sp-3); padding: var(--sp-15) var(--sp-3); }
 .inbox-org { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.inbox-body { flex: 1; min-height: 0; overflow-y: auto; }
+/* Rows that leave fade inside it: placed against the panel, WebKit draws them away from where they are. */
+/* Never sideways: a row on its way, or one that fades, would draw a bar under the list. */
+.inbox-body { position: relative; flex: 1; min-height: 0; overflow-x: hidden; overflow-y: auto; }
 .inbox-body .mini-empty { padding: var(--sp-5) var(--sp-4) var(--sp-4); }
 .inbox-body .flow-state { padding: var(--sp-4); }
 /* A group's heading, as headings read elsewhere in Mini: sentence case, with the group's one action at its end. */
@@ -45,13 +47,14 @@
 .inbox-talk b { font-weight: var(--fw-medium); color: var(--ink2); }
 .inbox-talk > [data-here] { color: var(--ink); }
 .inbox-talk > [data-here] b { color: var(--ink); }
-/* A row of the team's work: the thing and its buttons on top, and under them what was said, where and when, and the answers, across the row's width. */
+/* A row of the team's work: who did what and the row's buttons on top, and under them the thing, what was said, where and when, and the answers, across the row's width. */
 .inbox-work { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; column-gap: var(--sp-25); row-gap: 0; }
 .inbox-work .inbox-text { display: contents; font-size: var(--fs-body); }
 .inbox-work .inbox-lead { grid-row: 1 / span 4; }
-.inbox-work .inbox-line, .inbox-work .inbox-title { grid-column: 2; }
-.inbox-work .inbox-actions { grid-area: 1 / 3 / span 2 / 4; align-self: start; }
-.inbox-work .inbox-said, .inbox-work .inbox-talk, .inbox-picks, .inbox-foot { grid-column: 2 / -1; }
+.inbox-work .inbox-line { grid-column: 2; align-self: center; }
+.inbox-work .inbox-actions { grid-area: 1 / 3; }
+.inbox-work .inbox-actions > span { display: inline-flex; }
+.inbox-work .inbox-title, .inbox-work .inbox-said, .inbox-work .inbox-talk, .inbox-picks, .inbox-foot { grid-column: 2 / -1; }
 .inbox-row.unread .inbox-title, .inbox-row.agent-needs .inbox-title { font-weight: var(--fw-semibold); }
 .inbox-row.agent-needs .inbox-actions { flex-direction: column; align-items: stretch; }
 /* Answering where it is: the choices at the end of the last line, and the box a reply is written in under it. */

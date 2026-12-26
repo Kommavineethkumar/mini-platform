@@ -1,6 +1,7 @@
 // "Connect a model", over what the person is doing (state/connectModel.ts): the shortest ways to give the agent a model, in one
 // sheet. What Mini finds on this computer, a key to paste, and, when nothing local answers, the free app that runs one here.
 // It uses the same calls as Settings › Models and first run, and closes by itself once there is a model to think with.
+import * as MINI from "@mini/types/appIds";
 import "./connectModel.css";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Dialog, ErrorNote, Field, Icon, LinkButton, Pill, Segmented, Spinner } from "@mini/kit";
@@ -8,16 +9,15 @@ import { api, type DetectedView, type ModelProvider, type ProviderDiscovery } fr
 import { useAction } from "../pages/common/hooks";
 import { shellNavigate, shellOpenApp, shellToast } from "../pages/common/shell";
 import { Code } from "../pages/common/ui";
-import { PROVIDER_KINDS } from "../pages/settings/modelsLogic";
+import { KEY_PAGES, PROVIDER_KINDS } from "../pages/settings/modelsLogic";
 import { connectModelAsk } from "../state/connectModel";
 import { openUrl } from "../state/openUrl";
 import { watchSignIn } from "../state/signInWatch";
 import { appById, modelsTick } from "../state/store";
 import { OLLAMA_PULL, foundRows, modelReady, modelsFor, ollamaEmpty, ollamaHere, type FoundRow, type KeyKind } from "./connectModelLogic";
 
-const KEY_PAGES: Record<KeyKind, string> = { anthropic: "https://console.anthropic.com/settings/keys", openai: "https://platform.openai.com/api-keys" };
 const OLLAMA_PAGE = "https://ollama.com/download";
-const TERMINAL = "dev.mini.terminal";
+const TERMINAL = MINI.terminal;
 const kindOf = (k: KeyKind) => PROVIDER_KINDS.find((p) => p.value === k) ?? { label: k, sample: "" };
 
 export function ConnectModelMount() {
@@ -119,7 +119,8 @@ export function ConnectModel({ first, onClose }: { first: "found" | "key"; onClo
     <section class="cm-part" aria-labelledby="cm-found">
       <div class="cm-head">
         <h3 id="cm-found">On this computer</h3>
-        <Button size="sm" kind="ghost" icon="refresh" disabled={looking || busy} onClick={() => void look(true)}>Look again</Button>
+        {/* On while it looks, too: it is the sheet's first control, and one that is off sends the keyboard past this part as the sheet opens. */}
+        <Button size="sm" kind="ghost" icon="refresh" disabled={busy} onClick={() => { if (!looking) void look(true); }}>Look again</Button>
       </div>
       {rows.map((r) => (
         <div class="cm-row" key={r.key} data-found={r.key}>
@@ -147,7 +148,7 @@ export function ConnectModel({ first, onClose }: { first: "found" | "key"; onClo
   const byKey = (
     <section class="cm-part" aria-labelledby="cm-key">
       <div class="cm-head"><h3 id="cm-key">With an API key</h3>
-        <Segmented<KeyKind> label="Whose key it is" value={kind} onChange={(k) => { setKind(k); setAnyway(false); save.setError(undefined); }} items={[{ value: "anthropic", label: "Anthropic" }, { value: "openai", label: "OpenAI" }]} />
+        <Segmented<KeyKind> kind="choice" label="Whose key it is" value={kind} onChange={(k) => { setKind(k); setAnyway(false); save.setError(undefined); }} items={[{ value: "anthropic", label: "Anthropic" }, { value: "openai", label: "OpenAI" }]} />
       </div>
       <div class="cm-key">
         <Field key={kind} label={`${kindOf(kind).label} API key`} type="password" mono value={key} placeholder="Paste your key" autoFocus={first === "key"}

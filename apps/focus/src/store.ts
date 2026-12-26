@@ -27,3 +27,11 @@ export async function changeKey(host: KvHost, key: string, workspace: string, ch
   }
   throw new Error("Focus's saved list kept changing. Try again.");
 }
+
+/** What a change may write over: nothing, or a list. One that cannot be read (cut short, or a newer Focus wrote it) stays as it is. */
+export function rowsToChange(stored: unknown): unknown[] {
+  if (stored === undefined || stored === null) return [];
+  if (!Array.isArray(stored)) throw new Error(NOT_READ);
+  return stored;
+}
+export const NOT_READ = "What is kept here could not be read, so nothing was changed. An update of Focus, or a backup, may bring it back.";

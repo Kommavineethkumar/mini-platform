@@ -118,7 +118,7 @@ function MakeTaskDialog(p: DialogProps) {
   const [fields, setFields] = useState(p.start);
   const [people, setPeople] = useState<TaskPerson[] | "loading" | "failed">("loading");
   const [busy, setBusy] = useState(false), [problem, setProblem] = useState<string | null>(null);
-  const making = useRef(false), alive = useRef(true), turn = useRef(0);
+  const making = useRef(false), alive = useRef(true), turn = useRef(0), sent = useRef<TaskFields | null>(null);
   // Nothing here changes by itself once the person has changed something.
   const touched = useRef(false), suggested = useRef("");
   const set = (patch: Partial<TaskFields>) => { touched.current = true; setFields((f) => ({ ...f, ...patch })); };
@@ -140,6 +140,7 @@ function MakeTaskDialog(p: DialogProps) {
   const create = async () => {
     if (making.current || stop) return;
     making.current = touched.current = true;
+    sent.current = fields;
     setBusy(true); setProblem(null);
     const out = await p.create(fields, who ? { id: who.id, name: who.name } : suggested.current ? null : undefined);
     making.current = false;
@@ -148,8 +149,11 @@ function MakeTaskDialog(p: DialogProps) {
     if (out.is === "refused") setProblem(out.why);
     else if (out.is === "gone") setProblem("The card or its session is no longer open, so no task was made.");
   };
+  // Leaving by accident asks first while there is something to lose: not what was sent, which the card keeps, nor who the card itself suggests.
+  const formOf = (f: TaskFields) => [f.title, f.notes, f.due, f.who], lost = !p.taken && sent.current !== fields;
+  const typed = formOf(!lost ? p.start : fields.who === suggested.current ? { ...fields, who: p.start.who } : fields);
   return (
-    <Dialog title={MAKE_A_TASK} sub={p.where === null ? "It goes on your own Board, on this device." : `It goes on the Board in ${p.where}.`} class="creative-task" width={440} onClose={p.onClose} footer={
+    <Dialog title={MAKE_A_TASK} sub={p.where === null ? "It goes on your own Board, on this device." : `It goes on the Board in ${p.where}.`} class="creative-task" width={440} typed={typed} onClose={p.onClose} footer={
       taken?.state === "made"
         ? <><Button onClick={p.onClose}>Close</Button><Button kind="primary" onClick={() => { p.onClose(); p.open(taken.task); }}>{OPEN_ITS_TASK}</Button></>
         : <><Button onClick={p.onClose}>{busy ? "Close" : "Cancel"}</Button><Button kind="primary" busy={busy} disabled={stop} onClick={() => void create()}>{busy ? "Creating…" : "Create task"}</Button></>
@@ -165,7 +169,7 @@ function MakeTaskDialog(p: DialogProps) {
           <summary>Notes, with the session it came from</summary>
           <TextArea ariaLabel="Notes" rows={3} value={fields.notes} maxLength={NOTES_MAX} disabled={busy} onInput={(v) => set({ notes: v })} />
         </details>
-        {p.where !== null && <p>Everyone in {p.where} can see it on the Board.{who && who.id !== p.me ? ` ${who.name} will be told it is theirs.` : ""}</p>}
+        {p.where !== null && <p data-tells>Everyone in {p.where} can see it on the Board.{who && who.id !== p.me ? ` ${who.name} will be told it is theirs.` : ""}</p>}
         {taken && <p role="status">{takenWords(taken, p.me)}</p>}
         {p.gone && !taken && <p role="status">This card is no longer on the board, so a task cannot be linked to it. Copy the words you want to keep.</p>}
         {p.readonly && !p.gone && !taken && <p role="status">You can only view this session now, so you cannot make a task from it.</p>}

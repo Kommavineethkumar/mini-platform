@@ -30,6 +30,8 @@ export function Side({ m, onOpen, dialogs }: { m: Tests; onOpen: () => void; dia
   useKeepFocus(list);
   const newRequest = (to?: string) => { m.blank(to); onOpen(); };
   const newSet = () => { const c = newCollection("New collection"); m.addSet(c); setNaming(c.id); };
+  /** Said to a screen reader: a row that moved is only seen to have. */
+  const [moved, setMoved] = useState("");
   const drop = (to: string, i: number) => { if (drag.current) m.move(drag.current, to, i); drag.current = null; setOver(null); };
   return (
     <nav class="ts-side" aria-label="Your tests">
@@ -47,6 +49,7 @@ export function Side({ m, onOpen, dialogs }: { m: Tests; onOpen: () => void; dia
           <MenuItem icon="play" onClick={() => { close(); m.addPractice(); onOpen(); }}>Add the practice tea shop</MenuItem>
         </>}</More>
       </header>
+      <p class="sr-only" role="status">{moved}</p>
       <div class="ts-sets" ref={list}>
         {sets.map((c) => {
           const book = books[c.id] ?? EMPTY_BOOK, open = !shut.has(c.id), running = (run?.set === c.id && !run.result) || (grid?.set === c.id && grid.live), said = truth(book.runs, Date.now()), draft = c.id === DRAFT, real = sets.filter((s) => s.id !== DRAFT), n = real.findIndex((s) => s.id === c.id);
@@ -65,8 +68,8 @@ export function Side({ m, onOpen, dialogs }: { m: Tests; onOpen: () => void; dia
                   {(book.runs.length > 0 || (anyWay(m) && c.requests.length > 0)) && <MenuItem icon="history" onClick={() => { close(); m.showRun(c.id); onOpen(); }}>{anyWay(m) ? "Runs and ways to run" : "Past runs"}</MenuItem>}
                   <MenuItem icon="edit" onClick={() => { close(); setNaming(c.id); }}>Rename</MenuItem>
                   <MenuItem icon="copy" onClick={() => { close(); m.duplicateSet(c.id); }}>Duplicate</MenuItem>
-                  {n > 0 && <MenuItem icon="up" onClick={() => { close(); m.moveSet(c.id, -1); }}>Move up</MenuItem>}
-                  {n < real.length - 1 && <MenuItem icon="down" onClick={() => { close(); m.moveSet(c.id, 1); }}>Move down</MenuItem>}
+                  {n > 0 && <MenuItem icon="up" onClick={() => { close(); m.moveSet(c.id, -1); setMoved(`${c.name} is now ${n} of ${real.length}.`); }}>Move up</MenuItem>}
+                  {n < real.length - 1 && <MenuItem icon="down" onClick={() => { close(); m.moveSet(c.id, 1); setMoved(`${c.name} is now ${n + 2} of ${real.length}.`); }}>Move down</MenuItem>}
                   <MenuItem icon="pause" check={c.stopOnFail} onClick={() => { close(); m.changeSet(c.id, (s) => ({ ...s, stopOnFail: !s.stopOnFail })); }}>Stop at the first failure</MenuItem>
                   <MenuItem icon="download" onClick={() => { close(); dialogs.save(c.id); }}>Save as a file…</MenuItem>
                   <MenuSep />
@@ -79,7 +82,7 @@ export function Side({ m, onOpen, dialogs }: { m: Tests; onOpen: () => void; dia
                   <li key={r.id} class="ts-req" data-over={over === r.id ? "" : undefined} draggable={!draft}
                     onDragStart={(e) => { drag.current = r.id; e.dataTransfer?.setData("text/plain", labelOf(r)); }} onDragEnd={() => { drag.current = null; setOver(null); }}
                     onDragOver={(e) => { if (drag.current && !draft) { e.preventDefault(); setOver(r.id); } }} onDrop={(e) => { e.preventDefault(); drop(c.id, i); }}>
-                    <Row m={m} c={c} r={r} i={i} book={book} busy={m.state.sending[r.id] !== undefined || (running && run?.doing === r.id)} naming={naming === r.id} setNaming={setNaming} onOpen={onOpen} />
+                    <Row m={m} c={c} r={r} i={i} book={book} busy={m.state.sending[r.id] !== undefined || (running && run?.doing === r.id)} naming={naming === r.id} setNaming={setNaming} onOpen={onOpen} onMoved={setMoved} />
                   </li>
                 ))}</ul>
               ) : <p class="ts-hint ts-set-empty">No requests yet. <button type="button" class="ts-link" onClick={() => newRequest(c.id)}>Add one</button></p>)}
@@ -91,10 +94,10 @@ export function Side({ m, onOpen, dialogs }: { m: Tests; onOpen: () => void; dia
   );
 }
 
-function Row({ m, c, r, i, book, busy, naming, setNaming, onOpen }: { m: Tests; c: Collection; r: Req; i: number; book: Book; busy: boolean; naming: boolean; setNaming: (id: string | null) => void; onOpen: () => void }) {
+function Row({ m, c, r, i, book, busy, naming, setNaming, onOpen, onMoved }: { m: Tests; c: Collection; r: Req; i: number; book: Book; busy: boolean; naming: boolean; setNaming: (id: string | null) => void; onOpen: () => void; onMoved: (said: string) => void }) {
   const { tone, text } = wordOf(m.state.outcomes[r.id], book, r.id, busy), name = labelOf(r), here = m.state.view === "request" && m.state.request === r.id, draft = c.id === DRAFT;
   if (naming) return <NameBox value={name} label="Name" onDone={(n) => { setNaming(null); if (n) m.change(r.id, (q) => ({ ...q, name: n })); }} />;
-  const nudge = (by: number) => { const to = i + by; if (to >= 0 && to < c.requests.length) m.move(r.id, c.id, to); };
+  const nudge = (by: number) => { const to = i + by; if (to < 0 || to >= c.requests.length) return; m.move(r.id, c.id, to); onMoved(`${name} is now ${to + 1} of ${c.requests.length}.`); };
   return (
     <>
       <button type="button" class="ts-req-open" aria-current={here ? "page" : undefined} aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown" onClick={() => { m.show(r.id); onOpen(); }}
@@ -107,7 +110,7 @@ function Row({ m, c, r, i, book, busy, naming, setNaming, onOpen }: { m: Tests; 
         <MenuItem icon="copy" onClick={() => { close(); m.duplicate(r.id); }}>Duplicate</MenuItem>
         {i > 0 && <MenuItem icon="up" shortcut="⌥↑" onClick={() => { close(); nudge(-1); }}>Move up</MenuItem>}
         {i < c.requests.length - 1 && <MenuItem icon="down" shortcut="⌥↓" onClick={() => { close(); nudge(1); }}>Move down</MenuItem>}
-        {m.state.sets.filter((s) => s.id !== c.id && s.id !== DRAFT).slice(0, 4).map((s) => <MenuItem key={s.id} icon="folder" onClick={() => { close(); m.move(r.id, s.id, s.requests.length); }}>Move to {s.name}</MenuItem>)}
+        {m.state.sets.filter((s) => s.id !== c.id && s.id !== DRAFT).slice(0, 4).map((s) => <MenuItem key={s.id} icon="folder" onClick={() => { close(); m.move(r.id, s.id, s.requests.length); onMoved(`${name} is now in ${s.name}.`); }}>Move to {s.name}</MenuItem>)}
         <MenuSep />
         <MenuItem icon="trash" danger onClick={() => { close(); m.remove(r.id); }}>Delete</MenuItem>
       </>}</More>}

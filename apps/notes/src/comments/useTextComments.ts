@@ -25,7 +25,7 @@ type Room = CollabRoom<m.Value, unknown>;
 const LIMITS = { entries: 2_000, bytes: 4 * 1024 * 1024 }, HEARD_MS = 1_200;
 export const COMMENT_KEY = "Shift+Alt+N", NEXT_KEY = "F7", PREVIOUS_KEY = "Shift+F7";
 export const LAB = "labsNoteComments";
-export const COMMENTS_OFF = "Turn on “Comments on the text” in Settings › Labs to see the comment this is about.";
+export const COMMENTS_OFF = "Turn on “Comments on the text” in Settings › Advanced › Labs to see the comment this is about.";
 
 /** What is being written: a comment, or a suggested change (`suggest`), with `wording` in place of the words. */
 export interface Compose { about: Anchor; draft: m.Draft; suggest: boolean; wording: string }

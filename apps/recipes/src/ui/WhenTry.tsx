@@ -7,6 +7,7 @@ import { mini } from "@mini/sdk";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { KEY, type Recipe, formatWhen } from "../core";
 import { PAGE_EVENT, fillFor } from "../events";
+import { tickedIn } from "../pageWords";
 import { eventOf, waitWords } from "../when";
 import { type Answering, eventAnswers } from "../whenFire";
 import { NO_SCHEDULE } from "../whenHost";
@@ -52,7 +53,7 @@ async function look(g: TryGiven): Promise<TryLook> {
     return found;
   }
   if (g.routine.triggerOnEvent === PAGE_EVENT) {
-    const found = lookAtPages(g.routine, await watchedPages(), now);
+    const found = lookAtPages(g.routine, await watchedPages(Object.keys(tickedIn(PAGE_EVENT, g.routine.eventInputs ?? {})).length > 0), now);
     if (found) return found;
   }
   return madeUp(g.routine, g.recipe, now);
@@ -201,6 +202,7 @@ function Through({ g, s, madeUp }: { g: TryGiven; s: TryStart; madeUp: boolean }
     <section ref={box} tabIndex={-1} class="wt" aria-label="What it would do">
       {madeUp && <div class="rc-sub">This example is made up, so a step that looks for it finds nothing.</div>}
       {which && <div class="rc-sub">{which}</div>}
+      {s.said && <div class="rc-sub">{s.said}</div>}
       {Object.keys(filled).length > 0 && <div class="rc-group"><div class="cap">It would be given</div><ReadableValue value={filled} options={{ exact: true }} /></div>}
       <PracticePanel p={p} stays />
       {p.practice?.result?.agent?.reached && <div class="rc-sub">Mini’s agent asks you before it changes anything in a run like this.</div>}

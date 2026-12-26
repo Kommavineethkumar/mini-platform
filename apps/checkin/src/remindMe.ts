@@ -12,7 +12,15 @@ export const OWN_WORDS = "Check-ins: time to check in for today. What did you fi
 const MIN = 60_000;
 
 /** The timer: it keeps a fixed offset from UTC, so it is set again after each run and whenever the page opens, in case the clocks changed. */
-export const ownEntry = (p: Plan, now: number): { daily: string; days: number[]; tzOffsetMinutes: number } => ({ daily: p.time, days: p.days, tzOffsetMinutes: zoneOffsetMinutes(p.zone, nextAt(p, now)) });
+export function ownEntry(p: Plan, now: number): { daily: string; days: number[]; tzOffsetMinutes: number } {
+  const hh = Number(p.time.slice(0, 2)), mm = Number(p.time.slice(3)), at = nextAt(p, now), then = wallClock(at, p.zone), today = wallClock(now, p.zone);
+  // On the night the clocks jump over the time it comes later on the clock, by the offset from before the jump.
+  const offset = zoneOffsetMinutes(p.zone, at) - Math.max(0, (then.hh - hh) * 60 + then.mm - mm);
+  // Before the clocks go back, the offset of the next time would ring once more today, an hour after today's. With today's offset it
+  // rings an hour early on the next day, says nothing (dueNow) and is set right.
+  const again = Date.UTC(today.y, today.m - 1, today.d, hh, mm) - offset * MIN;
+  return { daily: p.time, days: p.days, tzOffsetMinutes: again > now && again !== at ? zoneOffsetMinutes(p.zone, now) : offset };
+}
 /** The next moment it is due. */
 function nextAt(p: Plan, now: number): number {
   const w = wallClock(now, p.zone), hh = Number(p.time.slice(0, 2)), mm = Number(p.time.slice(3));

@@ -36,12 +36,17 @@ export function shelfWords(e: unknown): string {
   return "Something went wrong, so nothing changed. Try again.";
 }
 
-/** One change to the list, now or not at all. */
-async function change(desk: Desk, op: Parameters<NonNullable<ListRoom["writeNow"]>>[0]): Promise<void> {
-  if (!desk.list.writeNow) throw new ShelfProblem(OLD_MINI);
-  try { await desk.list.writeNow(op, () => !desk.signal.aborted); }
+type Op = Parameters<NonNullable<ListRoom["writeNow"]>>[0];
+/** One change at its exact revision. "Offline" is only said when nothing was sent: once it was, a missing answer proves nothing. */
+async function sendNow(room: ListRoom, op: Op, current: () => boolean): Promise<void> {
+  if (!room.writeNow) throw new ShelfProblem(OLD_MINI);
+  if (room.status !== "live") throw new ShelfProblem(OFFLINE);
+  try { await room.writeNow(op, current); }
   catch (e) { throw refused(e) ? e : new ShelfProblem(UNSURE); }
 }
+const unsure = (e: unknown) => e instanceof ShelfProblem && e.message === UNSURE;
+/** One change to the list, now or not at all. */
+const change = (desk: Desk, op: Op): Promise<void> => sendNow(desk.list, op, () => !desk.signal.aborted);
 const must = (desk: Desk) => {
   if (desk.signal.aborted || desk.list.scope.key !== desk.scopeKey) throw new ShelfProblem("The workspace changed, so this stopped.");
   if (desk.list.readOnly) throw new ShelfProblem("You can look here, but not change what is shared.");
@@ -119,30 +124,29 @@ const withVersions = <T>(desk: Desk, work: (room: ListRoom) => Promise<T>): Prom
   return await work(room);
 }, checkStory);
 
-/** Say which versions there are: now, or not at all. */
+/** Say which versions there are: now, or not at all. Without an answer the list is still as it was, and that is what teammates see. */
 const tell = (desk: Desk, room: ListRoom, id: string, versions: Version[]): Promise<void> =>
-  putNow(room, id, { v: 1, id, by: { id: desk.me.id, name: desk.me.name }, at: (desk.now ?? Date.now)(), versions } satisfies Story, () => !desk.signal.aborted);
+  putNow(room, id, { v: 1, id, by: { id: desk.me.id, name: desk.me.name }, at: (desk.now ?? Date.now)(), versions } satisfies Story, () => !desk.signal.aborted)
+    .catch((e) => { throw unsure(e) ? new ShelfProblem(OFFLINE) : e; });
 
 /** One entry of a room, new or in place of the one that is there: now, or not at all. */
 export async function putNow(room: ListRoom, id: string, value: unknown, current: () => boolean = () => true): Promise<void> {
   const row = room.get(id);
   if (row?.seq && !row.pending) {
-    if (!room.writeNow) throw new ShelfProblem(OLD_MINI);
-    await room.writeNow({ op: "set", id, value, ifSeq: row.seq }, current);
+    await sendNow(room, { op: "set", id, value, ifSeq: row.seq }, current);
     return;
   }
   let stored = false;
   await room.batch([{ op: "set", id, value }], { onApplied: () => { stored = true; } });
   if (stored) return;
-  await room.batch([{ op: "del", id }]).catch(() => {});
+  // Only what was seen here is taken back: what a teammate put there meanwhile is theirs.
+  await room.batch([{ op: "del", id, ifSeq: row?.seq ?? 0 }]).catch(() => {});
   throw new ShelfProblem(OFFLINE);
 }
 
 /** Take one entry out: now, or not at all. One that is not there is fine. */
 export async function dropNow(room: ListRoom, id: string, seq = room.get(id)?.seq): Promise<void> {
-  if (!seq) return;
-  if (!room.writeNow) throw new ShelfProblem(OLD_MINI);
-  await room.writeNow({ op: "del", id, ifSeq: seq }, () => true);
+  if (seq) await sendNow(room, { op: "del", id, ifSeq: seq }, () => true);
 }
 
 export interface UpdateOptions {
@@ -188,7 +192,7 @@ async function update(desk: Desk, told: ListRoom, id: string, file: Pick<Bytes, 
     spoke = true;
     await change(desk, { op: "set", id, value, ifSeq: row.seq ?? 0 });
   } catch (e) {
-    if (!(e instanceof ShelfProblem && e.message === UNSURE)) {
+    if (!unsure(e)) {
       if (spoke) await (before.length ? tell(desk, told, id, before) : told.batch([{ op: "del", id }])).catch(() => {});
       await abandon(desk, copy);
     }

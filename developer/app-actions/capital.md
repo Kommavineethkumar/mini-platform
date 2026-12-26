@@ -6,34 +6,35 @@ Plan and review your hours privately. Its id is `dev.mini.capital`. How to decla
 
 | Action | What it does | |
 | --- | --- | --- |
-| [List hours](#list-hours) | List recorded hours, optionally filtered by date. | Reads |
-| [List backlog items](#list-backlog-items) | List the items on the backlog. | Reads |
-| [List agent tasks](#list-agent-tasks) | List tasks and their current statuses. | Reads |
-| [Review weekly patterns](#review-weekly-patterns) | Summarize closed hours over seven calendar days. | Reads |
-| [Export a backup](#export-a-backup) | Export Capital records and preserved backup metadata. | Reads |
+| [List planned and finished hours](#list-planned-and-finished-hours) | Lists hours with their ids, latest first: for one day, or for all days. | Reads |
+| [List backlog items](#list-backlog-items) | Lists every backlog item with its id, both open and completed. | Reads |
+| [List tasks saved for the Agent](#list-tasks-saved-for-the-agent) | Lists the tasks in Capital's Agent queue with their ids and where each one stands. | Reads |
+| [Sum up a week of finished hours](#sum-up-a-week-of-finished-hours) | Sums up the finished hours of seven days: how many, on what, how much they were worth and when. | Reads |
+| [Export a backup](#export-a-backup) | Answers all of the person's Capital hours, backlog items and saved Agent tasks as one backup. | Reads |
 | [Read the last backup import](#read-the-last-backup-import) | What the last imported backup added and when, or null when there is none to take back. | Reads |
-| [Plan an hour](#plan-an-hour) | Save an intention, category, work mode, date, and start time for an hour. | Changes |
-| [Close an hour](#close-an-hour) | Record what happened during a planned hour and any follow-up. | Changes |
-| [Tick an hour off](#tick-an-hour-off) | Mark a planned hour as done as planned, without ratings or notes. | Changes |
-| [Take back a ticked-off hour](#take-back-a-ticked-off-hour) | Put an hour that was ticked off back on the plan. | Changes |
-| [Add a backlog item](#add-a-backlog-item) | Save something to do later on the backlog, with its category, energy, and estimated time. | Changes |
-| [Complete a backlog item](#complete-a-backlog-item) | Mark a backlog item as completed. | Changes |
-| [Create an agent task](#create-an-agent-task) | Save a task and its instructions in the agent queue. | Changes |
-| [Update an agent task](#update-an-agent-task) | Change a task status and optionally record a completion summary. | Changes |
-| [Import a backup](#import-a-backup) | Import backup records while skipping IDs already present. | Changes |
+| [Plan an hour](#plan-an-hour) | Puts one hour on the person's plan: what it is for, on which day and from what time. | Changes |
+| [Change a planned hour](#change-a-planned-hour) | Renames a planned hour, moves it to another day or time, or changes its category, who does it or what should come of it. | Changes |
+| [Close an hour](#close-an-hour) | Ends an hour with a record of what happened, how much it was worth and how focused it was. | Changes |
+| [Tick an hour off](#tick-an-hour-off) | Marks a planned hour as done, as it was planned, with no ratings or notes. | Changes |
+| [Take back a ticked-off hour](#take-back-a-ticked-off-hour) | Puts an hour that was ticked off back on the plan. | Changes |
+| [Add a backlog item](#add-a-backlog-item) | Adds one backlog item: something to do one day, with no day or time yet. | Changes |
+| [Complete a backlog item](#complete-a-backlog-item) | Marks one backlog item as done, so it leaves the open backlog. | Changes |
+| [Save a task to hand to the Agent later (does not start it)](#save-a-task-to-hand-to-the-agent-later-does-not-start-it) | Saves a task with its instructions in Capital's Agent queue. | Changes |
+| [Change where a saved Agent task stands](#change-where-a-saved-agent-task-stands) | Sets where one task in Capital's Agent queue stands, with a line about it. | Changes |
+| [Import a backup](#import-a-backup) | Adds the records of a Capital backup and skips those that are already there. | Changes |
 | [Take back an imported backup](#take-back-an-imported-backup) | Remove the records that the last imported backup added. | Changes |
-| [Delete an hour](#delete-an-hour) | Delete the selected record. | Changes |
+| [Delete one planned hour](#delete-one-planned-hour) | Takes one hour off the person's plan for good; its undo puts it back. | Changes |
 | [Put an hour back](#put-an-hour-back) | Put back an hour as an earlier change or delete left it. | Changes |
-| [Delete a backlog item](#delete-a-backlog-item) | Delete the selected record. | Changes |
+| [Delete a backlog item](#delete-a-backlog-item) | Deletes one backlog item; its undo puts it back. | Changes |
 | [Put a backlog item back](#put-a-backlog-item-back) | Put back a backlog item as an earlier change or delete left it. | Changes |
-| [Update a backlog item](#update-a-backlog-item) | Update selected fields on a backlog item. | Changes |
+| [Change a backlog item](#change-a-backlog-item) | Changes one backlog item: its words, category, energy or length, or whether it is open. | Changes |
 | [Share to Board](#share-to-board) | Create a Board task using only the explicitly supplied title, notes and assignee. | Changes |
 
-## List hours
+## List planned and finished hours
 
 `capital.hour.list.v1`
 
-List recorded hours, optionally filtered by date.
+Lists hours with their ids, latest first: for one day, or for all days. Use this to see the plan, or to find the id that the other hour actions ask for.
 
 **Changes nothing. Nobody is asked.**
 
@@ -45,9 +46,9 @@ const out = await ctx.invoke("capital.hour.list.v1", {});
 
 | Field | Type | What it is |
 | --- | --- | --- |
-| `date` | string | The local calendar date in YYYY-MM-DD format. |
-| `limit` | integer | The limit for this action. |
-| `expectedWorkspace` | string | The workspace that must still be active when saving. |
+| `date` | string | Only this day, as YYYY-MM-DD. Leave out for all days. |
+| `limit` | integer | The most hours to list, 200 when left out. 1 to 5000. |
+| `expectedWorkspace` | string | Leave out unless you were given it: the workspace that must still be active, or the action is refused. |
 
 **What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call <its id>`.
 
@@ -55,7 +56,7 @@ const out = await ctx.invoke("capital.hour.list.v1", {});
 
 `capital.backlog.list.v1`
 
-List the items on the backlog.
+Lists every backlog item with its id, both open and completed. Use this to see what waits for later, or to find the id that the other backlog actions ask for.
 
 **Changes nothing. Nobody is asked.**
 
@@ -67,15 +68,15 @@ const out = await ctx.invoke("capital.backlog.list.v1", {});
 
 | Field | Type | What it is |
 | --- | --- | --- |
-| `expectedWorkspace` | string | The workspace that must still be active when saving. |
+| `expectedWorkspace` | string | Leave out unless you were given it: the workspace that must still be active, or the action is refused. |
 
 **What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call <its id>`.
 
-## List agent tasks
+## List tasks saved for the Agent
 
 `capital.task.list.v1`
 
-List tasks and their current statuses.
+Lists the tasks in Capital's Agent queue with their ids and where each one stands. Use this to see what is saved for the Agent, or to find an id.
 
 **Changes nothing. Nobody is asked.**
 
@@ -87,15 +88,15 @@ const out = await ctx.invoke("capital.task.list.v1", {});
 
 | Field | Type | What it is |
 | --- | --- | --- |
-| `expectedWorkspace` | string | The workspace that must still be active when saving. |
+| `expectedWorkspace` | string | Leave out unless you were given it: the workspace that must still be active, or the action is refused. |
 
 **What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call <its id>`.
 
-## Review weekly patterns
+## Sum up a week of finished hours
 
 `capital.analytics.weekly.v1`
 
-Summarize closed hours over seven calendar days.
+Sums up the finished hours of seven days: how many, on what, how much they were worth and when. Use this when the person asks how their week went.
 
 **Changes nothing. Nobody is asked.**
 
@@ -107,8 +108,8 @@ const out = await ctx.invoke("capital.analytics.weekly.v1", {});
 
 | Field | Type | What it is |
 | --- | --- | --- |
-| `date` | string | The local calendar date in YYYY-MM-DD format. |
-| `expectedWorkspace` | string | The workspace that must still be active when saving. |
+| `date` | string | The last of the seven days, as YYYY-MM-DD. Today when left out. |
+| `expectedWorkspace` | string | Leave out unless you were given it: the workspace that must still be active, or the action is refused. |
 
 **What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call <its id>`.
 
@@ -116,7 +117,7 @@ const out = await ctx.invoke("capital.analytics.weekly.v1", {});
 
 `capital.backup.export.v1`
 
-Export Capital records and preserved backup metadata.
+Answers all of the person's Capital hours, backlog items and saved Agent tasks as one backup. Use this only when they ask for a backup; to look things up, use the list actions.
 
 **Changes nothing. Nobody is asked.**
 
@@ -128,7 +129,7 @@ const out = await ctx.invoke("capital.backup.export.v1", {});
 
 | Field | Type | What it is |
 | --- | --- | --- |
-| `expectedWorkspace` | string | The workspace that must still be active when saving. |
+| `expectedWorkspace` | string | Leave out unless you were given it: the workspace that must still be active, or the action is refused. |
 
 **What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call <its id>`.
 
@@ -148,7 +149,7 @@ const out = await ctx.invoke("capital.backup.last.v1", {});
 
 | Field | Type | What it is |
 | --- | --- | --- |
-| `expectedWorkspace` | string | The workspace that must still be active when saving. |
+| `expectedWorkspace` | string | Leave out unless you were given it: the workspace that must still be active, or the action is refused. |
 
 **What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call <its id>`.
 
@@ -156,25 +157,53 @@ const out = await ctx.invoke("capital.backup.last.v1", {});
 
 `capital.hour.plan.v1`
 
-Save an intention, category, work mode, date, and start time for an hour.
+Puts one hour on the person's plan: what it is for, on which day and from what time. Use this when they want to plan an hour. To change one that is planned, use capital.hour.update.v1; to keep something with no time yet, use capital.backlog.add.v1.
 
 **Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
 
 ```js
-const out = await ctx.invoke("capital.hour.plan.v1", { intention: "…", category: "…", workMode: "…", date: "2026-12-28", startTime: "…" });
+const out = await ctx.invoke("capital.hour.plan.v1", { intention: "…", category: "Learning", workMode: "human", date: "2026-12-28", startTime: "…" });
 ```
 
 **What it takes**
 
 | Field | Type | What it is |
 | --- | --- | --- |
-| `intention` (needed) | string | The intention for this action. |
-| `category` (needed) | string | What the time is for, exactly one of: Learning, Artifact Creation (shown to the person as Making things), Opportunity Development (Finding new work), Automation & Leverage (Saving time later), Work & Domain Depth (Main work), Reflection & Optimization (Thinking and improving). |
-| `workMode` (needed) | string | The workMode for this action. |
-| `expectedOutput` | string | The expectedOutput for this action. |
-| `date` (needed) | string | The local calendar date in YYYY-MM-DD format. |
-| `startTime` (needed) | string | The local start time in HH:MM format. |
-| `expectedWorkspace` | string | The workspace that must still be active when saving. |
+| `intention` (needed) | string | What the person means to do in that hour. |
+| `category` (needed) | "Learning", "Artifact Creation", "Opportunity Development", "Automation & Leverage", "Work & Domain Depth", "Reflection & Optimization" | What the time is for. The person sees Artifact Creation as "Making things", Opportunity Development as "Finding new work", Automation & Leverage as "Saving time later", Work & Domain Depth as "Main work" and Reflection & Optimization as "Thinking and improving". |
+| `workMode` (needed) | "human", "agent", "oversight" | Who does the work: human (the person), agent (an agent does it) or oversight (the person looks after an agent's work). |
+| `expectedOutput` | string | What should exist when the hour is over, if they said. |
+| `date` (needed) | string | The person's own calendar date, as YYYY-MM-DD. |
+| `startTime` (needed) | string | When the hour starts, as HH:MM on a 24-hour clock in the person's own time. |
+| `once` | boolean | Leave it out when the same intention is planned within that hour already. A widget sends it, so a second press on its card plans nothing. |
+| `expectedWorkspace` | string | Leave out unless you were given it: the workspace that must still be active, or the action is refused. |
+
+**What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call <its id>`.
+
+## Change a planned hour
+
+`capital.hour.update.v1`
+
+Renames a planned hour, moves it to another day or time, or changes its category, who does it or what should come of it. What you leave out stays as it is. Use this when the person wants a planned hour to be different. Refused once the hour is done.
+
+**Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
+
+```js
+const out = await ctx.invoke("capital.hour.update.v1", { id: "<its id>" });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `id` (needed) | string | The hour's id, from capital.hour.list.v1. |
+| `intention` | string | The new words for what the hour is for. |
+| `category` | "Learning", "Artifact Creation", "Opportunity Development", "Automation & Leverage", "Work & Domain Depth", "Reflection & Optimization" | What the time is for. The person sees Artifact Creation as "Making things", Opportunity Development as "Finding new work", Automation & Leverage as "Saving time later", Work & Domain Depth as "Main work" and Reflection & Optimization as "Thinking and improving". |
+| `workMode` | "human", "agent", "oversight" | Who does the work: human (the person), agent (an agent does it) or oversight (the person looks after an agent's work). |
+| `date` | string | The day to move it to, as YYYY-MM-DD. |
+| `startTime` | string | The new start, as HH:MM on a 24-hour clock in the person's own time. |
+| `expectedOutput` | string | What should exist when the hour is over. Empty text clears it. |
+| `expectedWorkspace` | string | Leave out unless you were given it: the workspace that must still be active, or the action is refused. |
 
 **What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call <its id>`.
 
@@ -182,28 +211,28 @@ const out = await ctx.invoke("capital.hour.plan.v1", { intention: "…", categor
 
 `capital.hour.close.v1`
 
-Record what happened during a planned hour and any follow-up.
+Ends an hour with a record of what happened, how much it was worth and how focused it was. Use this when the person gives those answers. To only tick it off, use capital.hour.done.v1.
 
 **Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
 
 ```js
-const out = await ctx.invoke("capital.hour.close.v1", { id: "<its id>", actualActivity: "…", score: 1, focus: 1, energy: "…", interruptions: 1 });
+const out = await ctx.invoke("capital.hour.close.v1", { id: "<its id>", actualActivity: "…", score: 1, focus: 1, energy: "Low", interruptions: 1 });
 ```
 
 **What it takes**
 
 | Field | Type | What it is |
 | --- | --- | --- |
-| `id` (needed) | string | The ID of the record. |
-| `actualActivity` (needed) | string | The actualActivity for this action. |
-| `output` | string | The output for this action. |
-| `score` (needed) | integer | The score for this action. |
-| `focus` (needed) | integer | The focus for this action. |
-| `energy` (needed) | string | The energy for this action. |
-| `interruptions` (needed) | integer | The interruptions for this action. |
-| `notes` | string | The notes for this action. |
-| `followUp` | string | The followUp for this action. |
-| `expectedWorkspace` | string | The workspace that must still be active when saving. |
+| `id` (needed) | string | The hour's id, from capital.hour.list.v1. |
+| `actualActivity` (needed) | string | What the person did in that hour. |
+| `output` | string | What came out of it, such as a draft or a decision. |
+| `score` (needed) | integer | How much the hour was worth, from 1 (little) to 5 (a lot). The person's own rating: ask, never guess. 1 to 5. |
+| `focus` (needed) | integer | How focused they were, from 1 (not at all) to 5 (fully). The person's own rating: ask, never guess. 1 to 5. |
+| `energy` (needed) | "Low", "Medium", "High" | How much energy they had. |
+| `interruptions` (needed) | integer | How many times they were interrupted, 0 or more. At least 0. |
+| `notes` | string | Anything else to remember about the hour. |
+| `followUp` | string | What to do next, if anything. |
+| `expectedWorkspace` | string | Leave out unless you were given it: the workspace that must still be active, or the action is refused. |
 
 **What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call <its id>`.
 
@@ -211,7 +240,7 @@ const out = await ctx.invoke("capital.hour.close.v1", { id: "<its id>", actualAc
 
 `capital.hour.done.v1`
 
-Mark a planned hour as done as planned, without ratings or notes. Use capital.hour.close.v1 to record those.
+Marks a planned hour as done, as it was planned, with no ratings or notes. Use this when the person says an hour is done. To record how it went, use capital.hour.close.v1.
 
 **Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
 
@@ -223,8 +252,8 @@ const out = await ctx.invoke("capital.hour.done.v1", { id: "<its id>" });
 
 | Field | Type | What it is |
 | --- | --- | --- |
-| `id` (needed) | string | The ID of the record. |
-| `expectedWorkspace` | string | The workspace that must still be active when saving. |
+| `id` (needed) | string | The hour's id, from capital.hour.list.v1. |
+| `expectedWorkspace` | string | Leave out unless you were given it: the workspace that must still be active, or the action is refused. |
 
 **What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call <its id>`.
 
@@ -232,7 +261,7 @@ const out = await ctx.invoke("capital.hour.done.v1", { id: "<its id>" });
 
 `capital.hour.reopen.v1`
 
-Put an hour that was ticked off back on the plan. Refused for an hour closed out with ratings or notes.
+Puts an hour that was ticked off back on the plan. Use this when it was ticked off by mistake. Refused for an hour closed with ratings or notes.
 
 **Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
 
@@ -244,8 +273,8 @@ const out = await ctx.invoke("capital.hour.reopen.v1", { id: "<its id>" });
 
 | Field | Type | What it is |
 | --- | --- | --- |
-| `id` (needed) | string | The ID of the record. |
-| `expectedWorkspace` | string | The workspace that must still be active when saving. |
+| `id` (needed) | string | The hour's id, from capital.hour.list.v1. |
+| `expectedWorkspace` | string | Leave out unless you were given it: the workspace that must still be active, or the action is refused. |
 
 **What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call <its id>`.
 
@@ -253,24 +282,24 @@ const out = await ctx.invoke("capital.hour.reopen.v1", { id: "<its id>" });
 
 `capital.backlog.add.v1`
 
-Save something to do later on the backlog, with its category, energy, and estimated time.
+Adds one backlog item: something to do one day, with no day or time yet. Use this when the person wants to keep an idea or a job for later. For a set day and time, use capital.hour.plan.v1.
 
 **Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
 
 ```js
-const out = await ctx.invoke("capital.backlog.add.v1", { title: "Call the plumber", category: "…", energy: "…", minutes: 1 });
+const out = await ctx.invoke("capital.backlog.add.v1", { title: "Call the plumber", category: "Learning", energy: "Low", minutes: 1 });
 ```
 
 **What it takes**
 
 | Field | Type | What it is |
 | --- | --- | --- |
-| `title` (needed) | string | The title for this action. |
-| `category` (needed) | string | What the time is for, exactly one of: Learning, Artifact Creation (shown to the person as Making things), Opportunity Development (Finding new work), Automation & Leverage (Saving time later), Work & Domain Depth (Main work), Reflection & Optimization (Thinking and improving). |
-| `energy` (needed) | string | The energy for this action. |
-| `minutes` (needed) | integer | The minutes for this action. |
-| `expectedOutput` | string | The expectedOutput for this action. |
-| `expectedWorkspace` | string | The workspace that must still be active when saving. |
+| `title` (needed) | string | What there is to do. |
+| `category` (needed) | "Learning", "Artifact Creation", "Opportunity Development", "Automation & Leverage", "Work & Domain Depth", "Reflection & Optimization" | What the time is for. The person sees Artifact Creation as "Making things", Opportunity Development as "Finding new work", Automation & Leverage as "Saving time later", Work & Domain Depth as "Main work" and Reflection & Optimization as "Thinking and improving". |
+| `energy` (needed) | "Low", "Medium", "High" | How much energy it takes. |
+| `minutes` (needed) | integer | About how long it takes, in minutes. At least 1. |
+| `expectedOutput` | string | What should exist when it is done, if they said. |
+| `expectedWorkspace` | string | Leave out unless you were given it: the workspace that must still be active, or the action is refused. |
 
 **What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call <its id>`.
 
@@ -278,7 +307,7 @@ const out = await ctx.invoke("capital.backlog.add.v1", { title: "Call the plumbe
 
 `capital.backlog.complete.v1`
 
-Mark a backlog item as completed.
+Marks one backlog item as done, so it leaves the open backlog. Use this when the person has done it. To remove it without doing it, use capital.backlog.delete.v1.
 
 **Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
 
@@ -290,16 +319,16 @@ const out = await ctx.invoke("capital.backlog.complete.v1", { id: "<its id>" });
 
 | Field | Type | What it is |
 | --- | --- | --- |
-| `id` (needed) | string | The ID of the record. |
-| `expectedWorkspace` | string | The workspace that must still be active when saving. |
+| `id` (needed) | string | The backlog item's id, from capital.backlog.list.v1. |
+| `expectedWorkspace` | string | Leave out unless you were given it: the workspace that must still be active, or the action is refused. |
 
 **What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call <its id>`.
 
-## Create an agent task
+## Save a task to hand to the Agent later (does not start it)
 
 `capital.task.queue.v1`
 
-Save a task and its instructions in the agent queue.
+Saves a task with its instructions in Capital's Agent queue. Nothing starts: the person hands it over themselves. Use this when they want to keep work for the Agent. For something they will do themselves, use capital.backlog.add.v1.
 
 **Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
 
@@ -311,17 +340,17 @@ const out = await ctx.invoke("capital.task.queue.v1", { title: "Call the plumber
 
 | Field | Type | What it is |
 | --- | --- | --- |
-| `title` (needed) | string | The title for this action. |
-| `instructions` | string | The instructions for this action. |
-| `expectedWorkspace` | string | The workspace that must still be active when saving. |
+| `title` (needed) | string | What the task is, in a few words. |
+| `instructions` | string | What the Agent should do, in full. |
+| `expectedWorkspace` | string | Leave out unless you were given it: the workspace that must still be active, or the action is refused. |
 
 **What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call <its id>`.
 
-## Update an agent task
+## Change where a saved Agent task stands
 
 `capital.task.update.v1`
 
-Change a task status and optionally record a completion summary.
+Sets where one task in Capital's Agent queue stands, with a line about it. It only changes the record: it does not start, stop or tell the Agent. Use this when the person says a saved task is done or no longer needed.
 
 **Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
 
@@ -333,10 +362,10 @@ const out = await ctx.invoke("capital.task.update.v1", { id: "<its id>", status:
 
 | Field | Type | What it is |
 | --- | --- | --- |
-| `id` (needed) | string | The ID of the record. |
-| `status` (needed) | "inbox", "queued", "running", "completed", "cancelled", "needs_input" | The new status. |
-| `statusMessage` | string | A summary or additional status details. |
-| `expectedWorkspace` | string | The workspace that must still be active when saving. |
+| `id` (needed) | string | The task's id, from capital.task.list.v1. |
+| `status` (needed) | "inbox", "queued", "running", "completed", "cancelled", "needs_input" | Where the task stands now. |
+| `statusMessage` | string | A line about it, such as what came out or what is missing. |
+| `expectedWorkspace` | string | Leave out unless you were given it: the workspace that must still be active, or the action is refused. |
 
 **What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call <its id>`.
 
@@ -344,7 +373,7 @@ const out = await ctx.invoke("capital.task.update.v1", { id: "<its id>", status:
 
 `capital.backup.import.v1`
 
-Import backup records while skipping IDs already present.
+Adds the records of a Capital backup and skips those that are already there. Use this when the person gives a backup to bring in.
 
 **Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
 
@@ -356,10 +385,10 @@ const out = await ctx.invoke("capital.backup.import.v1", { backup: {} });
 
 | Field | Type | What it is |
 | --- | --- | --- |
-| `backup` (needed) | object | The backup for this action. |
+| `backup` (needed) | object | The whole backup, as capital.backup.export.v1 answers it. |
 | `batch` | string | The same id on each part of one import. With it, the whole import can be taken back. |
 | `name` | string | The name of the file, shown beside the way to take the import back. |
-| `expectedWorkspace` | string | The workspace that must still be active when saving. |
+| `expectedWorkspace` | string | Leave out unless you were given it: the workspace that must still be active, or the action is refused. |
 
 **What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call <its id>`.
 
@@ -380,15 +409,15 @@ const out = await ctx.invoke("capital.backup.undo.v1", { id: "<its id>" });
 | Field | Type | What it is |
 | --- | --- | --- |
 | `id` (needed) | string | The import, from capital.backup.last.v1. |
-| `expectedWorkspace` | string | The workspace that must still be active when saving. |
+| `expectedWorkspace` | string | Leave out unless you were given it: the workspace that must still be active, or the action is refused. |
 
 **What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call <its id>`.
 
-## Delete an hour
+## Delete one planned hour
 
 `capital.hour.delete.v1`
 
-Delete the selected record.
+Takes one hour off the person's plan for good; its undo puts it back. Use this when they no longer want it. To move or rename it, use capital.hour.update.v1; when it is done, use capital.hour.done.v1.
 
 **Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
 
@@ -400,8 +429,8 @@ const out = await ctx.invoke("capital.hour.delete.v1", { id: "<its id>" });
 
 | Field | Type | What it is |
 | --- | --- | --- |
-| `id` (needed) | string | The ID of the record. |
-| `expectedWorkspace` | string | The workspace that must still be active when saving. |
+| `id` (needed) | string | The hour's id, from capital.hour.list.v1. |
+| `expectedWorkspace` | string | Leave out unless you were given it: the workspace that must still be active, or the action is refused. |
 | `expectedUpdatedAt` | string | The updatedAt the record had when this was read; the change is refused if it changed since. |
 
 **What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call <its id>`.
@@ -424,7 +453,7 @@ const out = await ctx.invoke("capital.hour.restore.v1", { hour: {} });
 | --- | --- | --- |
 | `hour` (needed) | object | The hour as it was, with its id, from an earlier answer's way back. |
 | `expectedUpdatedAt` | string | When given, the record must still have this updatedAt and is put back as given; when left out, nothing may have its place yet. |
-| `expectedWorkspace` | string | The workspace that must still be active when saving. |
+| `expectedWorkspace` | string | Leave out unless you were given it: the workspace that must still be active, or the action is refused. |
 
 **What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call <its id>`.
 
@@ -432,7 +461,7 @@ const out = await ctx.invoke("capital.hour.restore.v1", { hour: {} });
 
 `capital.backlog.delete.v1`
 
-Delete the selected record.
+Deletes one backlog item; its undo puts it back. Use this when the person no longer wants it. When it is done, use capital.backlog.complete.v1.
 
 **Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
 
@@ -444,8 +473,8 @@ const out = await ctx.invoke("capital.backlog.delete.v1", { id: "<its id>" });
 
 | Field | Type | What it is |
 | --- | --- | --- |
-| `id` (needed) | string | The ID of the record. |
-| `expectedWorkspace` | string | The workspace that must still be active when saving. |
+| `id` (needed) | string | The backlog item's id, from capital.backlog.list.v1. |
+| `expectedWorkspace` | string | Leave out unless you were given it: the workspace that must still be active, or the action is refused. |
 | `expectedUpdatedAt` | string | The updatedAt the record had when this was read; the change is refused if it changed since. |
 
 **What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call <its id>`.
@@ -468,15 +497,15 @@ const out = await ctx.invoke("capital.backlog.restore.v1", { item: {} });
 | --- | --- | --- |
 | `item` (needed) | object | The backlog item as it was, with its id, from an earlier answer's way back. |
 | `expectedUpdatedAt` | string | When given, the record must still have this updatedAt and is put back as given; when left out, nothing may have its place yet. |
-| `expectedWorkspace` | string | The workspace that must still be active when saving. |
+| `expectedWorkspace` | string | Leave out unless you were given it: the workspace that must still be active, or the action is refused. |
 
 **What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call <its id>`.
 
-## Update a backlog item
+## Change a backlog item
 
 `capital.backlog.update.v1`
 
-Update selected fields on a backlog item.
+Changes one backlog item: its words, category, energy or length, or whether it is open. What you leave out stays as it is. Use this when the person corrects an item.
 
 **Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
 
@@ -488,14 +517,14 @@ const out = await ctx.invoke("capital.backlog.update.v1", { id: "<its id>" });
 
 | Field | Type | What it is |
 | --- | --- | --- |
-| `id` (needed) | string | The ID of the record. |
-| `expectedWorkspace` | string | The workspace that must still be active when saving. |
-| `title` | string | The updated title. |
-| `category` | string | The updated category. What the time is for, exactly one of: Learning, Artifact Creation (shown to the person as Making things), Opportunity Development (Finding new work), Automation & Leverage (Saving time later), Work & Domain Depth (Main work), Reflection & Optimization (Thinking and improving). |
-| `energy` | string | The updated energy. |
-| `minutes` | integer | The updated minutes. |
-| `expectedOutput` | string | The updated expectedOutput. |
-| `status` | string | The updated status. |
+| `id` (needed) | string | The backlog item's id, from capital.backlog.list.v1. |
+| `expectedWorkspace` | string | Leave out unless you were given it: the workspace that must still be active, or the action is refused. |
+| `title` | string | The new words for what there is to do. |
+| `category` | "Learning", "Artifact Creation", "Opportunity Development", "Automation & Leverage", "Work & Domain Depth", "Reflection & Optimization" | What the time is for. The person sees Artifact Creation as "Making things", Opportunity Development as "Finding new work", Automation & Leverage as "Saving time later", Work & Domain Depth as "Main work" and Reflection & Optimization as "Thinking and improving". |
+| `energy` | "Low", "Medium", "High" | How much energy it takes. |
+| `minutes` | integer | About how long it takes, in minutes. At least 1. |
+| `expectedOutput` | string | What should exist when it is done. |
+| `status` | "open", "completed" | open puts it back on the backlog; completed marks it done. |
 
 **What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call <its id>`.
 
@@ -518,6 +547,6 @@ const out = await ctx.invoke("capital.promote.teamboard.v1", { title: "Call the 
 | `title` (needed) | string | The user-approved task title. |
 | `notes` | string | The user-approved text to share. |
 | `assignee` | string | The optional assignee. |
-| `expectedWorkspace` | string | The workspace that must still be active when saving. |
+| `expectedWorkspace` | string | Leave out unless you were given it: the workspace that must still be active, or the action is refused. |
 
 **What comes back** is not written in its manifest. Look at a real answer before you count on a field: `mini call <its id>`.

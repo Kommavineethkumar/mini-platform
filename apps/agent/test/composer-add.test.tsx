@@ -8,7 +8,7 @@ import { attachmentTokens, contextItems } from "../src/core/context-review";
 import type { ContextAttachment, Run, SkillInfo } from "../src/core/types";
 import { attachedLine, fileMatchesFrom, fileNameOf, fileSearchSource, hasTeamSkills, lastRunTitle, NO_FILE_FOUND, pdfAttachText, pdfSource, savableLastRun, skillSource, slashSkillFilter, type FileMatch } from "../src/ui/composerAdd";
 import { Controller } from "../src/ui/controller";
-import { OFFICE_ATTACH, OFFICE_ERRORS, officeFiles, officeLabel, officeReadError } from "../src/ui/officeText";
+import { OFFICE_ATTACH, OFFICE_ERRORS, documentFiles, officeLabel, officeReadError } from "../src/ui/officeText";
 import { Composer } from "../src/ui/parts";
 import { slashSuggestions } from "../src/core/skills";
 
@@ -126,14 +126,19 @@ describe("AGT-03 · Add to this message", () => {
     expect(btnStarting("Attach files…")).toBeTruthy();
   });
 
-  it("without a file reader or a screenshot, leaves Attach files out and opens the image picker at once", async () => {
+  it("without a file reader or a screenshot, Attach files opens this computer's picker and Add an image its own, at once", async () => {
     const { c } = stub({ sources: sources.slice(0, 1) });
     await show(c, base());
     const click = vi.spyOn(HTMLInputElement.prototype, "click").mockImplementation(() => {});
     await act(() => { press("Add"); });
-    expect([...root.querySelectorAll('[role="menu"] .mrow .l')].map((x) => x.textContent)).toEqual(["Add context", "Add an image"]);
+    expect([...root.querySelectorAll('[role="menu"] .mrow .l')].map((x) => x.textContent)).toEqual(["Attach files…", "Add context", "Add an image"]);
+    const opened = () => (click.mock.contexts.at(-1) as HTMLInputElement).accept;
     await act(() => { press("Add an image"); });
-    expect(click).toHaveBeenCalled();
+    expect(opened()).toContain("image/");
+    expect(root.querySelector('[role="menu"]')).toBeNull();
+    await act(() => { press("Add"); });
+    await act(() => { press("Attach files…"); });
+    expect(opened()).toContain(".pdf");
     expect(root.querySelector('[role="menu"]')).toBeNull();
   });
 });
@@ -362,11 +367,11 @@ describe("PDF chip · Attach files… and the Reader's text", () => {
     expect(fileNameOf("docs\\")).toBe("");
   });
 
-  it("the Attach files… row says Word, Excel and PowerPoint files work too", async () => {
+  it("the Attach files… row says PDF, Word, Excel and PowerPoint files work too", async () => {
     const { c } = stub();
     await show(c, base());
     await act(() => { press("Add"); });
-    expect(btnStarting("Attach files…")?.querySelector(".s")?.textContent).toBe("A file by name or path, or a Word, Excel or PowerPoint file");
+    expect(btnStarting("Attach files…")?.querySelector(".s")?.textContent).toBe("A file by name or path, or a PDF, Word, Excel or PowerPoint file");
   });
 });
 
@@ -923,28 +928,28 @@ describe("Office files · attachDocumentFiles and the picker", () => {
     expect(c.state.error).toContain("locked.docx");
   });
 
-  it("officeFiles keeps only .docx, .xlsx and .pptx by name, skips pictures and .pdf, and falls back to items when files is empty", () => {
-    const named = ["a.DOCX", "b.xlsx", "c.pptx", "d.png", "e.pdf", "f.doc", "g.docm", "notes.txt"].map((n) => new File(["x"], n));
-    expect(officeFiles({ files: named }).map((f) => f.name)).toEqual(["a.DOCX", "b.xlsx", "c.pptx"]);
+  it("documentFiles keeps .pdf, .docx, .xlsx, .pptx and text files by name, skips pictures, and falls back to items when files is empty", () => {
+    const named = ["a.DOCX", "b.xlsx", "c.pptx", "d.png", "e.pdf", "f.doc", "g.docm", "notes.txt", "h.exe", "txt"].map((n) => new File(["x"], n));
+    expect(documentFiles({ files: named }).map((f) => f.name)).toEqual(["a.DOCX", "b.xlsx", "c.pptx", "e.pdf", "notes.txt"]);
     const item = (f: File | null, kind = "file") => ({ kind, type: "", getAsFile: () => f }) as unknown as DataTransferItem;
     const items = [item(new File(["x"], "x.pptx")), item(new File(["x"], "y.png")), item(null), item(new File(["x"], "z.docx"), "string")];
-    expect(officeFiles({ files: [], items }).map((f) => f.name)).toEqual(["x.pptx"]);
-    expect(officeFiles({ files: [new File(["x"], "only.docx")], items }).map((f) => f.name)).toEqual(["only.docx"]);
-    expect(officeFiles(null)).toEqual([]);
-    expect(officeFiles({ files: null, items: null })).toEqual([]);
+    expect(documentFiles({ files: [], items }).map((f) => f.name)).toEqual(["x.pptx"]);
+    expect(documentFiles({ files: [new File(["x"], "only.docx")], items }).map((f) => f.name)).toEqual(["only.docx"]);
+    expect(documentFiles(null)).toEqual([]);
+    expect(documentFiles({ files: null, items: null })).toEqual([]);
   });
 
-  it("the Attach files view has a From this computer… row that opens the Office picker, whose accept is .docx,.xlsx,.pptx", async () => {
+  it("the Attach files view has a From this computer… row that opens the Office picker, which takes documents and text files", async () => {
     const { c } = stub();
     await show(c, base());
     const input = el<HTMLInputElement>("input[data-office-picker]");
-    expect(input.accept).toBe(".docx,.xlsx,.pptx");
+    expect(input.accept).toBe(".pdf,.docx,.xlsx,.pptx,.txt,.md,.csv,.tsv,.json,.log");
     expect(input.multiple).toBe(true);
     const click = vi.spyOn(input, "click").mockImplementation(() => {});
     await act(() => { press("Add"); });
     expect(btnStarting("From this computer…")).toBeUndefined();
     await act(() => { press("Attach files…"); });
-    expect(btnStarting("From this computer…")?.querySelector(".s")?.textContent).toBe("Word, Excel or PowerPoint");
+    expect(btnStarting("From this computer…")?.querySelector(".s")?.textContent).toBe("PDF, Word, Excel, PowerPoint or text");
     await act(() => { press("From this computer…"); });
     expect(click).toHaveBeenCalledTimes(1);
   });
@@ -964,10 +969,10 @@ describe("Office files · attachDocumentFiles and the picker", () => {
     expect(attachImageFiles.mock.calls[0]?.[0].map((f: File) => f.name)).toEqual(["b.png"]);
   });
 
-  it("a PDF or an older .doc is refused in words by the Office reader, not skipped", async () => {
+  it("a damaged PDF or an older .doc is refused in words, not skipped", async () => {
     const c = start();
     expect(await c.attachDocumentFiles([new File(["%PDF-1.4 text"], "report.pdf")])).toBe(0);
-    expect(c.state.error).toBe(`report.pdf: ${OFFICE_ERRORS.type}`);
+    expect(c.state.error).toBe("report.pdf: This PDF is damaged.");
     const old = new File([new Uint8Array([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1, 0, 0])], "old.doc");
     expect(await c.attachDocumentFiles([old])).toBe(0);
     expect(c.state.error).toBe(`old.doc: ${OFFICE_ERRORS.old}`);

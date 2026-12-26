@@ -132,7 +132,6 @@
 .pin-compose-foot, .pin-thread-foot { display: flex; align-items: center; gap: var(--sp-1); }
 .pin-thread-foot { justify-content: space-between; }
 .pin-compose-foot > .grow { flex: 1; }
-.pin-problem { color: var(--danger-ink); font-size: var(--fs-sm); margin: 0; }
 .pin-delete { color: var(--muted); }
 .pin-people { position: absolute; inset-inline: 0; bottom: calc(100% + var(--sp-05)); margin: 0; padding: var(--sp-05); list-style: none; border-radius: var(--r-md); background: var(--pop); box-shadow: var(--menu-shadow); }
 .pin-people > [role="option"] { display: flex; align-items: center; min-height: var(--menu-row); padding: 0 var(--sp-15); border-radius: var(--r-sm); font-size: var(--fs-body); cursor: pointer; }
@@ -179,6 +178,6 @@
   .creative-app .pin.open { border: 2px solid Highlight; }
   .creative-app .pin.done { border: 2px dashed ButtonText; }
   .creative-app .pin-dot, .creative-app .pin-bubble.fresh::after { forced-color-adjust: none; background: Highlight; box-shadow: none; }
-  .pin-people { border: 1px solid CanvasText; }
+  .pin-people, .creative-app .pin-dock, .creative-app .pin-error { border: 1px solid CanvasText; }
   .pin-people > [role="option"][aria-selected="true"] { forced-color-adjust: none; background: Highlight; color: HighlightText; }
 }

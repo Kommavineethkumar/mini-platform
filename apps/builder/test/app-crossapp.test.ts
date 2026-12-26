@@ -42,7 +42,7 @@ const LISTED: ListedAction[] = [
     input: { type: "object", properties: { pinned: { type: "boolean" }, kind: { type: "string", enum: ["note", "clip"] }, limit: { type: "integer" } } },
     output: { type: "object", properties: { notes: { type: "array", items: { type: "object", properties: { id: { type: "string" }, title: { type: "string" } } } } } },
   },
-  { id: "teamboard.tasks.list.v1", title: "List team board tasks", appName: "Team board", sideEffect: "none", handler: "worker", input: { type: "object", properties: { query: { type: "string" } }, required: ["query"] } },
+  { id: "teamboard.tasks.list.v1", title: "List team board tasks", appName: "Board", sideEffect: "none", handler: "worker", input: { type: "object", properties: { query: { type: "string" } }, required: ["query"] } },
   { id: "notes.create.v1", title: "Create a note", appName: "Notes", sideEffect: "local", handler: "worker" },
   { id: "notes.delete.v1", title: "Delete a note", appName: "Notes", sideEffect: "destructive", handler: "worker" },
   { id: "notes.search.open.v1", title: "Search notes", appName: "Notes", sideEffect: "none", handler: "ui" },
@@ -124,7 +124,7 @@ describe("catalogText", () => {
     const text = catalogText(CATALOG, "show my team board tasks that are late");
     const lines = text.split("\n");
     expect(lines[0]).toContain("OTHER APPS ON THIS MINI");
-    expect(lines[1]).toBe("- teamboard.tasks.list.v1 (Team board): List team board tasks. Input: query* string.");
+    expect(lines[1]).toBe("- teamboard.tasks.list.v1 (Board): List team board tasks. Input: query* string.");
     expect(lines[2]).toContain("How it is called");
     expect(catalogText(CATALOG, "my notes and my tasks").split("\n").slice(1, 3)).toEqual([
       "- notes.list.v1 (Notes): List notes. Lists notes, pinned first, then most recently edited. Input: pinned boolean, kind note|clip, limit integer. Returns: {notes: [{id, title}]}.",
@@ -234,9 +234,9 @@ describe("what the person is asked", () => {
     expect(
       usesSentence([
         { id: "notes.list.v1", title: "List notes", app: "Notes" },
-        { id: "t.l.v1", title: "List tasks", app: "Team board" },
+        { id: "t.l.v1", title: "List tasks", app: "Board" },
       ]),
-    ).toBe('read "List notes" from Notes and "List tasks" from Team board');
+    ).toBe('read "List notes" from Notes and "List tasks" from Board');
   });
 });
 

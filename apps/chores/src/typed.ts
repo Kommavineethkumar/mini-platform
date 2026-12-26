@@ -48,8 +48,10 @@ export function readPast(text: string, today: string): string | undefined {
   const date = m[1] ?? w[2], month = m[2] ?? w[1], year = m[3] ?? w[3];
   if (!date || !month) return undefined;
   const at = (y: number) => `${y}-${String(MONTH.split("|").indexOf(month) + 1).padStart(2, "0")}-${date.padStart(2, "0")}`;
-  const now = Number(today.slice(0, 4)), day = year ? at(Number(year)) : at(now) <= today ? at(now) : at(now - 1);
-  return isDay(day) && day <= today ? day : undefined;
+  const now = Number(today.slice(0, 4)), days = year ? [at(Number(year))] : [at(now), at(now - 1)];
+  // The last 29 February there was may be up to eight years back.
+  if (!year && days.every((d) => !isDay(d) || d > today)) for (let y = now - 2; y >= now - 8; y--) days.push(at(y));
+  return days.find((d) => isDay(d) && d <= today);
 }
 
 /** What a line says, ready for `chores.add.v1`; null while it holds no name. */
@@ -75,6 +77,16 @@ export function readLine(text: string, today: string): ReadChore | null {
     name: capital(name), rhythm: rhythm || idea?.rhythm || "1 month",
     ...(idea ? { place: idea.place, ...(idea.months ? { months: idea.months } : {}) } : {}), ...(lastDone ? { lastDone } : {}),
   };
+}
+
+/** What a name says beside the name itself, for the form: "Water the plants every 3 days, last done Monday". Null when it is only a name. */
+export function saidIn(text: string, today: string): { name: string; every?: number; unit?: Unit; lastDone?: string } | null {
+  const read = readLine(text, today);
+  if (!read || read.name === capital(oneLine(text).replace(/[\s,;:.–-]+$/u, "").slice(0, NAME_MAX).trim())) return null;
+  // The rhythm it falls back to was not said: read without the words about the last time, nothing but the name is left.
+  const before = read.lastDone ? oneLine(text).replace(LAST, "") : text, said = capital(oneLine(before).replace(/[\s,;:.–-]+$/u, "")) !== read.name;
+  const [n, unit] = read.rhythm.split(" ");
+  return { name: read.name, ...(said ? { every: Number(n), unit: unit as Unit } : {}), ...(read.lastDone ? { lastDone: read.lastDone } : {}) };
 }
 
 /** What the chore will say in the list: "Every 3 days · last done 21 Dec · due today". Empty when it cannot be one. */

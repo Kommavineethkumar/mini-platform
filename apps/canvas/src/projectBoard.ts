@@ -18,6 +18,7 @@ import { edgePos, isBox, isShapeId, type BoxShape, type Doc, type DocOp, type Pa
 import { CARD, cardFor, plainId, sameThing, wordsHeight } from "./projectCards";
 import { sourceOf } from "./shapeSource";
 import type { Layout } from "./spatial";
+import { rowShapes } from "./pages/rows";
 import { THING_CARD, thingOf, thingShape, type ThingPlace } from "./things";
 
 /** Between two cards (the button under a selected one fits in it), round the cards of a frame, and between two frames (its name does). */
@@ -123,13 +124,15 @@ export const placesFor = (n: number): number => n + Math.min(6, Math.ceil(n / 10
 export interface LaidOut { doc: Map<ShapeId, Shape>; memo: Memo }
 
 /** The whole board of a project, as new shapes: frames before what they hold. */
-export function layOut(lay: BoardLay, nextId: () => ShapeId, from?: ThingPlace): LaidOut {
+export function layOut(lay: BoardLay, nextId: () => ShapeId, from?: ThingPlace, /** Labs: web pages on a board. Pages stand under the rest as the pages themselves, in a frame of their own. */ asPages = false): LaidOut {
+  const web = asPages ? groupsOf(lay.things.filter((t) => t.kind === "tab" && t.url)) : [], webIn = new Set(web.flatMap((g) => g.things));
+  if (webIn.size) return withPages(layOut({ ...lay, things: lay.things.filter((t) => !webIn.has(t)) }, nextId, from), lay, web, nextId);
   const doc = new Map<ShapeId, Shape>(), groups = groupsOf(lay.things), frames: Memo["frames"] = {};
   const words = lay.about ? `${lay.name}\n${lay.about}` : lay.name;
   // The heading is as tall as its words at the width of the block, which it is part of.
-  const counts = groups.map((g) => placesFor(g.things.length)), rough = pack(counts), wide = Math.max(...rough.map((r) => r.x + r.w));
+  const counts = groups.map((g) => placesFor(g.things.length)), rough = pack(counts), wide = Math.max(across(3), ...rough.map((r) => r.x + r.w));
   const head = Math.max(72, wordsHeight(words, wide - 48) + 32);
-  const rects = pack(counts, head + GAP.frame), w = Math.max(...rects.map((r) => r.x + r.w));
+  const rects = pack(counts, head + GAP.frame), w = Math.max(rects.length ? 0 : wide, ...rects.map((r) => r.x + r.w));
   let pos = between(null, null);
   doc.set(nextId(), box("rect", "root", pos, { x: 0, y: 0, w, h: Math.max(head, wordsHeight(words, w - 48) + 32) }, LOOK.head, words));
   for (const [i, g] of groups.entries()) {
@@ -141,6 +144,21 @@ export function layOut(lay: BoardLay, nextId: () => ShapeId, from?: ThingPlace):
     for (const [n, t] of g.things.entries()) { at = between(at, null); doc.set(nextId(), card(t, id, at, place(n, cols), from)); }
   }
   return { doc, memo: { v: 1, seen: marksOf(lay.things), frames } };
+}
+
+/** The pages of a project under what is laid out already, as pages one goes into (pages/page.ts): a frame for each app that has some. */
+function withPages(laid: LaidOut, lay: BoardLay, web: readonly AppGroup[], nextId: () => ShapeId): LaidOut {
+  const tops = [...laid.doc.values()].filter((s): s is BoxShape => isBox(s) && s.parent.id === "root"), frames = { ...laid.memo.frames };
+  let y = Math.max(...tops.map((s) => s.y + s.h)) + GAP.frame, pos = tops.map((s) => s.parent.pos).sort().at(-1) ?? null;
+  for (const g of web) {
+    const made = rowShapes([{ name: g.name, pages: g.things.map((t) => ({ url: t.url as string, title: t.title })) }]), id = nextId(), frame = made.doc.get(made.top[0] as ShapeId) as BoxShape;
+    pos = between(pos, null);
+    laid.doc.set(id, { ...frame, parent: { id: "root", pos }, y, fill: LOOK.frame.fill, stroke: LOOK.frame.stroke });
+    for (const [k, s] of made.doc) if (k !== made.top[0] && isBox(s)) laid.doc.set(nextId(), { ...s, parent: { ...s.parent, id } });
+    frames[g.app] = [id];
+    y += frame.h + GAP.frame;
+  }
+  return { doc: laid.doc, memo: { v: 1, seen: marksOf(lay.things), frames } };
 }
 
 // ---------------------------------------------------------------- what this device remembers of the board

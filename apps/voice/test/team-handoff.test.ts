@@ -58,8 +58,8 @@ describe("what a workspace receives", () => {
     const long = `${"word ".repeat(700)}end.`;
     expect(preview(draft(long)).blocked.join()).toContain("too long");
     const many = Array.from({ length: 700 }, (_, i) => `We looked at part number ${i} and it was fine.`).join(" ");
-    expect(preview(draft(many)).blocked).toEqual([]);
-    const all = preview(setKeepTranscript(draft(many), true));
+    expect(preview(draft(many)).blocked).toEqual(["This has more than 60 lines in one part. Take some out first."]);
+    const few = Array.from({ length: 50 }, (_, i) => `${"part ".repeat(120)}number ${i}.`).join(" "), all = preview(setKeepTranscript(draft(few), true));
     expect(must(all.handoff?.transcript).length).toBe(TRANSCRIPT_MOST + 1);
     expect(all.blocked.join()).toContain("Leave the transcript out");
     const wide = "எல்லாம் முடிந்தது ".repeat(100);

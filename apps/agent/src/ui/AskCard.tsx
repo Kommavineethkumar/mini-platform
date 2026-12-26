@@ -12,6 +12,7 @@ import { DiffView } from "./DiffView";
 import { keptWords } from "./keptWords";
 import { messageBox, useKeepFocus } from "./keyFocus";
 import { StainValues } from "./StainValues";
+import { landWords } from "./motion";
 import { type AskPart, useAskHere } from "./team/askHere";
 import { fetchThreadCard, type HostReader, type ThreadCard } from "./threadCard";
 
@@ -130,9 +131,18 @@ function recordWords(o: Record<string, unknown>): string | null {
 /** One small field of a thing in a list: "at 09:30", "60 min", any other by its name. */
 const said = (k: string, v: unknown): string => (k === "start" ? `at ${oneLine(v)}` : k === "minutes" ? `${oneLine(v)} min` : `${fieldWord(k).toLowerCase()} ${oneLine(v)}`);
 const oneLine = (v: unknown): string => String(v).replace(/\s+/g, " ").trim();
+/** "2026-12-26" as "Sat, Dec 26, 2026", and with its time when it has one. Any other text is not a day. */
+function dayWords(v: string): string | undefined {
+  const m = /^(\d{4})-(\d\d)-(\d\d)(?:T(\d\d):(\d\d)(?::00)?)?$/.exec(v.trim());
+  if (!m) return undefined;
+  const [y, mo, d, h, min] = m.slice(1).map(Number) as [number, number, number, number, number], at = new Date(y, mo - 1, d, h || 0, min || 0);
+  if (at.getMonth() !== mo - 1 || at.getDate() !== d) return undefined;
+  const day = at.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric", year: "numeric" });
+  return m[4] === undefined ? day : `${day}, ${at.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}`;
+}
 /** A field's value as words: text as it is written, a list of texts parted by commas, a list of things with a line each, yes and no; anything else as data. */
 function valueWords(v: unknown): string {
-  if (typeof v === "string") return v.replace(/\r\n?/g, "\n").trim();
+  if (typeof v === "string") return dayWords(v) ?? v.replace(/\r\n?/g, "\n").trim();
   if (typeof v === "boolean") return v ? "yes" : "no";
   if (Array.isArray(v) && !v.length) return "none";
   if (Array.isArray(v) && v.length && v.every((x) => typeof x === "string")) return v.join(", ");
@@ -348,7 +358,8 @@ export function RequestCard({ step, c, runId, source }: { step: Step; c: Control
   };
   // "Always say no in this chat": a deny rule for this action in this chat (it only ever narrows what the agent may do), then the run
   // stops; allowing stays with the shell's review.
-  const canBlock = canSteer && !!step.action && typeof (c as Partial<Controller>).addPermissionRule === "function";
+  // Not for a list of changes: a rule against lists would only make Mini ask about each change by itself.
+  const canBlock = canSteer && !!step.action && !step.together && typeof (c as Partial<Controller>).addPermissionRule === "function";
   const block = async () => {
     const actionPattern = step.action;
     if (!canBlock || !session || !actionPattern || said || !claim()) return;
@@ -390,15 +401,20 @@ export function RequestCard({ step, c, runId, source }: { step: Step; c: Control
   const whatCell: ApprovalCell = card
     ? (sameAsTitle(card.what.text, title) ? about || card.what.text : named && !card.what.text.includes(named) ? `${card.what.text}: “${named}”` : card.what.text)
     : sameAsTitle(stepTitle, title) ? about || stepTitle : hint ? { text: stepTitle, sub: hint } : stepTitle;
-  // The box under the card: every field the call carries, unless the What line already shows the only one whole.
-  const whole = fields.length === 1 && !fields[0]?.text.includes("\n") && (onlyId || (!!words && !words.endsWith("…”") && whatCell === about));
+  // The box under the card: every field the call carries, unless the title or the What line already shows the only one whole.
+  const only = fields.length === 1 ? fields[0]?.text ?? "" : "";
+  const inTitle = only.length > 0 && !only.includes("\n") && (title.includes(`“${only}”`) || title.includes(`'${only}'`) || title.endsWith(` ${only}`));
+  const whole = fields.length === 1 && !fields[0]?.text.includes("\n") && (onlyId || inTitle || (!!words && !words.endsWith("…”") && whatCell === about));
+  // A row that only starts what the box under the card shows in full is left out: the words are read there.
+  // So is one whose words the title already has.
+  const inBox = !!words && whatCell === words && ((fields.length === 1 && only.includes("\n")) || title.includes(words.replace(/^“|”$/g, "")));
   return (
     // biome-ignore lint/a11y/useSemanticElements: a named group, not a form's fieldset
     <div ref={root} class="req-thread req-card" role="group" aria-label={`${requestSource(c, source)} asks to: ${title}${app && !title.includes(app) ? `, in ${app}` : ""}`} tabIndex={-1} data-waits={step.id}>
       <ApprovalCard class="req" variant="compact" who="agent" source={requestSource(c, source)} title={title}
         kind={card?.kind ?? (step.risk ? RISK_KIND[step.risk] : undefined)} risk={card?.risk ?? (step.risk ? RISK_LEVEL[step.risk] : undefined)}
         riskLabel={riskClass ? RISK[riskClass].label : undefined}
-        what={sameAsTitle(whatCell, title) ? undefined : whatCell} where={card ? card.where.text : where}
+        what={inBox || sameAsTitle(whatCell, title) ? undefined : whatCell} where={card ? card.where.text : where}
         undo={card ? card.undo.text : undo.text} undoState={card ? card.undo.state : undo.state}
         expires={expires || undefined} expiresAt={step.requestExpiresAt ? new Date(step.requestExpiresAt).toISOString() : undefined}
         attrs={{ "data-card": card ? "host" : "step" }}
@@ -434,6 +450,7 @@ export function RequestCard({ step, c, runId, source }: { step: Step; c: Control
           </span>}
         </div>
       )}
+      {card?.private && <div class="req-private" role="note"><Icon name="warn" size={14} /><span>{card.private}</span></div>}
       {fields.length > 0 && !whole && <div class="req-what">
         <div class="muted">{PREVIEW_LABEL}</div>
         {/* biome-ignore lint/a11y/noNoninteractiveTabindex: the box scrolls, and the keyboard must reach what is past its edge */}
@@ -711,12 +728,13 @@ function QuestionCard({ id, step, c, scope }: { id: string; step: Step; c: Contr
     const picked = (reply.picks ?? []).flatMap((i) => part.choices[i] ?? []), ids = picked.map((x) => x.id);
     if (part.id === undefined) {
       // A choice with a remark goes in as words, whole: the remark alone would lose what they chose.
-      if (reply.text) { writeText([...picked.map((x) => x.label), reply.text].join(". ")); root.current?.querySelector<HTMLInputElement>(".ask-text input")?.focus(); }
+      if (reply.text) { writeText([...picked.map((x) => x.label), reply.text].join(". ")); const box = root.current?.querySelector<HTMLInputElement>(".ask-text input"); box?.focus(); landWords(box); }
       return;
     }
     const q = parts.find((x) => x.id === part.id);
     if (!q) return;
     if (ids.length) setPicked(q, ids);
+    landWords(root.current?.querySelectorAll<HTMLElement>(".ask-part")[parts.indexOf(q)]);
     if (part.text && reply.text) writePart(q.id, reply.text.replace(/\s+/g, " ").slice(0, PART_TEXT_MAX));
   });
   const typed = multi ? Object.values(texts).join("\n") : text;

@@ -51,7 +51,7 @@ beforeEach(() => {
     if (id) {
       const cols = columns(layout.value), w = weights(cols), sum = w.reduce((a, b) => a + b, 0) || 1;
       const k = cols.findIndex((c) => c.id === id);
-      return box(k < 0 ? ROW : (w[k]! / sum) * ROW, 600);
+      return box(k < 0 ? ROW : (w[k] / sum) * ROW, 600);
     }
     return this.classList?.contains("panes") ? box(ROW, 800) : box(0, 0);
   });
@@ -191,11 +191,11 @@ describe("the palette", () => {
   it("offers the strength it is not at, only with the lab on, and keeps the choice on this device", () => {
     const listed = () => RIM_PALETTE_COMMANDS.filter((c) => c.available()).map((c) => c.name);
     expect(listed()).toEqual([]);
-    RIM_COMMANDS[rimCommandName("clear")]!();
+    RIM_COMMANDS[rimCommandName("clear")]();
     expect(rimPrefs.value.strength).toBe("whisper"); // off: does nothing
     labRim.value = true;
     expect(listed()).toEqual([rimCommandName("clear")]);
-    RIM_COMMANDS[rimCommandName("clear")]!();
+    RIM_COMMANDS[rimCommandName("clear")]();
     expect(rimPrefs.value.strength).toBe("clear");
     expect(JSON.parse(localStorage.getItem(RIM_PREFS_KEY)!)).toEqual({ strength: "clear" });
     expect(listed()).toEqual([rimCommandName("whisper")]);

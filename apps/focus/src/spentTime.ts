@@ -1,5 +1,6 @@
 // Where your time went: focused minutes by task or title, for this week and last week, from the finished blocks Focus keeps
 // anyway (worker.ts). Pure; TimeByTask.tsx draws it, and the worker takes the number it keeps from here.
+import { homeWeek } from "@mini/types/region";
 import { dayOf, sameName, taskIdOf } from "./planned";
 
 /** How many finished blocks Focus keeps on this device, however old: past that the oldest goes first. */
@@ -48,10 +49,10 @@ export function spentOf(answer: unknown): Spent[] | null {
   }).sort((a, b) => b.at - a.at);
 }
 
-/** Midnight at the start of the Monday of the week `now` is in, `back` weeks earlier. Calendar days, so a clock change does not move it. */
+/** Midnight at the start of the week `now` is in, on the day the person's weeks begin, `back` weeks earlier. Calendar days, so a clock change does not move it. */
 export function weekStart(now: number, back = 0): number {
   const d = new Date(now);
-  return new Date(d.getFullYear(), d.getMonth(), d.getDate() - ((d.getDay() + 6) % 7) - 7 * back).getTime();
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate() - ((d.getDay() - homeWeek().first + 7) % 7) - 7 * back).getTime();
 }
 
 /** The same moment one week before, by the calendar. */

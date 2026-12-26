@@ -126,7 +126,8 @@ export function ShareMany({ paths, workspace, team, scopeKey, files, wait, draft
       {!none && <>
         <Field label="Why (optional)" value={why} onInput={(text) => setWhy(text.slice(0, WHY_MAX))} placeholder="Everything for Monday's meeting" disabled={!!run} onEnter={() => void go()} hint={count > 1 ? "The same line goes with every file." : undefined} />
         {groups.state === "ready" && <GroupPick label="Group (optional)" groups={groups.groups} value={group} disabled={!!run} onChange={setGroup} onEnter={() => void go()} />}
-        <p class="shelf-says">Everyone who can open {team} will see these copies, the files' names, your name and what you write here. They can comment on them and save them. Your own files stay where they are, and their folders aren't shown.</p>
+        {groups.state === "failed" && <p class="shelf-quiet">Groups can't be opened right now. The files are shared without one, and can be moved to one later.</p>}
+        <p class="shelf-says" data-tells>Everyone who can open {team} will see these copies, the files' names, your name and what you write here. They can comment on them and save them. Your own files stay where they are, and their folders aren't shown.</p>
         {drafts.length > 0 && <p class="shelf-note"><Icon name="info" size={13} /><span>Your unsaved edits are not in the copy of {drafts.join(", ")}. Save the file first to include them.</span></p>}
         {wait && !run && <p class="shelf-note" role="status"><Icon name="cloudoff" size={13} />{wait}</p>}
         {run && <div class="shelf-going"><p role="status">Sharing {Math.min(run.at + 1, run.of)} of {run.of}: {run.name}</p><ProgressLine value={(run.at + run.part) / run.of} label="Sharing the files" /></div>}

@@ -11,6 +11,7 @@ import { activeTab } from "../state";
 import { useOcclusion } from "../tabActions";
 import { SiteTile } from "./common";
 import { CollectionPicker, useCollectionChoice } from "./CollectionPicker";
+import { Scrolls } from "./Scrolls";
 import "./Collections.css";
 
 export function CollectDialog() {
@@ -59,13 +60,13 @@ function Sheet({ what }: { what: Collecting }) {
   const site = cardSite(card), cost = part === "page" ? priceWords(price) : "";
   const ready = collectionsStatus.value === "ready";
   return (
-    <Dialog title={TITLES[card.kind]} width={440} onClose={close} class="collect-dialog"
+    <Dialog title={TITLES[card.kind]} width={440} typed={[note]} onClose={close} class="collect-dialog"
       footer={<><span class="collect-why" role="status">{choice.blocked && choice.at ? `This page is already in “${choice.at.name}”.` : ""}</span><Button onClick={close}>Cancel</Button>
         <Button kind="primary" onClick={() => void add()} disabled={busy || !ready || !choice.target || !!choice.blocked}>{busy ? "Adding…" : none ? "Create and add" : "Add"}</Button></>}>
       {selected && <Segmented kind="choice" label="What to add" value={part} onChange={setPart} items={[{ value: "page", label: "The page" }, { value: "words", label: "Selected words" }]} />}
       <div class={`collect-what ${card.kind}`}>
         {card.words
-          ? <blockquote class="collect-words" dir="auto">{card.words}</blockquote>
+          ? <Scrolls as="blockquote" class="collect-words" label="The words you chose" of={card.words}>{card.words}</Scrolls>
           : <span class="collect-pic" data-waiting={picture === undefined ? "" : undefined}>{picture ? <img src={picture.data} alt={card.kind === "picture" ? "The picture you chose" : ""} draggable={false} /> : picture === null && <SiteTile url={card.url} title={card.title} size={22} />}</span>}
         <span class="collect-text">
           <strong dir="auto">{cardName(card)}</strong>

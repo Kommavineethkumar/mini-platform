@@ -4,8 +4,10 @@ import type { CollabRoom, CollabScope } from "@mini/sdk";
 import { signal } from "@preact/signals";
 import { BRIEFING_SOURCES, SCHEDULE_APP } from "./core/briefing";
 import { LINE_MAX, TEAM_ROOM, dayEnd, lineOf, lineProblem, linesNow, newLine, plain, type TeamLine } from "./core/teamToday";
+import { CHECKIN_APP } from "./core/closeDay";
 import { dayOf } from "./core/days";
-import { dayText } from "./core/duties";
+import { awayToday, dayText } from "./core/duties";
+import { HANDOVERS } from "./core/handedOver";
 import { mondayOf } from "./core/teamWeek";
 import type { Store } from "./store";
 import { codeOf, collab } from "./teamRoom";
@@ -36,6 +38,8 @@ export class TeamToday {
   readonly problem = signal("");
   /** What Schedule answered last, as it came: of today, and (`ahead`) of who is away in the days a duty's turns can reach. */
   readonly schedule = signal<{ out: unknown; ahead: unknown; privacy?: string } | null>(null);
+  /** What those who are away today handed over, as Check-ins answers it. Asked only when Schedule names somebody. */
+  readonly handed = signal<unknown>(null);
   /** The same of this week and the next one, asked only while the card shows a week. `out` is null when Schedule gave no answer. */
   readonly week = signal<{ monday: number; out: unknown; privacy?: string } | null>(null);
   private weekAt = -Infinity;
@@ -127,12 +131,12 @@ export class TeamToday {
     this.draft.value = null;
     if ((was?.text ?? "") === words) return true;
     const place = this.place();
-    const write = async (r: Room) => { if (!words) { await r.remove(self.id); return false; } return (await r.update(self.id, newLine(words, self.name, this.now()))).pending === true; };
+    const write = async (r: Room) => { if (!words) { await r.remove(self.id); return r.status === "offline"; } return (await r.update(self.id, newLine(words, self.name, this.now()))).pending === true; };
     this.saving++;
     try {
       // My other window may have written since: the words typed last are the ones to keep.
       const waits = await write(room).catch((e) => { if (codeOf(e) === "collab_conflict" && gen === this.gen && room) return write(room); throw e; });
-      this.store.announce.value = !words ? "Your line is removed." : waits ? "Saved. It is sent when Mini is back online." : `Saved. Everyone in ${place} can see it.`;
+      this.store.announce.value = !words ? `Your line is removed.${waits ? " It is sent when Mini is back online." : ""}` : waits ? "Saved. It is sent when Mini is back online." : `Saved. Everyone in ${place} can see it.`;
       return true;
     } catch (e) {
       if (gen !== this.gen) { this.store.say("The workspace changed, so your line may not have been saved there.", "warn"); return false; }
@@ -168,7 +172,10 @@ export class TeamToday {
     const day = dayOf(now), t = new Date(now), ask = (to: string, limit: number) => store.readOther("schedule.events.list.v1", { from: day, to, limit }).catch(() => null);
     // The second one is for who is away, so it asks for as few events as it may.
     const [out, later] = await Promise.all([ask(day, 100), ahead ? ask(dayOf(new Date(t.getFullYear(), t.getMonth(), t.getDate() + AHEAD_DAYS, 12).getTime()), 1) : null]);
-    if (gen === this.gen && this.readAt === now) this.schedule.value = { out, ahead: later, ...(d.privacy ? { privacy: d.privacy } : {}) };
+    if (gen !== this.gen || this.readAt !== now) return;
+    this.schedule.value = { out, ahead: later, ...(d.privacy ? { privacy: d.privacy } : {}) };
+    const work = awayToday(out, now).length && store.decls.peek().some((w) => w.appId === CHECKIN_APP) ? await store.readOther(HANDOVERS, {}).catch(() => null) : null;
+    if (gen === this.gen && this.readAt === now) this.handed.value = work;
   }
 
   /** Whether Schedule is here to be asked at all. */

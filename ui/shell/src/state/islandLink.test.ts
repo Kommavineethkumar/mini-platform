@@ -26,7 +26,7 @@ class Fake {
 const tick = () => new Promise((r) => setTimeout(r, 0));
 const voice: BrokerApp = { id: "dev.mini.voice", version: "1.2.0", enabled: true, provides: [{ id: "voice.session", version: "1.2.0", features: ["level-signal"] }] };
 const island: BrokerApp = { id: "dev.mini.island", version: "1.0.0", enabled: true, consumes: [{ id: "voice.session", range: "^1.0.0" }], provides: [{ id: "island.activities", version: "1.0.0", features: ["actions"] }] };
-const statusOf = (f: { posted: Posted[] }) => f.posted.filter((m) => m.type === "link.status").map((m) => `${m.state}${m.reason ? ":" + m.reason : ""}`);
+const statusOf = (f: { posted: Posted[] }) => f.posted.filter((m) => m.type === "link.status").map((m) => `${m.state}${m.reason ? `:${m.reason}` : ""}`);
 const accept = (version = "1.2.0") => async (name: string) => (name === "link.open" ? { output: { accept: true, version, features: ["level-signal"] } } : { output: { ok: 1 } });
 
 function setup(opts: { voiceAnswer?: (n: string, a: unknown) => Promise<any>; apps?: BrokerApp[] } = {}) {
@@ -54,7 +54,7 @@ describe("LinkBroker", () => {
     fk.flush();
     const sig = bar.posted.filter((m) => m.kind === "signal");
     expect(sig).toHaveLength(1);
-    expect(sig[0]!.data).toEqual([4]);
+    expect(sig[0].data).toEqual([4]);
     expect(b.stats.droppedSignals).toBe(4);
   });
 
@@ -259,6 +259,18 @@ describe("LinkBroker", () => {
     // it crashes (no pings): the built-in takes over again
     fk.advance(10_001); b2.tick();
     expect(b2.provider("island.activities")).toMatchObject({ appId: "core.builtin" });
+  });
+
+  it("an app loaded anew in the same frame is opened again, and a consumer loaded anew leaves nothing open behind", async () => {
+    const calls: string[] = [];
+    const { b, vf, bar } = setup({ voiceAnswer: async (name) => { calls.push(name); return accept()(name); } });
+    provide(b, vf); consume(b, bar); await tick();
+    provide(b, vf); await tick(); // updated: the new code has heard of nobody
+    expect(calls).toEqual(["link.open", "link.open"]);
+    expect(statusOf(bar)).toEqual(["up", "down:stopped", "up"]);
+    consume(b, bar); await tick();
+    expect(calls).toEqual(["link.open", "link.open", "link.close", "link.open"]);
+    expect(statusOf(bar).at(-1)).toBe("up");
   });
 
   it("notifies the shell when providers change", async () => {

@@ -14,8 +14,8 @@
 
 .creative-app .show-layer {
   position: fixed; inset: 0; z-index: 39; /* style-ok: just under the kit's dialogs, so a sheet opened over the show still shows */
-  display: grid; grid-template-rows: auto 1fr auto; gap: var(--sp-2); padding: var(--sp-3) var(--sp-4);
-  background: color-mix(in oklab, var(--ground) 78%, transparent);
+  display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr auto; gap: var(--sp-2); padding: var(--sp-3) var(--sp-4);
+  background: color-mix(in oklab, var(--ground) 90%, transparent);
   backdrop-filter: blur(14px) saturate(1.1); -webkit-backdrop-filter: blur(14px) saturate(1.1);
   animation: show-veil-in var(--dur-enter) var(--ease) both;
   outline: none;
@@ -23,6 +23,12 @@
 .creative-app .show-top { display: flex; align-items: center; gap: var(--sp-2); min-height: var(--hit); }
 .creative-app .show-live { display: inline-flex; align-items: center; gap: var(--sp-1); font-weight: var(--fw-semibold); }
 .creative-app .show-live-dot, .creative-app .show-rejoin-dot { width: 8px; height: 8px; border-radius: var(--r-round); background: var(--accent); animation: show-breathe var(--dur-loop-slow) var(--ease-in-out) infinite; }
+/* On a narrow window a long name gives way, and the stop and the button keep their line. */
+.creative-app .show-live { min-width: 0; }
+.creative-app .show-live-dot { flex: none; }
+.creative-app .show-live-words { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.creative-app :is(.show-count, .show-asides) { flex: none; white-space: nowrap; }
+.creative-app .show-top > .btn { flex: none; }
 .creative-app .show-count { font-variant-numeric: tabular-nums; }
 .creative-app .show-asides { display: inline-flex; align-items: center; gap: var(--sp-05); font-size: var(--fs-sm); }
 
@@ -35,7 +41,7 @@
   opacity: calc(.25 + var(--warm) * .75);
   transition: opacity var(--dur-slow) var(--ease), background var(--dur-slow) var(--ease);
 }
-.creative-app .show-stop { grid-area: 1 / 1; display: grid; justify-items: center; width: min(100%, 960px); max-height: 100%; overflow: auto; will-change: transform, opacity; transform-origin: 50% 50%; }
+.creative-app .show-stop { grid-area: 1 / 1; display: grid; justify-items: center; box-sizing: border-box; width: min(100%, 960px); max-height: 100%; padding-block: var(--sp-6); /* room for the card's shadow */ overflow: auto; will-change: transform, opacity; transform-origin: 50% 50%; }
 .creative-app .show-stop.leaving { --dir: 1; pointer-events: none; animation: show-out var(--dur-exit) var(--ease-exit, ease-out) both; }
 @keyframes show-out { to { opacity: 0; transform: translateX(calc(var(--dir) * -56px)) scale(.97); } }
 @keyframes show-veil-in { from { opacity: 0; } }
@@ -45,13 +51,19 @@
 .creative-app .show-card { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-15); box-sizing: border-box; padding: var(--sp-35) var(--sp-4); border-radius: var(--c-card-r, var(--r-lg)); background: var(--raised); box-shadow: var(--pop-shadow); color: var(--ink); }
 .creative-app .show-card .show-text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: var(--lh-tight); }
 .creative-app .show-card.small .show-text { font-size: var(--fs-body); }
-.creative-app .show-card.big { width: min(100%, 720px); padding: var(--sp-6) var(--sp-8); }
+.creative-app .show-card.big { width: min(100%, 720px); padding: var(--sp-6) var(--sp-8); box-shadow: var(--card-lift); }
 .creative-app .show-card.big.short .show-text { font-size: calc(var(--fs-title) * 1.6); font-weight: var(--fw-semibold); letter-spacing: var(--track-title, normal); }
 .creative-app .show-card.big.medium .show-text { font-size: calc(var(--fs-title) * 1.15); font-weight: var(--fw-semibold); }
 .creative-app .show-card.big.long .show-text { font-size: var(--fs-lead); }
 .creative-app .show-meta { font-size: var(--fs-sm); }
 .creative-app .show-yours { justify-self: start; display: inline-flex; align-items: center; gap: var(--sp-05); padding: 0 var(--sp-15); border-radius: var(--r-pill); background: var(--accent-fill, var(--accent)); color: var(--on-accent); font-size: var(--fs-sm); font-weight: var(--fw-semibold); animation: show-pop var(--dur-slow) var(--ease-pop, var(--ease)) both; }
 @keyframes show-pop { 0% { opacity: 0; transform: scale(.6); } 60% { opacity: 1; transform: scale(1.08); } 100% { transform: scale(1); } }
+
+/* The narrowest phone: the dots at the foot say which stop it is, and who presents keeps the room. */
+@media (max-width: 360px) { .creative-app .show-count { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } }
+
+/* A phone: less paper around the words. */
+@media (max-width: 480px) { .creative-app .show-card.big { padding: var(--sp-4); } }
 
 /* A stack fans out from its top card: the cards that say the same thing, side by side. */
 .creative-app .show-stack, .creative-app .show-lane { display: grid; justify-items: center; gap: var(--sp-3); width: 100%; }
@@ -78,7 +90,7 @@
 
 /* ---------------------------------------------------------------- the foot: the path, then the host's controls or the reactions */
 
-.creative-app .show-foot { display: grid; justify-items: center; gap: var(--sp-2); }
+.creative-app .show-foot { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; gap: var(--sp-2); }
 .creative-app .show-dots { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-05); margin: 0; padding: 0; list-style: none; }
 .creative-app .show-dots > li { display: flex; }
 .creative-app .show-dot {
@@ -91,8 +103,9 @@
 .creative-app button.show-dot { position: relative; }
 .creative-app .show-dot.past { background: color-mix(in oklab, var(--accent) calc(30% + var(--heat) * 70%), var(--hair3)); }
 .creative-app .show-dot.now { width: 24px; background: var(--accent); }
-.creative-app .show-controls { display: flex; align-items: center; gap: var(--sp-2); }
-.creative-app .show-next { max-width: 38ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-sm); }
+.creative-app .show-controls { display: flex; align-items: center; gap: var(--sp-2); max-width: 100%; }
+.creative-app .show-controls > .btn { flex: none; }
+.creative-app .show-next { min-width: 0; max-width: 38ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-sm); }
 .creative-app .show-react { display: flex; gap: var(--sp-1); min-inline-size: 0; margin: 0; border: 0; padding: var(--sp-05); border-radius: var(--r-pill); background: var(--raised); box-shadow: var(--pop-shadow); }
 .creative-app .show-react-btn { display: grid; place-items: center; min-width: var(--hit); min-height: var(--hit); padding: 0; border: 0; border-radius: var(--r-pill); background: transparent; font-size: var(--fs-lead); cursor: pointer; transition: transform var(--t-press, var(--dur-fast)) var(--ease); }
 .creative-app .show-react-btn:hover { background: var(--fill2); transform: translateY(-2px) scale(1.12); }
@@ -126,4 +139,5 @@
 @media (forced-colors: active) {
   .creative-app .show-dot { forced-color-adjust: none; background: CanvasText; }
   .creative-app .show-dot.now { background: Highlight; }
+  .creative-app .show-card { border: 1px solid CanvasText; }
 }

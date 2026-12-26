@@ -32,15 +32,15 @@ describe("frecency", () => {
     expect(rankItems(items, "terminal", "actions").map((i) => i.id)).toEqual(["action:terminal.start.v2", "action:terminal.panes.v2"]);
     const usage = new Map([["action:terminal.panes.v2", 7]]);
     expect(rankItems(items, "terminal", "actions", 6, usage).map((i) => i.id)).toEqual(["action:terminal.panes.v2", "action:terminal.start.v2"]);
-    expect(scoreItem(items[1]!, "terminal", usage) - scoreItem(items[1]!, "terminal")).toBe(9);
+    expect(scoreItem(items[1], "terminal", usage) - scoreItem(items[1], "terminal")).toBe(9);
   });
   it("never beats a better match", () => {
     const usage = new Map([["action:terminal.panes.v2", 100000]]);
-    expect(rankItems(items, "terminal", "all", 6, usage)[0]!.id).toBe("app:dev.mini.terminal");
+    expect(rankItems(items, "terminal", "all", 6, usage)[0].id).toBe("app:dev.mini.terminal");
   });
   it("does not make something match that did not", () => {
     const usage = new Map([["app:dev.mini.notes", 50]]);
-    expect(scoreItem(items[3]!, "terminal", usage)).toBe(0);
+    expect(scoreItem(items[3], "terminal", usage)).toBe(0);
     expect(rankItems(items, "terminal", "all", 6, usage).map((i) => i.id)).not.toContain("app:dev.mini.notes");
   });
   it("lists the most used first before anything is typed", () => {

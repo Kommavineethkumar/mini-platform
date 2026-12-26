@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.dashboard",
   "name": "Dashboard",
-  "version": "1.31.0",
+  "version": "1.36.0",
   "publisher": { "id": "mini", "name": "Mini" },
   "description": "Your start page: ask the agent, see what needs you, and add widgets from your apps or build your own. In a team workspace, see what changed since you last looked and what everyone is on today, whose turn it is for duties that go round and who covers when somebody is away, turn that to the team's week at a glance, keep a list of links together, count down to shared dates, move a few goals on together or let one count itself from tasks on Board, put up a notice for everyone and ask a quick question with answers to choose from.",
   "icon": "icon.svg",
@@ -15,8 +15,8 @@
   "actions": [
     {
       "id": "dashboard.launcher.links.v1",
-      "title": "Find a quick link in the launcher",
-      "description": "The web addresses in the person's own Quick links widgets, by their titles, for Mini's launcher and for the person only.",
+      "title": "Find a quick link in the command bar",
+      "description": "For Mini's command bar, and for the person only: the web addresses in the person's own Quick links widgets, by their titles.",
       "input": { "type": "object", "properties": { "query": { "type": "string" } } },
       "output": { "type": "object", "properties": { "screen": { "type": "string" } }, "required": ["screen"] },
       "sideEffect": "none",
@@ -24,8 +24,8 @@
     },
     {
       "id": "dashboard.widget.add.v1",
-      "title": "Add a widget to the Dashboard",
-      "description": "Adds a widget that shows what a read-only action returns. Give the action to read, a template (metric, list, chart, table, markdown, progress or timeline) and a map from the action's output to the template, with JSONPath-like strings such as \"$.notes[0].title\".",
+      "title": "Make a new Dashboard widget",
+      "description": "Makes a new widget that shows what a read-only action returns. Use this when no ready-made widget shows what the person wants: look with dashboard.widgets.available.v1 first, and add one of those with dashboard.tile.add.v1. Give the action to read, a template (metric, list, chart, table, markdown, progress or timeline) and a map from the action's output to the template, with JSONPath-like strings such as \"$.notes[0].title\".",
       "input": {
         "type": "object",
         "properties": {
@@ -46,33 +46,88 @@
     },
     {
       "id": "dashboard.tile.add.v1",
-      "title": "Add a tile to the Dashboard",
-      "description": "Puts an app's widget, or a pinned action, on the Dashboard. Use kind \"widget\" with the app and widget ids, or kind \"action\" with the app and action ids; a pinned action runs when pressed, as whoever presses it.",
+      "title": "Add a ready-made widget to the Dashboard",
+      "description": "Puts a widget that an app already has, or a button that runs an action, on the Dashboard. Use this when the person wants to see something from an app there: kind \"widget\" with the app and widget from dashboard.widgets.available.v1, or kind \"action\" with the app and action ids for a button, which runs when pressed, as whoever presses it. The same one is not added twice. To make a new kind of widget, use dashboard.widget.add.v1.",
       "input": {
         "type": "object",
         "properties": {
           "kind": { "type": "string", "enum": ["widget", "action"] },
           "app": { "type": "string", "description": "Id of the app" },
-          "widget": { "type": "string", "description": "Widget id (kind widget)" },
+          "widget": { "type": "string", "description": "Widget id (kind widget), from dashboard.widgets.available.v1" },
           "action": { "type": "string", "description": "Action id (kind action)" },
           "label": { "type": "string", "description": "Button text for a pinned action" },
           "input": { "type": "object", "description": "Input the pinned action is run with", "additionalProperties": true },
-          "size": { "type": "string", "enum": ["s", "m", "l", "xl"] }
+          "size": { "type": "string", "enum": ["s", "m", "l", "xl"], "description": "One of the widget's sizes. Its usual one when left out" }
         },
         "required": ["kind", "app"]
       },
-      "output": { "type": "object", "properties": { "queued": { "type": "boolean" }, "id": { "type": "string" } }, "required": ["queued"] },
+      "output": { "type": "object", "properties": { "undo": { "type": "object", "properties": { "action": { "type": "string" }, "input": { "type": "object" }, "title": { "type": "string" } } }, "queued": { "type": "boolean" }, "id": { "type": "string" } }, "required": ["queued"] },
       "sideEffect": "local",
       "handler": "worker"
     },
     {
       "id": "dashboard.tile.remove.v1",
-      "title": "Take back added Dashboard tiles",
-      "description": "Removes tiles that \"Add a tile to the Dashboard\" put there, by the ids it answered. Tiles the person added on the Dashboard itself are never removed. The person can put them back with Undo on the Dashboard.",
-      "input": { "type": "object", "properties": { "ids": { "type": "array", "minItems": 1, "maxItems": 20, "items": { "type": "string" }, "description": "The ids that adding the tiles answered" } }, "required": ["ids"] },
-      "output": { "type": "object", "properties": { "queued": { "type": "boolean" } }, "required": ["queued"] },
+      "title": "Take widgets off the Dashboard",
+      "description": "Takes widgets off the Dashboard, whoever put them there. Use this when the person wants one gone, or to take back what dashboard.tile.add.v1 added. They leave the next time the Dashboard is open, where Undo has them back; what was taken off is also kept for 30 days for this answer's undo.",
+      "input": { "type": "object", "properties": { "ids": { "type": "array", "minItems": 1, "maxItems": 60, "items": { "type": "string" }, "description": "Ids from dashboard.widgets.list.v1, or the ones that adding the tiles answered" } }, "required": ["ids"] },
+      "output": { "type": "object", "properties": { "queued": { "type": "boolean" }, "note": { "type": "string" }, "undo": { "type": "object", "description": "How to take this back: one of the Dashboard's own actions and its input, with what it does in a line", "properties": { "action": { "type": "string" }, "input": { "type": "object" }, "title": { "type": "string" } } } }, "required": ["queued"] },
       "sideEffect": "local",
       "handler": "worker"
+    },
+    {
+      "id": "dashboard.tile.update.v1",
+      "title": "Resize or move a Dashboard widget",
+      "description": "Gives one widget on the Dashboard another size, another place, or both. Use this when the person wants one bigger, smaller, at the top or somewhere else. It changes the next time the Dashboard is open, where Undo takes it back. To arrange the whole Dashboard anew, use dashboard.layout.apply.v1.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string", "description": "The widget's id from dashboard.widgets.list.v1" },
+          "size": { "type": "string", "enum": ["s", "m", "l", "xl"], "description": "One of the sizes its widget has (dashboard.widgets.available.v1); another is left as it is" },
+          "position": { "oneOf": [{ "type": "string", "enum": ["first", "last"] }, { "type": "integer", "minimum": 1 }], "description": "first (after the greeting when that opens the Dashboard), last, or its place in the list counted from 1" }
+        },
+        "required": ["id"]
+      },
+      "output": { "type": "object", "properties": { "queued": { "type": "boolean" }, "note": { "type": "string" }, "undo": { "type": "object", "description": "How to take this back: one of the Dashboard's own actions and its input, with what it does in a line", "properties": { "action": { "type": "string" }, "input": { "type": "object" }, "title": { "type": "string" } } } }, "required": ["queued"] },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "dashboard.tile.restore.v1",
+      "title": "Put widgets back on the Dashboard",
+      "description": "Puts back what dashboard.tile.remove.v1 took off in the last 30 days, where it was and with its settings. Use it with the input that the removal's undo gave.",
+      "input": { "type": "object", "properties": { "removal": { "type": "string", "description": "The removal's id, from its undo" } }, "required": ["removal"] },
+      "output": { "type": "object", "properties": { "queued": { "type": "boolean" }, "note": { "type": "string" } }, "required": ["queued"] },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "dashboard.widgets.available.v1",
+      "title": "Find widgets for the Dashboard",
+      "description": "The widgets that can be added to the Dashboard: what each shows, its sizes, and whether it is there already. Use this before dashboard.tile.add.v1, or when the person asks what the Dashboard could show. For what is on it now, use dashboard.widgets.list.v1. Reads and changes nothing.",
+      "input": { "type": "object", "properties": { "query": { "type": "string", "description": "Words to look for in the title, what it shows or the app, like weather or notes. All of them when left out" }, "limit": { "type": "integer", "minimum": 1, "maximum": 100, "description": "The most to list. 40 when left out" } } },
+      "output": {
+        "type": "object",
+        "properties": {
+          "widgets": { "type": "array", "description": "The ones not on the Dashboard first", "items": { "type": "object", "properties": {
+            "app": { "type": "string", "description": "The app id to add it with" },
+            "widget": { "type": "string", "description": "The widget id to add it with" },
+            "title": { "type": "string" },
+            "appName": { "type": "string" },
+            "shows": { "type": "string", "description": "What it shows" },
+            "sizes": { "type": "array", "items": { "type": "string" } },
+            "size": { "type": "string", "description": "The size it usually has" },
+            "onDashboard": { "type": "array", "items": { "type": "string" }, "description": "The ids of the widgets on the Dashboard that show it already" },
+            "setUp": { "type": "boolean", "description": "true when it is empty until the person sets it up on the Dashboard" }
+          }, "required": ["app", "widget", "title", "sizes", "size", "onDashboard"] } },
+          "total": { "type": "integer", "description": "How many fit" },
+          "locked": { "type": "boolean", "description": "true when the organisation sets this Dashboard, so nothing can be changed here" },
+          "note": { "type": "string" }
+        },
+        "required": ["widgets", "total"]
+      },
+      "sideEffect": "none",
+      "handler": "ui",
+      "view": "main"
     },
     {
       "id": "dashboard.widget.activity.v1",
@@ -85,17 +140,17 @@
     },
     {
       "id": "dashboard.widgets.list.v1",
-      "title": "List Dashboard widgets",
-      "description": "Lists the widgets on the Dashboard of this workspace (their titles and sources).",
+      "title": "List what is on the Dashboard",
+      "description": "The widgets that are on the Dashboard of this workspace now, in their order, with the ids that dashboard.tile.update.v1 and dashboard.tile.remove.v1 take. Use this when the person asks what is there, or before you change it. What was just asked for shows once the Dashboard is open. For what could be added, use dashboard.widgets.available.v1.",
       "input": { "type": "object", "properties": {} },
-      "output": { "type": "object", "properties": { "widgets": { "type": "array", "items": { "type": "object" } }, "layout": { "type": "object" }, "customsLeftOut": { "type": "integer" } }, "required": ["widgets"] },
+      "output": { "type": "object", "properties": { "widgets": { "type": "array", "items": { "type": "object", "properties": { "id": { "type": "string" }, "title": { "type": "string" }, "size": { "type": "string" }, "source": { "type": "string", "description": "The app and widget, or the action, it shows" } } } }, "layout": { "type": "object", "description": "The same as a layout to share, for dashboard.layout.apply.v1" }, "customsLeftOut": { "type": "integer", "description": "How many can not be in that layout" } }, "required": ["widgets"] },
       "sideEffect": "none",
       "handler": "worker"
     },
     {
       "id": "dashboard.widgets.read.v1",
-      "title": "Read Dashboard widgets",
-      "description": "The first few widgets your Dashboard last showed, ready to draw (up to four, in the Dashboard's order). Read-only. Recent activity is always up to date; the other widgets are what the Dashboard showed in the last few hours, so they are missing until the Dashboard has been opened. When you have used the Dashboard but nothing is recent enough to show, `stale` is true.",
+      "title": "Read what the Dashboard's first widgets show",
+      "description": "What the first few widgets on your Dashboard last showed, ready to draw on another app's start page (up to four, in the Dashboard's order). For which widgets are there and their ids, use dashboard.widgets.list.v1. Read-only. Recent activity is always up to date; the other widgets are what the Dashboard showed in the last few hours, so they are missing until the Dashboard has been opened. When you have used the Dashboard but nothing is recent enough to show, `stale` is true.",
       "input": { "type": "object", "properties": { "limit": { "type": "integer", "minimum": 1, "maximum": 4 } } },
       "output": { "type": "object", "properties": { "widgets": { "type": "array", "maxItems": 4, "items": { "type": "object", "properties": { "id": { "type": "string" }, "title": { "type": "string" }, "data": { "type": "object" }, "privacy": { "type": "string" }, "style": { "type": "object" }, "at": { "type": "number" } }, "required": ["id", "title", "data", "at"] } }, "stale": { "type": "boolean" } }, "required": ["widgets"] },
       "sideEffect": "none",
@@ -125,9 +180,9 @@
     },
     {
       "id": "dashboard.layout.apply.v1",
-      "title": "Apply a shared Dashboard layout",
-      "description": "Replaces the Dashboard's widgets with a shared layout's: which widgets, in what order, at what size. The person chooses this in Mini's layout picker; it shows the next time the Dashboard is open.",
-      "input": { "type": "object", "properties": { "name": { "type": "string" }, "items": { "type": "array", "maxItems": 40, "items": {} } }, "required": ["items"] },
+      "title": "Replace the whole Dashboard with a layout",
+      "description": "Replaces everything on the Dashboard with a shared layout: which widgets, in what order, at what size. Widgets that are not in it go, with their settings; only the ones the person made or pinned stay. Mini's layout picker calls this when the person chooses one. To change one widget use dashboard.tile.update.v1, and to add one dashboard.tile.add.v1. It shows the next time the Dashboard is open.",
+      "input": { "type": "object", "properties": { "name": { "type": "string" }, "items": { "type": "array", "maxItems": 40, "description": "All the widgets, in order: {\"widget\": \"builtin:clock\", \"size\": \"s\"} or {\"widget\": \"app:<appId>:<widgetId>\"}, as the layout of dashboard.widgets.list.v1 has them", "items": {} } }, "required": ["items"] },
       "output": { "type": "object", "properties": { "queued": { "type": "boolean" } }, "required": ["queued"] },
       "sideEffect": "local",
       "handler": "worker"
@@ -139,9 +194,9 @@
   ],
   "capabilities": [
     { "id": "storage.kv", "reason": "Keep your dashboard layout and your own widgets, and on this device what you have already seen of your team's changes" },
-    { "id": "actions.invoke", "reason": "Read what your apps' widgets show by running their read-only actions, count the tasks on Board that a team goal follows, list who is in the team for duties that go round, and do what you press on them, like marking a task done or moving it to another day" },
+    { "id": "actions.invoke", "reason": "Read what your apps' widgets show by running their read-only actions, count the tasks on Board that a team goal follows, list who is in the team for duties that go round, and do what you press on them, like marking a task done, moving it to another day or making a note of your week" },
     { "id": "activity.read", "reason": "Show recent activity on your dashboard" },
-    { "id": "shell.views", "reason": "Open an app's view when you click a widget, and hand questions to the Agent, and open Check-ins, Schedule or Board from Wrap up the day and The week ahead" }
+    { "id": "shell.views", "reason": "Open an app's view when you click a widget, and hand questions to the Agent, and open Check-ins, Schedule or Board from Wrap up the day and The week ahead, and Notes from Your week in review" }
   ],
   "widgets": [
     {
@@ -162,42 +217,49 @@
       "key": "inlineApprovals",
       "type": "boolean",
       "title": "Approve and deny on the dashboard",
-      "description": "Show Approve and Deny on each request in Needs you. Turn off to decide in Requests only. Your organization may decide this for you.",
+      "description": "Show Approve and Deny on each request in Needs you. Turn off to decide in Requests only. Your organisation may decide this for you.",
       "default": true
     },
     {
       "key": "labsWrapup",
       "type": "boolean",
       "title": "Labs: Wrap up the day",
-      "description": "From 4 PM until midnight, a card at the top of the Dashboard lists what got done today, from your Board, Focus, Notes and the Agent, to read or copy. Your tasks that were for today and are still open go to the next working day in one press, or next week, or stay, or are marked done, with Undo; your team sees new due dates. From the card you can also plan a task again when its time today has passed, and start today's check-in. It shows what comes first on Schedule tomorrow, with one line you can write for the next day. In the morning one line says what came along. You can change the hour on the card. In a team workspace, focus blocks are left out, and the first event can be one you are not on. Not shown on a dashboard your organization sets. Off by default; also in Settings › Labs.",
+      "description": "From 4 PM until midnight, a card at the top of the Dashboard lists what got done today, from your Board, Focus, Notes and the Agent, to read or copy. Your tasks that were for today and are still open go to the next working day in one press, or next week, or stay, or are marked done, with Undo; your team sees new due dates. From the card you can also plan a task again when its time today has passed, and start today's check-in. It shows what comes first on Schedule tomorrow, with one line you can write for the next day. In the morning one line says what came along. You can change the hour on the card. In a team workspace, focus blocks are left out, and the first event can be one you are not on. Not shown on a dashboard your organisation sets. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsWeekahead",
       "type": "boolean",
       "title": "Labs: The week ahead",
-      "description": "A card at the top of the Dashboard shows your week in one look: the rest of this week until Thursday noon, then the coming one. One sentence says what matters most, and each working day says how full it is with your meetings and planned time, and which of your Board tasks are due. It says when due work does not fit, by the task lengths you gave. Press a day to open it in Schedule, or a task to open it on Board. With Fit my tasks on in Schedule, one button finds time for what has none. Hide it until the next week with one press. It only reads. Not on a dashboard your organization sets. Off by default; also in Settings › Labs.",
+      "description": "A card at the top of the Dashboard shows your week in one look: the rest of this week until Thursday noon, then the coming one. One sentence says what matters most, and each working day says how full it is with your meetings and planned time, and which of your Board tasks are due. It says when due work does not fit, by the task lengths you gave. Press a day to open it in Schedule, or a task to open it on Board. With Fit my tasks on in Schedule, one button finds time for what has none. Hide it until the next week with one press. It only reads. Not on a dashboard your organisation sets. Off by default; also in Settings › Advanced › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsWeekreview",
+      "type": "boolean",
+      "title": "Labs: Your week in review",
+      "description": "From noon of your last working day until Monday noon, a card at the top of the Dashboard shows the week that ends: the Board tasks and to-dos you finished, what your meetings decided, the time you focused or logged in Capital, and what is still open. Untick a line to leave it out. Write it up in Notes makes one note of the lines you see, for you to edit and send; pressing again opens that note and never changes it. Copy puts the same on the clipboard. Only your own work, and nothing is sent to anyone. Hide it until the next week with one press. While it is open, The week ahead and Wrap up the day wait behind one button each. Not on a dashboard your organisation sets. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsLookcloser",
       "type": "boolean",
       "title": "Labs: Look closer",
-      "description": "Adds a Look closer button to widgets that hold more than fits. It opens the widget large over the Dashboard: every row, a bigger chart with its values, when it was updated, Refresh and a way to its app. With the keyboard, press L while a widget's button has the focus; Escape goes back. Off by default; also in Settings › Labs.",
+      "description": "Adds a Look closer button to widgets that hold more than fits. It opens the widget large over the Dashboard: every row, a bigger chart with its values, when it was updated, Refresh and a way to its app. With the keyboard, press L while a widget's button has the focus; Escape goes back. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsCalmboard",
       "type": "boolean",
       "title": "Labs: Only what changed",
-      "description": "Adds an Only what changed button to the Dashboard's bar. While it is on, tiles that say the same as when you last looked today turn softer, and tiles that say something else keep their full strength with the word Changed. It compares what the tiles show, not how fresh they are, and leaves tiles it can't compare as they are. Off by default; also in Settings › Labs.",
+      "description": "Adds an Only what changed button to the Dashboard's bar. While it is on, tiles that say the same as when you last looked today turn softer, and tiles that say something else keep their full strength with the word Changed. It compares what the tiles show, not how fresh they are, and leaves tiles it can't compare as they are. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsDayparts",
       "type": "boolean",
       "title": "Labs: A dashboard for each part of the day",
-      "description": "While editing the Dashboard, a widget's Edit widget menu gains Show in: Always, Morning (before 12), Daytime (12 to 5 PM) or Evening (after 5 PM), by this computer's clock. Outside editing, widgets for another part of the day are not shown or refreshed, and one line under the widgets says how many wait, with Show all. Needs you always shows. The board changes with the clock, but not while you use a widget. The choice is kept beside your layout in this workspace and is not in an export. Not on a dashboard your organization sets. Off by default; also in Settings › Labs.",
+      "description": "While editing the Dashboard, a widget's Edit widget menu gains Show in: Always, Morning (before 12), Daytime (12 to 5 PM) or Evening (after 5 PM), by this computer's clock. Outside editing, widgets for another part of the day are not shown or refreshed, and one line under the widgets says how many wait, with Show all. Needs you always shows. The board changes with the clock, but not while you use a widget. The choice is kept beside your layout in this workspace and is not in an export. Not on a dashboard your organisation sets. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     }
   ],

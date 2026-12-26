@@ -55,6 +55,28 @@ async function choose(...files: { file: File }[]) {
 const toastAction = async (action: string) => { await act(async () => { for (const h of sdk.on.get("command") ?? []) h({ name: "toast.action", args: { action } }); }); await tick(); };
 
 describe("importing notes", () => {
+  it("brings a Kindle's highlights in through a window of their own, from Mini and from the button, and takes them back", async () => {
+    const clips = "Dune (Herbert, Frank)\n- Your Highlight on page 12 | location 170-172 | Added on Sunday, March 3, 2019 8:24:11 PM\n\nFear is the mind-killer.\n==========\nDune (Herbert, Frank)\n- Your Bookmark on page 14 | Added on Sunday, March 3, 2019 8:24:11 PM\n\n\n==========\n";
+    await mount();
+    await act(async () => { sdk.handled["file.bring"]?.({ id: "k", file: file("My Clippings.txt", clips).file }); });
+    await vi.waitFor(() => { if (!button("Add 1 highlight")) throw new Error(said()); }, 5_000);
+    expect(said()).toContain("1 highlight from 1 book to add.");
+    expect(said()).toContain("1 entry is a bookmark with no words.");
+    expect(said()).toContain("Line 6");
+    expect(live()).toEqual([]);
+    await press(button("Add 1 highlight"));
+    await vi.waitFor(() => { expect(live().map((n) => n.text)).toEqual(["# Dune\n\nby Frank Herbert\n\n> Fear is the mind-killer.\n\n> — Source: Dune, by Frank Herbert · page 12, location 170-172 · via Kindle"]); });
+    await vi.waitFor(() => expect(sdk.toast).toHaveBeenCalledWith("1 highlight added from Kindle", "Take them back"));
+    // Chosen in the window for notes, the file goes to the same place, and nothing is new.
+    await press(host.querySelector<HTMLElement>(".list .item"));
+    await openMore(); await openImport();
+    await choose(file("My Clippings.txt", clips));
+    await vi.waitFor(() => { if (!said().includes("These highlights are already here")) throw new Error(said()); }, 5_000);
+    expect(dialog()?.getAttribute("aria-label") ?? said()).toContain("Import highlights");
+    await press(button("Close"));
+    await toastAction("Take them back");
+    await vi.waitFor(() => expect(live()).toEqual([]));
+  });
   it("opens the window with files brought in from Mini, each with its place in the folder, and adds nothing by itself", async () => {
     await mount();
     let said: unknown;
@@ -155,7 +177,21 @@ describe("importing notes", () => {
     const real = sdk.call.getMockImplementation();
     sdk.call.mockImplementation(async (action: string, input: unknown) => { if (action === "notes.import.add.v1") throw Object.assign(new Error("x"), { code: "network_error" }); return real?.(action, input); });
     await press(button("Add 1 note"));
-    expect(said()).toContain("No notes were added. Can't reach Mini right now. Is it still running?");
+    await vi.waitFor(() => { expect(said()).toContain("No notes were added. Can't reach Mini right now. Is it still running?"); }, 3_000);
+  });
+
+  it("says so, with the way back, when they were added and only the answer was lost", async () => {
+    await mount();
+    await openImport();
+    await choose(file("a.md", "# A"));
+    const real = sdk.call.getMockImplementation();
+    sdk.call.mockImplementation(async (action: string, input: unknown) => { const r = await real?.(action, input); if (action === "notes.import.add.v1") throw Object.assign(new Error("x"), { code: "timeout" }); return r; });
+    await press(button("Add 1 note"));
+    expect(dialog()).toBeNull();
+    expect(sdk.toast).toHaveBeenLastCalledWith("1 note added from your files", expect.anything());
+    expect(live()).toHaveLength(1);
+    await toastAction("Take them back");
+    expect(live()).toHaveLength(0);
   });
 });
 

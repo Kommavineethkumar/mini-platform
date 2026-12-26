@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { badRow, badTable, between, betweenMany, CAP, copyOf, inOrder, mayTakeOff, spread, toShare, withCell, type Ready } from "../src/teamTables";
+import { badRemoved, badRow, badTable, between, betweenMany, CAP, copyOf, inOrder, mayTakeOff, removedWords, spread, toKeep, toShare, withCell, type Ready } from "../src/teamTables";
 
 const by = { id: "asha", name: "Asha" };
 const made = (rows: string[][], columns = ["Dish", "Who"]) => toShare({ name: "Lunch", columns, rows }, by, 5);
@@ -64,4 +64,19 @@ it("keeps no field for an empty cell", () => {
 it("lets who shared it and who runs the place take it off", () => {
   const t = ok(made([["a", "b"]])).table;
   expect([mayTakeOff(t, "asha", "member"), mayTakeOff(t, "ben", "member"), mayTakeOff(t, "ben", "admin"), mayTakeOff(t, undefined, "viewer")]).toEqual([true, false, true, false]);
+});
+it("keeps removed rows in few entries that each fit, and no row that says nothing", () => {
+  const row = (id: string, c0: string) => ({ id, row: { o: "5", ...(c0 ? { c0 } : {}) } });
+  expect(toKeep([row("aaaa", "Dal"), row("bbbb", ""), row("cccc", "Rice")])).toEqual([[row("aaaa", "Dal"), row("cccc", "Rice")]]);
+  expect(toKeep([row("bbbb", "")])).toEqual([]);
+  const long = Array.from({ length: 30 }, (_, i) => row(`r${100 + i}`, "ü".repeat(4_000))), kept = toKeep(long);
+  expect(kept.flat()).toEqual(long);
+  expect(kept.length).toBeLessThan(6);
+  for (const some of kept) { expect(new TextEncoder().encode(JSON.stringify(some)).length).toBeLessThan(60_000); expect(badRemoved("x", some)).toBeNull(); }
+  for (const bad of [null, [], [null], [{ id: "aaaa" }], [{ id: "NO", row: { o: "5" } }], [{ id: "aaaa", row: { o: "5", c0: 4 } }]]) expect(badRemoved("x", bad)).not.toBeNull();
+});
+it("names removed rows by what the first one says", () => {
+  const cols = [{ id: "c0", name: "Dish" }, { id: "c1", name: "Who" }], row = { id: "aaaa", row: { o: "5", c0: "Dal", c1: "Asha" } };
+  expect([removedWords([row], cols), removedWords([row, row], cols), removedWords([row, row, row], cols)]).toEqual([{ title: "Dal, Asha" }, { title: "Dal, Asha", line: "with 1 more row" }, { title: "Dal, Asha", line: "with 2 more rows" }]);
+  expect(removedWords([{ id: "aaaa", row: { o: "5", c0: "x".repeat(200) } }], cols).title).toBe(`${"x".repeat(80)}…`);
 });

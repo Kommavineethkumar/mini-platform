@@ -13,13 +13,14 @@ const call = vi.fn(async (action: string, input: { key?: string }): Promise<unkn
   ? { keys: ["page:public.example/post?page=2"], ...(input.key ? { note: { id: "n1", title: "Harbour" } } : {}) } : { status: "added", note: { id: "n1", title: "Harbour" }, undo: "u" }));
 vi.mock("./pages", () => ({ pages, evalIn: vi.fn(), control: vi.fn(), inspectTab: vi.fn(), reopenTab: vi.fn() }));
 vi.mock("./mini", () => ({ mini: { context: { workspace: "w" }, call, actions: { list: async () => [] }, on: vi.fn(() => () => {}), ui: { openView, toast, toastError: vi.fn() } }, isVisible: () => true }));
-vi.mock("./state", () => ({ tabs }));
+vi.mock("./state", () => ({ tabs, settings: { value: {} } }));
 vi.mock("./live", () => ({ quietToast }));
 vi.mock("./tabActions", () => ({ copyText: vi.fn(), openTab: vi.fn(), splitTab: vi.fn() }));
 vi.mock("./shell", () => ({ postShell: vi.fn() }));
 vi.mock("./siteLayoutLive", () => ({ editSite: vi.fn(), revertSite: vi.fn(), siteEditCount: () => 0 }));
 vi.mock("./ui/common", () => ({ Popup: ({ children }: { children: preact.ComponentChildren }) => h("div", { role: "menu" }, children) }));
 const { addToNote, readingOfTab, resetReadingNote, takeNotesBeside } = await import("./readingNote");
+const { compareCards } = await import("./readingTableStart");
 const { PageContextMenu } = await import("./ui/PageContextMenu");
 const { capturePageActionSource } = await import("./integrations");
 
@@ -78,5 +79,19 @@ describe("a page", () => {
     expect(call).not.toHaveBeenCalled();
     expect(readingOfTab({ url: "mini://newtab" })).toBeNull();
     expect(readingOfTab({ url: "https://a.example/", agent: true })).toBeNull();
+  });
+  it("offers a reading table with a row for the page, which opens beside with the words", async () => {
+    call.mockImplementation(async (_a: string, input: { key?: string }) => ({ keys: [], tables: ["page:public.example/post?page=2"], ...(input.key ? { table: { id: "t1", title: "Papers", team: "Design" } } : {}) }));
+    await menu("pub", "high water");
+    await press("Add to “Papers” (shared)…");
+    expect(openView).toHaveBeenCalledExactlyOnceWith({ app: "dev.mini.notes", view: "beside", slot: "pane", params: { noteId: "t1", mode: "preview", table: { at: expect.any(Number), add: { reading: { url: "https://public.example/post?page=2", title: "Post" }, words: "high water" } } } });
+    openView.mockClear();
+    await addToNote("priv", "secret", undefined, true);
+    expect(openView).not.toHaveBeenCalled();
+  });
+  it("starts one from a collection's pages, each once, with nothing that can carry a session", async () => {
+    const card = (id: string, url: string, title = "") => ({ id, kind: "page" as const, url, title, addedAt: 1 });
+    expect(compareCards([card("1", "https://a.example/x?token=s#p", "A"), card("2", "https://a.example/x?token=s", "A again"), card("3", "https://b.example/")])).toBe(true);
+    expect(openView).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ params: { table: { at: expect.any(Number), start: { pick: false, sources: [{ kind: "page", url: "https://a.example/x", title: "A" }, { kind: "page", url: "https://b.example/" }] } } } }));
   });
 });

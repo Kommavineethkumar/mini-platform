@@ -1,6 +1,7 @@
 // "Keep a log": what a watched page said at each check, as rows of a table or lines of a note the person chose. What a log is, which
 // checks are worth a row, and how a row is written. Pure; log.ts keeps and sends the rows. docs/design/page-watch.md, "A log".
 import { clean, cut, hostName } from "../core/page";
+import { goesOn } from "../core/rule";
 import { priceWords } from "../core/shop";
 import type { Check, Watch } from "../core/types";
 
@@ -49,13 +50,17 @@ export const emptyState = (): LogState => ({ v: 1, waiting: [], written: 0 });
 export function rowValue(watch: Pick<Watch, "rule">, check: Check, lines: readonly string[] | undefined, when: LogWhen): string | null {
   if (check.result === "failed" || check.result === "again") return null;
   // A short page is its own value, also when it is a bare figure, which is no "change" by itself for the watch.
-  if (lines && isValue(lines)) return tidy(lines.join(" · "));
+  if (lines && isValue(lines) && watch.rule.kind !== "posts") return tidy(lines.join(" · "));
   const { rule } = watch, matched = check.result === "match";
+  // The answer itself: the page's line it stands on, or that there is none.
+  if (rule.kind === "answer") return !matched && when === "changes" && check.result !== "first" ? null : check.result === "unsure" ? "Not sure" : tidy(check.quote ?? "Not on the page");
   // A price or stock: each one it had, so the log is the price over time.
   if (rule.kind === "price" || rule.kind === "stock") return tidy([check.price && priceWords(check.price), check.out && "Sold out"].filter(Boolean).join(" · ") || (check.result === "unsure" ? "Not sure" : "In stock"));
-  if (rule.kind === "change") {
+  if (goesOn(rule)) {
     if (!matched) return when === "every" && check.result !== "first" ? "No change" : null;
-    return check.added?.length ? tidy(check.added.join(" · ")) : check.gone?.length ? tidy(`Gone: ${check.gone.join(" · ")}`) : tidy(check.quote ?? "Changed");
+    // Of details that stand beside each other, an empty one was not there.
+    const added = check.added?.filter(Boolean), gone = check.gone?.filter(Boolean);
+    return added?.length ? tidy(added.join(" · ")) : gone?.length ? tidy(`Gone: ${gone.join(" · ")}`) : tidy(check.quote ?? "Changed");
   }
   if (!matched && when === "changes") return null;
   if (check.result === "unsure") return "Not sure";
@@ -106,7 +111,7 @@ export const cellsOf = (r: LogRow, zone: string, url: string): string[] => [stam
  * A page's words as plain text of a note: no link, tag, code or bold of theirs. Notes has no mark that takes the meaning from the next
  * one (a backslash would be shown), so what begins one is parted or left out.
  */
-export const plainWords = (s: string): string => s.replace(/`/g, "'").replace(/\*{2,}|~~+|__+/g, "").replace(/\[(?=\[)|\](?=\()/g, "$& ").replace(/#(?=[\p{L}\p{N}_])/gu, "# ");
+export const plainWords = (s: string): string => s.replace(/`/g, "'").replace(/\*{2,}|~~+|__+/g, "").replace(/\[(?=\[)|\](?=\()/g, "$& ").replace(/#(?=[\p{L}\p{N}_])/gu, "# ").replace(/\b(https?:)(?=\/\/)/gi, "$1 ");
 export const lineOf = (r: LogRow, zone: string): string => `- ${stamp(r.at, zone)}: ${plainWords(r.value)}`;
 
 /** What the log is called: the page's name, as plain words that fit a file, a title and a heading. */

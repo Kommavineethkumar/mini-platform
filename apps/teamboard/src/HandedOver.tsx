@@ -48,13 +48,15 @@ export function finishedByOthers(tasks: readonly MyTask[], me: string, now: numb
     .sort((a, b) => b.updatedAt - a.updatedAt).slice(0, LOOK_MOST) : [];
 }
 
-export function HandedOver({ api, ctx, today, asked, onOpen, onBack }: {
+export function HandedOver({ api, ctx, today, asked, onOpen, onBack, onList }: {
   api: BoardApi; ctx: Ctx; today: string;
   /** Grows when the reader presses Refresh. */
   asked: number;
   onOpen: (t: MyTask) => void;
   /** A task came back to the reader. */
   onBack: () => void;
+  /** Every task of the organisation, as it was just read. */
+  onList?: (tasks: MyTask[]) => void;
 }) {
   const [given, setTasks] = useState<MyTask[]>([]);
   const [finished, setFinished] = useState<MyTask[]>([]);
@@ -65,6 +67,8 @@ export function HandedOver({ api, ctx, today, asked, onOpen, onBack }: {
   const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState(wasOpen);
   const [all, setAll] = useState(false);
+  const listed = useRef(onList);
+  listed.current = onList;
   const read = useRef({ load: () => {}, soon: () => {} });
   useEffect(() => {
     let live = true, ticket = 0, last = 0, me = "";
@@ -80,6 +84,7 @@ export function HandedOver({ api, ctx, today, asked, onOpen, onBack }: {
         if (!live || mine !== ticket) return;
         if (!Array.isArray(list)) throw new Error("Board received an incomplete list.");
         setMeId(me);
+        listed.current?.(list);
         setTasks(handedToOthers(list, me));
         setFinished(finishedByOthers(list, me, Date.now()));
         setError(null);

@@ -6,6 +6,7 @@ import { secretName } from "@mini/kit/src/secretPath";
 import { findConflicts, markerOf } from "../conflicts/find";
 import { type Lang, langOf } from "../langs/names";
 import { basename } from "../paths";
+import { ANY_LINE, addedIn } from "../seevalue/lines";
 import { textHash } from "../undo";
 import { CODE, COMMENT, hasComments, onlyPart, partsOf } from "./codeParts";
 
@@ -82,7 +83,7 @@ const MEANT = /(?:eslint-disable|biome-ignore|oxlint-disable|noqa).*(?:no-consol
 const MEANT_FILE = /\/\*\s*(?:eslint-disable(?!-)|oxlint-disable(?!-)|biome-ignore-all)[^*]*(?:no-console|noConsole)/;
 
 /** A quick no: nothing in the line could be one of the things below, so its file need not be read. */
-const MAYBE = /console\s*\.|debugger|print\s*\(|breakpoint|pdb|dbg!|\bbinding\b|byebug|\bonly\b|\bfit\b|\bfdescribe\b|\bfcontext\b|\bfspecify\b|TODO|FIXME|XXX|^<{7}/;
+const MAYBE = /console\s*\.|debugger|print\s*\(|breakpoint|pdb|dbg!|\bbinding\b|byebug|\bonly\b|\bfit\b|\bfdescribe\b|\bfcontext\b|\bfspecify\b|TODO|FIXME|XXX|^<{7}|\bmini:[a-z0-9]{4}\b/;
 /** Rust keeps the tests of a file at its end, where a password is made up. */
 const RUST_TESTS = "#[cfg(test)]";
 /** Whether the whole file is needed to tell. */
@@ -197,6 +198,11 @@ function inLines(a: Added, moved: ReadonlySet<string>, add: (f: Omit<Finding, "i
   }
   if (!wantsText(a)) return;
 
+  // The lines Mini added to show a value (seevalue/): nobody means to commit one, also not in a test or a script.
+  const shown = new Set(ANY_LINE.test(a.text ?? "") ? addedIn(a.text ?? "", lang).map((l) => l.line) : []);
+  const shows = (l: AddedLine): boolean => shown.has(l.line) || (a.text === undefined && ANY_LINE.test(l.text) && addedIn(l.text, lang).length > 0);
+  for (const l of a.lines) if (shows(l)) add({ rule: "debug", one: "a line that shows a value", many: "lines that show a value", words: "Shows a value when it runs", path: a.path, line: l.line }, l.text.trim());
+
   // Code, comment or string: told from the whole file, or from the line alone when the file could not be read or moved on.
   const whole = a.text?.split("\n"), starts: number[] = [];
   let parts: Uint8Array | undefined;
@@ -207,7 +213,7 @@ function inLines(a: Added, moved: ReadonlySet<string>, add: (f: Omit<Finding, "i
     const own = partsOf(text, lang);
     return { code: onlyPart(text, own, 0, text.length, CODE), note: onlyPart(text, own, 0, text.length, COMMENT) };
   };
-  const maybe = a.lines.filter((l) => l.text.length <= WRITTEN && MAYBE.test(l.text)).map((l) => ({ ...l, ...split(l.text, l.line) }));
+  const maybe = a.lines.filter((l) => l.text.length <= WRITTEN && MAYBE.test(l.text) && !shows(l)).map((l) => ({ ...l, ...split(l.text, l.line) }));
   const before = a.gone.filter((t) => t.length <= WRITTEN && MAYBE.test(t)).map((t) => split(t));
   /** What is new of one kind: nothing when as many went as came, and not a line that only moved. */
   const fresh = (hit: (l: { code: string; note: string }) => boolean) => { const now = maybe.filter(hit); return now.length > before.filter(hit).length ? now.filter((l) => !moved.has(l.text.trim())) : []; };

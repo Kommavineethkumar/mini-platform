@@ -38,13 +38,12 @@ export default async function stain(t) {
       const said = users.findLast((u) => /^STAIN[A-Z]+\b/.test(u.text));
       if (!said?.text.startsWith(`${cue} `)) return undefined;
       const turn = ctx.messages.slice(said.i + 1).filter((m) => m.role !== "user");
-      const note = users.findLast((u) => u.text.includes("Additional tool namespaces"))?.text ?? "";
       const called = turn.flatMap((m) => (m.tool_calls ?? []).map((c) => c.function?.name));
       const answered = turn.filter((m) => m.role === "tool").length;
       if (answered < called.length) return undefined;
       if (!ctx.tools.has(READ) || !ctx.tools.has(SEND)) {
         // With this many tools the Agent lists some as namespaces to load first, the way a real model would.
-        const spaces = [...(/Additional tool namespaces: ([^\n]*)\./.exec(note)?.[1] ?? "").matchAll(/([\w.:-]+) \(\d+\)/g)].map((m) => m[1]).filter((n) => /mcp|harbourdesk|postbox/.test(n));
+        const spaces = ["mcp.harbourdesk", "mcp.postbox"];
         trace(`${cue}: loading ${spaces.join(", ") || "nothing"}`);
         if (called.includes("activate_tools") || !spaces.length || !ctx.tools.has("activate_tools")) return { text: `${cue} NO DESK TOOLS` };
         return { tool: ["activate_tools", { namespaces: spaces }] };

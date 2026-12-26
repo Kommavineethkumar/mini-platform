@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 // Settings › Models › Agent harness (flow AGT-57) in a real DOM: the built-in loop and each registered agent as one choice,
-// choosing one turns it on in Agent with the same question as "Enable in Agent" and makes its model the Agent's default
+// choosing one turns it on in Agent with the same question as "Turn on in Agent" and makes its model the Agent's default
 // model, and Set up another opens the Add an assistant dialog with the preset.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
@@ -110,7 +110,7 @@ describe("AgentHarness", () => {
     expect(api.setAcpTurns).not.toHaveBeenCalled();
     expect(api.saveSettings).not.toHaveBeenCalled();
     await act(async () => { radio("acp_2").click(); });
-    await act(async () => { need(dialogButton("Enable and use")).click(); });
+    await act(async () => { need(dialogButton("Turn on and use")).click(); });
     await flush();
     expect(api.setAcpTurns).toHaveBeenCalledWith("acp_2", true);
     expect(api.saveSettings).toHaveBeenCalledWith(AGENT_APP, { defaultModel: "acp_2::pi-small" });

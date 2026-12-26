@@ -6,7 +6,7 @@
 // Undo stands beside the row and not on Mini's message: there "Undo" is the one for the last event moved or deleted (App.tsx).
 import { useEffect, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
-import { BRING_UP, BRING_UP_UNDO, Button, Disclosure, FOR_EVERYONE, ONLY_NOTES, Segmented, bringUpInput, readBroughtUp, readShared, readTakenBack, shareInput, willSee } from "@mini/kit";
+import { BRING_UP, BRING_UP_UNDO, Button, Disclosure, FOR_EVERYONE, ONLY_NOTES, Segmented, bringUpInput, readBroughtUp, readShared, readTakenBack, shareInput, willSee, actionsHere, oneRead } from "@mini/kit";
 import type { MeetingFacts } from "./meetingNotes";
 import type { Person } from "./model";
 import { SHOWN, askOpenWith, factSaid, headSaid, severalPeople, together, type OpenRow } from "./openWith";
@@ -53,10 +53,10 @@ export function OpenWith({ id, people, me, team, shared, facts, current, everyon
     live.current = true;
     const ask = async () => {
       const n = ++asks.current, mine = () => live.current && n === asks.current && now.current.current();
-      const here = actionIds(await Promise.resolve().then(() => mini.cap("actions.invoke", "list", {})).catch(() => null));
+      const here = actionIds(await Promise.resolve().then(() => actionsHere(mini)).catch(() => null));
       if (!here || !mine()) return;
       setCanBring(here.has(BRING_UP) && here.has(BRING_UP_UNDO));
-      const { notes, board } = askOpenWith({ invoke: (action, input) => mini.call(action, input) as Promise<unknown> },
+      const { notes, board } = askOpenWith({ invoke: (action, input) => oneRead(mini, action, input) },
         { people: now.current.people, me: now.current.me, team: now.current.team, here, now: Date.now() });
       let had: { notes?: OpenRow[]; board?: OpenRow[] } = {}, late = false;
       const show = () => { if (mine()) setRows(together(had.board ?? [], had.notes ?? [])); };

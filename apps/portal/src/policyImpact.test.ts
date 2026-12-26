@@ -25,7 +25,7 @@ const preview = (freshness: any = "fresh"): Preview => ({
 describe("impact api", () => {
   it("calls the three preview routes", async () => {
     const calls: unknown[][] = [];
-    const api = impactApi((async (m: string, p: string, b?: unknown) => { calls.push([m, p, b]); return {}; }) as any);
+    const api = impactApi((async (m: string, p: string, b?: unknown) => { calls.push([m, p, b]); return {}; }) as never);
     await api.create("org 1");
     await api.get("org 1", "ppv_1");
     await api.get("org 1", "ppv_1", { team: "Support & Co" });

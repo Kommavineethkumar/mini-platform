@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { csvFields } from "../src/core/dataFile";
-import { csvText } from "../src/core/tableText";
+import { csvText, markdownText } from "../src/core/tableText";
 import { table } from "../src/core/views";
 import { fileName } from "../src/ui/chartPicture";
 
@@ -23,6 +23,11 @@ describe("a table as a CSV file", () => {
     const bad = { get a() { throw new Error("no"); } };
     expect(csvText(["Fact", "Value"], [{ cells: ["Rows", "1,070"], value: 1070 }])).toBe('Fact,Value\r\nRows,"1,070"\r\n');
     expect(csvText(["a"], [{ cells: ["shown"], value: bad }])).toBe("a\r\nshown\r\n");
+  });
+  it("takes what a column of the script's own shows, not the field it is named after", () => {
+    const t = table([{ sold: 2, tags: ["a", "b"], left: null }], { sold: (r) => r.sold * 2, tags: (r) => r.tags.join(" "), left: (r) => r.left ?? "none" }) as ReturnType<typeof spec>;
+    expect(csvText(t.columns, t.rows)).toBe("sold,tags,left\r\n4,a b,none\r\n");
+    expect(markdownText(t.columns, t.rows)).toContain("| 4 | a b | none |");
   });
   it("is named after the pane", () => {
     expect(fileName("Orders: 2026", "Table", "csv")).toBe("Orders 2026.csv");

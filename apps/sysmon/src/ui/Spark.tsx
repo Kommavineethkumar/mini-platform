@@ -5,7 +5,7 @@ import { areaPath, linePath, type Box } from "../core/chart";
 export function Spark({ values, max, width = 120, height = 32 }: { values: number[]; max: number; width?: number; height?: number }) {
   if (values.length < 2) return <svg class="spark" width={width} height={height} aria-hidden="true" />;
   const b: Box = { w: width, h: height, left: 3, right: 5, top: 4, bottom: 4 };
-  const last = values[values.length - 1]!;
+  const last = values[values.length - 1];
   const cy = b.top + (height - b.top - b.bottom) - (Math.min(last, max) / (max || 1)) * (height - b.top - b.bottom);
   return (
     <svg class="spark" width={width} height={height} viewBox={`0 0 ${width} ${height}`} aria-hidden="true">

@@ -110,6 +110,11 @@ export async function startRealHost(binary, packageDir = resolve(here, "../../pa
       rmSync(dir, { recursive: true, force: true });
     },
     stop: end,
+    /** The process is gone at once, as in a crash or a power cut: nothing is written on the way out. `restart()` opens it again. */
+    crash: async () => {
+      const gone = new Promise((r) => proc.once("exit", r));
+      if (!exited()) { proc.kill("SIGKILL"); await gone; }
+    },
     restart: async () => {
       await end();
       if (!exited()) throw new Error(`restart refused: the previous mini serve (pid ${proc.pid}) is still running`);
@@ -220,7 +225,22 @@ export async function setup({ packageDir, chrome = [] } = {}) {
     const page = await owner.newPage({ viewport: { width: w + 40, height: h + 160 }, deviceScaleFactor: dsf });
     page.setDefaultTimeout(8000);
     onPage?.(page); // before the first request, so a check can watch everything the view asks the host for
-    page.on("console", (m) => { if (m.type() === "error" || m.type() === "warning") errors.push(`[${app}] ${m.type()}: ${m.text()}`); });
+    // The Browser asks the Dashboard for its widgets and Recipes which pages it waits for, and goes on without them when they are not
+    // installed, as in most scripts. Chrome writes each such refusal to the console by itself; these are the only messages left out,
+    // before or after the answer is seen here.
+    let left = 0;
+    const optional = /"(dashboard\.widgets\.read|recipes\.events\.wanted)\.v1"/;
+    const missing = `[${app}] error: Failed to load resource: the server responded with a status of 404 (Not Found)`;
+    page.on("response", (r) => {
+      if (r.status() !== 404 || !r.url().endsWith("/api/v1/actions/invoke") || !optional.test(r.request().postData() ?? "")) return;
+      const said = errors.indexOf(missing);
+      if (said >= 0) errors.splice(said, 1); else left++;
+    });
+    page.on("console", (m) => {
+      if (m.type() !== "error" && m.type() !== "warning") return;
+      const line = `[${app}] ${m.type()}: ${m.text()}`;
+      if (line === missing && left > 0) left--; else errors.push(line);
+    });
     page.on("pageerror", (e) => errors.push(`[${app}] pageerror: ${e.message}`));
     if (shell) return { page, frame: await openInShell(page, host.url, app, shell, view) };
     // The real host serves no fake shell: borrow the dev host's page (same bridge handshake) for it, pointed at the real workspace.

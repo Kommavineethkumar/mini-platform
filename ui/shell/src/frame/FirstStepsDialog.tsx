@@ -2,8 +2,9 @@
 // once, one line each, with an item of the team's to open where there is one. Nothing is kept until "Save", and the notice takes it
 // back. Below the list is how far each new teammate is, as they ticked it themselves.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Avatar, Button, Dialog, Empty, ErrorNote, Field, IconButton, Select, Skeleton, ago } from "@mini/kit";
+import { Avatar, Button, Dialog, Empty, ErrorNote, Field, IconButton, Select, Skeleton, Waiting, ago } from "@mini/kit";
 import type { CollabScope } from "@mini/types";
+import { useRowMotion } from "../pages/common/hooks";
 import { STEPS_MAX, STEP_MAX, cleanSteps, doneWords, itemKey, moveStep, sameSteps, walkers, type Step, type StepItem } from "../state/firstSteps";
 import { closeSteps, keepSteps, mySteps, newStepId, readSteps, showOnHome, stepsSheet, tellsTeam, undoSteps, type Steps } from "../state/firstStepsStore";
 import type { Missing } from "../state/stepsMissing";
@@ -39,7 +40,7 @@ function Write({ scope }: { scope: CollabScope }) {
   const [busy, setBusy] = useState(false), [error, setError] = useState<string | undefined>();
   /** What a teammate missed and is a step now, by that step, and what was put away. */
   const [taken, setTaken] = useState<Record<string, string>>({}), [gone, setGone] = useState<readonly string[]>([]);
-  const live = useRef(true), rows = useRef<HTMLUListElement>(null);
+  const live = useRef(true), rows = useRef<HTMLUListElement>(null), left = useRef<HTMLUListElement>(null);
   useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
   useEffect(() => {
     setFailed(false);
@@ -63,6 +64,8 @@ function Write({ scope }: { scope: CollabScope }) {
   const drop = (i: number) => { const next = draft.filter((_, n) => n !== i), near = next[Math.min(i, next.length - 1)]; if (near) { setSteps(next); setFocus(near.id); } else { const s = blank(); setSteps([s]); setFocus(s.id); } };
   const missed = (may ? read?.missing ?? [] : []).filter((m) => m.who.id !== me && !gone.includes(m.id) && !draft.some((s) => taken[s.id] === m.id));
   const take = (m: Missing) => { if (draft.length >= STEPS_MAX) return; const s = { ...blank(), text: m.text }; setSteps([...draft.filter((x) => x.text.trim()), s]); setTaken({ ...taken, [s.id]: m.id }); setFocus(s.id); setError(undefined); };
+  useRowMotion(rows, steps?.map((s) => s.id), { selector: "li[data-step]" });
+  useRowMotion(left, read ? missed.map((m) => m.id) : undefined);
   const choices = (s: Step) => {
     const all = !s.item || items.some((i) => itemKey(i) === itemKey(s.item as StepItem)) ? items : [s.item, ...items];
     return { all, options: [{ value: "", label: "Opens nothing" }, ...all.map((i) => ({ value: itemKey(i), label: `${i.title} (${appById.value.get(i.app)?.manifest.name ?? "an app that is not here"})` }))] };
@@ -92,7 +95,7 @@ function Write({ scope }: { scope: CollabScope }) {
       {failed && !read ? (
         <Empty icon="warn" title={`Mini could not read this ${word}`} sub="Check your connection, then try again." action={<Button onClick={() => setTurn(turn + 1)}>Try again</Button>} />
       ) : !read ? (
-        <div class="steps-write" role="status" aria-label={`Reading the first steps in ${place}`}><Skeleton width="60%" /><Skeleton /><Skeleton width="80%" /></div>
+        <Waiting class="steps-write" role="status" aria-label={`Reading the first steps in ${place}`}><Skeleton width="60%" /><Skeleton /><Skeleton width="80%" /></Waiting>
       ) : !may ? (
         was ? <ol class="steps-read">{was.steps.map((s) => <li key={s.id}>{s.text}</li>)}</ol>
           : <Empty icon="check" title={`${place} has no first steps yet`} sub={`Someone who can change this ${word} can write them.`} />
@@ -101,7 +104,7 @@ function Write({ scope }: { scope: CollabScope }) {
           {draft.map((s, i) => {
             const { all, options } = choices(s), n = i + 1;
             return (
-              <li key={s.id} data-step={s.id}>
+              <li key={s.id} data-step={s.id} data-flip-key={s.id}>
                 <Field ariaLabel={`Step ${n}`} value={s.text} placeholder={was ? "What to do" : LIKE[i] ?? "What to do"} disabled={busy} onInput={(v) => change(s.id, { text: cut(v) })} onEnter={() => add(i)} />
                 <Select ariaLabel={`What step ${n} opens`} value={s.item ? itemKey(s.item) : ""} options={options} disabled={busy} onChange={(v) => change(s.id, { item: all.find((x) => itemKey(x) === v) })} />
                 <div class="steps-write-acts">
@@ -121,8 +124,8 @@ function Write({ scope }: { scope: CollabScope }) {
       {!!missed.length && (
         <section class="steps-who" aria-labelledby="steps-missing">
           <h3 id="steps-missing">What new teammates missed</h3>
-          <ul>{missed.map((m) => (
-            <li key={m.id}><span class="steps-missing">{m.text}<small>{m.who.name}, {ago(m.at)}</small></span>
+          <ul ref={left}>{missed.map((m) => (
+            <li key={m.id} data-flip-key={m.id}><span class="steps-missing">{m.text}<small>{m.who.name}, {ago(m.at)}</small></span>
               <Button size="sm" label={`Add “${m.text}” as a step`} disabled={busy || draft.length >= STEPS_MAX} onClick={() => take(m)}>Add as a step</Button>
               <Button size="sm" kind="ghost" label={`Put “${m.text}” away`} disabled={busy} onClick={() => { void putMissingAway(scope, m).then((ok) => { if (ok && live.current) setGone((g) => [...g, m.id]); }); }}>Put away</Button>
             </li>))}</ul>

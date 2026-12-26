@@ -63,7 +63,7 @@ describe("Capital Agent queue filters", () => {
     await act(() => render(view(tasks.slice(0, 2)), host));
     expect(host.querySelector(".aq-chips")).toBeNull();
     await act(() => render(view([]), host));
-    expect(host.textContent).toContain("No tasks yet. Write one down here");
+    expect(host.textContent).toContain("No tasks yet Write one down here");
   });
 
   it("draws no chips with no tasks", async () => {

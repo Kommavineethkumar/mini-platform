@@ -1,10 +1,11 @@
 // @vitest-environment happy-dom
 // A named group of menu rows (menuGroup.tsx): it opens in place, one at a time, from the pointer and the keyboard, and the menu
 // remembers the last one.
+import { readFileSync } from "node:fs";
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import { afterEach, beforeEach, expect, it } from "vitest";
-import { MenuItem, Popover } from "./components";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { MenuItem, MenuSep, Popover } from "./components";
 import { MenuGroup, useMenuGroups } from "./menuGroup";
 
 let root: HTMLElement, menu = 0;
@@ -53,6 +54,59 @@ it("opens the last one again next time, and nothing after it was closed", () => 
   expect(names()).toEqual(["First", "Save", "Share"]);
 });
 
+/** Draw the menu `height` high with rows of 20px: what `scrollIntoView` is asked for scrolls it, as a browser does. */
+function tall(height: number, run: () => void): void {
+  let scroll = 0;
+  const top = (el: Element) => rows().indexOf(el as HTMLElement) * 20;
+  const rect = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+    if (this.matches(".mini-menu-rows")) return new DOMRect(0, 0, 200, height);
+    const inside = this.matches('[role="group"]') ? [...this.children] : [this];
+    return new DOMRect(0, top(inside[0] as Element) - scroll, 200, 20 * inside.length);
+  });
+  const into = vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(function (this: Element) {
+    scroll = Math.min(top(this), Math.max(scroll, top(this) + 20 - height));
+  });
+  try { run(); } finally { rect.mockRestore(); into.mockRestore(); }
+}
+const click = (el: Element, detail: number) => act(() => { el.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail })); });
+
+/** The menu opened again with the group `name` left open: its rows follow it. */
+const again = (name: string) => { draw(); act(() => row(name).click()); act(() => render(null, root)); draw(); };
+
+it("shows the rows of the group left open last time when most of them wait past the menu's edge, and closes it on the next press", () => {
+  // First, Save, Note, Picture, Share: the menu ends in the middle of Note, or just under Save.
+  for (const height of [55, 40]) {
+    again("Save");
+    tall(height, () => {
+      click(row("Save"), 1);
+      expect(names(), `${height}`).toContain("Note");
+      expect(row("Save").getBoundingClientRect().top).toBeGreaterThanOrEqual(0);
+      expect(row("Note").getBoundingClientRect().bottom).toBeLessThanOrEqual(height);
+      click(row("Save"), 1);
+      expect(names(), `${height}`).not.toContain("Note");
+    });
+    act(() => render(null, root));
+  }
+});
+
+it("closes at once by key, and by a press when its rows are in sight or no more of them can be", () => {
+  for (const [detail, height] of [[0, 40], [1, 70], [1, 100]] as const) {
+    again("Save");
+    expect(names()).toContain("Note");
+    tall(height, () => click(row("Save"), detail));
+    expect(names(), `${detail} ${height}`).not.toContain("Note");
+    act(() => render(null, root));
+  }
+  // A menu one row high: the name comes to its top, and there it closes.
+  again("Save");
+  tall(20, () => {
+    click(row("Save"), 1);
+    expect(names()).toContain("Note");
+    click(row("Save"), 1);
+    expect(names()).not.toContain("Note");
+  });
+});
+
 it("Right opens a group and steps in, Left goes back to its name and closes it, and Up and Down walk every row in sight", () => {
   draw();
   row("Save").focus();
@@ -78,4 +132,15 @@ it("takes a held Enter as one press, and draws a group of one as its row", () =>
   expect(key(row("Save"), "Enter").defaultPrevented).toBe(false);
   draw(true);
   expect(names()).toEqual(["First", "Note", "Picture", "Share"]);
+});
+
+it("draws no line beside which the menu has no row", () => {
+  const style = document.head.appendChild(document.createElement("style"));
+  style.textContent = readFileSync("src/tokens.css", "utf8");
+  try {
+    act(() => render(<Popover x={0} y={0} label="Tools" onClose={() => {}}>
+      <MenuSep /><MenuItem>First</MenuItem><MenuSep />{false}<MenuSep /><MenuItem>Second</MenuItem><MenuSep />
+    </Popover>, root));
+    expect([...document.querySelectorAll('[role="separator"]')].map((l) => getComputedStyle(l).display !== "none")).toEqual([false, true, false, false]);
+  } finally { style.remove(); }
 });

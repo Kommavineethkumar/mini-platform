@@ -6,7 +6,9 @@
 // The rule it keeps: a price is given only when one thing says so and nothing else says otherwise. Two numbers that could both be the
 // price are given as choices, and the person points at theirs once (`pickOf`); later checks find that one again (`readPicked`).
 import { isCurrency, plain, type PageWords } from "../../core/compareValues";
+import { nativeSpelling } from "../../core/letters";
 import { amounts, pricesIn, type Money, type PriceKind } from "./money";
+import { BESIDE_NATIVE, REVIEWS_NATIVE, TAX_NATIVE } from "./moneyWords";
 import { mainThing, shopData, thingsIn, type Offered, type ShopData } from "./offers";
 import { aboutStock, buyable, dataStock, isSize, seenStock, settleStock, type Stock, type StockState } from "./stock";
 
@@ -72,7 +74,7 @@ export interface ShopReading {
 
 // ------------------------------------------------------------------ which country's money
 
-const MONEY_OF: Record<string, string> = { in: "INR", pk: "PKR", lk: "LKR", np: "NPR", mu: "MUR", us: "USD", ca: "CAD", au: "AUD", nz: "NZD", sg: "SGD", hk: "HKD", mx: "MXN", ar: "ARS", cl: "CLP", co: "COP", tw: "TWD", jp: "JPY", cn: "CNY", se: "SEK", no: "NOK", dk: "DKK", is: "ISK" };
+const MONEY_OF: Record<string, string> = { in: "INR", bd: "BDT", pk: "PKR", lk: "LKR", np: "NPR", mu: "MUR", us: "USD", ca: "CAD", au: "AUD", nz: "NZD", sg: "SGD", hk: "HKD", mx: "MXN", ar: "ARS", cl: "CLP", co: "COP", tw: "TWD", jp: "JPY", cn: "CNY", se: "SEK", no: "NOK", dk: "DKK", is: "ISK" };
 /** What a "$", an "Rs", a "kr" or a "¥" most likely is, from the site's own address and language. Only used for those. */
 export function localMoney(url: string, lang?: string): string | undefined {
   try {
@@ -81,7 +83,8 @@ export function localMoney(url: string, lang?: string): string | undefined {
     // ".co" and ".is" are sold as names, not as countries.
     const byPath = both ? MONEY_OF[both[2]?.toLowerCase() ?? ""] ?? MONEY_OF[both[1]?.toLowerCase() ?? ""] : part && part !== "is" && part !== "no" ? MONEY_OF[part] : undefined;
     const byHost = (last !== "co" && last !== "is" ? MONEY_OF[last] : undefined) ?? (hosts.length > 2 && first !== "is" && first !== "no" && first !== "co" ? MONEY_OF[first] : undefined);
-    return byPath ?? byHost ?? MONEY_OF[/^[a-z]{2,3}[-_]([a-z]{2})\b/i.exec(lang ?? "")?.[1]?.toLowerCase() ?? ""];
+    // These are written in India alone. Bengali, Tamil and Urdu are not.
+    return byPath ?? byHost ?? MONEY_OF[/^[a-z]{2,3}[-_]([a-z]{2})\b/i.exec(lang ?? "")?.[1]?.toLowerCase() ?? (/^(?:hi|mr|gu|te|kn|ml|pa)$/i.test(lang ?? "") ? "in" : "")];
   } catch { return undefined; }
 }
 
@@ -102,6 +105,8 @@ export function saidMoney(lines: readonly string[]): string | undefined {
 const BESIDE = /^(?:shop |this is what )?(?:similar|related|recommended|suggested|sponsored|recently viewed|frequently bought|often bought|customers? (?:who|also)|others? also|people (?:who|also)|you (?:may|might)|we think you|more (?:from|like|to love|items)|complete (?:the|your)|goes (?:well|great) with|pairs? well|wear it with|style (?:it )?with|also (?:bought|viewed|available from)|compare (?:with|to|similar)|best ?sellers|top picks|trending|inspired by|explore more|shop (?:the look|similar)|products related|items? you|because you|ähnliche|kunden|andere kunden|das könnte|zuletzt angesehen|passend dazu|dazu passt|empfohlen|wird oft|produits? (?:similaires|associés|recommandés)|vous aimerez|vus récemment|les clients|souvent achetés|productos? (?:similares|relacionados|recomendados)|también te|los clientes|vistos recientemente|prodotti (?:simili|correlati|consigliati)|potrebbe|visti di recente|vergelijkbare|gerelateerde|anderen (?:kochten|bekeken)|recent bekeken|combineer|produtos (?:similares|relacionados)|você também)/iu;
 const REVIEWS = /^(?:customer |product |verified )?(?:ratings? (?:and|&) reviews?|reviews? (?:and|&) ratings?|customer reviews|reviews(?: \(\d[\d,.]*\))?|questions (?:and|&) answers|q ?& ?a|kundenbewertungen|bewertungen(?: \(\d+\))?|avis (?:clients?)?|opiniones(?: de clientes)?|recensioni(?: clienti)?|klantbeoordelingen)$/iu;
 
+/** The same two headings in the languages of core/moneyWords.ts. */
+const NEXT_NATIVE = new RegExp(`^(?:${nativeSpelling(BESIDE_NATIVE)})|^(?:${nativeSpelling(REVIEWS_NATIVE)})(?: ?\\(\\d[\\d.,]*\\))?$`, "u");
 interface Zone { from: number; to: number; found: boolean }
 function zoneOf(page: ShopPage, name: string): Zone {
   const lines = page.lines, names = [page.heading ?? "", name].map(plain).filter((x) => x.length > 2), title = plain(page.title ?? "");
@@ -121,7 +126,7 @@ function zoneOf(page: ShopPage, name: string): Zone {
   let to = lines.length, seen = false;
   for (let i = from + (found ? 1 : 0); i < lines.length; i++) {
     const l = lines[i] ?? "";
-    if (seen && l.length <= 60 && (BESIDE.test(l) || REVIEWS.test(l))) { to = i; break; }
+    if (seen && l.length <= 60 && (BESIDE.test(l) || REVIEWS.test(l) || NEXT_NATIVE.test(nativeSpelling(l)))) { to = i; break; }
     seen ||= aboutStock(l) || (/\d/.test(l) && amounts(l).length > 0);
   }
   return { from, to, found };
@@ -141,8 +146,9 @@ const BARE = /^\d{1,3}(?:[.,]\d{2,3})+(?:[.,]\d{1,2})?$|^\d{2,7}$/;
 /** "$24" with "99" on the next line, as shops draw small cents, is one amount. */
 function joined(lines: readonly string[], from: number, to: number): { text: string; line: number }[] {
   const out: { text: string; line: number }[] = [];
+  const at = (i: number): string => (i < to ? nativeSpelling(lines[i] ?? "") : "");
   for (let i = from; i < to; i++) {
-    const l = lines[i] ?? "", next = i + 1 < to ? lines[i + 1] ?? "" : "", after = i + 2 < to ? lines[i + 2] ?? "" : "";
+    const l = at(i), next = at(i + 1), after = at(i + 2);
     // "₹" alone, and its number below.
     if (/^(?:[$€£¥₹₩]|Rs\.?|INR)$/.test(l) && /^\d[\d.,]*$/.test(next)) {
       const cents = /^\d{2}$/.test(after) && !/[.,]\d{1,2}$/.test(next);
@@ -182,15 +188,16 @@ function untear(rows: readonly { text: string; line: number }[], words: PageWord
 const PROSE = 10;
 /** Prices looked at on one page. */
 const SEEN_MAX = 400;
-const sentence = (line: string): boolean => (line.match(/\p{L}[\p{L}'’]*/gu)?.length ?? 0) >= PROSE;
+const sentence = (line: string): boolean => (line.match(/\p{L}[\p{L}\p{M}'’]*/gu)?.length ?? 0) >= PROSE;
 
 const PRICE_WORDS = /\b(?:incl?|inclusive|excl?|of|all|tax(?:es)?|vat|gst|mwst|btw|tva|ttc|iva|inkl|usd|gbp|eur|inr|aud|cad|each|current|price|per|month|year|off|the|a|and|und|et|y|en|de|in|to|cart|add|bag)\b\.?/giu;
-const namesThing = (line: string): boolean => (line.replace(/\d[\d.,]*/g, " ").replace(PRICE_WORDS, " ").match(/\p{L}{3,}/gu)?.length ?? 0) >= 2;
+const TAX_WORDS = new RegExp(`(?<![\\p{L}\\p{M}])(?:${nativeSpelling(TAX_NATIVE)})(?![\\p{L}\\p{M}])`, "gu");
+const namesThing = (line: string): boolean => (line.replace(/\d[\d.,]*/g, " ").replace(PRICE_WORDS, " ").replace(TAX_WORDS, " ").match(/[\p{L}\p{M}]{3,}/gu)?.length ?? 0) >= 2;
 
 export interface Row { text: string; line: number }
 /** Every price on these lines and what each one is, and the lines as they were read. `torn`: there is an amount that can't be read. */
 export function pricesOn(page: ShopPage, words: PageWords, from = 0, to = page.lines.length, stated: readonly number[] = []): { seen: Seen[]; rows: Row[]; torn: boolean } {
-  const { rows, torn } = untear(joined(page.lines, from, to), words, stated), struck = new Set((page.struck ?? []).slice(0, 200).map(flat));
+  const { rows, torn } = untear(joined(page.lines, from, to), words, stated), struck = new Set((page.struck ?? []).slice(0, 200).map((x) => flat(nativeSpelling(x))));
   const out: Seen[] = rows.flatMap((r, i) => (/\d/.test(r.text) ? pricesIn(r.text, words, rows[i - 1]?.text ?? "").map((m): Seen => ({ ...m, ...(struck.has(flat(m.text)) && m.kind !== "save" ? { kind: "was" as const, soft: undefined } : {}), ...(m.kind === "plain" && namesThing(r.text) ? { named: true as const } : {}), line: r.line })).filter((m) => (m.kind !== "plain" && m.kind !== "now") || !sentence(r.text)) : [])).slice(0, SEEN_MAX);
   // "35% off" or "you save ₹700" beside two amounts says which of them is the old one, also when it has no sign ("6% · 1,000 · ₹943").
   for (const low of out) {

@@ -26,7 +26,11 @@ import { SlowMomentRow } from "./SlowMomentRow";
 
 export function Diagnostics(props: PageProps) {
   const tree = useContexts();
-  const catalog = useLoad(() => api.catalog().catch(() => [] as unknown[]), [catalogVersion.value, appsSignal.value]);
+  const sysmonPresent = (appsSignal.value ?? []).some((a) => a.id === SYSMON_ID);
+  const catalog = useLoad(
+    () => (sysmonPresent ? Promise.resolve([] as unknown[]) : api.catalog().catch(() => [] as unknown[])),
+    [catalogVersion.value, sysmonPresent],
+  );
   const [flow, setFlow] = useState<InstallTarget | undefined>();
   const offer = diagnosticsOffer(appsSignal.value ?? [], catalog.data);
   const page = replacement(surfaces.value, "diagnostics");

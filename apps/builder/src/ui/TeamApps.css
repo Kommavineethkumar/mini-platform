@@ -67,6 +67,8 @@ fieldset.bd-team-how { margin: 0; padding: 0; border: 0; min-width: 0; }
 .bd-say-part > b { margin-inline-end: var(--sp-1); color: var(--ink); }
 /* The one whose mark was pressed in the app. */
 .bd-say[data-lit] { border-radius: var(--r-in); background: var(--wash); box-shadow: 0 0 0 var(--sp-15) var(--wash); }
+/* On a dialog in dark, the wash is the dialog's own colour. */
+.mini-dialog .bd-say-part { background: var(--hover); }
 button.bd-say-part { cursor: pointer; }
 button.bd-say-part:hover { background: var(--hover); color: var(--ink); }
 button.bd-say-part:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: var(--sp-05); }

@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.spending",
   "name": "Spending",
-  "version": "0.6.0",
+  "version": "0.8.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -44,6 +44,12 @@
         "sharedcosts.owed.v1",
         "sharedcosts.groups.list.v1"
       ]
+    }
+  ],
+  "provides": [
+    {
+      "id": "linked.items",
+      "version": "1.0.0"
     }
   ],
   "actions": [
@@ -1021,6 +1027,10 @@
           "note": {
             "type": "string",
             "maxLength": 500
+          },
+          "expected": {
+            "type": "object",
+            "description": "For Undo only: what the change left. If it was changed again since, nothing happens."
           }
         },
         "required": [
@@ -1079,6 +1089,83 @@
             "type": "string"
           },
           "undo": {
+            "type": ["object", "null"],
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ],
+            "description": "How to take this change back: one of Spending's own actions and its input. Null when nothing changed."
+          }
+        },
+        "required": [
+          "entry",
+          "message",
+          "undo"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Changes one entry; Undo puts it back as it was"
+      }
+    },
+    {
+      "id": "spending.categories.set.v1",
+      "title": "Put entries in other categories",
+      "description": "Moves several entries at once, each to the category given. Use this when the person wants all entries of a shop in one category, after a bank statement for example. Find the ids with spending.search.v1.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "entries": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 500,
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "category": {
+                  "type": "string",
+                  "description": "A category by its name, like Food."
+                }
+              },
+              "required": [
+                "id",
+                "category"
+              ]
+            }
+          }
+        },
+        "required": [
+          "entries"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "changed": {
+            "type": "integer",
+            "description": "How many went to another category. Those there already are not counted."
+          },
+          "message": {
+            "type": "string"
+          },
+          "undo": {
             "type": "object",
             "properties": {
               "action": {
@@ -1100,16 +1187,15 @@
           }
         },
         "required": [
-          "entry",
-          "message",
-          "undo"
+          "changed",
+          "message"
         ]
       },
       "sideEffect": "local",
       "handler": "worker",
       "preview": {
         "kind": "text",
-        "template": "Changes one entry; Undo puts it back as it was"
+        "template": "Moves those entries to another category; Undo puts them back"
       }
     },
     {
@@ -1277,6 +1363,26 @@
           },
           "message": {
             "type": "string"
+          },
+          "undo": {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ],
+            "description": "How to take this back: run this action with this input"
           }
         },
         "required": [
@@ -1564,6 +1670,10 @@
           "category": {
             "type": "string",
             "description": "A category by its name. Without it, the limit is for everything."
+          },
+          "expected": {
+            "type": "object",
+            "description": "For Undo only: what the change left. If it was changed again since, nothing happens."
           }
         },
         "required": [
@@ -1573,6 +1683,26 @@
       "output": {
         "type": "object",
         "properties": {
+          "undo": {
+            "type": "object",
+            "description": "How to take this change back: one of this app's own actions and its input, with what it does in a line.",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ]
+          },
           "limit": {
             "type": [
               "number",
@@ -1619,6 +1749,21 @@
       "output": {
         "type": "object",
         "properties": {
+          "undo": {
+            "type": ["object", "null"],
+            "description": "How to take this change back: one of this app's own actions and its input. Null when nothing changed.",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          },
           "currency": {
             "type": "object",
             "properties": {
@@ -1679,6 +1824,21 @@
       "output": {
         "type": "object",
         "properties": {
+          "undo": {
+            "type": ["object", "null"],
+            "description": "How to take this change back: one of this app's own actions and its input. Null when nothing changed.",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          },
           "category": {
             "type": "object",
             "properties": {
@@ -1754,15 +1914,15 @@
     },
     {
       "id": "spending.import.preview.v1",
-      "title": "Check a CSV file before importing",
-      "description": "Says what importing a CSV file would add, which rows are already here and which are left out and why. Changes nothing.",
+      "title": "Check a file of payments before importing",
+      "description": "Says what importing a file from a bank or another money app would add (CSV, OFX, QFX or QIF), which rows are already here and which are left out and why. Use this when the person has such a file, before spending.import.v1. Changes nothing.",
       "input": {
         "type": "object",
         "properties": {
           "text": {
             "type": "string",
-            "maxLength": 1000000,
-            "description": "The content of the CSV file."
+            "maxLength": 3000000,
+            "description": "The content of one file, as text: CSV, OFX, QFX or QIF."
           },
           "dayFirst": {
             "type": "boolean",
@@ -1771,11 +1931,53 @@
           "spentHasMinus": {
             "type": "boolean",
             "description": "For a file with amounts with and without a minus: true when money spent has the minus. Left out, the more common kind is money spent."
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "The file's name, to show the person."
+          },
+          "theirCategories": {
+            "type": "boolean",
+            "description": "For a file from another money app: false leaves its categories behind, and entries get one of the person's own. Left out, missing ones are made."
+          },
+          "files": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 24,
+            "description": "Several files at once, in place of text. Files whose days overlap are not added twice.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "text": {
+                  "type": "string",
+                  "maxLength": 3000000,
+                  "description": "The content of one file, as text: CSV, OFX, QFX or QIF."
+                },
+                "dayFirst": {
+                  "type": "boolean",
+                  "description": "For dates like 03/12/2026 that fit both ways: true reads the day first. Left out, the file or the currency decides."
+                },
+                "spentHasMinus": {
+                  "type": "boolean",
+                  "description": "For a file with amounts with and without a minus: true when money spent has the minus. Left out, the more common kind is money spent."
+                },
+                "name": {
+                  "type": "string",
+                  "maxLength": 200,
+                  "description": "The file's name, to show the person."
+                },
+                "theirCategories": {
+                  "type": "boolean",
+                  "description": "For a file from another money app: false leaves its categories behind, and entries get one of the person's own. Left out, missing ones are made."
+                }
+              },
+              "required": [
+                "text"
+              ]
+            }
           }
-        },
-        "required": [
-          "text"
-        ]
+        }
       },
       "output": {
         "type": "object",
@@ -1810,6 +2012,9 @@
                   "type": "string"
                 },
                 "text": {
+                  "type": "string"
+                },
+                "file": {
                   "type": "string"
                 }
               },
@@ -1896,6 +2101,64 @@
           },
           "signsMixed": {
             "type": "boolean"
+          },
+          "noRoom": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "hasTheirCategories": {
+            "type": "boolean"
+          },
+          "files": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "from": {
+                  "type": "string",
+                  "description": "The app it came from, like YNAB, when that is known."
+                },
+                "rows": {
+                  "type": "integer"
+                },
+                "dayFirst": {
+                  "type": "boolean"
+                },
+                "dayExample": {
+                  "type": [
+                    "object",
+                    "null"
+                  ],
+                  "properties": {
+                    "text": {
+                      "type": "string"
+                    },
+                    "date": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "spentHasMinus": {
+                  "type": "boolean"
+                },
+                "signsMixed": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "name",
+                "rows",
+                "dayFirst",
+                "dayExample",
+                "spentHasMinus",
+                "signsMixed"
+              ]
+            }
           }
         },
         "required": [
@@ -1910,7 +2173,10 @@
           "dayFirst",
           "dayExample",
           "spentHasMinus",
-          "signsMixed"
+          "signsMixed",
+          "noRoom",
+          "hasTheirCategories",
+          "files"
         ]
       },
       "sideEffect": "none",
@@ -1918,15 +2184,15 @@
     },
     {
       "id": "spending.import.v1",
-      "title": "Import a CSV file",
-      "description": "Adds the entries of a CSV file that Spending made, or a bank file with a date, a description and an amount. Rows that are already here are not added again. Check it first with spending.import.preview.v1.",
+      "title": "Import payments from a file",
+      "description": "Adds the entries of a file: one that Spending made, a bank's CSV, OFX, QFX or QIF file, or what YNAB, Mint, Monarch, Copilot, Quicken and other money apps export. Rows that are already here are not added again. Use this when the person wants to bring such a file in, after spending.import.preview.v1. For one payment, use spending.add.v1.",
       "input": {
         "type": "object",
         "properties": {
           "text": {
             "type": "string",
-            "maxLength": 1000000,
-            "description": "The content of the CSV file."
+            "maxLength": 3000000,
+            "description": "The content of one file, as text: CSV, OFX, QFX or QIF."
           },
           "dayFirst": {
             "type": "boolean",
@@ -1940,11 +2206,48 @@
             "type": "string",
             "maxLength": 200,
             "description": "The file's name, to show the person."
+          },
+          "theirCategories": {
+            "type": "boolean",
+            "description": "For a file from another money app: false leaves its categories behind, and entries get one of the person's own. Left out, missing ones are made."
+          },
+          "files": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 24,
+            "description": "Several files at once, in place of text. Files whose days overlap are not added twice.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "text": {
+                  "type": "string",
+                  "maxLength": 3000000,
+                  "description": "The content of one file, as text: CSV, OFX, QFX or QIF."
+                },
+                "dayFirst": {
+                  "type": "boolean",
+                  "description": "For dates like 03/12/2026 that fit both ways: true reads the day first. Left out, the file or the currency decides."
+                },
+                "spentHasMinus": {
+                  "type": "boolean",
+                  "description": "For a file with amounts with and without a minus: true when money spent has the minus. Left out, the more common kind is money spent."
+                },
+                "name": {
+                  "type": "string",
+                  "maxLength": 200,
+                  "description": "The file's name, to show the person."
+                },
+                "theirCategories": {
+                  "type": "boolean",
+                  "description": "For a file from another money app: false leaves its categories behind, and entries get one of the person's own. Left out, missing ones are made."
+                }
+              },
+              "required": [
+                "text"
+              ]
+            }
           }
-        },
-        "required": [
-          "text"
-        ]
+        }
       },
       "output": {
         "type": "object",
@@ -2046,9 +2349,168 @@
       }
     },
     {
+      "id": "spending.copy.list.v1",
+      "title": "List kept copies",
+      "description": "Use this when entries or categories are missing after Mini said that some could not be read. The copies Mini kept of them, newest first, with how much in each can come back.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "copies": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "what": {
+                  "type": "string",
+                  "description": "Like: Entries in December 2026"
+                },
+                "at": {
+                  "type": "integer",
+                  "description": "When it was kept, in unix milliseconds"
+                },
+                "back": {
+                  "type": "integer",
+                  "description": "How many things in it can come back now"
+                },
+                "says": {
+                  "type": "string",
+                  "description": "The same in words, with what cannot be read"
+                }
+              },
+              "required": [
+                "id",
+                "what",
+                "at",
+                "back",
+                "says"
+              ]
+            }
+          }
+        },
+        "required": [
+          "copies"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "spending.copy.restore.v1",
+      "title": "Bring back a kept copy",
+      "description": "Use this when someone wants back what a kept copy holds. It adds what is not there yet and changes nothing else, and the copy stays. For something the person deleted, use spending.restore.v1.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "From spending.copy.list.v1"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "added": {
+            "type": "integer"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "added",
+          "message"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Adds what can be read in the copy and is not here yet"
+      }
+    },
+    {
+      "id": "spending.copy.file.v1",
+      "title": "Get a kept copy as a file",
+      "description": "Use this when a kept copy cannot be read and someone wants to save it themselves: a name for the file and the copy as it was kept.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "From spending.copy.list.v1"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "text"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "spending.copy.delete.v1",
+      "title": "Delete a kept copy",
+      "description": "Use this only when someone asks to delete a kept copy. What Mini could not read in it is then gone for good; entries or categories in the app stay.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "From spending.copy.list.v1"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "message"
+        ]
+      },
+      "sideEffect": "destructive",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Deletes one kept copy for good"
+      }
+    },
+    {
       "id": "spending.launcher.month.v1",
-      "title": "Show this month in the launcher",
-      "description": "This month's spending as a screen of Mini's launcher. To read it, use spending.month.v1.",
+      "title": "Show this month in the command bar",
+      "description": "This month's spending as a screen of Mini's command bar. To read it, use spending.month.v1.",
       "input": {
         "type": "object",
         "properties": {}
@@ -2093,8 +2555,8 @@
     },
     {
       "id": "spending.launcher.find.v1",
-      "title": "Find spending in the launcher",
-      "description": "Entries that have the words, as a screen of Mini's launcher. To read them, use spending.search.v1.",
+      "title": "Find spending in the command bar",
+      "description": "Entries that have the words, as a screen of Mini's command bar. To read them, use spending.search.v1.",
       "input": {
         "type": "object",
         "properties": {
@@ -2115,6 +2577,76 @@
           "screen"
         ],
         "additionalProperties": true
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "spending.linked.items.v1",
+      "title": "Name payments for a link",
+      "description": "For links between items of different apps: what the payments with these keys are called, or which payments a few words find. Never an amount. Only Mini's own linking asks this. To find out more, use spending.search.v1.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "keys": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "type": "string",
+              "maxLength": 120
+            },
+            "description": "The items to name, by their keys. One that is gone, or that the caller may not see, is left out of the answer."
+          },
+          "query": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "In place of keys: words of the item's name."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 20,
+            "description": "With query: the most to answer. 8 when left out."
+          },
+          "unattended": {
+            "type": "boolean",
+            "description": "Filled in by the Agent for a run that nobody is in. Leave it out."
+          }
+        },
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "kind": {
+                  "type": "string"
+                },
+                "detail": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "key",
+                "title",
+                "kind"
+              ]
+            }
+          }
+        },
+        "required": [
+          "items"
+        ]
       },
       "sideEffect": "none",
       "handler": "worker"
@@ -2192,7 +2724,40 @@
         },
         "value": "$1,240",
         "caption": "$760 left of $2,000, about $63 a day",
-        "days": {"text": "$120 less than by this day in November", "from": "2026-12-01", "bars": [380, 12, 0, 64, 28, 0, 9, 41, 0, 72, 35, 18, 0, 22, 96, 0, 54, 31, 8, 0, 120, 45, 62, 143, 0, 0, 0, 0, 0, 0, 0], "today": 23},
+        "days": {"text": "$120 less than by this day in November", "from": "2026-12-01", "bars": [380, 12, 0, 64, 28, 0, 9, 41, 0, 72, 35, 18, 0, 22, 96, 0, 54, 31, 8, 0, 120, 45, 62, 143, 0, 0, 0, 0, 0, 0, 0],
+        "values": [
+          "$380",
+          "$12",
+          "$0",
+          "$64",
+          "$28",
+          "$0",
+          "$9",
+          "$41",
+          "$0",
+          "$72",
+          "$35",
+          "$18",
+          "$0",
+          "$22",
+          "$96",
+          "$0",
+          "$54",
+          "$31",
+          "$8",
+          "$0",
+          "$120",
+          "$45",
+          "$62",
+          "$143",
+          "",
+          "",
+          "",
+          "",
+          "",
+          "",
+          ""
+        ], "today": 23},
         "footer": {
           "text": "Food $420 · Home $380 · Transport $160"
         },

@@ -31,7 +31,7 @@ function ask(url: string, hops = 0): Promise<{ status: number; url: string; head
 
 function mini() {
   const kv = new Map<string, unknown>(), toasts: string[] = [];
-  const cap = async (capability: string, op: string, args: any = {}): Promise<any> => {
+  const cap = async (capability: string, op: string, args: any = {}): Promise<unknown> => {
     switch (`${capability}/${op}`) {
       case "storage.kv/get": return { value: structuredClone(kv.get(args.key)) ?? null };
       case "storage.kv/set": kv.set(args.key, structuredClone(args.value)); return {};

@@ -1,4 +1,5 @@
 // Opens Builder with a widget prefill, or with a sentence for an app to build, and receives requests for the normal install review.
+import * as MINI from "@mini/types/appIds";
 import { signal } from "@preact/signals";
 import type { Context } from "@mini/types";
 import { type CarryParcel, readParcel } from "./carryApp";
@@ -21,7 +22,7 @@ export interface BuilderPrefill {
 }
 
 /** The Builder app's id (AK15). */
-export const BUILDER_APP = "dev.mini.builder";
+export const BUILDER_APP = MINI.builder;
 /** The request the stand-in dialog is showing, if any. */
 export const builderRequest = signal<BuilderPrefill | null>(null);
 
@@ -70,6 +71,11 @@ export function launchBuilder(): boolean {
   return openView({ appId: BUILDER_APP, params: { source: "palette" } }) !== null;
 }
 
+/** Nothing in the Library does what was searched for: the Builder, with those words in its box to add to. Nothing is made or sent. */
+export function makeInBuilder(words: string): boolean {
+  return builderInstalled() && openView({ appId: BUILDER_APP, params: { prefill: words.trim(), source: "suggestion" } }) !== null;
+}
+
 /**
  * The workspace each app was made in, by the app's id. Builder keeps an app in one workspace, and Mini has it in all of them, so the
  * way back to it may lead to another one. Noted when Builder sends the app here; kept on this device.
@@ -109,6 +115,11 @@ export function nameAppInBuilder(appId: string): boolean {
 export function changeAppInBuilder(appId: string): boolean {
   return openMade(appId, { changeApp: appId });
 }
+/** Opens the app where it is made and has it put right: what the vibe check finds, Builder changes, and checks again. */
+export function fixVibeInBuilder(appId: string): boolean {
+  // Mini opens a view again with what it was opened with: `once` keeps the fix from being made a second time then.
+  return openMade(appId, { fixVibe: appId, once: crypto.randomUUID().replaceAll("-", "").slice(0, 16) });
+}
 /** Opens the Builder on one of its apps, in the workspace the app was made in. */
 function openMade(appId: string, params: Record<string, string>): boolean {
   return builderInstalled() && openIn(homeOf(appId), params);
@@ -137,7 +148,7 @@ function openInBuilder(params: Record<string, unknown>): boolean {
 }
 
 /** The Agent app's id: the one chat that takes an unsent draft through view params (`apps/agent/src/core/launch.ts`, `parseLaunch`). */
-export const AGENT_APP = "dev.mini.agent";
+export const AGENT_APP = MINI.agent;
 /**
  * The draft the Agent starts from to build an app: it installs the built-in `mini-app` skill (`mini skill install`), reads the file
  * it wrote into its own context (installing alone does not load it) and follows it. The skill itself says where an app folder may

@@ -206,3 +206,18 @@ it("a single test that was not found is not a pass", async () => {
   await go(h); await h.say("task.follow", ended(0, "      Tests  2 skipped (2)")); // the whole suite is what the project says it is
   expect(h.desk.state().phase).toBe("passed");
 });
+
+it("tells Terminal how each run ended, and has what it says of the last pass only after a failure", async () => {
+  const said: unknown[] = [], since = { passedAt: 1_000, changed: 1, since: { command: "npm test", passedAt: 1_000, top: "", commit: null, files: [{ path: "a.js", was: { text: "one" } }] } };
+  const h = setup({ ended: async (run) => { said.push(run); return run.exit ? since : null; } });
+  await go(h); await h.say("task.follow", ended(0)); await vi.advanceTimersByTimeAsync(0);
+  expect(h.desk.state()).toMatchObject({ phase: "passed", before: null });
+  h.desk.again(); await vi.advanceTimersByTimeAsync(0);
+  await h.say("task.run", started()); await h.say("task.follow", ended(1, "a.js:1:1: error: no")); await vi.advanceTimersByTimeAsync(0);
+  expect(h.desk.state().before).toEqual(since);
+  expect(said).toMatchObject([{ command: "npm test", cwd: "/w", exit: 0 }, { command: "npm test", cwd: "/w", exit: 1 }]);
+  h.desk.again(); await vi.advanceTimersByTimeAsync(0);
+  expect(h.desk.state().before).toBeNull(); // it runs again: what was said is of the run before
+  await h.say("task.run", started()); await h.say("task.follow", ended(130)); // stopped by the person: no word on the code
+  expect(said).toHaveLength(2);
+});

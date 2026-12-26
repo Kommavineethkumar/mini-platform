@@ -83,7 +83,7 @@ describe("lazy pdf.js engine", () => {
     await pdf.openPdf(new Uint8Array([1, 2, 3]));
     expect(state.engineLoads).toBe(1);
     expect(FakeWorker.made.map((w) => w.url)).toEqual(["blob:fake"]);
-    expect(await blobs[0]!.text()).toContain("globalThis.pdfjsWorker={WorkerMessageHandler:a}"); // the classic-script form of the worker text
+    expect(await blobs[0].text()).toContain("globalThis.pdfjsWorker={WorkerMessageHandler:a}"); // the classic-script form of the worker text
   });
 
   it("opens a document through the sandbox blob worker, once for many opens, handing pdf.js its own copy of the bytes", async () => {
@@ -94,7 +94,7 @@ describe("lazy pdf.js engine", () => {
     expect(state.engineLoads).toBe(1);
     expect(FakeWorker.made).toHaveLength(1);
     expect(pdfjs.GlobalWorkerOptions.workerPort).toBe(FakeWorker.made[0]);
-    const data = pdfjs.getDocument.mock.calls[0]![0].data as Uint8Array;
+    const data = pdfjs.getDocument.mock.calls[0][0].data as Uint8Array;
     expect(data).toEqual(bytes);
     expect(data).not.toBe(bytes); // pdf.js transfers `data` to the worker, so the caller's bytes must survive
     expect(pdf.engineMode()).toBe("worker");
@@ -105,10 +105,10 @@ describe("lazy pdf.js engine", () => {
     const { pdf, pdfjs, scripts, blobs } = await setup(() => (++calls === 1 ? pending() : resolved()));
     const opened = pdf.openPdf(new Uint8Array([1]));
     await vi.waitFor(() => expect(calls).toBe(1));
-    FakeWorker.made[0]!.fail(); // pdf.js with a workerPort would hang for ever; openPdf must notice
+    FakeWorker.made[0].fail(); // pdf.js with a workerPort would hang for ever; openPdf must notice
     expect(await opened).toBe(doc);
     expect(calls).toBe(2);
-    expect(FakeWorker.made[0]!.terminate).toHaveBeenCalled();
+    expect(FakeWorker.made[0].terminate).toHaveBeenCalled();
     expect(pdfjs.GlobalWorkerOptions.workerPort).toBeNull();
     expect(scripts.map((s) => s.src)).toEqual(["blob:fake"]);
     expect(blobs).toHaveLength(1); // one blob serves the Worker and the main-thread script
@@ -140,7 +140,7 @@ describe("lazy pdf.js engine", () => {
     const source = { length: 10, initial: new Uint8Array(2), read: async () => new Uint8Array(0) } as unknown as RangeSource;
     const opened = pdf.openPdf(source, undefined, onReadError);
     await vi.waitFor(() => expect(pdfjs.getDocument).toHaveBeenCalledTimes(1));
-    const range = pdfjs.getDocument.mock.calls[0]![0].range as InstanceType<typeof SourceTransport>;
+    const range = pdfjs.getDocument.mock.calls[0][0].range as InstanceType<typeof SourceTransport>;
     expect(range).toBeInstanceOf(SourceTransport);
     const boom = new Error("slice unreadable");
     range.fail(boom);

@@ -10,6 +10,7 @@ export * from "./ics";
 export * from "./jsonItems";
 export * from "./preview";
 export * from "./save";
+export * from "./sheet";
 export * from "./text";
 export * from "./unzip";
 export * from "./zip";

@@ -15,13 +15,21 @@
 import { LINK_LIMITS } from "./link";
 
 export const LAST_RUN_LINK = "coding.lastrun";
-export const LAST_RUN_VERSION = "1.2.0";
+export const LAST_RUN_VERSION = "1.3.0";
 export const LAST_RUN_RANGE = "^1.0.0";
 /** Put this run's command back at its prompt. */
 export const LAST_RUN_AGAIN = "again";
 /** Since 1.1.0: this run as the words "Ask the Agent about it" hands over (the command, its errors, the end of its output). */
 export const LAST_RUN_READ = "read";
 export const LAST_RUN_READ_RANGE = "^1.1.0";
+/** Since 1.3.0: the person has seen the errors of what keeps running (`watching`), and they go until it says them anew. */
+export const LAST_RUN_DISMISS = "dismiss";
+/**
+ * Since 1.3.0, from the Editor: a command it ran itself ended (`{ command, cwd, exit, endedAt }`). After a pass Terminal remembers how
+ * the project's files are; after a failure it answers with what changed since the command last passed there or in a terminal
+ * (`RunSince`, @mini/sdk/since-pass). Nothing is said while "What to do after a command fails" is off in Terminal.
+ */
+export const LAST_RUN_ENDED = "ended";
 export const LAST_RUN_LIMITS = { problems: 40, tests: 40, files: 20, words: 160, command: 300, path: 1000, count: 9999 } as const;
 /** Room for the frame around it, below the link's own limit. */
 const ROOM = LINK_LIMITS.stateChars - 200;
@@ -68,6 +76,8 @@ export interface LastRun {
   running: boolean;
   /** It goes on by itself after each save (a watch mode), so there is nothing to run again. */
   watching?: true;
+  /** Since 1.3.0, beside `watching`: it is a web server, and these are errors it printed while it runs. They go when it starts again or builds. */
+  server?: true;
   tests?: RunTests;
 }
 export interface LastRunState { v: 1; run: LastRun | null }
@@ -123,7 +133,7 @@ export function parseLastRun(v: unknown): LastRun | null {
   return {
     id, command: text(r.command, LAST_RUN_LIMITS.command), folder: text(r.folder, LAST_RUN_LIMITS.path) ?? "", endedAt, took: whole(r.took, 0, MAX) ?? 0, exit,
     errors: whole(r.errors, 0, LAST_RUN_LIMITS.count) ?? 0, warnings: whole(r.warnings, 0, LAST_RUN_LIMITS.count) ?? 0, ...(r.more === true ? { more: true as const } : {}), files,
-    left: now !== null && of !== null && now < of ? { now, of } : null, tries: whole(r.tries, 1, LAST_RUN_LIMITS.count) ?? 1, running: r.running === true, ...(r.watching === true ? { watching: true as const } : {}), ...(tests ? { tests } : {}),
+    left: now !== null && of !== null && now < of ? { now, of } : null, tries: whole(r.tries, 1, LAST_RUN_LIMITS.count) ?? 1, running: r.running === true, ...(r.watching === true ? { watching: true as const } : {}), ...(r.server === true ? { server: true as const } : {}), ...(tests ? { tests } : {}),
   };
 }
 

@@ -44,7 +44,7 @@ export function Garden({ list, tiles, preview, counting, onOpen, onRemove, onNot
   return (
     <div class="grow-wrap">
       <div class="grow-note muted">
-        <span>Tiles grow with how often you open an app, how long you use it and, a little, how often you use its widgets, and wilt after six weeks unused. What Mini notes stays on this device.{!counting && " Mini is not counting how you use it (Settings › Privacy: Suggest widgets from how I use Mini), so tiles keep the size they had."}</span>
+        <span>Tiles grow with how often you open an app, how long you use it and, a little, how often you use its widgets, and wilt after six weeks unused. What Mini notes stays on this device.{!counting && " Mini is not counting how you use it (Settings › Privacy and security › Privacy and data: Suggest widgets from how I use Mini), so tiles keep the size they had."}</span>
         <Button size="sm" kind="ghost" onClick={onStartOver}>Start over</Button>
       </div>
       {preview && (

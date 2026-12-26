@@ -211,7 +211,7 @@ export function SuggestionDialog({ suggestion: s, team, item, gone, own, runs, o
           : own && !taken ? <ErrorNote error="Your own recipe holds more than can be compared here. Make its steps shorter, then look again." />
           : <Changes label={own ? "What would change in your recipe" : `What would change for ${item.by}`} list={own && taken ? changesIn(own, taken.recipe) : changesIn(shared, opened.recipe)} />}
         {taken?.lost && <div class="rf-note"><Icon name="warn" size={14} /><span>Something only you have, such as a key, is in a part that changes and is not kept there. Fill it in again in Edit if the recipe still needs it.</span></div>}
-        {own?.mode === "full" && taken?.recipe.mode === "full" && !already && <div class="rf-note"><Icon name="shield" size={14} /><span>Your recipe runs in Full mode, so what this adds runs without asking you.</span></div>}
+        {own?.mode === "full" && taken?.recipe.mode === "full" && !already && <div class="rf-note"><Icon name="shield" size={14} /><span>Your recipe is set to “Run every step”, so what this adds runs without asking you.</span></div>}
         {own && !over && <div class="rc-sub">Taking them also changes what you share with {team.name}.</div>}
         {own && <RunsNote runs={runs} what="this recipe" />}
         <section class="rf rt-goes" aria-label="The recipe with these changes">

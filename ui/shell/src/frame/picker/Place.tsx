@@ -23,11 +23,12 @@ import type { SortSession } from "../palette/sortRun";
 import { ActionsMenu, type RowAction } from "./Actions";
 import { idsOf, paged, sameQuestion, useStaysCurrent, type Question } from "./current";
 import { composing, keyIs, moveBy, useLayer } from "./keys";
+import { groupStarts, listJump } from "./listKeys";
 import { Detail, FilterButton, Mark, Nothing, Waiting, scrollDetail } from "./ScreenParts";
 import { screenActions } from "./screenActions";
 
 export type Place =
-  | { kind: "form"; title: string; icon?: string; appId?: string; note?: string; fields: Field[]; values: FormValues; submit: string; done: (input: Record<string, unknown>) => void | string | Promise<string | void | null> }
+  | { kind: "form"; title: string; icon?: string; appId?: string; note?: string; fields: Field[]; values: FormValues; submit: string; done: ((input: Record<string, unknown>) => void) | ((input: Record<string, unknown>) => string | undefined | null | Promise<string | undefined | null>) }
   | { kind: "ask"; title: string; icon?: string; appId?: string; sentence: string; submit: string; danger?: boolean; done: () => void }
   /** `query`: the app's search, opened with these words; it is asked again as they change. */
   | { kind: "screen"; title: string; icon?: string; appId: string; action: string; input: Record<string, unknown>; query?: string }
@@ -111,23 +112,25 @@ function FormPlace({ place, top, pop }: { place: Extract<Place, { kind: "form" }
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [said, setSaid] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // One press can reach the field and the form around it (⌘Return in a date): it is sent once.
+  const sending = useRef(false);
   const box = useRef<HTMLFormElement>(null);
   const focusOn = (key?: string) => box.current?.querySelector<HTMLElement>(key ? `[data-field="${key}"] :is(input,select,textarea,[role="checkbox"])` : "input,select,textarea")?.focus();
   // The first field still empty: a command reached through its alias arrives with the first one filled in.
   useLayoutEffect(() => { if (top) focusOn(place.fields.find((f) => !values[f.key])?.key ?? place.fields[0]?.key); }, [top]);
   const submit = async () => {
-    if (busy) return;
+    if (sending.current) return;
     const { input, errors: bad } = coerceInput(place.fields, values);
     setErrors(bad);
     const first = place.fields.find((f) => bad[f.key]);
     if (first) { focusOn(first.key); return; }
+    sending.current = true;
     setBusy(true);
-    const no = await place.done(input);
-    setBusy(false);
-    setSaid(no ?? null);
+    try { setSaid((await place.done(input)) ?? null); } finally { sending.current = false; setBusy(false); }
   };
   const set = (k: string, v: string | boolean) => { setValues((p) => ({ ...p, [k]: v })); setSaid(null); if (errors[k]) setErrors(({ [k]: _, ...rest }) => rest); };
   const row = inline(place.fields);
+  const why = useId(), told = Object.keys(errors)[0] ?? (said && place.fields.length === 1 ? place.fields[0]?.key : undefined);
   const error = said ?? Object.entries(errors).map(([k, e]) => `${place.fields.find((f) => f.key === k)?.label ?? k}: ${e.toLowerCase()}`)[0];
   return (
     <form ref={box} class="lp-form" onSubmit={(e) => { e.preventDefault(); void submit(); }} onKeyDown={(e) => {
@@ -140,15 +143,15 @@ function FormPlace({ place, top, pop }: { place: Extract<Place, { kind: "form" }
         {row && place.fields.map((f) => (
           <span key={f.key} class="lp-arg" data-field={f.key} data-bad={errors[f.key] ? "" : undefined}>
             {f.type === "enum"
-              ? <select aria-label={f.label} aria-invalid={!!errors[f.key]} value={String(values[f.key] ?? "")} onChange={(e) => set(f.key, e.currentTarget.value)}><option value="">{f.label}</option>{f.options!.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</select>
-              : <input aria-label={f.label} aria-invalid={!!errors[f.key]} placeholder={f.required ? f.label : `${f.label} (optional)`} value={String(values[f.key] ?? "")} autocomplete="off" inputMode={f.type === "number" || f.type === "integer" ? "decimal" : undefined} onInput={(e) => set(f.key, e.currentTarget.value)} />}
+              ? <select aria-label={f.label} aria-invalid={!!errors[f.key]} aria-describedby={told === f.key ? why : undefined} value={String(values[f.key] ?? "")} onChange={(e) => set(f.key, e.currentTarget.value)}><option value="">{f.label}</option>{f.options!.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</select>
+              : <input aria-label={f.label} aria-invalid={!!errors[f.key]} aria-describedby={told === f.key ? why : undefined} placeholder={f.required ? f.label : `${f.label} (optional)`} value={String(values[f.key] ?? "")} autocomplete="off" inputMode={f.type === "number" || f.type === "integer" ? "decimal" : undefined} onInput={(e) => set(f.key, e.currentTarget.value)} />}
           </span>
         ))}
       </div>
       <div class="lp-body lp-pad">
         {!row && place.fields.map((f) => <div key={f.key} data-field={f.key}><FieldInput f={f} value={values[f.key] ?? ""} error={errors[f.key]} idPrefix="lp_" onChange={(v) => set(f.key, v)} onEnter={() => void submit()} /></div>)}
         {place.note && <p class="muted lp-note">{place.note}</p>}
-        <p class="lp-error" role="alert">{(row || said) && error ? error : ""}</p>
+        <p class="lp-error" id={why} role="alert">{(row || said) && error ? error : ""}</p>
       </div>
       <Foot name={place.title} main={{ label: place.submit, key: row ? "Enter" : "Mod+Enter", run: () => void submit(), busy }} />
     </form>
@@ -312,7 +315,7 @@ function ScreenPlace({ place, top, host, push, pop }: { place: Extract<Place, { 
   const more = () => { if (listed?.next && !busy && (byApp || !q.trim())) void ask({ query: shown?.query ?? "", filter: shown?.filter ?? null }, listed); };
   const go = (i: number) => {
     select(i);
-    if (items[i]) document.getElementById(itemId(items[i]!))?.scrollIntoView?.({ block: "nearest" });
+    if (items[i]) document.getElementById(itemId(items[i]))?.scrollIntoView?.({ block: "nearest" });
     if (i >= items.length - 5) more();
   };
 
@@ -349,7 +352,8 @@ function ScreenPlace({ place, top, host, push, pop }: { place: Extract<Place, { 
     if (e.key === "Enter") { stop(); if (!stale) actions[0]?.run(); return; }
     const digit = /^[1-9]$/.test(e.key) && keyIs(`Mod+${e.key}`, e) ? Number(e.key) - 1 : -1;
     if (digit >= 0) { stop(); const it = behind || slipped("ids") ? undefined : items[digit]; if (it) { select(digit); if (it.actions?.[0]) void press(it.actions[0], it.title); } return; }
-    const to = moveBy(e.key, at, items.length, grid ? columns(list.current) : 1);
+    const cols = grid ? columns(list.current) : 1;
+    const to = listJump(e, { at, count: items.length, starts: groupStarts(sections.map((s) => s.items.length)), list: list.current, cols }) ?? moveBy(e.key, at, items.length, cols);
     if (to !== null && !(q && (e.key === "ArrowLeft" || e.key === "ArrowRight"))) { stop(); go(to); return; }
     const own = actions.find((a) => a.key && keyIs(a.key, e));
     if (own) { stop(); own.run(); }
@@ -374,7 +378,7 @@ function ScreenPlace({ place, top, host, push, pop }: { place: Extract<Place, { 
             {sections.map((s, i) => (
               <div key={i} role="group" aria-label={s.title ?? title} class="lp-sec">
                 {s.title && <div class="pal-sec" aria-hidden="true">{s.title}</div>}
-                {s.items.map((it) => <Row key={it.id} id={itemId(it)} it={it} grid={grid} selected={it === cur} onHover={() => { if (it !== cur) select(items.indexOf(it)); }} onPress={() => { select(items.indexOf(it)); if (it.actions?.[0] && !slipped("ids")) void press(it.actions[0], it.title); }} onMenu={() => { select(items.indexOf(it)); openMenu(it, rowActions(it.actions ?? [])); }} />)}
+                {s.items.map((it) => <Row key={it.id} id={itemId(it)} it={it} grid={grid} adds={!host.ours(place.appId) && (it.actions?.[0]?.do === "run" || it.actions?.[0]?.do === "form")} selected={it === cur} onHover={() => { if (it !== cur) select(items.indexOf(it)); }} onPress={() => { select(items.indexOf(it)); if (it.actions?.[0] && !slipped("ids")) void press(it.actions[0], it.title); }} onMenu={() => { select(items.indexOf(it)); openMenu(it, rowActions(it.actions ?? [])); }} />)}
               </div>
             ))}
             {!shown && !error && <Waiting />}
@@ -404,9 +408,10 @@ export function filtered(l: LauncherListScreen, q: string): LauncherListScreen["
   return l.sections.map((s, i) => ({ ...s, items: found[i] ?? [] })).filter((s) => s.items.length);
 }
 
-export function Row({ id, it, grid, selected, onHover, onPress, onMenu }: { id: string; it: LauncherItem; grid: boolean; selected: boolean; onHover: () => void; onPress: () => void; onMenu: () => void }) {
+/** `adds`: a press on it changes something, so what it says is never cut (ThingParts.tsx `thingChanges`). */
+export function Row({ id, it, grid, adds, selected, onHover, onPress, onMenu }: { id: string; it: LauncherItem; grid: boolean; adds?: boolean; selected: boolean; onHover: () => void; onPress: () => void; onMenu: () => void }) {
   return (
-    <button type="button" id={id} class={`pal-item${grid ? " lp-tile" : ""}`} role="option" aria-selected={selected} tabIndex={-1} title={grid ? it.subtitle : undefined}
+    <button type="button" id={id} class={`pal-item${grid ? " lp-tile" : adds ? " adds" : ""}`} role="option" aria-selected={selected} tabIndex={-1} title={grid ? it.subtitle : undefined}
       onMouseMove={onHover} onClick={onPress} onContextMenu={(e) => { e.preventDefault(); onMenu(); }}>
       <Mark it={it} grid={grid} />
       <span class="tl"><span class="a">{it.title}</span>{it.subtitle && !grid && <span class="b">{it.subtitle}</span>}</span>

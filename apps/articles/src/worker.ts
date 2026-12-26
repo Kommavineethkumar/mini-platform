@@ -3,16 +3,19 @@
 //
 // Who may call (`allowed`): the person, Articles' own code, and for finding, following and saving also the Browser, which offers them on
 // the page in front of you. Notes may read what they saved and highlighted (`allowedKept`, core/kept.ts), and Recipes a little of it once
-// the person turned that on (`allowedRecipes`, core/recipes.ts). No agent, inside Mini or
-// outside it, may use or read any of this yet: what a person reads is theirs, and whether an agent may see it is a question for them.
+// the person turned that on (`allowedRecipes`, core/recipes.ts). Links between items may ask what a saved page is called, for the person.
+// No agent, inside Mini or outside it, may use or read any of this yet: what a person reads is theirs, and whether an agent may see it is a question for them.
 import { isNotesActor, keptLimit, parseKeptItemInput, parseKeptSubject, type KeptActions, type KeptItemActions } from "@mini/sdk/kept";
+import { linkedItems, type LinkedItem, mineKey } from "@mini/sdk/linked";
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import type { LauncherAnswer, WidgetData } from "@mini/types";
+import { LINKS_APP } from "@mini/types/linkedItem";
 import { isNew } from "./core/cadence";
 import { addWord, removeWord, shownPost, wordsSeen } from "./core/chosenStore";
 import { fetchPage, fetchPicture } from "./core/fetchPage";
 import { findFeeds } from "./core/find";
 import { addHighlight, changeHighlight, markedArticles, removeHighlight, restoreHighlight, sweepHighlights } from "./core/keptHighlights";
+import { checkQuotes, keepCopy, listCopies, quotedPage, quotedPages } from "./core/copies";
 import { askedOf, keptAbout, keptItem, keptList } from "./core/kept";
 import { fail } from "./core/net";
 import { askerOf, markedLately, mayAsk, recipesReadSaved, unread, type MarkedList, type UnreadList } from "./core/recipes";
@@ -32,6 +35,7 @@ type All = { [K in keyof Actions]: Actions[K] } & KeptActions<"articles"> & Kept
   "articles.launcher.new.v1": { input: Record<string, never>; output: LauncherAnswer };
   "articles.launcher.saved.v1": { input: { query?: string }; output: LauncherAnswer };
   "articles.launcher.find.v1": { input: { query?: string }; output: LauncherAnswer };
+  "articles.linked.items.v1": { input: { keys?: string[]; query?: string; limit?: number }; output: { items: LinkedItem[] } };
   "articles.recipes.allowed.v1": { input: Record<string, never>; output: { on: boolean } };
   "articles.recipes.unread.v1": { input: { limit?: number; startedBy?: string }; output: UnreadList };
   "articles.recipes.highlights.v1": { input: { days?: number; startedBy?: string }; output: MarkedList };
@@ -50,6 +54,10 @@ function allowed(ctx: WorkerCtx, browser = false): void {
 /** The same callers, and Notes acting for the person with no agent run behind it. */
 function allowedKept(ctx: WorkerCtx): void {
   if (!isNotesActor(ctx.actor as { kind?: string; appId?: string }, ctx.task)) allowed(ctx);
+}
+/** The same callers, and Mini's own links between items, which ask for the person with no agent run behind them. */
+function allowedLinks(ctx: WorkerCtx): void {
+  if (ctx.task || ctx.actor.kind !== "app" || ctx.actor.appId !== LINKS_APP) allowed(ctx);
 }
 /** The person, and Recipes for a run the person started, once they turned that on (core/recipes.ts). Before anything is read. */
 function allowedRecipes(ctx: WorkerCtx, input: unknown): void {
@@ -287,6 +295,23 @@ export default defineWorker<All>({
     return { page: publicPage(await finishPage(ctx, id)) };
   },
 
+  async "articles.copies.list.v1"(input, ctx) {
+    allowedKept(ctx);
+    return { copies: await listCopies(ctx, quotedPages(input?.pages)) };
+  },
+
+  async "articles.copies.keep.v1"(input, ctx) {
+    allowedKept(ctx);
+    const kept = await keepCopy(ctx, quotedPage(input), input.newer === true);
+    if (kept.copy) await searchable(ctx, 500);
+    return kept;
+  },
+
+  async "articles.copies.check.v1"(input, ctx) {
+    allowedKept(ctx);
+    return checkQuotes(ctx, quotedPage(input));
+  },
+
   async "articles.saved.list.v1"(_input, ctx) {
     allowed(ctx);
     const { pages, bytes } = await listPages(ctx);
@@ -378,6 +403,12 @@ export default defineWorker<All>({
     if (!asked) return { item: null };
     const [pages, marked] = await Promise.all([asked.source === "articles" ? listPages(ctx).then((l) => l.pages.map(publicPage)) : [], asked.source === "highlights" ? markedArticles(ctx) : []]);
     return keptItem(asked, pages, marked);
+  },
+
+  // What a saved page is called, for the person's links from other apps (developer/linked-items.md). An agent is refused, as everywhere here.
+  async "articles.linked.items.v1"(input, ctx) {
+    allowedLinks(ctx);
+    return linkedItems(input, (await listPages(ctx)).pages.filter((p) => !p.auto).map((p) => ({ key: mineKey(p.id), title: p.title, kind: "Article", detail: p.site })));
   },
 
   async "articles.recipes.allowed.v1"(_input, ctx) {

@@ -1,4 +1,4 @@
-// Look again (Labs), forget one page (browse.html#look-again): in the site panel (the address's own button), what Mini kept of the
+// Look again, forget one page (browse.html#look-again): in the site panel (the address's own button), what Mini kept of the
 // page in front, in this tab's profile, with "Forget this page" (asked once more, since it can't be undone) and "Never keep this
 // site". Shown only with the switch on, in a tab that is neither private nor the Agent's, and only while this device keeps a copy of
 // the page or the local read fails: one local read when the panel opens, never a request to the site. The words are core/lookAgainForgetPage.ts; the

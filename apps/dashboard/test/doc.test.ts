@@ -8,13 +8,13 @@ const decl = (appId: string, id: string, title: string, over: Partial<WidgetDecl
 const installed = [decl("dev.mini.notes", "recent", "Recent"), decl("dev.mini.notes", "pinned", "Pinned notes"), decl("dev.mini.teamboard", "due-soon", "Due soon"), decl("dev.mini.agent", "runs", "Runs", { sizes: ["m", "l"], defaultSize: "l" })];
 
 describe("first-run dashboard", () => {
-  it("is greeting, Needs you, Recent activity and Quick links, then the apps' widgets", () => {
+  it("is greeting, Needs you, what is due, Recent activity and Quick links, then the other apps' widgets", () => {
     const d = defaultDoc(installed);
-    expect(d.items.map((i) => (i.ref.t === "builtin" ? i.ref.id : `${i.ref.t}:${(i.ref as any).widget}`))).toEqual(["greeting", "needs-you", "activity", "links", "app:due-soon", "app:pinned", "app:runs"]);
+    expect(d.items.map((i) => (i.ref.t === "builtin" ? i.ref.id : `${i.ref.t}:${(i.ref as any).widget}`))).toEqual(["greeting", "needs-you", "app:due-soon", "activity", "links", "app:pinned", "app:runs"]);
     expect(d.edited).toBe(false);
     expect(d.items.find((i) => i.ref.t === "app" && i.ref.widget === "runs")!.size).toBe("l");
     expect(new Set(d.items.map((i) => i.id)).size).toBe(d.items.length);
-    expect((d.items[3].input as any).links.length).toBeGreaterThan(3);
+    expect((d.items[4].input as any).links.length).toBeGreaterThan(3);
   });
   it("has just the built-ins when no other app is installed", () => {
     expect(defaultDoc([]).items).toHaveLength(4);
@@ -27,6 +27,7 @@ describe("first-run dashboard", () => {
     expect(d0.items).toHaveLength(5);
     const d1 = reconcilePristine(d0, installed);
     expect(d1.items).toHaveLength(7);
+    expect(d1.items[2].ref).toMatchObject({ widget: "due-soon" }); // what is due comes before what was done
     expect(reconcilePristine(d1, installed)).toBe(d1);
     const removed = removeInstance(d1, d1.items[6].id);
     expect(removed.edited).toBe(true);

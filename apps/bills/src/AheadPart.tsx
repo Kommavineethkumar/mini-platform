@@ -5,7 +5,7 @@ import { useMemo, useRef, useState } from "preact/hooks";
 import { ahead, currenciesOf } from "./ahead";
 import { AmountsProvider } from "./amounts";
 import { Rows } from "./BillList";
-import { currencyOf } from "./currencies";
+import { currencyOf } from "@mini/types/currencies";
 import { dearestText, MonthBars } from "./MonthsView";
 import { moneyOf } from "./Price";
 import type { Row } from "./teamSubs";

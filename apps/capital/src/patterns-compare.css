@@ -6,6 +6,6 @@
   color: var(--muted);
 }
 .pt-vs.pt-up { color: var(--ink2); }
-.pt-best .kpi-v { font-family: inherit; font-size: var(--fs-lg); letter-spacing: 0; }
+.pt-best .kpi-v { font-family: inherit; letter-spacing: 0; }
 .pt-copy { font-size: var(--fs-sm); }
 .patterns .cw-view { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }

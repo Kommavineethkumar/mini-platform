@@ -2,7 +2,6 @@
 .bring-form > * { min-width: 0; }
 .bring-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr)); gap: var(--sp-3); }
 .bring-form .mini-seg + .bring-hint { margin-top: var(--sp-15); }
-.bring-found { display: grid; gap: var(--sp-25); min-width: 0; }
 .bring-found p { margin: 0; text-wrap: pretty; overflow-wrap: anywhere; }
 :is(.bring-form, .bring-found) > .mini-disc { margin-inline: calc(-1 * var(--sp-2)); }
 .bring-sample { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); table-layout: fixed; }
@@ -11,7 +10,6 @@
 .bring-sample .n:not(:last-child) { padding-inline-end: var(--sp-4); }
 .bring-sample th { color: var(--muted); font-weight: var(--fw-medium); }
 .bring-sample td { border-top: var(--bw) solid var(--hair); }
-.bring-left { display: grid; gap: var(--sp-1); margin: 0; padding: var(--sp-1) 0 0; list-style: none; font-size: var(--fs-sm); overflow-wrap: anywhere; }
 .bring-left li { display: flex; flex-wrap: wrap; gap: 0 var(--sp-2); }
 /* Long reasons and a narrow window: the third column goes first. */
 @media (max-width: 420px) { .bring-sample :is(th, td):nth-child(n + 4) { display: none; } }

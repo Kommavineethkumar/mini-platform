@@ -202,7 +202,7 @@ describe("what it leaves alone", () => {
     expect(openCollect("t1", w.d)).toBe(false);
     put(tab()); orgPolicy.value = { ...orgPolicy.peek(), downloads: "block" };
     expect(openCollect("t1", w.d)).toBe(false);
-    expect(w.said).toEqual([expect.stringContaining("agent’s"), "Your organization doesn't allow downloads in the Browser."]);
+    expect(w.said).toEqual([expect.stringContaining("agent’s"), "Your organisation doesn't allow downloads in the Browser."]);
     expect(collect.value).toBeNull();
   });
   it("a private tab: the files are saved, and nothing says where they are from", async () => {
@@ -222,7 +222,7 @@ describe("what it leaves alone", () => {
     noteMoved();
     expect(collect.value).toMatchObject({ phase: "problem", problem: "changed" });
   });
-  it("sites the organization blocks", async () => {
+  it("sites the organisation blocks", async () => {
     orgPolicy.value = { ...orgPolicy.peek(), blockedDomains: ["library.example"] };
     const w = world([...course, { ...file("", "Atlas"), u: "https://library.example/atlas.pdf" }], {});
     await open(w);

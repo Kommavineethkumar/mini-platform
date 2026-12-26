@@ -1,15 +1,13 @@
 // "Make an app from this…": what Builder is handed for a task and for a board. A task goes as its title, its notes and its steps. A
 // board goes as its open tasks: a table with typed columns when they hold more than a title, else a plain list. Who a task is given
-// to, who made it, its comments and what was decided about it stay behind. Pure: the rows that send it use makeAppThis.ts, and the
+// to, who made it, its comments and what was decided about it stay behind. The rows make an app that needs no model, and stay on this
+// device: a model that is asked in words is shown the first few at most. Pure: the rows that send it use makeAppThis.ts, and the
 // SDK's `makeAppRequest` cuts it all to its limits.
 import type { AppSeedInput, SeedColumn } from "@mini/sdk";
 import { boardDoneColumn, groupByColumn, isEmptyValue, valueWords, visibleFields } from "./core";
 import type { Board, FieldDef, FieldType, Person, Task } from "./core";
 import { stepsOf } from "./steps";
 import { BOARD_WHERE } from "./surface";
-
-/** Rows Builder takes (SEED_LIMITS there; the test holds the two together). */
-export const SHOWN_ROWS = 5;
 
 export function taskSeed(t: Pick<Task, "id" | "title" | "notes">): AppSeedInput {
   const list = stepsOf(t.notes).filter((s) => s.text).map((s) => ({ text: s.text, done: s.done }));
@@ -32,7 +30,7 @@ function fieldColumn(def: FieldDef, tasks: readonly Task[], isName: (words: stri
   const choices = def.options?.map((o) => o.label) ?? [];
   // A team can keep its people in a field of plain words or choices ("Owner"): one name in it is enough to leave it out.
   if (choices.some(isName) || tasks.some((t) => words(t).some(isName))) return null;
-  return { column: { name: def.name, type, ...(type === "choice" ? { choices } : {}) }, cell: (t) => words(t).join(", ") };
+  return { column: { name: def.name, type, known: true, ...(type === "choice" ? { choices } : {}) }, cell: (t) => words(t).join(", ") };
 }
 
 export interface BoardInFront { board: Board; tasks: Task[]; people: readonly Person[] }
@@ -49,9 +47,9 @@ export function boardSeed({ board, tasks, people }: BoardInFront): AppSeedInput 
   const isName = (words: string) => names.has(words.trim().toLowerCase());
   const labels = (t: Task) => t.labels.filter((l) => !isName(l));
   const more: Held[] = [
-    ...(sent.some((t) => t.due) ? [{ column: { name: "Due", type: "date" as const }, cell: (t: Task) => t.due ?? "" }] : []),
+    ...(sent.some((t) => t.due) ? [{ column: { name: "Due", type: "date" as const, known: true as const }, cell: (t: Task) => t.due ?? "" }] : []),
     ...visibleFields(board.fields).flatMap((def) => fieldColumn(def, sent, isName) ?? []),
-    ...(sent.some((t) => labels(t).length) ? [{ column: { name: "Labels", type: "text" as const }, cell: (t: Task) => labels(t).join(", ") }] : []),
+    ...(sent.some((t) => labels(t).length) ? [{ column: { name: "Labels", type: "text" as const, known: true as const }, cell: (t: Task) => labels(t).join(", ") }] : []),
   ];
   const seed: AppSeedInput = {
     kind: "tasks", title: board.personal ? BOARD_WHERE : board.project?.name ?? board.workspace?.name ?? "Board",
@@ -59,11 +57,16 @@ export function boardSeed({ board, tasks, people }: BoardInFront): AppSeedInput 
     // workspace, is sure to be the one that opens again.
     ...(board.personal ? { back: { view: "main", params: {} } } : {}),
   };
-  if (!more.length && new Set(sent.map((t) => t.column)).size < 2) return { ...seed, list: sent.map((t) => ({ text: t.title, done: isDone(t) })) };
+  if (!more.length && new Set(sent.map((t) => t.column)).size < 2) {
+    return {
+      ...seed, list: sent.map((t) => ({ text: t.title, done: isDone(t) })),
+      sheet: { columns: [{ name: "Task", type: "text", known: true }, { name: "Done", type: "yesno", known: true }], rows: sent.map((t) => [t.title, isDone(t) ? "Yes" : "No"]), count: sent.length },
+    };
+  }
   const held: Held[] = [
-    { column: { name: "Task", type: "text" }, cell: (t) => t.title },
-    { column: { name: "Status", type: "choice", choices: board.columns.map((c) => c.name) }, cell: (t) => board.columns.find((c) => c.id === t.column)?.name ?? "" },
+    { column: { name: "Task", type: "text", known: true }, cell: (t) => t.title },
+    { column: { name: "Status", type: "choice", known: true, choices: board.columns.map((c) => c.name) }, cell: (t) => board.columns.find((c) => c.id === t.column)?.name ?? "" },
     ...more,
   ];
-  return { ...seed, table: { columns: held.map((h) => h.column), rows: sent.slice(0, SHOWN_ROWS).map((t) => held.map((h) => h.cell(t))), count: sent.length } };
+  return { ...seed, table: { columns: held.map((h) => h.column), rows: sent.map((t) => held.map((h) => h.cell(t))), count: sent.length } };
 }

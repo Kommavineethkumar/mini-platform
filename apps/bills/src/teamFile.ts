@@ -1,9 +1,9 @@
 // The team's subscriptions taken out of Mini, for whoever does the accounts: a CSV that a spreadsheet opens, and the same as a message. Pure.
 import { toCsv } from "@mini/bring/csv";
+import { toDecimal } from "@mini/sdk/money";
 import { perYear } from "./core";
 import { dateText, fullDate } from "./days";
 import { type Limit, limitText } from "./limit";
-import { toDecimal } from "./money";
 import { byText, cashOf, countText, howOften, type Row, stateText, type User, useText, yearly, type YearSum } from "./teamSubs";
 
 const HEADER = ["Name", "Amount", "Currency", "How often", "Changes each time", "In a year", "Next payment", "Status", "Last day to cancel", "Looked after by", "Seats", "Used by", "Not needed by", "Cancelled on", "What to know"];

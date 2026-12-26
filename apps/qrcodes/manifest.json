@@ -1,0 +1,862 @@
+{
+  "schema": "mini.app/v1",
+  "id": "dev.mini.qrcodes",
+  "name": "QR codes",
+  "version": "0.1.0",
+  "publisher": {
+    "id": "mini",
+    "name": "Mini"
+  },
+  "description": "Makes a QR code from a link, some text, your Wi-Fi, a contact or a UPI payment. Save it as a picture, or keep it to show again.",
+  "audience": "person",
+  "icon": "icon.svg",
+  "category": "productivity",
+  "kind": "app",
+  "entry": {
+    "ui": "ui/index.html",
+    "worker": "worker.js"
+  },
+  "views": [
+    {
+      "id": "main",
+      "title": "QR codes",
+      "slots": [
+        "pane",
+        "full-page",
+        "sidebar-panel"
+      ],
+      "default": "pane"
+    }
+  ],
+  "intents": [
+    {
+      "intent": "share.url",
+      "title": "Make a QR code",
+      "view": "main",
+      "schemes": [
+        "http",
+        "https"
+      ]
+    },
+    {
+      "intent": "share.text",
+      "title": "Make a QR code",
+      "view": "main"
+    }
+  ],
+  "actions": [
+    {
+      "id": "qrcodes.make.v1",
+      "title": "Draw a QR code",
+      "description": "Makes a QR code and returns the text in it and its picture as SVG. Use this when the person wants a QR code for a link, some text, Wi-Fi, a contact, a phone number, an email, a text message or a UPI payment. With the id or name of a saved code alone, it draws that one; a saved Wi-Fi code then answers with its password. Nothing is saved.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "description": "What the code is for; a link or text when left out",
+            "enum": [
+              "text",
+              "wifi",
+              "contact",
+              "phone",
+              "email",
+              "sms",
+              "upi"
+            ]
+          },
+          "text": {
+            "type": "string",
+            "description": "For text: the link or text itself. A link starts with https://"
+          },
+          "network": {
+            "type": "string",
+            "description": "For wifi: the network's name"
+          },
+          "password": {
+            "type": "string",
+            "description": "For wifi: its password, exactly as it is"
+          },
+          "security": {
+            "type": "string",
+            "description": "For wifi: “wpa” for nearly every network (when left out), “none” for one without a password",
+            "enum": [
+              "wpa",
+              "wep",
+              "none"
+            ]
+          },
+          "person": {
+            "type": "string",
+            "description": "For contact: the person's name"
+          },
+          "company": {
+            "type": "string",
+            "description": "For contact: where they work"
+          },
+          "website": {
+            "type": "string",
+            "description": "For contact: their website"
+          },
+          "phone": {
+            "type": "string",
+            "description": "For contact, phone and sms: the number, best with its country code"
+          },
+          "email": {
+            "type": "string",
+            "description": "For contact and email: the address"
+          },
+          "subject": {
+            "type": "string",
+            "description": "For email: the subject"
+          },
+          "message": {
+            "type": "string",
+            "description": "For email and sms: the message to begin with"
+          },
+          "upi": {
+            "type": "string",
+            "description": "For upi: the UPI ID that gets the money, like asha@okbank"
+          },
+          "payee": {
+            "type": "string",
+            "description": "For upi: the name of who gets the money"
+          },
+          "amount": {
+            "type": "string",
+            "description": "For upi: rupees, like 250 or 99.50. The payer chooses when it is left out"
+          },
+          "note": {
+            "type": "string",
+            "description": "For upi: what the payment is for"
+          },
+          "id": {
+            "type": "string",
+            "description": "Draw this saved code instead"
+          },
+          "name": {
+            "type": "string",
+            "description": "Draw the saved code with this name instead",
+            "maxLength": 200
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "description": "Exactly what a phone reads from the code"
+          },
+          "svg": {
+            "type": "string",
+            "description": "The picture, as an SVG document"
+          },
+          "name": {
+            "type": "string",
+            "description": "The saved code's name"
+          },
+          "kind": {
+            "type": "string",
+            "description": "For a saved code: what it is for",
+            "enum": [
+              "text",
+              "wifi",
+              "contact",
+              "phone",
+              "email",
+              "sms",
+              "upi"
+            ]
+          },
+          "fields": {
+            "type": "object",
+            "description": "For a saved code: what was filled in, by the names this action takes"
+          }
+        },
+        "required": [
+          "text",
+          "svg"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "qrcodes.save.v1",
+      "title": "Save a QR code",
+      "description": "Keeps a QR code under a name on this computer, so it can be shown again. Use this only when the person asks to save or keep it: a Wi-Fi password is kept with the code.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "What to call it; a fitting name is chosen when left out",
+            "maxLength": 80
+          },
+          "kind": {
+            "type": "string",
+            "description": "What the code is for; a link or text when left out",
+            "enum": [
+              "text",
+              "wifi",
+              "contact",
+              "phone",
+              "email",
+              "sms",
+              "upi"
+            ]
+          },
+          "text": {
+            "type": "string",
+            "description": "For text: the link or text itself. A link starts with https://"
+          },
+          "network": {
+            "type": "string",
+            "description": "For wifi: the network's name"
+          },
+          "password": {
+            "type": "string",
+            "description": "For wifi: its password, exactly as it is"
+          },
+          "security": {
+            "type": "string",
+            "description": "For wifi: “wpa” for nearly every network (when left out), “none” for one without a password",
+            "enum": [
+              "wpa",
+              "wep",
+              "none"
+            ]
+          },
+          "person": {
+            "type": "string",
+            "description": "For contact: the person's name"
+          },
+          "company": {
+            "type": "string",
+            "description": "For contact: where they work"
+          },
+          "website": {
+            "type": "string",
+            "description": "For contact: their website"
+          },
+          "phone": {
+            "type": "string",
+            "description": "For contact, phone and sms: the number, best with its country code"
+          },
+          "email": {
+            "type": "string",
+            "description": "For contact and email: the address"
+          },
+          "subject": {
+            "type": "string",
+            "description": "For email: the subject"
+          },
+          "message": {
+            "type": "string",
+            "description": "For email and sms: the message to begin with"
+          },
+          "upi": {
+            "type": "string",
+            "description": "For upi: the UPI ID that gets the money, like asha@okbank"
+          },
+          "payee": {
+            "type": "string",
+            "description": "For upi: the name of who gets the money"
+          },
+          "amount": {
+            "type": "string",
+            "description": "For upi: rupees, like 250 or 99.50. The payer chooses when it is left out"
+          },
+          "note": {
+            "type": "string",
+            "description": "For upi: what the payment is for"
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "already": {"type": "boolean", "description": "It was there already, so nothing was added. undo is null then."},
+          "code": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "text",
+                  "wifi",
+                  "contact",
+                  "phone",
+                  "email",
+                  "sms",
+                  "upi"
+                ]
+              },
+              "detail": {
+                "type": "string",
+                "description": "Like “Wi-Fi · Home”. A Wi-Fi password is never in it"
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "kind",
+              "detail"
+            ]
+          },
+          "undo": {
+            "type": ["object", "null"],
+            "description": "How to take this change back: one of this app's own actions and its input, with what it does in words",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ]
+          }
+        },
+        "required": [
+          "code",
+          "undo"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Saves a QR code called “{name}”"
+      }
+    },
+    {
+      "id": "qrcodes.change.v1",
+      "title": "Change a saved QR code",
+      "description": "Changes a saved QR code, such as a new Wi-Fi password or another name, and keeps the rest as it was. For a day it can be put back. A picture already printed or sent still holds what it held before: say so.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The code's id, from the list of saved codes"
+          },
+          "name": {
+            "type": "string",
+            "description": "A new name; it keeps the one it has when left out",
+            "maxLength": 80
+          },
+          "kind": {
+            "type": "string",
+            "description": "What the code is for, when that changes: then give everything that goes in it",
+            "enum": [
+              "text",
+              "wifi",
+              "contact",
+              "phone",
+              "email",
+              "sms",
+              "upi"
+            ]
+          },
+          "text": {
+            "type": "string",
+            "description": "For text: the link or text itself. A link starts with https://"
+          },
+          "network": {
+            "type": "string",
+            "description": "For wifi: the network's name"
+          },
+          "password": {
+            "type": "string",
+            "description": "For wifi: its password, exactly as it is"
+          },
+          "security": {
+            "type": "string",
+            "description": "For wifi: “wpa” for nearly every network (when left out), “none” for one without a password",
+            "enum": [
+              "wpa",
+              "wep",
+              "none"
+            ]
+          },
+          "person": {
+            "type": "string",
+            "description": "For contact: the person's name"
+          },
+          "company": {
+            "type": "string",
+            "description": "For contact: where they work"
+          },
+          "website": {
+            "type": "string",
+            "description": "For contact: their website"
+          },
+          "phone": {
+            "type": "string",
+            "description": "For contact, phone and sms: the number, best with its country code"
+          },
+          "email": {
+            "type": "string",
+            "description": "For contact and email: the address"
+          },
+          "subject": {
+            "type": "string",
+            "description": "For email: the subject"
+          },
+          "message": {
+            "type": "string",
+            "description": "For email and sms: the message to begin with"
+          },
+          "upi": {
+            "type": "string",
+            "description": "For upi: the UPI ID that gets the money, like asha@okbank"
+          },
+          "payee": {
+            "type": "string",
+            "description": "For upi: the name of who gets the money"
+          },
+          "amount": {
+            "type": "string",
+            "description": "For upi: rupees, like 250 or 99.50. The payer chooses when it is left out"
+          },
+          "note": {
+            "type": "string",
+            "description": "For upi: what the payment is for"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "text",
+                  "wifi",
+                  "contact",
+                  "phone",
+                  "email",
+                  "sms",
+                  "upi"
+                ]
+              },
+              "detail": {
+                "type": "string",
+                "description": "Like “Wi-Fi · Home”. A Wi-Fi password is never in it"
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "kind",
+              "detail"
+            ]
+          },
+          "undo": {
+            "type": "object",
+            "description": "How to take this change back: one of this app's own actions and its input, with what it does in words",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ]
+          }
+        },
+        "required": [
+          "code",
+          "undo"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Changes a saved QR code"
+      }
+    },
+    {
+      "id": "qrcodes.list.v1",
+      "title": "List saved QR codes",
+      "description": "Lists the QR codes the person saved, newest first. Use this when they ask which codes they have, or to find the id of one.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "description": "Words from the name or what it is for"
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "summary": {
+            "type": "string",
+            "description": "Like “3 saved codes”"
+          },
+          "codes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "text",
+                    "wifi",
+                    "contact",
+                    "phone",
+                    "email",
+                    "sms",
+                    "upi"
+                  ]
+                },
+                "detail": {
+                  "type": "string",
+                  "description": "Like “Wi-Fi · Home”. A Wi-Fi password is never in it"
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "kind",
+                "detail"
+              ]
+            }
+          }
+        },
+        "required": [
+          "summary",
+          "codes"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "qrcodes.delete.v1",
+      "title": "Delete a saved QR code",
+      "description": "Deletes a saved QR code. It can be brought back for a day. A code already printed or sent keeps working.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The code's id, when you have it from another answer"
+          },
+          "name": {
+            "type": "string",
+            "description": "Its name, or enough of it to fit only one",
+            "maxLength": 200
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "undo": {
+            "type": "object",
+            "description": "How to take this change back: one of this app's own actions and its input, with what it does in words",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ]
+          }
+        },
+        "required": [
+          "name",
+          "undo"
+        ]
+      },
+      "sideEffect": "destructive",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Deletes the saved QR code “{name}”; it can be brought back for a day"
+      }
+    },
+    {
+      "id": "qrcodes.restore.v1",
+      "title": "Bring back a QR code",
+      "description": "Brings back a QR code deleted within the last day, or puts one back as it was before its last change; then the change before that one can be taken back.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Its id, from the answer of the delete or the change"
+          },
+          "change": {
+            "type": "string",
+            "description": "Which change or delete to take back, from its undo; the last one when left out"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "text",
+                  "wifi",
+                  "contact",
+                  "phone",
+                  "email",
+                  "sms",
+                  "upi"
+                ]
+              },
+              "detail": {
+                "type": "string",
+                "description": "Like “Wi-Fi · Home”. A Wi-Fi password is never in it"
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "kind",
+              "detail"
+            ]
+          }
+        },
+        "required": [
+          "code"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Brings back the QR code as it was"
+      }
+    },
+    {
+      "id": "qrcodes.widget.saved.v1",
+      "title": "Saved codes widget",
+      "description": "What the “Saved codes” widget shows.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "qrcodes.launcher.find.v1",
+      "title": "Find a QR code in the command bar",
+      "description": "The list the command bar searches in.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string"
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "screen": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "screen"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    }
+  ],
+  "launcher": {
+    "search": {
+      "action": "qrcodes.launcher.find.v1"
+    },
+    "commands": [
+      {
+        "id": "make",
+        "title": "Make a QR code",
+        "subtitle": "From a link, text, Wi-Fi, a contact or a UPI payment",
+        "icon": "qr",
+        "keywords": [
+          "qr",
+          "qrcode",
+          "barcode",
+          "scan",
+          "wifi",
+          "share link",
+          "upi"
+        ],
+        "mode": "open",
+        "view": "main",
+        "arguments": [
+          {
+            "name": "text",
+            "title": "Link or text"
+          }
+        ],
+        "input": {
+          "new": true
+        }
+      },
+      {
+        "id": "find",
+        "title": "Show a saved QR code",
+        "subtitle": "Open one large, to be scanned",
+        "icon": "search",
+        "keywords": [
+          "qr",
+          "qrcode",
+          "scan",
+          "wifi",
+          "guest"
+        ],
+        "mode": "screen",
+        "action": "qrcodes.launcher.find.v1"
+      }
+    ]
+  },
+  "widgets": [
+    {
+      "id": "saved",
+      "title": "Saved codes",
+      "description": "The QR codes you saved, one press away from being scanned",
+      "action": "qrcodes.widget.saved.v1",
+      "sizes": [
+        "s",
+        "m",
+        "l"
+      ],
+      "defaultSize": "m",
+      "refreshSec": 3600,
+      "placements": [
+        "sidebar",
+        "dashboard"
+      ],
+      "detail": {
+        "view": "main"
+      },
+      "privacy": "private",
+      "preview": {
+        "kind": "list",
+        "title": "QR codes",
+        "subtitle": "saved codes",
+        "glance": {
+          "icon": "qr",
+          "text": "3 saved codes"
+        },
+        "items": [
+          {
+            "title": "Guest Wi-Fi",
+            "subtitle": "Wi-Fi · Maple House Guest",
+            "icon": "globe"
+          },
+          {
+            "title": "My card",
+            "subtitle": "Contact · +44 20 7946 0958",
+            "icon": "user"
+          },
+          {
+            "title": "Menu",
+            "subtitle": "Link · example.com/menu",
+            "icon": "link"
+          }
+        ]
+      }
+    }
+  ],
+  "capabilities": [
+    {
+      "id": "storage.kv",
+      "reason": "Keep the codes you save on this computer"
+    }
+  ],
+  "roles": [
+    "desktop",
+    "server"
+  ],
+  "minHost": "0.1.0"
+}

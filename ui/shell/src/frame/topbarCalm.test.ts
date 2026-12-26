@@ -3,35 +3,12 @@
 // and its colours come from kit tokens, so light and dark both work.
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { type CssRule as Rule, parseCssRules as rules } from "../testCss";
 
 const read = (rel: string) => readFileSync(new URL(rel, import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
 const STYLES = read("../styles.css");
 const VOICE = read("./voice/voice.css");
 const ISLAND_CONTROLS = read("./islandControls.css");
-
-interface Rule { selector: string; decls: Map<string, string>; forced: boolean; nested: boolean }
-/** Every style rule, inner rules of an at-rule included (`nested`; `forced` when it sits in a forced-colors block). */
-function rules(css: string): Rule[] {
-  const out: Rule[] = [];
-  const walk = (from: number, to: number, forced: boolean, nested: boolean) => {
-    for (let i = from; i < to;) {
-      const open = css.indexOf("{", i);
-      if (open < 0 || open >= to) return;
-      let depth = 0, close = open;
-      for (; close < to; close++) { if (css[close] === "{") depth++; else if (css[close] === "}" && --depth === 0) break; }
-      const prelude = css.slice(i, open).trim().replace(/\s+/g, " ");
-      if (prelude.startsWith("@")) { if (!prelude.startsWith("@keyframes")) walk(open + 1, close, forced || /forced-colors/.test(prelude), true); }
-      else {
-        const decls = new Map<string, string>();
-        for (const d of css.slice(open + 1, close).split(";")) { const c = d.indexOf(":"); if (c > 0) decls.set(d.slice(0, c).trim(), d.slice(c + 1).trim()); }
-        out.push({ selector: prelude, decls, forced, nested });
-      }
-      i = close + 1;
-    }
-  };
-  walk(0, css.length, false, false);
-  return out;
-}
 const STYLE_RULES = rules(STYLES);
 function decl(selector: string, prop: string): string | undefined {
   const found = STYLE_RULES.filter((r) => !r.nested && r.selector === selector);
@@ -81,7 +58,7 @@ describe("top bar visual calm", () => {
   it("spaces the right-hand cluster 4 px inside a group and 12 px between groups", () => {
     expect(decl(".tb-right", "gap")).toBe("var(--sp-1)");
     expect(decl(".tb-layouts", "gap")).toBe("var(--sp-1)");
-    expect(decl(".tb-right > :is(.tb-inbox-wrap, .tb-layouts, .tb-ctl):not(:first-child)", "margin-inline-start")).toBe("calc(var(--sp-3) - var(--sp-1))");
+    expect(decl(".tb-right > :is(.tb-inbox-wrap, .tb-collab, .tb-layouts, .tb-ctl):not(:first-child)", "margin-inline-start")).toBe("calc(var(--sp-3) - var(--sp-1))");
   });
 
   it("writes the band in two type sizes and two weights", () => {
@@ -100,8 +77,10 @@ describe("top bar visual calm", () => {
 
   it("gives every chip on the band one shape: a filled pill with no border", () => {
     expect([decl(".topband .tb-chip", "border-radius"), decl(".topband .tb-chip", "background"), decl(".topband .tb-chip", "border"), decl(".topband .tb-chip", "font-size")])
-      .toEqual(["var(--r-pill)", "var(--fill2)", "0", "var(--fs-meta)"]);
-    expect([decl(".tb-status .tb-st", "border-radius"), decl(".tb-status .tb-st", "background")]).toEqual(["var(--r-pill)", "var(--fill2)"]);
+      .toEqual(["var(--r-pill)", "var(--tb-fill, var(--fill2))", "0", "var(--fs-meta)"]);
+    expect([decl(".tb-status .tb-st", "border-radius"), decl(".tb-status .tb-st", "background")]).toEqual(["var(--r-pill)", "var(--tb-fill, var(--fill2))"]);
+    // On the right of the band the fill is made of the ink that reads on the page's own colour, as the text on it is.
+    expect(decl(".tb-right", "--tb-ink")).toBe("var(--card-ink, var(--ink))");
   });
 
   it("uses kit tokens, never literal colours, for the top bar", () => {
@@ -113,5 +92,9 @@ describe("top bar visual calm", () => {
     scan("islandControls.css", rules(ISLAND_CONTROLS), () => true);
     scan("voice.css", rules(VOICE), (r) => r.selector.startsWith(".island"));
     expect(found).toEqual([]);
+  });
+  it("lays out the open island's rows with the styles that are always there, not with Voice's", () => {
+    expect(STYLE_RULES.some((r) => r.selector === ".island-card .isl-act")).toBe(true);
+    expect(rules(VOICE).filter((r) => /\.isl-(act|tools|body|kv)\b/.test(r.selector)).map((r) => r.selector)).toEqual([]);
   });
 });

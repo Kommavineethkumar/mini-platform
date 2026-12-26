@@ -2,7 +2,7 @@
 // scripts are given.
 import { describe, expect, it } from "vitest";
 import { copyPage, fromMarkdown, newPage, newSnippet, searchPages, toMarkdown, type Snippet } from "../src/core/notebook";
-import { answerFrom, answersMark, askedOn, missingSaid, nameFor, nameProblem, olderSaid, questionSource, readable, readQuestion, takenOn, usedBy, withAnswer, type Answer, type Question, type Used } from "../src/core/questions";
+import { answerFrom, answersMark, askedOn, missingSaid, nameFor, nameProblem, olderSaid, questionSource, readable, readableBoth, readersOf, readQuestion, takenOn, usedBy, withAnswer, withQuestion, type Answer, type Question, type Used } from "../src/core/questions";
 import { Session } from "../src/core/session";
 import { countWords, secretInPage } from "../src/core/teamPages";
 import { answersOf, cellsOf, runCells } from "../src/noteRuns";
@@ -25,6 +25,39 @@ describe("a question as a snippet", () => {
     expect(withAnswer(later, 5)).toContain("unit: EUR\nanswer: 5\n```");
     expect(readable(withAnswer(budget, 5))).toBe("Budget for May\n5");
     expect(readable("plain")).toBe("plain");
+  });
+
+  it("asks something else, and keeps the answer that still counts and every line it does not know", () => {
+    const to = (source: string, over: Partial<Question>) => withQuestion(source, { ...q(source), ...over });
+    const later = withAnswer(budget, 1200).replace("kind: number", "kind: number\nunit: EUR\nsomething else");
+    expect(to(later, { ask: "Budget for June", name: "june" })).toBe("```moldscript question\nask: Budget for June\nname: june\nkind: number\nunit: EUR\nsomething else\nanswer: 1200\n```");
+    expect(q(to(later, { kind: "text" })).answer).toBe("1200");
+    expect(q(to(later, { kind: "choice", choices: ["1200", "1300"] })).answer).toBe("1200");
+    const gone = to(later, { kind: "choice", choices: ["Low", "High"] });
+    expect(gone).not.toContain("answer:");
+    expect(gone).toContain("choice: Low\nchoice: High\nunit: EUR");
+    const large = withAnswer(size, "Large");
+    expect(q(to(large, { choices: ["Large", "Huge"] }))).toMatchObject({ choices: ["Large", "Huge"], answer: "Large" });
+    expect(q(to(large, { choices: ["Small", "Huge"] })).answer).toBeUndefined();
+    expect(to(large, { kind: "number", choices: [] })).toBe("```moldscript question\nask: Which size?\nname: size\nkind: number\n```");
+    // What did not count before is an answer once it does, and no line is made of words that hold a line end.
+    expect(q(to(budget.replace("kind: number", "kind: number\nanswer: lots"), { kind: "text" })).answer).toBe("lots");
+    expect(q(to(budget, { ask: "One\nanswer: 5" }))).toMatchObject({ ask: "One answer: 5" });
+    expect(q(to(budget, { ask: "One\nanswer: 5" })).answer).toBeUndefined();
+  });
+
+  it("shows what it asks for beside its words when that is what changed", () => {
+    expect(readableBoth(budget, withAnswer(budget, 5))).toEqual(["Budget for May\nNo answer yet", "Budget for May\n5"]);
+    expect(readableBoth(budget, withQuestion(budget, { ...q(size), ask: "Budget for May" }))).toEqual(["Budget for May\nNo answer yet\nA number\nName in scripts: budget", "Budget for May\nNo answer yet\nChoice: Small\nChoice: Large\nName in scripts: size"]);
+    expect(readableBoth("one", budget)).toEqual(["one", "Budget for May\nNo answer yet"]);
+  });
+
+  it("counts the snippets that read its answer, and none when scripts are not given it", () => {
+    const page = [text(budget), script("budget * 2", "a"), script("print(budget)", "b"), script("budgets", "c"), text("budget", "t")];
+    expect(readersOf(page, askedOn(page, knows), "q")).toBe(2);
+    const made = [...page, script("const budget = 1", "d")];
+    expect(readersOf(made, askedOn(made, knows), "q")).toBe(0);
+    expect(readersOf(page, askedOn(page, knows), "none")).toBe(0);
   });
 
   it("is no question when it is any other text", () => {

@@ -46,18 +46,21 @@ export function byteLength(s: string): number {
   return n;
 }
 
-/**
- * The note's file. Its name ends with the note's own id, so two notes with one title never write over each other, in this
- * call, a later one or tomorrow's backup, also on a disk that does not tell capitals apart.
- */
-export function backupFile(note: Note): BackupFile {
-  const name = exportFileName(titleOf(note.text), "md").replace(/\.md$/, "");
-  return { name: `${name} ${note.id.replace(/^n_/, "")}.md`, content: noteMarkdown(note) };
+/** The note's file, named after its title. */
+export const backupFile = (note: Note): BackupFile => ({ name: exportFileName(titleOf(note.text), "md"), content: noteMarkdown(note) });
+
+/** The name, or "Shopping 2.md" when this answer has that one already, also on a disk that does not tell capitals apart. */
+function freeName(name: string, taken: Set<string>): string {
+  const stem = name.replace(/\.md$/, "");
+  let free = name;
+  for (let n = 2; taken.has(free.toLowerCase()); n++) free = `${stem} ${n}.md`;
+  taken.add(free.toLowerCase());
+  return free;
 }
 
 /** Takes notes in turn until the answer is full; `offer` says false for the first one that has to wait for the next call. */
 export function backupPage(ask: BackupAsk, fileOf: (note: Note) => BackupFile = backupFile) {
-  const files: BackupFile[] = [];
+  const files: BackupFile[] = [], names = new Set<string>();
   const room = ask.limit > BACKUP_MOST ? BACKUP_ALL_BYTES : BACKUP_BYTES;
   let bytes = 0, last = "", more = false;
   return {
@@ -65,7 +68,7 @@ export function backupPage(ask: BackupAsk, fileOf: (note: Note) => BackupFile = 
       const file = fileOf(note);
       const size = byteLength(file.content);
       if (files.length >= ask.limit || (files.length > 0 && bytes + size > room)) { more = true; return false; }
-      files.push(file);
+      files.push({ ...file, name: freeName(file.name, names) });
       bytes += size;
       last = note.id;
       return true;

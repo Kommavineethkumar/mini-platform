@@ -90,6 +90,8 @@ describe("a starter on Start", () => {
     let props!: StartScreenProps;
     await act(async () => { props = start({ model: { access: "none" }, onChooseModel: vi.fn() }); });
     expect(root.textContent).toContain("Start with one that is ready to use");
+    // Saying it in a sentence is the one way that cannot work yet.
+    expect(root.querySelector(".bd-start-sub")?.textContent).toBe("Pick a way to start. You get an app you can try straight away.");
     expect(button("Connect a model")).toBeTruthy();
     expect(root.querySelector(".bd-start-chips")).toBeNull();
     expect(button("See all ready-made apps")).toBeTruthy();

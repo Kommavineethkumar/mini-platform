@@ -46,7 +46,7 @@ had the last word on it, which was another list for each person; that is gone fr
 |---|---|
 | An open comment | *Resolve*, on the line of its task: "Make a task…  Resolve" |
 | Its task is done on the board | "Task done", *Open* and *Resolve* |
-| Resolved | It folds into one line at the end of the list, "4 resolved". Opened, each says "Resolved by Ben, 10:42" (or the day) with *Reopen*. Its marker leaves the page while the line is folded, and is grey while it is shown. The numbers of the others stay |
+| Resolved | It folds into one line at the end of the list, "4 resolved". Opened, each says "Resolved by Ben, 10:42" (or the day) with *Reopen*. Its marker leaves the page while the line is folded, and is grey while it is shown; one shared with open comments counts those alone. The numbers of the others stay |
 | Somebody answers a resolved comment | It is open again, for everyone, and says "Open again: Asha replied after it was resolved." The reply field of a resolved comment says so before: "Reply and open it again" |
 | Above the comments | "3 open", *Previous* and *Next open comment* (`,` and `.` anywhere in Reader), and once anything is resolved or has a task a choice: *Open*, *All*, *Without a task*. The choice stays while the review is open |
 | Nothing is open | "No open comments." |

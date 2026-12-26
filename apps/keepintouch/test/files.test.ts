@@ -117,6 +117,8 @@ describe("tables", () => {
     expect(text).toContain(",+91 98,");
     expect(readTable(text, TODAY).people[0]).toMatchObject({ name: "=SUM(A1)", birthday: "01-02", how: "Climbing", every: "month", phone: "+91 98", address: RAVI.address });
     expect(readTable(writeTable([RAVI]), TODAY).unsure).toBeUndefined();
+    for (const circles of [["Friends", "Rock, paper"], ["Book \"club\"", "=a; b", "@c"], ["Work"], ["घर", "a ::: b", "x"]]) expect(readTable(writeTable([{ ...RAVI, circles }]), TODAY).people[0]?.circles).toEqual(circles);
+    expect(readTable('Name,Groups\nAnn,"Friends, ""Best"" ones; Work ::: Club"', TODAY).people[0]?.circles).toEqual(["Friends", '"Best" ones', "Work", "Club"]);
   });
 });
 

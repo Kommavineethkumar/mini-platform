@@ -12,11 +12,10 @@ vi.mock("../pageFiles", async (orig) => ({ ...(await orig<typeof import("../page
 import { Main } from "./Main";
 import { ready as init, mini } from "../mini";
 import { filesTab, saving } from "../pageFiles";
-import { boot, dispatch, uid } from "../state";
+import { boot, dispatch, settings, uid } from "../state";
 import { openMenuGroup } from "../test-support/moreMenu";
 
-// biome-ignore lint/suspicious/noExplicitAny: a band command's input and answer are whatever that command takes
-const handlers = new Map<string, (input: any) => any>();
+const handlers = new Map<string, (input: unknown) => unknown>();
 let root: HTMLElement;
 let spy: { mockRestore(): void };
 const settle = () => new Promise((r) => setTimeout(r, 40));
@@ -28,9 +27,11 @@ const open = async (url: string, agent = false) => {
 const pressBand = () => act(async () => { await handlers.get("toolbar.item")?.({ id: "menu:files" }); await settle(); });
 const row = (label: string) => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((x) => x.textContent === label);
 
+// With Save what's on this page on (it comes on), that row does this job; these are the page's files for a person who turned it off.
 beforeEach(async () => {
   handlers.clear(); filesTab.value = null;
   await init(); await boot({ wipePrivate: false });
+  settings.value = { ...settings.peek(), labsCollect: false };
   const handle = mini.handle.bind(mini);
   // biome-ignore lint/suspicious/noExplicitAny: as above
   spy = vi.spyOn(mini, "handle").mockImplementation((name: string, fn: any) => { handlers.set(name, fn); return handle(name, fn); });

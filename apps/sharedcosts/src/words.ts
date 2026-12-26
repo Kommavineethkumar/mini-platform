@@ -1,6 +1,6 @@
 // The sentences of the app: who gets back what, who paid, for whom. The person who keeps the group is "you" in a sentence.
 // `Say` writes an amount: plainly in the worker, as the person's own language does in the view. Pure.
-import { currencyOf } from "./currencies";
+import { currencyOf } from "@mini/types/currencies";
 import { dayInWords } from "./days";
 import { andWords, type Cost, effectsOf, type Entry, type Group, isPayment, type Person, type Share, type Sums } from "./group";
 import { type Item, sumOf } from "./items";
@@ -23,6 +23,18 @@ export const needsCode = (code: string, home: string): boolean => code !== home 
 export function stateWords(balance: number, me: boolean, code: string, say: Say): string {
   if (balance === 0) return me ? "are even" : "is even";
   return `${balance > 0 ? (me ? "get back" : "gets back") : me ? "owe" : "owes"} ${say(Math.abs(balance), code)}`;
+}
+
+/** Where the person stands in several groups: "You get back ₹1,200 and $5, and owe ₹300". What one group owes them does not pay another, so
+ *  the two are not taken from each other. `mine`: their balance in each group, in smallest parts. */
+export function mineWords(mine: readonly { balance: number; currency: string }[], say: Say): string {
+  const sum = (way: 1 | -1): string => {
+    const all = new Map<string, number>();
+    for (const { balance, currency } of mine) if (balance * way > 0) all.set(currency, (all.get(currency) ?? 0) + balance * way);
+    return andWords([...all].map(([code, n]) => say(n, code)));
+  };
+  const back = sum(1), owe = sum(-1);
+  return back || owe ? `You ${[back && `get back ${back}`, owe && `owe ${owe}`].filter(Boolean).join(", and ")}` : "";
 }
 
 /** "3 payments to settle", "Everyone is even", "No costs yet". */

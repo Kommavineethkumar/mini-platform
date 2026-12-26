@@ -10,6 +10,7 @@
 // Canvas, the groups land as they always did, so they are sent too; without any, the title is the one note.
 //
 // Everything but `putOnBoard` is pure. A private tab is never in `groups`: the app leaves it out before it calls this.
+import * as MINI from "@mini/types/appIds";
 import { parseSource, type SourceRef } from "./source";
 
 /** The most Canvas takes at once: groups, notes in a group, notes in all, and characters. */
@@ -139,7 +140,7 @@ export function boardHandoff(input: BoardPutInput, now: { id?: string; at?: numb
 
 // ---------------------------------------------------------------- opening Canvas
 
-const CANVAS = "dev.mini.canvas";
+const CANVAS = MINI.canvas;
 /** The little this needs of `mini`, so a test can stand in for the shell. */
 export interface BoardHost {
   request(method: string, path: string): Promise<unknown>;

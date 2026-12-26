@@ -105,6 +105,13 @@ it("a disk that fills up leaves no empty files behind, and says why in plain wor
   expect(here(f)).toEqual(["D/a.md"]);
 });
 
+it("a full disk that took none of them is told by a code, for what called it", async () => {
+  const f = fakeCtx();
+  const cap = f.ctx.cap.bind(f.ctx);
+  f.ctx.cap = (async (capability: string, op: string, args: unknown) => { if (op === "create") throw Object.assign(new Error("file: No space left on device (os error 28)"), { code: "internal" }); return cap(capability, op, args); }) as typeof f.ctx.cap;
+  await expect(write(f, "D", [file("a.md")])).rejects.toMatchObject({ code: "invalid_input", detail: { reason: "disk_full" } });
+});
+
 it("an undo that could move nothing says so, and can be tried again", async () => {
   const f = fakeCtx();
   const out = await write(f, "D", [file("a.md"), file("b.md")]);

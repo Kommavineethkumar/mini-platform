@@ -60,6 +60,15 @@ export function sampleRows(rows: number, near = 120, far = 60): number[] {
 
 export interface Pen { cell(text: string): number; head(text: string): number }
 
+/** What figures are written with. Where digits all have one width, a font may give these signs that width too, and a canvas never does. */
+export const FIGURE_SIGNS = [..."0-\u2212\u2013+.,:/ ()"];
+/** The width a canvas measured for `text`, as the page draws it: `wider` says how much more room a digit (as 0) and each sign take there. */
+export function drawnWidth(text: string, measured: number, wider: ReadonlyMap<string, number>): number {
+  let w = measured;
+  for (const ch of text) w += wider.get(ch >= "0" && ch <= "9" ? "0" : ch) ?? 0;
+  return w;
+}
+
 /** How wide a column wants to be to show what it holds, before any limit. Digits are measured as 0, which is how they are drawn. */
 export function wantWidth(sheet: Sheet, col: number, pen: Pen, rows: readonly number[] = sampleRows(sheet.rows)): number {
   let long: string[] = [];
@@ -114,8 +123,8 @@ export function forms(lines: readonly (readonly string[])[], heading = false): {
   const row = (line: readonly string[], tag: string): string => `<tr>${line.map((s) => `<${tag}>${safe(s).replace(/\r?\n/g, "<br>")}</${tag}>`).join("")}</tr>`;
   return { text: lines.map((l) => l.map(cell).join("\t")).join("\n"), html: `<table>${lines.map((l, i) => row(l, heading && i === 0 ? "th" : "td")).join("")}</table>` };
 }
-/** The first cells of what was pasted: tabs between cells, lines between rows, quotes round a cell that holds either. */
-export function pasted(text: string, most = 200_000): string[][] {
+/** The first cells of what was pasted: tabs (or `between`) between cells, lines between rows, quotes round a cell that holds either. */
+export function pasted(text: string, most = 200_000, between = "\t"): string[][] {
   const out: string[][] = [[]];
   let cell = "", quoted = false, count = 0;
   const end = (): void => { out[out.length - 1]?.push(cell); cell = ""; count++; };
@@ -124,7 +133,7 @@ export function pasted(text: string, most = 200_000): string[][] {
     const ch = body[i] as string;
     if (quoted) { if (ch !== '"') cell += ch; else if (body[i + 1] === '"') { cell += '"'; i++; } else quoted = false; }
     else if (ch === '"' && !cell) quoted = true;
-    else if (ch === "\t") end();
+    else if (ch === between) end();
     else if (ch === "\n") { end(); out.push([]); }
     else cell += ch;
   }

@@ -70,6 +70,22 @@ const invite = (id: string, email: string, status = "pending") => ({
 });
 const fallback = (route: string) => route === "/me" ? me() : { workspaces: [] };
 
+/** A batch on this device with one invitation nobody knows the outcome of, as a lost reply leaves it. */
+const leaveUnconfirmed = async () => {
+  const answer = fx.request.getMockImplementation();
+  fx.request.mockImplementation(async (_account: string, method: string, route: string) => {
+    if (method === "POST") throw new Error("Reply lost");
+    return fallback(route);
+  });
+  await act(() => render(el(), root));
+  await fill("earlier@acme.test");
+  await click("Create invite");
+  await text("Mini could not tell whether this invitation was made.");
+  await act(() => render(null, root));
+  fx.request.mockClear();
+  if (answer) fx.request.mockImplementation(answer);
+};
+
 it.each(["composer", "check-only"])("shows read-only progress when opening a saved invitation batch (%s)", async surface => {
   let finish!: (response: ReturnType<typeof me>) => void;
   const held = new Promise<ReturnType<typeof me>>(resolve => { finish = resolve; });
@@ -77,10 +93,16 @@ it.each(["composer", "check-only"])("shows read-only progress when opening a sav
   fx.request.mockImplementation(async (_account: string, _method: string, route: string) =>
     route === "/me" && pause ? held : fallback(route));
   try {
+    if (surface === "composer") await leaveUnconfirmed();
     await act(() => render(surface === "composer" ? el() : h(InviteChecks, {}), root));
-    const label = surface === "composer" ? "Check earlier invitations" : "Check earlier invitations";
+    const label = "Check earlier invitations";
     await text(label);
-    if (surface === "composer") await fill("waiting@acme.test");
+    if (surface === "composer") {
+      await fill("waiting@acme.test");
+      // Another window forgot them meanwhile.
+      fx.saved.clear();
+      fx.device.key = undefined;
+    }
     pause = true;
     const resume = need(button(label), "resume");
     await act(() => { resume.click(); resume.click(); });
@@ -275,7 +297,9 @@ it.each([true, false])("explains the available invite handoff without guessing t
     expect(root.textContent).toContain("https://portal.example.test:8443");
     expect(root.querySelector('input[aria-label="Invite link"]')).toBeNull();
   }
-  expect(root.textContent).toContain("Join your organisation");
+  expect(root.textContent).toContain("under I have an invite during setup");
+  // Words to send as they are, with all that is needed to come in.
+  expect(button("Copy message")).toBeDefined();
   expect(root.textContent).not.toContain("http://portal.example.test:8443");
   expect(codes()).toEqual([token]);
   expect(posts()).toHaveLength(1);
@@ -552,7 +576,8 @@ it("reopens a pre-dispatch verification failure as not attempted, without reissu
   await vi.waitFor(() => expect(button("Done")?.disabled).toBe(false));
   expect(posts()).toHaveLength(1);
   await act(() => render(null, root));
-  await act(() => render(el(), root));
+  await act(() => render(h(InviteChecks, {}), root));
+  await text("Check earlier invitations");
   await click("Check earlier invitations");
   await text("Invitation 1: Made");
   expect(root.textContent, "only never-dispatched invite is reopened as not attempted").toContain("Invitation 2: Not made");
@@ -645,13 +670,15 @@ it("resumes an interrupted batch without replay, hides it from another admin, an
   await act(async () => finish({ invite: [...responseFor.values()].at(-1), token: "second-code-not-shown" }));
   const owner = fx.user;
   fx.user = "other-admin";
-  await act(async () => render(el(), root));
+  await act(async () => render(h(InviteChecks, {}), root));
+  await text("Check earlier invitations");
   await click("Check earlier invitations");
   await text("There are no earlier invitations");
   expect(button("Check invitation 1")).toBeUndefined();
   await act(async () => render(null, root));
   fx.user = owner;
   await act(async () => render(el(), root));
+  await text("Some earlier invitations are not confirmed.");
   await click("Check earlier invitations");
   await text("Invitation 1: Made");
   await text("Invitation 2: Not confirmed");
@@ -771,7 +798,8 @@ it("finds the exact live replacement when a saved batch is reopened, never resen
   await text(recipient);
   await vi.waitFor(() => expect(codes()).toEqual(["only-shown-once"]));
   await act(async () => render(null, root));
-  await act(async () => render(el(), root));
+  await act(async () => render(h(InviteChecks, {}), root));
+  await text("Check earlier invitations");
   await click("Check earlier invitations");
   await text("Invitation 1: Made");
   expect(codes()).toEqual([]);
@@ -1051,7 +1079,7 @@ it("says what people get before anything is made, and hands out every link at on
   try {
     await act(() => render(el(), root));
     await fill("one@acme.test two@acme.test");
-    expect(root.textContent).toContain("2 people join Team as member. Each link works for 7 days.");
+    expect(root.textContent).toContain("2 people join Team as a member. Each link works for 7 days.");
     expect(root.textContent).toContain("It sends no email itself.");
     await click("Create 2 invites");
     await text("2 invitations ready");
@@ -1141,4 +1169,47 @@ it("has the workspace it was opened for ticked, and none that this person cannot
   await act(() => render(h(InviteDialog, { onClose: () => {}, onSent: () => {}, workspace: "ws9" }), root));
   await text("Design");
   expect(ticked()).toEqual([]);
+});
+
+it("offers a check of earlier invitations only while one of them is not confirmed", async () => {
+  fx.request.mockImplementation(async (_account: string, method: string, route: string, body?: InviteInput) =>
+    method === "POST" ? { invite: invite("first", need(body, "body").email), token: "made-code" } : fallback(route));
+  await act(() => render(el(), root));
+  await fill("made@acme.test");
+  await click("Create invite");
+  await text("Invitation ready");
+  await act(() => render(null, root));
+  // A batch that ended well is still on the device, and is nothing to check.
+  expect(fx.saved.size).toBe(1);
+  await act(async () => render(el(), root));
+  await text("Invite people to Team");
+  expect(button("Check earlier invitations")).toBeUndefined();
+  await act(() => render(null, root));
+  await leaveUnconfirmed();
+  await act(async () => render(el(), root));
+  await text("Some earlier invitations are not confirmed.");
+  await click("Check earlier invitations");
+  await text("Invitation 1: Not confirmed");
+  await click("Forget these");
+  await vi.waitFor(() => expect(button("Create invite")).toBeDefined());
+  expect(button("Check earlier invitations")).toBeUndefined();
+});
+
+it("keeps the end date and the message under More options, and says the end date in sight", async () => {
+  fx.request.mockImplementation(async (_account: string, method: string, route: string) =>
+    method === "POST" ? { invite: invite("first", "new@acme.test") } : fallback(route));
+  await act(async () => render(el(), root));
+  const more = need(root.querySelector("details"), "more options");
+  expect(more.open).toBe(false);
+  expect(more.querySelector("summary")?.textContent).toBe("More options");
+  expect(more.querySelector("textarea")).not.toBeNull();
+  const days = need(more.querySelector("select"), "expiry");
+  expect(root.textContent).toContain("works for 7 days.");
+  await act(async () => { days.value = "30"; days.dispatchEvent(new Event("change", { bubbles: true })); });
+  expect(root.textContent).toContain("works for 30 days.");
+  // People, role and workspaces are not in it.
+  expect(more.querySelector("#invite-emails, .portal-rolecards")).toBeNull();
+  await fill("new@acme.test");
+  await click("Create invite");
+  await vi.waitFor(() => expect(posts()[0]?.[3]).toMatchObject({ expiresInDays: 30 }));
 });

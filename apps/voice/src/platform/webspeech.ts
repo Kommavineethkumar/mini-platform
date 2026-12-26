@@ -40,7 +40,7 @@ export function startWebSpeech(Ctor: RecognitionCtor, o: { lang: string; onInter
     rec.onresult = (e) => {
       interim = "";
       for (let i = e.resultIndex; i < e.results.length; i++) {
-        const r = e.results[i]!;
+        const r = e.results[i];
         if (r.isFinal) finals += r[0].transcript + " "; else interim += r[0].transcript;
       }
       o.onInterim((finals + interim).trim());

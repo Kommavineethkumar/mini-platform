@@ -89,8 +89,10 @@ export function clipboardText(html: string): string {
 }
 
 /** Put the note on the clipboard with its formatting; false when the browser allows neither way. */
-export async function copyFormatted(note: string): Promise<boolean> {
-  const html = clipboardHtml(note), text = clipboardText(html);
+export const copyFormatted = (note: string): Promise<boolean> => { const html = clipboardHtml(note); return copyBoth(html, clipboardText(html)); };
+
+/** Put words on the clipboard with their formatting and without it, for whichever the place they are pasted in takes. */
+export async function copyBoth(html: string, text: string): Promise<boolean> {
   if (typeof ClipboardItem !== "undefined" && typeof navigator.clipboard?.write === "function") {
     try {
       await navigator.clipboard.write([new ClipboardItem({ "text/html": new Blob([html], { type: "text/html" }), "text/plain": new Blob([text], { type: "text/plain" }) })]);

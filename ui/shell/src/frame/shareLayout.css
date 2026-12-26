@@ -1,5 +1,5 @@
 /* Share a layout with a person, or make it a team layout (frame/ShareLayoutDialog.tsx; shareable layouts). */
-.sl-modal { position: fixed; inset: 0; z-index: var(--z-modal-scrim); display: grid; place-items: center; background: var(--scrim-modal); }
+.sl-modal { position: fixed; inset: 0; z-index: var(--z-modal-scrim); display: grid; place-items: center; background: var(--scrim-modal); animation: mini-fade var(--dur-base) var(--ease); }
 /* The width is the text's: its padding and border come on top, so a phone keeps 16px on each side. */
 .sl-dialog { width: min(420px, calc(100vw - 34px - 2 * var(--sp-4))); max-height: calc(100 * var(--dvh) - 48px - var(--bottom-inset, 0px)); overflow: auto; display: flex; flex-direction: column; gap: var(--sp-25); padding: var(--sp-4); border-radius: var(--c-dlg-r, var(--r-xl));
   background: var(--sheet, var(--raised)); color: var(--ink); border: 1px solid transparent; box-shadow: var(--c-pop-sh, var(--pop-shadow)); font-size: var(--fs-sm); }

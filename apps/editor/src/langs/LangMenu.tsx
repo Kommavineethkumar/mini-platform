@@ -47,8 +47,10 @@ export function LangMenu({ x, y, lang, own, onPick, onClose }: { x: number; y: n
               <span class="n">{r.label}</span>{r.sub && <span class="s">{r.sub}</span>}{r.lang === lang && <><Icon name="check" size={13} /><span class="sr-only">, in use</span></>}
             </div>
           ))}
-          {!rows.length && <p class="lang-none" role="status">No language matches.</p>}
+          {!rows.length && <p class="lang-none">No language matches.</p>}
         </div>
+        {/* Always here: a status that arrives together with its words is often not read out. */}
+        <span class="sr-only" role="status">{rows.length ? "" : "No language matches."}</span>
       </div>
     </Popover>
   );

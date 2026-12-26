@@ -191,7 +191,7 @@ function hoursFor(ask: Ask, own: WorkHours | null): WorkHours {
 }
 
 /** A task that needs a time. `id`: its block is on the schedule already, and gets another one. */
-interface Wanted { slot: string; key?: string; id?: string; title: string; minutes: number; whole?: true; at?: number; was?: string; why?: string }
+interface Wanted { slot: string; key?: string; id?: string; title: string; minutes: number; whole?: true; at?: number; was?: string; why?: string; /** It cannot stay where it is: without another time that day it comes off. */ off?: true }
 interface Placed extends Span { of: Wanted; parts: 1 | 2 }
 
 const tasksWord = (n: number): string => `${n} ${n === 1 ? "task" : "tasks"}`;
@@ -255,8 +255,9 @@ export function planDay(o: PlanAskOptions): DayPlanAnswer {
     if (value.start <= now) { kept.push(x); continue; }
     if (asked) { again(undefined, change?.at === undefined ? { at: minuteOfDay(value.start) } : {}); continue; }
     const landed = fixed.find((e) => overlaps(e, value)) ?? kept.map((b) => ({ ...b.value })).find((e) => overlaps(e, value));
-    if (landed) again(`${value.start !== value.plan ? "You moved this one yourself, and now " : ""}“${landed.title}” is at that time.`);
-    else if (asksHours && workSpans(day, { ...hours, lunch: null }, true).every((s) => value.start < s.start || value.end > s.end)) again("It was outside the hours you asked for.");
+    const off = value.start === value.plan ? { off: true as const } : {};
+    if (landed) again(`${value.start !== value.plan ? "You moved this one yourself, and now " : ""}“${landed.title}” is at that time.`, off);
+    else if (asksHours && workSpans(day, { ...hours, lunch: null }, true).every((s) => value.start < s.start || value.end > s.end)) again("It was outside the hours you asked for.", off);
     else kept.push(x);
   }
 
@@ -335,6 +336,7 @@ export function planDay(o: PlanAskOptions): DayPlanAnswer {
   const didNotFit = fit.short.flatMap(({ taskId, near }): LeftOver[] => {
     const w = bySlot.get(taskId);
     if (!w) return [];
+    if (w.off && w.id) remove.push({ id: w.id, title: w.title, start: w.was ?? "", why: "It does not fit that day any more." });
     const why = freeBefore < 15 ? "No working time is left that day."
       : longest < w.minutes ? `No open time of ${shortLength(w.minutes * MINUTE)} is left that day.`
       : ask.most !== undefined ? `It would go over the ${shortLength(ask.most * MINUTE)} asked for.`

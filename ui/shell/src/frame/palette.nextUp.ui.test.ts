@@ -4,7 +4,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
-import { apps, layout, paletteOpen, toasts } from "../state/store";
+import { apps, contexts, layout, paletteOpen, toasts } from "../state/store";
 import { presenting } from "../state/audience";
 import { screenShared } from "../state/glanceSafeStore";
 import { showNextUp } from "../state/nextUp";
@@ -174,6 +174,15 @@ describe("before anything is typed", () => {
     act(() => { screenShared.value = false; }); await flush(); expect(next()).toHaveLength(1);
     act(() => showNextUp(false)); await flush(); expect(next()).toEqual([]);
     act(() => showNextUp(true)); await type("budget"); await flush(); expect(next()).toEqual([]);
+  });
+  it("is of the project in front, and not of the one the launcher was opened in before", async () => {
+    const at = (project?: string) => { contexts.value = { active: { account: "a", org: "o", workspace: "w", ...(project ? { project } : {}) }, local: [], accounts: [] } as never; };
+    at("p1"); await open(); shut(); await open(); expect(next()).toHaveLength(1); shut();
+    events(); at("p2"); act(() => render(h(Palette, {}), root)); await flush();
+    expect(next()).toEqual([]);
+    await flush(260);
+    expect(did("schedule.events.list.v1").at(-1)).toMatchObject({ context: { project: "p2" }, input: { to: "2026-12-25" } });
+    contexts.value = null;
   });
   it("shows nothing and asks nothing in the floating launcher while Mini is locked", async () => {
     paletteSession.value = { shown: true, locked: true, seq: 1 };

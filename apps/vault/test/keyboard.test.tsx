@@ -68,7 +68,7 @@ it("opens the new item form on its first field and hands focus back when it clos
 });
 
 it("moves into the import and export cards and back to More", async () => {
-  for (const [row, inside, close] of [["Import…", ".bring-drop button", "Close import"], ["Export list…", ".transfer-card", "Close export"]] as const) {
+  for (const [row, inside, close] of [["Import…", ".bring-drop button", "Close import"], ["Save a list without passwords…", ".transfer-card", "Close"]] as const) {
     await press(named("More"));
     await press(named(row));
     expect(focused().matches(inside)).toBe(true);
@@ -166,4 +166,41 @@ it("draws a long list a part at a time, and End still goes to its last item", as
   await key("End");
   expect(focused().textContent).toContain("Item 299");
   expect(rows().filter(row => row.tabIndex === 0)).toEqual([focused()]);
+});
+
+it("asks before a press drops a half-written item, on its safe answer, and goes on only when told to", async () => {
+  await press(named("New item"));
+  const name = focused() as HTMLInputElement;
+  await act(async () => { name.value = "work.example"; name.dispatchEvent(new Event("input", { bubbles: true })); });
+  await press(named("Close new item form"));
+  expect(host.textContent).toContain("What you typed is not saved.");
+  expect(focused()).toBe(named("Keep writing"));
+  await key("Escape");
+  expect(host.textContent).not.toContain("What you typed is not saved.");
+  expect(name.value).toBe("work.example");
+  expect(focused()).toBe(name);
+  // Another card in its place asks the same.
+  await press(named("More")); await press(named("Import…"));
+  expect(name.isConnected).toBe(true);
+  expect(focused()).toBe(named("Keep writing"));
+  await press(named("Discard it"));
+  expect(name.isConnected).toBe(false);
+  expect(focused().matches(".bring-drop button")).toBe(true);
+});
+
+it("goes from the search to what it found: Down to the first item, Enter opens it", async () => {
+  const search = need(host.querySelector<HTMLInputElement>('input[type="search"]'), "search");
+  const look = async (words: string) => { search.focus(); await act(async () => { search.value = words; search.dispatchEvent(new Event("input", { bubbles: true })); }); await settle(); };
+  search.focus();
+  await key("Enter");
+  expect(host.querySelector(".detail")).toBeNull();
+  await key("ArrowDown");
+  expect(focused()).toBe(rows()[0]);
+  await look("mai");
+  await key("Enter");
+  expect(host.querySelector(".detail h3")?.textContent).toBe("Mail");
+  expect(focused()).toBe(rows()[0]);
+  await look("nothing like it");
+  expect((await key("Enter")).defaultPrevented).toBe(false);
+  expect(focused()).toBe(search);
 });

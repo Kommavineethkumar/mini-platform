@@ -15,7 +15,7 @@ import { LongList } from "./LongList";
 import type { ListFilter } from "./longListModel";
 import { alertsChanged, noticeApps, noticeLine, showsAnything, type NoticeApp } from "./notificationAppsModel";
 import { switchApps, switchBack, switchedLine, toChange } from "./notificationsBulk";
-import { Setting, SettingGroup } from "./SettingsUi";
+import { Room, Setting, SettingGroup } from "./SettingsUi";
 import { activityLabel, alertsLine, alertsToChange, muteBack, triggerLine, withMuted } from "./topbarAlertsModel";
 
 const APP_FILTERS: readonly ListFilter<NoticeApp>[] = [
@@ -148,7 +148,7 @@ export function NotificationApps({ info, reload, toast }: { /** Left out while i
                     <span class="ntf-open" data-open={open.has(r.appId) ? "" : undefined}><IconButton icon="down" label={`More for ${r.name}`} expanded={open.has(r.appId)} onClick={() => flip(r.appId)} /></span>
                   </div>
                 </div>
-                {open.has(r.appId) && <AppMore app={r} info={info} allowed={allowed} busy={act.busy} onDetails={(on) => saveApp(r.appId, { details: on })} />}
+                <Room shows={open.has(r.appId) ? "more" : ""}>{open.has(r.appId) && <AppMore app={r} info={info} allowed={allowed} busy={act.busy} onDetails={(on) => saveApp(r.appId, { details: on })} />}</Room>
               </div>
             );
           }}</LongList>

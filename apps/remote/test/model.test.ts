@@ -40,9 +40,9 @@ describe("manifest", () => {
     expect(fx).toEqual({ "remote.focus.v1": ["ui", "local"], "remote.pin.v1": ["worker", "local"], "remote.status.v1": ["worker", "none"], "remote.widget.status.v1": ["worker", "none"] });
     expect(manifest.topbar.actions[0]).toMatchObject({ id: "follow", icon: "cursor", action: "remote.focus.v1", input: { followActive: true } });
     expect(manifest.surfaces[0]).toMatchObject({ type: "status", action: "remote.status.v1", placement: ["topbar", "sidebar-footer"], defaultOn: false, refreshSec: 10, needs: ["storage.kv"] });
-    expect(checkWidgetData(manifest.widgets[0]!.preview)).toBeNull();
+    expect(checkWidgetData(manifest.widgets[0].preview)).toBeNull();
     expect(manifest.settings.map((s) => [s.key, s.default])).toEqual([["followActiveByDefault", true], ["showTopbarActivities", true], ["hapticFeedback", true], ["requestDetails", true], ["labsPocket", false]]);
-    expect(ICONS[manifest.topbar.actions[0]!.icon as keyof typeof ICONS]).toBeTruthy();
+    expect(ICONS[manifest.topbar.actions[0].icon as keyof typeof ICONS]).toBeTruthy();
   });
 });
 
@@ -109,7 +109,7 @@ describe("action layout", () => {
   it("splits top-bar, pinned, one-tap and input actions and hides widget feeds", () => {
     const l = categorizeActions(NOTES, { "dev.mini.notes": ["notes.purge.v1"] });
     expect(l.topbar.map((t) => t.topbar.id)).toEqual(["new"]);
-    expect(l.topbar[0]!.action?.id).toBe("notes.create.v1");
+    expect(l.topbar[0].action?.id).toBe("notes.create.v1");
     expect(l.pinned.map((a) => a.id)).toEqual(["notes.purge.v1"]);
     expect(l.quick.map((a) => a.id)).toEqual(["notes.sync.v1"]);
     expect(l.inputs.map((a) => a.id)).toEqual(["notes.create.v1", "notes.search.v1"]);
@@ -140,6 +140,15 @@ describe("action layout", () => {
     expect(shown.some((x) => x.kind === "quick" && x.action.id === "notes.list.v1")).toBe(false);
     expect(more.map((x) => x.kind !== "topbar" && x.action.id).slice(-2)).toEqual(["notes.list.v1", "notes.open.v1"]);
     expect(categorizeActions(app, { [app.id]: ["notes.list.v1"] }).pinned.map((a) => a.id)).toEqual(["notes.list.v1"]);
+  });
+
+  it("keeps what was written for agents or for tidying up off the bar, and starts with the word people come with", () => {
+    const act = (id: string, title: string) => ({ id, title, sideEffect: "local" as const, handler: "worker" as const, input: { type: "object", properties: { text: { type: "string" } }, required: ["text"] } });
+    const app = { ...NOTES, id: "x", topbarActions: [], actions: [act("bot", "Create an agent bot"), act("state", "Read or update bot state"), act("undo", "Take back an import of recipes"), act("ask", "Ask Mini's agent"), act("off", "Delete a dish")] } as unknown as typeof NOTES;
+    const l = categorizeActions(app);
+    expect(l.everyday.map((a) => a.id)).toEqual(["ask", "bot"]);
+    // Still there, in More and in the full list.
+    expect(l.all).toHaveLength(5);
   });
 
   it("leads with what a person would start with, and keeps the rest for More", () => {

@@ -9,7 +9,7 @@ import type { EvalTask } from "./tasks";
 import type { Did, Settings, WholeMini } from "./whole";
 
 export interface Job extends Omit<EvalTask, "group" | "home" | "prepare" | "check"> {
-  /** Files and pages, and what `World` still plays by hand (`board`). Everything else is in `did`. */
+  /** Files, web pages and tasks on the Board. Everything else is in `did`. */
   home?: Pick<EvalTask["home"], "files" | "pages" | "board">;
   /** Settings the person changed, by app folder. Everything else is as it is after an install. */
   settings?: Settings;

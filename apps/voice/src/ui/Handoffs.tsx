@@ -8,14 +8,15 @@ import { ANSWER_MOST, forBoard, isDone, pointOf, stillOpen, type Answer, type Ha
 import { questionPlace, type HandoffTeam } from "../session/handoffTeam";
 import { openOnBoard } from "../session/handoffBoard";
 import { Group } from "./DebriefParts";
-import { useKeepFocus } from "./keepFocus";
+import { useKeepFocus } from "@mini/kit/src/keepFocus";
 import { ListenButton, ListenNotes, Read } from "./Listening";
 import { SpeakBox } from "./SpeakBox";
-import { tell } from "./tell";
+import { tell, tookBack } from "./tell";
 import { ToBoard } from "./ToBoard";
 import type { Speech } from "./useDictation";
 import type { HandoffsView } from "./useHandoffs";
 import type { Listen } from "./useListen";
+import type { People } from "./useSaid";
 import { HandOver, useHandOver } from "./WhoFor";
 
 export const FEW = 5;
@@ -122,7 +123,7 @@ export function HandoffList({ v, quiet, reading, said, back, onOpen }: { v: Hand
 
 type Act = (row: string, run: () => Promise<unknown>, done?: string) => Promise<boolean>;
 
-export function HandoffPage({ v, listen, speech, at, handoff: h, point, answer, overDraft, onBack }: { v: HandoffsView; listen?: Listen; speech: Speech; /** Its key. */ at: string; /** Undefined once its author stopped sharing it. */ handoff: TeamHandoff | undefined; /** The question or task it was opened at. */ point?: string; /** A question to answer by speaking, asked for where it was read aloud; a new object for each press. */ answer?: { question: string }; /** A draft waits under it: that is where Back goes. */ overDraft?: boolean; onBack: (said?: string) => void }) {
+export function HandoffPage({ v, people, listen, speech, at, handoff: h, point, answer, overDraft, onBack }: { v: HandoffsView; people: People; listen?: Listen; speech: Speech; /** Its key. */ at: string; /** Undefined once its author stopped sharing it. */ handoff: TeamHandoff | undefined; /** The question or task it was opened at. */ point?: string; /** A question to answer by speaking, asked for where it was read aloud; a new object for each press. */ answer?: { question: string }; /** A draft waits under it: that is where Back goes. */ overDraft?: boolean; onBack: (said?: string) => void }) {
   const root = useRef<HTMLDivElement>(null), card = useRef<HTMLElement>(null);
   const [editing, setEditing] = useState<string | null>(answer?.question ?? null), bySpeech = useRef(!!answer);
   useEffect(() => {
@@ -187,12 +188,12 @@ export function HandoffPage({ v, listen, speech, at, handoff: h, point, answer, 
         )}
         {h.tasks.length > 0 && <Group title="Tasks" flip="tasks"><ul class="ho-items">{h.tasks.map((t) => <Task key={t.id} {...row} t={t} />)}</ul></Group>}
         {free.length > 0 && <div class="ho-acts" data-flip-key="board"><Button size="sm" icon="send" onClick={() => setToBoard(true)}>Put on the Board…</Button></div>}
-        {handOver && <div class="ho-acts" data-flip-key="hand"><HandOver names={names} onClick={handOver} /><span class="sub">They get a notification.</span></div>}
+        {handOver && <div class="ho-acts" data-flip-key="hand"><HandOver names={names} onClick={handOver} /></div>}
         {h.transcript && <div data-flip-key="words"><Disclosure class="deb-fold" title="Transcript"><p class="ho-words" dir="auto">{h.transcript}</p></Disclosure></div>}
         {h.mine && v.canWrite && <div class="ho-foot" data-flip-key="foot"><Button kind="ghost" onClick={() => setStopping(true)}>Stop sharing</Button></div>}
       </article>
-      {toBoard && <ToBoard h={h} team={team} board={v.board} onClose={(done = "") => { setToBoard(false); setSaid(done); }} />}
-      {stopping && <TakeAway title={`Stop sharing “${h.title}”?`} keep="Keep sharing" go="Stop sharing" onClose={() => setStopping(false)} run={() => team.stop(h.key)} onDone={() => onBack(team.status() === "offline" ? `“${h.title}” stops being shared when you are back online.` : `You stopped sharing “${h.title}”.`)}>It goes away for everyone in {team.name}, with its answers and who took which task.{h.tasks.some((t) => t.taken?.onBoard?.id && !t.taken.onBoard.gone) && " Tasks on the Board stay there."}</TakeAway>}
+      {toBoard && <ToBoard h={h} team={team} board={v.board} people={people} onClose={(done = "") => { setToBoard(false); setSaid(done); }} />}
+      {stopping && <TakeAway title={`Stop sharing “${h.title}”?`} keep="Keep sharing" go="Stop sharing" onClose={() => setStopping(false)} run={async () => { await team.stop(h.key); tookBack(h.key); }} onDone={() => onBack(team.status() === "offline" ? `“${h.title}” stops being shared when you are back online.` : `You stopped sharing “${h.title}”.`)}>It goes away for everyone in {team.name}, with its answers and who took which task.{h.tasks.some((t) => t.taken?.onBoard?.id && !t.taken.onBoard.gone) && " Tasks on the Board stay there."}</TakeAway>}
     </div>
   );
 }

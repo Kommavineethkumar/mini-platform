@@ -8,7 +8,7 @@ import { AppIcon, Body, ErrorState, Loading, Page } from "../common/ui";
 import type { PageProps } from "../common/shell";
 import { useRowMotion, useSettleSm } from "../common/hooks";
 import { filterGallery, MINIS_OWN, SIDEBAR_WIDGETS_MAX, TRAY, type GalleryWidget, type SidebarWidget } from "../../state/widgetsModel";
-import { removeFromSidebar, sidebarWidgets } from "../../state/widgets";
+import { removeFromSidebar, sidebarHere, sidebarWidgets } from "../../state/widgets";
 import { isKept, keepOffered, keepToggle } from "../../state/keptWidgets";
 import { canChoose, openChoices, titleWithChoice } from "../../state/widgetOptions";
 import { SaidWhenSettled } from "../common/said";
@@ -16,6 +16,7 @@ import { WidgetLookRows } from "../../frame/sidebar/WidgetLookRows";
 import { GalleryGrid, useGallery } from "./Gallery";
 import { SuggestedShelf } from "./Suggested";
 import { WidgetSets } from "./Sets";
+import { AwayWidgets } from "./Away";
 import { KeepButton, MySetsList } from "./MySets";
 import { setsFound } from "../../state/widgetSets";
 
@@ -34,7 +35,7 @@ export function WidgetsPage(props: PageProps) {
   const shown = useMemo(() => filterGallery(g.widgets, q, where, acts), [g.widgets, q, where, acts]);
   const finding = q.trim() !== "" || where !== "all" || acts;
   const nothing = finding && !shown.length;
-  // What the search finds when the place and the "With buttons" filter are left out of it: an empty result says so.
+  // What the search finds when the place and the "Do things in the widget" filter are left out of it: an empty result says so.
   const elsewhere = useMemo(() => (nothing ? filterGallery(g.widgets, q).length : 0), [g.widgets, q, nothing]);
   // "Plan my day" names a set and no widget: the set is the answer, so there is no "No widgets match" under it.
   const setHits = useMemo(() => (q.trim() && (where === "all" || where === "sidebar") && !acts ? setsFound(g.widgets, q) : 0), [g.widgets, q, where, acts]);
@@ -55,7 +56,7 @@ export function WidgetsPage(props: PageProps) {
         <PageHead icon="layers" title="Widget gallery" sub="Small, live views from your apps. Add them to the top bar, the sidebar or the Dashboard." />
         <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-3)", flexWrap: "wrap" }}>
           <Segmented<Where> label="Where a widget can go" value={where} onChange={setWhere} items={places} />
-          <Chip pressed={acts} onClick={() => setActs(!acts)} title="Widgets you can tick, press or type in without opening the app">With buttons</Chip>
+          <Chip pressed={acts} onClick={() => setActs(!acts)} title="Widgets you can tick, press or type in without opening the app">Do things in the widget</Chip>
           <span style={{ flex: 1 }} />
           <Field width={240} icon="search" value={q} onInput={setQ} placeholder="Search widgets" />
         </div>
@@ -81,7 +82,7 @@ export function WidgetsPage(props: PageProps) {
 /** The widgets in the sidebar by name, each with one menu: what it shows, its size and theme, and Remove. The live cards are in the
  *  sidebar beside this page, so none is drawn again here with made-up content. */
 function SidebarShelf({ widgets }: { widgets: GalleryWidget[] }) {
-  const list = sidebarWidgets.value;
+  const list = sidebarHere.value;
   // A widget added below settles into the shelf, and one removed leaves it.
   const shelf = useRef<HTMLDivElement>(null);
   useRowMotion(shelf, list.map((w) => w.id));
@@ -93,6 +94,7 @@ function SidebarShelf({ widgets }: { widgets: GalleryWidget[] }) {
           {list.map((w) => <ShelfRow key={w.id} w={w} g={widgets.find((x) => x.appId === w.app && x.widget === w.widget)} />)}
         </div>
       )}
+      <AwayWidgets widgets={widgets} />
       <MySetsList widgets={widgets} />
     </section>
   );

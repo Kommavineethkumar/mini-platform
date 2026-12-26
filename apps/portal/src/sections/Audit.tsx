@@ -1,4 +1,4 @@
-import type { ComponentChildren } from "preact";
+import { Fragment, type ComponentChildren } from "preact";
 import { useCallback, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Bars, Button, Card, Chip, ChipGroup, Icon, IconButton, KV, LinkButton, Pill, Sheet, Table, ago } from "@mini/kit";
 import * as api from "../portal";
@@ -8,9 +8,10 @@ import { AUDIT_EXPORT_MAX, AUDIT_LIMIT, AUDIT_MAX } from "../portal";
 import { auditCsv, auditMatchesTarget, csvFileName, csvRecords } from "../csv";
 import { useSession } from "../session";
 import { bare, fmtTime, hourlyBuckets, plural } from "../util";
-import { auditAbout, auditBeyond, auditPackage, auditPerson, auditRuns, auditSentence, auditWhere, auditWords, byDay, dayWords, isAuditNoun, runAbout, runWords, timeWords, type AuditNames, type AuditRun } from "../adminWords";
+import { auditAbout, auditBeyond, auditPackage, auditPerson, auditRuns, auditSentence, auditThing, auditWhere, auditWords, byDay, dayWords, isAuditNoun, runAbout, runWords, timeWords, type AuditNames, type AuditRun, type AuditSpot } from "../adminWords";
 import { AUDIT_GROUPS, auditGroup, auditGroupCounts, eventMatches, portalTerms, type AuditGroup } from "../auditFilter";
 import { usePackageNames } from "./common";
+import { canOpenSection } from "../perms";
 import type { AuditRow } from "../types";
 import "./admin.css";
 
@@ -218,6 +219,14 @@ function ScopedAudit({ session: s, linked }: { session: ReturnType<typeof useSes
   const whoOf = (r: AuditRow): ComponentChildren => (r.actorKind === "user" ? <Who name={whoWords(r)} size={20} /> : whoWords(r));
   const sentenceOf = (r: AuditRow) => auditSentence(r.actorKind === "agent" ? "An agent" : whoWords(r) === "System" ? "The system" : whoWords(r), r.action, beyond(r));
 
+  /** A name that opens its page, where this person can open that page. */
+  const spot = ({ name, to }: AuditSpot): ComponentChildren => (to && canOpenSection(to.section, s.role, s.isOperator)
+    ? <LinkButton size="inline" onClick={() => s.go(to.section, to.params)}>{name}</LinkButton> : name);
+  const detailsOf = (r: AuditRow) => {
+    const thing = auditThing(r, known), where = auditWhere(r, known, beyond(r));
+    return { who: whoOf(r), about: thing && spot(thing), where: where.map((w, i) => <Fragment key={w.name}>{i > 0 && " · "}{spot(w)}</Fragment>) };
+  };
+
   const actorOptions = [{ value: "", label: "Anyone" }, ...s.people.map((p) => ({ value: p.userId, label: p.name || p.email }))];
   if (actor && !actorOptions.some((o) => o.value === actor)) actorOptions.push({ value: actor, label: pressed });
 
@@ -243,7 +252,7 @@ function ScopedAudit({ session: s, linked }: { session: ReturnType<typeof useSes
       <Card style={{ padding: "var(--sp-3) var(--sp-4)", display: "flex", alignItems: "center", gap: "var(--sp-2) 18px", flexWrap: "wrap" }}>
         <div class="cap adm-keep">Events per hour</div>
         <div style={{ flex: "1 1 200px", minWidth: 0, maxWidth: 360, overflow: "hidden", display: "flex", justifyContent: "flex-end" }}><Bars label={current ? eventsPerHourLabel(hourly) : "Events per hour: count not confirmed"} values={hourly} width={360} height={44} highlight={peak > 0 ? peakAt : undefined} /></div>
-        <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{!current ? "Event count not confirmed" : peak > 0 ? `Peak ${peak} at ${new Date(peakHour.setMinutes(0, 0, 0)).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}` : "No events in the last 24 hours"}</div>
+        <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>{!current ? "Event count not confirmed" : peak > 0 ? `Peak ${peak} at ${new Date(peakHour.setMinutes(0, 0, 0)).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}` : `No events in the last ${range === "1h" ? "hour" : "24 hours"}`}</div>
       </Card>
       {cutOff && <Note icon="info">{searching
         ? <>Looked through the latest <span class="num">{limit.toLocaleString()}</span> events. There may be older ones: pick a person or a shorter time range to reach them.</>
@@ -262,7 +271,7 @@ function ScopedAudit({ session: s, linked }: { session: ReturnType<typeof useSes
           </section>)}
           </div>
           {beside && shown && <aside class="card adm-event" aria-label="Event details">
-            <EventDetails row={shown} sentence={sentenceOf(shown)} who={whoOf(shown)} where={auditWhere(shown, known, beyond(shown))}
+            <EventDetails row={shown} sentence={sentenceOf(shown)} {...detailsOf(shown)}
               head={<><Steps rows={rows} row={shown} onStep={step} /><IconButton icon="x" label="Close details" onClick={closeDetails} /></>} />
           </aside>}
           </div>
@@ -271,7 +280,7 @@ function ScopedAudit({ session: s, linked }: { session: ReturnType<typeof useSes
       {!beside && shown && (
         <Sheet title={sentenceOf(shown)} label="Event details" onClose={closeDetails}
           footer={<><Steps rows={rows} row={shown} onStep={step} /><span style={{ flex: 1 }} /><Button onClick={closeDetails}>Close</Button></>}>
-          <EventDetails row={shown} who={whoOf(shown)} where={auditWhere(shown, known, beyond(shown))} />
+          <EventDetails row={shown} {...detailsOf(shown)} />
         </Sheet>
       )}
     </Page>
@@ -288,7 +297,7 @@ function Steps({ rows, row, onStep }: { rows: readonly AuditRow[]; row: AuditRow
 }
 
 /** One event: what happened as a sentence, then who, when and where, then the record as it was written. */
-function EventDetails({ row, sentence, who, where, head }: { row: AuditRow; sentence?: string; who: ComponentChildren; where: string; head?: ComponentChildren }) {
+function EventDetails({ row, sentence, who, about, where, head }: { row: AuditRow; sentence?: string; who: ComponentChildren; about?: ComponentChildren; where: ComponentChildren[]; head?: ComponentChildren }) {
   const record = JSON.stringify(row, null, 2);
   return <>
     {head && <div class="adm-event-head">{head}</div>}
@@ -296,7 +305,8 @@ function EventDetails({ row, sentence, who, where, head }: { row: AuditRow; sent
     <KV keyWidth={80} rows={[
       ["Who", who],
       ["When", `${fmtTime(row.at)} (${ago(row.at)})`],
-      ...(where ? [["Where", where] as [string, ComponentChildren]] : []),
+      ...(about ? [["About", about] as [string, ComponentChildren]] : []),
+      ...(where.length ? [["Where", where] as [string, ComponentChildren]] : []),
     ]} />
     <details class="adm-tech">
       <summary>Technical details</summary>

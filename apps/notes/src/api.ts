@@ -2,6 +2,7 @@
 import { mini } from "@mini/sdk";
 import type { AgentAccess, NoteKind, NotesActions } from "./core";
 import type { AddInput } from "./bring/model";
+import type { WorkCheckInput, WorksAddInput } from "./highlights/serve";
 
 // region client
 const notes = mini.typed<NotesActions>();
@@ -20,7 +21,7 @@ export const api = {
     text, pinned, expectedWorkspace, ...(forkOf ? { forkOf } : {}), ...(kind ? { kind } : {}),
   }),
   /** `expectedUpdatedAt`: refuse the write when the note changed after that time (a change made from a text read earlier). */
-  update: (id: string, patch: { text?: string; pinned?: boolean; kind?: NoteKind; agentAccess?: AgentAccess }, expectedWorkspace?: string, expectedUpdatedAt?: number) => notes.call("notes.update.v1", { id, ...patch, expectedWorkspace, ...(expectedUpdatedAt !== undefined ? { expectedUpdatedAt } : {}) }).then((r) => r.note),
+  update: (id: string, patch: { text?: string; pinned?: boolean; kind?: NoteKind; agentAccess?: AgentAccess; keepVersion?: boolean }, expectedWorkspace?: string, expectedUpdatedAt?: number) => notes.call("notes.update.v1", { id, ...patch, expectedWorkspace, ...(expectedUpdatedAt !== undefined ? { expectedUpdatedAt } : {}) }).then((r) => r.note),
   /** Moves the note to Trash; `permanent` deletes it for good. */
   remove: (id: string, expectedWorkspace?: string, permanent = false, expectedTrashedAt?: number) => notes.call("notes.delete.v1", { id, expectedWorkspace, ...(permanent ? { permanent: true, expectedTrashedAt } : {}) }).then((r) => r.deleted),
   /** To Trash and back for a job over many notes (picknotes/): only while the note is as it was then. `toTrash` answers when it went, which `fromTrash` names. */
@@ -32,10 +33,13 @@ export const api = {
   /** Notes from other tools (bring/): which are here already and what the last import was, add some, take the last import back. */
   importCheck: (marks: string[], expectedWorkspace?: string) => notes.call("notes.import.check.v1", { marks, expectedWorkspace }),
   importAdd: (input: AddInput) => notes.call("notes.import.add.v1", input),
+  highlightsCheck: (input: WorkCheckInput) => notes.call("notes.highlights.check.v1", input),
+  highlightsAdd: (input: WorksAddInput) => notes.call("notes.highlights.add.v1", input),
   importUndo: (id: string, expectedWorkspace?: string) => notes.call("notes.import.undo.v1", { import: id, expectedWorkspace }),
   /** Every note as files that import brings back exactly, a piece at a time. */
   exportAll: (cursor?: string) => notes.call("notes.export.all.v1", cursor ? { cursor } : {}),
-  restoreRevision: (id: string, revisionId: string, expectedWorkspace?: string) => notes.call("notes.revisions.restore.v1", { id, revisionId, expectedWorkspace }).then((r) => r.note),
+  /** `expectedUpdatedAt`: refuse it when the note changed after that time (an undo of a restore). */
+  restoreRevision: (id: string, revisionId: string, expectedWorkspace?: string, expectedUpdatedAt?: number) => notes.call("notes.revisions.restore.v1", { id, revisionId, expectedWorkspace, ...(expectedUpdatedAt === undefined ? {} : { expectedUpdatedAt }) }).then((r) => r.note),
 };
 
 // region errors

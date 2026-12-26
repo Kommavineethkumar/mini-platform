@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render, type ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { act } from "preact/test-utils";
-import { Chip, Dialog, IconButton, Listbox, MenuItem, Popover, Segmented, Sheet, Tabs, ToastStack, focusToast, rovingNext, useFocusScope, useKeepFocus, type StackToast } from "./index";
+import { Chip, Dialog, IconButton, Listbox, MenuItem, Popover, Segmented, Sheet, Skeleton, Tabs, ToastStack, focusToast, rovingNext, useFocusScope, useKeepFocus, type StackToast } from "./index";
 
 const present = <T,>(v: T): NonNullable<T> => { if (v === null || v === undefined) throw new Error("expected a value"); return v as NonNullable<T>; };
 let root: HTMLElement;
@@ -170,6 +170,15 @@ describe("a dialog in a frame that may not move its own focus yet", () => {
     press();
     expect(at()?.id).toBe("two");
   });
+
+  it("asks for the place it starts at last, so the runtime sends the first key there and not to the panel", () => {
+    const asked: Element[] = [];
+    const blocked = vi.spyOn(HTMLElement.prototype, "focus").mockImplementation(function (this: HTMLElement) { asked.push(this); });
+    draw(<Dialog title="T" onClose={() => {}} footer={<button type="button" id="cancel" class="btn">Cancel</button>}><input id="name" /></Dialog>);
+    blocked.mockRestore();
+    expect(asked.some((x) => x.matches(".mini-dialog"))).toBe(true);
+    expect(asked.at(-1)?.id).toBe("name");
+  });
 });
 
 describe("where focus lands when a dialog opens", () => {
@@ -183,6 +192,55 @@ describe("where focus lands when a dialog opens", () => {
     draw(null);
     draw(<Dialog label="T"><Tabs label="t" value="b" onChange={() => {}} items={[{ value: "a", label: "A" }, { value: "b", label: "B" }]} /></Dialog>);
     expect(at()?.textContent).toBe("B");
+  });
+});
+
+describe("a dialog that opens while its form is still being read", () => {
+  const Form = ({ read, footer = <><button type="button" id="cancel">Cancel</button><button type="button" class="btn primary" disabled>Save</button></> }: { read: boolean; footer?: ComponentChildren }) => (
+    <Dialog title="T" onClose={() => {}} footer={footer}>{read ? <><p>Who takes it on</p><input id="name" /><button type="button">More</button></> : <div role="status" aria-label="Reading"><Skeleton /></div>}</Dialog>
+  );
+  beforeEach(() => { vi.spyOn(document, "hasFocus").mockReturnValue(true); });
+
+  it("goes from Cancel to the first field once that is there", async () => {
+    draw(<Form read={false} />);
+    expect(at()?.id).toBe("cancel");
+    draw(<Form read />); await settle();
+    expect(at()?.id).toBe("name");
+  });
+  it("stays where the person went, or where they pressed a key", async () => {
+    draw(<Form read={false} />);
+    press("Shift");
+    draw(<Form read />); await settle();
+    expect(at()?.id).toBe("cancel");
+    draw(null);
+    draw(<Form read={false} />);
+    act(() => close().focus());
+    draw(<Form read />); await settle();
+    expect(at()).toBe(close());
+  });
+  it("moves once: what is read later leaves the keyboard alone", async () => {
+    draw(<Form read={false} />);
+    draw(<Form read />); await settle();
+    act(() => el("#cancel").focus());
+    draw(<Form read={false} />); draw(<Form read />); await settle();
+    expect(at()?.id).toBe("cancel");
+  });
+  it("stays on the footer when what was read has nothing to stop on, and takes nothing from a window in the back", async () => {
+    const Note = ({ read }: { read: boolean }) => <Dialog label="T" onClose={() => {}} footer={<button type="button" id="ok">Close</button>}>{read ? <p>Only you.</p> : <Skeleton />}</Dialog>;
+    draw(<Note read={false} />);
+    draw(<Note read />); await settle();
+    expect(at()?.id).toBe("ok");
+    draw(null);
+    // "Ask a poll" comes with an empty list: that is what to do there, not Close.
+    const List = ({ read }: { read: boolean }) => <Dialog label="T" onClose={() => {}} footer={<><button type="button" id="ok">Close</button>{read && <button type="button" class="btn primary" id="ask">Ask</button>}</>}>{read ? <p>Nothing yet.</p> : <Skeleton />}</Dialog>;
+    draw(<List read={false} />);
+    draw(<List read />); await settle();
+    expect(at()?.id).toBe("ask");
+    draw(null);
+    vi.mocked(document.hasFocus).mockReturnValue(false);
+    draw(<Form read={false} />);
+    draw(<Form read />); await settle();
+    expect(at()?.id).toBe("cancel");
   });
 });
 

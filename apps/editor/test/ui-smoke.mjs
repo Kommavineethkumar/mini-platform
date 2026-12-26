@@ -71,7 +71,7 @@ try {
   await frame.getByRole("complementary", { name: "File explorer" }).getByRole("button", { name: "New file", exact: true }).click();
   await frame.getByLabel("File name").fill("a.txt");
   await frame.getByRole("button", { name: "Create", exact: true }).click();
-  await frame.getByText(/already exists/).waitFor();
+  await frame.getByText(/already here/).waitFor();
   assert.equal(files["a.txt"], "hello!", "create must not overwrite an existing file");
   // A failed creation keeps the dialog open and the reviewed name editable.
   assert.equal(await frame.getByLabel("File name").inputValue(), "a.txt");

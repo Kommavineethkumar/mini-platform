@@ -76,19 +76,27 @@ model writes nothing for it, and none of its code runs. The code is `core/app/la
   record, edits it in a form, marks each short choice, copies, and deletes (Mini asks first). What changes a record is the table's own action.
 - **Search.** The same action is the package's `launcher.search` (CONTRACT § 2), so typing a customer's name in Mini finds them once
   the person has pressed "Look in" the app, or lets it look as they type: Mini shows no app from outside what is typed before that.
+- **Adding from one line.** "Ana Ruiz, call Friday, Talking" is read as a record and offered as one row: [builder-quick-add.md](builder-quick-add.md).
 - **Shared records** are read from the copy on this device, and the row says so. Changes go through the `-shared` actions, which ask. The "Add"
   command cannot know that they are shared when the app is packaged: it is refused with where to go instead.
 
 ### Opening a record
 
 The view opens with the params `{ table, record }`: from the launcher, from a widget row that carries `"table"` and `"record"`, or any link to the
-view. A view that is open already gets them as `view.params`. The page checks that the table is declared and the record is there (up to 2.5 s, for
+view. A view that is open already gets them as `view.params`. A ready-made app shows its page
+of the record; a note has none, so the page of what it belongs to opens. The page checks that the table is declared and the record is there (up to 2.5 s, for
 one just added), then calls the app's `mini.onOpen(function (record, table) { ... })`. Without one, or when it returns `false` or fails, Mini draws
-the record in a small window of its own: fields in words, links to what it belongs to and what belongs to it, and Edit. It is a closed shadow
+the record in a small window of its own: fields in words, links to what it belongs to and what belongs to it, Edit, and in a shared app **Comment** and **Hand to a teammate…**. It is a closed shadow
 root, so the app's page is not touched. A record that is gone says "That customer was deleted". A page that takes over from another
 (`resume`) opens nothing again.
 
 An app installed before this gets all of it the next time it is changed and added again.
+
+## Starting recipes
+
+Recipes can start when a record of an app with tables is added, reaches a stage, or has its day, and offers the tables' actions as steps
+([recipes-made-apps.md](recipes-made-apps.md)). The app does nothing for it and gets no permission: Recipes reads the list action every few
+minutes. The list action says its table in words (`x-record` in its output schema) and gives each record's `createdAt` and `updatedAt`.
 
 ## Files
 

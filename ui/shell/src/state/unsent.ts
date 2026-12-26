@@ -43,11 +43,15 @@ export function afterReport(list: readonly Unsent[], appId: string, scopeKey: st
   return Object.keys(rooms).length ? [...rest, { appId, scopeKey, rooms, at: now }] : rest;
 }
 
-const changes = (n: number) => (n === 1 ? "1 change" : `${n} changes`);
+/** `mini.messages` counts its queue under this name (`collab.keeps`). */
+export const MESSAGES = "~mini.messages";
+/** Messages are called messages, unless other changes wait with them. */
+const onlyMessages = (u: Unsent) => Object.keys(u.rooms).every((room) => room === MESSAGES);
+const changes = (n: number, messages: boolean) => `${n} ${messages ? "message" : "change"}${n === 1 ? "" : "s"}`;
 export const countOf = (u: Unsent): number => Object.values(u.rooms).reduce((sum, n) => sum + n, 0);
-/** "That work", not the app: an app can keep a room for each board or list, and only the open one sends. */
-export const closedWords = (n: number, app: string): string => `${changes(n)} in ${app} ${n === 1 ? "is" : "are"} not sent yet. ${n === 1 ? "It goes" : "They go"} out when that work is open and you are online.`;
-export const backWords = (n: number, app: string): string => `${changes(n)} in ${app} ${n === 1 ? "waits" : "wait"} to be sent. Open that work to send ${n === 1 ? "it" : "them"}.`;
+/** "That work", not the app: an app can keep a room for each board or list, and only the open one sends. Messages all go out once the app is open. */
+export const closedWords = (n: number, app: string, messages = false): string => `${changes(n, messages)} in ${app} ${n === 1 ? "is" : "are"} not sent yet. ${n === 1 ? "It goes" : "They go"} out when ${messages ? app : "that work"} is open and you are online.`;
+export const backWords = (n: number, app: string, messages = false): string => `${changes(n, messages)} in ${app} ${n === 1 ? "waits" : "wait"} to be sent. Open ${messages ? app : "that work"} to send ${n === 1 ? "it" : "them"}.`;
 
 function read(): Unsent[] {
   try { return parseUnsent(JSON.parse(localStorage.getItem(KEY) ?? "[]"), Date.now()); } catch { return []; }
@@ -56,9 +60,15 @@ function read(): Unsent[] {
 /** The place a view's changes go to. A personal copy sends nothing, so with a team place beside it (Notes) the team one is meant. */
 export const sendingScope = (s: ReturnType<typeof frameCollabScopes>) => s?.teamScope ?? s?.scope;
 
+/** The workspace a scope key is in: `w:<account>/<org>/<workspace>`, or `j:` and the same with a project after it. A workspace's own id may begin with its account. */
+const workspaceOf = (key: string) => /^[wj]:(([^/]*)\/[^/]*\/(?:\2\/)?[^/]+)/.exec(key)?.[1] ?? key;
+
 /** A view's room reported (`collab.status`), in the scope its frame works in. */
-export function noteUnsent(appId: string, scopeKey: string, report: CollabStatusReport): void {
-  const was = read(), next = afterReport(was, appId, scopeKey, report, Date.now());
+export function noteUnsent(appId: string, scopeKey: string, report: Pick<CollabStatusReport, "room" | "status" | "waiting">): void {
+  const was = read(), now = Date.now();
+  // An app has one queue of messages for a whole workspace and sends all of it from any place there, so what it counts holds for its records in the others too.
+  const alike = report.room === MESSAGES ? was.filter((u) => u.appId === appId && u.scopeKey !== scopeKey && u.rooms[MESSAGES] && workspaceOf(u.scopeKey) === workspaceOf(scopeKey)).map((u) => u.scopeKey) : [];
+  const next = [scopeKey, ...alike].reduce((list, key) => afterReport(list, appId, key, report, now), was as readonly Unsent[]);
   if (next === was) return;
   try { if (next.length) localStorage.setItem(KEY, JSON.stringify(next)); else localStorage.removeItem(KEY); } catch { /* storage is full or off: nothing is said later */ }
 }
@@ -76,7 +86,7 @@ export function unsentClosed(appId: string, scopeKey: string): void {
   if (!read().some((u) => u.appId === appId && u.scopeKey === scopeKey)) return;
   setTimeout(() => {
     const held = heldBy(appId), app = enabledApp(appId);
-    if (held && held.scopeKey === scopeKey && app) toast(closedWords(countOf(held), app.manifest.name), { icon: "cloudoff", ttl: 7000 });
+    if (held && held.scopeKey === scopeKey && app) toast(closedWords(countOf(held), app.manifest.name, onlyMessages(held)), { icon: "cloudoff", ttl: 7000 });
   }, SETTLE_MS);
 }
 
@@ -96,7 +106,7 @@ export function wireUnsent(): () => void {
     timer = setTimeout(() => {
       for (const appId of new Set(read().map((u) => u.appId))) {
         const held = heldBy(appId), app = enabledApp(appId);
-        if (held && app) toast(backWords(countOf(held), app.manifest.name), { icon: "upload", action: `Open ${app.manifest.name}`, onAction: () => openApp(app), ttl: 12_000 });
+        if (held && app) toast(backWords(countOf(held), app.manifest.name, onlyMessages(held)), { icon: "upload", action: `Open ${app.manifest.name}`, onAction: () => openApp(app), ttl: 12_000 });
       }
     }, BACK_MS);
   });

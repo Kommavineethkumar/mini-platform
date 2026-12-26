@@ -76,7 +76,7 @@ describe("the note around it", () => {
     const a = answer(s, o.highest("Amount")()), { title, text } = answerNote(s, a, { file: "Shop.xlsx", sheet: "March", when, caveat: "The figures cover only what is open." });
     expect(title).toBe("Shop: Highest Amount");
     expect(text).toBe("Highest Amount: **$240.00**, from all 12 rows. The figures cover only what is open. Worked out on 20 Apr 2026 from Shop.xlsx, March.");
-    expect([text, `x.${DAY}`, DAY.trim(), "Worked out on the train.", "We worked out on 20 Apr 2026."].map(isAnswerLine)).toEqual([true, true, true, false, false]);
+    expect([text, `x.${DAY}`, DAY.trim(), "Worked out on the train.", "We worked out on 20 Apr 2026.", "Rows: **2**. Worked out on Apr 20, 2026 from Shop.xlsx."].map(isAnswerLine)).toEqual([true, true, true, false, false, true]);
   });
   it("lists the first thirty of many, and says how many more there are", async () => {
     const sheet = await csv(`Who,Cost\n${Array.from({ length: 45 }, (_, i) => `n${i},1\nn${i},2`).join("\n")}\n`), lines = under({ measure: { of: "sum", column: 1 }, by: { column: 0 }, only: [] }, sheet);

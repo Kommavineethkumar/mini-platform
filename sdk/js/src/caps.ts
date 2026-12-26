@@ -92,8 +92,28 @@ export const makeKv = (c: CapCaller, opts?: KvOptions): KvInternal => {
     bumpKey(key);
     const suffix = `\0${key}`;
     cache.delete(suffix);
-    for (const k of inflight.keys()) {
-      if (k === suffix || k.endsWith(suffix)) inflight.delete(k);
+    if (inflight.size > 0) {
+      for (const k of inflight.keys()) {
+        if (k === suffix || k.endsWith(suffix)) inflight.delete(k);
+      }
+    }
+  };
+  const invalidateMany = (keys: readonly string[]) => {
+    if (keys.length === 0) return;
+    if (keys.length === 1) { invalidate(keys[0]); return; }
+    const suffixes = new Set<string>();
+    for (let i = 0; i < keys.length; i++) {
+      const key = keys[i]!;
+      bumpKey(key);
+      const suffix = `\0${key}`;
+      cache.delete(suffix);
+      suffixes.add(suffix);
+    }
+    if (inflight.size > 0) {
+      for (const k of inflight.keys()) {
+        const sep = k.indexOf("\0");
+        if (sep >= 0 && suffixes.has(k.slice(sep))) inflight.delete(k);
+      }
     }
   };
 
@@ -190,29 +210,36 @@ export const makeKv = (c: CapCaller, opts?: KvOptions): KvInternal => {
     async getMany<T>(keys: string[], expectedWorkspace?: string) {
       if (!keys.length) return {};
       const out: Record<string, T> = {};
-      let missing: string[] = keys;
-      if (expectedWorkspace === undefined && ttlMs > 0) {
-        missing = [];
-        for (const k of keys) {
+      const seen = new Set<string>();
+      const missing: string[] = [];
+      const checkCache = expectedWorkspace === undefined && ttlMs > 0;
+      for (let i = 0; i < keys.length; i++) {
+        const k = keys[i]!;
+        if (seen.has(k)) continue;
+        seen.add(k);
+        if (checkCache) {
           const hit = getCached(k, undefined);
           if (hit.hit) {
             if (hit.value !== undefined) out[k] = hit.value as T;
-          } else {
-            missing.push(k);
+            continue;
           }
         }
-        if (!missing.length) return out;
+        missing.push(k);
       }
+      if (!missing.length) return out;
       const start = revision;
       const starts = missing.map(k => keyRev(k));
-      const r = await c.cap<{ values?: Record<string, T> }>("storage.kv", "getMany", { keys: missing, ...(expectedWorkspace !== undefined ? { expectedWorkspace } : {}) });
-      const values = r?.values ?? {};
-      for (let i = 0; i < missing.length; i++) {
-        const k = missing[i];
-        const present = Object.hasOwn(values, k) && values[k] !== undefined;
-        if (present) out[k] = values[k];
-        if (start === revision && starts[i] === keyRev(k)) {
-          setCache(k, expectedWorkspace, present, present ? values[k] : undefined);
+      for (let offset = 0; offset < missing.length; offset += 500) {
+        const chunk = offset === 0 && missing.length <= 500 ? missing : missing.slice(offset, offset + 500);
+        const r = await c.cap<{ values?: Record<string, T> }>("storage.kv", "getMany", { keys: chunk, ...(expectedWorkspace !== undefined ? { expectedWorkspace } : {}) });
+        const values = r?.values ?? {};
+        for (let i = 0; i < chunk.length; i++) {
+          const k = chunk[i]!;
+          const present = Object.hasOwn(values, k) && values[k] !== undefined;
+          if (present) out[k] = values[k]!;
+          if (start === revision && starts[offset + i] === keyRev(k)) {
+            setCache(k, expectedWorkspace, present, present ? values[k] : undefined);
+          }
         }
       }
       return out;
@@ -233,7 +260,7 @@ export const makeKv = (c: CapCaller, opts?: KvOptions): KvInternal => {
       const keys = Object.keys(entries);
       if (!keys.length) return;
       await c.cap("storage.kv", "setMany", { entries, ...(expectedWorkspace !== undefined ? { expectedWorkspace } : {}) });
-      for (const k of keys) invalidate(k);
+      invalidateMany(keys);
     },
     async delete(key, expectedWorkspace) {
       await c.cap("storage.kv", expectedWorkspace === undefined ? "delete" : "deleteGuarded", { key, expectedWorkspace });
@@ -242,7 +269,7 @@ export const makeKv = (c: CapCaller, opts?: KvOptions): KvInternal => {
     async deleteMany(keys) {
       if (!keys.length) return;
       await c.cap("storage.kv", "deleteMany", { keys });
-      for (const k of keys) invalidate(k);
+      invalidateMany(keys);
     },
     async list(prefix = "", expectedWorkspace) {
       const r = await c.cap<{ keys?: string[] }>("storage.kv", expectedWorkspace === undefined ? "list" : "listGuarded", { prefix, expectedWorkspace });
@@ -314,6 +341,7 @@ export const makeFs = (c: CapCaller, events: FsEventSource): Fs => {
       id = r.watchId;
     } catch (e) { off(); throw e; }
     for (const e of early) if (e.watchId === id) deliver(e);
+    early.length = 0;
     let ended = false;
     return () => {
       if (ended) return;
@@ -476,14 +504,17 @@ export interface Notify {
   island(state: string, text: string, progress?: number): Promise<void>;
   /** The badge on the app's icon; `0` clears it. */
   badge(count: number): Promise<void>;
-  /** Whether Mini's Do Not Disturb is on now, and when it ends if it was set to end (`notify/dnd`, host 2026-12-16 or later). */
-  dnd(): Promise<{ on: boolean; until: number | null }>;
+  /**
+   * Whether Mini's Do Not Disturb is on now, and when it ends if it was set to end (`notify/dnd`, host 2026-12-16 or later).
+   * `outside`: whether this app's notices show outside Mini's window; null without a desktop, absent on an older host.
+   */
+  dnd(): Promise<{ on: boolean; until: number | null; outside?: boolean | null }>;
 }
 export const makeNotify = (c: CapCaller): Notify => ({
   async toast(t) { await c.cap("notify", "toast", typeof t === "string" ? { text: t } : t); },
   async island(state, text, progress) { await c.cap("notify", "island", { state, text, ...(progress !== undefined ? { progress } : {}) }); },
   async badge(count) { await c.cap("notify", "badge", { count }); },
-  dnd: () => c.cap<{ on: boolean; until: number | null }>("notify", "dnd", {}),
+  dnd: () => c.cap<{ on: boolean; until: number | null; outside?: boolean | null }>("notify", "dnd", {}),
 });
 
 // ------------------------------------------------------------------ portal + activity + actions

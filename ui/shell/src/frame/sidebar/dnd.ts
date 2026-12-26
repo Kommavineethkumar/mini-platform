@@ -12,6 +12,7 @@ import { announce, politeText } from "../../state/announce";
 import { columnSlots, columns, dockOf } from "../../state/layout";
 import { viewForSlot } from "../../state/launcherArrange";
 import { appById, closeView, dragging, finishTabDrag, focused, focusView, insertItem, layout, moveItem, newItemId, openView, popOut, setMode } from "../../state/store";
+import { STAGE_MARKS, leaveMarks } from "../paneLeave";
 import { AGENT_APP, BROWSER_APP } from "../../state/labs";
 import { labPair } from "../../state/labSignals";
 import { canPair, pairApps, pairTarget, pairViews, paneItemFor } from "../../state/pair";
@@ -185,8 +186,12 @@ export function endDrag(ev?: DragEvent) {
   clearSidebarDrag();
 }
 
+/** The slots over the workspace and the words beside the pointer go with the drag, with a fade (paneLeave.ts). */
+const leaveSlots = () => { if (externalPaneDrag.value) leaveMarks(document.querySelector(".panes"), STAGE_MARKS); };
+
 function clearSidebarDrag() {
   watchRowDrag(false);
+  leaveSlots();
   pairTarget.value = null;
   externalPaneDrag.value = null;
   externalPaneHover.value = null;
@@ -510,11 +515,10 @@ export function paneDropHint(key: string | null, cols: readonly string[] = []): 
   if (TAKE_KEY.test(key)) { const into = pageTakers.value.get(takeItem(key)?.id ?? ""); return into ? TAKE_WORDS[into] : "Drag onto the workspace"; }
   const [kind, n] = key.split(":");
   const i = Number(n);
-  if (kind === "stage") return "Open in Stage";
-  if (kind === "slot") return `Place in slot ${i + 1}`;
-  if (kind === "insert") return i === 0 ? "Drop into left split" : i >= cols.length ? "Drop into right split" : "Drop between";
+  if (kind === "stage" || kind === "slot") return "Open here";
+  if (kind === "insert") return i === 0 ? "Open on the left" : i >= cols.length ? "Open on the right" : "Open in between";
   if (kind === "swap") return `Replace ${cols[i] ?? `column ${i + 1}`}`;
-  if (kind === "dock") return "Bottom dock";
+  if (kind === "dock") return "Open at the bottom";
   return "Open in new window";
 }
 
@@ -570,6 +574,7 @@ export function placeExternal(d: ExternalPaneDrag, key: string): string | null {
 }
 
 function clearPaneDrag() {
+  leaveSlots();
   externalPaneDrag.value = null;
   externalPaneHover.value = null;
   if (dragging.value?.startsWith(APP_DRAG)) dragging.value = null;
@@ -634,7 +639,7 @@ export function beginPaneDrag(e: PointerEvent, src: { appId: string; viewId?: st
 function rowOver(ev: DragEvent) {
   const src = sbDrag.value;
   if (!src) return;
-  if (ev.clientX <= sidebarRight() - 8) { if (externalPaneDrag.value) { externalPaneDrag.value = null; externalPaneHover.value = null; } return; }
+  if (ev.clientX <= sidebarRight() - 8) { if (externalPaneDrag.value) { leaveSlots(); externalPaneDrag.value = null; externalPaneHover.value = null; } return; }
   ev.preventDefault();
   if (ev.dataTransfer) ev.dataTransfer.dropEffect = "move";
   externalPaneDrag.value = { appId: src.appId, title: src.title, x: ev.clientX, y: ev.clientY, entry: src };

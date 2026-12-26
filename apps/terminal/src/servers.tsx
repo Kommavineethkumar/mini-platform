@@ -9,6 +9,7 @@ import type { cmdPill } from "./cmdStatus";
 import { copyToClipboard, type LiveSession } from "./live";
 import { samePlace, servingWords, takenWords, type Serving } from "./serving";
 import { ServerWatch } from "./serverWatch";
+import type { ServerErrors, ServerSaid } from "./serverErrors";
 import type { Site } from "./localSite";
 import { type SiteLink, siteLink, siteToTell } from "./siteLink";
 import "./servers.css";
@@ -24,9 +25,16 @@ export interface ServersDeps {
   open(url: string): void;
   /** Bring a session to the front. */
   select(id: string): void;
+  /** Errors of what keeps running are read: for the line at the foot of the pane (Labs, What to do after a command fails), or the Editor asks. */
+  wants(): boolean;
+  tell(id: string, said: ServerSaid | null): void;
 }
 
 export interface Servers {
+  /** Somebody began to want the errors of what keeps running, or stopped. */
+  look(): void;
+  /** The person has seen them. */
+  dismiss(id: string): void;
   printed(id: string): void;
   started(id: string): void;
   ended(id: string, exit: number | null): void;
@@ -42,6 +50,9 @@ export interface Servers {
   said: string;
 }
 
+/** Loaded once somebody wants the errors of what keeps running. */
+let Reader: typeof ServerErrors | null = null;
+
 export function useServers(d: ServersDeps): Servers {
   const [, redraw] = useState(0);
   const now = useRef(d);
@@ -55,10 +66,18 @@ export function useServers(d: ServersDeps): Servers {
     if (was && was.pane === pane) return was.watch;
     was?.watch.close(); watches.delete(id);
     if (!pane?.last) return undefined; // not drawn yet
-    const watch = new ServerWatch(pane, () => now.current.agent(id), () => redraw((n) => n + 1));
+    const watch: ServerWatch = new ServerWatch(pane, () => now.current.agent(id), () => redraw((n) => n + 1), {
+      reader: () => {
+        if (!now.current.wants()) return null;
+        if (!Reader) void import("./serverErrors").then((m) => { Reader = m.ServerErrors; lookAll(); }, () => { /* asked for again with the next line */ });
+        return Reader;
+      },
+      tell: (said) => { pane.serverSaid(said && { said, dismiss: () => watch.dismiss() }); now.current.tell(id, said); },
+    });
     watches.set(id, { pane, watch });
     return watch;
   };
+  const lookAll = () => { for (const w of watches.values()) w.watch.look(); };
   const known = (id: string): ServerWatch | undefined => { const w = watches.get(id); return w && w.pane === d.live(id) ? w.watch : undefined; };
 
   const mine = d.activeId ? known(d.activeId) : undefined, server: Serving | null = mine?.server ?? null, taken = mine?.port ?? null;
@@ -74,6 +93,8 @@ export function useServers(d: ServersDeps): Servers {
   };
 
   return {
+    look: lookAll,
+    dismiss: (id) => known(id)?.dismiss(),
     printed: (id) => of(id)?.printed(),
     // The terminal has taken in the rest of what came with the mark by then.
     started: (id) => { setTimeout(() => { if (now.current.live(id)) of(id)?.started(); }, 0); },

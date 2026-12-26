@@ -16,6 +16,10 @@ export function rowHeight(root: HTMLElement = document.documentElement): number 
 }
 /** How long a tile that was just added, put back or looked up stays marked: the ring's --dur-loop in styles.css. */
 export const SHOWN_MS = 1600;
+/** What the day in one line takes in the greeting, at the common text size (ui/DayLine.tsx). */
+const DAY_H = 58;
+/** Narrower than any panel, wider than a scrollbar. */
+const PANEL_MIN = 120;
 const PHANTOM = "\u0000drop";
 /** The Greeting is a hello and one box: across the grid it needs one row, not two, however narrow that is. */
 const isLow = (i: Instance): boolean => i.ref.t === "builtin" && i.ref.id === "greeting";
@@ -56,6 +60,7 @@ export class GridCtl {
   private rects = new Map<string, Rect>();
   private ro: ResizeObserver | null = null;
   private quiet = 0;
+  private win = 0;
   private rowH = rowHeight();
   private scaleMo: MutationObserver | null = null;
   /** Tiles with nothing in them but the line that says so: they take one row (Grid.tsx). None while editing, where a tile shows its own size. */
@@ -66,6 +71,10 @@ export class GridCtl {
   private band = 0;
   setBand(n: number): void { this.band = n; }
 
+  /** The greeting holds the day in one line too. */
+  private day = false;
+  setDay(on: boolean): void { this.day = on; }
+
   constructor(private store: Store) {}
 
   get columns(): Cols { return this.cols; }
@@ -74,15 +83,19 @@ export class GridCtl {
   attach(box: HTMLElement) {
     this.box = box;
     this.scroller = box.closest<HTMLElement>(".scroll");
-    this.width = box.clientWidth;
+    this.width = box.clientWidth; this.win = window.innerWidth;
     this.cols = columnsFor(this.width);
     this.ro = new ResizeObserver(() => {
       const w = box.clientWidth;
       if (w === this.width) return;
-      this.width = w; this.cols = columnsFor(w);
-      // A window being dragged narrower should follow at once, not trail 280 ms behind.
-      box.classList.add("noanim"); window.clearTimeout(this.quiet);
-      this.quiet = window.setTimeout(() => box.classList.remove("noanim"), 160);
+      const win = window.innerWidth, beside = win === this.win && Math.abs(w - this.width) > PANEL_MIN;
+      this.width = w; this.cols = columnsFor(w); this.win = win;
+      // A window being dragged narrower should follow at once, not trail 280 ms behind. The widget catalog coming in beside the
+      // grid, or leaving, is one step: the tiles glide to their new places.
+      if (!beside || reducedMotion()) {
+        box.classList.add("noanim"); window.clearTimeout(this.quiet);
+        this.quiet = window.setTimeout(() => box.classList.remove("noanim"), 160);
+      }
       this.layout();
     });
     this.ro.observe(box);
@@ -140,9 +153,13 @@ export class GridCtl {
     if (this.phantom) list.splice(Math.min(this.phantom.index, list.length), 0, { id: PHANTOM, size: this.phantom.size });
     const { placed, rows, from } = packBand(list, this.cols, this.band);
     const lower = from ? BAND_GAP : 0;
+    // The greeting fills its row, so what makes it taller moves every row below it down by as much.
+    const tall = this.day ? placed.find((p) => { const i = by.get(p.id); return !!i && isLow(i) && this.sizeOf(i) === "xl"; }) : undefined;
+    const more = tall ? Math.round((DAY_H * m.rowH) / ROW_H) : 0;
     for (const p of placed) {
       const r = rectOf(p, m);
       if (lower && p.row >= from) r.y += lower;
+      if (tall && p === tall) r.h += more; else if (tall && p.row > tall.row) r.y += more;
       if (p.id === PHANTOM) { this.showSlot(r); continue; }
       this.rects.set(p.id, r);
       if (p.id === skip) continue;
@@ -155,9 +172,9 @@ export class GridCtl {
       el.dataset.size = this.sizeOf(by.get(p.id)!);
       if (fresh) { void el.offsetWidth; el.style.transition = ""; el.dataset.placed = "1"; }
     }
-    box.style.height = `${totalHeight(rows, m) + lower}px`;
+    box.style.height = `${totalHeight(rows, m) + lower + more}px`;
     box.toggleAttribute("data-band", lower > 0);
-    if (lower) box.style.setProperty("--band-y", `${totalHeight(from, m) + (GAP + BAND_GAP) / 2}px`);
+    if (lower) box.style.setProperty("--band-y", `${totalHeight(from, m) + (GAP + BAND_GAP) / 2 + (tall && tall.row < from ? more : 0)}px`);
   }
 
   private rectList(order: string[]): Rect[] { return order.map((id) => this.rects.get(id)!); }

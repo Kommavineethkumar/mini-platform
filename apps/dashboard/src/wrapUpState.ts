@@ -152,19 +152,20 @@ export class WrapUp {
   private tasks(): Promise<unknown> { return this.store.readOther("teamboard.tasks.list.v1", { limit: TASKS_ASKED, ...(this.personal() ? {} : { assignee: "me" }) }); }
   private decl(app: string, widget?: string) { return this.store.decls.peek().find((w) => w.appId === app && (!widget || w.id === widget)); }
 
-  /** What was picked for today, which of today's times are over, which to-dos in Notes were for today, and what this Board can do. A missing or odd answer says nothing. */
-  private async plan(): Promise<Pick<WrapInput, "picks" | "passed" | "canPick" | "fixed" | "dated">> {
-    const { store } = this, all = await store.host.actions().catch(() => null), ids = new Set(all?.map((a) => a.id));
+  /** What was picked for today, which of today's times are over and which are to come, which to-dos in Notes were for today, and what this Board can do. A missing or odd answer says nothing. */
+  private async plan(): Promise<Pick<WrapInput, "picks" | "passed" | "day" | "canPick" | "fixed" | "dated">> {
+    const { store } = this, all = await store.host.actions({ ids: [DATED_TODOS, PLANNED_TODAY, PICK_TASKS, UPDATE_TASK], apps: [TEAMBOARD_APP, CHECKIN_APP] }).catch(() => null), ids = new Set(all?.map((a) => a.id));
     if (!this.gone) this.canCheckin.value = !!all?.some((a) => a.appId === CHECKIN_APP);
     const now = this.now(), first = new Date(now); first.setHours(12, 0, 0, 0); first.setDate(first.getDate() - TODO_DAYS);
     const todos = this.decl(NOTES_APP, "todos") && ids.has(DATED_TODOS) ? store.readOther(DATED_TODOS, { today: dayOf(now), from: dayOf(first.getTime()), to: dayOf(now) }).catch(() => null) : null;
     if (!this.decl(TEAMBOARD_APP)) return { dated: await todos };
-    const [dated, picks, passed] = await Promise.all([
+    const [dated, picks, passed, day] = await Promise.all([
       todos,
       store.readOther("teamboard.today.list.v1", {}).catch(() => null),
       ids.has(PLANNED_TODAY) ? store.readOther(PLANNED_TODAY, {}).catch(() => null) : null,
+      this.decl(SCHEDULE_APP) ? store.readDay({ from: dayOf(now), to: dayOf(now), limit: 100 }) : null,
     ]);
-    return { dated, picks, passed: plannedOf(passed, this.now()), canPick: ids.has(PICK_TASKS), fixed: !!all?.length && !ids.has(UPDATE_TASK) };
+    return { dated, picks, day, passed: plannedOf(passed, this.now()), canPick: ids.has(PICK_TASKS), fixed: !!all?.length && !ids.has(UPDATE_TASK) };
   }
   /** The days the person works, where they set their own hours in Schedule (Labs): what is carried goes to the next of them. */
   private workingDays(now: number): Promise<WorkingDays> {
@@ -189,7 +190,7 @@ export class WrapUp {
       this.saw(got.board, day);
       this.input.value = {
         requests: got.requests !== undefined ? got.requests : had?.requests ?? null, runs: src("runs"), focus: src("focus"), notes: src("notes"), board: src("board"), schedule: src("schedule"),
-        dated: "dated" in got ? got.dated : had?.dated,
+        dated: "dated" in got ? got.dated : had?.dated, day: "day" in got ? got.day : had?.day,
         picks: "picks" in got ? got.picks : had?.picks, passed: got.passed ?? had?.passed ?? [], canPick: got.canPick ?? had?.canPick ?? false, fixed: got.fixed ?? had?.fixed ?? false,
         ...(got.next ?? had?.next ? { next: got.next ?? had?.next } : {}),
       };
@@ -274,7 +275,8 @@ export class WrapUp {
     this.told.value = null;
     this.running.value = { what: "settle", at: 0, of: steps.length, asking: false };
     const end = await runSettle(steps, this.board(), (m) => this.keep(day, (d) => addMoved(d, m), key), (at, of) => { this.running.value = { what: "settle", at, of, asking: false }; });
-    const left = steps.filter((s) => s.kind === "leave").map((s) => s.id);
+    // One that only waits for its time today was not decided: it is asked about again once that is over.
+    const left = steps.filter((s) => s.kind === "leave" && !s.waits).map((s) => s.id);
     if (left.length && !end.stopped) this.keep(day, (d) => ({ ...d, left: [...new Set([...d.left, ...left])] }), key);
     await this.finish(end, end.notes.length && !end.stopped && !undoable(dayIn(this.carried.peek(), day)).length ? "Nothing was changed." : "", key);
   }

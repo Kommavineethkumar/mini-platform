@@ -2,7 +2,8 @@
 // that says who was asked, what each person said about which revision, and where a person gives their own answer. Fetched with
 // the switch on, for a review of the project in front.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { Button, Icon, LinkButton, peerHue, peerShape } from "@mini/kit";
+import { Button, Icon, LinkButton, peerHue, peerShape, useListMotion, useMakesRoom } from "@mini/kit";
+import { mini } from "@mini/sdk";
 import { useSteady } from "../live/panelHooks";
 import { didReview } from "../live/useSharedReview";
 import type { Note, ReviewClient, ReviewView } from "../review";
@@ -41,6 +42,7 @@ export function Looks(p: LooksProps) {
   const [asking, setAsking] = useState(false);
   /** The line being written, or null. One begun for an earlier revision and never changed was only a look at the old answer. */
   const line = p.draft && (p.draft.rev === review.latestRevision || lineUnsent(p.draft)) ? p.draft.text : null;
+  const lost = lineUnsent(p.draft) ? p.draft?.text.trim() : "";
   /** The form was asked for just now: only then does it take the keyboard. */
   const opened = useRef(false);
   const [error, setError] = useState("");
@@ -56,6 +58,13 @@ export function Looks(p: LooksProps) {
   const answers = useRef<HTMLDivElement>(null), draft = useRef(p.draft);
   draft.current = p.draft;
   const [done, setDone] = useState(0);
+  const mine = round && [...round.people.flatMap((x) => x.look ?? []), ...looks.others].find((l) => l.id === room?.me.id);
+  // Asking puts the list there, an answer makes its row longer and changes what can be pressed next, and the form for what needs
+  // changing opens in their place: what is under each follows. A teammate's answer is simply there.
+  const list = useRef<HTMLUListElement>(null);
+  useMakesRoom(root, round ? "round" : "", ":scope > :is(.look-sum, .look-list)");
+  useListMotion(list, round?.people.map((x) => x.id) ?? [], { layout: round?.people.map((x) => `${x.look?.says}${x.look?.line}`).join() ?? "", selector: ":scope > .look-row" });
+  useMakesRoom(answers, line !== null ? "form" : `acts ${mine?.says}`, ":scope > :is(.look-form, .look-acts)");
   const finished = () => setDone((n) => n + 1);
   useLayoutEffect(() => {
     const doc = root.current?.ownerDocument;
@@ -67,21 +76,23 @@ export function Looks(p: LooksProps) {
   if (!room || !looks) return null;
   const { me } = room, may = review.canRevise, latest = review.latestRevision;
   if (!round && !may) return null;
-  const send: typeof room.send = async (op) => {
-    if (busy.current) return;
+  /** False when an earlier press is still on its way: this one was not sent, and nothing may act as if it was. */
+  const send = async (op: Parameters<typeof room.send>[0]): Promise<boolean> => {
+    if (busy.current) return false;
     busy.current = true;
     setError("");
-    try { await room.send(op); }
+    try { await room.send(op); return true; }
     catch (e) { setError(why(e)); throw e; }
     finally { busy.current = false; finished(); }
   };
   const answer = (s: Says | null, words = "") => {
-    const hash = facts.hashes?.get(latest);
+    const hash = facts.hashes?.get(latest), had = draft.current;
     if (s && !hash) return Promise.resolve();
-    return send((entries) => answerOp(entries, me, review.id, latest, s && hash ? { hash, says: s, line: words } : null)).then(() => {
-      // Typed on while the answer was on its way: those words are not sent yet, and stay.
-      if (s !== "changes" || (draft.current?.text ?? words) === words) p.onDraft(null);
-      else if (draft.current) p.onDraft({ ...draft.current, was: words, rev: latest });
+    return send((entries) => answerOp(entries, me, review.id, latest, s && hash ? { hash, says: s, line: words } : null)).then((sent) => {
+      if (!sent) return;
+      // Typed on, or begun, while the answer was on its way: those words are not sent yet, and stay.
+      if (s === "changes" ? (draft.current?.text ?? words) === words : draft.current === had) p.onDraft(null);
+      else if (s === "changes" && draft.current) p.onDraft({ ...draft.current, was: words, rev: latest });
       finished();
       if (here.current) didReview(s === "good" ? "said it looks good" : s ? "said it needs changes" : "took back an answer");
     }, () => {});
@@ -89,7 +100,6 @@ export function Looks(p: LooksProps) {
 
   const t = round && tally(round), day = round ? roundDay(round, today) : "";
   const asked = !!round?.people.some((x) => x.id === me.id);
-  const mine = round && [...round.people.flatMap((x) => x.look ?? []), ...looks.others].find((l) => l.id === me.id);
   const mayAnswer = !!round && !round.closed && room.canWrite && (asked || !!mine || (round.by !== me.id && !facts.sharers.has(me.id)));
   const words = (l: Look | undefined, name: string, id: string) => {
     const notes = l ? p.view.comments.filter((n) => n.author.id === id && n.revision === l.rev) : [], [firstNote] = notes;
@@ -117,12 +127,12 @@ export function Looks(p: LooksProps) {
           <p class="look-sum" role="status"><b>{says}.</b>{day && <> <span class="look-day" data-late={overdue(round.day, today) || undefined}>{overdue(round.day, today) && <Icon name="warn" size={12} />}{day}.</span></>}</p>
           <p class="note-status">{round.closed ? `Closed by ${round.by === me.id ? "you" : round.byName}, for revision ${round.rev}.` : `Asked by ${round.by === me.id ? "you" : round.byName}, for revision ${round.rev}.`}</p>
           {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
-          <ul role="list" class="look-list" aria-label="Asked to look">{round.people.map(row)}</ul>
+          <ul ref={list} role="list" class="look-list" aria-label="Asked to look">{round.people.map(row)}</ul>
           {/* biome-ignore lint/a11y/noRedundantRoles: as above */}
           {looks.others.length > 0 && <><p class="note-status">Also looked, without being asked:</p><ul role="list" class="look-list" aria-label="Also looked">{looks.others.map((l) => row({ ...l, look: l }))}</ul></>}
         </>
       ) : room.state === "live" && <p class="note-status">Nobody has been asked to look yet.</p>}
-      {room.state === "away" && <p class="note-status" role="status">{round ? "Not connected right now. This is what your Mini saw last." : "Reader cannot tell right now who has looked. It tries again by itself."}</p>}
+      {room.state === "away" && <p class="note-status" role="status">{round ? "You are offline. This is what your Mini saw last." : "Reader cannot tell right now who has looked. It tries again by itself."}</p>}
       {round && !round.closed && room.state === "live" && room.onlyLooks && <p class="note-status">You can see the answers here, but not give one.</p>}
 
       {mayAnswer && (p.revision !== latest
@@ -141,6 +151,18 @@ export function Looks(p: LooksProps) {
             )}
           </div>
         ))}
+
+      {/* The round was closed while its answer was being written: the words are shown until the person is done with them. */}
+      {round?.closed && lost && (
+        <div class="look-mine">
+          <p class="note-status" role="status">Your answer was not sent, because this round was closed:</p>
+          <p class="look-line">{lost}</p>
+          <div class="look-acts">
+            <Button size="sm" icon="copy" onClick={() => void navigator.clipboard.writeText(lost).then(() => mini.ui.toast("Copied"), () => mini.ui.toastError("This could not be copied. Select the words and copy them."))}>Copy</Button>
+            <LinkButton size="inline" onClick={() => { p.onDraft(null); finished(); }}>Put away</LinkButton>
+          </div>
+        </div>
+      )}
 
       {may && room.canWrite && (
         <div class="look-acts">

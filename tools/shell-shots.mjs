@@ -15,6 +15,9 @@ import { createRequire } from "node:module";
 import { chromium } from "playwright-core";
 import { chromePath } from "./chrome-path.mjs";
 
+/** The words a person sees in a place on the page. */
+const words = (place, options) => place.innerText(options);
+
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 // fflate is a devDependency of @mini/sdk: resolve it from there (as tools/pack-apps.mjs does).
 const { zipSync, unzipSync } = createRequire(join(root, "sdk/js/package.json"))("fflate");
@@ -113,6 +116,15 @@ try {
   page.on("close", () => gone("page closed"));
   browser.on("disconnected", () => gone("browser disconnected"));
   const snap = async (name) => { await sleep(500); await page.screenshot({ path: join(SHOTS, `${name}.png`) }); console.log(`      shot ${name}.png`); };
+  // A gallery card with one place to go names it on its button; with more, Add opens a menu of them. The places it offers, with the menu
+  // left open, and one of them pressed.
+  const cardPlaces = async (key) => {
+    const card = page.locator(`.wg-card[data-widget="${key}"]`), menu = card.locator('button[aria-haspopup="menu"][aria-label^="Add "]');
+    if (!(await menu.count())) return card.getByRole("button", { name: /^(Add to |Keep on )/ });
+    await menu.click();
+    return page.getByRole("menuitem");
+  };
+  const addWidgetTo = async (key, place) => { await (await cardPlaces(key)).filter({ hasText: place }).click(); };
   const openCore = async (viewId, params) => { await api("POST", "/api/v1/views/open", { appId: "core", viewId, params }); await sleep(700); };
 
   // LOOK=liquid runs the same pass under Liquid Glass. A browser has no native glass layer, so the page is told
@@ -143,7 +155,7 @@ try {
   const frames = page.frames().filter((f) => f.url().includes("/apps/dev.mini.notes/"));
   check(frames.length > 0, "Notes opens in a sandboxed iframe");
   if (frames[0]) {
-    const txt = await frames[0].evaluate(() => document.body.innerText).catch(() => "");
+    const txt = await words(frames[0].locator("body")).catch(() => "");
     check(txt.includes("Launch checklist"), "Notes shows the notes created through the worker", txt.slice(0, 200));
   }
   await snap("02-notes");
@@ -232,7 +244,6 @@ try {
     await snap("05a-sidebar-all-pinned");
     await allApps.click();
     await page.waitForSelector('[role="dialog"][aria-label="All apps"]');
-    const rows = () => page.locator(".lc-panel .lc-body .lc-row").count();
     const names = () => page.locator('.lc-panel section[aria-labelledby="lc-all"] .lc-n').allInnerTexts();
     const listed = await names();
     check(listed.length === installed, `the launcher lists every installed app (${installed})`, listed);
@@ -249,7 +260,7 @@ try {
     // Search is fuzzy and covers every app.
     await page.fill('.lc-panel input[aria-label="Search apps"]', "trml");
     await page.waitForTimeout(150);
-    check((await page.locator(".lc-panel .lc-n").first().innerText()) === "Terminal", "searching \"trml\" ranks Terminal first (fuzzy)", await page.locator(".lc-panel .lc-n").allInnerTexts());
+    check((await words(page.locator(".lc-panel .lc-n").first())) === "Terminal", "searching \"trml\" ranks Terminal first (fuzzy)", await page.locator(".lc-panel .lc-n").allInnerTexts());
     await page.fill('.lc-panel input[aria-label="Search apps"]', "");
     await page.keyboard.press("Escape");
     await page.waitForSelector(".lc-panel", { state: "detached" });
@@ -277,7 +288,7 @@ try {
     await snap("17b-palette-open-app");
     await page.keyboard.type("edit");
     await page.waitForTimeout(200);
-    check((await page.locator('.palette [role="option"] .a').first().innerText()) === "Editor", "and its fuzzy search finds an unpinned app");
+    check((await words(page.locator('.palette [role="option"] .a').first())) === "Editor", "and its fuzzy search finds an unpinned app");
     await page.keyboard.press("Escape");
     // Pin one back so the rest of the run looks as before.
     await page.keyboard.press("ControlOrMeta+Shift+A");
@@ -298,7 +309,7 @@ try {
   await page.getByRole("button", { name: "Install Agent", exact: true }).click();
   await page.getByRole("button", { name: "Continue" }).click();
   await page.getByText("Review install").waitFor({ timeout: 8000 });
-  const reviewText = await page.locator('[role="dialog"]').innerText().catch(() => "");
+  const reviewText = await words(page.locator('[role="dialog"]')).catch(() => "");
   check(/Agent/.test(reviewText) && /permissions/i.test(reviewText), "the install review names the app and lists its permissions", reviewText.slice(0, 300));
   await snap("05b-install-review");
   await page.getByRole("button", { name: /^Install( and allow)?$/ }).click();
@@ -357,11 +368,11 @@ try {
     // Its "System use" widget lands on the sidebar's widget shelf on install, with a usage line such as
     // "Mini: 12% CPU · 214 MB memory", looked at by the shell through the host. (It used to be a status at the sidebar footer.)
     await page.waitForFunction(() => /System use/i.test(document.querySelector("aside.sidebar")?.textContent ?? ""), null, { timeout: 15000 }).catch(() => {});
-    const own = await page.locator("aside.sidebar").innerText();
+    const own = await words(page.locator("aside.sidebar"));
     check(/System use/i.test(own), "System Monitor's widget is on the sidebar's widget shelf", own.slice(0, 400));
     const usage = /\d+(\.\d+)?% CPU · [\d.]+ (MB|GB) memory/;
     await page.waitForFunction((src) => new RegExp(src).test(document.querySelector("aside.sidebar")?.textContent ?? ""), usage.source, { timeout: 15000 }).catch(() => {});
-    const rows = await page.locator("aside.sidebar").innerText();
+    const rows = await words(page.locator("aside.sidebar"));
     check(usage.test(rows), "System Monitor's sidebar widget shows processor and memory use", rows.slice(0, 400));
     await snap("12f-sidebar-system-monitor");
     await openCore("settings", { section: "diagnostics" });
@@ -369,7 +380,7 @@ try {
     // The System Monitor page inside Settings is the app's own view in a `settings-page` slot: it must finish its handshake and draw.
     const sysFrameText = async () => (await page.frames().find((f) => f.url().includes("/apps/dev.mini.sysmon/") && f !== page.mainFrame())?.evaluate(() => document.body.innerText).catch(() => "")) ?? "";
     for (let i = 0; i < 40 && !/Processor/i.test(await sysFrameText()); i++) await sleep(250);
-    const diag = await page.locator("main, .settings, body").first().innerText();
+    const diag = await words(page.locator("main, .settings, body").first());
     check(/log/i.test(diag), "Settings → Diagnostics shows the log actions", diag.slice(0, 300));
     check(!/invalid init|did not answer/i.test(diag), "the System Monitor settings page loads without a handshake error", diag.slice(0, 300));
     check(/Processor/i.test(await sysFrameText()), "the System Monitor settings page draws its charts inside Settings", (await sysFrameText()).slice(0, 200));
@@ -379,7 +390,7 @@ try {
     await page.waitForSelector('[data-testid="surface-picker"]', { timeout: 8000 }).catch(() => {});
     await page.locator('[data-testid="surface-picker"]').scrollIntoViewIfNeeded().catch(() => {});
     await sleep(300);
-    const picker = await page.locator('[data-testid="surface-picker"]').innerText().catch(() => "");
+    const picker = await words(page.locator('[data-testid="surface-picker"]')).catch(() => "");
     check(/Diagnostics/.test(picker) && /Settings/.test(picker), "the surface picker lists System Monitor's Settings page", picker.slice(0, 300));
     await snap("12h-surface-picker");
   }
@@ -526,7 +537,7 @@ try {
     };
     const old = await publish("0.9.0");
     check(old.status === 200, "publish the older Stopwatch (0.9.0) to the portal", old);
-    let r = await install(FIXTURE, accountId);
+    const r = await install(FIXTURE, accountId);
     check(r.body?.status === "installed", "install the older Stopwatch from the portal", r.body);
     const newer = await publish("1.0.0");
     check(newer.status === 200, "publish the newer Stopwatch (1.0.0) to the same portal", newer);
@@ -605,19 +616,19 @@ try {
     const have = (k) => keys.includes(k);
     check(have("dev.mini.notes/recent") && have("dev.mini.terminal/sessions") && have("dev.mini.dashboard/activity"), "the gallery lists the widgets of three installed apps", keys);
     check(!!only && keys.some((k) => k.startsWith(only.packageId + "/")), "and a widget of an app that is not installed, with its preview", { only: only?.packageId, keys });
-    const prevText = await page.locator('.wg-card[data-widget^="' + (only?.packageId ?? "none") + '/"] .wg-pv').first().innerText().catch(() => "");
+    const prevText = await words(page.locator('.wg-card[data-widget^="' + (only?.packageId ?? "none") + '/"] .wg-pv').first()).catch(() => "");
     check(prevText.trim().length > 0 && !/No preview/.test(prevText), "the preview of the uninstalled app's widget is drawn", prevText);
     check((await page.locator('.wg-card iframe').count()) === 0, "the gallery opens no iframe");
     await snap("34-widget-gallery");
     // Add Recent notes and Running sessions to the sidebar.
-    await page.locator('.wg-card[data-widget="dev.mini.notes/recent"] button', { hasText: "Add to sidebar" }).click();
-    await page.locator('.wg-card[data-widget="dev.mini.terminal/sessions"] button', { hasText: "Add to sidebar" }).click();
+    await addWidgetTo("dev.mini.notes/recent", "Add to sidebar");
+    await addWidgetTo("dev.mini.terminal/sessions", "Add to sidebar");
     await page.waitForSelector('.sb-widgets .sw[data-widget="dev.mini.notes/recent"]', { timeout: 8000 }).catch(() => {});
     // A sidebar widget is one row until it is opened; its rows are inside.
     const notesRow = page.locator('.sb-widgets .sw[data-widget="dev.mini.notes/recent"] .sw-title');
     if ((await notesRow.getAttribute("aria-expanded").catch(() => null)) === "false") await notesRow.click();
     await page.waitForFunction(() => /Launch checklist|Ideas|Groceries/.test(document.querySelector('.sw[data-widget="dev.mini.notes/recent"]')?.textContent ?? ""), null, { timeout: 12000 }).catch(() => {});
-    const sw = await page.locator(".sb-widgets").innerText().catch(() => "");
+    const sw = await words(page.locator(".sb-widgets")).catch(() => "");
     check(/Launch checklist|Ideas|Groceries/.test(sw), "a widget in the sidebar shows real data from its app", sw.slice(0, 300));
     // System Monitor's System use is there from the start; these two join it.
     check((await page.locator(".sb-widgets .sw").count()) === 3 && (await page.locator(".sb-widgets iframe").count()) === 0, "the two added widgets join System use in the sidebar, no iframe among them");
@@ -628,7 +639,7 @@ try {
     // A widget goes onto the Dashboard from the gallery; a pinned action is a tile of its own.
     await openCore("widgets");
     await page.waitForSelector(".wg-card", { timeout: 8000 });
-    await page.locator('.wg-card[data-widget="dev.mini.terminal/sessions"] button', { hasText: "Add to Dashboard" }).click();
+    await addWidgetTo("dev.mini.terminal/sessions", "Add to Dashboard");
     const nl = (await api("POST", "/api/v1/actions/invoke", { action: "notes.list.v1", input: {} })).body?.output;
     const target = (nl?.notes ?? nl ?? [])[0];
     const pin = await api("POST", "/api/v1/actions/invoke", { action: "dashboard.tile.add.v1", input: { kind: "action", app: "dev.mini.notes", action: "notes.create.v1", label: "Quick note", input: { text: "Pinned from the Dashboard" } } });
@@ -640,7 +651,7 @@ try {
     if (df2) {
       await df2.locator('button[aria-label="Refresh all widgets"]').click().catch(() => {});
       await df2.waitForSelector('.act-tile', { timeout: 10000 }).catch(() => {});
-      const t = await df2.evaluate(() => document.body.innerText).catch(() => "");
+      const t = await words(df2.locator("body")).catch(() => "");
       check(/Quick note/.test(t) && /Delete first note/.test(t) && /Running sessions/.test(t), "the Dashboard shows the queued action tiles and the widget", t.slice(0, 400));
       const count = async () => { const r = (await api("POST", "/api/v1/actions/invoke", { action: "notes.list.v1", input: {} })).body?.output; return (r?.notes ?? r ?? []).length; };
       const before = await count();
@@ -658,7 +669,7 @@ try {
     // A widget whose app is switched off keeps its place and says so.
     await api("POST", "/api/v1/apps/dev.mini.terminal/disable");
     await sleep(1500);
-    const off = await page.locator('.sw[data-widget="dev.mini.terminal/sessions"]').innerText().catch(() => "");
+    const off = await words(page.locator('.sw[data-widget="dev.mini.terminal/sessions"]')).catch(() => "");
     check(/Terminal is off/.test(off), "a sidebar widget of a switched-off app stays and says so", off);
     await api("POST", "/api/v1/apps/dev.mini.terminal/enable");
     await sleep(800);
@@ -668,13 +679,14 @@ try {
   {
     await openCore("widgets");
     await page.waitForSelector('.wg-card[data-widget="dev.mini.sysmon/summary"]', { timeout: 8000 }).catch(() => {});
-    const add = page.locator('.wg-card[data-widget="dev.mini.sysmon/summary"] button', { hasText: "Add to top bar" });
-    check((await add.count()) === 1, "the gallery offers Add to top bar for a widget that declares the top bar");
-    check((await page.locator('.wg-card[data-widget="dev.mini.notes/recent"] button', { hasText: "Add to top bar" }).count()) === 0, "and not for a widget that does not");
+    check((await (await cardPlaces("dev.mini.notes/recent")).filter({ hasText: "Add to top bar" }).count()) === 0, "the gallery does not offer Add to top bar for a widget that does not declare the top bar");
+    await page.keyboard.press("Escape");
+    const add = (await cardPlaces("dev.mini.sysmon/summary")).filter({ hasText: "Add to top bar" });
+    check((await add.count()) === 1, "and does for one that declares it");
     await add.click();
     const chip = page.locator('[data-testid="topbar-widgets"] button[data-tbwg]');
     await page.waitForFunction(() => /CPU \d/.test(document.querySelector('[data-testid="topbar-widgets"]')?.textContent ?? ""), null, { timeout: 15000 }).catch(() => {});
-    const chipText = (await chip.first().innerText().catch(() => "")).trim();
+    const chipText = (await words(chip.first()).catch(() => "")).trim();
     check(/^CPU \d/.test(chipText) && chipText.length <= 24, "the top bar shows the System use widget as a short glance next to the strip", chipText);
     check((await page.locator('[data-testid="topbar-widgets"] iframe').count()) === 0, "the top bar widget opens no frame");
     await page.click('button.app-btn[aria-label="Notes"]');
@@ -689,7 +701,7 @@ try {
     // Presenting: still only the glance (a widget with no privacy is private; the chip never shows more than a glance anyway).
     await setPresentingUi(page, true);
     await sleep(500);
-    check(/^CPU \d/.test((await chip.first().innerText().catch(() => "")).trim()) && !/memory|MB/.test(await page.locator('[data-testid="topbar-widgets"]').innerText()), "while presenting the chip is still the glance and nothing more");
+    check(/^CPU \d/.test((await words(chip.first()).catch(() => "")).trim()) && !/memory|MB/.test(await words(page.locator('[data-testid="topbar-widgets"]'))), "while presenting the chip is still the glance and nothing more");
     await setPresentingUi(page, false);
     await sleep(400);
   }
@@ -704,7 +716,7 @@ try {
     for (let i = 0; i < 40 && !dp; i++) { await sleep(250); dp = page.frames().filter((f) => f.url().includes("/apps/dev.mini.dashboard/")).pop(); }
     check(!!dp, "the Dashboard is open for the Presenting check");
     if (dp) {
-      const body = () => dp.evaluate(() => document.body.innerText).catch(() => "");
+      const body = () => words(dp.locator("body")).catch(() => "");
       const notes = /Launch checklist|Ideas|Groceries/;
       await dp.locator('button[aria-label="Refresh all widgets"]').click().catch(() => {});
       for (let i = 0; i < 12 && !notes.test(await body()); i++) await sleep(250);
@@ -763,7 +775,7 @@ try {
     check(!!dsh, "the Dashboard is open for the Suggested shelf");
     if (dsh) {
       await dsh.waitForSelector('[data-testid="suggested-shelf"]', { timeout: 20000 }).catch(() => {});
-      const dtxt = await dsh.locator('[data-testid="suggested-shelf"]').innerText().catch(() => "");
+      const dtxt = await words(dsh.locator('[data-testid="suggested-shelf"]')).catch(() => "");
       check(/Suggested/.test(dtxt) && /Build a widget for this\?/.test(dtxt), "the Dashboard has a Suggested shelf", dtxt.slice(0, 300));
       check(/You use "[^"]+" often/.test(dtxt) && /Browser/.test(dtxt), "with Mini's own suggestion from usage (counts only)", dtxt.slice(0, 500));
       check(!/Add the Pinned notes widget/.test(dtxt), "and no suggestion for a widget the Dashboard already has", dtxt.slice(0, 300));
@@ -784,7 +796,7 @@ try {
     // Build one: the Builder is not built yet, so the closest real path opens with the app and the action filled in.
     await page.locator('[data-suggestion^="usage:build:dev.mini.browser"] button', { hasText: "Build one" }).click();
     await page.waitForSelector('[data-testid="builder-prefill"]', { timeout: 8000 }).catch(() => {});
-    const bt = await page.locator('[data-testid="builder-prefill"]').innerText().catch(() => "");
+    const bt = await words(page.locator('[data-testid="builder-prefill"]')).catch(() => "");
     check(/Browser/.test(bt) && /browser\.read\.v1/.test(bt) && /mini app new browser-read-widget --kind app --surfaces widget/.test(bt), "Build one opens the Builder path with the app and the action prefilled", bt);
     await snap("40-build-one");
     await page.keyboard.press("Escape");
@@ -795,7 +807,7 @@ try {
     check((await page.locator('[data-suggestion^="usage:add:dev.mini.dashboard"]').count()) === 0, "Not now takes the card off the shelf");
 
     // Presenting: the shelf goes away, and so do the words in the sidebar rows.
-    const side = () => page.locator("aside.sidebar").innerText();
+    const side = () => words(page.locator("aside.sidebar"));
     await setPresentingUi(page, true);
     await sleep(900);
     check((await page.locator('[data-testid="suggested-shelf"]').count()) === 0, "no suggestion shows while Presenting");
@@ -831,7 +843,7 @@ try {
     await island.click();
     await page.waitForSelector(".island-card", { timeout: 5000 }).catch(() => {});
     const card = page.locator(".island-card");
-    const cardText = await card.innerText().catch(() => "");
+    const cardText = await words(card).catch(() => "");
     check(/zsh · work ended/.test(cardText) && /Exit code 1/.test(cardText) && /Ran for/.test(cardText), "the card shows the title, subtitle and rows", cardText.slice(0, 300));
     const tab = card.locator("button", { hasText: "New tab" });
     check((await tab.count()) === 1 && (await tab.isDisabled()) === false, "its New tab button is active for the person alone");
@@ -840,14 +852,14 @@ try {
     // Presenting: the same card says only that there is one, and its button is off. The band keeps its short glance text.
     await api("PUT", "/api/v1/settings", { "privacy.presenting": true });
     await page.waitForFunction(() => /Details hidden/.test(document.querySelector(".island-card")?.innerText ?? ""), null, { timeout: 8000 }).catch(() => {});
-    const hiddenText = await card.innerText().catch(() => "");
+    const hiddenText = await words(card).catch(() => "");
     check(/Details hidden/.test(hiddenText) && !/zsh|work|Exit code|Ran for/.test(hiddenText), "Presenting: the card says Details hidden and holds no title, subtitle or rows", hiddenText.slice(0, 300));
     check(await tab.isDisabled().catch(() => false), "Presenting: the button on a hidden card is off");
     check(!/zsh/.test(await label()), "Presenting: the island's own label holds no private words", await label());
     await snap("51-proactive-redacted");
     await api("PUT", "/api/v1/settings", { "privacy.presenting": false });
     await page.waitForFunction(() => /zsh · work ended/.test(document.querySelector(".island-card")?.innerText ?? ""), null, { timeout: 8000 }).catch(() => {});
-    check(/zsh · work ended/.test(await card.innerText().catch(() => "")), "Presenting off: the card is whole again");
+    check(/zsh · work ended/.test(await words(card).catch(() => "")), "Presenting off: the card is whole again");
     await page.keyboard.press("Escape");
     await sleep(300);
 
@@ -878,7 +890,7 @@ try {
     await openCore("settings", { section: "notifications" });
     const alertsCard = page.locator('[data-testid="topbar-alerts"]');
     await alertsCard.waitFor({ timeout: 8000 }).catch(() => {});
-    const alertsText = await alertsCard.innerText().catch(() => "");
+    const alertsText = await words(alertsCard).catch(() => "");
     check(/What each app may show/.test(alertsText) && /Terminal/.test(alertsText) && (await page.locator('[data-setting="dnd"]').count()) === 1, "Settings > Notifications has Do Not Disturb, and each app with a switch for its top bar alerts", alertsText.slice(0, 300));
     await snap("53-proactive-settings");
   }
@@ -908,7 +920,7 @@ try {
   if (hadWidgets) {
     check(await page.locator('[data-testid="lock-widgets"]').count() === 1, "the lock screen shows the widgets, reduced");
     check(await page.locator('[data-testid="lock-widgets"] button, [data-testid="lock-widgets"] a').count() === 0, "widget actions are inactive on the lock screen");
-    check(!/Launch checklist|Ideas|Groceries|private details/.test(await page.locator('[data-testid="lock-widgets"]').innerText()), "no private text in the lock screen's widgets");
+    check(!/Launch checklist|Ideas|Groceries|private details/.test(await words(page.locator('[data-testid="lock-widgets"]'))), "no private text in the lock screen's widgets");
   }
   // Everything but the lock screen is inert under it: what a person (or a screen share) can see and reach is the lock screen alone.
   const lockedText = await page.evaluate(() => [...document.body.children].filter((e) => !e.hasAttribute("inert")).map((e) => e.innerText ?? "").join("\n"));

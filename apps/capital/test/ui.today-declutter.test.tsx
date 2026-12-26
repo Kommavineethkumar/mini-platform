@@ -3,13 +3,13 @@
 import { formatShortcut } from "@mini/kit";
 import { render } from "preact";
 import { act } from "preact/test-utils";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const send = vi.hoisted(() => vi.fn());
 vi.mock("@mini/sdk", () => ({
   mini: { context: { workspace: "local:one" }, intents: { send }, activeInterval: () => () => {} },
 }));
-import { categories, type Row } from "../src/core";
+import { type Row, USUAL_CATEGORY } from "../src/core";
 import { TodayView } from "../src/TodayView";
 
 const host = document.body.appendChild(document.createElement("div"));
@@ -18,7 +18,7 @@ const pad = (n: number) => String(n).padStart(2, "0");
 const day = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const view = (props: { hours?: Row[]; expectedOutput?: string; energy?: string } = {}) =>
   <TodayView closeHourId={null} hours={props.hours ?? []} act={async () => true} actAll={async () => 1} intention="" setIntention={noop}
-    expectedOutput={props.expectedOutput ?? ""} setExpected={noop} category={categories[0]} setCategory={noop}
+    expectedOutput={props.expectedOutput ?? ""} setExpected={noop} category={USUAL_CATEGORY} setCategory={noop}
     energy={props.energy ?? "Medium"} setEnergy={noop} />;
 const button = (text: string) => [...host.querySelectorAll("button")].find(b => b.textContent === text);
 const labelled = (scope: ParentNode, text: string) => [...scope.querySelectorAll("label")].find(l => l.textContent?.startsWith(text));
@@ -26,10 +26,14 @@ const sections = () => [...host.querySelectorAll("section")];
 // By its heading, not its place: between 9 and 10 the planned hour also has a card of its own above the others.
 const closeOut = () => sections().find(s => s.querySelector("h2")?.textContent === "Close out");
 
+// Late in the day the form is for tomorrow, and opens More options to say so.
+beforeEach(() => { vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(new Date(2026, 11, 24, 9, 30)); });
 afterEach(() => { render(null, host); vi.useRealTimers(); vi.clearAllMocks(); });
 
 describe("Capital Today, decluttered", () => {
   it("folds Expected output, Category, Work mode and Date under More options, and opens it with one press", async () => {
+    // In the day's last hour the next free hour is tomorrow's, and the fold opens by itself to show that date.
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 11, 24, 10, 30) });
     await act(() => render(view(), host));
     const plan = sections()[0];
     const disc = plan.querySelector<HTMLDetailsElement>("details.set-disc");
@@ -99,7 +103,7 @@ describe("Capital Today, decluttered", () => {
     if (!disc) throw new Error("Expected the close-out More options fold");
     expect(disc.open).toBe(false);
     for (const name of ["Energy", "Interruptions", "Notes", "Follow-up"]) expect(disc.contains(labelled(close, name) ?? null)).toBe(true);
-    for (const name of ["Actual activity", "Output", "Value (1–5)", "Focus (1–5)"]) expect(disc.contains(labelled(close, name) ?? null)).toBe(false);
+    for (const name of ["What happened", "Output", "Value (1–5)", "Focus (1–5)"]) expect(disc.contains(labelled(close, name) ?? null)).toBe(false);
   });
 
   it("opens the close-out fold by itself when Energy is not Medium", async () => {

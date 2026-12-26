@@ -19,10 +19,10 @@ describe("what the launcher changed", () => {
   });
   it("takes one back once, from its notice or from the list, and says so", async () => {
     let ran = 0;
-    const press = takesBack("Hid “Notes” from the launcher.", () => { ran++; }, { done: "“Notes” is in the launcher again." });
+    const press = takesBack("Hid “Notes” from the command bar.", () => { ran++; }, { done: "“Notes” is in the command bar again." });
     await launcherChanges.value[0]?.back?.();
     expect(lines()).toEqual([]);
-    expect(toasts.value.at(-1)?.text).toBe("“Notes” is in the launcher again.");
+    expect(toasts.value.at(-1)?.text).toBe("“Notes” is in the command bar again.");
     press(); await settle();
     expect(ran).toBe(1);
     expect(toasts.value.at(-1)?.text).toBe("That was taken back already.");
@@ -42,6 +42,11 @@ describe("what the launcher changed", () => {
     takesBack("Two", () => {});
     protection.value = { state: "locked" } as never;
     expect(lines()).toEqual([]);
+  });
+  it("lists one that was done in the workspace the person has left since under that workspace, not under this one", () => {
+    goTo("a"); goTo("b"); // the app answered only now
+    takesBack("Renamed “plan”", () => {}, { workspace: "a" });
+    expect(changesIn(launcherChanges.value, "b", () => true)).toEqual([]);
   });
   it("forgets those of an app that is no longer here", () => {
     apps.value = [app("files"), app("bills")] as never;

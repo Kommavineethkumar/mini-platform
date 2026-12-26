@@ -23,6 +23,9 @@ The same words go to whoever gets only the text of the answer: `mini ask`, anoth
 3. **A later look settles it.** When the item reads as asked in any later answer of that app, or a newer change replaced it, the
    doubt is taken off.
 
+4. **A call put right is no failure.** A call that was refused for its input never ran. When the agent then does the same thing with
+   the input mended, the refused try is not listed as "not done". Same thing means the same action and the same title, name, path or id.
+
 Only plain contradictions count. A date against a date, a number against a number, a name against other words. What an app reads
 in its own way ("1 week" kept as "every week", "me", "8 am") proves nothing, and nothing is said.
 

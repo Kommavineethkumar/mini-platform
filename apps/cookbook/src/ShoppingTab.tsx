@@ -43,7 +43,7 @@ export function ShoppingTab({ list, shared, trips, side, onSide, desk, onList, h
     if (!lines.length) throw new Error("There is nothing left to buy on your list.");
     const back = await shared.take(lines);
     let r: { undo?: { action: string; input: Record<string, unknown> } };
-    try { r = await call("cookbook.shopping.remove.v1", { ids: lines.map((l) => l.id) }); } catch (e) { await back(); throw e; }
+    try { r = await call("cookbook.shopping.remove.v1", { ids: lines.map((l) => l.id) }); } catch (e) { await back().catch(() => { /* what a teammate changed since stays there */ }); throw e; }
     setMoving(false);
     onSide("shared");
     await desk.refresh();
@@ -87,7 +87,7 @@ function MoveDialog({ count, shared, onMove, onClose }: { count: number; shared:
   return (
     <Dialog title="Move to the shared list" width={400} onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Moving…" disabled={!shared.live} onClick={() => void go()}>{`Move ${counted(count, "thing")}`}</BusyButton></>}>
       <div class="fields">
-        <p>{`What is still to buy moves from your list. Everyone in ${shared.place} sees it, with the amounts and the dishes and days it is for.`}</p>
+        <p data-tells>{`What is still to buy moves from your list. Everyone in ${shared.place} sees it, with the amounts and the dishes and days it is for.`}</p>
         <p class="muted">Your dishes and your plan stay with you.</p>
         {!shared.live && <p role="status">{shared.offline ? "You are offline. Move it when you are back online." : "The shared list is still opening."}</p>}
         <ErrorNote error={error} />

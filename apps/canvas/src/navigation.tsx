@@ -15,20 +15,22 @@ import { clipOps } from "./clip";
 import type { EditConfirmation } from "./edits";
 import { boardCommands, frameCommands, registerAll, type BoardActions, type PanelEntry } from "./boardCommands";
 import { CommandMenu } from "./CommandMenu";
-import { commands, pushRecent, readRecents, type Command, type CommandContext } from "./commands";
+import { aboutSelection, commands, pushRecent, readRecents, type Command, type CommandContext } from "./commands";
 import { boundsOfAll, fitViewport, type BoundsSource } from "./fit";
 import { LINK_ELSEWHERE, LINK_GONE, LINK_HELD, LINK_NO_BOARD, LINK_NO_TEAM_BOARD, encodeLink, linkIsHere, linkOfParams, linkTooMany, planLink, resolveLink, wholeBoardOf, type LinkPlace, type LinkTarget } from "./links";
 import { frameOf } from "./review";
 import { easeInOutCubic, SLIDE_EASE_MS } from "./motion";
 import { selectable } from "./layerFlags";
 import { drawnOrder, textOf, type Doc, type DocOp, type ShapeId, type Tree } from "./model";
-import { PresentMode, type PresentModeProps } from "./PresentMode";
+import { lateView } from "./late";
+import type { PresentModeProps } from "./PresentMode";
 import { slideOrder, slidesSkipped, toggleSkip, type PresentState } from "./slides";
 import { isTeamBoard } from "./teamBoards";
 import type { Tool, Viewport } from "./tools";
 import type { EaseHow } from "./useViewport";
 import "./navigation.css";
 
+const PresentMode = lateView("Presenting", () => import("./PresentMode").then((m) => m.PresentMode), (p: PresentModeProps) => p.onExit());
 const SLIDE_GLIDE: EaseHow = { ms: SLIDE_EASE_MS, curve: easeInOutCubic, keepOnPress: true };
 
 /**
@@ -84,7 +86,10 @@ export interface NavigationHost {
   inlineLinkHold?: "editing" | "saving" | "recovery" | null;
   frameName: (id: ShapeId) => string;
   toast: (text: string) => void;
+  /** Read out only, for what the board shows by itself. */
   say: (text: string) => void;
+  /** Something went as asked and nothing on the board shows it: said in sight, in passing. */
+  done: (text: string) => void;
   kv?: Kv | undefined;
   tools: readonly { value: Tool; label: string; key: string }[];
   setTool: (tool: Tool) => void;
@@ -264,7 +269,7 @@ export function useNavigation(host: NavigationHost): Navigation {
     void copyText(link, current).then((ok) => {
       if (!current()) return;
       // The frame in place of the selection is news the person must see before they send the link, so it is shown, not only announced.
-      if (ok && plan.kind !== "frame") live.current.say(copied); else live.current.toast(ok ? copied : "Couldn't copy the link.");
+      if (ok && plan.kind !== "frame") live.current.done(copied); else live.current.toast(ok ? copied : "Couldn't copy the link.");
     });
   };
   /** Into the presented view, this person's show or one they follow: what to come back to is kept once. */
@@ -375,6 +380,7 @@ export function useNavigation(host: NavigationHost): Navigation {
   ctxRef.current = ctx;
   // `registered` and the context's parts are what change which commands apply.
   const available = useMemo(() => (menuOpen ? commands.available(ctx) : []), [menuOpen, registered, host.selection, host.readOnly, doc, presenting, host.canUndo, host.canRedo, host.panels, host.overview?.on]);
+  const about = useMemo(() => (menuOpen ? aboutSelection(commands, ctx) : undefined), [available]);
 
   const run = (command: Command) => {
     if (!menu || activeMenu.current !== menu) return;
@@ -518,7 +524,8 @@ export function useNavigation(host: NavigationHost): Navigation {
     if (!followed || leader || host.boardOffline) return;
     const stillHere = live.current.peers?.some(peer => peer.session === followed.session);
     leaveRef.current();
-    live.current.say(stillHere ? `${followed.name} stopped presenting.` : `Lost contact with ${followed.name}’s presentation.`);
+    // The slides vanish at once, so why is said where it is seen.
+    if (stillHere) live.current.done(`${followed.name} stopped presenting.`); else live.current.toast(`Lost contact with ${followed.name}’s presentation.`);
   }, [followed, leader, host.boardOffline]);
   // A notice someone closed comes back the next time that person presents.
   const presentingNow = presenters.map((p) => p.session).join("\u0001");
@@ -590,7 +597,7 @@ export function useNavigation(host: NavigationHost): Navigation {
           ))}
         </ul>
       )}
-      {menuOpen && <CommandMenu commands={available} recents={recents} onRun={run} onClose={() => { if (activeMenu.current === menu) setMenuOpen(false); }} />}
+      {menuOpen && <CommandMenu commands={available} recents={recents} about={about} onRun={run} onClose={() => { if (activeMenu.current === menu) setMenuOpen(false); }} />}
     </>
   );
   return { presenting, openParams, retirePresentation, openMenu: () => setMenuOpen(true), menuOpen, canPresent: hasSlides, startPresent, overlay, copyLink, goTo, recents, runCommand };

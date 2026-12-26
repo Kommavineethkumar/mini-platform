@@ -136,8 +136,8 @@ describe("foods to leave out", () => {
     const { collabScopeKey } = await import("@mini/types"), scope = collabScopeKey("workspace", { account: "acc", workspaceId: "w1" }), at = `collab/v1/t/${scope}/eaters`;
     host.kv.set(`me:${scope}`, { v: 1, id: "u1", on: TODAY, in: "Flat 4" });
     host.kv.set(`${at}/meta`, { v: 1 });
-    host.kv.set(`${at}/e/n:u1`, { value: { name: "Asha", words: ["peanuts"] }, by: "u1", at: 1 });
-    host.kv.set(`${at}/e/n:u2`, { value: { name: "Ben", words: ["eggs"] }, by: "u2", at: 1 });
+    host.kv.set(`${at}/e/n:u1`, { value: { name: "Asha", words: ["peanuts"] }, seq: 1, by: "u1", at: 1 });
+    host.kv.set(`${at}/e/n:u2`, { value: { name: "Ben", words: ["eggs"] }, seq: 1, by: "u2", at: 1 });
     const r = await fill({ days: 2 });
     expect([r.avoid, r.planned.map((m) => m.name)]).toEqual([["peanuts"], ["Omelette"]]);
   });

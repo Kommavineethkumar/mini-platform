@@ -45,7 +45,7 @@ describe("filters and groups", () => {
     expect(ts.filter((t) => matchesField(priority, t.fields, "none")).length).toBe(1);
     expect(ts.filter((t) => matchesField(priority, t.fields, ["low", "high"]), people).length).toBe(3);
     expect(ts.filter((t) => matchesField(owner, t.fields, "priya raman", people)).length).toBe(1);
-    expect(applyFieldFilter(ts, owner, RAHUL.id, people).map((t) => t.title)).toEqual([ts[3]!.title]);
+    expect(applyFieldFilter(ts, owner, RAHUL.id, people).map((t) => t.title)).toEqual([ts[3].title]);
     expect(applyFieldFilter(ts, undefined, "x", people)).toBe(ts);
     expect(applyFieldFilter(ts, priority, "", people)).toBe(ts);
   });
@@ -58,8 +58,8 @@ describe("filters and groups", () => {
     expect(matchesField({ id: "x", name: "X", type: "text" }, { x: "Acme Corp" }, "acme")).toBe(true);
   });
   it("a filter object keyed by name, and a helpful error for unknown fields", () => {
-    expect(matchesFieldFilter(fields, ts[0]!.fields, { Priority: "High", owner: "Priya Raman" }, people)).toBe(true);
-    expect(matchesFieldFilter(fields, ts[1]!.fields, { Priority: "High" }, people)).toBe(false);
+    expect(matchesFieldFilter(fields, ts[0].fields, { Priority: "High", owner: "Priya Raman" }, people)).toBe(true);
+    expect(matchesFieldFilter(fields, ts[1].fields, { Priority: "High" }, people)).toBe(false);
     expect(() => matchesFieldFilter(fields, {}, { Sprint: "1" }, people)).toThrow(/no field "Sprint".*Priority, Story points, Owner, Customer/);
   });
   it("offers the values to filter by", () => {
@@ -71,7 +71,7 @@ describe("filters and groups", () => {
   it("groups in option order with 'No …' last", () => {
     const g = groupTasks(priority, ts, people);
     expect(g.map((x) => [x.label, x.tasks.length])).toEqual([["Low", 1], ["High", 2], ["No priority", 1]]);
-    expect(g[1]!.color).toBe("red");
+    expect(g[1].color).toBe("red");
     expect(groupTasks(owner, ts, people).map((x) => x.label)).toEqual([PRIYA.name, RAHUL.name, "No owner"]);
   });
 });
@@ -125,8 +125,8 @@ describe("board settings drafts", () => {
     };
     const c = cleanSetup(draft);
     expect(c.columns).toEqual([{ id: "todo", name: "To do" }]);
-    expect(c.fields[0]!.name).toBe("Size");
-    expect(c.fields[0]!.options!.map((o) => o.id)).toEqual(["small", "small_2", "large"]);
+    expect(c.fields[0].name).toBe("Size");
+    expect(c.fields[0].options!.map((o) => o.id)).toEqual(["small", "small_2", "large"]);
     expect(c.fields[1]).toEqual({ id: "n", name: "N", type: "text" });
     expect(c.cardFields).toEqual(["size", "n"]);
   });
@@ -161,7 +161,7 @@ describe("agent actions with fields", () => {
     expect(r.fields.map((f) => f.name)).toEqual(["Priority", "Story points", "Owner", "Customer"]);
     expect(r.fields[0]).toEqual({ id: "priority", name: "Priority", type: "select", required: false, options: [{ id: "low", label: "Low" }, { id: "high", label: "High" }] });
     expect(r.fields[1]).toMatchObject({ min: 0, max: 100 });
-    expect(r.fields[3]!.required).toBe(true);
+    expect(r.fields[3].required).toBe(true);
     expect(r.columns.length).toBe(4);
     expect(r.cardFields).toEqual(["priority", "points"]);
   });
@@ -170,7 +170,7 @@ describe("agent actions with fields", () => {
     const p = fakePortal({ fields });
     const { task } = await create({ title: "T", fields: { Priority: "high", "story points": 8, owner: "rahul", Customer: "Acme" } }, p.ctxFor());
     expect(task.fields).toEqual({ Priority: "High", "Story points": 8, Owner: RAHUL.name, Customer: "Acme" });
-    expect(p.tasks[0]!.fields).toEqual({ priority: "high", points: 8, owner: RAHUL.id, customer: "Acme" });
+    expect(p.tasks[0].fields).toEqual({ priority: "high", points: 8, owner: RAHUL.id, customer: "Acme" });
     const me = await create({ title: "M", fields: { Owner: "me", Customer: "x" } }, p.ctxFor());
     expect(me.task.fields.Owner).toBe(ME.name);
   });
@@ -181,7 +181,7 @@ describe("agent actions with fields", () => {
     await expect(create({ title: "T", fields: { Priority: "Huge", Customer: "x" } }, p.ctxFor())).rejects.toThrow(/not an option.*Low, High/);
     await expect(create({ title: "T", fields: { "Story points": 500, Customer: "x" } }, p.ctxFor())).rejects.toThrow(/between 0 and 100/);
     await expect(create({ title: "T" }, p.ctxFor())).rejects.toThrow(/Customer is required/);
-    await expect(create({ title: "T", fields: ["Priority"] as any }, p.ctxFor())).rejects.toThrow(/must be an object/);
+    await expect(create({ title: "T", fields: ["Priority"] as never }, p.ctxFor())).rejects.toThrow(/must be an object/);
     await expect(create({ title: "T", fields: { Owner: "Zed", Customer: "x" } }, p.ctxFor())).rejects.toThrow(/nobody called "Zed"/);
     expect(p.tasks).toHaveLength(0);
   });
@@ -196,7 +196,7 @@ describe("agent actions with fields", () => {
     const { task } = await create({ title: "T", fields: { Priority: "low", "Story points": 2, Customer: "Acme" } }, p.ctxFor());
     const r = await update({ id: task.id, fields: { Priority: "High", "Story points": null } }, p.ctxFor());
     expect(r.task.fields).toEqual({ Priority: "High", Customer: "Acme" });
-    expect(p.tasks[0]!.fields).toEqual({ priority: "high", customer: "Acme" });
+    expect(p.tasks[0].fields).toEqual({ priority: "high", customer: "Acme" });
     await expect(update({ id: task.id }, p.ctxFor())).rejects.toThrow(/Nothing to change.*fields/);
   });
 
@@ -207,7 +207,7 @@ describe("agent actions with fields", () => {
     await create({ title: "C", fields: { Priority: "high", Customer: "z", Owner: "priya" } }, p.ctxFor());
     const all = await list({}, p.ctxFor());
     expect(all.tasks.map((t) => t.title)).toEqual(["A", "B", "C"]);
-    expect(all.tasks[0]!.fields).toEqual({ Priority: "High", Customer: "x" });
+    expect(all.tasks[0].fields).toEqual({ Priority: "High", Customer: "x" });
     expect((await list({ fields: { Priority: "High" } }, p.ctxFor())).tasks.map((t) => t.title)).toEqual(["A", "C"]);
     expect((await list({ fields: { Priority: "High", Owner: "Priya Raman" } }, p.ctxFor())).tasks.map((t) => t.title)).toEqual(["C"]);
     expect((await list({ fields: { Owner: "none" } }, p.ctxFor())).tasks.map((t) => t.title)).toEqual(["A", "B"]);
@@ -255,9 +255,9 @@ describe("my tasks in the shell's sidebar", () => {
     ], "ws_1", "2026-11-07");
     expect(entries.map((e) => e.id)).toEqual(["a", "b", "e"]);
     expect(entries[0]).toMatchObject({ kind: "task", title: "Fix ring", subtitle: "Engineering · Doing · Due Dec 3", lastActiveAt: dueTime("2026-12-03") });
-    expect(entries[1]!.state).toEqual({ badge: "!" });
-    expect(entries[1]!.subtitle).toContain("Overdue 6 days");
-    expect(entries[2]!.subtitle).toBe("Mini 1.4 · Doing");
-    expect(entries[2]!.lastActiveAt).toBeUndefined();
+    expect(entries[1].state).toEqual({ badge: "!" });
+    expect(entries[1].subtitle).toContain("Overdue 6 days");
+    expect(entries[2].subtitle).toBe("Mini 1.4 · Doing");
+    expect(entries[2].lastActiveAt).toBeUndefined();
   });
 });

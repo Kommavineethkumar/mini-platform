@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  assign, bindingOf, bindings, buildCatalog, canonical, conflicts, defaultKeyOf, dispatchFor, EXTRA_COMMANDS, groupOf, LAST_APP, platformKeys, SIDEBAR_GO, TOAST_GO,
+  assign, bindingOf, bindings, buildCatalog, canonical, checkChord, conflicts, defaultKeyOf, dispatchFor, EXTRA_COMMANDS, groupOf, LAST_APP, platformKeys, REOPEN_PANE, SIDEBAR_GO, TOAST_GO,
   nativeAcceleratorOf, reservedChords, resetTo, WIDGET_GLANCE, WORKSPACE_JUMPS, workspaceGoCommand, type Os,
 } from "./shortcutsModel";
 
@@ -19,7 +19,13 @@ describe("platform defaults: make a stack, back to the last app and the workspac
     for (const os of OSES) expect(platformKeys(os)[SIDEBAR_GO]).toBe("Ctrl+Shift+`");
     for (const os of OSES) expect(platformKeys(os)[TOAST_GO]).toBe("Mod+Shift+,");
     for (const os of OSES) expect(platformKeys(os)[WIDGET_GLANCE]).toBe("Mod+Shift+'");
-    expect(Object.keys(platformKeys("mac"))).toHaveLength(WORKSPACE_JUMPS + 6);
+    for (const os of OSES) {
+      expect(platformKeys(os)[REOPEN_PANE]).toBe("Mod+Shift+T");
+      const o = { os, hyper: false };
+      expect(checkChord("Mod+Shift+T", REOPEN_PANE, "key", assign({}, REOPEN_PANE, "key", null, o), o).kind).toBe("ok");
+      expect(checkChord("Mod+Shift+T", "makeStack", "key", {}, o).kind).toBe("reserved");
+    }
+    expect(Object.keys(platformKeys("mac"))).toHaveLength(WORKSPACE_JUMPS + 7);
   });
 
   it("have a key for the menu bar window, listed with Mini's own and written as the desktop registers it", () => {
@@ -38,7 +44,8 @@ describe("platform defaults: make a stack, back to the last app and the workspac
   it.each(OSES)("collide with no default key, no Hyper key and none of the system's on %s", (os) => {
     expect(conflicts(bindings({}, { os, hyper: true }))).toEqual([]);
     const reserved = new Set(reservedChords(os).map((r) => r.chord));
-    for (const [cmd, k] of Object.entries(platformKeys(os))) expect(reserved.has(canonical(k, os) ?? ""), `${cmd} ${k}`).toBe(false);
+    // Reopen closed pane has the Browser's key for a closed tab on purpose: in the Browser it stays the tab's (runKeys.ts, shortcutKey).
+    for (const [cmd, k] of Object.entries(platformKeys(os))) if (cmd !== REOPEN_PANE) expect(reserved.has(canonical(k, os) ?? ""), `${cmd} ${k}`).toBe(false);
   });
 
   it.each(OSES)("dispatch as run while default keys stay with the shell's handler on %s", (os) => {

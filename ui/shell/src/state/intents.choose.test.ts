@@ -110,7 +110,7 @@ describe("an app that needs a step first", () => {
     expect(needsFacts(ALL)).toBe(false);
     expect(needsFacts([...ALL, phone])).toBe(true);
     expect(offered([...ALL, phone], { phonePaired: "yes" })).toEqual([...ALL, phone]);
-    expect(offered([...ALL, phone], { phonePaired: "not-yet" })).toEqual([...ALL, { ...phone, first: "Pair a phone first" }]);
+    expect(offered([...ALL, phone], { phonePaired: "not-yet" })).toEqual([...ALL, { ...phone, first: "Connect a phone first" }]);
     expect(offered([...ALL, phone], { phonePaired: "no" })).toEqual(ALL);
     expect(offered([{ ...phone, intent: "open.url" }], { phonePaired: "no" })).toEqual([{ ...phone, intent: "open.url" }]);
   });

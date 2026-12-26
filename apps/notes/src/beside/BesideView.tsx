@@ -11,8 +11,9 @@ import { aboutSections, aboutSubject, type AboutRow, type AboutSection } from ".
 import { NotePicker } from "../capture/CaptureView";
 import type { CaptureStore, Target } from "../capture/store";
 import { titleOf, type NoteView } from "../core";
-import { BESIDE_KEY, addPassage, newNoteText, notebookFor, notebooksOf, noteTitleFor, readingOf, takeOut, withNotebook, withoutNotebook, type Landed, type Notebook, type Reading } from "./model";
+import { BESIDE_KEY, addPassage, newNoteText, notebookFor, notebooksOf, notebooksOver, noteTitleFor, readingOf, takeOut, withNotebook, withoutNotebook, type Landed, type Notebook, type Reading } from "./model";
 import { usePort, type NotesPort } from "./port";
+import { TableStep, tableAsked } from "../readtable/TableStep";
 import "../capture/capture.css";
 import "./beside.css";
 
@@ -32,7 +33,9 @@ export function askedOf(params: unknown, now = Date.now()): Asked | null {
 
 type Step = { is: "wait" | "off" } | { is: "choose"; quoting: AboutRow[]; from: Notebook | null } | { is: "on"; note: Notebook };
 
-const read = async (): Promise<Notebook[]> => notebooksOf(await mini.kv.get(BESIDE_KEY));
+/** Throws when the choices cannot be read, before anything is made for a new one. */
+const read = async (): Promise<Notebook[]> => { const stored = await mini.kv.get(BESIDE_KEY); notebooksOver(stored, []); return notebooksOf(stored); };
+const write = async (change: (all: Notebook[]) => Notebook[]): Promise<void> => { const stored = await mini.kv.get(BESIDE_KEY); await mini.kv.set(BESIDE_KEY, notebooksOver(stored, change(notebooksOf(stored)))); };
 const noun = (r: Reading): string => (r.url ? "page" : "PDF");
 const say = (text: string, action?: string) => { try { if (action) mini.ui.toast(text, action); else mini.ui.toast(text); } catch { /* not hosted */ } };
 
@@ -48,6 +51,8 @@ async function quotingNotes(r: Reading, port: NotesPort): Promise<AboutRow[]> {
 export function BesideView() {
   const [asked, setAsked] = useState<Asked | null>(() => askedOf(mini.view?.params));
   const [step, setStep] = useState<Step>({ is: asked ? "wait" : "off" });
+  // A reading table (labs) to start, or words for one: a step of its own over the notes, with no note chosen for the page.
+  const [table, setTable] = useState(() => tableAsked(mini.view?.params));
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const port = usePort(), portNow = useRef(port);
@@ -59,13 +64,13 @@ export function BesideView() {
   const home = port ? JSON.stringify([port.home.room, port.home.project, port.home.readOnly]) : null;
 
   useEffect(() => mini.on("command", ({ name, args }) => {
-    if (name === "view.params") { const next = askedOf(args); setError(null); setAsked(next); if (!next) setStep({ is: "off" }); }
+    if (name === "view.params") { const next = askedOf(args); setError(null); setTable(tableAsked(args)); setAsked(next); if (!next) setStep({ is: "off" }); }
     else if (name === "toast.action" && (args as { action?: unknown } | undefined)?.action === UNDO_ADD) void takeBack();
   }), []);
 
   const keep = async (r: Reading, p: NotesPort, noteId: string, title: string, made?: string): Promise<Notebook> => {
     const n: Notebook = { key: r.key, noteId, title, at: Date.now(), ...(p.home.room ? { room: true as const } : {}), ...(p.home.team ? { team: p.home.team } : {}), ...(p.home.room && p.home.project ? { project: p.home.project } : {}), ...(made ? { made } : {}) };
-    await mini.kv.set(BESIDE_KEY, withNotebook(await read(), n));
+    await write((all) => withNotebook(all, n));
     return n;
   };
   const make = async (r: Reading, p: NotesPort): Promise<Notebook> => {
@@ -112,7 +117,7 @@ export function BesideView() {
       if (had && await p.open(had.noteId)) {
         const title = titleOf((await p.store().list()).find((n: NoteView) => n.id === had.noteId)?.text ?? had.title);
         const n = title === had.title ? had : { ...had, title };
-        if (n !== had) await mini.kv.set(BESIDE_KEY, withNotebook(await read(), n));
+        if (n !== had) await write((all) => withNotebook(all, n));
         if (!live()) return;
         setStep({ is: "on", note: n });
         await addHere(a.reading, n, p);
@@ -148,7 +153,7 @@ export function BesideView() {
   const change = () => act(async (r, p) => { if (step.is === "on") setStep({ is: "choose", from: step.note, quoting: (await quotingNotes(r, p).catch(() => [])).filter((n) => n.id !== step.note.noteId) }); });
   const stop = () => act(async (r, p) => {
     if (step.is !== "on") return;
-    await mini.kv.set(BESIDE_KEY, withoutNotebook(await read(), r.key, p.home));
+    await write((all) => withoutNotebook(all, r.key, p.home));
     const gone = await tidy(step.note, p);
     setStep({ is: "off" }); setAsked(null);
     if (gone) { say("Stopped. The empty note is in Trash."); mini.ui.close?.(); return; }
@@ -165,7 +170,8 @@ export function BesideView() {
       {r && choosing && port && (
         <Choose reading={r} port={port} quoting={step.quoting} from={step.from} busy={busy} error={error} onPick={pick} onNew={() => void startNew()} onKeep={() => { if (step.from) { setError(null); setStep({ is: "on", note: step.from }); } }} />
       )}
-      <div class="beside-notes" hidden={choosing}><App /></div>
+      {table && (port ? <TableStep asked={table} port={port} onDone={() => setTable(null)} /> : <div class="beside-strip" role="status"><Spinner /><span class="muted">Opening your notes</span></div>)}
+      <div class="beside-notes" hidden={choosing || (table?.is === "start" && !!port)}><App /></div>
     </div>
   );
 }

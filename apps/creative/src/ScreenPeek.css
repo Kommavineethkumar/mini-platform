@@ -33,9 +33,9 @@
   font-size: var(--fs-meta); font-weight: var(--fw-medium); text-align: center; font-variant-numeric: tabular-nums;
 }
 /* On a button's pill the count takes the pill's ink, or it would be grey on the accent. */
-.creative-app .screen-peek-part.button .screen-peek-count { background: color-mix(in srgb, currentColor 22%, transparent); color: inherit; }
 .creative-app :is(.screen-peek-new, .screen-peek-vs) + .screen-peek-count,
 .creative-app .screen-peek-press:has(.screen-peek-new, .screen-peek-vs) + .screen-peek-count { margin-left: 0; }
+.creative-app .screen-peek-part.button .screen-peek-count { background: color-mix(in srgb, currentColor 22%, transparent); color: inherit; }
 /* Since you last looked (usePeekSince.ts): the closed line's count, a quiet "Seen", a renamed part's old words struck small
    beside the new, and parts taken off listed at the end, struck and muted. Nothing moves. */
 .creative-app .screen-peek-head { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; max-width: 100%; flex-wrap: wrap; }

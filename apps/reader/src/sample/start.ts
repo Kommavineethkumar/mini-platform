@@ -1,7 +1,7 @@
 // The start screen's first documents: the sample's name and hand-off, and the PDFs already in the workspace folder. Pure but
 // for `folderPdfs`, which is handed the listing; the view's half is useFolderPdfs.ts.
 import type { FsEntry } from "@mini/sdk";
-import { isBlockedPath, isPdfPath } from "../policy";
+import { byPath, isBlockedPath, isPdfPath, newestFirst } from "../policy";
 
 export const SAMPLE_NAME = "Reading in Mini.pdf";
 /** What names the sample where a workspace PDF's path would: Study's key, and Canvas's way back. Never read from the folder. */
@@ -24,7 +24,7 @@ const LEFT_ALONE = new Set(["desktop", "documents", "downloads", "library", "mov
 export async function folderPdfs(list: (path: string) => Promise<FsEntry[]>, wanted: () => boolean = () => true, known: ReadonlySet<string> = new Set()): Promise<string[]> {
   const pdfs = (entries: FsEntry[], at: string) => entries
     .filter((e) => e.kind === "file" && !e.name.startsWith(".") && isPdfPath(e.name) && !isBlockedPath(at + e.name))
-    .sort((a, b) => b.mtime - a.mtime).map((e) => at + e.name).filter((path) => !known.has(path));
+    .sort((a, b) => newestFirst(a, b) || byPath(a.name, b.name)).map((e) => at + e.name).filter((path) => !known.has(path));
   const top = await list("");
   const found = pdfs(top, "");
   const folders = top.filter((e) => e.kind === "dir" && !e.name.startsWith(".") && !LEFT_ALONE.has(e.name.toLowerCase()) && !isBlockedPath(e.name))

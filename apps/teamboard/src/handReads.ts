@@ -2,15 +2,13 @@
 // read before the part that needs it is on screen, two or three at a time, and comments only once for each state of a task.
 import { useEffect, useReducer, useRef } from "preact/hooks";
 import { apiFor } from "./api";
+import { givenAt, cameOf, likelyGiven, roundOf, type Back, type Given } from "./cameBack";
+import { assigneeName } from "./core";
+import { namesById } from "./boardPeople";
 import type { Comment, Ctx, MyTask } from "./core";
-import { factsOf, MOST_BOARDS, placeCtx, placeOf, type BoardFacts } from "./handSeveral";
+import { few } from "./few";
+import { factsOf, MOST, MOST_BOARDS, placeCtx, placeOf, type BoardFacts } from "./handSeveral";
 import type { BoardApi } from "./portal";
-
-/** Runs `one` over `all`, at most `width` at a time, until `live` says to stop. */
-async function few<T>(all: readonly T[], width: number, live: () => boolean, one: (x: T) => Promise<void>): Promise<void> {
-  let next = 0;
-  await Promise.all(Array.from({ length: Math.min(width, all.length) }, async () => { while (live() && next < all.length) await one(all[next++] as T); }));
-}
 
 // ---------------------------------------------------------------- comments
 
@@ -99,4 +97,54 @@ export function useMayWrite(ctx: Ctx, tasks: readonly MyTask[], on: boolean): (t
     return () => { live = false; };
   }, [ctx.account, ctx.org, places, on]);
   return (t) => boards.get(boardKey(ctx, placeOf(t)))?.facts.write === true;
+}
+
+// ---------------------------------------------------------------- what came of the tasks I handed over
+
+export interface BackRead {
+  rows: Back[]; round: Given[];
+  /** Deleted, or on a board this person can no longer see: only how many. */
+  gone: number;
+  /** Too many for one look: only the newest are read. */
+  more: number;
+  /** They could not be read just now. */
+  unread: { id: string; title: string }[];
+}
+const gone = (e: unknown) => ["not_found", "forbidden"].includes(String((e as { code?: unknown } | null)?.code));
+/**
+ * The tasks of the last hand-over as they are now, three at a time. `known` are the ones this device remembers; without any,
+ * the notes on the likely tasks say which they are. Fails when the list of tasks itself cannot be read.
+ */
+export async function readBack(o: { api: Pick<BoardApi, "orgTasks" | "task">; ctx: Ctx; meId: string; known: readonly Given[]; now: number; live: () => boolean; onStep: (done: number, of: number) => void }): Promise<BackRead> {
+  const { api, ctx, meId, now, live } = o;
+  const all = await api.orgTasks();
+  if (!Array.isArray(all)) throw new Error("Board received an incomplete list.");
+  const byId = new Map(all.map((t) => [t.id, t])), at = new Map(o.known.map((g) => [g.id, g.at]));
+  const seen = o.known.flatMap((g) => byId.get(g.id) ?? []), tasks = o.known.length ? seen.slice(0, MOST) : likelyGiven(all, meId, now);
+  const out: BackRead = { rows: [], round: [...o.known], gone: o.known.length - seen.length, more: Math.max(0, seen.length - MOST), unread: [] };
+  const read: { task: MyTask; comments: Comment[]; at: number }[] = [];
+  let done = 0;
+  o.onStep(0, tasks.length);
+  const [facts] = await Promise.all([readBoards(ctx, tasks, live), few(tasks, 3, live, async (t) => {
+    try {
+      const { task, comments } = await api.task(t.id), said = comments ?? [], when = at.get(t.id) ?? givenAt(said, meId);
+      if (when !== undefined) read.push({ task: { ...t, ...task, columnName: task.column === t.column ? t.columnName : "" }, comments: said, at: when });
+    } catch (e) {
+      if (!gone(e)) out.unread.push({ id: t.id, title: t.title });
+      else if (o.known.length) out.gone++;
+    }
+    if (live()) o.onStep(++done, tasks.length);
+  })]);
+  if (!o.known.length) out.round = roundOf(read.map((r) => ({ id: r.task.id, at: r.at })));
+  const inRound = new Set(out.round.map((g) => g.id));
+  for (const { task, comments, at: when } of read) {
+    if (!inRound.has(task.id)) continue;
+    const board = facts.get(placeOf(task));
+    if (!board) { out.unread.push({ id: task.id, title: task.title }); continue; }
+    const names = namesById(board.people, "");
+    const nameOf = (id: string) => names.get(id) ?? comments.find((c) => c.author.id === id)?.author.name ?? (task.assignee === `user:${id}` ? assigneeName(task) : "A teammate");
+    out.rows.push(cameOf(task, comments, board, { meId, at: when, now, nameOf }));
+  }
+  out.rows.sort((a, b) => (a.task.due ?? "9").localeCompare(b.task.due ?? "9") || a.task.title.localeCompare(b.task.title));
+  return out;
 }

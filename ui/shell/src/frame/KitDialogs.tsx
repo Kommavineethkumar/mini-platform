@@ -9,7 +9,7 @@ import { captureLayout, type SavedLayout } from "../state/savedLayouts";
 import { sameContext } from "../state/contextSwitch";
 import { activeContext, activeWorkspaceId, appById, layout, maxPanes, toast } from "../state/store";
 import {
-  adoptKitUpdate, adoptionOf, applyKit, checkKitUpdate, fetchKit, kitAdoptions, kitVersionText, listKits, nextKitVersion, previewKit, publishableLayouts, publishKit, skipKitUpdate,
+  adoptKitUpdate, adoptionOf, applyKit, checkKitUpdate, fetchKit, kitAdoptions, kitVersionText, listKits, nextKitVersion, previewKit, publishableLayouts, publishKit, skipKitUpdate, viewName,
   type KitSummary, type KitUpdate, type KitVersion,
 } from "../state/kitActions";
 import { kitBrowseOpen, kitPublishOpen, kitSlug, kitTeamInfo, kitUpdateFor } from "../state/kitUi";
@@ -18,7 +18,6 @@ import { focusFrontView, useDialogKeepsFocus } from "./focusReturn";
 
 const appName = (id: string) => appById.value.get(id)?.manifest.name ?? id;
 const names = (ids: readonly string[]) => ids.map(appName).join(", ");
-const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
 /** What every kit leaves out, said once and the same way wherever a kit is published or previewed. */
 export const KIT_NEVER_CARRIES = "Never included: sessions and conversations, tab and file paths on this computer, view settings, secrets, commands.";
@@ -112,7 +111,7 @@ export function KitPublishDialog() {
                 </li>
               ))}
             </ul>
-            <div>Arrangement: {describeKitLayout(kit.layout)}</div>
+            <div>Arrangement: {describeKitLayout(kit.layout, viewName)}</div>
             {kit.instructions && <div>Team instructions: {kit.instructions.length} characters</div>}
           </Section>
           <div role="note" style={{ fontSize: "var(--fs-sm)" }}>
@@ -167,7 +166,7 @@ export function KitBrowseDialog() {
         <ErrorNote error={err} />
         {err && <div><Button kind="ghost" onClick={load}>Try again</Button></div>}
         {!kits && !err && <div role="status" style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center" }}><Spinner /> Loading kits…</div>}
-        {kits && kits.length === 0 && <div role="note">No kits yet. An owner or admin can publish one from the palette: “Publish this workspace as a team kit”.</div>}
+        {kits && kits.length === 0 && <div role="note">No kits yet. An owner or admin can publish one from the command bar: “Publish this workspace as a team kit”.</div>}
         {kits && kits.length > 0 && (
           <ul aria-label="Team kits" style={{ listStyle: "none", margin: 0, padding: 0, display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: "var(--sp-15)" }}>
             {kits.map((k) => (
@@ -220,7 +219,7 @@ export function KitBrowseDialog() {
           })}
         </ul>
         {plan.incompatibleHost && <div role="note">This kit needs Mini {kit.body.host?.minVersion} or newer; update Mini first.</div>}
-        <div>Arrangement: {describeKitLayout(kit.body.layout)}</div>
+        <div>Arrangement: {describeKitLayout(kit.body.layout, viewName)}</div>
       </Section>
       {links.length > 0 && (
         <Section title="Entry links">

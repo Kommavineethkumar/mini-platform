@@ -29,11 +29,43 @@ const names = async () => (await run("keepintouch.home.v1", {})).people.map((p) 
 
 describe("the manifest", () => {
   it("describes exactly the actions the worker has, with previews that hold", () => {
-    expect(manifest.actions.map((a) => a.id).sort()).toEqual(Object.keys(worker).sort());
+    expect(manifest.actions.filter((a) => a.handler === "worker").map((a) => a.id).sort()).toEqual(Object.keys(worker).sort());
     for (const a of manifest.actions) if (a.sideEffect !== "none") expect(checkActionPreview((a as { preview?: unknown }).preview, a.input), a.id).toMatchObject({ ok: true });
     expect(launcherCommandsOf(manifest).map((c) => c.id)).toEqual(["find", "talked"]);
     expect(manifest.capabilities.map((c) => c.id)).toEqual(["storage.kv", "schedule", "notify", "actions.invoke"]);
   });
+});
+
+it("takes along one person, one note or one field it cannot read, also through deleting and bringing back", async () => {
+  const { id } = await add("Ravi", { note: "Children: Meera" }), part = `cards:${id.slice(-1)}`, page = `page:${id}`;
+  const person = { id: `odd${id.slice(-1)}`, fullName: "Priya" }, note = { id: "n_odd", rich: ["Allergic to nuts"] }, birthday = { month: 3, day: 9 }, gifts = { ideas: ["Tea"] };
+  const shard = host.kv.get(part) as { people: object[] }, kept = host.kv.get(page) as { notes: object[] };
+  host.kv.set(part, { v: 1, people: [person, ...shard.people.map((c) => ({ ...c, birthday }))] });
+  host.kv.set(page, { ...kept, notes: [note, ...kept.notes], gifts, instagram: "@ravi" });
+  await run("keepintouch.note.add.v1", { id, text: "Likes tea" });
+  await expect(run("keepintouch.gift.add.v1", { id, idea: "Scarf" })).rejects.toThrow("What you wrote about Ravi could not be read. Nothing was changed");
+  for (let i = 0; i < 2; i++) {
+    expect((host.kv.get(part) as { people: unknown[] }).people).toContainEqual(person);
+    expect((host.kv.get(part) as { people: unknown[] }).people).toContainEqual(expect.objectContaining({ name: "Ravi", birthday }));
+    expect(host.kv.get(page)).toMatchObject({ gifts, instagram: "@ravi" });
+    expect((host.kv.get(page) as { notes: unknown[] }).notes).toContainEqual(note);
+    expect((await get(id)).notes.map((n) => n.text)).toEqual(["Children: Meera", "Likes tea"]);
+    if (i) break;
+    await run("keepintouch.person.delete.v1", { ids: [id] });
+    expect((host.kv.get(part) as { people: unknown[] }).people).toEqual([person]);
+    await run("keepintouch.person.restore.v1", { ids: [id] });
+  }
+});
+
+it("leaves people and pages it cannot read as they are, and says so", async () => {
+  const { id } = await add("Ravi", { note: "Children: Meera" }), page = [...host.kv.keys()].find((k) => k.endsWith(id)) ?? "", kept = { v: 2, lines: ["Children: Meera"] };
+  host.kv.set(page, structuredClone(kept));
+  await expect(run("keepintouch.talked.v1", { id })).rejects.toThrow("could not be read. Nothing was changed");
+  expect(host.kv.get(page)).toEqual(kept);
+  const all = { v: 2, byId: { a: { name: "Priya" } } };
+  for (const c of "0123456789abcdef") host.kv.set(`cards:${c}`, structuredClone(all));
+  await expect(add("Tomas")).rejects.toThrow("Some of your people could not be read. Nothing was changed, and what was kept is still there. An update of Keep in touch, or a backup, may bring them back.");
+  for (const c of "0123456789abcdef") expect(host.kv.get(`cards:${c}`)).toEqual(all);
 });
 
 describe("people", () => {
@@ -55,6 +87,17 @@ describe("people", () => {
     await expect(run("keepintouch.coming.v1", { days: 0 })).rejects.toThrow("from 1 to 366");
     await expect(run("keepintouch.notnow.v1", { name: "x" })).rejects.toThrow("week or month");
   });
+  it("all that was changed can be taken back, the last first, also once they were deleted", async () => {
+    const { id } = await add("Mia"), states = [await get(id)], undos = [];
+    for (const step of [() => run("keepintouch.person.update.v1", { id, phone: "1" }), () => run("keepintouch.note.add.v1", { id, text: "Likes tea" }), () => run("keepintouch.gift.add.v1", { id, idea: "Book" }),
+      () => run("keepintouch.promise.add.v1", { id, text: "Send the photo" }), () => run("keepintouch.talked.v1", { id }), () => run("keepintouch.person.update.v1", { id, phone: "2" }), () => run("keepintouch.note.add.v1", { id, text: "Moved" })]) {
+      undos.push((await step()).undo);
+      states.push(await get(id));
+    }
+    undos.push((await run("keepintouch.person.delete.v1", { id })).undo);
+    for (const back of undos.reverse()) { await undo(back); expect(await get(id)).toEqual(states.pop()); }
+    expect(states).toEqual([]);
+  });
   it("change field by field, and one change can be taken back after another", async () => {
     const { id } = await add("Ravi", { phone: "111", circles: ["Work"] });
     const phone = await run("keepintouch.person.update.v1", { id, phone: "222" });
@@ -62,12 +105,27 @@ describe("people", () => {
     await undo(phone.undo);
     expect(await get(id)).toMatchObject({ how: "Climbing", contact: { phone: "111" } });
     expect((await get(id)).circles).toBeUndefined();
-    await expect(undo(phone.undo)).rejects.toThrow("changed again since");
+    await expect(undo(phone.undo)).rejects.toThrow("taken back already");
     await expect(run("keepintouch.undo.v1", { id, change: "x" })).rejects.toThrow("too long ago to take back");
     const a = await run("keepintouch.person.update.v1", { id, name: "Ravi M" });
     await run("keepintouch.person.update.v1", { id, name: "Ravi Menon" });
     await expect(undo(a.undo)).rejects.toThrow("changed again since");
     expect((await run("keepintouch.person.update.v1", { id, name: "Ravi Menon" })).undo).toBeUndefined();
+  });
+  it("can have many changes taken back one after another, and made again the same way", async () => {
+    type Back = { undo: Parameters<typeof undo>[0] };
+    const { id } = await add("Ravi", { phone: "111" }), stands = [await get(id)], undos: Back["undo"][] = [];
+    const keep = async (r: { undo?: unknown }) => { undos.unshift(r.undo as Back["undo"]); stands.push(await get(id)); };
+    await keep(await run("keepintouch.gift.add.v1", { id, idea: "A kettle" }));
+    await keep(await run("keepintouch.talked.v1", { id, note: "Moved house" }));
+    for (const phone of ["222", "333", "444"]) await keep(await run("keepintouch.person.update.v1", { id, phone }));
+    await keep(await run("keepintouch.promise.add.v1", { id, text: "Send the photos" }));
+    const again: Back["undo"][] = [];
+    for (const [i, u] of undos.entries()) { again.unshift((await undo(u) as Back).undo); expect(await get(id)).toEqual(stands[stands.length - 2 - i]); }
+    for (const [i, u] of again.entries()) { await undo(u); expect(await get(id)).toEqual(stands[i + 1]); }
+    // The first way back still holds after that.
+    for (const u of undos) await undo(u);
+    expect(await get(id)).toEqual(stands[0]);
   });
   it("can be brought back for 30 days with everything", async () => {
     const { id } = await add("Ravi", { phone: "1", note: "Peanuts", lastTalked: "yesterday" }), before = await get(id);
@@ -139,6 +197,9 @@ describe("promises", () => {
     await undo(gone.undo);
     expect((await get(id)).promises.map((p) => p.text)).toEqual(["Send all the photos", "Lend the tent", "Fix the bike", "Go skiing"]);
     expect((await run("keepintouch.people.search.v1", { query: "tent" })).people).toMatchObject([{ name: "Ravi", found: "Lend the tent" }]);
+    await run("keepintouch.talked.v1", { id, date: "2026-11-02", note: "The allotment is his now" });
+    await run("keepintouch.talked.v1", { id, date: "2026-12-02", note: "Allotment has a shed" });
+    expect((await run("keepintouch.people.search.v1", { query: "allotment" })).people).toMatchObject([{ name: "Ravi", found: "Allotment has a shed" }]);
     await undo((await run("keepintouch.person.delete.v1", { id })).undo);
     expect(await owed()).toHaveLength(3);
   });
@@ -284,7 +345,7 @@ describe("the widget", () => {
     const w = await data();
     expect(checkWidgetData(w)).toBeNull();
     expect(w.items?.map((i) => [i.title, i.subtitle, i.private])).toEqual([["Ravi's birthday", "Tomorrow · turns 39", true], ["Say hello to Ann", "Last talked 7 weeks ago · every week", true], ["Say hello to Ben", "Last talked 7 weeks ago · every week", true]]);
-    expect(w).toMatchObject({ glance: { text: "Birthday tomorrow" }, footer: { text: "1 more" } });
+    expect(w).toMatchObject({ glance: { text: "Birthday tomorrow" }, value: 4, footer: { text: "All people" } });
     expect(JSON.stringify([w.title, w.subtitle, w.glance, w.footer])).not.toMatch(/Ravi|Ann/);
     await undo(w.items?.[1]?.action && { action: w.items[1].action.id, input: w.items[1].action.input as Record<string, unknown> });
     expect((await data()).items?.[1]?.title).toBe("Say hello to Ben");
@@ -369,4 +430,22 @@ describe("the launcher", () => {
     host.clock.set(new Date(2026, 11, 25, 0, 0, 1));
     expect((await get(id)).lastText).toBe("last talked yesterday");
   });
+});
+
+describe("keepintouch.linked.items.v1", () => {
+  const PERSON = { kind: "app", appId: "dev.mini.platform" };
+  const ask = (input: Actions["keepintouch.linked.items.v1"]["input"], actor: object = PERSON) => worker["keepintouch.linked.items.v1"](input, { ...host.ctx, actor, task: undefined } as never);
+  it("names people by their key or by name, with when they last talked and nothing else about them", async () => {
+    const { id } = await add("Priya Raman", { phone: "555 0100", email: "priya@example.com", address: "1 Hill Road", note: "Allergic to nuts", how: "From work", circles: ["Work"] });
+    await add("Tomas");
+    expect(await ask({ keys: [`mine:${id}`] })).toEqual({ items: [{ key: `mine:${id}`, title: "Priya Raman", kind: "Person" }] });
+    await run("keepintouch.talked.v1", { id, note: "Got the flat" });
+    const row = { key: `mine:${id}`, title: "Priya Raman", kind: "Person", detail: "Last talked today" };
+    expect(await ask({ keys: [`mine:${id}`, id, "mine:gone"] })).toEqual({ items: [row] });
+    expect(await ask({ query: "priya" }, { kind: "agent" })).toEqual({ items: [row] });
+    for (const query of ["555", "example.com", "hill", "nuts", "flat", "work"]) expect(await ask({ query }), query).toEqual({ items: [] });
+    await run("keepintouch.person.delete.v1", { id });
+    expect(await ask({ keys: [`mine:${id}`] })).toEqual({ items: [] });
+  });
+  it("refuses another app", async () => { await expect(ask({ query: "priya" }, { kind: "app", appId: "dev.acme.spy" })).rejects.toMatchObject({ code: "forbidden" }); });
 });

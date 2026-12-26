@@ -22,6 +22,13 @@ export function readStopwatch(v: unknown): Stopwatch | null {
   return { from: s.from, kept: s.kept, laps: Array.isArray(s.laps) ? s.laps.filter(ms).slice(0, LAPS_MAX) : [] };
 }
 
+/** The same as Platform tools keeps it for its Timers widget. `set`: when it was last changed, so that the newer of two copies counts. */
+export interface StopwatchCopy extends Stopwatch { on: boolean; set: number }
+export function readCopy(v: unknown): StopwatchCopy | null {
+  const s = readStopwatch(v), c = v as Partial<StopwatchCopy>;
+  return s && ms(c.set) ? { ...s, on: c.on === true, set: c.set } : null;
+}
+
 export const begin = (now: number): Stopwatch => ({ from: now, kept: 0, laps: [] });
 export const total = (s: Stopwatch, now: number): number => s.kept + (s.from === null ? 0 : Math.max(0, now - s.from));
 export const pause = (s: Stopwatch, now: number): Stopwatch => ({ ...s, kept: total(s, now), from: null });

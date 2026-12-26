@@ -40,7 +40,7 @@ describe("a small request goes straight ahead", () => {
       await runTurn(p, { text: "fix a note", options: on({ planFirst }) });
       const each = p.requests.map((r) => r.system.length + JSON.stringify(r.tools).length);
       expect(each[0]).toBe(each[1]);
-      return each[0]!;
+      return each[0];
     };
     const more = (await size(true)) - (await size(false));
     if (process.env.EVAL_REPORT) console.log(`plan before big jobs: ${more} more characters a step`);
@@ -135,7 +135,7 @@ describe("a big job shows its plan and changes nothing", () => {
     again.answerWith(() => ({ status: "answered", choiceId: "retry" })); // the reply that was lost is asked for once more
     const [lost] = await findInterruptedRuns(new AgentStore(disk), Date.now() + OWNER_TIMEOUT_MS + 1000);
     expect(lost?.planning?.why).toBe("list");
-    const r = await resumeRun(again, lost!.id);
+    const r = await resumeRun(again, lost.id);
     expect(again.invocations).toEqual([]);
     expect(r.run.plan?.status).toBe("draft");
   });

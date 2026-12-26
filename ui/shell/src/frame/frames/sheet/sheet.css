@@ -219,8 +219,8 @@
 :root[data-frame="sheet"] .mt-rw:hover .mt-x, :root[data-frame="sheet"] .mt-x:focus-visible { opacity: 1; }
 /* While it shows, the title ends before it (28px at 8px from the edge, 44px at the edge under a finger) instead of running on beneath the cross. */
 :root[data-frame="sheet"] .mt-rw { --mt-x-room: calc(var(--sp-10) + var(--sp-1)); }
-:root[data-frame="sheet"] .mt-rw:has(> .mt-x):is(:hover, :has(> .mt-x:focus-visible)) .mt-row { padding-right: var(--mt-x-room); }
 :root[data-frame="sheet"][data-pointer="coarse"] .mt-rw:has(> .mt-x) .mt-row { padding-right: var(--mt-x-room); }
+:root[data-frame="sheet"] .mt-rw:has(> .mt-x):is(:hover, :has(> .mt-x:focus-visible)) .mt-row { padding-right: var(--mt-x-room); }
 @media (hover: none) { :root[data-frame="sheet"] .mt-x { opacity: 1; } :root[data-frame="sheet"] .mt-rw:has(> .mt-x) .mt-row { padding-right: var(--mt-x-room); } }
 :root[data-frame="sheet"] .mt-x:hover { background: var(--x-hover); color: var(--ink); }
 :root[data-frame="sheet"] .mt-x:focus-visible { outline: 2px solid var(--x-lit); outline-offset: -2px; } /* inside, like the row it closes: the list's scroll box clips an outer ring */

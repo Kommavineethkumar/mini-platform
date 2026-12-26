@@ -209,15 +209,48 @@ describe("the worker", () => {
     expect(m.sched.get("rt_file")).toMatchObject({ enabled: true });
   });
 
-  it("an event on Schedule starts nothing, though the coming ones are still looked at", async () => {
+  it("a folder is watched afresh after each file the pause keeps back, so that the host never counts them to too many", async () => {
+    const m = await made();
+    m.store.set(`${KEY.routine}rt_file`, { ...m.stored(), id: "rt_file", schedule: { kind: "event" }, when: { on: "file", folder: "In" } });
+    const arrive = (n: number) => m.fire(NOW + n * 1000, { event: { type: "file", at: NOW, files: [{ name: "a.pdf", path: "In/a.pdf" }], count: 1 } }, "rt_file");
+    const sets = () => m.caps.filter((c) => c.capability === "schedule" && c.op === "set" && c.args.id === "rt_file").map((c) => c.args.enabled);
+    await pause(m.ctx);
+    m.caps.length = 0;
+    await arrive(1); await arrive(2);
+    expect(sets()).toEqual([false, true, false, true]);
+    // When that did not go through, the next look at the routines puts it right: nobody turned it off.
+    m.sched.set("rt_file", { ...m.sched.get("rt_file"), enabled: false, pausedReason: null });
+    await call("recipes.routines.list.v1", {}, m.ctx);
+    expect(m.sched.get("rt_file")).toMatchObject({ enabled: true });
+    // Outside a pause the count is the host's own.
+    await turnOn(m.ctx);
+    m.caps.length = 0;
+    await arrive(3);
+    expect(sets()).toEqual([]);
+  });
+
+  it("an event on Schedule starts nothing, says so once, and is not made up for after the pause though it has not begun", async () => {
     vi.useFakeTimers({ now: NOW });
     const start = NOW + 10 * 60_000;
-    const f = fakeCtx({ invoke: (a) => (a === "schedule.events.list.v1" ? { events: [{ id: "e1", title: "Review", start: new Date(start).toISOString(), end: new Date(start + 3_600_000).toISOString() }] } : { text: "Hello", status: "ok" }) });
+    /** As Schedule writes a time: this device's clock, with no zone. */
+    const local = (at: number) => new Date(at - new Date(at).getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+    const f = fakeCtx({ invoke: (a) => (a === "schedule.events.list.v1" ? { events: [{ id: "e1", title: "Review", start: local(start), end: local(start + 3_600_000), day: local(start).slice(0, 10) }] } : { text: "Hello", status: "ok" }) });
     const r = { id: "rt_m", kind: "heartbeat", recipeId: "", heartbeat: { conversationId: "c", prompt: "Get ready" }, label: "Before a meeting", inputs: {}, schedule: { kind: "event" }, when: { on: "meeting", before: 10 }, tzOffsetMinutes: 330, notify: "none", allow: [], enabled: true, createdAt: 1, updatedAt: 1 };
     f.store.set(`${KEY.routine}rt_m`, r);
     await pause(f.ctx);
     await call("recipes.routine.fire.v1", { routineId: "rt_m", scheduledFor: NOW }, f.ctx);
     expect(f.invoked.map((i) => i.action)).toEqual(["schedule.events.list.v1"]);
+    await call("recipes.routine.fire.v1", { routineId: "rt_m", scheduledFor: NOW }, f.ctx);
+    expect(history(f.store, "rt_m").map((h) => [h.summary, h.event])).toEqual([[HELD_NOTE, "schedule.event.soon"]]);
+    vi.setSystemTime(NOW + 30_000);
+    await turnOn(f.ctx);
+    vi.setSystemTime(NOW + 60_000);
+    await call("recipes.routine.fire.v1", { routineId: "rt_m", scheduledFor: NOW + 60_000 }, f.ctx);
+    expect(f.invoked.some((i) => i.action.startsWith("agent."))).toBe(false);
+    // Nor when Mini was closed all through it, and is opened before the event begins.
+    f.store.delete("when-told:rt_m"); f.store.delete(`${KEY.history}rt_m`);
+    await call("recipes.routine.fire.v1", { routineId: "rt_m", scheduledFor: NOW + 60_000 }, f.ctx);
+    expect(history(f.store, "rt_m").map((h) => h.summary)).toEqual([HELD_NOTE]);
   });
 
   it("what waits for another recipe does not start after a run by hand, and does again afterwards", async () => {

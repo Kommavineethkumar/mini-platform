@@ -40,6 +40,16 @@ describe("opened at an event", () => {
     expect(root.querySelector('[data-event="standup"]')).not.toBeNull();
     expect(root.textContent).toMatch(/Feb 18\s*–\s*24/);
   });
+  it("tells Mini which event is open, by its id, its day and its title", async () => {
+    await handOver({ eventId: "standup", day: "2024-02-21" });
+    expect(lab.besideItems.at(-1)).toEqual({ kind: "event", id: "standup", day: "2024-02-21", title: "Standup" });
+  });
+  it("tells Mini nothing of an Only me event", async () => {
+    await act(async () => { lab.mine.rows = [row("mine", { title: "Dentist", start: on(8, 10), end: on(8, 11) })]; lab.mine.tell(); });
+    await handOver({ eventId: "mine", day: "2024-02-08" });
+    expect(field("Title").value).toBe("Dentist");
+    expect(lab.besideItems.filter(Boolean)).toEqual([]);
+  });
   it("opens the one another app asks for by its id", async () => {
     await handOver({ intent: "show.event", data: { id: "review" }, from: "com.example.app" });
     expect(dialog()).toContain("Budget review");
@@ -85,5 +95,27 @@ describe("readEventAt", () => {
     expect(talk("x".repeat(300))).toBe(`${"x".repeat(199)}…`);
     // What is no such text is left out, and the event opens all the same.
     for (const bad of [undefined, null, 4, {}, ["a"], "", " \n ", "x".repeat(2001)]) expect(readEventAt({ eventId: "a", day: "2024-02-27", talk: bad })).toEqual({ eventId: "a", day: "2024-02-27" });
+  });
+});
+
+describe("opened from something it is linked to in another app", () => {
+  const send = (key: string) => act(async () => { lab.onShared?.(key); await new Promise((r) => setTimeout(r, 0)); });
+  it("opens one of the person's own events, and tells Mini that it can be linked, but the team nothing", async () => {
+    lab.mine.rows = [row("rent", { title: "Pay the rent", start: on(20, 8), end: on(20, 8, 30) })];
+    await act(async () => lab.mine.tell());
+    await send("mine:rent");
+    expect(field("Title").value).toBe("Pay the rent");
+    expect(lab.linkable.at(-1)).toEqual({ key: "mine:rent", title: "Pay the rent" });
+    expect(lab.sharedItems.filter(Boolean)).toEqual([]);
+  });
+  it("tells Mini of a shared event by the key the team has for it", async () => {
+    await send("review");
+    expect(dialog()).toContain("Budget review");
+    expect(lab.linkable.at(-1)).toEqual({ key: "review", title: "Budget review" });
+  });
+  it("says so when it is gone, and never opens a shared event for a key of one's own", async () => {
+    await send("mine:review");
+    expect(dialog()).toBe("");
+    expect(notice()).toContain("That event is no longer in your schedule.");
   });
 });

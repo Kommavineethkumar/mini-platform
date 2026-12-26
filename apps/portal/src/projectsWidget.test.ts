@@ -124,7 +124,7 @@ describe("the card", () => {
 describe("what is read", () => {
   it("nothing without an account or an organisation, and only the organisation in front", async () => {
     const local = await card({}, { workspace: "local:one" });
-    expect([local.w.empty?.text, local.paths]).toEqual(["Connect an account in Mini to see this.", []]);
+    expect([local.w.empty?.text, local.paths]).toEqual(["Open a team workspace to see this, or connect an account.", []]);
     expect((await card({}, { account: "acct_1", workspace: "acct_1/ws_1" })).w.empty?.text).toMatch(/team workspace/);
     expect((await card({ me: { orgs: [] } })).w.empty?.text).toMatch(/team workspace/);
     const { w, paths } = await card(one(sum("a", { targetDate: "2027-02-01" }, { total: 1, open: 1 })));

@@ -122,16 +122,16 @@ describe("picking a mode", () => {
     await act(() => render(<Chat c={c} />, root));
     await act(() => button().click());
     expect(labels()).toEqual(["Chat", "Work", "Vibe", "Plan before big jobs", "More ways to work…", "Setups…"]);
-    expect(rows()[1]!.getAttribute("aria-checked")).toBe("true");
-    await act(() => rows()[4]!.click());
+    expect(rows()[1].getAttribute("aria-checked")).toBe("true");
+    await act(() => rows()[4].click());
     expect(labels()).toEqual(["Chat", "Work", "Vibe", "Do it", "Plan", "Review", "Ask first", "Make changes in Mini", "Look only", "Setups…"]);
     expect(document.activeElement).toBe(rows()[3]);
-    await act(() => rows()[4]!.click());
+    await act(() => rows()[4].click());
     expect(button().getAttribute("aria-label")).toBe("Mode: Plan, Ask first");
     // What is set is none of the three: the rest is open from the start, so the checked row is in sight.
     await act(() => button().click());
     expect(rows()).toHaveLength(10);
-    await act(() => rows()[0]!.click());
+    await act(() => rows()[0].click());
     expect([c.state.interactionMode, c.state.mode]).toEqual(["act", "read"]);
     expect(button().getAttribute("aria-label")).toBe("Mode: Chat, Look only");
   });

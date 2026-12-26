@@ -6,13 +6,14 @@
 //   `schedule.day.v1`          what is first tomorrow, with its title unless the person turned titles off in Schedule's settings. A
 //                              Schedule without it is asked for `schedule.events.list.v1`: an event only the person can see then
 //                              comes back without its title, and Schedule's own widget names it when it is among its rows.
+//                              Asked for today too: a time of the person's own that is still to come, by a task's name, is that task's.
 //   `schedule.about.today.v1`  which tasks had a time today that is over, with no other time planned (closeDay.ts).
 // In an organisation's workspace the host lists no widget of an app for the person alone (Focus), so its part is left out there.
 // An app that is not installed is left out. One that could not be read, or has not answered yet, is named in one quiet line,
 // never shown as "nothing".
 import type { RequestsResult } from "../client";
 import type { OpenTarget, WidgetData } from "./types";
-import type { Planned } from "./closeDay";
+import { aheadOf, sameName, type Planned } from "./closeDay";
 import { dayAfter, dayOf } from "./days";
 import { finishedLines, focusTimes, tickedOf, type FinishedLine } from "./finished";
 import { BOARD_APP, boardOf, dayIn, picksOf, settleItems, type Board, type Carried, type SettleItem } from "./settle";
@@ -53,6 +54,8 @@ export interface WrapInput {
   picks?: unknown;
   /** Times set aside today that are over. */
   passed?: readonly Planned[];
+  /** `schedule.day.v1` for today. Nothing when Schedule does not give it. */
+  day?: unknown;
   /** This Board can put a task in the plan of a later day. */
   canPick?: boolean;
   /** This Board has no action that changes a task. */
@@ -112,15 +115,19 @@ function runsOf(out: unknown): Run[] | null {
   return list.filter(isObj).map((r) => ({ id: text(r.id, 200), status: text(r.status, 20), startedAt: count(r.startedAt), endedAt: count(r.endedAt) }));
 }
 
-interface First { id: string; at: number; title: string; busy: boolean; more: number }
-/** The first event that starts tomorrow. One that began earlier and still runs is not "first tomorrow". */
+interface First { id: string; at: number; title: string; busy: boolean; /** Only the person sees it. */ own: boolean; /** From midnight to midnight, as in Schedule. */ whole: boolean; more: number; /** The whole days beside it, by name. */ allDay: string[] }
+/**
+ * The person's first event that starts tomorrow. One that began earlier and still runs is not "first tomorrow", and neither is one of
+ * other people. A whole day has no hour: it is first only when nothing with a time is there.
+ */
 export function firstTomorrow(out: unknown, now: number): First | null {
   const day = dayAfter(now);
   const list = (isObj(out) && Array.isArray(out.events) ? out.events : []).filter(isObj).flatMap((e) => {
-    const at = localTime(e.start);
-    return at !== null && dayOf(at) === day ? [{ id: text(e.id, 200), at, title: text(e.title) || "An event", busy: e.busy === true }] : [];
+    const at = localTime(e.start), whole = String(e.start).endsWith("T00:00") && String(e.end).endsWith("T00:00");
+    return at !== null && dayOf(at) === day && (e.mine ?? e.yours) !== false ? [{ id: text(e.id, 200), at, title: text(e.title) || "An event", busy: e.busy === true, own: e.private === true || e.busy === true, whole }] : [];
   }).sort((a, b) => a.at - b.at);
-  return list.length ? { ...list[0], more: list.length - 1 } : null;
+  const timed = list.filter((e) => !e.whole), whole = list.filter((e) => e.whole), first = timed[0] ?? whole[0];
+  return first ? { ...first, more: Math.max(0, timed.length - 1), allDay: whole.filter((e) => e !== first).map((e) => e.title) } : null;
 }
 /** Schedule answers a read it cannot do with one plain sentence instead of an error. */
 export const problemOf = (out: unknown): string => (isObj(out) ? text(out.problem) : "");
@@ -166,19 +173,19 @@ export function buildWrap(input: WrapInput, now: number): Wrap {
     runs: { count: (runs ?? []).filter((r) => r.status === "done" && r.endedAt && dayOf(r.endedAt) === today).length, least: !!runs && runs.length >= RUNS_ASKED && runs.every((r) => dayOf(r.startedAt) === today) },
   });
   const passed = input.schedule.hidden ? [] : input.passed ?? [];
-  const settle = board ? settleItems({ board: input.fixed ? { ...board, readOnly: true } : board, picks, passed, today, canPick: input.canPick === true, carried }) : [];
+  const settle = board ? settleItems({ board: input.fixed ? { ...board, readOnly: true } : board, picks, passed, ahead: input.schedule.hidden ? [] : aheadOf(input.day, now), today, canPick: input.canPick === true, carried }) : [];
 
   const cut = !!board && board.held >= TASKS_ASKED;
   const then = (board?.tasks ?? []).filter((t) => !t.done && !t.bot && t.due === tomorrow);
-  if (then.length) next.push({ id: "due-tomorrow", icon: "kanban", text: `${cut ? "At least " : ""}${plural(then.length, "task")} due tomorrow`, open: { app: BOARD_APP, view: "main", ...oneOf(then, (t) => ({ task: t.id })) } });
-
   const events = from("schedule", (o) => o ?? null, problemOf);
   // Schedule says when it holds more events than it read: then one may be missing, and none found is not none there.
   const scheduleCut = isObj(events) && events.incomplete === true, f = firstTomorrow(events, now);
-  if (f) {
-    const named = f.busy ? input.next?.items?.find((i) => i.time === f.at)?.title : undefined;
-    next.unshift({ id: "first", icon: "cal", text: `${clockOf(f.at)}: ${named ?? f.title}`, ...(f.more ? { note: `${f.more} more after it` } : {}), open: { app: SCHEDULE, view: "main", ...(f.id ? { params: { eventId: f.id, day: tomorrow } } : {}) } });
-  }
+  const first = f ? (f.busy ? input.next?.items?.find((i) => i.time === f.at)?.title : undefined) ?? f.title : "";
+  // The first thing tomorrow can be the time set aside for a task that is due then: that task is said once, with its time.
+  const same = f?.own ? then.find((t) => sameName(first, t.title)) : undefined, rest = then.filter((t) => t !== same);
+  const about = f ? [same ? "Due tomorrow" : "", f.more ? `${f.more} more after it` : "", !f.allDay.length ? "" : f.whole ? `${f.allDay.length} more all day` : `all day: ${f.allDay.join(", ")}`].filter(Boolean).join(", ") : "";
+  if (f) next.push({ id: "first", icon: "cal", text: `${f.whole ? "All day" : clockOf(f.at)}: ${first}`, ...(about ? { note: about } : {}), open: { app: SCHEDULE, view: "main", ...(f.id ? { params: { eventId: f.id, day: tomorrow } } : {}) } });
+  if (rest.length) next.push({ id: "due-tomorrow", icon: "kanban", text: `${cut ? "At least " : ""}${rest.length} ${same ? "more " : ""}${rest.length === 1 ? "task" : "tasks"} due tomorrow`, open: { app: BOARD_APP, view: "main", ...oneOf(rest, (t) => ({ task: t.id })) } });
 
   const unknown = (...ids: SourceId[]) => ids.some((id) => silent.has(id));
   const told = dayIn(carried, today);

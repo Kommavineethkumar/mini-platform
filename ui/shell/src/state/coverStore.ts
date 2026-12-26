@@ -11,8 +11,7 @@ import { NotKept, whyNotKept } from "./firstStepsStore";
 import { bare } from "./inboxLogic";
 import { eventIn } from "./itemDiscussions";
 import { CORE } from "./layout";
-import { openShared } from "./sharedItems";
-import { STARTER_APPS } from "./starterApps";
+import { openTaskItem } from "./sharedItems";
 import { randomWord } from "./starterValues";
 import { connection, contexts, goHome, toast } from "./store";
 import { canSay, clearStatus, coveringFor, myStatus, sayStatus, statusScope, type Away } from "./teamStatus";
@@ -62,6 +61,9 @@ export interface Covering extends Away { due: DueTask[]; said: Back | null }
 /** Whom this person covers for, and what cannot wait. */
 export const covering = computed<Covering[]>(() => { const h = here.value; return coveringFor.value.map((a) => ({ ...a, due: h?.due.get(a.id) ?? [], said: h?.mine.get(a.id) ?? null })); });
 
+/** What this person keeps for somebody now, also when they do not cover for them any more. */
+export const saidFor = (id: string): Back | null => here.peek()?.mine.get(id) ?? null;
+
 let askedAt = 0, turn = 0, askedFor = "";
 const AGAIN_MS = 10 * 60_000;
 /** Read it when Home comes up. `again`: something changed. */
@@ -93,11 +95,11 @@ export function openDue(t: DueTask): boolean {
   const at = contexts.peek()?.active;
   if (!at) return false;
   const context: Context = { ...(at.account ? { account: at.account } : {}), ...(at.org ? { org: at.org } : {}), workspace: at.workspace, ...(t.project ? { project: t.project.id } : {}) };
-  return openShared(STARTER_APPS.task.id, t.id, undefined, context) !== null;
+  return openTaskItem(t.id, context) !== null;
 }
 
 const session = `cover-${randomWord(12)}`;
-/** Keep what somebody should know when they are back; no words takes it away. Throws the reason in words. */
+/** Keep what somebody should know when they are back; no words takes it away. `was`: the note these words were written over, which a newer one is not. Throws the reason in words. */
 export async function keepBack(to: string, words: string, was: Back | null): Promise<void> {
   const scope = statusScope.peek(), me = scope?.self;
   if (!scope || !me) throw new NotKept("Mini does not know who you are here. Sign in again, then try once more.");
@@ -107,6 +109,11 @@ export async function keepBack(to: string, words: string, was: Back | null): Pro
     if (!r?.applied.length) throw new NotKept("It was changed in another window a moment ago. Your words are still here, so you can try again.");
   } catch (e) { throw whyNotKept(e, scope); } finally { await lookCover(true); }
 }
+/** The lines a note got since it stood as `was` that are not among `words`: an agent adds to it while the person writes. */
+export const addedSince = (was: Back | null, now: Back | null, words: string): string => {
+  const known = new Set([...(was?.words ?? "").split("\n"), ...cleanLines(words, Number.MAX_SAFE_INTEGER).split("\n")]);
+  return (now?.words ?? "").split("\n").filter((l) => l && !known.has(l)).join("\n");
+};
 /** They have read it: it goes, everywhere they are signed in. True when it went. */
 export async function gotBack(scope: CollabScope, b: Back): Promise<boolean> {
   try {

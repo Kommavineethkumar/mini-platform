@@ -52,6 +52,21 @@ it("marks the chosen words with the control or with H, across bold and paragraph
   expect(must(document.querySelector(".art")).outerHTML).toBe(before);
   expect(calls("articles.highlight.add.v1")[0]).toMatchObject({ url: "https://tidepoolnotes.example/limpet", title: "The limpet that goes home", site: "Tide Pool Notes", fromPost: { siteId: "tidepoolnotes", id: "limpet" }, highlight: { text: "and went home. That night the tide" } });
 });
+it("takes the words that the pointer cut whole, whichever way it was drawn, and leaves a choice made with the keyboard", async () => {
+  await open();
+  const picked = () => must(window.getSelection()), letGo = () => act(async () => { document.querySelector(".art-body")?.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, button: 0 })); });
+  await select("d went home.", "That night the ti");
+  expect(picked().toString()).toBe("d went home. That night the ti");
+  await letGo();
+  expect(picked().toString()).toBe("and went home. That night the tide");
+  const { startContainer: a, startOffset: at, endContainer: b, endOffset: end } = picked().getRangeAt(0);
+  picked().setBaseAndExtent(b, end - 1, a, at + 1);
+  await letGo();
+  expect(picked().toString()).toBe("and went home. That night the tide");
+  expect(picked().anchorNode).toBe(b);
+  await key("h", must(document.querySelector(".pane .scroll")));
+  expect(marks()).toEqual(["and went home. That night the tide"]);
+});
 it("asks for words when none are chosen, and leaves other fields and keys alone", async () => {
   await open();
   await key("h", must(document.querySelector(".pane .scroll")));
@@ -177,7 +192,7 @@ it("hands an article's highlights to Notes on a press, with its title and addres
   await press("More for The limpet that goes home");
   expect(host.now.shared).toEqual([]);
   await press(menuItem("Save to Notes"));
-  expect(host.now.shared).toEqual([{ intent: "share.text", data: { title: "The limpet that goes home", sourceTitle: "The limpet that goes home", url: "https://tidepoolnotes.example/limpet", app: "Articles", kind: "clip", text: expect.stringMatching(/^That night the tide .*\n\nIt does not go back .*\n\nA tight fit .*\n\nMy note: Tell Mira about this one/) } }]);
+  expect(host.now.shared).toEqual([{ intent: "share.text", to: "dev.mini.notes", data: { title: "The limpet that goes home", sourceTitle: "The limpet that goes home", url: "https://tidepoolnotes.example/limpet", app: "Articles", kind: "clip", text: expect.stringMatching(/^That night the tide .*\n\nIt does not go back .*\n\nA tight fit .*\n\nMy note: Tell Mira about this one/) } }]);
 });
 it("says when Notes is not there, and when a highlight could not be kept", async () => {
   await start({ change: withHighlights, params: { highlights: true }, host: (f) => { (f.mini.intents as { send: unknown }).send = async () => ({ ok: false, handler: null, status: "none" }); f.fail.set("articles.highlight.remove.v1", new Error("The disk is full.")); } });

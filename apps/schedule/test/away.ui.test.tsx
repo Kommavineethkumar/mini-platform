@@ -383,3 +383,23 @@ it("a repeating event says that every time moved and who is away, and changing o
   expect(banner()).toContain("Asha is away on Fri, Feb 9.");
   expect(banner()).not.toContain("every time");
 });
+
+it("asks before a form that was filled in is lost to Escape, and not for one that was only opened", async () => {
+  const pressEscape = () => act(async () => { need(document.activeElement, "focus").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+  await start();
+  await openDialog();
+  await pressEscape();
+  expect(dialog()).toBeNull();
+  await openDialog();
+  field("A few words (optional)").focus();
+  await type("A few words (optional)", "Back soon");
+  await pressEscape();
+  expect(document.body.textContent).toContain("Leave without saving?");
+  await press("Keep editing");
+  expect(field("A few words (optional)").value).toBe("Back soon");
+  // As it was opened again: nothing to lose.
+  await type("A few words (optional)", "");
+  await pressEscape();
+  expect(dialog()).toBeNull();
+  expect(lab.away.update).not.toHaveBeenCalled();
+});

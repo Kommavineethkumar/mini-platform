@@ -1,4 +1,4 @@
-import { BusyButton, Button, Checkbox, Chip, ChipGroup, Dialog, Disclosure, ErrorNote, Field, IconButton, NumberField, Radio, Segmented, Skeleton, useKeepFocus } from "@mini/kit";
+import { BusyButton, Button, Checkbox, Chip, ChipGroup, Dialog, Disclosure, ErrorNote, Field, IconButton, NumberField, Radio, Segmented, Skeleton, useKeepFocus, textPx } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { AMOUNT_MAX, plural, type PackItem } from "./core";
 import { EXTRAS, GROUPS, groupsOf, missing, NIGHTS_MAX, suggest, type Extra, type Weather } from "./packs";
@@ -18,7 +18,7 @@ export function PackForm({ item, groups, onSave, onClose }: { item: PackItem; gr
       {/* biome-ignore lint/a11y/noStaticElementInteractions: Enter is about the boxes inside */}
       <div class="tr-form" onKeyDown={enterSaves(save)}>
         <Field label="What" {...wrong(name)} value={name} onInput={setName} onEnter={save} autoFocus />
-        <div class="tr-num"><NumberField label="How many" value={amount} onInput={setAmount} min={1} max={AMOUNT_MAX} steppers width={110} /></div>
+        <div class="tr-num"><NumberField label="How many" value={amount} onInput={setAmount} min={1} max={AMOUNT_MAX} steppers width={textPx(110)} /></div>
         <div class="tr-field">
           <Field label="Group" value={group} onInput={setGroup} onEnter={save} />
           <ChipGroup label="Groups you can pick">{known.map((g) => <Chip key={g} size="sm" pressed={g.toLowerCase() === group.trim().toLowerCase()} onClick={() => setGroup(g)}>{g}</Chip>)}</ChipGroup>
@@ -76,7 +76,7 @@ export function StartPacking({ data, desk, onClose }: { data: TripOut; desk: Des
       <div ref={form} class="tr-form" onKeyDown={enterSaves(save)}>
         {!lists ? <Skeleton height={28} /> : items.length > 1 && <Segmented kind="choice" label="Start from" value={from} onChange={(v) => { setFrom(v); setSource((v === "trip" ? lists.trips : lists.lists)[0]?.id ?? ""); }} items={items} />}
         {from === "questions" ? <>
-          <div class="tr-num"><NumberField label="How many nights" invalid={!!error && nights === null} describedBy={errorId} value={nights} onInput={setNights} min={0} max={NIGHTS_MAX} steppers width={110} /></div>
+          <div class="tr-num"><NumberField label="How many nights" invalid={!!error && nights === null} describedBy={errorId} value={nights} onInput={setNights} min={0} max={NIGHTS_MAX} steppers width={textPx(110)} /></div>
           <div class="tr-field"><span class="lbl">What the weather will be like</span><Segmented kind="choice" label="What the weather will be like" value={weather} onChange={setWeather} items={WEATHER} /></div>
           <Checkbox checked={plane} onChange={setPlane} label="We go by plane" />
           <div class="tr-field"><span class="lbl">Also for</span>

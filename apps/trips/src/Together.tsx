@@ -39,7 +39,7 @@ export function ShareTrip({ trip, bookings, toDo, sharing, onDone, onClose }: { 
   return (
     <Dialog title={`Share “${trip.name}” with ${sharing.place}`} width={440} onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Sharing…" onClick={save}>Share trip</BusyButton></>}>
       <div class="tr-form">
-        <p>{`Everyone in ${sharing.place} sees ${toDo ? "the plan, what to do before you go and the bookings" : "the plan and the bookings"}, with their notes. Everyone who can edit there can add to them and change them.`}</p>
+        <p data-tells>{`Everyone in ${sharing.place} sees ${toDo ? "the plan, what to do before you go and the bookings" : "the plan and the bookings"}, with their notes. Everyone who can edit there can add to them and change them.`}</p>
         <p>Your packing list stays yours alone. You can stop sharing whenever you like.</p>
         {has && <Checkbox checked={codes} onChange={setCodes} label="Share booking codes and phone numbers too" />}
         {has && <p class="hint">{codes ? "With a code, someone can often change or cancel a booking." : "The others see that you have the code, not the code itself."}</p>}
@@ -64,7 +64,7 @@ export function NotGoing({ trip, theirs, sharing, onDone, onClose }: { trip: Tri
       <div class="tr-form">
         <p>{`You said that you do ${one ? "this" : "these"} for the trip:`}</p>
         {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
-        <ul role="list" class="tr-card tr-theirs">{theirs.map((t) => <li key={t.id}><span class="muted">{t.does}</span> <span>{t.what}</span></li>)}</ul>
+        <ul role="list" class="tr-card mini-home-list tr-theirs">{theirs.map((t) => <li key={t.id}><span class="muted">{t.does}</span> <span>{t.what}</span></li>)}</ul>
         <Checkbox checked={leave} onChange={setLeave} label={one ? "Leave it to the others" : "Leave them to the others"} sub={leave ? `They see that nobody does ${one ? "it" : "them"} yet.` : `The others still count on you for ${one ? "it" : "them"}.`} />
         <ErrorNote error={error} />
       </div>

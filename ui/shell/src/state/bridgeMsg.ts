@@ -1,6 +1,8 @@
 // Validation of messages that arrive from app iframes (CONTRACT § 5). Pure: callers pass in the expected source.
 // Anything that fails validation is dropped silently, an app can never crash the shell with a malformed message.
+import * as MINI from "@mini/types/appIds";
 import { COLLAB_ROLES, LASSO_RUN_ACTIONS, ROOM_ASK_ID_MAX, ROOM_ASK_TEXT_MAX, ROOM_PASTE_TEXT_MAX, SUGGESTION_OPS, type ApprovalRequest, type CollabRole, type Context, type LassoRunAction, type QuestionAnswer, type Slot, type SuggestionOp } from "@mini/types";
+import { readBesideItem, type BesideItem } from "@mini/sdk/besideItem";
 import { parseLinkMessage, type LinkIn } from "@mini/sdk/link";
 import { parseAddTo, type SelectionAddTo } from "@mini/sdk/selection";
 import { isIslandHoldPhase, type IslandHoldPhase } from "@mini/sdk/island";
@@ -8,6 +10,7 @@ import { parseModeRequest, type TakeoverMode } from "./island";
 import type { EngineActionRequest, TabDragState } from "@mini/types";
 import { parseEngineAction } from "./engineActions";
 import { parseTabDrag } from "./tabDrop";
+import { outsideUrl } from "./openOutside";
 import { ADD_ON_DATA_MAX } from "@mini/types/extensionPoints";
 import { parseMicMessage, type MicMessage } from "./mic";
 import { parseToolbarState, type ToolbarState } from "@mini/types/toolbar";
@@ -25,15 +28,16 @@ import { parsePagesInto, parseRowsInto, type PagesInto, type RowsInto } from "@m
 import { parseAccept, parseCarriedFiles, parseFilesInto, type CarriedFile, type FilesInto } from "@mini/types/fileDrop";
 import { parsePhonePad, type PhonePad } from "@mini/types/phonePad";
 import { LOOK_ROOM, PLACE_ROOM, TAKE_LINE_MAX, TAKE_LINES_MAX, TAKE_PARAMS_BYTES_MAX, TAKE_SHAPE_BYTES_MAX, TAKE_TITLE_MAX, type TakeAsk, type TakeWhat } from "@mini/types/places";
-import { SHARED_ASKS, parseDid, parseSharedItem, parseSharedKey, parseShownItem, type SharedAsk, type SharedItem, type ShownItem } from "@mini/types/sharedItem";
+import { SHARED_ASKS, parseDid, parseSharedItem, parseSharedKey, parseSharedTo, parseShownItem, type SharedAsk, type SharedItem, type SharedTo, type ShownItem } from "@mini/types/sharedItem";
 import { pickTitle } from "@mini/types/sharedPick";
 import { parseInkStroke, type InkStrokeMessage } from "@mini/types/ink";
 import { parseTailAt, type TailAtMessage } from "@mini/types/tail";
 import { isSwipeDir, type SwipeDir } from "@mini/types/swipes";
 import { ACTION_DID, parseActionDid, type ActionDid } from "@mini/types/actionDid";
+import { FIRST_DONE, parseFirstDone, type FirstDoneMessage } from "@mini/types/firstDone";
 import { ENV_PROPOSED, envProposalOf, type EnvProposal } from "@mini/types/projectEnv";
 import { NAMES_ASKED, PAIR_ASKED } from "@mini/types/projectNames";
-import { BOARD_MADE, parseBoardId } from "@mini/types/projectBoard";
+import { BOARD_ASK, BOARD_MADE, parseBoardId } from "@mini/types/projectBoard";
 import { CONTACT_ASKED, type ContactAsk, parseContactAsk } from "@mini/types/contactPick";
 import { PLACE_ASKED, PLACE_COPIED, PLACE_SHOW, PLACE_UNDONE, type PlaceAsk, type PlaceCopied, isPlaceId, parsePlaceAsk, parsePlaceCopied, parsePlaceUndone } from "@mini/types/placeCopy";
 import { CARRY_SAID, PICK_ASKED, parsePick, parsePickItems, type PickAsk, type PickItem } from "@mini/types/projectPick";
@@ -68,10 +72,14 @@ export type AppMessage =
   | { type: "sidebar.shows"; id: string | null }
   /** The item this view shows that teammates can open too, or null (state/sharedItems.ts). */
   | { type: "shared.show"; item: ShownItem | null }
+  /** The item this view shows that can be linked to items of other apps, for this person alone (state/linkedItems.ts). */
+  | { type: "shared.linkable"; item: SharedItem | null }
   /** The person changed the item on show, or the one named here (a row of a list). `whole`: that one is the whole workspace's, also in a project. */
   | { type: "shared.did"; words?: string; item?: SharedItem; whole?: true }
+  /** The person took back an item of theirs: it is no longer shared with this team (state/takenBack.ts). */
+  | { type: "shared.gone"; key: string }
   /** Its app asks for the item's discussion, or to hand it to a teammate. */
-  | { type: "shared.ask"; act: SharedAsk }
+  | { type: "shared.ask"; act: SharedAsk; /** Whom to hand it to, as the app has it. */ to?: SharedTo }
   /** Open an item in the app it belongs to: the app gets the key and nothing else. */
   | { type: "shared.open"; app: string; key: string; context?: Context }
   /** The person chooses one of the team's items for the app: opens the shell's own list (frame/itemPickFrames.ts). */
@@ -96,8 +104,9 @@ export type AppMessage =
   /** The app asks to close its own view (the frame that sent it); the shell decides (AppFrame). */
   | { type: "closeView" }
   /** `secondAction` (added 2026-12-16): a second button beside `action`, only with one and never the same label; a press is
-   *  sent back as `toast.action` with its label, exactly as `action`'s is. */
-  | { type: "toast"; text: string; action?: string; secondAction?: string; tone?: "error" }
+   *  sent back as `toast.action` with its label, exactly as `action`'s is. `copy` (2026-12-25): the person's own words, which nobody
+   *  else has any more. Without an `action`, the toast has a button that copies them. */
+  | { type: "toast"; text: string; action?: string; secondAction?: string; tone?: "error"; copy?: string }
   | { type: "focus" }
   // One of the shell's reserved global shortcuts, pressed in the frame (@mini/types/shellKeys); the name only, never the key event.
   // With "Mod+," an app that named its parts says whether the pointer points at it, and at which part (`@mini/types/pointParts`).
@@ -143,6 +152,8 @@ export type AppMessage =
    * its input only (`@mini/types/actionDid`, CONTRACT § 5). Kept only while a recipe is being recorded (state/recdoStore.ts).
    */
   | ({ type: "action.did" } & ActionDid)
+  /** The person finished their first real thing in this app, so one next step may be offered (frame/nextSteps.ts, `@mini/types/firstDone`). */
+  | ({ type: "first.done" } & FirstDoneMessage)
   /** One surface (labs): an item in this app is the same object as an item in another app (`@mini/types/oneSurface`, CONTRACT § 5). */
   | SurfaceMessage
   /** Change it by pointing: the app's named part under the point the shell asked about (`@mini/types/pointParts`, CONTRACT § 5). */
@@ -172,10 +183,17 @@ export type AppMessage =
   | { type: "project.keep"; id: string; project?: string }
   /** Projects (labs): the Agent asks for names in the person's projects (frame/projectNamesFrames.ts). */
   | { type: "project.names"; id: string; project?: string; workspace?: string }
+  /** Projects (labs): the person picked a project at the front of the Editor's or Terminal's tabs, null for none (frame/projectDeskFrames.ts). */
+  | { type: "project.go"; project: string | null }
+  /** Projects (labs): which project each running session of Terminal is of, as pairs (frame/projectSessionFrames.ts). */
+  | { type: "project.sessions"; sessions: [session: string, project: string][] }
+  /** Projects (labs): Terminal asks for the project's variables in a session it started (frame/projectSessionFrames.ts). */
+  | { type: "project.vars"; session: string; project: string }
   /** Projects (labs): the Agent asks whether a chat in one project may ask another (frame/projectNamesFrames.ts). */
   | { type: "project.ask"; id: string; chat: string; project: string; workspace?: string; allow?: true }
   /** Projects (labs): the person made a board in Canvas; it joins the project the window is in (frame/projectBoardFrames.ts). */
   | { type: "project.board.made"; board: string }
+  | { type: "project.board.ask"; name?: string }
   /** Projects (labs): the person pressed "Add to project…" in an app, on these things of its own (frame/projectPickFrames.ts). */
   | ({ type: "project.pick" } & PickAsk)
   /** The person pressed "Choose from People" in an app: opens the shell's own list of their contacts (frame/contactPickFrames.ts). */
@@ -213,7 +231,7 @@ export type AppMessage =
   /** Where this app's own item went (`mini.links`, labs; CONTRACT § 3.8 "Went to"): by the item's ids, and one opened by its handle. */
   | { type: "links.of"; id: string; ids: string[] }
   | { type: "links.open"; handle: string }
-  | { type: "intent.send"; id: string; intent: string; data: Record<string, unknown>; choose: boolean; /** The app it answers (`answers`, state/intents.ts); "" when what was named is no app id. */ replyTo?: string; place?: SeamPlace; /** A view this opens comes beside the app, as `openView` has it. */ arrive?: "glow" }
+  | { type: "intent.send"; id: string; intent: string; data: Record<string, unknown>; choose: boolean; /** The app it answers (`answers`, state/intents.ts); "" when what was named is no app id. */ replyTo?: string; /** The app the pressed button names. */ to?: string; place?: SeamPlace; /** A view this opens comes beside the app, as `openView` has it. */ arrive?: "glow" }
   // The Island app (CONTRACT § 5 "Island takeover"). Only that app's frames are acted on: frame/voice/IslandHost.tsx checks the sender.
   | { type: "island.mode"; id?: string; mode: TakeoverMode }
   | { type: "island.dock"; w: number; h: number }
@@ -224,6 +242,7 @@ export type AppMessage =
   // App links (docs/INTEGRATION.md): validated by `@mini/sdk/link`, brokered by state/islandLink.ts.
   | LinkIn
   | { type: "developerMode.ask"; id: string }
+  | { type: "open.outside"; id: string; url: string }
   // Add-ons in an app's own menu (frame/addOnsBridge.ts checks the point and the row against the manifests).
   | { type: "addons.menu"; id: string; point: string }
   | { type: "addons.run"; id: string; point: string; item: string; input: unknown }
@@ -234,11 +253,13 @@ export type AppMessage =
   // Customs (labs), a paste from another Room's pane: the Agent asks whether a paste matches text selected while the window was
   // in another Room (state/roomPaste.ts). Answered with `room.paste.result {re, here?, room?}`, never the selected words.
   | { type: "room.paste"; id: string; text: string }
-  // What sits beside the Agent's view (state/besideViews.ts): the Agent asks which pages and notes are on screen next to it, answered
+  // What sits beside the Agent's view (state/besideViews.ts): the Agent asks what is on screen next to it, answered
   // with `beside.list.result {re, views}` (ids, titles and a host, no text). A Notes view tells the shell its open note's id and title
-  // (`beside.note`, null when none); the shell keeps it in memory only.
+  // (`beside.note`, null when none), and any other app the one thing it has open (`beside.item`: kind, ids and title); the shell
+  // keeps them in memory only.
   | { type: "beside.list"; id: string }
   | { type: "beside.note"; note: { id: string; title: string } | null }
+  | { type: "beside.item"; item: BesideItem | null }
   // An app's own shared room in the person's other places (state/elsewhereStore.ts checks the app, the room, the frame and who may be
   // looking). Answered with `places.count.result {re, count}` and `places.read.result {re, answer}`.
   | { type: "places.count"; id: string }
@@ -268,6 +289,7 @@ export type AppMessage =
   | ({ type: "collab.status" } & CollabStatusReport)
   | { type: "collab.mode"; mode: "personal" | "team" }
   | { type: "collab.who"; item?: string; ask?: true }
+  | { type: "collab.keeps"; room: string; waiting: number }
   // A sandboxed app speaking through the shell's live region (§ 6.3); the shell rate-limits it per frame.
   | { type: "announce"; text: string; priority: "polite" | "assertive" }
   // The app's own page threw after it loaded (an uncaught error or an unhandled rejection); `blank`: nothing is left on the page.
@@ -283,6 +305,7 @@ export type AppMessage =
   // keyboard route into the band's address field (⌘L pressed where only the app hears it).
   | { type: "toolbar.state"; state: ToolbarState | null }
   | { type: "toolbar.omnibox"; op: "focus" }
+  | { type: "toolbar.page"; op: "focus" | "button" | "shown" | "leave" }
   /** Host event subscriptions multiplexed over the shell's single WebSocket. */
   | { type: "events.sub"; types: string[] }
   | MicMessage
@@ -446,6 +469,10 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
       const item = d.item === null ? null : parseShownItem(d.item);
       return item || d.item === null ? { type: "shared.show", item } : null;
     }
+    case "shared.linkable": {
+      const item = d.item === null ? null : parseSharedItem(d.item);
+      return item || d.item === null ? { type: "shared.linkable", item } : null;
+    }
     case "pages.into": {
       const into = parsePagesInto(d.into), rows = into ? parseRowsInto(d.rows) : null;
       return into || d.into === null ? { type: "pages.into", into, ...(rows ? { rows } : {}) } : null;
@@ -473,7 +500,8 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
     }
     case "shared.ask": {
       const act = SHARED_ASKS.find((a) => a === d.act);
-      return act ? { type: "shared.ask", act } : null;
+      const to = act === "handOver" ? parseSharedTo(d.to) : undefined;
+      return act ? { type: "shared.ask", act, ...(to ? { to } : {}) } : null;
     }
     case "shared.open": {
       const app = str(d.app, LIMITS.id), key = parseSharedKey(d.key), context = parseOpenContext(d.context);
@@ -482,6 +510,10 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
     case "shared.pick": { // needs an id (the answer is `shared.picked {re}`); words that cannot be shown read as none
       const title = pickTitle(d.title);
       return id ? { type: "shared.pick", id, ...(title ? { title } : {}) } : null;
+    }
+    case "shared.gone": {
+      const key = parseSharedKey(d.key);
+      return key ? { type: "shared.gone", key } : null;
     }
     case "shared.did": {
       // Words that cannot be shown read as none: the change still happened.
@@ -593,6 +625,10 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
       const m = parseActionDid(d);
       return m ? { type: "action.did", ...m } : null;
     }
+    case FIRST_DONE: {
+      const m = parseFirstDone(d);
+      return m ? { type: "first.done", ...m } : null;
+    }
     case "surface.hello": case "surface.put": case "surface.edit": case "surface.seen": case "surface.unlink": case "surface.open": case "surface.restore": case "surface.long": case "surface.choose":
       return parseSurfaceMessage(d); // One surface (labs): checked here, acted on only with the lab on (state/oneSurfaceStore.ts)
     case "point.part": // the named part under a `point.at` (CONTRACT § 5, "Pointing at an app's parts"); only read while pointing
@@ -609,6 +645,7 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
       const p = envProposalOf(d);
       return p ? { type: ENV_PROPOSED, ...p } : null;
     }
+    case BOARD_ASK: return { type: BOARD_ASK, ...(typeof d.name === "string" && d.name.trim() ? { name: d.name.trim().slice(0, 120) } : {}) }; // the same: "Lay out pages…" in Canvas
     case BOARD_MADE: { // Projects (labs): read only from a Canvas frame, with the lab on, in a project (frame/projectBoardFrames.ts)
       const board = parseBoardId(d);
       return board ? { type: BOARD_MADE, board } : null;
@@ -619,6 +656,14 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
     case NAMES_ASKED: // Projects (labs): read only from an Agent frame, with the lab on; answered with names only (frame/projectNamesFrames.ts)
       return typeof d.id === "string" && /^[\w-]{1,40}$/.test(d.id) && (d.project === undefined || (typeof d.project === "string" && d.project.length <= 200)) && (d.workspace === undefined || (typeof d.workspace === "string" && d.workspace.length <= 200))
         ? { type: NAMES_ASKED, id: d.id, ...(d.project === undefined ? {} : { project: d.project }), ...(d.workspace === undefined ? {} : { workspace: d.workspace }) } : null;
+    case "project.go": // Projects (labs): read only from the Editor or Terminal, with the lab on; it only turns the sidebar to a project the person has (frame/projectDeskFrames.ts)
+      return d.project === null || (typeof d.project === "string" && d.project.length > 0 && d.project.length <= 200) ? { type: "project.go", project: d.project } : null;
+    case "project.sessions": { // Projects (labs): read only from a Terminal of the workspace in front, with the lab on; only says where the sidebar lists a row (frame/projectSessionFrames.ts)
+      const all = d.sessions && typeof d.sessions === "object" && !Array.isArray(d.sessions) ? Object.entries(d.sessions) : null;
+      return all && all.length <= 200 && all.every((e): e is [string, string] => kinToken(e[0]) && kinToken(e[1])) ? { type: "project.sessions", sessions: all } : null;
+    }
+    case "project.vars": // Projects (labs): the same, for a session it said is of that project; the shell types its own line (frame/projectSessionFrames.ts)
+      return kinToken(d.session) && kinToken(d.project) ? { type: "project.vars", session: d.session, project: d.project } : null;
     case PAIR_ASKED: { // Projects (labs): read only from an Agent frame, with the lab on (frame/projectNamesFrames.ts)
       const named = (v: unknown): v is string => typeof v === "string" && v.length > 0 && v.length <= 200;
       if (typeof d.id !== "string" || !/^[\w-]{1,40}$/.test(d.id) || !named(d.chat) || !named(d.project) || (d.workspace !== undefined && !named(d.workspace)) || (d.allow !== undefined && d.allow !== true)) return null;
@@ -766,7 +811,8 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
       // A second button only beside a first, and never one the person could not tell from it (the app learns which was
       // pressed by its label alone). Otherwise it is left out and the toast shows as before.
       const secondAction = action && second && second.trim().toLowerCase() !== action.trim().toLowerCase() ? second : undefined;
-      return { type: "toast", text, action, ...(secondAction ? { secondAction } : {}), ...(d.tone === "error" ? { tone: "error" as const } : {}) };
+      return { type: "toast", text, action, ...(secondAction ? { secondAction } : {}), ...(d.tone === "error" ? { tone: "error" as const } : {}),
+        ...(!action && typeof d.copy === "string" && d.copy.trim() ? { copy: d.copy.slice(0, 60_000) } : {}) };
     }
     case "contextMenu": {
       if (!Array.isArray(d.items) || d.items.length > LIMITS.items) return null;
@@ -793,7 +839,8 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
       if (size > INTENT_DATA_MAX) return null;
       // Living seams: where in the app the send was made (`mini.seam.place`, ids only), for the seam's ledger to lead back to.
       const place = parseSeamPlace(d.place);
-      return { type: "intent.send", id, intent: d.intent, data: d.data, choose: d.choose === true, ...(d.replyTo === undefined ? {} : { replyTo: str(d.replyTo, 128) ?? "" }), ...(place ? { place } : {}), ...(d.arrive === "glow" ? { arrive: "glow" as const } : {}) };
+      const to = str(d.to, 128);
+      return { type: "intent.send", id, intent: d.intent, data: d.data, choose: d.choose === true, ...(d.replyTo === undefined ? {} : { replyTo: str(d.replyTo, 128) ?? "" }), ...(to ? { to } : {}), ...(place ? { place } : {}), ...(d.arrive === "glow" ? { arrive: "glow" as const } : {}) };
     }
     case "links.of": { // CONTRACT § 3.8 "Went to": needs an id (the answer is `links.result {re}`)
       const ask = parseLinksOf(id, d);
@@ -813,6 +860,10 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
       let size = Infinity;
       try { size = (JSON.stringify(d.input) ?? "").length; } catch { /* cyclic: drop */ }
       return size > ADD_ON_DATA_MAX ? null : { type: "addons.run", id, point, item, input: d.input };
+    }
+    case "open.outside": { // needs an id (the answer is `open.outside.result {re}`)
+      const url = outsideUrl(d.url);
+      return id && url ? { type: "open.outside", id, url } : null;
     }
     case "developerMode.ask": // the Browser's Inspect Element while developer mode is off: the shell asks the person
       return id ? { type: "developerMode.ask", id } : null;
@@ -846,6 +897,11 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
       const nid = str(d.note.id, 200), title = str(d.note.title, 400);
       // biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are what it refuses
       return nid && !/[\u0000-\u001f\u007f]/.test(nid) && title !== undefined ? { type: "beside.note", note: { id: nid, title } } : null;
+    }
+    case "beside.item": { // a thing by its kind, ids and title, read as any source is, and nothing else of it; null says none is open
+      if (d.item === null) return { type: "beside.item", item: null };
+      const item = readBesideItem(d.item);
+      return item ? { type: "beside.item", item } : null;
     }
     case "widgets.suggest": { // needs an id (the answer is `widgets.suggest.result {re}`); the words are cut and cleaned by the shell
       const widget = str(d.widget, 80), reason = str(d.reason, 400), level = optStr(d.level, 20);
@@ -943,6 +999,10 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
       const item = parseSharedItem({ key: "n", title: d.item })?.title;
       return { type: "collab.who", ...(item ? { item } : {}), ...(d.ask === true ? { ask: true } : {}) };
     }
+    case "collab.keeps": { // team changes an app keeps outside its rooms
+      const room = str(d.room, 64), waiting = num(d.waiting);
+      return room && waiting !== undefined && waiting >= 0 && Number.isInteger(waiting) ? { type: "collab.keeps", room, waiting } : null;
+    }
     case "announce": {
       const text = str(d.text, ANNOUNCE_MAX)?.trim();
       if (!text || (d.priority !== undefined && d.priority !== "polite" && d.priority !== "assertive")) return null;
@@ -963,6 +1023,8 @@ export function parseAppMessage(ev: RawEvent, expectedSource: unknown, hostOrigi
     }
     case "toolbar.omnibox":
       return d.op === "focus" ? { type: "toolbar.omnibox", op: "focus" } : null;
+    case "toolbar.page":
+      return d.op === "focus" || d.op === "button" || d.op === "shown" || d.op === "leave" ? { type: "toolbar.page", op: d.op } : null;
     default:
       return null; // includes messages meant for the app (init, theme …) bounced back at us
   }
@@ -1094,7 +1156,7 @@ export function parseLayoutEditMessage(d: Record<string, unknown>): LayoutEditFr
 export const requestFromApp = (r: Pick<ApprovalRequest, "actor">, appId: string): boolean =>
   (r.actor?.kind === "agent" || r.actor?.kind === "app") && r.actor.appId === appId;
 
-export const AGENT_APP = "dev.mini.agent", CANVAS_APP = "dev.mini.canvas";
+export const AGENT_APP = MINI.agent, CANVAS_APP = MINI.canvas;
 /** `forAgent`: Live board is on, so Canvas holds the board on which the Agent asks (a chat's own, apps/canvas useRun.tsx). */
 export interface AskPlace { forAgent?: boolean }
 /** The request is `appId`'s own, or the Agent's while Canvas shows it on the chat's board. No other app speaks for another. */
@@ -1115,7 +1177,7 @@ export function questionDecision(r: ApprovalRequest | undefined, msg: Pick<Quest
   if (r.kind !== "question") return { ok: false, reason: "Only a question can be answered from here. Review this request in Mini." };
   if (!requestFrom(r, appId, place)) return { ok: false, reason: "This question was asked by another app." };
   if (r.status !== "pending") return { ok: false, reason: gone };
-  if (r.routedTo && r.routedTo !== "user") return { ok: false, reason: "An admin of your organization answers this question." };
+  if (r.routedTo && r.routedTo !== "user") return { ok: false, reason: "An admin of your organisation answers this question." };
   if (msg.decision === "deny") return { ok: true, decision: "deny" };
   const d = (r.detail ?? {}) as { choices?: unknown; allowText?: unknown; waitFor?: unknown };
   const choices = Array.isArray(d.choices) ? d.choices.filter((c): c is { id: string } => !!c && typeof (c as { id?: unknown }).id === "string").map((c) => c.id) : [];

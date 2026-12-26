@@ -12,13 +12,17 @@ import { activityState, routeAct, withoutShellActivities, type RouteEnv } from "
 import { discussionSheet, loadIndex, activeTeamScope, resetDiscussionsForTests, wireDiscussions } from "./itemDiscussions";
 import { applyChange, doneWords, entryValue, parseEntry, type DiscussionEntry } from "./itemDiscussionsLogic";
 import { quietActive } from "./quietSignals";
-import { __resetTheyFinishedForTests, wireTheyFinished } from "./theyFinished";
+import { cameIn, keepHanded, resetAwayForTests } from "./awayHanded";
+import { __resetTheyFinishedForTests, awayRead, wireTheyFinished } from "./theyFinished";
 import { DONE_FOR_MS, DONE_KEY } from "./theyFinishedLogic";
 import { apps, contexts, eventTaps, layout } from "./store";
 import { must } from "../testSupport";
 
 const room = vi.hoisted(() => ({ entries: [] as unknown[], head: 1 }));
 vi.mock("./coreRooms", async (orig) => ({ ...(await orig<typeof import("./coreRooms")>()), readCoreRoom: vi.fn(async () => ({ head: room.head, entries: room.entries, gone: [], whole: true })) }));
+
+// The person is back: "While you were away" is only for them.
+vi.mock("./teamStatus", async (orig) => ({ ...(await orig<typeof import("./teamStatus")>()), amAway: { value: false, peek: () => false } }));
 
 const CANVAS = "dev.mini.canvas", NOW = 1_790_000_000_000;
 const tree = (workspace = "acc/ws") => ({
@@ -116,6 +120,18 @@ describe("a press", () => {
     expect(card()).toBeUndefined();
     hear(say("plan", over({ at: NOW })));
     expect(card()).toBeDefined();
+  });
+  it("is said once with \"While you were away\": read or answered in one place, it is no news in the other", () => {
+    resetAwayForTests();
+    const scope = must(activeTeamScope.value), gone = (key: string) => keepHanded(scope, { app: CANVAS, key, title: `The ${key}`, to: priya, at: NOW - 5000 });
+    gone("plan"); hear(say("plan", over({ at: NOW })));
+    expect(card()).toBeTruthy(); expect(cameIn(scope)).toHaveLength(1);
+    awayRead(scope);
+    expect(card()).toBeUndefined(); expect(cameIn(scope)).toHaveLength(0);
+    gone("budget"); hear(say("budget", over({ at: NOW })));
+    expect(cameIn(scope)).toHaveLength(1);
+    act("action", "ok");
+    expect(card()).toBeUndefined(); expect(cameIn(scope)).toHaveLength(0);
   });
   it("is not needed once the person has read the discussion", () => {
     discussionSheet.value = { mode: "item", item: { appId: CANVAS, key: "plan", title: "", scope: must(activeTeamScope.peek()) } };

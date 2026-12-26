@@ -244,6 +244,22 @@ describe("building a mind map from the keyboard", () => {
     expect((await maps()).sort()).toEqual(["B1", "Plan(A)"]);
   });
 
+  it("Shift+L locks a selected node and Shift+H hides it, and any other letter still starts its words", async () => {
+    await plan();
+    await key("Tab");
+    await type("B1", "Enter");
+    await key("L", { shiftKey: true });
+    expect(field()).toBeNull();
+    await vi.waitFor(async () => expect((await boxOf("B1")).locked).toBe(true));
+    await key("L", { shiftKey: true });
+    await vi.waitFor(async () => expect((await boxOf("B1")).locked).toBeUndefined());
+    await key("l");
+    expect(typing().value).toBe("l");
+    await type("B2", "Enter");
+    await key("H", { shiftKey: true });
+    await vi.waitFor(async () => expect((await boxOf("B2")).hidden).toBe(true));
+  });
+
   it("folds a branch with Ctrl+. and brings it back, keeping what is under it", async () => {
     await plan();
     await key("Tab");

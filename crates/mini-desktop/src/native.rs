@@ -45,6 +45,7 @@ use crate::window_state::{full_stage_width, grown_width, place_pop, plan_restore
 use crate::geometry::{self, Viewport};
 use crate::occlusion::{Effect, Mode, Occlusion, Shot};
 use crate::ops::{allow_child_navigation, scheme_of, Bounds, Store};
+use mini_host::engines::stay_out::StayOut;
 use crate::registry::Registry;
 use crate::scripts;
 use mini_contract::{ErrorCode, MiniError, MiniResult};
@@ -302,6 +303,11 @@ impl Child {
     fn set_visible(&self, visible: bool) -> MiniResult<()> {
         if self.last_native_visible.get() == Some(visible) {
             return Ok(());
+        }
+        #[cfg(target_os = "linux")]
+        if !visible {
+            use gtk::prelude::Cast;
+            crate::lift_gtk::leave_keyboard(self.view.webview().upcast_ref());
         }
         self.view.set_visible(visible).map_err(to_mini)?;
         #[cfg(target_os = "macos")]
@@ -2271,6 +2277,13 @@ impl Native {
         if let Some(w) = self.win(win) {
             let _ = w.main.evaluate_script(script);
         }
+    }
+
+    /// The system's folder dialog over window `win`. False when Mini shows no such window; `done` is then not called.
+    pub fn pick_folder(&self, win: &str, done: crate::picker::Done) -> bool {
+        let Some(w) = self.windows.get(win) else { return false };
+        crate::picker::pick_folder(&w.window, done);
+        true
     }
 
     pub fn tile_active_window(&mut self, op: crate::window_state::TileOp, target: &EventLoopWindowTarget<UserEvent>) -> Option<String> {

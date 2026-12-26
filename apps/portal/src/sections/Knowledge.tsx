@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Card, Field, Icon, Pill, Section, Segmented, ago } from "@mini/kit";
 import * as api from "../portal";
 import { mini } from "../host";
-import { Async, EmptyState, LoadingRows, Note, Page, PageHead, SearchBox, confirmDialog, run, useDebounced, useNow, useResource, type Resource } from "../kitx";
+import { Async, EmptyState, LoadingRows, Note, Page, PageHead, SaysFound, SearchBox, confirmDialog, run, say, useDebounced, useNow, useResource, type Resource } from "../kitx";
 import {
   ACCESS_NOTE, SEARCH_MAX, SKIP_REASON, canSave, crumbs, entryFolderLabel, entryTags, mergeLabels, parentPath, repoBody, repoForm, safeLink, searchTerm, shouldPoll, staleNote, statusLine,
   refreshedLine, treeChanges,
@@ -65,7 +65,7 @@ function ScopedKnowledge({ session: s }: { session: ReturnType<typeof useSession
     baseline.current = null;
     if (tree.error || !tree.data || tree.data === before) return;
     const changed = treeChanges(before, tree.data);
-    if (changed !== null) setRefreshed({ path: tree.data.path, text: refreshedLine(changed) });
+    if (changed !== null) { const text = refreshedLine(changed); setRefreshed({ path: tree.data.path, text }); say(text); }
   }, [tree.data, tree.loading, tree.error]);
 
   useEffect(() => { if (tree.data) setLabels((l) => mergeLabels(l, tree.data?.folders ?? [])); }, [tree.data]);
@@ -232,8 +232,9 @@ function Results({ account, org, term, settling, tick, now, labels, onOpen }: { 
   const initialTick = useRef(tick).current;
   const res = useResource(() => tick === initialTick ? api.knowledgeSearch(org, term)
     : api.checkKnowledgeSearch(account, org, term), [account, org, term, tick]);
-  if (settling) return <p class="muted" role="status">Preparing your search…</p>;
-  return (
+  if (settling) return <><p class="muted" role="status">Preparing your search…</p><SaysFound text="" /></>;
+  const found = currentRead(res).data?.results.length;
+  return (<>
     <Async res={currentRead(res)} isEmpty={(r) => r.results.length === 0} empty={<EmptyState icon="search" title="No results" sub="Try other words." />}>
       {(r) => (
         <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-3)" }}>
@@ -242,7 +243,8 @@ function Results({ account, org, term, settling, tick, now, labels, onOpen }: { 
         </div>
       )}
     </Async>
-  );
+    <SaysFound text={found === undefined ? "" : found ? `${plural(found, "result")} found` : "No results"} />
+  </>);
 }
 
 function EntryView({ org, path, tick, now, onBack, onFolder }: { org: string; path: string; tick: number; now: number; onBack: (event: MouseEvent) => void; onFolder: () => void }) {

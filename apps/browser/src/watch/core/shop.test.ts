@@ -21,6 +21,15 @@ describe("the words", () => {
     ["when it costs less than $24.99", { kind: "price", below: 24.99, u: "$" }],
     ["when it is under 1.299,50 €", { kind: "price", below: 1299.5, u: "EUR" }],
     ["when the price is less than 1.5 lakh rupees", { kind: "price", below: 150000, u: "INR" }],
+    ["when the price is under ₹85 L", { kind: "price", below: 8500000, u: "INR" }],
+    ["when the price goes under Rs. 1.2cr", { kind: "price", below: 12000000, u: "INR" }],
+    ["when the price is under 2 cr", { kind: "price", below: 20000000 }],
+    ["when the price is below 1 crore 20 lakh", { kind: "price", below: 12000000 }],
+    ["when the price is below 1 lakh 20 thousand rupees", { kind: "price", below: 120000, u: "INR" }],
+    ["price 1 lakh 20 hazaar se kam ho to batana", { kind: "price", below: 120000 }],
+    ["कीमत 1 करोड़ 20 लाख से कम हो तो बताना", { kind: "price", below: 12000000 }],
+    ["price 85L se kam ho to batana", { kind: "price", below: 8500000 }],
+    ["when the price is below 20 lakh 1 crore", { kind: "meaning" }],
     ["when it costs under 20k INR", { kind: "price", below: 20000, u: "INR" }],
     ["when the price reaches £80", { kind: "price", below: 80, u: "GBP" }],
     ["when it's cheaper than 300 kr", { kind: "price", below: 300, u: "kr" }],
@@ -65,6 +74,7 @@ describe("the words", () => {
 describe("what the page says now", () => {
   it("gives the price and the stock, and says what is missing", () => {
     expect(now("<p>₹1,299</p><button>Add to cart</button>", DROPS)).toMatchObject({ price: { n: 1299, u: "INR" }, stock: "in", out: false });
+    expect(now("<p>₹84.5 L</p><button>Contact seller</button>", { kind: "price", below: 8500000, u: "INR" })).toMatchObject({ price: { n: 8450000, u: "INR" } });
     expect(now("<p>A fine kettle.</p>", DROPS)).toMatchObject({ problem: "no_price" });
     expect(now("<p>₹1,299</p>", STOCK)).toMatchObject({ problem: "no_stock" });
     expect(now("<p>With lid ₹1,299</p><p>Without lid ₹999</p>", DROPS)).toMatchObject({ problem: "no_price" });

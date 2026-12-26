@@ -5,7 +5,7 @@ import { useEffect, useRef } from "preact/hooks";
 import { Button } from "@mini/kit";
 import { pointOf } from "../core/teamHandoff";
 import { shortOf } from "../core/teamSay";
-import { useKeepFocus } from "./keepFocus";
+import { useKeepFocus } from "@mini/kit/src/keepFocus";
 import type { HandoffsView } from "./useHandoffs";
 import type { Listen } from "./useListen";
 import type { SaidView } from "./useSaid";

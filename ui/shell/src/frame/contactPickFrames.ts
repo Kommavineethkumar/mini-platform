@@ -5,6 +5,7 @@
 //
 // Who asks comes from the frame, never from the message. The list opens only right after a press in that frame, as the browser tells it, and
 // neither the button nor the list is there while presenting or locked, with someone beside the person, or without People.
+import * as MINI from "@mini/types/appIds";
 import { effect, signal } from "@preact/signals";
 import { CONTACT_ASKED, CONTACT_MAY, CONTACT_PICKED, handedName } from "@mini/types/contactPick";
 import { toShellRect } from "../state/lasso";
@@ -14,9 +15,9 @@ import { appById } from "../state/store";
 import { allFrames, onFrameReady, post, tapFrameMessages, type FrameCtx } from "./bridge";
 import { pressedIn } from "./IntentChooser";
 
-export const PEOPLE = "dev.mini.people";
+export const PEOPLE = MINI.people;
 /** The apps that may ask. Another one is the person's decision (docs/design/people.md, rule 8), not a line here alone. */
-export const MAY_PICK_CONTACT: ReadonlySet<string> = new Set(["dev.mini.schedule", "dev.mini.sharedcosts"]);
+export const MAY_PICK_CONTACT: ReadonlySet<string> = new Set([MINI.schedule, MINI.sharedcosts]);
 
 export interface ContactPickAt { ctx: FrameCtx; id: string; x: number; y: number }
 /** The open list, or null. */

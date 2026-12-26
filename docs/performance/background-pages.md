@@ -24,10 +24,10 @@ imports and is **not a scheduler**: the [page watcher](../design/page-watch.md) 
 | Data for all loads in a day | 500 MB | About 15 GB a month at the very most, also on a phone's connection |
 | Closest two checks of one page | 15 min; 60 min on the battery | |
 | Checks start on shared 5-minute marks | | The computer wakes once for several pages, not once for each |
-| A page that fails | asked for less and less often, down to once a day | |
+| A page that fails | asked for less often the longer it fails, down to eight times a day; once a day when it will not pass by itself | A person hears of news within three hours of a site coming back |
 | Free memory needed to start | 600 MB, and no `memoryPressure` warning | Room for a private Chromium and two heavy pages |
 | Processor needed to start | under 70% busy | Waits at most 30 min, then goes ahead |
-| Computer saving its battery, or "Pause background work" | no loads | "Check now" from the person still goes ahead |
+| Computer saving its battery, without any connection, or "Pause background work" | no loads | "Check now" from the person still goes ahead |
 | A private Chromium with no pages | stopped after 30 to 60 s (`IDLE_PRIVATE`) | It is a browser of its own. It used to stay for five minutes, which with a check every five minutes is always |
 
 "Check now" is held back only by an open background page, short memory and the day's data.

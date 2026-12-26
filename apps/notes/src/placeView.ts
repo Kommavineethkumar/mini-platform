@@ -33,6 +33,12 @@ function lineHeight(el: HTMLElement): number {
 const previewBlocks = (preview: HTMLElement): NodeListOf<HTMLElement> => preview.querySelectorAll<HTMLElement>("[data-block-line]");
 const blockLine = (block: HTMLElement) => Number(block.dataset.blockLine);
 
+/** The blocks of the preview that can be seen, each with its line and how far it stands from the preview's top. */
+export function blockTops(preview: HTMLElement): { line: number; top: number }[] {
+  const from = preview.getBoundingClientRect().top + preview.clientTop - preview.scrollTop;
+  return [...previewBlocks(preview)].flatMap((b) => (b.getClientRects().length ? [{ line: blockLine(b), top: b.getBoundingClientRect().top - from }] : []));
+}
+
 /**
  * Where the person is in the open note: the caret or selection in the text box when it has one (or has focus), else the line
  * at the top of the text box's view, else, in Preview, the block at the top of the preview; the top of the note otherwise.
@@ -58,7 +64,7 @@ export function readSpotPosition(text: string, ta: HTMLTextAreaElement | null, p
 function mirrorOf(ta: HTMLTextAreaElement, before: string): HTMLDivElement {
   const cs = getComputedStyle(ta);
   const m = document.createElement("div");
-  for (const p of ["boxSizing", "width", "paddingTop", "paddingRight", "paddingBottom", "paddingLeft", "borderTopWidth", "borderRightWidth", "borderBottomWidth", "borderLeftWidth", "fontFamily", "fontSize", "fontWeight", "fontStyle", "letterSpacing", "lineHeight", "tabSize", "wordSpacing", "textIndent"] as const) {
+  for (const p of ["boxSizing", "width", "paddingTop", "paddingRight", "paddingBottom", "paddingLeft", "borderTopWidth", "borderRightWidth", "borderBottomWidth", "borderLeftWidth", "fontFamily", "fontSize", "fontWeight", "fontStyle", "letterSpacing", "lineHeight", "tabSize", "wordSpacing", "textIndent", "textAlign", "unicodeBidi"] as const) {
     (m.style as unknown as Record<string, string>)[p] = (cs as unknown as Record<string, string>)[p] ?? "";
   }
   Object.assign(m.style, { position: "absolute", visibility: "hidden", top: "0", left: "-9999px", whiteSpace: "pre-wrap", overflowWrap: "break-word", height: "auto" });
@@ -76,6 +82,28 @@ export function caretTop(ta: HTMLTextAreaElement, pos: number): number {
   const top = mark.offsetTop;
   m.remove();
   return top;
+}
+
+/** How far from the text box's top each of `lines` (0-based, in order) starts, all measured on one copy. */
+export function lineTops(ta: HTMLTextAreaElement, lines: readonly number[]): number[] {
+  const text = ta.value, m = mirrorOf(ta, "");
+  // The box's own scroll bar takes room from its lines; the copy has none.
+  Object.assign(m.style, { boxSizing: "border-box", width: `${ta.clientWidth}px`, borderWidth: "0" });
+  const marks: HTMLElement[] = [];
+  let at = 0, line = 0;
+  for (const want of lines) {
+    let to = at;
+    for (; line < want; line++) { const nl = text.indexOf("\n", to); if (nl < 0) { to = text.length; line = want; break; } to = nl + 1; }
+    const mark = document.createElement("span");
+    mark.textContent = "\u200b";
+    m.append(text.slice(at, to), mark);
+    marks.push(mark);
+    at = to;
+  }
+  document.body.appendChild(m);
+  const tops = marks.map((mark) => mark.offsetTop);
+  m.remove();
+  return tops;
 }
 
 /**

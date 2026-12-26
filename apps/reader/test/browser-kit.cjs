@@ -54,7 +54,7 @@ function run(name, body) {
       return (offset === undefined && length === undefined ? all : all.subarray(offset ?? 0, (offset ?? 0) + (length ?? all.length))).toString('base64');
     });
     await page.exposeFunction('__fixtureSize', (path) => fileOf(path).length);
-    await page.addInitScript(() => { window.__workers = 0; const W = window.Worker; window.Worker = function (...a) { window.__workers++; return new W(...a); }; });
+    await page.addInitScript(() => { window.__workers = 0; const W = window.Worker; window.Worker = (...a) => { window.__workers++; return new W(...a); }; });
     await page.route('**/sdk/js/src/index.ts', (r) => r.fulfill({ contentType: 'text/javascript', body: `
       // The shared rules for where words came from are the SDK's own: only the shell is a stand-in.
       export { parseSource } from './source.ts';
@@ -137,7 +137,7 @@ function run(name, body) {
     const rectOf = (n) => page.evaluate((k) => { const r = document.querySelector(`.page[data-page="${k}"]`)?.getBoundingClientRect(); return r ? { w: r.width, h: r.height, x: r.x, y: r.y } : null; }, n);
     const inkOf = (n) => page.evaluate((k) => {
       const c = document.querySelector(`.page[data-page="${k}"] canvas`);
-      if (!c || !c.width) return 0;
+      if (!c?.width) return 0;
       const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let ink = 0;
       for (let i = 0; i < d.length; i += 4) if (d[i] < 128) ink++;
       return ink;

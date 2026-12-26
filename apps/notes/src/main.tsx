@@ -1,4 +1,4 @@
-import { watchMakeApp, watchProjectHere } from "@mini/kit";
+import { watchMakeApp, watchOpenLinks, watchProjectHere } from "@mini/kit";
 import { render } from "preact";
 import { mini } from "@mini/sdk";
 import { App } from "./App";
@@ -37,6 +37,8 @@ watchKin();
 watchStain();
 // Gravity (labs): the shell's word on the switch, for telling it what the open note links to (gravityFront.ts).
 watchGravity();
+// Open links together (labs): the shell's word on the switch, for the row in a note's More menu (openTogether.ts).
+watchOpenLinks(mini);
 // Projects (labs): the project the person is in, for its notes first in the list (@mini/kit projectHere.ts).
 watchProjectHere(mini);
 // Pre-mended (labs): the shell's word on the switch, for a failed save's three-part card (premended.ts).

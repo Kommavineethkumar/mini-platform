@@ -28,7 +28,7 @@ export interface Plan {
 export const SIGNALS: readonly { id: string; words: RegExp; why: string }[] = [
   { id: "botpack", words: /\b(bots?|persona|hand-?offs?|skill pack|assistant|agent that|autonomous)\b/gi, why: "it describes a bot or a skill for the agent" },
   { id: "watch", words: /\b(monitor(s|ing)?|uptime|endpoints?|ping|watchdog|health ?checks?|is (down|up)|goes down|outage)\b/gi, why: "it checks something on a schedule" },
-  { id: "quick", words: /\b(snippets?|command palette|palette|clipboard|shortcuts?|copy (a|the|my))\b/gi, why: "it is a quick command" },
+  { id: "quick", words: /\b(snippets?|command bar|palette|clipboard|shortcuts?|copy (a|the|my))\b/gi, why: "it is a quick command" },
   { id: "triage", words: /\b(triage|rank(s|ing)?|prioriti[sz]e|backlog|tickets?|score)\b/gi, why: "it ranks things and saves the result" },
   { id: "focus", words: /\b(timer|pomodoro|focus|stopwatch|countdown)\b/gi, why: "it is built around a timer" },
   { id: "live", words: /\b(widgets?|dashboard|checklists?|trackers?|to-?dos?|tasks?|lists?|tile|stat(s|us)?|count)\b/gi, why: "it tracks items and shows them on the Dashboard" },
@@ -49,8 +49,8 @@ const titleCase = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 export function nameFromPrompt(prompt: string): string {
   const head = prompt.replace(/[“”"'`]/g, "").split(/\b(?:with|that|which|so that|using|and shows?)\b|[.,;:!?\n]/i)[0] ?? "";
   let words = head.split(/\s+/).map((w) => w.replace(/[^\p{L}\p{N}-]/gu, "")).filter(Boolean);
-  while (words.length && STOP.has(words[0]!.toLowerCase())) words = words.slice(1);
-  while (words.length > 1 && STOP.has(words[words.length - 1]!.toLowerCase())) words = words.slice(0, -1);
+  while (words.length && STOP.has(words[0].toLowerCase())) words = words.slice(1);
+  while (words.length > 1 && STOP.has(words[words.length - 1].toLowerCase())) words = words.slice(0, -1);
   // Four words may end in the middle of a thought ("Count my cups of coffee"): what cannot end a name goes.
   words = words.slice(0, 4);
   while (words.length > 1 && STOP.has(words[words.length - 1]?.toLowerCase() ?? "")) words.pop();
@@ -70,7 +70,7 @@ export function widgetTitlesFor(bp: string, name: string): Record<string, string
   return {};
 }
 
-const sentence = (s: string) => { const t = s.trim().replace(/\s+/g, " ").replace(/[.!?]+$/, ""); return t ? (titleCase(t) + ".").slice(0, 300) : ""; };
+const sentence = (s: string) => { const t = s.trim().replace(/\s+/g, " ").replace(/[.!?]+$/, ""); return t ? (`${titleCase(t)}.`).slice(0, 300) : ""; };
 const hostsIn = (text: string) => parseHosts((text.match(/\b(?:https?:\/\/)?((?:[a-z0-9-]+\.)+[a-z]{2,})(?=[\s/,.;:)]|$)/gi) ?? []).map((h) => h.replace(/^https?:\/\//i, "")).join(" "));
 
 /** How many of each blueprint's words the sentence uses, in the order of SIGNALS. */
@@ -84,7 +84,7 @@ export const blueprintScores = (prompt: string): { id: string; n: number; why: s
 export function planFromPrompt(prompt: string, on?: string): Plan {
   const text = prompt.trim();
   const scored = blueprintScores(text);
-  const best = scored.reduce((a, b) => (b.n > a.n ? b : a), scored[0]!);
+  const best = scored.reduce((a, b) => (b.n > a.n ? b : a), scored[0]);
   const pick = best.n > 0 ? best : scored.find((s) => s.id === "live")!;
   const other = on !== undefined && on !== pick.id && BLUEPRINTS.some((x) => x.id === on) ? on : null;
   const b = blueprint(other ?? pick.id);

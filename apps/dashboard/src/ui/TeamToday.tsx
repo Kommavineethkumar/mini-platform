@@ -7,13 +7,15 @@ import { Button, Icon, MenuItem, useCollabRoom, useListMotion, useMakesRoom } fr
 import { LINE_MAX, linesNow, plain, togetherToday, whenWords, type ShownLine, type TeamLine } from "../core/teamToday";
 import { SCHEDULE_APP } from "../core/briefing";
 import { awayDays, awayToday } from "../core/duties";
+import { CHECKIN_APP } from "../core/closeDay";
+import { handedOver } from "../core/handedOver";
 import { nextOffered, showsNow, type Shows } from "../core/teamWeek";
 import { duties } from "../dutiesState";
 import type { Store } from "../store";
 import { TeamToday, VIEW_ONLY } from "../teamTodayState";
 import { turnTo, turned } from "../teamWeekState";
 import { toBar } from "./ctx";
-import { AwayLine, DutyLines } from "./Duties";
+import { AwayLine, DutyLines, HandedLines } from "./Duties";
 import { useWanted } from "./goto";
 import { ForEveryone, MoreMenu } from "./MoreMenu";
 import { audience, showsAll } from "./Redacted";
@@ -69,6 +71,7 @@ function Card({ store, pressed }: { store: Store; pressed?: boolean }) {
   const together = read && showsAll(read.privacy) ? togetherToday(read.out, now) : { events: [], more: false };
   const away = read && showsAll(read.privacy) ? awayToday(read.out, now) : [], turns = round.list(now);
   const ahead = read && showsAll(read.privacy) ? awayDays(read.ahead) : [];
+  const handed = away.length > 0 ? handedOver(team.handed.value, away) : [];
   const here = new Set(peers.map((p) => p.id));
   const lines = !canWrite && mine ? [mine, ...others] : others;
   const some = lines.length > 0 || together.events.length > 0 || turns.length > 0 || away.length > 0;
@@ -108,6 +111,7 @@ function Card({ store, pressed }: { store: Store; pressed?: boolean }) {
       </div>
       {lines.length > 0 && <Lines lines={lines} me={me} here={here} now={now} most={turns.length > 0 ? SHOWN_BESIDE : SHOWN} />}
       {away.length > 0 && <AwayLine away={away} />}
+      {handed.length > 0 && <HandedLines handed={handed} onOpen={() => store.open({ app: CHECKIN_APP, view: "main" })} />}
       {turns.length > 0 && <DutyLines team={round} list={turns} away={ahead} now={now} />}
       {together.events.length > 0 && (
         <div class="tt-next">
@@ -116,7 +120,7 @@ function Card({ store, pressed }: { store: Store; pressed?: boolean }) {
             {together.events.map((e) => (
               <li key={`${e.id}:${e.at}`}>
                 <button type="button" class="wu-line" title="Open Schedule" onClick={() => store.open({ app: SCHEDULE_APP, view: "main" })}>
-                  <span class="wu-when num">{e.time}</span><span class="wu-line-t" dir="auto">{e.title}</span>
+                  <span class="wu-when num">{e.time}</span><span class="tt-event"><span class="wu-line-t" dir="auto">{e.title}</span>{e.late && <span class="tt-late" dir="auto">{e.late}</span>}</span>
                 </button>
               </li>
             ))}

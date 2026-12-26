@@ -10,10 +10,12 @@ import { openShared } from "../state/sharedItems";
 import { STARTER_APPS } from "../state/starterApps";
 import { dayFromKey } from "../state/starterSets";
 import { placeName } from "../state/starters";
-import { connection, eventTaps } from "../state/store";
+import { connection } from "../state/store";
 import { openWord, wordsIn } from "../state/teamWordsStore";
 import { focusFrontView } from "./focusReturn";
 import { keepHomeFocus } from "./NextThingCard";
+import { useHomeTaps } from "./useHomeTaps";
+import { useHomeCard } from "./homeMoves";
 import "./nextThing.css";
 import "./kickOff.css";
 
@@ -25,12 +27,13 @@ export const since = (at: number): string => { const t = ago(at); return /^\p{Lu
 /** `quiet`: words and titles are held back, because Mini is locked or the person is presenting. */
 export function KickOffCard({ quiet }: { quiet: boolean }) {
   const place = teamPlace(), online = connection.value === "online", it = kicked.value;
+  useHomeTaps(place, kickCame);
   useEffect(() => { void lookKick(); }, [place, online]);
-  useEffect(() => { eventTaps.add(kickCame); return () => { eventTaps.delete(kickCame); }; }, []);
+  useHomeCard("kicked", it?.scope.key, quiet);
   if (!it || quiet) return null;
   const { kick, scope } = it, name = placeName(scope), meets = it.meets && it.meets.end > Date.now() ? it.meets : null;
   return (
-    <section class="kicked-off" aria-labelledby="kicked-title">
+    <section class="kicked-off" data-home-card="kicked" aria-labelledby="kicked-title">
       <div class="kicked-top">
         <span class="kicked-mark"><Icon name="flag" size={18} /></span>
         <div class="kicked-head"><h2 id="kicked-title">{name} has started</h2><p>{kick.by.name} kicked it off {since(kick.at)}.</p></div>
@@ -51,9 +54,10 @@ export function KickOffCard({ quiet }: { quiet: boolean }) {
 /** Mini's guess, so it looks like the other suggestions and waits its turn. */
 export function KickReadyCard({ quiet }: { quiet: boolean }) {
   const it = mayStart.value;
+  useHomeCard("kick", it?.scope.key, quiet);
   if (!it || quiet) return null;
   return (
-    <section class="next-thing kick-ready" aria-labelledby="kick-ready-title" aria-describedby="kick-ready-because">
+    <section class="next-thing kick-ready" data-home-card="kick" aria-labelledby="kick-ready-title" aria-describedby="kick-ready-because">
       <h2 class="next-thing-title" id="kick-ready-title">Nothing says what {placeName(it.scope)} is for yet</h2>
       <p class="next-thing-because" id="kick-ready-because">Others are in it already. Say what it is for and by when, and find a first time to meet.</p>
       <div class="next-thing-acts">

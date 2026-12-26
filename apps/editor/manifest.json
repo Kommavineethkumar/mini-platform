@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.editor",
   "name": "Editor",
-  "version": "1.19.0",
+  "version": "1.21.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -28,8 +28,8 @@
   "actions": [
     {
       "id": "editor.open.v1",
-      "title": "Open a file in the editor",
-      "description": "Shows a workspace file in the Editor view (open the view first), optionally at a line.",
+      "title": "Show a file in the Editor",
+      "description": "Shows the person a workspace file in the Editor, at a line if you give one. To read a file yourself, use files.read.v1.",
       "input": {
         "type": "object",
         "properties": {
@@ -92,8 +92,8 @@
     },
     {
       "id": "editor.read.v1",
-      "title": "Read a workspace file",
-      "description": "Returns the text of a file inside the workspace folder (up to 1 MB by default).",
+      "title": "Read a file with its checksum",
+      "description": "Returns the exact text of a workspace file (up to 1 MB by default) with its sha256. Use this only before a guarded editor.write.v1; to just read a file, use files.read.v1.",
       "input": {
         "type": "object",
         "properties": {
@@ -138,8 +138,8 @@
     },
     {
       "id": "editor.write.v1",
-      "title": "Write a workspace file",
-      "description": "Creates or replaces a text file inside the workspace folder. With expectedSha256, only replaces a file that still holds the text read.",
+      "title": "Write a file only if it has not changed",
+      "description": "Creates or replaces a text file. With expectedSha256 from editor.read.v1 it writes only while the file still holds the text you read. Use this when someone may be editing the same file; otherwise use files.write.v1, which keeps the version before.",
       "input": {
         "type": "object",
         "properties": {
@@ -238,6 +238,103 @@
       "handler": "worker"
     },
     {
+      "id": "editor.words.change.v1",
+      "title": "Change words on a page in its code",
+      "description": "Finds the one place in the workspace's files where words that a page shows are written as a whole piece, and writes other words there. Writes nothing when no file has them or it is not sure which one does.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "was": { "type": "string", "maxLength": 2000, "description": "The words as the page shows them" },
+          "now": { "type": "string", "maxLength": 2000, "description": "The words to put there" },
+          "file": { "type": "string", "maxLength": 1000, "description": "The file the page's build names for the part, when it names one" },
+          "line": { "type": "integer", "minimum": 1, "description": "The line in that file" },
+          "exact": { "type": "boolean", "description": "Only in that file, on that line" }
+        },
+        "required": ["was", "now"]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "state": { "type": "string", "enum": ["changed", "several", "none"] },
+          "path": { "type": "string" },
+          "line": { "type": "integer" },
+          "count": { "type": "integer" },
+          "places": { "type": "array", "items": { "type": "object", "properties": { "path": { "type": "string" }, "line": { "type": "integer" } } } }
+        },
+        "required": ["state"]
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "editor.look.change.v1",
+      "title": "Change how part of a page looks in its style sheet",
+      "description": "Finds the one rule with this selector in the workspace's style sheets and writes new values for its colours, text size, room and corners. Writes nothing when no sheet has it or several do.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "selector": { "type": "string", "maxLength": 1000, "description": "The rule's selector as the page has it" },
+          "media": { "type": "array", "maxItems": 5, "items": { "type": "string" }, "description": "The conditions of the @media rules round it" },
+          "set": {
+            "type": "array",
+            "maxItems": 12,
+            "items": {
+              "type": "object",
+              "properties": {
+                "prop": { "type": "string", "enum": ["color", "background-color", "font-size", "font-weight", "padding", "border-radius", "gap", "opacity", "text-align"] },
+                "value": { "type": ["string", "null"], "description": "Null takes the declaration out" }
+              },
+              "required": ["prop", "value"]
+            }
+          },
+          "file": { "type": "string", "maxLength": 1000, "description": "The style sheet the page names, when it names one" },
+          "exact": { "type": "boolean", "description": "Only in that file" }
+        },
+        "required": ["selector", "set"]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "state": { "type": "string", "enum": ["changed", "several", "none"] },
+          "path": { "type": "string" },
+          "line": { "type": "integer" },
+          "count": { "type": "integer" },
+          "was": { "type": "array", "items": { "type": "object" } }
+        },
+        "required": ["state"]
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "editor.classes.change.v1",
+      "title": "Change the classes of part of a page in its code",
+      "description": "Finds the one place in the workspace's code that has this class list, or these classes on the lines of the element, and puts other classes there. For looks made with Tailwind and the like. Writes nothing when no file has it or several do.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "all": { "type": "string", "maxLength": 4000, "description": "The element's class list as the page has it" },
+          "swap": { "type": "array", "maxItems": 12, "items": { "type": "object", "properties": { "from": { "type": "string" }, "to": { "type": "string" } }, "required": ["from", "to"] } },
+          "file": { "type": "string", "maxLength": 1000, "description": "The file the page's build names for the part, when it names one" },
+          "line": { "type": "integer", "minimum": 1, "description": "The line in that file" },
+          "exact": { "type": "boolean", "description": "Only in that file, on that line" }
+        },
+        "required": ["all", "swap"]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "state": { "type": "string", "enum": ["changed", "several", "none"] },
+          "path": { "type": "string" },
+          "line": { "type": "integer" },
+          "count": { "type": "integer" }
+        },
+        "required": ["state"]
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
       "id": "editor.files.recent.v1",
       "title": "List the files open in the editor",
       "description": "The workspace files the Editor has open in this workspace (from its remembered tabs; never draft text), the one in front first. With \"path\", only whether that file still exists.",
@@ -272,6 +369,140 @@
         },
         "required": [
           "files"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "editor.code.look.v1",
+      "title": "Look at code kept in a note",
+      "description": "How pieces of code kept in a note read in their files now: the same, moved, changed (with the lines as they are, at most 400), gone, or in a file that is not there. Only for the person and Mini's own apps acting for them. Reads files, changes nothing.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "maxItems": 20,
+            "items": {
+              "type": "object",
+              "properties": {
+                "path": { "type": "string", "description": "Path relative to the workspace folder" },
+                "line": { "type": "integer", "minimum": 1, "description": "The first line the code was kept from" },
+                "to": { "type": "integer", "minimum": 1, "description": "The last one, at most 2,000 lines on" },
+                "text": { "type": "string", "description": "The code as it was kept" }
+              },
+              "required": ["path", "line", "to", "text"]
+            }
+          }
+        },
+        "required": ["items"]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "description": "One answer for each item, in the order asked",
+            "items": {
+              "type": "object",
+              "properties": {
+                "state": { "type": "string", "enum": ["same", "moved", "changed", "gone", "nofile", "unread"], "description": "unread: the file is there but could not be read as text" },
+                "line": { "type": "integer" },
+                "to": { "type": "integer" },
+                "text": { "type": "string", "description": "For changed only: the lines as they are now, the first 400 of line to to" }
+              },
+              "required": ["state"]
+            }
+          }
+        },
+        "required": ["items"]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "editor.code.map.v1",
+      "title": "Look at a map of your code",
+      "description": "The files a map on a canvas was drawn of, as they are now: what each hands on and uses, and which of the files asked about are gone. Only for the person and Mini's own apps acting for them. Reads files, changes nothing.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "file",
+              "folder"
+            ]
+          },
+          "path": {
+            "type": "string",
+            "maxLength": 1024,
+            "description": "The file or folder the map was drawn of, relative to the workspace folder"
+          },
+          "known": {
+            "type": "array",
+            "maxItems": 200,
+            "items": {
+              "type": "string",
+              "maxLength": 1024
+            },
+            "description": "The files that have a card"
+          }
+        },
+        "required": [
+          "kind",
+          "path",
+          "known"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "files": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "path": {
+                  "type": "string"
+                },
+                "names": {
+                  "type": "string"
+                },
+                "uses": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "path",
+                "names",
+                "uses"
+              ]
+            }
+          },
+          "gone": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "circles": {
+            "type": "integer"
+          },
+          "whole": {
+            "type": "boolean",
+            "description": "false: not every file was read"
+          }
+        },
+        "required": [
+          "files",
+          "gone",
+          "circles",
+          "whole"
         ]
       },
       "sideEffect": "none",
@@ -444,8 +675,8 @@
     },
     {
       "id": "editor.launcher.recent.v1",
-      "title": "Open recent files in the launcher",
-      "description": "The files opened in the Editor as a screen of Mini's launcher. To read them, use editor.files.recent.v1.",
+      "title": "Open recent files in the command bar",
+      "description": "The files opened in the Editor as a screen of Mini's command bar. To read them, use editor.files.recent.v1.",
       "input": {
         "type": "object",
         "properties": {}
@@ -460,6 +691,129 @@
         "required": [
           "screen"
         ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "editor.task.code.v1",
+      "title": "Where the code of a task is",
+      "description": "The places in the current workspace's files that the person wrote for one Board task, as the Editor last kept them on this device: path, part, and line numbers, the newest first, at most 20, and how many there are in all, and the commits that name the task. No code. Only for the person and Mini's own apps; empty while the lab is off.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "task": {
+            "type": "string",
+            "description": "The task's id, from teamboard.tasks.list.v1"
+          }
+        },
+        "required": [
+          "task"
+        ],
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "files": {
+            "type": "integer",
+            "description": "How many files the places are in"
+          },
+          "places": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "path": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string",
+                  "description": "The function, section or the like; left out when the lines are in none"
+                },
+                "line": {
+                  "type": "integer"
+                },
+                "to": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "path",
+                "line",
+                "to"
+              ]
+            }
+          },
+          "total": {
+            "type": "integer",
+            "description": "How many places there are, also when fewer are listed"
+          },
+          "commits": {
+            "type": "array",
+            "description": "The commits of the folder's git repository whose message names the task, the newest first, at most 5; left out where git can't be asked",
+            "items": {
+              "type": "object",
+              "properties": {
+                "short": {
+                  "type": "string"
+                },
+                "sha": {
+                  "type": "string"
+                },
+                "subject": {
+                  "type": "string"
+                },
+                "at": {
+                  "type": "number",
+                  "description": "ms time"
+                }
+              },
+              "required": [
+                "short",
+                "sha",
+                "subject",
+                "at"
+              ]
+            }
+          }
+        },
+        "required": [
+          "files",
+          "places",
+          "total"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "editor.task.now.v1",
+      "title": "The task being worked on",
+      "description": "The Board task the person said in the Editor that they are working on, with its id and title; without \"task\" when there is none. Only for the person and Mini's own apps; empty while the lab is off.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "task": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "title"
+            ]
+          }
+        }
       },
       "sideEffect": "none",
       "handler": "worker"
@@ -695,7 +1049,7 @@
         "l"
       ],
       "defaultSize": "m",
-      "refreshSec": 120,
+      "refreshSec": 60,
       "placements": [
         "sidebar",
         "dashboard"
@@ -887,12 +1241,20 @@
       "reason": "Show what changed in your workspace's git repository since the last commit, and commit it, put it back or send it when you press the button"
     },
     {
+      "id": "model",
+      "reason": "Labs, off unless you turn it on: Change code by saying so (your words, the lines you chose and some of the lines around them go to the model you chose in Settings › Agent › Models, with values that look like passwords or keys taken out and never from a file that may hold them; it answers with lines for you to read). Only when you ask, and nothing in your file changes until you press Keep"
+    },
+    {
       "id": "actions.invoke",
-      "reason": "Find in files, rename, move to Trash and compare with checkpoints through the Files app, ask the agent about selected code, and run the commands you pick in Terminal"
+      "reason": "Find in files, rename, move to Trash and compare with checkpoints through the Files app, ask the agent about selected code, and run the commands you pick in Terminal. With their Labs switches on, also read the tasks of your Board and mark one done when you press it, and find the notes and the meetings behind a line you ask about"
     },
     {
       "id": "storage.kv",
-      "reason": "Remember which files you had open and your recent files in each workspace, and where you were in them, so a widget can show them, and for 10 minutes the text of a file you wrote over or put back, so Undo can bring it back, and a commit message you have not used yet"
+      "reason": "Remember which files you had open and your recent files in each workspace, and where you were in them, so a widget can show them, and for 10 minutes the text of a file you wrote over or put back, so Undo can bring it back, a commit message you have not used yet, and which lines you changed for which task, without the code"
+    },
+    {
+      "id": "shell.views",
+      "reason": "Open another app at something you pressed here: a task on the Board, lines kept in Notes, a folder in Files, or your code drawn on Canvas"
     },
     {
       "id": "host.service",
@@ -931,154 +1293,210 @@
       "key": "labsGrid",
       "type": "boolean",
       "title": "Labs: Tables as a grid",
-      "description": "Opens .csv and .tsv files as a table: edit cells, add rows and columns, copy to and from a spreadsheet, and sort or filter without changing the file's order. Edit still shows the text. Off by default; also in Settings › Labs.",
+      "description": "Opens .csv and .tsv files as a table: edit cells, add rows and columns, copy to and from a spreadsheet, and sort or filter without changing the file's order. Edit still shows the text. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsParts",
       "type": "boolean",
       "title": "Labs: Go to a part of the file",
-      "description": "Adds a list of the open file's headings, functions, selectors, keys or columns. Press Ctrl+Shift+O (⌘⇧O on a Mac), type to filter, and see each place as you move through the list. Off by default; also in Settings › Labs.",
+      "description": "Adds a list of the open file's headings, functions, selectors, keys or columns. Press Ctrl+Shift+O (⌘⇧O on a Mac), type to filter, and see each place as you move through the list. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsLines",
       "type": "boolean",
       "title": "Labs: Lines you can work with",
-      "description": "More gains Sort and tidy lines, for the lines you selected or the whole file: sort, number, join, change capitals, remove repeated or empty lines and trailing spaces. You see how the lines would read before you choose, and one Undo takes it back. Off by default; also in Settings › Labs.",
+      "description": "More gains Sort and tidy lines, for the lines you selected or the whole file: sort, number, join, change capitals, remove repeated or empty lines and trailing spaces. You see how the lines would read before you choose, and one Undo takes it back. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsBeside",
       "type": "boolean",
       "title": "Labs: Write beside the preview",
-      "description": "Markdown files gain Both next to Edit and Preview when the pane is wide enough: your text on the left and the laid-out page on the right. The page follows as you type, the two scroll together, pressing the page puts the caret at that spot in the text, and ticking a task there ticks it in the text. Off by default; also in Settings › Labs.",
+      "description": "Markdown files gain Both next to Edit and Preview when the pane is wide enough: your text on the left and the laid-out page on the right. The page follows as you type, the two scroll together, pressing the page puts the caret at that spot in the text, and ticking a task there ticks it in the text. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsChanges",
       "type": "boolean",
       "title": "Labs: See what you changed",
-      "description": "Thin marks in the editor's margin show the lines you added, changed or removed since you opened the file, and they stay after you save. Press a mark to see what the lines said before, put them back or copy them. More has Next change and Previous change (Alt+F5), and the status bar counts them. Off by default; also in Settings › Labs.",
+      "description": "Thin marks in the editor's margin show the lines you added, changed or removed since you opened the file, and they stay after you save. Press a mark to see what the lines said before, put them back or copy them. More has Next change and Previous change (Alt+F5), and the status bar counts them. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsGitChanges",
       "type": "boolean",
       "title": "Labs: Changes since your last commit",
-      "description": "For a folder kept in git. More gains a list of the files that changed since your last commit (Alt+Shift+G): press one to open it at its first change, or review them one after another, tick what looks fine and write notes for the Agent. Marks in the margin and Changes compare with that commit, and one button takes the changes to the Agent to review before you commit. Earlier versions in More compares the open file with an older commit and can put that text back into the editor. It only reads git. Off by default; also in Settings › Labs.",
+      "description": "For a folder kept in git. More gains a list of the files that changed since your last commit (Alt+Shift+G): press one to open it at its first change, or review them one after another, tick what looks fine and write notes for the Agent. Marks in the margin and Changes compare with that commit, and one button takes the changes to the Agent to review before you commit. Earlier versions in More compares the open file with an older commit and can put that text back into the editor. It only reads git. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsRunErrors",
       "type": "boolean",
       "title": "Labs: Errors from your last run, in the code",
-      "description": "When a command in Terminal fails and names lines in your files, those lines are marked here, and the status bar says how many errors there are. Press it, or F8, to go from one to the next, also in other files. Point at a mark to read what is wrong. The list behind it puts the command back at its prompt in Terminal, or takes the errors to the Agent. After a run of tests, each test in a file shows a check or a cross for how it went. Off by default; also in Settings › Labs.",
+      "description": "When a command in Terminal fails and names lines in your files, those lines are marked here, and the status bar says how many errors there are. Press it, or F8, to go from one to the next, also in other files. Point at a mark to read what is wrong. The list behind it puts the command back at its prompt in Terminal, or takes the errors to the Agent. After a run of tests, each test in a file shows a check or a cross for how it went. Off by default; also in Settings › Advanced › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsSeeValue",
+      "type": "boolean",
+      "title": "Labs: See a value when it runs",
+      "description": "Put the cursor on a variable, or select a value, and choose Show this value when it runs. The Editor adds one line of code that prints it. Run the program in Terminal and the value stands beside that line, with how often it ran and the last few values. Take the line out again with the same key, or take them all out of the project in one press. Works in JavaScript, TypeScript, Python, Go, Rust, Ruby, PHP and shell scripts. Values are not kept anywhere, and files that may hold secrets are left out. Off by default; also in Settings › Advanced › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsYourPage",
+      "type": "boolean",
+      "title": "Labs: Your page, checked as you save",
+      "description": "With a page from this computer open in Browser, the lines its errors come from are marked here, and the page is looked at again after each save. A page that does not take in new code by itself is loaded again, unless you typed something into it. Press the words in the status bar, or F8, to go from one error to the next. Private tabs and pages from other places are never read. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsTwoFiles",
       "type": "boolean",
       "title": "Labs: Keep a second file in view",
-      "description": "Keeps one file beside the one you are writing, to read while you work. Choose Keep this file beside in More, right-click a tab or a file, or hold ⌘ or Ctrl as you press a file. It has its own scroll and shows edits as they happen; Swap makes it the one you edit. Off by default; also in Settings › Labs.",
+      "description": "Keeps one file beside the one you are writing, to read while you work. Choose Keep this file beside in More, right-click a tab or a file, or hold ⌘ or Ctrl as you press a file. It has its own scroll and shows edits as they happen; Swap makes it the one you edit. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsProblems",
       "type": "boolean",
       "title": "Labs: Say what is wrong in this file",
-      "description": "When a JSON file, a table (.csv or .tsv) or the details at the top of a Markdown or YAML file can't be read by other programs, the status bar says 1 problem. Press it, or F8, to go to the place and read what is wrong in plain words. A repair is offered only when it is certain, as one Undo step. Off by default; also in Settings › Labs.",
+      "description": "When a JSON file, a table (.csv or .tsv) or the details at the top of a Markdown or YAML file can't be read by other programs, the status bar says 1 problem. Press it, or F8, to go to the place and read what is wrong in plain words. A repair is offered only when it is certain, as one Undo step. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsCode",
       "type": "boolean",
       "title": "Labs: Code help",
-      "description": "TypeScript, JavaScript, Rust, Python and Go files show mistakes as you type, in plain words with repairs. Rest on a name, or press F1, to see what it is, and get suggestions that bring their import along. F12 goes to where a name is defined, Shift+F12 lists its uses, and F2 renames it in every file, after showing each place and what would break. The Editor asks before it starts a language program in a folder, and uses only one that is already on this computer. Off by default; also in Settings › Labs.",
+      "description": "TypeScript, JavaScript, Rust, Python and Go files show mistakes as you type, in plain words with repairs. Rest on a name, or press F1, to see what it is, and get suggestions that bring their import along. F12 goes to where a name is defined, Shift+F12 lists its uses, and F2 renames it in every file, after showing each place and what would break. The Editor asks before it starts a language program in a folder, and uses only one that is already on this computer. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsReplaceFiles",
       "type": "boolean",
       "title": "Labs: Replace in every file",
-      "description": "Find in files gains Replace: type the new words, see each line as it is and as it will be, untick what should stay, and change them all with one button. A file that changed in the meantime is left alone and named, and Undo puts everything back. Off by default; also in Settings › Labs.",
+      "description": "Find in files gains Replace: type the new words, see each line as it is and as it will be, untick what should stay, and change them all with one button. A file that changed in the meantime is left alone and named, and Undo puts everything back. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsJsonView",
       "type": "boolean",
       "title": "Labs: Read JSON as an outline",
-      "description": "JSON files gain Outline next to Edit: rows that fold and say what is inside, with search, dates in plain words, and a button to copy the path or the value of a row. A list of similar items can be read as a table. Outline only shows the file, and Go to line leads back to the text. Off by default; also in Settings › Labs.",
+      "description": "JSON files gain Outline next to Edit: rows that fold and say what is inside, with search, dates in plain words, and a button to copy the path or the value of a row. A list of similar items can be read as a table. Outline only shows the file, and Go to line leads back to the text. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsLogView",
       "type": "boolean",
       "title": "Labs: Read a log file",
-      "description": "Log files (.log, .out, .err and the numbered ones) open at their newest lines, however large they are. A strip shows when errors and warnings came, Problems gathers like errors into one row each, and new lines come in as they are written. It only reads the file. Off by default; also in Settings › Labs.",
+      "description": "Log files (.log, .out, .err and the numbered ones) open at their newest lines, however large they are. A strip shows when errors and warnings came, Problems gathers like errors into one row each, and new lines come in as they are written. It only reads the file. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsDatabase",
       "type": "boolean",
       "title": "Labs: Look inside a database file",
-      "description": "SQLite database files (.db, .sqlite, .sqlite3, .db3, and any other file that is one) open as their tables. Find and sort rows, press a value to open the row it points to, and see which rows a program added, changed and removed while you used it. It only reads the file, and the program that owns it can stay open. Off by default; also in Settings › Labs.",
+      "description": "SQLite database files (.db, .sqlite, .sqlite3, .db3, and any other file that is one) open as their tables. Find and sort rows, press a value to open the row it points to, and see which rows a program added, changed and removed while you used it. It only reads the file, and the program that owns it can stay open. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsCodeLeftOff",
       "type": "boolean",
       "title": "Labs: Where you left off in the code",
-      "description": "When you come back to the Editor after a few hours or on a new day, a small card says where you stopped: the line you edited last, files not committed or not saved, and your pins. Carry on takes you to that line, and one button puts your changes in the Agent's box so it can catch you up. At most once a day. Off by default; also in Settings › Labs.",
+      "description": "When you come back to the Editor after a few hours or on a new day, a small card says where you stopped: the line you edited last, files not committed or not saved, and your pins. Carry on takes you to that line, and one button puts your changes in the Agent's box so it can catch you up. At most once a day. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsBranchWork",
       "type": "boolean",
       "title": "Labs: Files for each branch",
-      "description": "When you change branch, the Editor offers the files you had open on it, with the cursor where it was. Files that are not on the branch are left out, and files with unsaved changes always stay open. The branch in the status bar lists your other branches: choose one and the command that changes to it waits in Terminal, for you to start. Off by default; also in Settings › Labs.",
+      "description": "When you change branch, the Editor offers the files you had open on it, with the cursor where it was. Files that are not on the branch are left out, and files with unsaved changes always stay open. The branch in the status bar lists your other branches: choose one and the command that changes to it waits in Terminal, for you to start. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsComments",
       "type": "boolean",
       "title": "Labs: Comments on a line",
-      "description": "In a team workspace or project, choose Comment on this line in More, or press Shift+Alt+N, to say something about a line, or suggest a change to it. Teammates with the same file see a mark beside it, can reply, can apply the change to their own copy, and can resolve it. Type @ to name a teammate, and make a task on the Board from a comment. The marks stay with their lines as the text changes. While a file has comments, teammates can see its name and that you have it open. F7 goes to the next comment. Ask teammates to look, in More and in Diff, shares the lines you changed, so they can comment on them and say Looks good or Needs changes. Off by default; also in Settings › Labs.",
+      "description": "In a team workspace or project, choose Comment on this line in More, or press Shift+Alt+N, to say something about a line, or suggest a change to it. Teammates with the same file see a mark beside it, can reply, can apply the change to their own copy, and can resolve it. Type @ to name a teammate, and make a task on the Board from a comment. The marks stay with their lines as the text changes. While a file has comments, teammates can see its name and that you have it open. F7 goes to the next comment. Ask teammates to look, in More and in Diff, shares the lines you changed, so they can comment on them and say Looks good or Needs changes. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsTogether",
       "type": "boolean",
       "title": "Labs: Edit together",
-      "description": "In a team workspace or project, choose Edit together in More to let teammates open the text you have in front and type in it with you, with everyone's place shown in their colour and by name. They get the file's name and all of its text until you stop, and nobody starts it but you. Only you save the file; the others can save a copy. Files meant for keys, such as .env, are left out, and you are warned about a line that looks like a password. Off by default; also in Settings › Labs.",
+      "description": "In a team workspace or project, choose Edit together in More to let teammates open the text you have in front and type in it with you, with everyone's place shown in their colour and by name. They get the file's name and all of its text until you stop, and nobody starts it but you. Only you save the file; the others can save a copy. Files meant for keys, such as .env, are left out, and you are warned about a line that looks like a password. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsGuides",
       "type": "boolean",
       "title": "Labs: See how code is nested",
-      "description": "Faint lines show each step of indentation, a little stronger for the block you are in. Scroll inside a long function and its name, and the class it is in, stay at the top: press one to go there. Spaces left at the end of a line and tabs mixed with spaces are marked, only on lines you are on or have changed. Off by default; also in Settings › Labs.",
+      "description": "Faint lines show each step of indentation, a little stronger for the block you are in. Scroll inside a long function and its name, and the class it is in, stay at the top: press one to go there. Spaces left at the end of a line and tabs mixed with spaces are marked, only on lines you are on or have changed. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsCommit",
       "type": "boolean",
       "title": "Labs: Review and commit",
-      "description": "In a folder that is a git repository, the status bar says the branch and how many files changed. Press it, or Shift+Alt+C, to see each change since the last commit, tick what goes in, write a message and commit. A file can be put back as it was, with Undo, and commits are sent to GitHub only when you press Send. With Changes since your last commit on too, both share this one list, and it says what you looked at. Off by default; also in Settings › Labs.",
+      "description": "In a folder that is a git repository, the status bar says the branch and how many files changed. Press it, or Shift+Alt+C, to see each change since the last commit, tick what goes in, write a message and commit. A file can be put back as it was, with Undo, and commits are sent to GitHub only when you press Send. With Changes since your last commit on too, both share this one list, and it says what you looked at. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsRun",
       "type": "boolean",
       "title": "Labs: Run and fix",
-      "description": "Run… in the status bar lists what this project can run, such as its tests, and shows the whole command before you press it. A small mark beside the number of a test, a group of tests or a script runs only that: rest on it to see its command, press to run it, and it says whether it passed or failed until you edit that part. ⌘F9 or Ctrl+F9 runs the test the cursor is in. Everything runs in Terminal, in a tab named after it. When something fails, the errors are listed under your text and marked on their lines, F8 goes from one to the next, and you can ask the agent about any of them. F9 runs it again, or tick Run again each time I save. Nothing runs until you press it. Needs Terminal. Off by default; also in Settings › Labs.",
+      "description": "Run… in the status bar lists what this project can run, such as its tests, and shows the whole command before you press it. A small mark beside the number of a test, a group of tests or a script runs only that: rest on it to see its command, press to run it, and it says whether it passed or failed until you edit that part. ⌘F9 or Ctrl+F9 runs the test the cursor is in. Everything runs in Terminal, in a tab named after it. When something fails, the errors are listed under your text and marked on their lines, F8 goes from one to the next, and you can ask the agent about any of them. F9 runs it again, or tick Run again each time I save. Nothing runs until you press it. Needs Terminal. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsNames",
       "type": "boolean",
       "title": "Labs: Go to where a name is defined",
-      "description": "Press F12, or hold ⌘ or Ctrl and press a name in the code, to go to where it is defined, in this file or another. Shift+F12 lists everywhere it is used, F2 gives it a new name in this file, and in other files where you tick it, and @ in Quick open finds any function, type or heading of the folder. While Code help is on this works too, also with this switch off, and its answers are exact. Off by default; also in Settings › Labs.",
+      "description": "Press F12, or hold ⌘ or Ctrl and press a name in the code, to go to where it is defined, in this file or another. Shift+F12 lists everywhere it is used, F2 gives it a new name in this file, and in other files where you tick it, and @ in Quick open finds any function, type or heading of the folder. While Code help is on this works too, also with this switch off, and its answers are exact. Off by default; also in Settings › Advanced › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsCodeNotes",
+      "type": "boolean",
+      "title": "Labs: Code in your notes",
+      "description": "Select some lines and choose Save to Notes, in More or in the bar over them, to keep them in a note with the part's name and where they are. In the note's preview they stay connected to the file: the note says when the code has changed, shows how, and can take the new version, and Open in Editor goes to the lines where they are now. Off by default; also in Settings › Advanced › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsTask",
+      "type": "boolean",
+      "title": "Labs: Work on a task",
+      "description": "Say which task of your Board you are working on (More, or Shift+Alt+J), and the Editor remembers on this device which lines you change for it, each time you save. A thin line beside the code shows which task it is from, Show its code lists every place, and the task on the Board says how many there are. With Review and commit on too, a commit says which task it is for. Your code itself is not kept. Off by default; also in Settings › Advanced › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsLineStory",
+      "type": "boolean",
+      "title": "Labs: The story of a line",
+      "description": "Ask any line why it is here (More, or Shift+Alt+W). A small card says which commit wrote it, who and when, the task it was for, the notes that keep it, and, for your own commits, the meeting before it. Before this change goes back through what the line was. It is asked only when you press, and nothing is kept. Off by default; also in Settings › Advanced › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsCodeMap",
+      "type": "boolean",
+      "title": "Labs: A map of your code",
+      "description": "Choose Draw this on a canvas, in More or on a file or folder in the file list, to see how your files use each other. A sheet shows the drawing first, and Draw it puts it on a canvas: a card for each file, a frame for each folder and arrows from what uses to what is used. Pressing a card's Open in Editor opens the file. With lines selected, Put on a canvas makes them a card there. Off by default; also in Settings › Advanced › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsCodeTodos",
+      "type": "boolean",
+      "title": "Labs: To-dos in your code",
+      "description": "Comments that begin with TODO, FIXME, HACK or XXX get a soft tint, and on your line a button that makes a task of them on the Board in front. The line then says where the task stands. More, or Shift+Alt+D, lists every one in the folder, with the oldest first if you like. When a comment is gone after you save, one line asks whether its task is done; when the task is done first, you can take the comment out. Which comment has which task is kept on this device. Off by default; also in Settings › Advanced › Labs.",
+      "default": false
+    },
+    {
+      "key": "labsSayEdit",
+      "type": "boolean",
+      "title": "Labs: Change code by saying so",
+      "description": "Select lines, or put the caret in a function, press Ctrl+Shift+I (⌘⇧I on a Mac) and say what should change. The model you chose in Settings › Agent › Models answers with new lines, shown next to the old ones. Your file stays as it is until you press Keep, and one Undo takes it back. On an empty line it writes something new. Before the first time you see what is sent. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     }
   ],
@@ -1100,6 +1518,10 @@
     {
       "id": "editor.front",
       "version": "1.0.0"
+    },
+    {
+      "id": "editor.camein",
+      "version": "1.0.0"
     }
   ],
   "consumes": [
@@ -1110,6 +1532,16 @@
     },
     {
       "id": "coding.site",
+      "range": "^1.0.0",
+      "optional": true
+    },
+    {
+      "id": "coding.values",
+      "range": "^1.0.0",
+      "optional": true
+    },
+    {
+      "id": "coding.page",
       "range": "^1.0.0",
       "optional": true
     },

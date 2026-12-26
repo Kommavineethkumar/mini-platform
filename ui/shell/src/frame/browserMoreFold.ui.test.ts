@@ -88,7 +88,7 @@ it("More keeps at most ten rows at rest, and More… shows every row of the app'
   for (const e of APP_MENU.filter((x) => !x.kind && !x.disabled && x.id !== "menu:newTab")) expect(all).toContain(e.label);
   expect(all).not.toContain("Reopen closed tab");
   expect(all.filter((w) => w.startsWith("New tab"))).toEqual(["New tab"]);
-  expect(all).toContain("Customize toolbar…");
+  expect(all).toContain("Customise toolbar…");
   expect(document.querySelector('[role="menu"][aria-label="More"] [aria-label="Zoom"]')).not.toBeNull();
   // The keyboard lands on the first row More… showed.
   expect(document.activeElement?.getAttribute("role")).toBe("menuitem");
@@ -108,7 +108,7 @@ it("More folds again when it closes", () => {
 it("a short menu shows whole, with no More… row", () => {
   mount(h(BandRight, { view: viewOf({ items: [], menu: APP_MENU.slice(0, 5) }), fit: null, hidden: false, pane: null }));
   act(() => { must(document.querySelector<HTMLElement>('[data-testid="band-more"]')).click(); });
-  expect(words("More")).toEqual(["New private tab", "History", "Bookmarks", "Customize toolbar…"]);
+  expect(words("More")).toEqual(["New private tab", "History", "Bookmarks", "Customise toolbar…"]);
 });
 
 it("the band keeps one page item at rest, the one that applies most, and More lists the rest under This page", () => {
@@ -253,4 +253,22 @@ it("a row that asks something next hands the keyboard to the app's frame; a row 
   pressRow("More", "Add to collection…");
   await settle();
   expect(document.activeElement).toBe(frame);
+});
+
+it("the star pops when the page it was pressed for is saved, and never for a page that was saved before", () => {
+  const played: Element[] = [];
+  HTMLElement.prototype.animate = function (this: HTMLElement) { played.push(this); return {} as Animation; } as never;
+  try {
+    const draw = (url: string, saved: boolean) => h(BandRight, { view: viewOf({ url, items: [{ id: "bookmark", title: "Bookmark", icon: "star", default: "band", active: saved }] }), fit: null, hidden: false, pane: null });
+    const star = () => must(document.querySelector<HTMLElement>('[data-item="bookmark"]'));
+    const to = (url: string, saved: boolean) => act(() => render(draw(url, saved), must(root)));
+    mount(draw("https://a.example/", false));
+    act(() => star().click()); // the Browser asks for a name first, and it is given up
+    to("https://b.example/", true);
+    expect(played).toEqual([]);
+    to("https://c.example/", false);
+    act(() => star().click());
+    to("https://c.example/", true);
+    expect(played).toEqual([star().querySelector(".bb-ii")]);
+  } finally { delete (HTMLElement.prototype as { animate?: unknown }).animate; }
 });

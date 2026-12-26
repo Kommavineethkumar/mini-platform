@@ -42,17 +42,25 @@ export function MadeDialog({ file, disk, save, onClose }: { file: OpenFile; disk
   );
 }
 
-/** Where a press may not read what was copied, the person pastes it here. */
+/** Where a press may not read what was copied, the person pastes it here. Cells that are typed instead wait for the button. */
 export function PasteDialog({ paste, onClose }: { paste: (plain: string, html: string) => Promise<boolean>; onClose: () => void }) {
-  const [error, setError] = useState("");
+  const [error, setError] = useState(""), [typed, setTyped] = useState("");
   const box = useRef<HTMLTextAreaElement>(null);
   useEffect(() => { const frame = requestAnimationFrame(() => box.current?.focus()); return () => cancelAnimationFrame(frame); }, []);
   const take = (plain: string, html: string) => { paste(plain, html).then((ok) => { if (!ok) setError("There were no cells in that. Copy some cells first, then paste them here."); }, (e: unknown) => setError(e instanceof Error ? e.message : String(e))); };
+  const make = () => { if (typed.trim()) take(typed, ""); };
   return (
-    <Dialog title="Paste cells" sub="Copy cells in a spreadsheet, a web page or an email, then paste them here." width={440} onClose={onClose} footer={<Button onClick={onClose}>Cancel</Button>}>
+    <Dialog title="Paste cells" sub="Copy cells in a spreadsheet, a web page or an email, then paste them here." width={440} onClose={onClose} footer={<><Button onClick={onClose}>Cancel</Button>{typed.trim() && <Button kind="primary" onClick={make}>Make a table</Button>}</>}>
       <textarea ref={box} class="inp paste-box" aria-label="Paste the cells here" placeholder="Paste here" spellcheck={false}
-        onPaste={(e) => { e.preventDefault(); take(e.clipboardData?.getData("text/plain") ?? "", e.clipboardData?.getData("text/html") ?? ""); }}
-        onInput={(e) => { const t = e.currentTarget.value; if (t.trim()) take(t, ""); }} />
+        onPaste={(e) => { if (typed.trim()) return; e.preventDefault(); take(e.clipboardData?.getData("text/plain") ?? "", e.clipboardData?.getData("text/html") ?? ""); }}
+        onKeyDown={(e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && !e.isComposing) { e.preventDefault(); make(); } }}
+        onInput={(e) => {
+          const t = e.currentTarget.value, how = (e as InputEvent).inputType ?? "";
+          setError(""); setTyped(t);
+          // What is typed is not done at its first letter. Anything that came in one go (dropped, or put there by the system) is.
+          if (t.trim() && !typed.trim() && !/^(insertText|insertLineBreak|insertParagraph|insertComposition|insertFromComposition|delete|history)/.test(how)) take(t, "");
+        }} />
+      {typed.trim() && <p class="hint">One row on each line, with a comma between the cells.</p>}
       {error && <p class="paste-error" role="alert">{error}</p>}
     </Dialog>
   );

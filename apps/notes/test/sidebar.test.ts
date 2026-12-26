@@ -7,8 +7,8 @@ describe("sidebar entries", () => {
   it("publishes pinned notes as items, newest first, with Unpin and Remember this spot", () => {
     const e = sidebarEntries([n("a", "Groceries\noat milk", { pinned: true, updatedAt: 5 }), n("b", "Ideas"), n("c", "# Launch\n- portal", { pinned: true, updatedAt: 9 })]);
     expect(e.map((x) => [x.id, x.kind, x.title, x.subtitle])).toEqual([["c", "item", "Launch", "portal"], ["a", "item", "Groceries", "oat milk"]]);
-    expect(e[0]!.lastActiveAt).toBe(9);
-    expect(e[0]!.actions).toEqual([{ id: "unpin", label: "Unpin" }, { id: "rename", label: "Rename…" }, { id: "spot", label: "Remember this spot" }]);
+    expect(e[0].lastActiveAt).toBe(9);
+    expect(e[0].actions).toEqual([{ id: "unpin", label: "Unpin" }, { id: "rename", label: "Rename…" }, { id: "spot", label: "Remember this spot" }]);
     expect(sidebarEntries([n("x", "only text", { pinned: true })])[0]).not.toHaveProperty("subtitle");
   });
 });
@@ -27,7 +27,7 @@ describe("worker publishes pinned notes", () => {
       if (capability === "shell.sidebar" && op === "list") return { entries: [] };
       if (capability === "shell.sidebar") { published.push({ op, args }); return { count: args.entries.length }; }
       return base(capability, op, args);
-    }) as any;
+    }) as never;
     const w = worker as any;
     const { id } = await w["notes.create.v1"]({ text: "Plain" }, f.ctx);
     // Unpinned, it is a recent row (flow TAB-30): its title only, no preview.
@@ -86,7 +86,7 @@ describe("the worker publishes cites", () => {
       if (capability === "shell.sidebar" && op === "list") return { entries: [] };
       if (capability === "shell.sidebar") { published.push(args.entries); return { count: args.entries.length }; }
       return base(capability, op, args);
-    }) as any;
+    }) as never;
     const w = worker as any;
     const { id: dq } = await w["notes.create.v1"]({ text: "Durable queues", pinned: true }, f.ctx);
     const { id: plan } = await w["notes.create.v1"]({ text: "Plan", pinned: true }, f.ctx);

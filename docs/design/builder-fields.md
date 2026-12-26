@@ -10,9 +10,12 @@ a list of one's own.
   under the map, open it at that list.
 - Each field is a line: its name, its kind in plain words, and More (its place, `Must be filled in`, `No two the same`, `Hide`). A choice has
   its words under it. Alt with the arrow keys moves the line or the word that has the keyboard; Enter goes to the next one.
+- The kind of a new line follows what its name says as it is typed (`Next watering date` is a date, `Price` a number; `core/kindFromName.ts`),
+  until the person picks one. The first line stays text: each one is called by it.
 - The app runs with the changes as they are made, so its form can be tried. **Keep** makes all of them one step in the chat, with Undo;
   **Cancel** puts the app back. Another tool waits until one of the two is pressed.
 - A field the app's own script reads keeps its kind, or one that reads the same (text to long text). One that was added by hand can be any kind.
+- A new field can be **worked out** from others: "Price times Amount" ([builder-worked-out](builder-worked-out.md)).
 - What names a record, joins two lists, has a screen go by it, or must always be there for the app stays, and the menu says so.
 
 ## What happens to what people put in

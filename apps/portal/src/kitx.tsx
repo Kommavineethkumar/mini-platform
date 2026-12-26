@@ -3,13 +3,15 @@ import { Fragment, type ComponentChildren, type RefObject } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Badge, Button, Dialog, Empty, ErrorNote, Icon, IconButton, MenuItem, MenuSep, PageHead as KitPageHead, Pill, Popover, Skeleton, Toast, inShell, Waiting } from "@mini/kit";
 import { mini } from "@mini/sdk";
-import { PortalError, plainText, toPortalError } from "./host";
+import { type PortalError, plainText, toPortalError } from "./host";
 import type { LiveScope } from "./live";
 import { avatarLook, initialsOf } from "./avatar";
 import { missingRouteToast, premendedOn, usePremended } from "./premended";
 import { PremendedError } from "./premendedCard";
+import { pageRead } from "./keptReads";
 import { withFreshPortalReads } from "./portal";
 import { Count, answered } from "./moves";
+import { useSaidOver } from "./reach";
 import { SlashHint, usePageSearch } from "./pageSearch";
 
 // ---------------------------------------------------------------- toasts
@@ -117,24 +119,28 @@ export function flushReloads(detail: unknown, live: readonly LiveScope[] | undef
 /**
  * Load data when `deps` change; keeps the previous value while reloading. `skip` pauses loading. `live` names the
  * scopes whose changes the data shows (see `flushReloads`); a resource on a screen that live refresh reaches should
- * declare it, so that a change to tasks does not refetch the catalog.
+ * declare it, so that a change to tasks does not refetch the catalog. `portalsWord`: never what was kept from before a lost
+ * connection (keptReads.ts), for what is written on from here.
  */
-export function useResource<T>(fn: () => Promise<T>, deps: unknown[], skip = false, live?: readonly LiveScope[]): Resource<T> & { captureSet: () => (v: T) => void } {
+export function useResource<T>(fn: () => Promise<T>, deps: unknown[], skip = false, live?: readonly LiveScope[], portalsWord = false): Resource<T> & { captureSet: () => (v: T) => void } {
   const [state, setState] = useState<{ data?: T; error: PortalError | null; loading: boolean; loadedAt?: number }>({ error: null, loading: !skip });
   const seq = useRef(0);
   const fnRef = useRef(fn);
   fnRef.current = fn;
   const liveRef = useRef(live);
   liveRef.current = live;
+  const shown = useRef(false);
+  shown.current = state.data !== undefined;
   const loadInternal = useCallback(async (forceFresh: boolean) => {
     const mine = ++seq.current;
+    const ended = portalsWord || (forceFresh && shown.current) ? undefined : pageRead();
     setState((s) => ({ ...s, loading: true, error: null }));
     try {
       const data = await (forceFresh ? withFreshPortalReads(() => fnRef.current()) : fnRef.current());
       if (mine === seq.current) setState({ data, error: null, loading: false, loadedAt: Date.now() });
     } catch (e) {
       if (mine === seq.current) setState((s) => ({ data: s.data, error: toPortalError(e), loading: false, loadedAt: s.loadedAt }));
-    }
+    } finally { ended?.(); }
   }, []);
   const reload = useCallback(() => loadInternal(true), [loadInternal]);
   useEffect(() => {
@@ -158,11 +164,12 @@ export function useResource<T>(fn: () => Promise<T>, deps: unknown[], skip = fal
 
 /** Standard loading, error and empty handling around a resource. */
 export function Async<T>({ res, children, isEmpty, empty, rows = 4 }: { res: Resource<T>; children: (data: T) => ComponentChildren; isEmpty?: (d: T) => boolean; empty?: ComponentChildren; rows?: number }) {
+  const older = useSaidOver(res.error);
   if (res.error && res.data === undefined) return <ErrorState error={res.error} onRetry={res.reload} read />;
   if (res.data === undefined) return <LoadingRows rows={rows} />;
   return (
     <>
-      {res.error && <div style={{ marginBottom: "var(--sp-25)" }}><ErrorState error={res.error} onRetry={res.reload} read loadedAt={res.loadedAt} /></div>}
+      {res.error && !older && <div style={{ marginBottom: "var(--sp-25)" }}><ErrorState error={res.error} onRetry={res.reload} read loadedAt={res.loadedAt} /></div>}
       {isEmpty?.(res.data) && empty ? empty : children(res.data)}
     </>
   );
@@ -187,18 +194,20 @@ export function LoadingRows({ rows = 4 }: { rows?: number }) {
 /**
  * A failed load. With Pre-mended on (the shell's word, premended.ts), a portal failure is the three-part card: what happened,
  * what is safe (`read`: a failed read changed nothing; `loadedAt`: the page still shows data from then), and the one thing
- * to do. A caller's own sentence (a string) keeps today's line either way.
+ * to do. A caller's own sentence (a string) keeps today's line either way. Offline, a read that did not get through is one
+ * quiet line: the page says once, on top, what happened, and it is read again when the connection is back.
  */
 export function ErrorState({ error, onRetry, read, loadedAt }: { error: PortalError | string; onRetry?: () => void; read?: boolean; loadedAt?: number }) {
-  const mended = usePremended();
+  const mended = usePremended(), said = useSaidOver(typeof error === "string" ? null : error);
+  if (said && read) return <p class="muted pt-away">Not available without a connection.</p>;
   if (mended && typeof error !== "string") return <PremendedError error={error} onRetry={onRetry ? () => onRetry() : undefined} read={read} loadedAt={loadedAt} />;
   const e = typeof error === "string" ? { message: error, code: "" } : error;
-  return (
-    <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-25)" }}>
-      <div style={{ flex: 1 }}><ErrorNote error={plainText(e.message)} /></div>
-      {onRetry && <Button size="sm" onClick={() => onRetry()}>Try again</Button>}
-    </div>
-  );
+  return <Failed error={plainText(e.message)}>{onRetry && <Button size="sm" onClick={() => onRetry()}>Try again</Button>}</Failed>;
+}
+
+/** What went wrong, in the kit's error look, with the button that tries again beside it, or under it when there is no room. */
+export function Failed({ error, children }: { error: string | null | undefined; children?: ComponentChildren }) {
+  return error ? <div class="pt-failed"><ErrorNote error={error} />{children}</div> : null;
 }
 
 export const EmptyState = Empty;
@@ -317,6 +326,7 @@ export function RiskPill({ risk }: { risk: string }) {
   return <Pill kind={risk === "high" ? "danger" : risk === "medium" ? "warn" : "neutral"}>{risk.charAt(0).toUpperCase() + risk.slice(1)}</Pill>;
 }
 
+const NOTE_ICON = { neutral: undefined, info: "var(--info-ink)", warn: "var(--warn-ink)", err: "var(--danger-ink)", ok: "var(--ok-ink)" } as const;
 const NOTE_TONE = { neutral: ["transparent", "var(--muted)"], info: ["var(--info-wash)", "var(--ink)"], warn: ["var(--warn-wash)", "var(--ink)"], err: ["var(--danger-wash)", "var(--ink)"], ok: ["var(--ok-wash)", "var(--ink)"] } as const;
 
 /** A note. `tone` picks the vision's `.nt` wash: info (accent), warn, err or ok. Neutral has no tint: muted text and its
@@ -324,7 +334,7 @@ const NOTE_TONE = { neutral: ["transparent", "var(--muted)"], info: ["var(--info
  *  `action` is its one button: beside the words, under them when there is no room. */
 export function Note({ children, icon = "info", tone = "neutral", action }: { children?: ComponentChildren; icon?: string; tone?: keyof typeof NOTE_TONE; action?: ComponentChildren }) {
   const [bg, fg] = NOTE_TONE[tone];
-  return <div role={tone === "warn" || tone === "err" ? "status" : undefined} style={{ display: "flex", gap: "var(--sp-2)", alignItems: "flex-start", padding: tone === "neutral" ? "var(--sp-05) 0" : "9px var(--sp-3)", borderRadius: "var(--r-lg)", background: bg, color: fg, fontSize: "var(--pt-fs-sm)" }}><Icon name={icon} size={14} /><div class={action ? "pt-note-act" : undefined} style={{ flex: 1, minWidth: 0 }}>{action ? <><div>{children}</div>{action}</> : children}</div></div>;
+  return <div role={tone === "warn" || tone === "err" ? "status" : undefined} style={{ display: "flex", gap: "var(--sp-2)", alignItems: "flex-start", padding: tone === "neutral" ? "var(--sp-05) 0" : "9px var(--sp-3)", borderRadius: "var(--r-lg)", background: bg, color: fg, fontSize: "var(--pt-fs-sm)" }}><span style={{ display: "flex", flex: "none", height: "1lh", alignItems: "center", color: NOTE_ICON[tone] }}><Icon name={icon} size={14} /></span><div class={action ? "pt-note-act" : undefined} style={{ flex: 1, minWidth: 0 }}>{action ? <><div>{children}</div>{action}</> : children}</div></div>;
 }
 
 /** One extra action behind a "More" menu. `danger` marks a destructive row, `check` a row that is on, and `sep` draws a
@@ -336,7 +346,7 @@ type PageHeadProps = Parameters<typeof KitPageHead>[0] & {
   more?: PageHeadMoreItem[];
 };
 
-/** A "⋯" button and its menu of less used actions, anchored under the button (above it with `up`, for sheet footers).
+/** A "⋯" button and its menu of less used actions, anchored under the button (above it and from its left edge with `up`, for sheet footers).
  *  `label` names the button and the menu ("More for Design review" on a row). Renders nothing without items. */
 export function MoreMenu({ items, label = "More actions", up }: { items: PageHeadMoreItem[]; label?: string; up?: boolean }) {
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);
@@ -344,7 +354,7 @@ export function MoreMenu({ items, label = "More actions", up }: { items: PageHea
   return (
     <>
       <IconButton icon="more" label={label} haspopup="menu" expanded={at !== null}
-        onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setAt(at ? null : { x: r.right - 220, y: up ? r.top - 4 : r.bottom + 4 }); }} />
+        onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setAt(at ? null : up ? { x: r.left, y: r.top - 4 } : { x: r.right - 220, y: r.bottom + 4 }); }} />
       {at && (
         <Popover x={Math.max(8, at.x)} y={at.y} up={up} width={220} label={label} onClose={() => setAt(null)}>
           {items.map((m) => <Fragment key={m.label}>

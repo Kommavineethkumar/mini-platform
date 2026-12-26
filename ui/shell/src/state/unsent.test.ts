@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ContextsTree } from "@mini/types";
 import { resetCollab, setAppCollabMode } from "./collabScope";
 import { apps, contexts, toasts } from "./store";
-import { afterReport, backWords, closedWords, noteUnsent, parseUnsent, unsentClosed, wireUnsent, type Unsent } from "./unsent";
+import { MESSAGES, afterReport, backWords, closedWords, noteUnsent, parseUnsent, unsentClosed, wireUnsent, type Unsent } from "./unsent";
 
 const open = vi.hoisted(() => ({ apps: new Set<string>(), launched: [] as string[] }));
 vi.mock("../frame/bridge", async (orig) => ({ ...(await orig<object>()), framesOf: (id: string) => (open.apps.has(id) ? [{}] : []) }));
@@ -30,7 +30,7 @@ describe("afterReport", () => {
     expect(afterReport([], CHORES, TEAM, offline(0), 1)).toEqual([]);
   });
   it("counts down as they go out, and ends at none", () => {
-    expect(afterReport(one, CHORES, TEAM, live("chores", 1), 5)[0]!.rooms).toEqual({ chores: 1 });
+    expect(afterReport(one, CHORES, TEAM, live("chores", 1), 5)[0].rooms).toEqual({ chores: 1 });
     expect(afterReport(one, CHORES, TEAM, live(), 5)).toEqual([]);
   });
   it("keeps the count when the room closes or has not loaded: neither says that anything was sent", () => {
@@ -39,7 +39,7 @@ describe("afterReport", () => {
   });
   it("keeps rooms, apps and places apart", () => {
     const two = afterReport(one, CHORES, TEAM, offline(1, "later"), 5);
-    expect(afterReport(two, CHORES, TEAM, live(), 6)[0]!.rooms).toEqual({ later: 1 });
+    expect(afterReport(two, CHORES, TEAM, live(), 6)[0].rooms).toEqual({ later: 1 });
     expect(afterReport(one, CHORES, "w:acc/org/ws2", live(), 6)).toBe(one);
     expect(afterReport(one, "dev.mini.notes", TEAM, live(), 6)).toBe(one);
   });
@@ -75,10 +75,40 @@ describe("what is said", () => {
     unsentClosed(CHORES, TEAM); vi.advanceTimersByTime(2000);
     expect(said()).toEqual([closedWords(2, "Chores")]);
   });
+  it("calls messages by their name, and changes when both wait", () => {
+    noteUnsent(CHORES, TEAM, offline(1, MESSAGES));
+    unsentClosed(CHORES, TEAM); vi.advanceTimersByTime(2000);
+    expect(said()).toEqual(["1 message in Chores is not sent yet. It goes out when Chores is open and you are online."]);
+    toasts.value = [];
+    stop = wireUnsent(); vi.advanceTimersByTime(10_000);
+    expect(said()).toEqual(["1 message in Chores waits to be sent. Open Chores to send it."]);
+    toasts.value = [];
+    noteUnsent(CHORES, TEAM, offline(2));
+    unsentClosed(CHORES, TEAM); vi.advanceTimersByTime(2000);
+    expect(said()).toEqual([closedWords(3, "Chores")]);
+  });
   it("says nothing when all was sent before closing", () => {
     noteUnsent(CHORES, TEAM, offline(2)); noteUnsent(CHORES, TEAM, live());
     unsentClosed(CHORES, TEAM); vi.advanceTimersByTime(2000);
     expect(said()).toEqual([]);
+    expect(localStorage.length).toBe(0);
+  });
+  it("has no messages left to tell of in a project once the app sent them from elsewhere in the workspace", () => {
+    const P1 = "j:acc/org/ws/p1";
+    noteUnsent(CHORES, P1, offline(1, MESSAGES)); noteUnsent(CHORES, P1, offline(2));
+    noteUnsent(CHORES, "w:acc/org/ws2", offline(1, MESSAGES)); noteUnsent("dev.mini.notes", P1, offline(1, MESSAGES));
+    // One queue for the whole workspace: opened in another of its projects, or in all of it, the app sends what waits.
+    noteUnsent(CHORES, TEAM, live(MESSAGES));
+    const kept = JSON.parse(localStorage.getItem("mini.unsentTeamChanges.v1") ?? "[]") as Unsent[];
+    expect(kept.map((u) => [u.appId, u.scopeKey, u.rooms])).toEqual([[CHORES, "w:acc/org/ws2", { [MESSAGES]: 1 }], ["dev.mini.notes", P1, { [MESSAGES]: 1 }], [CHORES, P1, { chores: 2 }]]);
+    // Two workspaces whose ids begin with their account are two.
+    noteUnsent(CHORES, "j:acc/org/acc/ws/p1", offline(3, MESSAGES)); noteUnsent(CHORES, "w:acc/org/acc/ws2", live(MESSAGES));
+    expect(localStorage.getItem("mini.unsentTeamChanges.v1")).toContain("j:acc/org/acc/ws/p1");
+    noteUnsent(CHORES, "w:acc/org/acc/ws", live(MESSAGES));
+    expect(localStorage.getItem("mini.unsentTeamChanges.v1")).not.toContain("j:acc/org/acc/ws/p1");
+    // Offline again elsewhere, the same messages are counted there, once.
+    localStorage.clear();
+    noteUnsent(CHORES, P1, offline(1, MESSAGES)); noteUnsent(CHORES, TEAM, offline(1, MESSAGES)); noteUnsent(CHORES, TEAM, live(MESSAGES));
     expect(localStorage.length).toBe(0);
   });
   it("says it once each time the account comes back, with a way to open the app", () => {
@@ -88,7 +118,7 @@ describe("what is said", () => {
     expect(said()).toEqual([]);
     contexts.value = tree(); vi.advanceTimersByTime(8500);
     expect(said()).toEqual([backWords(2, "Chores")]);
-    toasts.value[0]!.onAction!();
+    toasts.value[0].onAction!();
     toasts.value = [];
     contexts.value = tree(); vi.advanceTimersByTime(10_000); // a refreshed tree is no news
     expect(said()).toEqual([]);

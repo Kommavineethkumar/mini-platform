@@ -54,7 +54,7 @@ async fn an_agents_calls_come_out_as_the_shared_file_says() {
     for (n, call) in file["calls"].as_array().unwrap().iter().enumerate() {
         store.setting_set("agent.mode", &call["mode"]).unwrap();
         // A run of its own each time, so that no answer covers the next call.
-        let req = InvokeRequest { action: text(&call["action"]).unwrap(), input: call["input"].clone(), task: Some(format!("run_{n}")), context: None, wait_ms: 0, stain: None, claim: None, idempotency_key: None, attended: false };
+        let req = InvokeRequest { action: text(&call["action"]).unwrap(), input: call["input"].clone(), task: Some(format!("run_{n}")), private: None, context: None, wait_ms: 0, stain: None, claim: None, idempotency_key: None, attended: false };
         let (got, said) = match dispatch::invoke_with_mode(&state, Actor::App { app_id: "dev.mini.agent".into() }, req, text(&call["asked"])).await {
             Ok(InvokeResponse::Ok { .. }) => ("ok".to_string(), None),
             Ok(InvokeResponse::Pending { .. }) => ("pending".to_string(), None),

@@ -6,7 +6,7 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
-import { Icon, Kbd, Spinner, formatShortcut } from "@mini/kit";
+import { Button, Icon, Kbd, Spinner, formatShortcut } from "@mini/kit";
 import { api } from "../api";
 import type { NotesRoom } from "../collab";
 import { LISTED, type NoteView } from "../core";
@@ -23,6 +23,7 @@ import { modelTrouble } from "./trouble";
 import "./ask.css";
 
 export const ASK_LAB = "labsAsk";
+const SENDS = "Sends your question, and the lines of your notes that may answer it, to the model you chose in Settings › Agent › Models";
 /** The most the list action gives at once; in a larger library, notes with a word of the question are looked up too. */
 const MOST = 500;
 /** How long a step of the search may take before the page gets its turn. */
@@ -49,8 +50,8 @@ export interface Ask {
   /** For the notes list: the offer while a question is typed, else the way back to the last answer. */
   row: ComponentChildren;
   page: ComponentChildren;
-  /** For the search box: what it says while it is empty, and Mod+Enter. */
-  search?: { placeholder: string; onKeyDown: (e: KeyboardEvent) => void };
+  /** For the search box: what it says while it is empty, its keys, and the way in that stands where a search found nothing. */
+  search?: { placeholder: string; onKeyDown: (e: KeyboardEvent) => void; offer: ComponentChildren };
   /** The line a source was opened at, marked in the note (find/FoundMarks.tsx) until the note changes. */
   mark?: { id: string; query: string; times: number; line: Passage };
   unmark: () => void;
@@ -73,8 +74,10 @@ async function inSteps<T>(work: Generator<void, T>, live: () => boolean): Promis
 
 export function useAsk(
   { selRef, draftRef, taRef, previewRef, notesRef, workspace, store }: NotesRefs,
-  { sel, notes, query, setQuery, blocked, compact, readOnly, roomRef, openNote, leaveNote, startFrom, setError, announce, focusSearch }: {
+  { sel, notes, query, setQuery, found, blocked, compact, readOnly, roomRef, openNote, leaveNote, startFrom, setError, announce, focusSearch }: {
     sel: Sel; notes: NoteView[] | null; query: string; setQuery: (query: string) => void;
+    /** What the search has for `query`: "nothing" in every note (no filter is in the way), or it is still looking. */
+    found: "nothing" | "looking" | "some";
     /** Trash or another app's source is in view. */
     blocked: boolean; compact: boolean; readOnly: boolean;
     roomRef: Ref<NotesRoom | null>;
@@ -234,6 +237,11 @@ export function useAsk(
     };
   }, [notes]);
 
+  // The offer is drawn once: over the list, or in the place of its rows while these words, or more of them, find nothing.
+  const none = useRef("");
+  if (found === "nothing") none.current = query;
+  else if (found === "some" || !query.startsWith(none.current)) none.current = "";
+
   const hide = () => setOpen(null);
   const fill = (v: unknown) => {
     const q = typeof v === "string" ? cleanQuestion(v) : "";
@@ -252,11 +260,22 @@ export function useAsk(
     ...(mark ? { mark } : {}),
     search: {
       placeholder: "Search or ask",
-      onKeyDown: (e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && !e.isComposing && !e.repeat && wanted) { e.preventDefault(); void ask(query); } },
+      onKeyDown: (e) => {
+        if (e.key !== "Enter" || e.isComposing || e.repeat || !wanted) return;
+        // Enter alone asks only while the offer under it says what is sent, and counts in the box itself: the button in it that clears the search is pressed with it too.
+        const alone = !e.shiftKey && !e.altKey && (e.target as Element).tagName === "INPUT";
+        if (e.metaKey || e.ctrlKey || (alone && found === "nothing")) { e.preventDefault(); void ask(query); }
+      },
+      offer: found === "nothing" && wanted && (
+        <>
+          <Button size="sm" kind="primary" icon="chat" describedBy="ask-sends" shortcut="Enter" onClick={() => void ask(query)}>Ask your notes</Button>
+          <p id="ask-sends" class="ask-sends">{SENDS}.</p>
+        </>
+      ),
     },
-    row: wanted ? (
+    row: wanted ? !none.current && (
       <div class="ask-way" data-mini-region="note-list/ask" data-mini-region-label="Ask your notes">
-        <button type="button" class="rail-row" title="Sends your question, and the lines of your notes that may answer it, to the model you chose in Settings › Models" onClick={() => void ask(query)}>
+        <button type="button" class="rail-row" title={SENDS} onClick={() => void ask(query)}>
           <Icon name="chat" size={14} />{/* Beside a note the list is too narrow for the question as well, and it is in the box just above. */}
           <span class="rail-label">Ask your notes{compact ? `: “${wanted}”` : <span class="sr-only">: “{wanted}”</span>}</span><Kbd silent>{formatShortcut("Mod+Enter")}</Kbd>
         </button>

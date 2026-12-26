@@ -7,11 +7,13 @@ import { sentencePrefill } from "./core/draftCreate";
 import { HANDOFF_SEEN_KEY, projectParam, readyParam, startParam } from "./core/handoff";
 import { FEEDBACK_DONE_KEY } from "./core/feedback";
 import { BOARDS_KEY, SESSIONS_KEY } from "./core/inStep";
+import { installedRows, type InstalledRow } from "./core/installedRows";
 import { SKETCHES_KEY } from "./core/arrivedSketch";
 import { ORIGINS_KEY } from "./core/seed";
 import { ASKS_KEY } from "./core/ask";
 import { canvasShelf } from "./core/kitShelf";
 import { CHAT_WIDTH_KEY } from "./core/chatWidth";
+import { type TypedBook, TYPED_KEY } from "./core/typedWords";
 import { START_PREFS_KEY, type StartPrefs } from "./core/startPrefs";
 import { TRAIL_BOOK_KEY } from "./core/trail";
 import { TOGETHER_CREDITS_KEY, TOGETHER_KEY } from "./core/together";
@@ -86,17 +88,8 @@ async function fetchInstalledActions(inside: boolean): Promise<InstalledAction[]
   } catch { /* The visual studio works without connected actions. */ return []; }
 }
 
-/** The name an installed app goes by. */
-const nameIn = (manifest: unknown): { name?: string } =>
-  manifest && typeof manifest === "object" && "name" in manifest && typeof manifest.name === "string" ? { name: manifest.name } : {};
-
 /** Mini's installed apps, id, version and name: Publish looks here to see when the person added the app. */
-async function installedApps(): Promise<{ id: string; version: string; name?: string }[]> {
-  const result: unknown = await mini.request("GET", "/api/v1/apps");
-  const rows: unknown[] = Array.isArray(result) ? result : [];
-  return rows.flatMap((r) => r && typeof r === "object" && "id" in r && typeof r.id === "string"
-    ? [{ id: r.id, version: "version" in r && typeof r.version === "string" ? r.version : "", ...nameIn("manifest" in r ? r.manifest : null) }] : []);
-}
+const installedApps = async (): Promise<InstalledRow[]> => installedRows(await mini.request("GET", "/api/v1/apps"));
 
 /** The pane a deep link names: `open` in the view's params, or `?open=` on the page's own address. */
 function openParam(inside: boolean): ReturnType<typeof paneFrom> {
@@ -169,9 +162,17 @@ async function boot() {
         return mini.collab.onScope((s) => { if (s.key !== key) { key = s.key; f(); } });
       },
       teamSeen: { get: () => mini.kv.get("team-seen"), set: (v: Record<string, number>) => mini.kv.set("team-seen", v) },
+      // App styles (core/vibe/place.ts): the settings of the place on screen, or the person's own.
+      styles: {
+        where: () => { try { const s = mini.collab.scope(); return s.kind === "personal" || !s.account || !s.orgId ? null : { account: s.account, org: s.orgId, workspace: s.workspaceId.split("/").pop(), ...(s.projectId ? { project: s.projectId.split("/").pop() } : {}) }; } catch { return null; } },
+        request: (method: string, path: string, body?: unknown) => mini.request(method, path, body),
+        kv: mini.kv,
+      },
+      placeNames: () => { try { return mini.collab.scope().label; } catch { return undefined; } },
       ...((mini as { shared?: MiniShared }).shared ? { shared: mini.shared } : {}),
     } : {}),
     setTitle: (t, s) => { if (inside) { try { mini.ui?.setTitle?.(t, s); } catch { /* not hosted */ } } else document.title = s ? `${t} · ${s}` : t; },
+    ...(inside && mini.ui?.besideItem ? { besideItem: mini.ui.besideItem } : {}),
     embedded: inShell(),
     loadWorkshop,
     // Builder's own Labs switches (manifest `settings`). Outside Mini there are none, so every lab is off.
@@ -199,6 +200,7 @@ async function boot() {
       onViewParams: (f: (params: unknown) => void | Promise<void>) => mini.onViewParams((params) => f(params)),
       handoffsSeen: { get: () => mini.kv.get(HANDOFF_SEEN_KEY), set: (ids: string[]) => mini.kv.set(HANDOFF_SEEN_KEY, ids) },
       startPrefs: { get: () => mini.kv.get(START_PREFS_KEY), set: (prefs: StartPrefs) => mini.kv.set(START_PREFS_KEY, prefs) },
+      typedWords: { get: () => mini.kv.get(TYPED_KEY), set: (book: TypedBook) => mini.kv.set(TYPED_KEY, book) },
       chatWidth: { kept: chatWidth, set: (width: number | null) => mini.kv.set(CHAT_WIDTH_KEY, width) },
       // Trail (Labs, core/trail.ts): the path each app made from a hand-off came by, kept on this device.
       trails: { get: () => mini.kv.get(TRAIL_BOOK_KEY), set: (book: TrailEntry[]) => mini.kv.set(TRAIL_BOOK_KEY, book) },
@@ -231,6 +233,7 @@ async function boot() {
       keepInProject,
       installed: installedApps,
       readApp: (action, input) => mini.call(action, input),
+      webData: { list: () => mini.webData.list(), describe: (id) => mini.webData.describe(id) },
       rows: { kv: mini.kv, call: (action: string, input: unknown) => mini.call(action, input) },
       side: { api: mini.sidebar, me: mini.view.instance, shown: () => mini.visible },
       another: (params: Record<string, unknown>) => { mini.ui.openView({ view: "main", params, newInstance: true }); },

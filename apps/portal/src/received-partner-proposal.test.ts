@@ -194,7 +194,7 @@ it("requires confirmation and checks the exact recorded acceptance after a missi
 
 it.skipIf(Boolean(process.env.MINI_P69_RECEIVER_BASE && !process.env.MINI_P69_COUNTER_CASE))("confirms and recovers one exact counteroffer without accepting the original terms", async () => {
   const base = process.env.MINI_P69_RECEIVER_BASE;
-  let stored: any;
+  let stored: unknown;
   request.mockImplementation(async (_a, method, path, body) => {
     if (path.endsWith("/counter")) {
       if (base) await receiver(base, method, path, body);
@@ -1212,7 +1212,7 @@ it.each(["empty", "late request", "replaced marker"] as const)(
     await act(async () => { input.value = note; input.dispatchEvent(new Event("input", { bubbles: true })); });
     await click("Review and send changes"); await click("Confirm change request");
     await vi.waitFor(() => expect(topic()).toContain("Portal did not confirm the change request."));
-    const key = [...store.keys()][0]!;
+    const key = [...store.keys()][0];
     const pending = store.get(key) as Record<string, unknown>;
     expect(pending).toMatchObject({ v: 2, resultDigest });
     expect(button("Stop checking this change request")).toBeUndefined();

@@ -199,10 +199,10 @@ describe("a job that does not work out", () => {
   it("says why, and leaves its tabs to look at", async () => {
     await begin();
     S.tabs.value = { activeId: "mine", tabs: [agentTab("a", "run_1")] };
-    Object.assign(agent.runs[0] ?? {}, { status: "error", error: "No model is set up. Add one in Settings > Models." });
-    agent.asks[0]?.fail(Object.assign(new Error("No model is set up. Add one in Settings > Models."), { code: "upstream_error" }));
+    Object.assign(agent.runs[0] ?? {}, { status: "error", error: "No model is set up. Add one in Settings › Agent › Models." });
+    agent.asks[0]?.fail(Object.assign(new Error("No model is set up. Add one in Settings › Agent › Models."), { code: "upstream_error" }));
     await settled();
-    expect(only()).toMatchObject({ state: "failed", problem: "No model is set up. Add one in Settings > Models." });
+    expect(only()).toMatchObject({ state: "failed", problem: "No model is set up. Add one in Settings › Agent › Models." });
     expect(S.closed).toEqual([]);
   });
 

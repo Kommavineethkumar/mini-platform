@@ -4,6 +4,8 @@ Mini is a small desktop app with a browser, an AI agent, a terminal and notes, a
 
 Mini is in beta for macOS, Windows and Linux. [Install Mini](#install), then [try the demo](#try-the-demo).
 
+**New to Mini?** Read [a simple guide to Mini](docs/GETTING_STARTED.md). It takes a few minutes and needs no technical knowledge.
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/shell-dark.png">
   <img src="docs/assets/readme/shell-home.png" alt="The Mini window: a sidebar of apps on the left and the Notes app open on the right">
@@ -70,7 +72,11 @@ When you are done, press Ctrl-C in the portal terminal to stop it.
 * **With the keyboard.** Press ⌘K (Ctrl+K on Windows and Linux) and type "widget", or a widget's name.
 * **All at once.** Turn on Widgets at a glance in Settings › Advanced › Labs, then press ⇧⌘' (Ctrl+Shift+').
 
+**The command bar: find and do anything.** Press ⌘K (Ctrl+K on Windows and Linux) and type a name, a sentence or a question. Type `?` to see examples. The [command bar guide](docs/apps/launcher.md) shows everything it does.
+
 **Library and apps.** Every app ships inside the `mini` binary. You find them in the Library and install or turn them on there.
+
+**What's new.** [docs/WHATS_NEW.md](docs/WHATS_NEW.md) lists what you can now do in each app, and which features are in Labs.
 
 ![The Library, where you find and install apps](docs/assets/readme/library.png)
 
@@ -193,7 +199,7 @@ Mini keeps your data on your computer, in one folder, and its logs in another:
 | Windows | `%APPDATA%\Mini` | `%LOCALAPPDATA%\Mini\logs\` |
 | Linux | `$XDG_DATA_HOME/mini` or `~/.local/share/mini` | `$XDG_STATE_HOME/mini/logs/` or `~/.local/state/mini/logs/` |
 
-Set `MINI_HOME` to use another data folder. The host listens only on `127.0.0.1`. Secrets stay in the vault and never reach apps or models. In the app, Settings › Diagnostics has the log actions.
+Set `MINI_HOME` to use another data folder. The host listens only on `127.0.0.1`. Secrets stay in the vault and never reach apps or models. In the app, Settings › Advanced › Diagnostics has the log actions.
 
 ## Layout
 
@@ -207,7 +213,7 @@ crates/     Rust workspace (12): mini (the one binary) · mini-host · mini-desk
 ui/         kit (tokens, components) · shell (the core UI) · genui
 sdk/        js (@mini/sdk) · types (@mini/types)
 apps/       Mini's own apps: agent, browser, terminal, editor, notes, portal, … (each with a manifest.json)
-packages/   catalog.json; built .minipkg files go in packages/.local (not in git) and are embedded into the binary
+packages/   built .minipkg files and their catalog.json go in packages/.local (not in git) and are embedded into the binary
 developer/  docs for people building apps for Mini
 docs/       ARCHITECTURE · CONTRACT · HOST_API · PORTAL_API · APPS · EXTERNAL_AGENTS · research/ · dev/ (contributor guides)
 tools/      build, test, lint and release helpers: pack-apps.mjs · e2e-demo.py · shell-shots.mjs · gate.sh · dev-host/

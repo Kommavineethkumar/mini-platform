@@ -78,7 +78,7 @@ export function splitArgs(line: string): string[] {
   const out: string[] = [];
   const re = /"((?:[^"\\]|\\.)*)"|'([^']*)'|(\S+)/g;
   let m: RegExpExecArray | null;
-  while ((m = re.exec(line))) out.push(m[1] !== undefined ? m[1].replace(/\\(.)/g, "$1") : (m[2] ?? m[3]!));
+  while ((m = re.exec(line))) out.push(m[1] !== undefined ? m[1].replace(/\\(.)/g, "$1") : (m[2] ?? m[3]));
   return out;
 }
 
@@ -134,7 +134,7 @@ export const PLACE = /\{\{\s*([A-Za-z_][\w-]{0,31})\s*\}\}/g;
 /** Placeholder names in a snippet, in order of first use. */
 export function placeholders(text: string): string[] {
   const out: string[] = [];
-  for (const m of text.matchAll(PLACE)) if (!out.includes(m[1]!)) out.push(m[1]!);
+  for (const m of text.matchAll(PLACE)) if (!out.includes(m[1])) out.push(m[1]);
   return out;
 }
 

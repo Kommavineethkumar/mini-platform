@@ -1,6 +1,7 @@
 /* Who to ask about what (frame/WhoToAskDialog.tsx): the list as it is read, and the rows it is written in. */
 .who-ask { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
 .who-ask > li { display: flex; align-items: center; gap: var(--sp-3); min-height: var(--hit); padding: var(--sp-25) 0; }
+.who-ask-write > li { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr) minmax(0, 2fr) auto; gap: var(--sp-2); align-items: center; }
 .who-ask > li + li { border-top: var(--bw) solid var(--hair-0); }
 .who-ask-text { display: flex; flex: 1; flex-direction: column; min-width: 0; font-size: var(--fs-body); line-height: var(--lh); overflow-wrap: anywhere; }
 .who-ask-topic { font-weight: var(--fw-semibold); }
@@ -10,7 +11,6 @@
 .who-ask-none, .who-ask-line p { margin: 0; color: var(--muted); font-size: var(--fs-sm); line-height: var(--lh); overflow-wrap: anywhere; }
 
 .who-ask-write { display: flex; flex-direction: column; gap: var(--sp-2); margin: 0; padding: 0; list-style: none; }
-.who-ask-write > li { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr) minmax(0, 2fr) auto; gap: var(--sp-2); align-items: center; }
 .who-ask-write .inp { text-overflow: ellipsis; }
 .who-ask-line { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2) var(--sp-4); }
 /* Narrow: what it is about beside its button, then the rest, one under the other, and more room between two topics. */

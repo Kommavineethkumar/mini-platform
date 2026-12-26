@@ -55,6 +55,34 @@ function offerable(u: Undo | undefined) {
   expect([...v.title].length).toBeLessThanOrEqual(80);
 }
 
+describe("changing a planned hour", () => {
+  it("renames and moves it, keeps what was left out, and can be taken back", async () => {
+    const {store, run, back} = fake();
+    const {hour} = await run("capital.hour.plan.v1", {...plan, expectedOutput: "A draft"});
+    const moved = await run("capital.hour.update.v1", {id: hour.id, intention: " Write the Q4 summary ", date: "2026-12-13", startTime: "09:30"});
+    expect(moved.hour).toMatchObject({id: hour.id, createdAt: hour.createdAt, intention: "Write the Q4 summary", date: "2026-12-13", startTime: "09:30", category: "Learning", workMode: "human", expectedOutput: "A draft", status: "planned"});
+    expect(store.get(`capital.hours.${hour.id}`)).toEqual(moved.hour);
+    offerable(moved.undo);
+    expect((await back(moved)).hour).toMatchObject(plan);
+    const kind = await run("capital.hour.update.v1", {id: hour.id, category: "Work & Domain Depth", workMode: "agent", expectedOutput: ""});
+    expect(kind.hour).toMatchObject({intention: plan.intention, date: plan.date, category: "Work & Domain Depth", workMode: "agent", expectedOutput: ""});
+  });
+
+  it("refuses an unknown id, a wrong value, nothing to change, another workspace and an hour that is done", async () => {
+    const {store, run} = fake();
+    await expect(run("capital.hour.update.v1", {id: "nope", intention: "x"})).rejects.toMatchObject({code: "not_found"});
+    const {hour} = await run("capital.hour.plan.v1", plan);
+    for (const bad of [{}, {intention: " "}, {category: "Fun"}, {workMode: "robot"}, {date: "tomorrow"}, {startTime: "25:00"}, {expectedOutput: 3}]) {
+      await expect(run("capital.hour.update.v1", {id: hour.id, ...bad}), JSON.stringify(bad)).rejects.toMatchObject({code: "invalid_input"});
+    }
+    await expect(run("capital.hour.update.v1", {id: hour.id, intention: "x", expectedWorkspace: "local:two"})).rejects.toMatchObject({code: "conflict"});
+    expect(store.get(`capital.hours.${hour.id}`)).toEqual(hour);
+    const done = await run("capital.hour.done.v1", {id: hour.id});
+    await expect(run("capital.hour.update.v1", {id: hour.id, intention: "x"})).rejects.toMatchObject({code: "conflict"});
+    expect(store.get(`capital.hours.${hour.id}`)).toEqual(done.hour);
+  });
+});
+
 describe("a planned hour's way back", () => {
   it("takes the hour off the plan, then puts it back, then takes it off again", async () => {
     const {store, run, back} = fake();
@@ -113,6 +141,31 @@ describe("a closed hour's way back", () => {
     // Undo of the undo: closed again, exactly as it was.
     await back(reopened);
     expect(store.get(`capital.hours.${made.hour.id}`)).toMatchObject({status: "completed", actualActivity: "Wrote it", score: 5});
+  });
+
+  it("takes several changes back, the last one first, and refuses once a new one came", async () => {
+    const {store, run, back} = fake(), now = () => store.get(`capital.hours.${made.hour.id}`) as Record<string, unknown>;
+    const made = await run("capital.hour.plan.v1", plan), id = made.hour.id;
+    const later = await run("capital.hour.update.v1", {id, startTime: "15:00"}), renamed = await run("capital.hour.update.v1", {id, intention: "Write it all"}), done = await run("capital.hour.done.v1", {id}), again = await run("capital.hour.reopen.v1", {id});
+    await expect(back(done)).rejects.toThrow(CHANGED_SINCE);
+    await back(again);
+    expect(now()).toMatchObject({status: "completed"});
+    await back(done);
+    await back(renamed);
+    expect(now()).toMatchObject({status: "planned", startTime: "15:00", intention: "Write the Q3 summary"});
+    await run("capital.hour.update.v1", {id, expectedOutput: "A page"});
+    await expect(back(later)).rejects.toThrow(CHANGED_SINCE);
+  });
+
+  it("makes the same once when an assistant asks twice, and twice when the person does", async () => {
+    const {ctx, store, run} = fake(), item = {title: "Blog", category: "Learning", energy: "Low", minutes: 30};
+    ctx.actor = {kind: "agent", runId: "r1", appId: "dev.mini.agent"} as never;
+    for (const _ of [1, 2]) { await run("capital.hour.plan.v1", plan); await run("capital.backlog.add.v1", item); }
+    expect(store.size).toBe(2);
+    expect(await run("capital.backlog.add.v1", item)).toMatchObject({already: true, undo: null});
+    ctx.actor = {kind: "user"} as never;
+    await run("capital.hour.plan.v1", plan); await run("capital.backlog.add.v1", item);
+    expect(store.size).toBe(4);
   });
 
   it("refuses when the hour changed after the close, and when it is gone", async () => {

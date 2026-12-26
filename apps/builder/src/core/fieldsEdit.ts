@@ -7,7 +7,8 @@
 // Any other page with tables can be shown, but not changed here: its script draws its fields in a way this cannot know, so the same
 // change is written as an ask for the model (`fieldsModelAsk`). Pure: no DOM, no Preact.
 import { type FieldType, readField, readTables, type TableField, type TableSpec, TABLES_ATTR } from "./app/records";
-import { type FieldRow, type FieldWord, kindLabel, KINDS, rowProblem, usedRows } from "./fieldRows";
+import { type FieldRow, type FieldWord, kindLabel, KINDS, type RowSide, rowProblem, usedRows, workWords } from "./fieldRows";
+import { type WorkSide, workText } from "./app/worked";
 import { tablesText, WEBSITE } from "./ready/declare";
 
 export interface TableRows {
@@ -32,7 +33,7 @@ const DRAWS = [
   'fields($("editor-fields"), table,', "// ---- What this app keeps", "\n// ---- Records ", "\n// ---- Views ",
 ];
 /** Words the shared part of the script uses for something else: a choice's word is changed there only beside its field. */
-export const SHARED_WORDS: ReadonlySet<string> = new Set(["Amounts are in", "Back", "Choose a name", "Currency", "Edit", "Friday", "Late", "Later", "New", "Next 7 days", "No date", "No", "Nothing here", "Nothing yet", "Today", "Tomorrow", "Yes", "Yesterday",
+export const SHARED_WORDS: ReadonlySet<string> = new Set(["Amounts are in", "Average", "Back", "Choose a name", "Comment", "Currency", "Edit", "Friday", "Late", "Later", "New", "Next 7 days", "No date", "No", "Not set", "Nothing here", "Nothing yet", "This month", "Today", "Tomorrow", "Yes", "Yesterday",
   // The currencies an app with amounts can show (`money`, core/ready/app.txt).
   ..."USD CAD AUD NZD GBP INR JPY CNY KRW BRL MXN ZAR NGN KES CHF SEK NOK DKK PLN TRY IDR PHP SGD AED EUR".split(" ")]);
 
@@ -57,7 +58,7 @@ const FITS: Partial<Record<FieldType, readonly FieldType[]>> = { text: ["text", 
 function staysFor(html: string, tables: readonly TableSpec[], t: TableSpec, f: TableField, added: boolean): string | undefined {
   if (f.name === t.title) return `It names each ${t.one}`;
   if (f.type === "link") return `It joins ${t.many} to ${tables.find((x) => x.name === f.table)?.many ?? "another list"}`;
-  if (new RegExp(`\\b(?:by|date|end): "${f.name}"`).test(html)) return "A screen goes by it";
+  if (new RegExp(`\\b(?:by|date|end|sum): "${f.name}"`).test(html)) return "A screen goes by it";
   // The app's own script was written for a value that is always there.
   if (f.required && !added) return "The app needs it";
   return undefined;
@@ -66,6 +67,9 @@ function staysFor(html: string, tables: readonly TableSpec[], t: TableSpec, f: T
 const wordsOf = (f: TableField): FieldWord[] => (f.options ?? []).map((word) => ({ id: `${f.name}|${word}`, word }));
 
 function rowOf(html: string, tables: readonly TableSpec[], t: TableSpec, f: TableField, added: boolean): FieldRow {
+  const side = (s: WorkSide): RowSide => ("number" in s ? { typed: String(s.number) } : s);
+  // What people typed in a field is still there: it never becomes one that is worked out, nor the other way round.
+  if (f.works) return { id: f.name, label: f.label ?? plainName(f.name), type: "worked", kinds: ["worked"], work: { a: side(f.works.a), op: f.works.op, b: side(f.works.b) } };
   const kinds = added && f.type !== "link" ? KINDS.map((k) => k.type) : FITS[f.type] ?? [];
   const stays = staysFor(html, tables, t, f, added);
   return {
@@ -103,7 +107,11 @@ export function fieldKey(label: string, no: (key: string) => boolean): string {
 }
 
 /** The kind as the declaration writes it. */
-function typeText(row: FieldRow, words: readonly string[], was: TableField | undefined): string {
+function typeText(row: FieldRow, words: readonly string[], was: TableField | undefined, keyOf: (id: string) => string): string {
+  if (row.type === "worked") {
+    const side = (s: RowSide | undefined): WorkSide => (s && "field" in s ? { field: keyOf(s.field) } : s && "typed" in s ? { number: Number(s.typed.trim()) } : { today: true });
+    return workText({ a: side(row.work?.a), op: row.work?.op ?? "plus", b: side(row.work?.b) });
+  }
   if (row.type === "choice") return `choice: ${words.join(" | ")}`;
   const need = row.required && row.type !== "yesno" && row.type !== "file" ? "!" : "";
   if (row.type === "link") return `link${need}: ${was?.table ?? ""}`;
@@ -188,18 +196,24 @@ export function applyFields(html: string, next: readonly TableRows[], taken: Rea
     const fields: Record<string, string> = {}, labels: Record<string, string> = { ...def.labels }, was: Record<string, Record<string, string>> = { ...def.was };
     const added = [...(def.added ?? [])];
     const used = new Set(known.map((f) => f.name.toLowerCase()));
+    // Every name first: one that is worked out may use a field further down.
+    const keys = new Map<string, string>();
     for (const r of rows) {
-      const old = known.find((f) => f.name === r.id);
-      const key = old?.name ?? fieldKey(tidy(r.label), (k) => used.has(k.toLowerCase()) || [...taken].some((x) => x.startsWith(`${t.name}.${k} `) && x !== `${t.name}.${k} ${r.type}`));
+      const key = known.find((f) => f.name === r.id)?.name ?? fieldKey(tidy(r.label), (k) => used.has(k.toLowerCase()) || [...taken].some((x) => x.startsWith(`${t.name}.${k} `) && x !== `${t.name}.${k} ${r.type}`));
       used.add(key.toLowerCase());
+      keys.set(r.id, key);
+    }
+    const keyOf = (id: string) => keys.get(id) ?? id;
+    for (const r of rows) {
+      const old = known.find((f) => f.name === r.id), key = keyOf(r.id);
       if (!old) added.push(key);
       const label = tidy(r.label);
       if (label && label !== plainName(key)) labels[key] = label; else delete labels[key];
       const choice = r.type === "choice" ? wordChange(old, r) : undefined;
       if (choice?.problem) return { problem: choice.problem };
       if (choice && Object.keys(choice.before).length) was[key] = choice.before; else delete was[key];
-      const kind = typeText(r, choice?.words ?? [], old);
-      fields[key] = old && kind === typeText(rowOf(html, tables, t, old, false), old.options ?? [], old) ? (def.fields[key] as string) : kind;
+      const kind = typeText(r, choice?.words ?? [], old, keyOf);
+      fields[key] = old && kind === typeText(rowOf(html, tables, t, old, false), old.options ?? [], old, (id) => id) ? (def.fields[key] as string) : kind;
       for (const [from, word] of choice?.renamed ?? []) {
         const got = old && followWord(page, tables, old, from, word);
         if (!got) return { problem: `“${from}” cannot be changed by hand in this app: something else in it has the same name. Ask for the change in the chat.` };
@@ -221,7 +235,7 @@ export function applyFields(html: string, next: readonly TableRows[], taken: Rea
 
 /** Every field each kept version of an app has or had, for `applyFields`. */
 export function takenIn(pages: readonly string[]): Set<string> {
-  return new Set(pages.flatMap((p) => readTables(p).tables.flatMap((t) => [...t.fields, ...(t.hidden ?? [])].map((f) => `${t.name}.${f.name} ${f.type}`))));
+  return new Set(pages.flatMap((p) => readTables(p).tables.flatMap((t) => [...t.fields, ...(t.hidden ?? [])].map((f) => `${t.name}.${f.name} ${f.works ? "worked" : f.type}`))));
 }
 
 interface Said { short: string; whole: string }
@@ -235,6 +249,10 @@ function changesOf(from: readonly TableRows[], to: readonly TableRows[]): Said[]
     for (const r of rows) {
       const old = was.rows.find((x) => x.id === r.id), back = was.hidden.find((x) => x.id === r.id), name = tidy(r.label);
       if (!old && !back) {
+        if (r.type === "worked") {
+          out.push({ short: `add ${name}, worked out${at}`, whole: `Add a field “${name}” to ${t.many} that is worked out by itself: ${workWords(r.work, rows)}. Show it wherever the others show, but not in the form.` });
+          continue;
+        }
         const words = r.type === "choice" ? ` (${wordList(r).join(", ")})` : "";
         out.push({ short: `add ${name}${at}`, whole: `Add a field “${name}” to ${t.many}, of the kind ${kindLabel(r.type).toLowerCase()}${words}${r.required ? ", which must be filled in" : ""}${r.unique ? ", with no two the same" : ""}.` });
         continue;
@@ -243,6 +261,7 @@ function changesOf(from: readonly TableRows[], to: readonly TableRows[]): Said[]
       const o = (old ?? back) as FieldRow;
       if (tidy(o.label) !== name) out.push({ short: `rename ${tidy(o.label)} to ${name}${at}`, whole: `Call the field “${tidy(o.label)}” of ${t.many} “${name}” on screen, and keep what people put in it.` });
       if (o.type !== r.type) out.push({ short: `make ${name} ${kindLabel(r.type).toLowerCase()}${at}`, whole: `Make the field “${name}” of ${t.many} ${kindLabel(r.type).toLowerCase()}.` });
+      if (r.type === "worked" && workWords(o.work, rows) !== workWords(r.work, rows)) out.push({ short: `work out ${name} as ${workWords(r.work, rows)}${at}`, whole: `The field “${name}” of ${t.many} is now worked out like this: ${workWords(r.work, rows)}.` });
       if (Boolean(o.required) !== Boolean(r.required) || Boolean(o.unique) !== Boolean(r.unique)) out.push({ short: `change what ${name} asks for${at}`, whole: `The field “${name}” of ${t.many} ${r.required ? "must" : "need not"} be filled in${r.unique ? ", and no two may be the same" : ""}.` });
       if (r.type !== "choice" || o.type !== "choice") continue;
       const words = wordList(r), had = wordList(o);

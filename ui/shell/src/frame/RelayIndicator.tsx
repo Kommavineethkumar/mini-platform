@@ -1,4 +1,5 @@
 import { useState } from "preact/hooks";
+import { TipButton } from "./TipButton";
 import { Icon, MenuItem, MenuSep, Popover } from "@mini/kit";
 import { api } from "../api/client";
 import { lockedNow } from "../state/audience";
@@ -17,9 +18,9 @@ function RelayMenu({ x, y, state, onClose }: { x: number; y: number; state: keyo
   const open = () => { onClose(); navigate("settings/relay"); };
   return <Popover x={x} y={y} width={260} onClose={onClose} label={REMOTE_LABEL}>
     <div class="sb-mh" data-testid="relay-menu-head">{HEAD[state]}</div>
-    {!load.data && !load.error && <div class="sb-mh say">Loading sessions…</div>}
-    {load.error && <div class="sb-mh say">Sessions could not be listed.</div>}
-    {load.data && !sessions.length && <div class="sb-mh say">No paired sessions</div>}
+    {!load.data && !load.error && <div class="sb-mh say">Loading devices…</div>}
+    {load.error && <div class="sb-mh say">Connected devices could not be listed.</div>}
+    {load.data && !sessions.length && <div class="sb-mh say">No devices connected</div>}
     {sessions.map((s) => (
       <MenuItem key={s.id} icon="laptop" sub={s.scope === "full" ? "Full access" : "Read-only"} onClick={open}>{s.label || "Unnamed device"}</MenuItem>
     ))}
@@ -34,13 +35,14 @@ export function RelayIndicator({ load }: { load: ReturnType<typeof useRelayStatu
   if (lockedNow.value || load.unavailable || load.error || !status || status.state === "stopped") return null;
   const state = STATE[status.state];
   const sessions = status.sessions ?? 0;
-  const label = `${REMOTE_LABEL}: ${state}, ${sessions} paired session${sessions === 1 ? "" : "s"}. Show sessions and settings`;
+  const devices = `${sessions} device${sessions === 1 ? "" : "s"} connected`;
+  const label = `${REMOTE_LABEL}: ${state}, ${devices}. Show devices and settings`;
   // Running, the chip says only what is live ("2 running"); starting and an error keep the Remote name so they read on their own.
   const running = status.state === "running";
-  const tip = running ? `Remote access: ${sessions} device${sessions === 1 ? "" : "s"} connected` : label;
+  const tip = running ? `Remote access: ${devices}` : label;
   return <>
-    <button type="button" class="tb-st nodrag" data-testid="relay-indicator" data-tint={status.state === "error" ? "danger" : "accent"}
-      aria-label={label} title={tip} aria-haspopup="menu" aria-expanded={!!at}
+    <TipButton class="tb-st nodrag" data-testid="relay-indicator" data-tint={status.state === "error" ? "danger" : "accent"}
+      aria-label={label} tip={tip} aria-haspopup="menu" aria-expanded={!!at}
       onClick={(e) => {
         if (at) { setAt(null); return; }
         const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
@@ -48,7 +50,7 @@ export function RelayIndicator({ load }: { load: ReturnType<typeof useRelayStatu
       }}>
       <Icon name="link" size={15} />
       <span class="tb-st-t" aria-live="polite">{running ? `${sessions} running` : `Remote · ${state}`}</span>
-    </button>
+    </TipButton>
     {at && <RelayMenu x={at.x} y={at.y} state={status.state} onClose={() => setAt(null)} />}
   </>;
 }

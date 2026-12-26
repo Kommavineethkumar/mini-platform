@@ -140,7 +140,7 @@ describe("Settings › Your launcher", () => {
     await act(async () => { toast.mock.calls.at(-1)![1].run(); }); await settle();
     expect(launcherSettings.value).toMatchObject({ aliases: FULL.aliases, pins: ["own:plan"], hidden: FULL.hidden });
     expect(launcherSettings.value.commands.map((c) => c.id).sort()).toEqual(["docs", "plan"]);
-    expect(bringBack(NO_LAUNCHER_SETTINGS, FULL.commands[0]!)).toHaveLength(1);
+    expect(bringBack(NO_LAUNCHER_SETTINGS, FULL.commands[0])).toHaveLength(1);
     // One made by somebody else cannot be put back as theirs, and is never put back as the person's.
     await press("Delete Docs");
     expect(toast).toHaveBeenLastCalledWith("Deleted Docs.", undefined);

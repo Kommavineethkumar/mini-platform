@@ -10,9 +10,10 @@ import {
   KEEP_ATTR, TOPBAR_ACTION_PREFIX, lockedKeys, draft, editMode, framesEditing, hooks, patchRegion, patchRegions, phase, preview, scope, selection,
   setSelectionScopeCheck, shellOverrides, topbarEdit,
 } from "../../state/layoutEdit";
+import { announce } from "../../state/announce";
 import { strip } from "../../state/topbarActions";
 import { EdIcon } from "./icons";
-import { Bar, UI_ATTR, boxOf, elInScope, isContainer, markScope, measure, parentRegion, regionIdOf, regionOf, siblingAxis, siblingsOf, skeletonBits } from "./shellRegions";
+import { type Bar, UI_ATTR, boxOf, elInScope, isContainer, labelOf, markScope, measure, parentRegion, regionIdOf, regionOf, siblingAxis, siblingsOf, skeletonBits } from "./shellRegions";
 
 /** The shell element of the selection (the inspector reads it too). */
 export const selectedEl = signal<HTMLElement | null>(null);
@@ -141,7 +142,18 @@ export function ShellEditor() {
       const r = allowed(e.target) ? null : regionOf(e.target as Element);
       setHover(r && elInScope(r, scope.peek()) ? r : null);
     };
-    const key = (e: KeyboardEvent) => { if ((e.key === "Enter" || e.key === " ") && !allowed(e.target) && inChrome(e.target)) e.preventDefault(); };
+    // The keyboard's press: the frozen control it is on does nothing, and while editing its region is selected.
+    const key = (e: KeyboardEvent) => {
+      if ((e.key !== "Enter" && e.key !== " ") || allowed(e.target) || !inChrome(e.target)) return;
+      e.preventDefault();
+      if (phase.peek() !== "editing") return;
+      e.stopPropagation(); // a row's own Space would pick it up to move it
+      if (e.repeat) return;
+      const r = regionOf(e.target as Element);
+      if (!r || !elInScope(r, scope.peek())) return;
+      selectShell(r);
+      announce(`Selected ${labelOf(r)}. Its settings are in the Inspector.`);
+    };
     const evs = ["mousedown", "mouseup", "click", "dblclick", "auxclick", "contextmenu"] as const;
     document.addEventListener("pointerdown", down, true);
     document.addEventListener("pointermove", move, true);
@@ -172,8 +184,8 @@ export function ShellEditor() {
         const r = boxOf(el), axis = siblingAxis(el);
         const cx = r.x + r.w / 2 + dx, cy = r.y + r.h / 2 + dy;
         let to = sibs.length;
-        for (let i = 0; i < sibs.length; i++) { const b = boxOf(sibs[i]!); if (axis === "x" ? cx < b.x + b.w / 2 : cy < b.y + b.h / 2) { to = i; break; } }
-        const ref = sibs[to] ? boxOf(sibs[to]!) : sibs.length ? boxOf(sibs[sibs.length - 1]!) : r;
+        for (let i = 0; i < sibs.length; i++) { const b = boxOf(sibs[i]); if (axis === "x" ? cx < b.x + b.w / 2 : cy < b.y + b.h / 2) { to = i; break; } }
+        const ref = sibs[to] ? boxOf(sibs[to]) : sibs.length ? boxOf(sibs[sibs.length - 1]) : r;
         const ins = axis === "x" ? { x: (sibs[to] ? ref.x - 3 : ref.x + ref.w + 2) - 1, y: r.y, w: 2, h: r.h } : { x: r.x, y: (sibs[to] ? ref.y - 1.5 : ref.y + ref.h + 1) - 1, w: r.w, h: 2 };
         setDrag({ ...d, ins, ghost: { x: r.x + dx, y: r.y + dy, w: r.w, h: r.h }, to });
         return;
@@ -257,7 +269,7 @@ function Selected({ el, drag, onStart }: { el: HTMLElement; drag: Drag | null; o
   if (!topbar && isContainer(el)) {
     const kids = [...el.children].filter((c) => { const cs = getComputedStyle(c); return cs.position !== "absolute" && cs.position !== "fixed" && c.getBoundingClientRect().width > 0; }).map(boxOf);
     for (let i = 0; i < kids.length - 1; i++) {
-      const a = kids[i]!, b = kids[i + 1]!;
+      const a = kids[i], b = kids[i + 1];
       let band: Rect | null = null, axis: "x" | "y" = "x";
       if (b.x >= a.x + a.w - 0.5) { const top = Math.max(a.y, b.y), bot = Math.min(a.y + a.h, b.y + b.h); band = { x: a.x + a.w, y: top, w: Math.max(b.x - a.x - a.w, 0), h: bot - top }; }
       else if (b.y >= a.y + a.h - 0.5) { axis = "y"; const l = Math.max(a.x, b.x), rr = Math.min(a.x + a.w, b.x + b.w); band = { x: l, y: a.y + a.h, w: rr - l, h: Math.max(b.y - a.y - a.h, 0) }; }

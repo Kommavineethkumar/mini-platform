@@ -139,7 +139,7 @@ export function habitOf(visits: readonly number[], now: number): Habit | null {
   const wd = new Date(now).getDay();
   const same = new Set(past.filter((v) => new Date(v).getDay() === wd).map(dayKey));
   const mins = past.map(minuteOfDay).sort((a, b) => a - b);
-  const mid = mins[Math.floor(mins.length / 2)]!;
+  const mid = mins[Math.floor(mins.length / 2)];
   return { weekdayDays: same.size, anyDays: any.size, usual: Math.round(mid / 5) * 5 };
 }
 
@@ -199,7 +199,7 @@ function eventProposals(i: MiseInput): MiseProposal[] {
 
 function habitProposals(i: MiseInput): MiseProposal[] {
   const out: MiseProposal[] = [];
-  const wd = WEEKDAYS[new Date(i.now).getDay()]!;
+  const wd = WEEKDAYS[new Date(i.now).getDay()];
   for (const r of i.rooms) {
     const h = habitOf(r.visits, i.now);
     if (!h) continue;

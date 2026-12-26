@@ -137,7 +137,7 @@ export function OffboardSheet({ member, onClose, onDone }: { member: Member; onC
         <Who name={member.name} sub={member.email} size={36} />
       </div>
       <KV rows={[["Role", ROLE_LABEL[member.role as OrgRole] ?? member.role], ["Joined", fmtDate(member.joinedAt) || "—"]]} keyWidth={80} />
-      {roster.error && !s.people.length && <Note icon="info">{roster.error.message} <Button size="sm" onClick={roster.reload}>Try again</Button></Note>}
+      {roster.error && !s.people.length && <Note icon="info" action={<Button size="sm" onClick={roster.reload}>Try again</Button>}>{roster.error.message}</Note>}
       <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)" }}>
         <div class="cap">What happens</div>
         {[

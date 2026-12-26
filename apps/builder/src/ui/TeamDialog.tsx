@@ -54,7 +54,7 @@ export interface TeamDialogProps {
   busy: boolean;
   /** `suggest`: for the app that this one is a copy of, not as an app of its own. `changed`: what is new in this version; `answered`: the comments that are done with it;
    *  `beside`: the turn of the version that stands beside it, for the team to choose. */
-  onShow: (question: string, suggest: boolean, changed: string, answered: string[], beside?: number) => Promise<string | void>;
+  onShow: (question: string, suggest: boolean, changed: string, answered: string[], beside?: number) => Promise<string | undefined>;
   /** Goes to the version that this turn made. */
   onGoTo?: (turn: number) => void;
   onTry: (a: TeamApp) => void;
@@ -155,7 +155,7 @@ export function TeamDialog({ name, team, number, shown, behind, since = "", app,
           {whichAnswered}
           {ask}
           {which}
-          <p class="muted small">{forApp ? `Others in ${team} can try it too. ` : ""}It isn't added to anyone's Mini, and nobody sees what you kept in it or your chat with Builder. Words and examples written into the app itself go along, so check them first.</p>
+          <p class="muted small" data-tells>{forApp ? `Others in ${team} can try it too. ` : ""}It isn't added to anyone's Mini, and nobody sees what you kept in it or your chat with Builder. Words and examples written into the app itself go along, so check them first.</p>
           {!canWrite && <p class="muted small">You can only look at what {team} has. <LinkButton onClick={() => mini.collab.who?.({ ask: true })}>Ask for access…</LinkButton></p>}
         </div>
       </Dialog>

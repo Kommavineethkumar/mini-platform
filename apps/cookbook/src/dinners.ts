@@ -181,7 +181,7 @@ export const eaters = ({ cooks, eats }: Pick<Dinner, "cooks" | "eats">): number 
 export const tooFew = (d: Pick<Dinner, "cooks" | "eats" | "serves" | "date">, today: string): string => (d.serves && d.date >= today && eaters(d) > d.serves ? `${counted(eaters(d), "person is", "people are")} in, and it is for ${d.serves}` : "");
 
 /** A planned meal as the week draws it. On the shared week also who cooks and who eats along (`mine`: null until this person said). */
-export type Planned = MealOut & { cooks?: { text: string; people: Person[]; mine: boolean; /** "19:30", or nothing. */ ready?: string }; eats?: { text: string; count: number; mine: boolean | null; /** How many guests this person brings. */ guests: number; /** Said when more are in than it is for. */ tooFew: string }; brings?: { text: string; mine: string; others: Brings[] }; /** "Ben does not eat nuts", when it has some. */ notFor?: string; /** Portions said to be left over. */ left?: number; /** "Asha says thanks", and whether this person may say it. */ thanks?: { text: string; mine: boolean; may: boolean } };
+export type Planned = MealOut & { cooks?: { text: string; people: Person[]; mine: boolean; /** "19:30", or nothing. */ ready?: string }; eats?: { text: string; count: number; mine: boolean | null; /** How many guests this person brings. */ guests: number; /** Said when more are in than it is for. */ tooFew: string }; brings?: { text: string; /** The same by name, also for whoever reads it. */ named: string; mine: string; others: Brings[] }; /** "Ben does not eat nuts", when it has some. */ notFor?: string; /** Portions said to be left over. */ left?: number; /** "Asha says thanks", and whether this person may say it. */ thanks?: { text: string; mine: boolean; may: boolean } };
 export type PlannedWeek = Omit<WeekOut, "days"> & { days: (Omit<WeekOut["days"][number], "meals"> & { meals: Planned[] })[] };
 
 /** The dinners of seven days. `dish` is the dinner's own id when it has a dish that can be opened. */
@@ -191,7 +191,7 @@ export function dinnersOut(dinners: readonly Dinner[], from: string, me: string,
   return {
     from, to: lastDay(from), today, days: weekOut(from, meals, new Map(), {}, today).map((day) => ({ ...day, meals: day.meals.map((m): Planned => {
       const d = byId.get(m.id);
-      return { ...m, dish: d?.dish ? m.id : null, servings: d?.serves ?? null, minutes: d?.minutes ?? null, shoppedFor: d?.shopped ?? null, cooks: { text: d ? cookingText(d, me) : "", people: d?.cooks ?? [], mine: !!d && mine(d, me), ...(d?.ready ? { ready: d.ready } : {}) }, ...(d ? { eats: { text: eatsText(d, me), count: eaters(d), mine: said(d, me), guests: d.eats.yes.find((p) => p.id === me)?.guests ?? 0, tooFew: tooFew(d, today) }, ...(d.left ? { left: d.left.portions } : {}), thanks: { text: thanksText(d, me), mine: d.thanks.some((p) => p.id === me), may: mayThank(d, me, today) }, brings: { text: bringsText(d, me), mine: d.brings.find((b) => b.id === me)?.what ?? "", others: d.brings.filter((b) => b.id !== me) }, ...(d.date >= today ? { notFor: notFor(d) } : {}) } : {}) };
+      return { ...m, dish: d?.dish ? m.id : null, servings: d?.serves ?? null, minutes: d?.minutes ?? null, shoppedFor: d?.shopped ?? null, cooks: { text: d ? cookingText(d, me) : "", people: d?.cooks ?? [], mine: !!d && mine(d, me), ...(d?.ready ? { ready: d.ready } : {}) }, ...(d ? { eats: { text: eatsText(d, me), count: eaters(d), mine: said(d, me), guests: d.eats.yes.find((p) => p.id === me)?.guests ?? 0, tooFew: tooFew(d, today) }, ...(d.left ? { left: d.left.portions } : {}), thanks: { text: thanksText(d, me), mine: d.thanks.some((p) => p.id === me), may: mayThank(d, me, today) }, brings: { text: bringsText(d, me), named: bringsText(d, ""), mine: d.brings.find((b) => b.id === me)?.what ?? "", others: d.brings.filter((b) => b.id !== me) }, ...(d.date >= today ? { notFor: notFor(d) } : {}) } : {}) };
     }) })),
   };
 }
@@ -223,10 +223,10 @@ export const dayFull = (dinners: readonly Dinner[], date: string, more = 1): boo
  *  nobody can write another person's word again. `lostOps` clears them later. */
 export const removeOps = (entries: readonly { id: string }[], dinners: ReadonlySet<string>): DinnersOp[] =>
   entries.flatMap((e): DinnersOp[] => { const k = dinnerOf(e.id); return k && (k.kind === "d" || k.kind === "r") && dinners.has(k.dinner) ? [{ op: "del", id: e.id }] : []; });
-/** What is left of dinners that were taken off, and who ate along, brought something had some of what was left or said thanks more than a week ago: that is many small entries, and nobody plans from them. */
-export function lostOps(entries: readonly Pick<DinnersEntry, "id" | "value">[], today: string): DinnersOp[] {
+/** What is left of dinners that were taken off, unless Undo may still bring them back (`justGone`), and who ate along, brought something had some of what was left or said thanks more than a week ago: that is many small entries, and nobody plans from them. */
+export function lostOps(entries: readonly Pick<DinnersEntry, "id" | "value">[], today: string, justGone: (dinner: string) => boolean = () => false): DinnersOp[] {
   const days = new Map(entries.flatMap((e) => { const k = dinnerOf(e.id); return k?.kind === "d" ? [[k.dinner, (e.value as DinnerValue).date] as const] : []; })), before = addDays(today, -WEEK);
-  return entries.flatMap((e): DinnersOp[] => { const k = dinnerOf(e.id), date = k && days.get(k.dinner); return k && (!date || ("ebhlt".includes(k.kind) && date < before)) ? [{ op: "del", id: e.id }] : []; });
+  return entries.flatMap((e): DinnersOp[] => { const k = dinnerOf(e.id), date = k && days.get(k.dinner); return k && (date ? "ebhlt".includes(k.kind) && date < before : !justGone(k.dinner)) ? [{ op: "del", id: e.id }] : []; });
 }
 
 /** What has to go so that `more` dinners fit: the oldest that are over, or null when there are not enough of them. */

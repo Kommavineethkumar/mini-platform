@@ -7,6 +7,7 @@ import { KIN_RECLOSE_ACTION } from "./core/sidebar";
 import { stillGiven } from "./core/across";
 import { findTab, groupTail, tabName, type TabAction } from "./core/tabs";
 import { uniqueGroupName } from "./core/groupName";
+import { withPages, type GroupFrom } from "./core/groupFrom";
 import { knownTitle } from "./core/knownTitle";
 import { cleanZoom } from "./core/siteZoom";
 import type { OpenedBy } from "./core/kinOpened";
@@ -432,30 +433,49 @@ export async function openImportedTabs(candidates: readonly { url: string; title
 }
 
 /**
- * Open a saved folder's pages as one new group named after the folder: one write, in order, asleep (nothing loads until a
- * tab is visited), at the end of the strip, the current tab left in front. The pages open in the profile of the tab the
- * Bookmarks page is shown in (`viewerId`), else the one new tabs use. Only web addresses count, each page once, at most
- * `OPEN_ALL_CAP`; fewer than two pages is not a group, so nothing is written. A taken name becomes "Trip 2"; the name used is returned.
+ * Open web pages together as one tab group: one write, in order. Only web addresses count, each page once, at most `OPEN_ALL_CAP`. The pages
+ * open in the profile of the tab `viewerId`, else the one new tabs use; never private. They are asleep (nothing loads until a
+ * tab is visited), except that with `front` the first one loads and comes forward. A new group is named `name` ("Trip 2" when that is taken) and
+ * goes to the end of the strip; with `into`, the pages join that group at its end instead. `from`: where the pages came from, kept on the group with the tab
+ * opened for each (core/groupFrom.ts). Fewer than `least` pages writes nothing. Answers the tabs that really appeared.
  */
-export async function openFolderAsGroup(opts: { name: string; urls: readonly string[]; viewerId?: string }): Promise<{ opened: number; name: string }> {
+export async function openPagesAsGroup(opts: {
+  name: string; pages: readonly { url: string; title?: string }[]; viewerId?: string; least?: number; front?: boolean; into?: string; from?: GroupFrom;
+}): Promise<{ ids: string[]; groupId: string; name: string }> {
   const seen = new Set<string>();
-  const urls: string[] = [];
-  for (const url of opts.urls) {
-    if (!isWebUrl(url) || seen.has(bookmarkUrlKey(url))) continue;
-    seen.add(bookmarkUrlKey(url));
-    urls.push(url);
-    if (urls.length === OPEN_ALL_CAP) break;
+  const pages: { url: string; title?: string }[] = [];
+  for (const p of opts.pages) {
+    if (!isWebUrl(p.url) || seen.has(bookmarkUrlKey(p.url))) continue;
+    seen.add(bookmarkUrlKey(p.url));
+    pages.push(p);
+    if (pages.length === OPEN_ALL_CAP) break;
   }
-  if (urls.length < 2) return { opened: 0, name: "" };
-  const viewer = opts.viewerId ? findTab(tabs.peek().tabs, opts.viewerId) : undefined;
+  const first = pages[0];
+  if (!first || pages.length < (opts.least ?? 1)) return { ids: [], groupId: "", name: "" };
+  const state = tabs.peek();
+  const viewer = opts.viewerId ? findTab(state.tabs, opts.viewerId) : undefined;
   const profile = viewer && !viewer.private && !viewer.agent ? viewer.profile : profileField(newTabIdentity.value);
-  const groupId = uid("g");
-  const name = uniqueGroupName(tabName(opts.name), tabs.peek().groups.map((g) => g.name));
+  const into = opts.into ? state.groups.find((g) => g.id === opts.into) : undefined;
+  const groupId = into?.id ?? uid("g");
+  const name = into?.name ?? uniqueGroupName(tabName(opts.name), state.groups.map((g) => g.name));
   const now = Date.now();
-  const items = urls.map((url) => ({ id: uid("t"), url, title: titleKnownFor(url, profile), group: groupId, sleeping: true, now, ...(profile ? { profile } : {}) }));
-  await dispatch({ type: "createGroup", id: groupId, name }, { type: "openMany", items, activateLast: false });
+  if (opts.front) preconnectUrl(first.url);
+  const items = pages.map((p, i) => ({ id: uid("t"), url: p.url, title: titleKnownFor(p.url, profile) || p.title || "", group: groupId, ...(opts.front && i === 0 ? {} : { sleeping: true }), now, ...(profile ? { profile } : {}) }));
+  const from = opts.from && withPages(opts.from, items), tail = into && groupTail(state, into.id);
+  await dispatch(
+    into ? { type: "createGroup", id: groupId, name, color: into.color, ifMissing: true, ...(from ? { from } : {}) } : { type: "createGroup", id: groupId, name, ...(from ? { from } : {}) },
+    ...(into && from ? [{ type: "setGroupFrom" as const, id: groupId, from }] : []),
+    { type: "openMany", items, activateLast: false, ...(tail ? { after: tail.id } : {}) },
+    ...(opts.front && items[0] ? [{ type: "activate" as const, id: items[0].id, now }] : []),
+  );
   const wanted = new Set(items.map((i) => i.id));
-  return { opened: tabs.value.tabs.filter((t) => wanted.has(t.id) && t.group === groupId).length, name };
+  return { ids: tabs.value.tabs.filter((t) => wanted.has(t.id) && t.group === groupId).map((t) => t.id), groupId, name };
+}
+
+/** A saved folder's pages as one new group named after the folder, all asleep, the current tab left in front. Fewer than two pages is not a group. */
+export async function openFolderAsGroup(opts: { name: string; urls: readonly string[]; viewerId?: string }): Promise<{ opened: number; name: string }> {
+  const { ids, name } = await openPagesAsGroup({ name: opts.name, pages: opts.urls.map((url) => ({ url })), least: 2, ...(opts.viewerId ? { viewerId: opts.viewerId } : {}) });
+  return { opened: ids.length, name };
 }
 
 /** Undo for `openImportedTabs`: imported tabs may be pinned, so the pinned rule of the other batch closers does not apply. */
@@ -614,7 +634,7 @@ async function reopenFromHistory(select: (list: ClosedTab[]) => ReturnType<typeo
       // Use the saved id, not a display name. The reducer reuses a current group even on a storage retry.
       if (!restoringGroups.has(group)) {
         restoringGroups.add(group);
-        acts.push({ type: "createGroup", id: group, name: eg.name, color: eg.color, ifMissing: true, ...(eg.autoNamed ? { autoNamed: true as const } : {}) });
+        acts.push({ type: "createGroup", id: group, name: eg.name, color: eg.color, ifMissing: true, ...(eg.autoNamed ? { autoNamed: true as const } : {}), ...(eg.from ? { from: eg.from } : {}) });
       }
     }
     const kept = entry.tabId && isTabId(entry.tabId) && !used.has(entry.tabId) && !tabs.value.tabs.some((t) => t.id === entry.tabId) ? entry.tabId : null;

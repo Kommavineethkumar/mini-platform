@@ -24,7 +24,7 @@ const defOf = (w: SidebarWidget) => appById.value.get(w.app)?.manifest.widgets?.
 function candidate(w: SidebarWidget): StackWidget {
   const st = widgetStates.value[instanceKey(w.app, w.widget, w.input)];
   if (!st?.data || st.status === "off") return { id: w.id };
-  const f = audienceFilter(st.data, defOf(w)?.privacy, "sidebar");
+  const f = audienceFilter(st.data, defOf(w)?.privacy, "sidebar", instanceKey(w.app, w.widget, w.input));
   return { id: w.id, data: f.level === "full" ? f.data as unknown as WidgetData : null };
 }
 

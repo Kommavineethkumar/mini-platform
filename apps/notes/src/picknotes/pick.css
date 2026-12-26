@@ -67,7 +67,7 @@
 .pick-tags-foot { display: flex; justify-content: flex-end; gap: var(--sp-15); padding-top: var(--sp-2); border-top: 1px solid var(--hair); }
 
 /* Joining: the order, what becomes of the old notes, and the new one as it will read. */
-.join { display: flex; flex-direction: column; gap: var(--sp-4); }
+.join { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-4); } /* a grid for its legend, as .capture */
 .join-line { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-1) var(--sp-2); margin-bottom: var(--sp-15); }
 .join :is(h3, legend).lbl { margin: 0; padding: 0; font-size: var(--fs-sm); }
 .join-rows { margin: 0; padding: 0; list-style: none; border: 1px solid var(--hair); border-radius: var(--r-md); max-height: 232px; overflow: auto; }

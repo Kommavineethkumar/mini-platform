@@ -8,7 +8,7 @@ export const CABLE_UNDO = "cable.undo";
 /** The longest line a cable adds. */
 export const CABLE_MAX = 2000;
 
-const HIDDEN = /[\u0000-\u001F\u007F-\u009F​-‏‪-‮⁠-⁤⁦-⁩﻿]/g;
+const HIDDEN = /[\p{Cc}​-‏‪-‮⁠-⁤⁦-⁩﻿]/gu;
 
 /** What crossed, as one line: hidden characters and line breaks become spaces, collapsed and trimmed, cut to CABLE_MAX. */
 export function cableLine(raw: unknown): string {
@@ -33,7 +33,7 @@ export function removeLine(draft: string, line: string): string | null {
   if (!line) return null;
   const lines = draft.split("\n");
   for (let i = lines.length - 1; i >= 0; i--) {
-    const candidate = lines[i]!;
+    const candidate = lines[i];
     if (candidate !== line && (i === lines.length - 1 || candidate !== `${line}\r`)) continue;
     lines.splice(i, 1);
     return lines.join("\n");

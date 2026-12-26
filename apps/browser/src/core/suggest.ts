@@ -92,7 +92,7 @@ function scoreOf(toks: string[], joined: string, t: string, key: string, host: s
   }
   let score = 0;
   for (let i = 0; i < n; i++) {
-    const tok = toks[i]!;
+    const tok = toks[i];
     const inTitle = t.indexOf(tok);
     const inUrl = key.indexOf(tok);
     if (inTitle < 0 && inUrl < 0) return -1;
@@ -214,7 +214,7 @@ function patchIndex(ix: PageIndex, list: readonly HistoryEntry[]): boolean {
   let d = -1;
   const scanMax = Math.min(prev.length, 64);
   for (let i = 0; i < scanMax; i++) {
-    if (sameHistoryEntry(prev[i]!, head)) { d = i; break; }
+    if (sameHistoryEntry(prev[i], head)) { d = i; break; }
   }
   if (d < 0) d = prev.indexOf(head, scanMax);
   if (d < 0 || prev.length - d > next.length) return false; // not a prefix drop, or the tail shrank
@@ -348,7 +348,7 @@ export function suggest(query: string, inp: SuggestInput): Suggestion[] {
   let keptSites: ReadonlySet<string | undefined> = new Set();
   const pages = historyPages(inp.history);
   for (let i = 0; i < pages.length; i++) {
-    const { h, n, a, t, hay } = pages[i]!;
+    const { h, n, a, t, hay } = pages[i];
     const sc = scoreOf(toks, joined, t, a.matchKey, a.lowHost, hay);
     if (sc < 0) continue;
     if (a.key === typedKey) known = true;
@@ -382,7 +382,7 @@ export function suggest(query: string, inp: SuggestInput): Suggestion[] {
   const go = extra.filter((e) => e.kind === "url");
   // A known page whose address starts with what was typed beats "Go to <typed>"; otherwise Go comes first.
   const knownFirst = !!rows[0] && !!typedKey && addrOf(rows[0].url).key.startsWith(typedKey.replace(/\/$/, ""));
-  const out = knownFirst ? [rows[0]!, ...go, ...rows.slice(1), ...extra.filter((e) => e.kind === "search")] : [...go, ...rows, ...extra.filter((e) => e.kind === "search")];
+  const out = knownFirst ? [rows[0], ...go, ...rows.slice(1), ...extra.filter((e) => e.kind === "search")] : [...go, ...rows, ...extra.filter((e) => e.kind === "search")];
   if (out[0] && !out.some((r) => r.top) && out[0].kind === "url") out[0] = { ...out[0], top: true };
   // A question leads with "Ask Mini: …" (BRW-02), above any page that merely matches its words; the web search stays below.
   if (parsed.kind === "search" && looksLikeQuestion(q)) out.unshift(askRow(q));

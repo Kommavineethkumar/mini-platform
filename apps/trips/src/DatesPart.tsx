@@ -44,7 +44,7 @@ export function DatesPart({ data, desk, onDates }: { data: TripOut; desk: Desk; 
         <h3>Which dates suit you?</h3><span class="tr-grow" />
         {!fixed && <Button size="sm" kind="ghost" icon="plus" label="Suggest dates" haspopup="dialog" onClick={() => setAsking(true)}>Suggest</Button>}
       </header>
-      <ul class="tr-card" onKeyDown={moveRows}>
+      <ul class="tr-card mini-home-list" onKeyDown={moveRows}>
         {all.map((d) => { const mine = fixed ? d.iCan : ticks.on(d); return <li key={d.id} data-id={d.id}>
           <ListRow size="lg" wrap title={d.text} sub={dots(plural(d.days, "day"), d.addedBy && `Suggested by ${d.addedBy}`)} actions={<span class="tr-menu">
             <Votes icon={fixed ? "check" : undefined} others={d.can} mine={mine} say={["can", "can"]} label={`I can: ${d.text}`} hint="I can" words={fixed ? undefined : "I can"} onTick={fixed ? undefined : () => ticks.tick(d, !mine)} />

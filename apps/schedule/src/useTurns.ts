@@ -4,6 +4,7 @@
 // of the two can take that back. Somebody who is no longer on the event, or no longer in the workspace, is out from the next date
 // on: everyone reads it so at once, and the first Schedule that may write puts it down.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { actionsHere } from "@mini/kit";
 import { CollabConflictError, isCollabPermissionError, mini } from "@mini/sdk";
 import { samePerson } from "./freeTime";
 import { dayKey, type Person, type ScheduleEvent } from "./model";
@@ -74,7 +75,7 @@ export function useTurns({ talk, now, pending }: { talk: TalkRoomView; now: numb
     const had = asked.current;
     if (had?.of === place && Date.now() - had.at < FRESH) return had.answer;
     const answer = (async () => {
-      const can = await mini.cap<{ actions?: { id?: string }[] } | null>("actions.invoke", "list", {});
+      const can = await actionsHere<{ actions?: { id?: string }[] } | null>(mini);
       if (!can?.actions?.some((a) => a.id === PEOPLE)) return null;
       const ids = new Set(readIds(await mini.call(PEOPLE, {}, context ? { context } : {})));
       // A list without this person, who may write here, is not the list of this place.

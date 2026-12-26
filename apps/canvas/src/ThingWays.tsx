@@ -45,7 +45,7 @@ export function ThingWays({ shape, ways, room, layer, place }: { shape: ShapeId;
     <div ref={layer} class="fb-pins made-pins source-way">
       <div key={shape} class="pin-at" data-shape={shape}>
         <div ref={row} class="thing-ways">
-          {shown.map((w) => (w.choices ? <WayMenu key={w.key} way={w} /> :
+          {shown.map((w) => (w.choices ? <WayMenu key={w.key} way={{ ...w, choices: w.choices.filter((c) => !c.unless || !shown.some((x) => x.key === c.unless)) }} /> :
             <button key={w.key} type="button" class="made-mark" data-way={w.label} title={w.name} aria-label={w.name} onClick={w.press}>
               {w.icon && <Icon name={w.icon} size={12} />}<span>{w.label}</span>
             </button>

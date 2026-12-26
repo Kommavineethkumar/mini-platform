@@ -3,6 +3,7 @@
 import { useEffect, useLayoutEffect, useRef } from "preact/hooks";
 import type { JSX } from "preact";
 import { Button, Checkbox, Dialog, formatShortcut, Icon, IconButton, listStep, Spinner } from "@mini/kit";
+import { sinceWords } from "@mini/sdk/since-pass";
 import { fileIcon } from "../fileIcon";
 import { useOpened } from "../motion";
 import { basename, dirname } from "../paths";
@@ -91,6 +92,7 @@ function Panel({ run, desk }: { run: Run; desk: Desk }) {
       </div>
       <div class="run-list" ref={list} aria-busy={going}>
         {say && <p class="run-note">{say}</p>}
+        {s.before && s.phase === "failed" && <p class="run-note" role="status">{sinceWords(s.before.passedAt, Date.now(), s.before.changed)}{s.before.since && <> <Button size="sm" title="Just those files, each beside how it was when this passed" onClick={() => void run.seeSince()}>See what changed</Button></>}</p>}
         {found?.files.map((f) => (
           <section key={f.path} aria-label={f.path}>
             <h3 title={f.path}><Icon name={fileIcon(basename(f.path))} size={12} /><span class="n">{basename(f.path)}</span>{dirname(f.path) && <span class="d">{dirname(f.path)}</span>}{!f.inside && <span class="d">not in this workspace</span>}</h3>

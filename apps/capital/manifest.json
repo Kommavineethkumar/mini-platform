@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.capital",
   "name": "Capital",
-  "version": "0.15.0",
+  "version": "0.16.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -50,28 +50,28 @@
       "key": "labsCapitalWords",
       "type": "boolean",
       "title": "Labs: Capital in plain sentences",
-      "description": "Above the numbers on 7-day patterns, a few plain sentences say what changed since the week before and what stands out, each number one tap from the figure it rests on and each sentence one tap from the rows it was built from. Show both, the sentences alone or the numbers alone; in a narrow pane the numbers fold under the sentences. Worked out on this device from the hours Capital already keeps; it only reads, and gives no advice. Off by default; also in Settings › Labs.",
+      "description": "Above the numbers on 7-day patterns, a few plain sentences say what changed since the week before and what stands out, each number one tap from the figure it rests on and each sentence one tap from the rows it was built from. Show both, the sentences alone or the numbers alone; in a narrow pane the numbers fold under the sentences. Worked out on this device from the hours Capital already keeps; it only reads, and gives no advice. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsPlanDayHours",
       "type": "boolean",
       "title": "Labs: Plan the day in one go",
-      "description": "Adds “Plan the day” to Today. Tick what the day is for, from your Board tasks for today, your open backlog, yesterday or the same weekday last week, and Capital lays it into the free hours between 8 AM and 6 PM, one hour each and never over what is on your schedule. Shift the hours, change a category, then plan them all with one press; one Undo takes them back. The Board is only read. Off by default; also in Settings › Labs.",
+      "description": "Adds “Plan the day” to Today. Tick what the day is for, from your Board tasks for today, your open backlog, yesterday or the same weekday last week, and Capital lays it into the free hours between 8 AM and 6 PM, one hour each and never over what is on your schedule. Shift the hours, change a category, then plan them all with one press; one Undo takes them back. The Board is only read. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsFillHours",
       "type": "boolean",
       "title": "Labs: Fill in hours from your day",
-      "description": "A quiet line on Today says which hours of today are not here yet, and in the morning those of yesterday: your meetings from Schedule, your finished blocks from Focus and the tasks you finished on the Board. It opens a short list, one line for each hour, with its category guessed from what you chose before. Tick, change or leave out, give a value if you like, then add them with one press and one Undo. Private events come without their name and stay out unless you tick them. Nothing is added without your press, and the other apps are only read. Off by default; also in Settings › Labs.",
+      "description": "A quiet line on Today says which hours of today are not here yet, and in the morning those of yesterday: your meetings from Schedule, your finished blocks from Focus and the tasks you finished on the Board. It opens a short list, one line for each hour, with its category guessed from what you chose before. Tick, change or leave out, give a value if you like, then add them with one press and one Undo. Private events come without their name and stay out unless you tick them. Nothing is added without your press, and the other apps are only read. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
       "key": "labsHourTargets",
       "type": "boolean",
       "title": "Labs: Where you want your hours to go",
-      "description": "Set roughly how many hours a week you want for the categories you care about, filled in from your last weeks. 7-day patterns then shows this week beside it, a bar for each category with what went, what is planned and what you wanted, and the difference in words. When you plan an hour or the day, the category that is furthest from it is offered first, with its reason. Kept on this device; nothing is planned by itself. Off by default; also in Settings › Labs.",
+      "description": "Set roughly how many hours a week you want for the categories you care about, filled in from your last weeks. 7-day patterns then shows this week beside it, a bar for each category with what went, what is planned and what you wanted, and the difference in words. When you plan an hour or the day, the category that is furthest from it is offered first, with its reason. Kept on this device; nothing is planned by itself. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     }
   ],
@@ -79,37 +79,54 @@
     {
       "id": "capital.hour.plan.v1",
       "title": "Plan an hour",
-      "description": "Save an intention, category, work mode, date, and start time for an hour.",
+      "description": "Puts one hour on the person's plan: what it is for, on which day and from what time. Use this when they want to plan an hour. To change one that is planned, use capital.hour.update.v1; to keep something with no time yet, use capital.backlog.add.v1.",
       "input": {
         "type": "object",
         "properties": {
           "intention": {
             "type": "string",
-            "description": "The intention for this action."
+            "description": "What the person means to do in that hour."
           },
           "category": {
             "type": "string",
-            "description": "What the time is for, exactly one of: Learning, Artifact Creation (shown to the person as Making things), Opportunity Development (Finding new work), Automation & Leverage (Saving time later), Work & Domain Depth (Main work), Reflection & Optimization (Thinking and improving)."
+            "description": "What the time is for. The person sees Artifact Creation as \"Making things\", Opportunity Development as \"Finding new work\", Automation & Leverage as \"Saving time later\", Work & Domain Depth as \"Main work\" and Reflection & Optimization as \"Thinking and improving\".",
+            "enum": [
+              "Learning",
+              "Artifact Creation",
+              "Opportunity Development",
+              "Automation & Leverage",
+              "Work & Domain Depth",
+              "Reflection & Optimization"
+            ]
           },
           "workMode": {
             "type": "string",
-            "description": "The workMode for this action."
+            "description": "Who does the work: human (the person), agent (an agent does it) or oversight (the person looks after an agent's work).",
+            "enum": [
+              "human",
+              "agent",
+              "oversight"
+            ]
           },
           "expectedOutput": {
             "type": "string",
-            "description": "The expectedOutput for this action."
+            "description": "What should exist when the hour is over, if they said."
           },
           "date": {
             "type": "string",
-            "description": "The local calendar date in YYYY-MM-DD format."
+            "description": "The person's own calendar date, as YYYY-MM-DD."
           },
           "startTime": {
             "type": "string",
-            "description": "The local start time in HH:MM format."
+            "description": "When the hour starts, as HH:MM on a 24-hour clock in the person's own time."
+          },
+          "once": {
+            "type": "boolean",
+            "description": "Leave it out when the same intention is planned within that hour already. A widget sends it, so a second press on its card plans nothing."
           },
           "expectedWorkspace": {
             "type": "string",
-            "description": "The workspace that must still be active when saving."
+            "description": "Leave out unless you were given it: the workspace that must still be active, or the action is refused."
           }
         },
         "required": [
@@ -122,7 +139,107 @@
       },
       "output": {
         "type": "object",
-        "properties": {}
+        "properties": {
+          "hour": {
+            "type": "object",
+            "description": "The hour as it is now",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "date": {
+                "type": "string",
+                "description": "YYYY-MM-DD"
+              },
+              "startTime": {
+                "type": "string",
+                "description": "HH:MM"
+              },
+              "intention": {
+                "type": "string",
+                "description": "What the hour is for"
+              },
+              "category": {
+                "type": "string"
+              },
+              "workMode": {
+                "type": "string"
+              },
+              "expectedOutput": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string",
+                "description": "planned or completed"
+              },
+              "actualActivity": {
+                "type": "string",
+                "description": "Once it is done: what was done"
+              },
+              "output": {
+                "type": "string"
+              },
+              "score": {
+                "type": "integer",
+                "description": "1 to 5"
+              },
+              "focus": {
+                "type": "integer",
+                "description": "1 to 5"
+              },
+              "energy": {
+                "type": "string"
+              },
+              "interruptions": {
+                "type": "integer"
+              },
+              "notes": {
+                "type": "string"
+              },
+              "followUp": {
+                "type": "string"
+              },
+              "tickedOff": {
+                "type": "boolean",
+                "description": "Done with one tick, with no ratings"
+              },
+              "createdAt": {
+                "type": "string"
+              },
+              "updatedAt": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          },
+          "already": {
+            "type": "boolean",
+            "description": "It was there already, so nothing was added"
+          },
+          "undo": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "How to take this back. Null or left out when nothing changed",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "required": [
+          "hour"
+        ]
       },
       "preview": {
         "kind": "text",
@@ -132,51 +249,221 @@
       "handler": "worker"
     },
     {
-      "id": "capital.hour.close.v1",
-      "title": "Close an hour",
-      "description": "Record what happened during a planned hour and any follow-up.",
+      "id": "capital.hour.update.v1",
+      "title": "Change a planned hour",
+      "description": "Renames a planned hour, moves it to another day or time, or changes its category, who does it or what should come of it. What you leave out stays as it is. Use this when the person wants a planned hour to be different. Refused once the hour is done.",
       "input": {
         "type": "object",
         "properties": {
           "id": {
             "type": "string",
-            "description": "The ID of the record."
+            "description": "The hour's id, from capital.hour.list.v1."
           },
-          "actualActivity": {
+          "intention": {
             "type": "string",
-            "description": "The actualActivity for this action."
+            "description": "The new words for what the hour is for."
           },
-          "output": {
+          "category": {
             "type": "string",
-            "description": "The output for this action."
+            "description": "What the time is for. The person sees Artifact Creation as \"Making things\", Opportunity Development as \"Finding new work\", Automation & Leverage as \"Saving time later\", Work & Domain Depth as \"Main work\" and Reflection & Optimization as \"Thinking and improving\".",
+            "enum": [
+              "Learning",
+              "Artifact Creation",
+              "Opportunity Development",
+              "Automation & Leverage",
+              "Work & Domain Depth",
+              "Reflection & Optimization"
+            ]
           },
-          "score": {
-            "type": "integer",
-            "description": "The score for this action."
-          },
-          "focus": {
-            "type": "integer",
-            "description": "The focus for this action."
-          },
-          "energy": {
+          "workMode": {
             "type": "string",
-            "description": "The energy for this action."
+            "description": "Who does the work: human (the person), agent (an agent does it) or oversight (the person looks after an agent's work).",
+            "enum": [
+              "human",
+              "agent",
+              "oversight"
+            ]
           },
-          "interruptions": {
-            "type": "integer",
-            "description": "The interruptions for this action."
-          },
-          "notes": {
+          "date": {
             "type": "string",
-            "description": "The notes for this action."
+            "description": "The day to move it to, as YYYY-MM-DD."
           },
-          "followUp": {
+          "startTime": {
             "type": "string",
-            "description": "The followUp for this action."
+            "description": "The new start, as HH:MM on a 24-hour clock in the person's own time."
+          },
+          "expectedOutput": {
+            "type": "string",
+            "description": "What should exist when the hour is over. Empty text clears it."
           },
           "expectedWorkspace": {
             "type": "string",
-            "description": "The workspace that must still be active when saving."
+            "description": "Leave out unless you were given it: the workspace that must still be active, or the action is refused."
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "hour": {
+            "type": "object",
+            "description": "The hour as it is now",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "date": {
+                "type": "string",
+                "description": "YYYY-MM-DD"
+              },
+              "startTime": {
+                "type": "string",
+                "description": "HH:MM"
+              },
+              "intention": {
+                "type": "string",
+                "description": "What the hour is for"
+              },
+              "category": {
+                "type": "string"
+              },
+              "workMode": {
+                "type": "string"
+              },
+              "expectedOutput": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string",
+                "description": "planned or completed"
+              },
+              "actualActivity": {
+                "type": "string",
+                "description": "Once it is done: what was done"
+              },
+              "output": {
+                "type": "string"
+              },
+              "score": {
+                "type": "integer",
+                "description": "1 to 5"
+              },
+              "focus": {
+                "type": "integer",
+                "description": "1 to 5"
+              },
+              "energy": {
+                "type": "string"
+              },
+              "interruptions": {
+                "type": "integer"
+              },
+              "notes": {
+                "type": "string"
+              },
+              "followUp": {
+                "type": "string"
+              },
+              "tickedOff": {
+                "type": "boolean",
+                "description": "Done with one tick, with no ratings"
+              },
+              "createdAt": {
+                "type": "string"
+              },
+              "updatedAt": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          },
+          "undo": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "How to take this back. Null or left out when nothing changed",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "required": [
+          "hour"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "capital.hour.close.v1",
+      "title": "Close an hour",
+      "description": "Ends an hour with a record of what happened, how much it was worth and how focused it was. Use this when the person gives those answers. To only tick it off, use capital.hour.done.v1.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The hour's id, from capital.hour.list.v1."
+          },
+          "actualActivity": {
+            "type": "string",
+            "description": "What the person did in that hour."
+          },
+          "output": {
+            "type": "string",
+            "description": "What came out of it, such as a draft or a decision."
+          },
+          "score": {
+            "type": "integer",
+            "description": "How much the hour was worth, from 1 (little) to 5 (a lot). The person's own rating: ask, never guess.",
+            "minimum": 1,
+            "maximum": 5
+          },
+          "focus": {
+            "type": "integer",
+            "description": "How focused they were, from 1 (not at all) to 5 (fully). The person's own rating: ask, never guess.",
+            "minimum": 1,
+            "maximum": 5
+          },
+          "energy": {
+            "type": "string",
+            "description": "How much energy they had.",
+            "enum": [
+              "Low",
+              "Medium",
+              "High"
+            ]
+          },
+          "interruptions": {
+            "type": "integer",
+            "description": "How many times they were interrupted, 0 or more.",
+            "minimum": 0
+          },
+          "notes": {
+            "type": "string",
+            "description": "Anything else to remember about the hour."
+          },
+          "followUp": {
+            "type": "string",
+            "description": "What to do next, if anything."
+          },
+          "expectedWorkspace": {
+            "type": "string",
+            "description": "Leave out unless you were given it: the workspace that must still be active, or the action is refused."
           }
         },
         "required": [
@@ -190,7 +477,103 @@
       },
       "output": {
         "type": "object",
-        "properties": {}
+        "properties": {
+          "hour": {
+            "type": "object",
+            "description": "The hour as it is now",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "date": {
+                "type": "string",
+                "description": "YYYY-MM-DD"
+              },
+              "startTime": {
+                "type": "string",
+                "description": "HH:MM"
+              },
+              "intention": {
+                "type": "string",
+                "description": "What the hour is for"
+              },
+              "category": {
+                "type": "string"
+              },
+              "workMode": {
+                "type": "string"
+              },
+              "expectedOutput": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string",
+                "description": "planned or completed"
+              },
+              "actualActivity": {
+                "type": "string",
+                "description": "Once it is done: what was done"
+              },
+              "output": {
+                "type": "string"
+              },
+              "score": {
+                "type": "integer",
+                "description": "1 to 5"
+              },
+              "focus": {
+                "type": "integer",
+                "description": "1 to 5"
+              },
+              "energy": {
+                "type": "string"
+              },
+              "interruptions": {
+                "type": "integer"
+              },
+              "notes": {
+                "type": "string"
+              },
+              "followUp": {
+                "type": "string"
+              },
+              "tickedOff": {
+                "type": "boolean",
+                "description": "Done with one tick, with no ratings"
+              },
+              "createdAt": {
+                "type": "string"
+              },
+              "updatedAt": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          },
+          "undo": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "How to take this back. Null or left out when nothing changed",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "required": [
+          "hour"
+        ]
       },
       "preview": {
         "kind": "text",
@@ -202,17 +585,17 @@
     {
       "id": "capital.hour.done.v1",
       "title": "Tick an hour off",
-      "description": "Mark a planned hour as done as planned, without ratings or notes. Use capital.hour.close.v1 to record those.",
+      "description": "Marks a planned hour as done, as it was planned, with no ratings or notes. Use this when the person says an hour is done. To record how it went, use capital.hour.close.v1.",
       "input": {
         "type": "object",
         "properties": {
           "id": {
             "type": "string",
-            "description": "The ID of the record."
+            "description": "The hour's id, from capital.hour.list.v1."
           },
           "expectedWorkspace": {
             "type": "string",
-            "description": "The workspace that must still be active when saving."
+            "description": "Leave out unless you were given it: the workspace that must still be active, or the action is refused."
           }
         },
         "required": [
@@ -221,7 +604,103 @@
       },
       "output": {
         "type": "object",
-        "properties": {}
+        "properties": {
+          "hour": {
+            "type": "object",
+            "description": "The hour as it is now",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "date": {
+                "type": "string",
+                "description": "YYYY-MM-DD"
+              },
+              "startTime": {
+                "type": "string",
+                "description": "HH:MM"
+              },
+              "intention": {
+                "type": "string",
+                "description": "What the hour is for"
+              },
+              "category": {
+                "type": "string"
+              },
+              "workMode": {
+                "type": "string"
+              },
+              "expectedOutput": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string",
+                "description": "planned or completed"
+              },
+              "actualActivity": {
+                "type": "string",
+                "description": "Once it is done: what was done"
+              },
+              "output": {
+                "type": "string"
+              },
+              "score": {
+                "type": "integer",
+                "description": "1 to 5"
+              },
+              "focus": {
+                "type": "integer",
+                "description": "1 to 5"
+              },
+              "energy": {
+                "type": "string"
+              },
+              "interruptions": {
+                "type": "integer"
+              },
+              "notes": {
+                "type": "string"
+              },
+              "followUp": {
+                "type": "string"
+              },
+              "tickedOff": {
+                "type": "boolean",
+                "description": "Done with one tick, with no ratings"
+              },
+              "createdAt": {
+                "type": "string"
+              },
+              "updatedAt": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          },
+          "undo": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "How to take this back. Null or left out when nothing changed",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "required": [
+          "hour"
+        ]
       },
       "sideEffect": "local",
       "handler": "worker"
@@ -229,17 +708,17 @@
     {
       "id": "capital.hour.reopen.v1",
       "title": "Take back a ticked-off hour",
-      "description": "Put an hour that was ticked off back on the plan. Refused for an hour closed out with ratings or notes.",
+      "description": "Puts an hour that was ticked off back on the plan. Use this when it was ticked off by mistake. Refused for an hour closed with ratings or notes.",
       "input": {
         "type": "object",
         "properties": {
           "id": {
             "type": "string",
-            "description": "The ID of the record."
+            "description": "The hour's id, from capital.hour.list.v1."
           },
           "expectedWorkspace": {
             "type": "string",
-            "description": "The workspace that must still be active when saving."
+            "description": "Leave out unless you were given it: the workspace that must still be active, or the action is refused."
           }
         },
         "required": [
@@ -248,35 +727,213 @@
       },
       "output": {
         "type": "object",
-        "properties": {}
+        "properties": {
+          "hour": {
+            "type": "object",
+            "description": "The hour as it is now",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "date": {
+                "type": "string",
+                "description": "YYYY-MM-DD"
+              },
+              "startTime": {
+                "type": "string",
+                "description": "HH:MM"
+              },
+              "intention": {
+                "type": "string",
+                "description": "What the hour is for"
+              },
+              "category": {
+                "type": "string"
+              },
+              "workMode": {
+                "type": "string"
+              },
+              "expectedOutput": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string",
+                "description": "planned or completed"
+              },
+              "actualActivity": {
+                "type": "string",
+                "description": "Once it is done: what was done"
+              },
+              "output": {
+                "type": "string"
+              },
+              "score": {
+                "type": "integer",
+                "description": "1 to 5"
+              },
+              "focus": {
+                "type": "integer",
+                "description": "1 to 5"
+              },
+              "energy": {
+                "type": "string"
+              },
+              "interruptions": {
+                "type": "integer"
+              },
+              "notes": {
+                "type": "string"
+              },
+              "followUp": {
+                "type": "string"
+              },
+              "tickedOff": {
+                "type": "boolean",
+                "description": "Done with one tick, with no ratings"
+              },
+              "createdAt": {
+                "type": "string"
+              },
+              "updatedAt": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          },
+          "undo": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "How to take this back. Null or left out when nothing changed",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "required": [
+          "hour"
+        ]
       },
       "sideEffect": "local",
       "handler": "worker"
     },
     {
       "id": "capital.hour.list.v1",
-      "title": "List hours",
-      "description": "List recorded hours, optionally filtered by date.",
+      "title": "List planned and finished hours",
+      "description": "Lists hours with their ids, latest first: for one day, or for all days. Use this to see the plan, or to find the id that the other hour actions ask for.",
       "input": {
         "type": "object",
         "properties": {
           "date": {
             "type": "string",
-            "description": "The local calendar date in YYYY-MM-DD format."
+            "description": "Only this day, as YYYY-MM-DD. Leave out for all days."
           },
           "limit": {
             "type": "integer",
-            "description": "The limit for this action."
+            "description": "The most hours to list, 200 when left out.",
+            "minimum": 1,
+            "maximum": 5000
           },
           "expectedWorkspace": {
             "type": "string",
-            "description": "The workspace that must still be active when saving."
+            "description": "Leave out unless you were given it: the workspace that must still be active, or the action is refused."
           }
         }
       },
       "output": {
         "type": "object",
-        "properties": {}
+        "properties": {
+          "hours": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "date": {
+                  "type": "string",
+                  "description": "YYYY-MM-DD"
+                },
+                "startTime": {
+                  "type": "string",
+                  "description": "HH:MM"
+                },
+                "intention": {
+                  "type": "string",
+                  "description": "What the hour is for"
+                },
+                "category": {
+                  "type": "string"
+                },
+                "workMode": {
+                  "type": "string"
+                },
+                "expectedOutput": {
+                  "type": "string"
+                },
+                "status": {
+                  "type": "string",
+                  "description": "planned or completed"
+                },
+                "actualActivity": {
+                  "type": "string",
+                  "description": "Once it is done: what was done"
+                },
+                "output": {
+                  "type": "string"
+                },
+                "score": {
+                  "type": "integer",
+                  "description": "1 to 5"
+                },
+                "focus": {
+                  "type": "integer",
+                  "description": "1 to 5"
+                },
+                "energy": {
+                  "type": "string"
+                },
+                "interruptions": {
+                  "type": "integer"
+                },
+                "notes": {
+                  "type": "string"
+                },
+                "followUp": {
+                  "type": "string"
+                },
+                "tickedOff": {
+                  "type": "boolean",
+                  "description": "Done with one tick, with no ratings"
+                },
+                "createdAt": {
+                  "type": "string"
+                },
+                "updatedAt": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id"
+              ]
+            }
+          }
+        },
+        "required": [
+          "hours"
+        ]
       },
       "sideEffect": "none",
       "handler": "worker"
@@ -284,33 +941,47 @@
     {
       "id": "capital.backlog.add.v1",
       "title": "Add a backlog item",
-      "description": "Save something to do later on the backlog, with its category, energy, and estimated time.",
+      "description": "Adds one backlog item: something to do one day, with no day or time yet. Use this when the person wants to keep an idea or a job for later. For a set day and time, use capital.hour.plan.v1.",
       "input": {
         "type": "object",
         "properties": {
           "title": {
             "type": "string",
-            "description": "The title for this action."
+            "description": "What there is to do."
           },
           "category": {
             "type": "string",
-            "description": "What the time is for, exactly one of: Learning, Artifact Creation (shown to the person as Making things), Opportunity Development (Finding new work), Automation & Leverage (Saving time later), Work & Domain Depth (Main work), Reflection & Optimization (Thinking and improving)."
+            "description": "What the time is for. The person sees Artifact Creation as \"Making things\", Opportunity Development as \"Finding new work\", Automation & Leverage as \"Saving time later\", Work & Domain Depth as \"Main work\" and Reflection & Optimization as \"Thinking and improving\".",
+            "enum": [
+              "Learning",
+              "Artifact Creation",
+              "Opportunity Development",
+              "Automation & Leverage",
+              "Work & Domain Depth",
+              "Reflection & Optimization"
+            ]
           },
           "energy": {
             "type": "string",
-            "description": "The energy for this action."
+            "description": "How much energy it takes.",
+            "enum": [
+              "Low",
+              "Medium",
+              "High"
+            ]
           },
           "minutes": {
             "type": "integer",
-            "description": "The minutes for this action."
+            "description": "About how long it takes, in minutes.",
+            "minimum": 1
           },
           "expectedOutput": {
             "type": "string",
-            "description": "The expectedOutput for this action."
+            "description": "What should exist when it is done, if they said."
           },
           "expectedWorkspace": {
             "type": "string",
-            "description": "The workspace that must still be active when saving."
+            "description": "Leave out unless you were given it: the workspace that must still be active, or the action is refused."
           }
         },
         "required": [
@@ -322,7 +993,70 @@
       },
       "output": {
         "type": "object",
-        "properties": {}
+        "properties": {
+          "item": {
+            "type": "object",
+            "description": "The item as it is now",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "category": {
+                "type": "string"
+              },
+              "energy": {
+                "type": "string"
+              },
+              "minutes": {
+                "type": "integer"
+              },
+              "expectedOutput": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string",
+                "description": "open or completed"
+              },
+              "createdAt": {
+                "type": "string"
+              },
+              "updatedAt": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          },
+          "already": {
+            "type": "boolean",
+            "description": "It was there already, so nothing was added"
+          },
+          "undo": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "How to take this back. Null or left out when nothing changed",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "required": [
+          "item"
+        ]
       },
       "preview": {
         "kind": "text",
@@ -334,19 +1068,62 @@
     {
       "id": "capital.backlog.list.v1",
       "title": "List backlog items",
-      "description": "List the items on the backlog.",
+      "description": "Lists every backlog item with its id, both open and completed. Use this to see what waits for later, or to find the id that the other backlog actions ask for.",
       "input": {
         "type": "object",
         "properties": {
           "expectedWorkspace": {
             "type": "string",
-            "description": "The workspace that must still be active when saving."
+            "description": "Leave out unless you were given it: the workspace that must still be active, or the action is refused."
           }
         }
       },
       "output": {
         "type": "object",
-        "properties": {}
+        "properties": {
+          "backlog": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "category": {
+                  "type": "string"
+                },
+                "energy": {
+                  "type": "string"
+                },
+                "minutes": {
+                  "type": "integer"
+                },
+                "expectedOutput": {
+                  "type": "string"
+                },
+                "status": {
+                  "type": "string",
+                  "description": "open or completed"
+                },
+                "createdAt": {
+                  "type": "string"
+                },
+                "updatedAt": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id"
+              ]
+            }
+          }
+        },
+        "required": [
+          "backlog"
+        ]
       },
       "sideEffect": "none",
       "handler": "worker"
@@ -354,17 +1131,17 @@
     {
       "id": "capital.backlog.complete.v1",
       "title": "Complete a backlog item",
-      "description": "Mark a backlog item as completed.",
+      "description": "Marks one backlog item as done, so it leaves the open backlog. Use this when the person has done it. To remove it without doing it, use capital.backlog.delete.v1.",
       "input": {
         "type": "object",
         "properties": {
           "id": {
             "type": "string",
-            "description": "The ID of the record."
+            "description": "The backlog item's id, from capital.backlog.list.v1."
           },
           "expectedWorkspace": {
             "type": "string",
-            "description": "The workspace that must still be active when saving."
+            "description": "Leave out unless you were given it: the workspace that must still be active, or the action is refused."
           }
         },
         "required": [
@@ -373,7 +1150,66 @@
       },
       "output": {
         "type": "object",
-        "properties": {}
+        "properties": {
+          "item": {
+            "type": "object",
+            "description": "The item as it is now",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "category": {
+                "type": "string"
+              },
+              "energy": {
+                "type": "string"
+              },
+              "minutes": {
+                "type": "integer"
+              },
+              "expectedOutput": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string",
+                "description": "open or completed"
+              },
+              "createdAt": {
+                "type": "string"
+              },
+              "updatedAt": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          },
+          "undo": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "How to take this back. Null or left out when nothing changed",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "required": [
+          "item"
+        ]
       },
       "preview": {
         "kind": "text",
@@ -384,22 +1220,22 @@
     },
     {
       "id": "capital.task.queue.v1",
-      "title": "Create an agent task",
-      "description": "Save a task and its instructions in the agent queue.",
+      "title": "Save a task to hand to the Agent later (does not start it)",
+      "description": "Saves a task with its instructions in Capital's Agent queue. Nothing starts: the person hands it over themselves. Use this when they want to keep work for the Agent. For something they will do themselves, use capital.backlog.add.v1.",
       "input": {
         "type": "object",
         "properties": {
           "title": {
             "type": "string",
-            "description": "The title for this action."
+            "description": "What the task is, in a few words."
           },
           "instructions": {
             "type": "string",
-            "description": "The instructions for this action."
+            "description": "What the Agent should do, in full."
           },
           "expectedWorkspace": {
             "type": "string",
-            "description": "The workspace that must still be active when saving."
+            "description": "Leave out unless you were given it: the workspace that must still be active, or the action is refused."
           }
         },
         "required": [
@@ -408,7 +1244,41 @@
       },
       "output": {
         "type": "object",
-        "properties": {}
+        "properties": {
+          "task": {
+            "type": "object",
+            "description": "The task as it is now",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "instructions": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string"
+              },
+              "statusMessage": {
+                "type": "string"
+              },
+              "createdAt": {
+                "type": "string"
+              },
+              "updatedAt": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          }
+        },
+        "required": [
+          "task"
+        ]
       },
       "preview": {
         "kind": "text",
@@ -419,38 +1289,74 @@
     },
     {
       "id": "capital.task.list.v1",
-      "title": "List agent tasks",
-      "description": "List tasks and their current statuses.",
+      "title": "List tasks saved for the Agent",
+      "description": "Lists the tasks in Capital's Agent queue with their ids and where each one stands. Use this to see what is saved for the Agent, or to find an id.",
       "input": {
         "type": "object",
         "properties": {
           "expectedWorkspace": {
             "type": "string",
-            "description": "The workspace that must still be active when saving."
+            "description": "Leave out unless you were given it: the workspace that must still be active, or the action is refused."
           }
         }
       },
       "output": {
         "type": "object",
-        "properties": {}
+        "properties": {
+          "tasks": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "instructions": {
+                  "type": "string"
+                },
+                "status": {
+                  "type": "string"
+                },
+                "statusMessage": {
+                  "type": "string"
+                },
+                "createdAt": {
+                  "type": "string"
+                },
+                "updatedAt": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id"
+              ]
+            }
+          }
+        },
+        "required": [
+          "tasks"
+        ]
       },
       "sideEffect": "none",
       "handler": "worker"
     },
     {
       "id": "capital.task.update.v1",
-      "title": "Update an agent task",
-      "description": "Change a task status and optionally record a completion summary.",
+      "title": "Change where a saved Agent task stands",
+      "description": "Sets where one task in Capital's Agent queue stands, with a line about it. It only changes the record: it does not start, stop or tell the Agent. Use this when the person says a saved task is done or no longer needed.",
       "input": {
         "type": "object",
         "properties": {
           "id": {
             "type": "string",
-            "description": "The ID of the record."
+            "description": "The task's id, from capital.task.list.v1."
           },
           "status": {
             "type": "string",
-            "description": "The new status.",
+            "description": "Where the task stands now.",
             "enum": [
               "inbox",
               "queued",
@@ -462,11 +1368,11 @@
           },
           "statusMessage": {
             "type": "string",
-            "description": "A summary or additional status details."
+            "description": "A line about it, such as what came out or what is missing."
           },
           "expectedWorkspace": {
             "type": "string",
-            "description": "The workspace that must still be active when saving."
+            "description": "Leave out unless you were given it: the workspace that must still be active, or the action is refused."
           }
         },
         "required": [
@@ -476,7 +1382,41 @@
       },
       "output": {
         "type": "object",
-        "properties": {}
+        "properties": {
+          "task": {
+            "type": "object",
+            "description": "The task as it is now",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "instructions": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string"
+              },
+              "statusMessage": {
+                "type": "string"
+              },
+              "createdAt": {
+                "type": "string"
+              },
+              "updatedAt": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          }
+        },
+        "required": [
+          "task"
+        ]
       },
       "preview": {
         "kind": "text",
@@ -487,24 +1427,124 @@
     },
     {
       "id": "capital.analytics.weekly.v1",
-      "title": "Review weekly patterns",
-      "description": "Summarize closed hours over seven calendar days.",
+      "title": "Sum up a week of finished hours",
+      "description": "Sums up the finished hours of seven days: how many, on what, how much they were worth and when. Use this when the person asks how their week went.",
       "input": {
         "type": "object",
         "properties": {
           "date": {
             "type": "string",
-            "description": "The local calendar date in YYYY-MM-DD format."
+            "description": "The last of the seven days, as YYYY-MM-DD. Today when left out."
           },
           "expectedWorkspace": {
             "type": "string",
-            "description": "The workspace that must still be active when saving."
+            "description": "Leave out unless you were given it: the workspace that must still be active, or the action is refused."
           }
         }
       },
       "output": {
         "type": "object",
-        "properties": {}
+        "properties": {
+          "count": {
+            "type": "integer",
+            "description": "Finished hours in the seven days"
+          },
+          "categoryCounts": {
+            "type": "object",
+            "properties": {
+              "Learning": {
+                "type": "integer"
+              },
+              "Artifact Creation": {
+                "type": "integer"
+              },
+              "Opportunity Development": {
+                "type": "integer"
+              },
+              "Automation & Leverage": {
+                "type": "integer"
+              },
+              "Work & Domain Depth": {
+                "type": "integer"
+              },
+              "Reflection & Optimization": {
+                "type": "integer"
+              }
+            }
+          },
+          "averageValue": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "1 to 5, or null when none was rated"
+          },
+          "outputCount": {
+            "type": "integer",
+            "description": "Hours that came to something written down"
+          },
+          "interruptions": {
+            "type": "integer"
+          },
+          "modes": {
+            "type": "object",
+            "properties": {
+              "human": {
+                "type": "integer"
+              },
+              "agent": {
+                "type": "integer"
+              },
+              "oversight": {
+                "type": "integer"
+              }
+            }
+          },
+          "timeBands": {
+            "type": "object",
+            "properties": {
+              "morning": {
+                "type": "integer"
+              },
+              "afternoon": {
+                "type": "integer"
+              },
+              "evening": {
+                "type": "integer"
+              }
+            }
+          },
+          "days": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "date": {
+                  "type": "string",
+                  "description": "YYYY-MM-DD"
+                },
+                "hours": {
+                  "type": "integer"
+                },
+                "leverage": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "date",
+                "hours"
+              ]
+            }
+          },
+          "recommendation": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "count",
+          "days",
+          "recommendation"
+        ]
       },
       "sideEffect": "none",
       "handler": "worker"
@@ -522,7 +1562,7 @@
           },
           "expectedWorkspace": {
             "type": "string",
-            "description": "The workspace that must still be active when saving."
+            "description": "Leave out unless you were given it: the workspace that must still be active, or the action is refused."
           }
         }
       },
@@ -546,7 +1586,7 @@
           },
           "expectedWorkspace": {
             "type": "string",
-            "description": "The workspace that must still be active when saving."
+            "description": "Leave out unless you were given it: the workspace that must still be active, or the action is refused."
           }
         }
       },
@@ -560,19 +1600,50 @@
     {
       "id": "capital.backup.export.v1",
       "title": "Export a backup",
-      "description": "Export Capital records and preserved backup metadata.",
+      "description": "Answers all of the person's Capital hours, backlog items and saved Agent tasks as one backup. Use this only when they ask for a backup; to look things up, use the list actions.",
       "input": {
         "type": "object",
         "properties": {
           "expectedWorkspace": {
             "type": "string",
-            "description": "The workspace that must still be active when saving."
+            "description": "Leave out unless you were given it: the workspace that must still be active, or the action is refused."
           }
         }
       },
       "output": {
         "type": "object",
-        "properties": {}
+        "properties": {
+          "version": {
+            "type": "integer"
+          },
+          "exportedAt": {
+            "type": "string"
+          },
+          "hours": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "backlog": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "tasks": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          }
+        },
+        "required": [
+          "version",
+          "hours",
+          "backlog",
+          "tasks"
+        ]
       },
       "sideEffect": "none",
       "handler": "worker"
@@ -580,13 +1651,13 @@
     {
       "id": "capital.backup.import.v1",
       "title": "Import a backup",
-      "description": "Import backup records while skipping IDs already present.",
+      "description": "Adds the records of a Capital backup and skips those that are already there. Use this when the person gives a backup to bring in.",
       "input": {
         "type": "object",
         "properties": {
           "backup": {
             "type": "object",
-            "description": "The backup for this action."
+            "description": "The whole backup, as capital.backup.export.v1 answers it."
           },
           "batch": {
             "type": "string",
@@ -598,7 +1669,7 @@
           },
           "expectedWorkspace": {
             "type": "string",
-            "description": "The workspace that must still be active when saving."
+            "description": "Leave out unless you were given it: the workspace that must still be active, or the action is refused."
           }
         },
         "required": [
@@ -607,7 +1678,70 @@
       },
       "output": {
         "type": "object",
-        "properties": {}
+        "properties": {
+          "imported": {
+            "type": "object",
+            "description": "How many were added",
+            "properties": {
+              "hours": {
+                "type": "integer"
+              },
+              "backlog": {
+                "type": "integer"
+              },
+              "tasks": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "hours",
+              "backlog",
+              "tasks"
+            ]
+          },
+          "skipped": {
+            "type": "object",
+            "description": "How many were there already",
+            "properties": {
+              "hours": {
+                "type": "integer"
+              },
+              "backlog": {
+                "type": "integer"
+              },
+              "tasks": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "hours",
+              "backlog",
+              "tasks"
+            ]
+          },
+          "undo": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "How to take this back. Null or left out when nothing changed",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "required": [
+          "imported",
+          "skipped"
+        ]
       },
       "sideEffect": "local",
       "handler": "worker"
@@ -621,13 +1755,23 @@
         "properties": {
           "expectedWorkspace": {
             "type": "string",
-            "description": "The workspace that must still be active when saving."
+            "description": "Leave out unless you were given it: the workspace that must still be active, or the action is refused."
           }
         }
       },
       "output": {
         "type": "object",
-        "properties": {}
+        "properties": {
+          "last": {
+            "type": [
+              "object",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "last"
+        ]
       },
       "sideEffect": "none",
       "handler": "worker"
@@ -645,7 +1789,7 @@
           },
           "expectedWorkspace": {
             "type": "string",
-            "description": "The workspace that must still be active when saving."
+            "description": "Leave out unless you were given it: the workspace that must still be active, or the action is refused."
           }
         },
         "required": [
@@ -654,25 +1798,45 @@
       },
       "output": {
         "type": "object",
-        "properties": {}
+        "properties": {
+          "restored": {
+            "type": "boolean"
+          },
+          "removed": {
+            "type": "integer"
+          },
+          "kept": {
+            "type": "integer",
+            "description": "Changed since, so they stay"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "restored",
+          "removed",
+          "kept",
+          "message"
+        ]
       },
       "sideEffect": "local",
       "handler": "worker"
     },
     {
       "id": "capital.hour.delete.v1",
-      "title": "Delete an hour",
-      "description": "Delete the selected record.",
+      "title": "Delete one planned hour",
+      "description": "Takes one hour off the person's plan for good; its undo puts it back. Use this when they no longer want it. To move or rename it, use capital.hour.update.v1; when it is done, use capital.hour.done.v1.",
       "input": {
         "type": "object",
         "properties": {
           "id": {
             "type": "string",
-            "description": "The ID of the record."
+            "description": "The hour's id, from capital.hour.list.v1."
           },
           "expectedWorkspace": {
             "type": "string",
-            "description": "The workspace that must still be active when saving."
+            "description": "Leave out unless you were given it: the workspace that must still be active, or the action is refused."
           },
           "expectedUpdatedAt": {
             "type": "string",
@@ -685,7 +1849,33 @@
       },
       "output": {
         "type": "object",
-        "properties": {}
+        "properties": {
+          "deleted": {
+            "type": "boolean",
+            "description": "False when it was gone already"
+          },
+          "undo": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "How to take this back. Null or left out when nothing changed",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "required": [
+          "deleted"
+        ]
       },
       "preview": {
         "kind": "text",
@@ -711,7 +1901,7 @@
           },
           "expectedWorkspace": {
             "type": "string",
-            "description": "The workspace that must still be active when saving."
+            "description": "Leave out unless you were given it: the workspace that must still be active, or the action is refused."
           }
         },
         "required": [
@@ -720,7 +1910,108 @@
       },
       "output": {
         "type": "object",
-        "properties": {}
+        "properties": {
+          "hour": {
+            "type": "object",
+            "description": "The hour as it is now",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "date": {
+                "type": "string",
+                "description": "YYYY-MM-DD"
+              },
+              "startTime": {
+                "type": "string",
+                "description": "HH:MM"
+              },
+              "intention": {
+                "type": "string",
+                "description": "What the hour is for"
+              },
+              "category": {
+                "type": "string"
+              },
+              "workMode": {
+                "type": "string"
+              },
+              "expectedOutput": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string",
+                "description": "planned or completed"
+              },
+              "actualActivity": {
+                "type": "string",
+                "description": "Once it is done: what was done"
+              },
+              "output": {
+                "type": "string"
+              },
+              "score": {
+                "type": "integer",
+                "description": "1 to 5"
+              },
+              "focus": {
+                "type": "integer",
+                "description": "1 to 5"
+              },
+              "energy": {
+                "type": "string"
+              },
+              "interruptions": {
+                "type": "integer"
+              },
+              "notes": {
+                "type": "string"
+              },
+              "followUp": {
+                "type": "string"
+              },
+              "tickedOff": {
+                "type": "boolean",
+                "description": "Done with one tick, with no ratings"
+              },
+              "createdAt": {
+                "type": "string"
+              },
+              "updatedAt": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          },
+          "restored": {
+            "type": "boolean",
+            "description": "False when it was there already"
+          },
+          "undo": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "How to take this back. Null or left out when nothing changed",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "required": [
+          "hour",
+          "restored"
+        ]
       },
       "sideEffect": "local",
       "handler": "worker"
@@ -728,17 +2019,17 @@
     {
       "id": "capital.backlog.delete.v1",
       "title": "Delete a backlog item",
-      "description": "Delete the selected record.",
+      "description": "Deletes one backlog item; its undo puts it back. Use this when the person no longer wants it. When it is done, use capital.backlog.complete.v1.",
       "input": {
         "type": "object",
         "properties": {
           "id": {
             "type": "string",
-            "description": "The ID of the record."
+            "description": "The backlog item's id, from capital.backlog.list.v1."
           },
           "expectedWorkspace": {
             "type": "string",
-            "description": "The workspace that must still be active when saving."
+            "description": "Leave out unless you were given it: the workspace that must still be active, or the action is refused."
           },
           "expectedUpdatedAt": {
             "type": "string",
@@ -751,7 +2042,33 @@
       },
       "output": {
         "type": "object",
-        "properties": {}
+        "properties": {
+          "deleted": {
+            "type": "boolean",
+            "description": "False when it was gone already"
+          },
+          "undo": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "How to take this back. Null or left out when nothing changed",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "required": [
+          "deleted"
+        ]
       },
       "preview": {
         "kind": "text",
@@ -777,7 +2094,7 @@
           },
           "expectedWorkspace": {
             "type": "string",
-            "description": "The workspace that must still be active when saving."
+            "description": "Leave out unless you were given it: the workspace that must still be active, or the action is refused."
           }
         },
         "required": [
@@ -786,49 +2103,131 @@
       },
       "output": {
         "type": "object",
-        "properties": {}
+        "properties": {
+          "item": {
+            "type": "object",
+            "description": "The item as it is now",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "category": {
+                "type": "string"
+              },
+              "energy": {
+                "type": "string"
+              },
+              "minutes": {
+                "type": "integer"
+              },
+              "expectedOutput": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string",
+                "description": "open or completed"
+              },
+              "createdAt": {
+                "type": "string"
+              },
+              "updatedAt": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          },
+          "restored": {
+            "type": "boolean",
+            "description": "False when it was there already"
+          },
+          "undo": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "How to take this back. Null or left out when nothing changed",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "required": [
+          "item",
+          "restored"
+        ]
       },
       "sideEffect": "local",
       "handler": "worker"
     },
     {
       "id": "capital.backlog.update.v1",
-      "title": "Update a backlog item",
-      "description": "Update selected fields on a backlog item.",
+      "title": "Change a backlog item",
+      "description": "Changes one backlog item: its words, category, energy or length, or whether it is open. What you leave out stays as it is. Use this when the person corrects an item.",
       "input": {
         "type": "object",
         "properties": {
           "id": {
             "type": "string",
-            "description": "The ID of the record."
+            "description": "The backlog item's id, from capital.backlog.list.v1."
           },
           "expectedWorkspace": {
             "type": "string",
-            "description": "The workspace that must still be active when saving."
+            "description": "Leave out unless you were given it: the workspace that must still be active, or the action is refused."
           },
           "title": {
             "type": "string",
-            "description": "The updated title."
+            "description": "The new words for what there is to do."
           },
           "category": {
             "type": "string",
-            "description": "The updated category. What the time is for, exactly one of: Learning, Artifact Creation (shown to the person as Making things), Opportunity Development (Finding new work), Automation & Leverage (Saving time later), Work & Domain Depth (Main work), Reflection & Optimization (Thinking and improving)."
+            "description": "What the time is for. The person sees Artifact Creation as \"Making things\", Opportunity Development as \"Finding new work\", Automation & Leverage as \"Saving time later\", Work & Domain Depth as \"Main work\" and Reflection & Optimization as \"Thinking and improving\".",
+            "enum": [
+              "Learning",
+              "Artifact Creation",
+              "Opportunity Development",
+              "Automation & Leverage",
+              "Work & Domain Depth",
+              "Reflection & Optimization"
+            ]
           },
           "energy": {
             "type": "string",
-            "description": "The updated energy."
+            "description": "How much energy it takes.",
+            "enum": [
+              "Low",
+              "Medium",
+              "High"
+            ]
           },
           "minutes": {
             "type": "integer",
-            "description": "The updated minutes."
+            "description": "About how long it takes, in minutes.",
+            "minimum": 1
           },
           "expectedOutput": {
             "type": "string",
-            "description": "The updated expectedOutput."
+            "description": "What should exist when it is done."
           },
           "status": {
             "type": "string",
-            "description": "The updated status."
+            "description": "open puts it back on the backlog; completed marks it done.",
+            "enum": [
+              "open",
+              "completed"
+            ]
           }
         },
         "required": [
@@ -837,7 +2236,66 @@
       },
       "output": {
         "type": "object",
-        "properties": {}
+        "properties": {
+          "item": {
+            "type": "object",
+            "description": "The item as it is now",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "category": {
+                "type": "string"
+              },
+              "energy": {
+                "type": "string"
+              },
+              "minutes": {
+                "type": "integer"
+              },
+              "expectedOutput": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string",
+                "description": "open or completed"
+              },
+              "createdAt": {
+                "type": "string"
+              },
+              "updatedAt": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          },
+          "undo": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "How to take this back. Null or left out when nothing changed",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "required": [
+          "item"
+        ]
       },
       "preview": {
         "kind": "text",
@@ -867,7 +2325,7 @@
           },
           "expectedWorkspace": {
             "type": "string",
-            "description": "The workspace that must still be active when saving."
+            "description": "Leave out unless you were given it: the workspace that must still be active, or the action is refused."
           }
         },
         "required": [

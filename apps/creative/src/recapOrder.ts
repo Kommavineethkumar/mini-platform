@@ -34,6 +34,8 @@ export interface Says {
   told?: ReadonlySet<string>;
   /** When the follow-up is (plans.ts), said once in the head. */
   next?: string;
+  /** Asks to look that are still open (recapLooks.ts), after the open questions. */
+  looking?: string | null;
   /** Sections the labs add, as Markdown: with what was agreed, or after the lanes. */
   more?: { agreed?: string; rest?: string };
 }
@@ -115,7 +117,7 @@ export function outlineText(kind: Kind, board: Board, veiled: boolean, day: stri
   const parts = recapParts(kind, board, says);
   const of = (...stages: RecapPart["stage"][]) => parts.filter((p) => stages.includes(p.stage)).map((p) => partText(p, says));
   const head = [KIND_LABEL[kind], day.trim(), tallyOf(board) || "No cards", veiled ? "Votes hidden" : "", says.next ?? ""].filter(Boolean).join(" · ");
-  return `${[head, ...of("agreed"), says.more?.agreed ?? "", ...of("open", "rest"), says.more?.rest ?? ""].map((s) => s.trim()).filter(Boolean).join("\n\n")}\n`;
+  return `${[head, ...of("agreed"), says.more?.agreed ?? "", ...of("open"), says.looking ?? "", ...of("rest"), says.more?.rest ?? ""].map((s) => s.trim()).filter(Boolean).join("\n\n")}\n`;
 }
 
 /** Copy summary and Save as file: the outline under the session's title. */

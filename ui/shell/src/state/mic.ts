@@ -262,7 +262,7 @@ export function createMicBridge(deps: MicDeps) {
     windowHidden() { if (cur?.cap && !cur.cap.elsewhere && !cur.done) void finish(cur, "hidden"); },
     /** The person pressed the indicator: deliver what was recorded so far. */
     stopByUser() {
-      if (cur && cur.cap && !cur.done) void finish(cur, "user");
+      if (cur?.cap && !cur.done) void finish(cur, "user");
     },
     /** Who holds the microphone (tests). */
     holder(): MicFrame | null { return cur?.frame ?? null; },

@@ -41,32 +41,72 @@ const MONTH = "(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?
 const pad = (n: number): string => String(n).padStart(2, "0");
 const real = (y: number, m: number, d: number): Date | null => { const x = new Date(y, m, d); return x.getMonth() === m && x.getDate() === d ? x : null; };
 
-/** Minutes after midnight for "3pm", "at 3", "15:00", "noon". An hour with neither half is read between 7 in the morning and 7 at night. */
+type Part = "morning" | "afternoon" | "evening" | "night";
+/** "tomorrow evening", "tonight", "in the morning": the half of the day of a time that says none itself. */
+const partIn = (s: string): Part | null => (/\btonight\b/i.test(s) ? "night" : (/\b(?:this|tomorrow|(?:in|on)\s+the|(?:mon|tues|wednes|thurs|fri|satur|sun)day)\s+(morning|afternoon|evening|night)\b/i.exec(s)?.[1]?.toLowerCase() as Part | undefined) ?? null);
+
+/** Minutes for an hour with neither half: between 7 in the morning and 7 at night, unless the part of the day says more. After midnight it is of the next day. */
+function hourIn(h: number, m: number, digits: string, part: Part | null): number {
+  const plain = h >= 1 && h <= 12 && digits.length === String(h).length;
+  if (plain && part === "morning") return (h % 12) * 60 + m;
+  if (plain && part) return ((h === 12 || h < 4) && part !== "afternoon" ? (h % 12) + 24 : (h % 12) + 12) * 60 + m;
+  return (h >= 1 && h < 7 && digits.length === 1 ? h + 12 : h) * 60 + m;
+}
+/** "9-11am", "1:30 to 3pm", "14:00-15:30". */
+const STRETCH = /(?<![\d:./$€£₹#-])(\d{1,2})(?::(\d{2}))?\s*(?:([ap])\.?m\.?)?\s*(?:-|–|—|\bto\b|\buntil\b|\btill\b)\s*(\d{1,2})(?::(\d{2}))?\s*(?:([ap])\.?m\b)?(?![\d:/])/gi;
+/** Where a stretch of hours starts. An "am" or "pm" at its end is meant for both, unless the start would then come after the end. */
+function startIn(s: string, part: Part | null): number | null {
+  for (const [, h = "", m, a, h2, m2, b] of s.matchAll(STRETCH)) {
+    if (!(a || b || (m && m2))) continue;
+    const from = Number(h), to = Number(h2), min = Number(m ?? 0), min2 = Number(m2 ?? 0), at = (hour: number, x: string) => (hour % 12) * 60 + (x.toLowerCase() === "p" ? 720 : 0);
+    if (from > 23 || to > 23 || min > 59 || min2 > 59 || (a && (from < 1 || from > 12)) || (b && (to < 1 || to > 12))) continue;
+    if (a) return at(from, a) + min;
+    if (!b || from < 1 || from > 12) return hourIn(from, min, h, part);
+    return at(from, b) + min < at(to, b) + min2 ? at(from, b) + min : at(from, b.toLowerCase() === "a" ? "p" : "a") + min;
+  }
+  return null;
+}
+/** Minutes after midnight for "3pm", "at 3", "15:00", "noon". */
 function timeIn(s: string): number | null {
   if (/\bnoon\b/i.test(s)) return 720;
+  const part = partIn(s), start = startIn(s, part);
+  if (start !== null) return start;
   const half = /\b(\d{1,2})(?:[:.](\d{2}))?\s*([ap])\.?m\b/i.exec(s);
   if (half) { const h = Number(half[1]), m = Number(half[2] ?? 0); return h >= 1 && h <= 12 && m < 60 ? ((h % 12) + (half[3].toLowerCase() === "p" ? 12 : 0)) * 60 + m : null; }
   const clock = /(?:^|[^\d:.])(\d{1,2}):(\d{2})(?![\d:])/.exec(s) ?? /\bat\s+(\d{1,2})(?![\d:.%])\b/i.exec(s);
   if (!clock) return null;
   const h = Number(clock[1]), m = Number(clock[2] ?? 0);
-  if (h > 23 || m > 59) return null;
-  return (h >= 1 && h < 7 && clock[1].length === 1 ? h + 12 : h) * 60 + m;
+  return h > 23 || m > 59 ? null : hourIn(h, m, clock[1], part);
 }
 
-function dayIn(s: string, now: Date): Date | null {
+/** A day that is no day here, or over, or can be read two ways: a time beside it is not today's. */
+const UNREAD = new RegExp(`(?<![\\d./-])\\d{1,2}/\\d{1,2}(?:/\\d{2,4})?(?![\\d/]|\\s*(?:of|cups?|kg|full|done|hours?)\\b)|(?<![\\d.])\\d{1,2}\\.\\d{1,2}\\.(?:\\d{4}|\\d{2})?(?![\\d.])|\\bin\\s+(?:\\d{1,2}|an?|two|three)\\s+(?:months?|years?)\\b|\\byesterday\\b(?!['’])|\\blast\\s+(?:${DAYS.join("|")})\\b`, "i");
+const NUMBERS: Record<string, number> = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4 };
+
+/** `null`: it names none. "unread": it names one that cannot be used. */
+function dayIn(s: string, now: Date): Date | null | "unread" {
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
   const plus = (n: number) => new Date(today.getFullYear(), today.getMonth(), today.getDate() + n);
   const iso = /\b(\d{4})-(\d{2})-(\d{2})(?!\d)/.exec(s);
   if (iso) return real(Number(iso[1]), Number(iso[2]) - 1, Number(iso[3]));
+  if (/\bday\s+after\s+tomorrow\b/i.test(s)) return plus(2);
   if (/\btomorrow\b/i.test(s)) return plus(1);
   if (/\b(?:today|tonight)\b/i.test(s)) return today;
-  const dm = new RegExp(`\\b(\\d{1,2})(?:st|nd|rd|th)?(?:\\s+of)?\\s+${MONTH}\\b`, "i").exec(s), md = new RegExp(`\\b${MONTH}\\s+(\\d{1,2})(?:st|nd|rd|th)?(?![\\d:])\\b`, "i").exec(s);
-  const date = dm ? { d: Number(dm[1]), m: dm[2] } : md ? { d: Number(md[2]), m: md[1] } : null;
+  const YEAR = "(?:,?\\s+(20\\d\\d)\\b(?!:))?";
+  const dm = new RegExp(`\\b(\\d{1,2})(?:st|nd|rd|th)?(?:\\s+of)?\\s+${MONTH}\\b${YEAR}`, "i").exec(s), md = new RegExp(`\\b${MONTH}\\s+(\\d{1,2})(?:st|nd|rd|th)?(?![\\d:])\\b${YEAR}`, "i").exec(s);
+  const date = dm ? { d: Number(dm[1]), m: dm[2], y: dm[3] } : md ? { d: Number(md[2]), m: md[1], y: md[3] } : null;
   if (date) {
     const m = MONTHS.indexOf(date.m.slice(0, 3).toLowerCase());
-    const here = real(today.getFullYear(), m, date.d);
-    return here && here >= today ? here : real(today.getFullYear() + 1, m, date.d);
+    if (date.y) return real(Number(date.y), m, date.d) ?? "unread";
+    // Eight years on hold a 29 February.
+    for (let y = today.getFullYear(); y <= today.getFullYear() + 8; y++) { const day = real(y, m, date.d); if (day && day >= today) return day; }
+    return "unread";
   }
+  if (UNREAD.test(s)) return "unread";
+  const ahead = /\bin\s+(\d{1,3}|an?|one|two|three|four)\s+(day|week)s?\b/i.exec(s);
+  if (ahead) return plus((NUMBERS[ahead[1].toLowerCase()] ?? Number(ahead[1])) * (ahead[2].toLowerCase() === "week" ? 7 : 1));
+  const nth = /\b(?:on|by)\s+the\s+(\d{1,2})(?:st|nd|rd|th)\b/i.exec(s);
+  if (nth) for (let i = 0; i < 12; i++) { const first = new Date(today.getFullYear(), today.getMonth() + i, 1), day = real(first.getFullYear(), first.getMonth(), Number(nth[1])); if (day && day >= today) return day; }
   const wd = new RegExp(`\\b(${DAYS.join("|")})\\b(?!['’]s)`, "i").exec(s);
   if (wd) { const n = (DAYS.indexOf(wd[1].toLowerCase()) - today.getDay() + 7) % 7; return plus(n || 7); }
   return null;
@@ -75,11 +115,14 @@ function dayIn(s: string, now: Date): Date | null {
 /** The day (and time) a line of plain English names, the next one to come, or undefined. Addresses are not read: they are full of numbers. */
 export function whenIn(text: string, now: number): When | undefined {
   const s = text.slice(0, 400).replace(/\b(?:https?:\/\/|www\.)\S+/gi, " "), at = new Date(now);
-  const day = dayIn(s, at), min = timeIn(s);
-  if (!day && min === null) return undefined;
+  const day = dayIn(s, at), time = timeIn(s);
+  if (day === "unread" || (!day && time === null)) return undefined;
+  // "Tonight at 1" is an hour of tomorrow, unless it is past midnight and that night is going on.
+  const late = time !== null && time >= 1440, min = late ? time - 1440 : time, clock = at.getHours() * 60 + at.getMinutes();
+  const next = late && !(min !== null && min > clock && (!day || day.toDateString() === at.toDateString()));
   let d = day ?? new Date(at.getFullYear(), at.getMonth(), at.getDate());
   // A time on its own is the next time the clock shows it.
-  if (!day && min !== null && min <= at.getHours() * 60 + at.getMinutes()) d = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1);
+  if (next || (!day && min !== null && min <= clock)) d = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1);
   const date = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
   const said = d.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric", ...(d.getFullYear() === at.getFullYear() ? {} : { year: "numeric" }) });
   if (min === null) return { start: date, said };

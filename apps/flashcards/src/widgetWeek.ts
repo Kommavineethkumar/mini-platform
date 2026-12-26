@@ -10,5 +10,5 @@ export function weekAhead(decks: readonly Deck[], today: number, ready: number):
   const most = Math.max(...ahead), top = onDay(today + 1 + ahead.indexOf(most), today), tied = ahead.filter((n) => n === most).length > 1;
   // New cards are not in it: they come when the person takes them.
   const text = most === all ? `${counted(all, "review")} planned ${top}` : `${counted(all, ready ? "more review" : "review")} in the next 6 days${tied ? "" : `, most ${top}`}`;
-  return { text, from: dateText(today), bars, today: 0 };
+  return { text, from: dateText(today), bars, today: 0, values: bars.map((n) => (n ? counted(n, "review") : "nothing planned")) };
 }

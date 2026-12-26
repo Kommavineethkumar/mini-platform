@@ -14,13 +14,13 @@ const memoryKv = (initial: Record<string, unknown> = {}): Kv & { data: Map<strin
   const data = new Map<string, unknown>(Object.entries(initial));
   return { data, async get(k) { return structuredClone(data.get(k) ?? null); }, async set(k, v) { data.set(k, structuredClone(v)); } };
 };
-const clock = () => { let t = 1_000_000; return { now: () => t, setTimer: () => ({}) as never, clearTimer: () => {} } as never; };
+const clock = () => { const t = 1_000_000; return { now: () => t, setTimer: () => ({}) as never, clearTimer: () => {} } as never; };
 function host(over: Partial<HostApi> = {}, decls: WidgetDecl[] = [], actions: ActionDef[] = []) {
   const calls: string[] = [];
   const h: HostApi = {
     async widgets() { return { decls, source: "widgets" }; },
     async actions() { return actions; },
-    async invokeRead(a) { calls.push("read:" + a); return { kind: "metric", value: 1 }; },
+    async invokeRead(a) { calls.push(`read:${a}`); return { kind: "metric", value: 1 }; },
     async invokePerson(a, i) { calls.push(`person:${a}:${JSON.stringify(i)}`); return {}; },
     async activity() { return []; },
     async requests() { return { ok: false, reason: "forbidden", message: "no" }; },
@@ -39,7 +39,7 @@ describe("pinned action tiles", () => {
   it("survive a save and a load, and bad ones are dropped", () => {
     const d = sanitizeDoc(doc([tile("notes.sweep.v1", { older: 30 }), { id: "bad", ref: { t: "action", app: "", action: "x" } as never, size: "s" }]));
     expect(d!.items).toHaveLength(1);
-    expect(d!.items[0]!.ref).toEqual({ t: "action", app: "dev.mini.notes", action: "notes.sweep.v1", label: "Clean up", input: { older: 30 } });
+    expect(d!.items[0].ref).toEqual({ t: "action", app: "dev.mini.notes", action: "notes.sweep.v1", label: "Clean up", input: { older: 30 } });
   });
 
   it("run when pressed, with their input, and say so", async () => {
@@ -103,8 +103,8 @@ describe("pinned action tiles", () => {
     const s = make(h, memoryKv({ [DOC_KEY]: doc([tile("notes.sync.v1")]) }));
     await s.load();
     await s.pressTile("t1");
-    expect(s.ran.value.t1!.ok).toBe(false);
-    expect(s.ran.value.t1!.text).toBe("A rule blocks that.");
+    expect(s.ran.value.t1.ok).toBe(false);
+    expect(s.ran.value.t1.text).toBe("A rule blocks that.");
     s.dispose();
   });
 
@@ -112,7 +112,7 @@ describe("pinned action tiles", () => {
     const s = make(host({}, [], []), memoryKv({ [DOC_KEY]: doc([tile("notes.gone.v1")]) }));
     await s.load();
     await s.pressTile("t1");
-    expect(s.ran.value.t1!.text).toContain("not available");
+    expect(s.ran.value.t1.text).toContain("not available");
     s.dispose();
   });
 
@@ -126,7 +126,7 @@ describe("pinned action tiles", () => {
     const s = make(h, memoryKv());
     await s.load();
     expect(s.fixed.value).toBe(true);
-    const id = s.doc.value!.items[0]!.id;
+    const id = s.doc.value!.items[0].id;
     await s.pressTile(id);
     expect(h.calls).toEqual(["person:notes.sync.v1:{}"]);
     s.dispose();
@@ -142,7 +142,7 @@ describe("tiles queued by the shell", () => {
     const base: Doc = { v: 1, items: [], customs: {}, edited: false, seeded: [] };
     const r = applyInbox(base, box);
     expect(r.doc.items.map((i) => i.ref)).toEqual([{ t: "app", app: "dev.mini.sysmon", widget: "cpu" }, { t: "action", app: "dev.mini.notes", action: "notes.sync.v1", label: "Sync notes" }]);
-    expect(r.doc.items[0]!.size).toBe("m");
+    expect(r.doc.items[0].size).toBe("m");
     expect(applyInbox(r.doc, box).added).toEqual([]);
   });
 

@@ -1,6 +1,6 @@
 // What the team shares: what waits for this person, what they have now, and everything there is. A row opens its thing; where one press
 // is all it needs, the press is in the row.
-import { Button, EmptyPanel, Field, Icon, IconButton, ListRow, MenuItem, Popover, ProgressLine, Skeleton, useAutoChunk, useListMotion } from "@mini/kit";
+import { Button, EmptyPanel, SearchField, IconButton, KindTile, ListRow, MenuItem, Popover, ProgressLine, Skeleton, useAutoChunk, useListMotion } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { useMemo, useRef, useState } from "preact/hooks";
 import { dueText } from "./care";
@@ -8,7 +8,7 @@ import { type Check, checkText, lookText, lostText, tally, tallyText } from "./c
 import { faultText, has, needsMe, type AskRow, type Row, rowText, search, stateText, sumText, wants } from "./equipment";
 import { keepers, mayLookAfter, offerText } from "./keeper";
 import { useOpensRest } from "./motion";
-import { Dots, Rows } from "./ThingList";
+import { Dots, NamedTile, Rows } from "./ThingList";
 import { recallText } from "./recall";
 import type { Equipment } from "./useEquipment";
 import { type WantRow, wantsFor, wantText } from "./wanted";
@@ -19,7 +19,7 @@ const MENU = 270;
 
 export interface SharedActions {
   onOpen: (row: Row, keyboard: boolean) => void; onAdd: () => void;
-  onTake: (row: Row) => void; onBack: (row: Row) => void; onHand: (row: Row, to: AskRow) => void; onWorks: (row: Row) => void; onRemind: () => void; onLooked: (row: Row, there: boolean) => void; onCheck: () => void; onEndCheck: () => void; onLookAfter: (row: Row) => void; onCared: (row: Row) => void; onStepBack: () => void; onWant: (what: string) => void; onHaveOne: (want: WantRow) => void; onEndWant: (want: WantRow) => void;
+  onTake: (row: Row) => void; onBack: (row: Row) => void; onHand: (row: Row, to: AskRow) => void; onWorks: (row: Row) => void; onRemind: () => void; onCopy: () => void; onLooked: (row: Row, there: boolean) => void; onCheck: () => void; onEndCheck: () => void; onLookAfter: (row: Row) => void; onCared: (row: Row) => void; onStepBack: () => void; onWant: (what: string) => void; onHaveOne: (want: WantRow) => void; onEndWant: (want: WantRow) => void;
 }
 type Section = "waiting" | "mine" | "keep" | "all";
 const keyboard = (e: Event) => (e as MouseEvent).detail === 0;
@@ -48,7 +48,7 @@ function CheckNote({ check, rows, shared: { me, can }, today, left, onLeft, onEn
   </section>;
 }
 
-export function SharedList({ shared, today, openKey, onOpen, onAdd, onTake, onBack, onHand, onWorks, onRemind, onLooked, onCheck, onEndCheck, onLookAfter, onCared, onStepBack, onWant, onHaveOne, onEndWant }: SharedActions & { shared: Equipment; today: string; openKey: string | null }) {
+export function SharedList({ shared, today, openKey, onOpen, onAdd, onTake, onBack, onHand, onWorks, onRemind, onCopy, onLooked, onCheck, onEndCheck, onLookAfter, onCared, onStepBack, onWant, onHaveOne, onEndWant }: SharedActions & { shared: Equipment; today: string; openKey: string | null }) {
   const { rows, me, can, state, team } = shared;
   const [query, setQuery] = useState(""), [allWaiting, setAllWaiting] = useState(false), [left, setLeft] = useState(false), [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const groups = useRef<HTMLDivElement>(null);
@@ -104,38 +104,38 @@ export function SharedList({ shared, today, openKey, onOpen, onAdd, onTake, onBa
       : <Button size="sm" label={`${row.item.name} is back`} onClick={() => onBack(row)}>It's back</Button>}</span>;
   };
   // biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none
-  const list = (all: readonly Row[], section: Section) => <ul role="list" ref={section === "waiting" ? waits : undefined} class="bl-card">{all.map((r) => (
+  const list = (all: readonly Row[], section: Section) => <ul role="list" ref={section === "waiting" ? waits : undefined} class="bl-card mini-home-list">{all.map((r) => (
     <li key={r.key} data-flip-key={`${section}:${r.key}`} data-id={section === "all" ? r.key : undefined}>
       <ListRow size="lg" wrap selected={r.key === openKey} data-col="open" onClick={(e) => onOpen(r, keyboard(e))} title={r.item.name} sub={<Dots text={lineOf(r, section)} />}
-        lead={<span class="bl-thumb" data-out={r.item.holder ? "" : undefined} aria-hidden="true">{r.picture ? <img src={r.picture} alt="" /> : [...r.item.name][0]?.toUpperCase()}</span>} actions={act(r, section)} />
+        lead={r.picture ? <span class="bl-thumb" aria-hidden="true"><img src={r.picture} alt="" /></span> : <NamedTile name={r.item.name} />} actions={act(r, section)} />
     </li>))}</ul>;
   const wantRow = (w: WantRow) => {
     const { key, want: { id, what }, got } = w, own = id === me.id;
     return <li key={key} data-flip-key={key}>
-      <ListRow size="lg" wrap title={what} sub={wantText(w, me, today)} lead={<span class="bl-thumb" data-out="" aria-hidden="true"><Icon name="search" /></span>}
+      <ListRow size="lg" wrap title={what} sub={wantText(w, me, today)} lead={<KindTile icon="search" />}
         actions={can && <span class="bl-want" data-col="act">{!own ? <Button size="sm" haspopup="dialog" label={`I have one: ${what}`} onClick={() => onHaveOne(w)}>I have one</Button> : got && <Button size="sm" label={`Show ${got.item.name}`} onClick={(e) => onOpen(got, keyboard(e))}>Show it</Button>}
           {own && <IconButton icon="x" label={`I no longer need it: ${what}`} onClick={() => onEndWant(w)} />}</span>} />
     </li>;
   };
 
   return <>
-    <header class="bl-head"><p class="bl-sum">{rows.length ? sumText(rows) : "Nothing shared yet"}</p>{can && <Button kind="primary" icon="plus" haspopup="dialog" onClick={onAdd}>{add.label}</Button>}
+    <header class="bl-head"><p class="bl-sum mini-home-figure">{rows.length ? sumText(rows) : "Nothing shared yet"}</p>{can && <Button kind="primary" icon="plus" haspopup="dialog" onClick={onAdd}>{add.label}</Button>}
       {can ? <IconButton icon="more" label="More" haspopup="menu" onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMenu({ x: Math.max(8, r.right - MENU), y: r.bottom + 4 }); }} />
         : <IconButton icon="bell" label="Remind me in the morning" haspopup="dialog" onClick={onRemind} />}</header>
     <TeamNote shared={shared} />
     {shared.check && <CheckNote check={shared.check} rows={rows} shared={shared} today={today} left={onlyLeft} onLeft={setLeft} onEnd={onEndCheck} />}
-    {(rows.length >= SEARCH_FROM || looking) && <div class="bl-filters"><Field ariaLabel={`Search what ${team} shares`} type="search" icon="search" placeholder="Search" value={query} onInput={setQuery} /></div>}
+    {(rows.length >= SEARCH_FROM || looking) && <div class="bl-filters"><SearchField label={`Search what ${team} shares`} placeholder="Search" value={query} onInput={setQuery} /></div>}
     {/* Nothing found is said by the panel below. */}
     <p class="sr-only" role="status">{looking && shown.length > 0 ? `${shown.length} ${shown.length === 1 ? "thing" : "things"} found` : ""}</p>
     {looking && shown.length === 0 ? <EmptyPanel size="compact" icon="search" announce title={onlyLeft && !query.trim() ? "All of it was found" : "Nothing fits"} action={{ label: "Show all things", onClick: () => { setQuery(""); setLeft(false); } }}
         {...(can && query.trim() ? { secondary: { label: "Ask who has one", onClick: () => onWant(query.trim()), haspopup: "dialog" as const } } : {})} />
       : <Rows box={groups}>
-        {waiting.length > 0 && <section aria-labelledby="bl-s-wait"><h2 id="bl-s-wait" class="bl-group" data-first>For you</h2>{list(allWaiting ? waiting : waiting.slice(0, SHOWN), "waiting")}
+        {waiting.length > 0 && <section aria-labelledby="bl-s-wait"><h2 id="bl-s-wait" class="bl-group mini-home-label" data-first>For you</h2>{list(allWaiting ? waiting : waiting.slice(0, SHOWN), "waiting")}
           {!allWaiting && waiting.length > SHOWN && <Button size="sm" kind="ghost" class="bl-more" onClick={() => setAllWaiting(true)}>{`Show all ${waiting.length}`}</Button>}</section>}
         {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
-        {asked.length > 0 && <section aria-labelledby="bl-s-want"><h2 id="bl-s-want" class="bl-group" data-first={waiting.length ? undefined : ""}>Who has one?</h2><ul role="list" class="bl-card">{asked.map(wantRow)}</ul></section>}
-        {withMe.length > 0 && <section aria-labelledby="bl-s-mine"><h2 id="bl-s-mine" class="bl-group">You have</h2>{list(withMe, "mine")}</section>}
-        {toKeep.length > 0 && <section aria-labelledby="bl-s-keep"><h2 id="bl-s-keep" class="bl-group">{toKeep.length === 1 ? "Needs someone to look after it" : "Need someone to look after them"}</h2>{list(toKeep, "keep")}</section>}
+        {asked.length > 0 && <section aria-labelledby="bl-s-want"><h2 id="bl-s-want" class="bl-group mini-home-label" data-first={waiting.length ? undefined : ""}>Who has one?</h2><ul role="list" class="bl-card mini-home-list">{asked.map(wantRow)}</ul></section>}
+        {withMe.length > 0 && <section aria-labelledby="bl-s-mine"><h2 id="bl-s-mine" class="bl-group mini-home-label">You have</h2>{list(withMe, "mine")}</section>}
+        {toKeep.length > 0 && <section aria-labelledby="bl-s-keep"><h2 id="bl-s-keep" class="bl-group mini-home-label">{toKeep.length === 1 ? "Needs someone to look after it" : "Need someone to look after them"}</h2>{list(toKeep, "keep")}</section>}
         {shown.length > 0 && <section aria-labelledby="bl-s-all"><h2 id="bl-s-all" class={waiting.length + asked.length + withMe.length + toKeep.length ? "bl-group" : "sr-only"}>Everything shared</h2>{list(shown.slice(0, chunk.shown), "all")}
           {chunk.hasMore && <div ref={chunk.sentinelRef} class="bl-sentinel" aria-hidden="true" />}</section>}
       </Rows>}
@@ -143,6 +143,7 @@ export function SharedList({ shared, today, openKey, onOpen, onAdd, onTake, onBa
       <MenuItem icon="search" onClick={pick(() => onWant(""))}>Ask who has a thing</MenuItem>
       {me.manages && !shared.check && rows.length > 0 && <MenuItem icon="eye" onClick={pick(onCheck)}>Check what is where</MenuItem>}
       {keepers(rows, me).length > 0 && <MenuItem icon="users" onClick={pick(onStepBack)}>{me.manages ? "Find someone to look after things" : "Find someone to look after yours"}</MenuItem>}
+      {rows.length > 0 && <MenuItem icon="copy" onClick={pick(onCopy)}>Copy as text</MenuItem>}
       <MenuItem icon="bell" onClick={pick(onRemind)}>Remind me in the morning</MenuItem>
     </Popover>}
   </>;

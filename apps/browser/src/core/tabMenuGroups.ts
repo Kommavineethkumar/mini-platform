@@ -14,6 +14,18 @@ const GROUPS: readonly { id: string; label: string; icon: string; has(id: string
   { ...MENU_GROUPS.tabs, has: is(COPY_LINKS_WINDOW, BOOKMARK_TABS_WINDOW, COMPARE_ACTION, REOPEN_ALL_ACTION, TIDY_ACTION) },
 ];
 
+/** One icon a row, so no row in the menu stands beside an empty slot. An id that is not here is one of "Reopen in …"'s. */
+const ROW_ICONS: Readonly<Record<string, string>> = {
+  pause: "pause", resume: "play", takeover: "hand", home: "left", place: "left", pin: "pin", unpin: "pin", rehome: "pin", spot: "bookmark", forgetSpot: "x",
+  [ADD_PLACE]: "plus", rename: "edit", [UNGROUP_ACTION]: "minus", [SHARE_GROUP_ACTION]: "share", [READ_GROUP_LATER_ACTION]: "book", readLater: "book",
+  unsnooze: "clock", "snooze:pick": "cal", copyLink: "link", copyMarkdownLink: "copy", "group:new": "plus", "group:none": "minus",
+  [COPY_LINKS_GROUP]: "link", [COPY_LINKS_WINDOW]: "link", [BOOKMARK_TABS_GROUP]: "bookmark", [BOOKMARK_TABS_WINDOW]: "bookmark", [BOARD_GROUP_ACTION]: "lay1",
+  splitTab: "beside", windowTab: "popout", mute: "mute", unmute: "speaker", duplicate: "copy", sleep: "moon", [REOPEN_ALL_ACTION]: "undo", [TIDY_ACTION]: "wand",
+  [COMPARE_ACTION]: "columns", closeGroup: "x", close: "x",
+};
+const ROW_ICON_HEADS: readonly (readonly [string, string])[] = [["snooze:", "clock"], ["group:", "folder"], [MORE_PLACE_OPEN, "left"], [MORE_PLACE_MOVED, "x"], [MORE_PLACE_FORGET, "x"], [MORE_PLACE_RESTORE, "undo"]];
+export const tabRowIcon = (id: string): string => ROW_ICONS[id] ?? ROW_ICON_HEADS.find(([head]) => id.startsWith(head))?.[1] ?? "refresh";
+
 export interface TabMenuGroup<T> { id: string; label: string; icon: string; rows: T[] }
 
 /** `rows` cut into the ones that stand by themselves, in their usual order, and the groups. A group of one row is no group. */

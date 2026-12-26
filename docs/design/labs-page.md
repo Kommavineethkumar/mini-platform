@@ -28,7 +28,8 @@ have nowhere to go: a short list of groups is what makes the page easy to scan.
 
 * Its name, then one short line that says what the person gets, then where to look. The switch itself says on or off; words say it only when that
   is news: on by default, or off when Mini comes with it on. The full sentence is behind
-  the "?" beside the name.
+  the "?" beside the name. `defaultOn` must say what the app's manifest says (`pages/library/labKeys.test.ts`), or Turned on would list a
+  lab first as if the person had turned it on.
 * A lab that another one brings (`comesWith`, the seven tools of No-code view) shows what the app really does: it follows that
   lab until the person moves its own switch, and the row says "On with No-code view."
 * The name says what the thing is in plain words, about 40 characters or fewer, no codenames (docs/dev/SIMPLE_FIRST.md). The
@@ -38,6 +39,10 @@ have nowhere to go: a short list of groups is what makes the page easy to scan.
 * The full sentence adds what the short line leaves out: how you use it, and above all what it keeps, sends, reads, runs or costs.
   One to three short sentences, about 220 characters, 320 when it needs them (`labs.ui.test.ts`). A word worth finding that no longer fits
   goes in `ui/shell/src/state/labMoreWords.ts`.
+
+* A lab that took the place of older switches names their keys in `was` (Reader extras, Check your website). It reads on while any of
+  them is on, until the person moves it, and the app reads them the same way (`apps/browser/src/core/joinedSwitches.ts`). The new key
+  has no default in the manifest, and the old keys stay there so that what a person had set still counts.
 
 ## The switch for all of Labs
 
@@ -63,11 +68,29 @@ have nowhere to go: a short list of groups is what makes the page easy to scan.
 * A long group is split into a few named parts (`state/labShelves.ts`): Canvas, Builder, Creative, Agent, Files, Notes, Schedule, Browser,
   Reader and Editor today. A lab with no part shows last, under More. Give a group parts when it passes fifteen labs, and give a new lab in one
   of these groups its part in the same change. A test speaks up when a long group has no parts, or when More holds more than six.
-* **Sets** (`state/labSets.ts`, drawn by `pages/settings/LabSet.tsx`) are labs that belong together but live in several apps: today two.
-  Coding is ten in Terminal, Editor and Files. Team is ten in Notes, Files, Editor, Reader and Schedule, and shows only while the place in front
-  has somebody else in it (`shared` on the set). A set's row says what it gives and how many are on, turns all on or all off with one
-  Undo, and opens to the ordinary rows. It has no switch of its own: its rows are the page's own, a turn goes through the page's own
-  queue, and each lab keeps its place in its app's group, where links go. A lab whose app is not here is left out, and the row says so.
+* **Sets** (`state/labSets.ts`, drawn by `pages/settings/LabSet.tsx`) are labs that belong together but live in several apps, named by
+  the job a person does with them:
+
+  | Set | What is in it | Apps |
+  | --- | --- | --- |
+  | Papers and files | see files, photos to a PDF, arrange pages, fill in and sign, look inside a zip, pictures ready to send, clear out copies | Files, Reader |
+  | Pages on the web | translate, compare, what's playing, dark websites, cookie notices | Browser |
+  | Plan my day | plan today, fit my tasks, start what you planned, sites that wait, wrap up the day | Board, Schedule, Focus, Dashboard |
+  | Notes and lists | templates, lists you keep, pictures, ask a table, ask your notes, reword | Notes |
+  | Team | write a note together, comments, reading marks, shared files, everyone's day | Notes, Files, Editor, Reader, Schedule |
+  | Coding | run, find the error, run again, review, commit | Terminal, Editor, Files |
+
+  * Each is one short row: its name, what it gives, how many are on, and one button. The button turns on what is off; once all are on it
+    turns them off. A set that is partly on is turned off from inside. Each has one Undo. Pressing the name opens the ordinary rows.
+  * A set takes labs that are finished, that work as soon as they are on, and that no other set has. Three need an AI model; without one
+    they say so when they are used and send nothing.
+  * One press turns on several things, so the set's own line says what sends words to a model (Translate a page, Ask your notes, Reword) and
+    what presses something on a website by itself (Say no to cookie notices). A test reads the labs' sentences for this.
+  * Team shows only while the place in front has somebody else in it (`shared` on the set), so Settings search does not list it.
+  * Six sets at most, the rows of one card. A set never has an app's name: the app's group is on the same page.
+  * It has no switch of its own: its rows are the page's own, a turn goes through the page's own queue, and each lab keeps its place in its
+    app's group, where links go. A lab whose app is not here is left out, and the row says so.
+  * Settings search, the find field and the command bar find a set by its name and the few everyday words in its `words`.
 * **Find a switch** looks through names, the older words Settings search knows, the group, where the lab shows, and the sentence.
   Every word has to match. Closer matches come first. Escape clears it.
 * The **Turned on** chip keeps only the switches that are on. One turned off while the filter is pressed stays in sight.
@@ -78,7 +101,7 @@ have nowhere to go: a short list of groups is what makes the page easy to scan.
 * An app's own page in the Library links to its group here.
 * Settings search finds a group by name ("Canvas experiments") and opens it (`LAB_GROUP_WORDS` in `state/labPlaces.ts`).
 * The command bar finds a lab by name and opens its switch here (`frame/labsPalette.ts`): three rows at most, from three letters on.
-  It never turns the switch.
+  It never turns the switch. A set comes before the labs.
 * **New** keeps only the labs that arrived with a newer Mini, for two weeks from the first visit that shows them. The days are in
   this device's localStorage (`labsNew.ts`). On the very first visit nothing is new, and the chip is not there.
 * Turning on a lab that lives in an app offers to open that app. A lab that is on but waits on another (`alsoNeeds`) offers to

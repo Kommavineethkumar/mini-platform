@@ -6,7 +6,7 @@ import { type Recipe, type RecipeInput, KEY } from "../core";
 import { type Offer, type Suggestion, personName } from "../suggestions";
 import { type TeamAsk, askedFor } from "../teamAsks";
 import type { NewResult, TeamResult } from "../teamResults";
-import type { Cover, CoverOffer, Times } from "../teamCover";
+import type { Cover, CoverOffer, CoverWord, Times } from "../teamCover";
 import type { TeamRunner } from "../teamRuns";
 import { type DealtWith, keepDealt, readDealt } from "../teamReady";
 import { type TeamLink, type TeamLinks, type TeamRecipe, type TeamRecipes, keepTold, openTeamRecipes, readLinks, readTold, recipeDigest, teamKey } from "../teamRecipes";
@@ -67,6 +67,7 @@ export interface Team {
   skipsOwn(c: Cover): Promise<void>;
   stopCover(c: Cover): Promise<void>;
   coverFor(c: Cover): Promise<void>;
+  tellCover(c: Cover, word: CoverWord): Promise<void>;
   stopCovering(c: Pick<Cover, "item" | "person">): Promise<void>;
   /** Ask the team for what goes in one input of a recipe, in place of the person's own `instead`. */
   ask(recipe: Recipe, input: RecipeInput, text: string, instead: readonly TeamAsk[]): Promise<void>;
@@ -102,7 +103,7 @@ export function useTeam(recipes: readonly Recipe[] | null): Team | null {
     let live = true;
     let room: TeamRecipes | null = null;
     let off = () => {};
-    openTeamRecipes(mini.collab, (words, item) => mini.shared?.did?.(words, item)).then((r) => {
+    openTeamRecipes(mini.collab, (words, item) => mini.shared?.did?.(words, item), (key) => mini.shared?.gone?.(key)).then((r) => {
       if (!live) { r?.close(); return; }
       room = r;
       if (r) off = r.onChange(() => setVersion((n) => n + 1));
@@ -182,6 +183,7 @@ export function useTeam(recipes: readonly Recipe[] | null): Team | null {
     skipsOwn: async (c) => ready().skipsOwn(c),
     stopCover: async (c) => ready().stopCover(c),
     coverFor: async (c) => ready().coverFor(c),
+    tellCover: async (c, word) => ready().tellCover(c, word),
     stopCovering: async (c) => ready().stopCovering(c),
     ask: async (recipe, input, text, instead) => ready().ask(text, askedFor(recipe, input), instead.map((a) => a.key)),
     stopAsking: async (a) => ready().stopAsking(a.key),

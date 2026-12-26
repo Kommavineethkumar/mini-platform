@@ -291,6 +291,10 @@ describe("a time to do it together", () => {
     const first = (hour: number, minute: number) => { const d = new Date(firstTime(new Date(2026, 11, 24, hour, minute).getTime())); return [d.getDate(), d.getHours(), d.getMinutes()]; };
     expect([first(9, 0), first(9, 40), first(20, 10), first(21, 0), first(23, 45), first(2, 0)]).toEqual([[24, 10, 0], [24, 11, 0], [24, 21, 0], [25, 9, 0], [25, 9, 0], [24, 9, 0]]);
   });
+  it("starts the dialog the next morning when the next full hour is midnight, also over a year's end", () => {
+    const first = (month: number, date: number, hour: number, minute: number) => { const d = new Date(firstTime(new Date(2026, month, date, hour, minute).getTime())); return [d.getFullYear(), d.getMonth() + 1, d.getDate(), d.getHours()]; };
+    expect([first(11, 24, 22, 29), first(11, 24, 22, 30), first(11, 24, 23, 29), first(11, 31, 23, 0)]).toEqual([[2026, 12, 25, 9], [2026, 12, 25, 9], [2026, 12, 25, 9], [2027, 1, 1, 9]]);
+  });
   it("stands in the list while it needs an answer or is near, before a cheer", () => {
     const note = (...more: RoomEntry[]) => noteWith(see(m("a", "me", [0]), c("a", "me", "cy"), ...more), TODAY, NOW).replace(/\s?[AP]M/, "");
     expect(note(t("a", "ben", at))).toBe("ben suggests doing it together today at 5:00");

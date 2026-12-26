@@ -133,6 +133,41 @@ describe("while the meeting runs", () => {
     expect(came()).toEqual(["What came of it: On Monday · You"]);
   });
 
+  it("keeps what is being written when somebody removes what it is about", async () => {
+    lab.talk.rows = [point(1, {}, ben), point(2)];
+    await start();
+    await openEvent();
+    await press("What came of “Point 1”?");
+    await fill(line(), "On Mon");
+    await theirs([{ op: "del", id: pid(1, ben) }]);
+    // As a decision of its own, still open to be finished.
+    expect(line().value).toBe("On Mon");
+    expect(document.activeElement).toBe(line());
+    expect(talk().textContent).toContain("was removed");
+    await fill(line(), "On Monday");
+    await keyDown("Enter");
+    expect(lab.talk.rows.map((r) => (r.value as { text?: string }).text)).toContain("On Monday");
+
+    const field = () => document.querySelector<HTMLInputElement>('.talk [aria-label="Your point"]');
+    await menu("More for “Point 2”", "Edit");
+    await fill(need(field(), "the point"), "My better words");
+    await theirs([{ op: "del", id: pid(2) }]);
+    expect(document.querySelector<HTMLTextAreaElement>(".talk textarea")?.value).toBe("My better words");
+  });
+
+  it("keeps a next step that is being changed when somebody removes it", async () => {
+    lab.talk.rows = [step(1)];
+    await start();
+    await openEvent();
+    await menu("More for “Step 1”", "Edit");
+    await fill(next(), "Call the printer today");
+    await theirs([{ op: "del", id: sid(1) }]);
+    expect(next().value).toBe("Call the printer today");
+    expect(document.activeElement).toBe(next());
+    await keyDown("Enter");
+    expect(steps()[0]).toContain("Call the printer today");
+  });
+
   it("takes an outcome away, and back", async () => {
     lab.talk.rows = [point(1), tick(1), outcome(1, {}, ben)];
     await start();

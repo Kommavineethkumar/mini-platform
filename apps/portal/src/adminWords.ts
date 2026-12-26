@@ -4,6 +4,7 @@
 import { ago } from "@mini/kit";
 import { auditTargetLabel } from "./csv";
 import { fmtTime } from "./util";
+import type { SectionId } from "./perms";
 import type { AuditRow } from "./types";
 
 const NOUN: Record<string, string> = {
@@ -36,7 +37,7 @@ const MORE_VERB: Record<string, string> = {
 };
 /** Actions whose noun and verb do not read as a sentence. */
 const WHOLE: Record<string, string> = {
-  "agent_request.create": "Asked for approval", "board.template.apply": "Applied a board template", "invite.accept": "Accepted an invitation", "invite.create": "Invited someone",
+  "agent_request.create": "Asked for approval", "board.template.apply": "Applied a board template", "invite.accept": "Accepted an invitation", "invite.create": "Invited someone", "invite.revoke": "Took back an invitation",
   "listing.request": "Asked to list an app", "member.auto_join": "Joined the organisation", "member.role": "Changed a role",
   "member.reports": "Changed a reporting line", "policy.draft": "Saved a policy draft", "project.members": "Changed project members",
   "project.access_request": "Asked to join a project", "task.work": "Worked on a task", "task.reaction": "Reacted to a comment",
@@ -97,11 +98,36 @@ export function auditSentence(who: string, action: string, about = ""): string {
   return `${what}${about ? `: ${about.replace(/[.\s]+$/, "")}` : ""}.`;
 }
 
-/** The workspace or project an event happened in, by name, or "" when the row does not say or already names it. */
-export function auditWhere(r: Pick<AuditRow, "targetKind" | "detail">, known: AuditNames, about = ""): string {
+/** Where in Portal something has a page of its own: a section and what it opens there. */
+export interface AuditPlace { section: SectionId; params: Record<string, string> }
+export interface AuditSpot { name: string; to?: AuditPlace }
+const placeOf = (kind: string, id: string): AuditPlace | undefined => {
+  const own = bareId(id);
+  if (kind === "workspace") return { section: "adminws", params: { workspace: own } };
+  if (kind === "project") return { section: "projects", params: { project: own } };
+  if (kind === "user") return { section: "people", params: { person: own } };
+  if (kind === "agent_request") return { section: "approvals", params: { id } };
+  if (kind === "joint_run") return { section: "jointruns", params: { jointRun: id } };
+  if (kind === "snapshot") return { section: "shared", params: { tab: "snapshots", snapshot: id } };
+  return undefined;
+};
+
+/** The workspace and the project an event happened in, by name: none that the row does not say or already names. */
+export function auditWhere(r: Pick<AuditRow, "targetKind" | "detail">, known: AuditNames, about = ""): AuditSpot[] {
   const d = r.detail ?? {};
-  const names = [["workspace", d.workspaceId], ["project", d.projectId]].map(([kind, id]) => (typeof id === "string" && kind !== r.targetKind ? known(String(kind), id) : ""));
-  return names.filter((n) => n && !about.includes(n)).join(" · ");
+  return [["workspace", d.workspaceId], ["project", d.projectId]].flatMap(([kind, id]) => {
+    const name = typeof id === "string" && kind !== r.targetKind ? known(String(kind), id) : "";
+    return name && !about.includes(name) ? [{ name, to: placeOf(String(kind), String(id)) }] : [];
+  });
+}
+
+/** The thing an event was about, when it has a page to open: a person, workspace or project still here, an approval, a shared page or a run. */
+export function auditThing(r: AuditRow, known: AuditNames): AuditSpot | undefined {
+  if (/\.(delete|remove)$/.test(r.action)) return undefined;
+  const named = r.targetKind === "user" || r.targetKind === "workspace" || r.targetKind === "project";
+  const name = named ? known(r.targetKind, r.targetId) : auditTargetLabel(r) || kindWords(r.targetKind);
+  const to = placeOf(r.targetKind, r.targetId);
+  return name && to ? { name, to } : undefined;
 }
 
 /** True for the first word of a recorded action, or a recorded kind of target, that these pages have words for ("member", "device"). */
@@ -115,6 +141,8 @@ const KIND: Record<string, string> = {
   collab: "Shared space", snapshot: "Page", org: "Organisation", idp: "Sign-in groups", sso: "Single sign-on", appconfig: "App settings", blocked_decision: "Waiting decision",
   boundary_release: "Release to another team", research_packet: "Pack of pages", kit: "Workspace kit", joint_run: "Run with partners", portal: "Server", bot_member: "Bot", gateway: "AI budgets", compute_pool: "Shared computers",
 };
+
+const kindWords = (kind: string): string => KIND[kind] ?? sentence(kind.replace(/_/g, " "));
 
 /** The app an activity row names by its package id alone, or "": what the catalog is asked the name of. */
 export function auditPackage(r: Pick<AuditRow, "targetKind" | "targetId" | "detail">): string {
@@ -132,23 +160,26 @@ export function auditAbout(r: AuditRow, appName: (id: string) => string = (id) =
   // An app that only `appId` names may be one of Mini's own, which no catalog lists: its id is nobody's name for it.
   const label = auditTargetLabel(r) || [called === d.appId ? "" : called, d.version ?? d.toVersion].filter((v) => typeof v === "string" && v).join(" ");
   if (label) return label;
+  if (r.targetKind === "webhook" && (d.description || d.url)) return String(d.description || d.url);
   const name = known(r.targetKind, r.targetId);
   const person = r.targetKind !== "user" && typeof d.userId === "string" ? known("user", d.userId) : "";
   if (r.targetKind === "device" && person) return `${person}’s device`;
   // Adding someone to a workspace or project is about both of them.
   if (name) return person ? `${person} · ${name}` : name;
-  return KIND[r.targetKind] ?? sentence(r.targetKind.replace(/_/g, " "));
+  return kindWords(r.targetKind);
 }
 
 const bareId = (id: string): string => id.slice(id.lastIndexOf("/") + 1);
 const isSelf = (r: AuditRow, id: unknown): boolean => r.actorKind === "user" && !!r.actorUserId && typeof id === "string" && bareId(id) === bareId(r.actorUserId);
 
 /** What an activity row was about, for the row itself, where Who already names the person: "" when they acted on their own
- *  account, and only the workspace or project when they added themselves to it. */
+ *  account, or when it would only repeat the action's own words, and only the workspace or project when they added themselves to it. */
 export function auditBeyond(r: AuditRow, appName?: (id: string) => string, known: AuditNames = () => ""): string {
   if (r.targetKind === "user" && isSelf(r, r.targetId)) return "";
   // Their own id names nobody new, wherever in the row it was recorded.
-  return auditAbout(r, appName, (kind, id) => (kind === "user" && isSelf(r, id) ? "" : known(kind, id)));
+  const about = auditAbout(r, appName, (kind, id) => (kind === "user" && isSelf(r, id) ? "" : known(kind, id)));
+  // "Tested a webhook: Webhook" says one thing twice.
+  return about === kindWords(r.targetKind) && auditWords(r.action).toLowerCase().includes(about.toLowerCase()) ? "" : about;
 }
 
 /** The person an activity row was done to, and what else the row names ("Kofi", "Design"), or undefined when it was not

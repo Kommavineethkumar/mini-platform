@@ -1,5 +1,6 @@
 // Quick reactions (Labs, cheer.ts): the small row of six reactions that opens at your pointer when you press E, and the
 // reactions that float up from people's pointers on the board. Both live in the stage, over the board.
+import { useLeaving } from "@mini/kit";
 import type { JSX } from "preact";
 import { useEffect, useImperativeHandle, useRef, useState } from "preact/hooks";
 import { CHEERS, cheerKey, newBursts, type Burst } from "./cheer";
@@ -21,7 +22,7 @@ export function CheerPicker({ handle, canvasRef, send }: {
   send: (r: number, at: Pt) => void;
 }): JSX.Element | null {
   const [at, setAt] = useState<Pt | null>(null);
-  const pointer = useRef<Pt | null>(null), row = useRef<HTMLDivElement | null>(null);
+  const pointer = useRef<Pt | null>(null), row = useRef<HTMLDivElement | null>(null), leaves = useLeaving(row);
   useEffect(() => {
     const el = canvasRef.current;
     if (!el) return;
@@ -58,7 +59,7 @@ export function CheerPicker({ handle, canvasRef, send }: {
     }
   };
   return (
-    <div ref={row} class="cheer-picker" role="toolbar" aria-label="Quick reactions" style={{ left: at.x, top: at.y }} onKeyDown={onKeyDown}>
+    <div ref={leaves} class="cheer-picker" role="toolbar" aria-label="Quick reactions" style={{ left: at.x, top: at.y }} onKeyDown={onKeyDown}>
       {CHEERS.map((c, i) => (
         <button key={c.label} type="button" class="cheer-pick" aria-label={`${c.label} (${i + 1})`} title={`${c.label} (${i + 1})`} onClick={() => pick(i)}>
           <span aria-hidden="true">{c.glyph}</span>

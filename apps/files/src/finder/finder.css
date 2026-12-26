@@ -11,6 +11,7 @@
 .finder-chip { display: inline-flex; min-width: 0; max-width: 100%; }
 /* A filter that is set: the ink of a chosen thing, with its own way out. */
 .chip.mini-chip.finder-on { background: var(--sel); box-shadow: inset 0 0 0 var(--bw) var(--hair2); font-weight: var(--fw-semibold); }
+@media (forced-colors: active) { .chip.mini-chip.finder-on { outline: 2px solid Highlight; outline-offset: -2px; } }
 .finder-n { margin-inline-start: var(--sp-05); color: var(--muted); font-weight: var(--fw-regular); }
 
 /* Before anything is asked. */
@@ -19,8 +20,9 @@
 .finder-hint em { font-style: normal; color: var(--ink2); }
 .finder-body h3 { margin: 0; padding: var(--sp-4) 0 var(--sp-1); font-family: inherit; letter-spacing: inherit; font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--muted); }
 .finder-body ul { margin: 0 calc(-1 * var(--sp-2)); padding: 0; list-style-type: ""; }
+.finder-body li { display: block; } /* as a list item WebKit kept an empty line for its marker above every row */
 .finder-saved { display: flex; align-items: center; border-radius: var(--c-row-r, var(--r-sm)); }
-.finder-pick { display: flex; align-items: center; gap: var(--sp-2); flex: 1; width: 100%; min-width: 0; min-height: 34px; padding: var(--sp-1) var(--sp-2); border: 0; border-radius: var(--c-row-r, var(--r-sm)); background: transparent; color: var(--ink); font: inherit; text-align: start; cursor: pointer; }
+.finder-pick { display: flex; align-items: center; gap: var(--sp-2); flex: 1; width: 100%; min-width: 0; min-height: max(34px, var(--hit-sm)); padding: var(--sp-1) var(--sp-2); border: 0; border-radius: var(--c-row-r, var(--r-sm)); background: transparent; color: var(--ink); font: inherit; text-align: start; cursor: pointer; }
 .finder-pick > svg { flex: none; color: var(--muted); }
 .finder-pick:hover { background: var(--c-row-hov-c, var(--hover)); }
 .finder-pick:focus-visible { background: var(--hover); outline: 2px solid var(--focus-ring); outline-offset: -2px; }

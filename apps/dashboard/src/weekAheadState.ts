@@ -107,7 +107,7 @@ export class WeekAhead {
       }),
       // On a team's board only the person's own tasks are theirs to do; a personal board has nobody to assign to.
       ask(TEAMBOARD_APP, BRIEFING_SOURCES.due.widget, () => store.readOther("teamboard.tasks.list.v1", { limit: TASKS_ASKED, ...(this.personal() ? {} : { assignee: "me" }) })).then((b) => keep({ board: b })),
-      (board ? store.host.actions().then((l) => (l.some((x) => x.id === PICKED) ? store.readOther(PICKED, {}) : null)).catch(() => null) : Promise.resolve(null)).then((picks) => keep({ picks })),
+      (board ? store.host.actions({ ids: [PICKED] }).then((l) => (l.some((x) => x.id === PICKED) ? store.readOther(PICKED, {}) : null)).catch(() => null) : Promise.resolve(null)).then((picks) => keep({ picks })),
     ]);
     if (!current()) return;
     if (this.slow) { clearTimeout(this.slow); this.slow = null; }

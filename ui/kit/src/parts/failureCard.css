@@ -35,12 +35,12 @@
   font-variant-numeric: tabular-nums; letter-spacing: 0; text-transform: none;
   background: var(--danger-wash); color: var(--danger-ink);
 }
+.mini-fail-fact[data-step="2"] .mini-fail-n { background: var(--ok-wash); color: var(--ok-ink); }
+.mini-fail-fact[data-step="3"] .mini-fail-n { background: var(--progress-wash); color: var(--progress-ink); }
 .mini-fail-card[data-tone="warn"] .mini-fail-fact[data-step="1"] .mini-fail-n { background: var(--warn-wash); color: var(--warn-ink); }
 .mini-fail-card[data-tone="info"] .mini-fail-fact[data-step="1"] .mini-fail-n { background: var(--info-wash); color: var(--info-ink); }
 .mini-fail-card[data-tone="ok"] .mini-fail-fact[data-step="1"] .mini-fail-n { background: var(--ok-wash); color: var(--ok-ink); }
 .mini-fail-card[data-tone="blocked"] .mini-fail-fact[data-step="1"] .mini-fail-n { background: var(--wash); color: var(--ink); box-shadow: inset 0 0 0 1px var(--hair2); }
-.mini-fail-fact[data-step="2"] .mini-fail-n { background: var(--ok-wash); color: var(--ok-ink); }
-.mini-fail-fact[data-step="3"] .mini-fail-n { background: var(--progress-wash); color: var(--progress-ink); }
 .mini-fail-card[data-staged="true"] .mini-fail-fact[data-step="3"] .mini-fail-n { background: var(--agent-wash); color: var(--agent-ink); }
 
 /* Pre-mended: the staged diff under the third fact (outside the live part, indented like its sentence), one line per change,

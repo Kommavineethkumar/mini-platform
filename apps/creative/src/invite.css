@@ -62,3 +62,7 @@
   z-index: var(--z-lightbox);
 }
 @media (forced-colors: active) { .creative-hop-ring { display: none; } }
+/* The host alone at the start (AloneLine.tsx): a quiet row under the live bar, words first. */
+.creative-app .alone-line { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); margin: var(--sp-1) var(--sp-3) 0; color: var(--muted); font-size: var(--fs-sm); }
+.creative-app .alone-line p { flex: 0 1 auto; min-width: 0; margin: 0; }
+.creative-app .alone-link { color: var(--ink); overflow-wrap: anywhere; user-select: all; }

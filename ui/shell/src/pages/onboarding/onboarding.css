@@ -223,8 +223,8 @@
 .fif-choices { margin: 0; padding: 0; list-style: none; display: grid; gap: var(--sp-1); }
 .fif-choice { display: flex; gap: var(--sp-2); align-items: flex-start; justify-content: space-between; padding: var(--sp-15) var(--sp-2); border-radius: var(--onb-r-inner); background: var(--ground); font-size: var(--fs-sm); line-height: var(--lh); animation: mini-line-in var(--dur-enter) var(--ease) backwards; }
 .fif-choice .btn { flex: none; }
-.fif-choice.off .fif-text { color: var(--muted); }
 .fif-text { text-wrap: wrap; }
+.fif-choice.off .fif-text { color: var(--muted); }
 .fif-fine { display: block; }
 :root[data-motion="reduced"] .fif-choice, :root[data-motion="reduced"] .fif-sketch { animation-name: mini-fade; }
 
@@ -261,3 +261,10 @@
   :root:not([data-motion="full"]) :is(.shell.setup > .sidebar *, .shell.setup > .sidebar .ctx-btn .t::after) { animation: none; }
   :root:not([data-motion="full"]) .shell.setup > .sidebar { animation-name: mini-fade; }
 }
+
+/* "I have a Mini backup" under the three ways in: quiet, and its words in line with theirs. */
+.onb-backup { margin-top: var(--sp-3); margin-inline-start: calc(-1 * var(--sp-2)); }
+/* The screen after a restore: one column that reads down to its button. The heading only takes the keyboard so it is read out. */
+.onb-restored .onb-hero-title:focus { outline: none; }
+.onb-restored .onb-desc:not(.onb-lede) { margin-top: var(--sp-3); }
+.onb-restored .onb-hello-acts { justify-content: flex-start; margin-top: var(--sp-5); }

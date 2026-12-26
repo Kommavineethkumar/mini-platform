@@ -2,15 +2,17 @@
 // with the recovery key; Mini never stores either. A restore looks inside first, brings back only what is ticked, leaves
 // what is here as it is unless the person asks for the newer copy, and can be undone (RestoreDialog.tsx).
 import { useEffect, useState } from "preact/hooks";
-import { Button, Checkbox, Dialog, ErrorNote, Field, Segmented } from "@mini/kit";
-import { api, type AutoBackupStatus, type RestoreUndoInfo } from "../../api/client";
+import { Button, Checkbox, Dialog, ErrorNote, Field, Icon, Segmented } from "@mini/kit";
+import { api, type AutoBackupStatus, type MissingApp, type RestoreUndoInfo } from "../../api/client";
 import { contexts, eventTaps, switchContext } from "../../state/store";
 import { broughtBackup, takeBackup } from "../../state/broughtBackup";
 import { useAction, useLoad } from "../common/hooks";
 import { ConfirmDialog } from "../common/ui";
 import { Setting, SettingGroup } from "./SettingsUi";
 import { AutoBackupDialog } from "./AutoBackupDialog";
-import { autoBackupLine, BACKUP_HOLDS, BACKUP_LEAVES_OUT, lastBackupLine, needsSecret, olderLeftOutLine, undoLine, undoneLine } from "./backupModel";
+import { KeptCopies } from "./KeptCopies";
+import { autoBackupLine, BACKUP_HOLDS, BACKUP_LEAVES_OUT, lastBackupLine, needsSecret, olderLeftOutLine, picturesNote, undoLine, undoneLine } from "./backupModel";
+import { MissingApps } from "./MissingApps";
 import { RestoreDialog } from "./RestoreDialog";
 import { backupFileName, backupSecretProblem, base64ToBytes, sizeLabel } from "./privacyModel";
 
@@ -31,9 +33,9 @@ export function BackupSection() {
   const st = useLoad(() => api.dpBackupStatus(), []);
   const [open, setOpen] = useState<"make" | "restore" | "undo" | undefined>();
   const [given, setGiven] = useState<File | undefined>();
-  const [done, setDone] = useState<{ text: string; workspaces: { id: string; name: string }[] } | undefined>();
+  const [done, setDone] = useState<{ text: string; workspaces: { id: string; name: string }[]; missing: MissingApp[] } | undefined>();
   const start = (what: "make" | "restore" | "undo") => { setDone(undefined); setOpen(what); };
-  const finish = (text: string, workspaces: { id: string; name: string }[] = []) => { setOpen(undefined); setGiven(undefined); setDone({ text, workspaces }); void st.reload(); };
+  const finish = (text: string, workspaces: { id: string; name: string }[] = [], missing: MissingApp[] = []) => { setOpen(undefined); setGiven(undefined); setDone({ text, workspaces, missing }); void st.reload(); };
   const undo = st.data?.undo;
   // A backup from "Bring something in" opens here.
   const waiting = broughtBackup.value;
@@ -47,6 +49,7 @@ export function BackupSection() {
       <Setting id="backup-restore" title="Restore from a backup" sub="Look inside a backup and choose what comes back. What is here stays, and you can undo it."
         control={<Button onClick={() => start("restore")}>Restore from a backup</Button>} />
       {undo && <Setting id="backup-undo" title="Last restore" sub={undoLine(undo)} control={<Button onClick={() => start("undo")}>Undo the restore</Button>} />}
+      <KeptCopies />
       {done && (
         <div role="status" style={{ fontSize: "var(--fs-sm)", padding: "0 0 var(--sp-3)" }}>
           {done.text}
@@ -55,6 +58,7 @@ export function BackupSection() {
               {done.workspaces.map((w) => <Button key={w.id} size="sm" onClick={() => void switchContext({ workspace: w.id })}>Switch to {switchName(w)}</Button>)}
             </div>
           )}
+          {done.missing.length > 0 && <div style={{ marginTop: "var(--sp-2)" }}><MissingApps missing={done.missing} /></div>}
         </div>
       )}
       {open === "make" && <MakeBackup onClose={() => setOpen(undefined)} onDone={finish} />}
@@ -84,7 +88,7 @@ function AutoBackup({ onChange }: { onChange: () => void }) {
   return (
     <>
       <Setting id="backup-auto" title="Back up automatically"
-        what={s.on && s.problem ? <span role="status">{act.busy ? "Trying again." : s.problem.message}</span> : undefined}
+        what={s.on && s.problem ? <span role="status" style={{ display: "flex", gap: "var(--sp-15)", alignItems: "flex-start" }}>{!act.busy && <span style={{ color: "var(--warn-ink)", display: "flex", paddingTop: "var(--sp-05)" }}><Icon name="warn" size={13} /></span>}<span>{act.busy ? "Trying again." : s.problem.message}</span></span> : undefined}
         sub={<>{autoBackupLine(s, Date.now())}{!s.canChange && " You can set this up in Mini on that computer."}{act.error && <ErrorNote error={act.error} />}</>}
         control={s.canChange ? (
           <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-2)", justifyContent: "flex-end" }}>
@@ -111,17 +115,19 @@ function UndoRestore({ undo, onClose, onDone }: { undo: RestoreUndoInfo; onClose
 function MakeBackup({ onClose, onDone }: { onClose: () => void; onDone: (msg: string) => void }) {
   const [kind, setKind] = useState<SecretKind>("passphrase");
   const [p, setP] = useState(""); const [p2, setP2] = useState(""); const [rk, setRk] = useState("");
-  const [vault, setVault] = useState(true);
+  const [vault, setVault] = useState(true), [pictures, setPictures] = useState(true);
+  // Counted when the window opens; a Mini that does not say has none in its backups.
+  const holds = useLoad(() => api.dpBackupContents().catch(() => undefined), []).data?.pictures;
   const act = useAction();
   const problem = kind === "passphrase" ? backupSecretProblem(p, p2) : rk.trim() ? undefined : "Enter your recovery key.";
   const go = async () => {
     if (problem) return;
-    const r = await act.run(() => api.dpBackup({ ...(kind === "passphrase" ? { passphrase: p } : { recoveryKey: rk }), includeVault: vault }));
+    const r = await act.run(() => api.dpBackup({ ...(kind === "passphrase" ? { passphrase: p } : { recoveryKey: rk }), includeVault: vault, ...(pictures ? {} : { includePictures: false }) }));
     setP(""); setP2(""); setRk("");
     if (!r) return;
     downloadBytes(backupFileName(), base64ToBytes(r.file));
     const older = olderLeftOutLine(r.olderLeftOut);
-    onDone(`Saved ${backupFileName()} (${sizeLabel(r.bytes)}). Keep your ${kind === "passphrase" ? "passphrase" : "recovery key"} safe: without it the backup cannot be opened.${older ? ` ${older}` : ""}`);
+    onDone(`Your backup is ready: ${backupFileName()} (${sizeLabel(r.bytes)}). Check that it is where you save files. Keep your ${kind === "passphrase" ? "passphrase" : "recovery key"} safe: without it the backup cannot be opened.${older ? ` ${older}` : ""}`);
   };
   return (
     <Dialog title="Make a backup" sub="The file is encrypted. Only the passphrase or recovery key you use here opens it." width={520} onClose={onClose}
@@ -137,6 +143,7 @@ function MakeBackup({ onClose, onDone }: { onClose: () => void; onDone: (msg: st
           <Field label="Recovery key" value={rk} onInput={setRk} mono placeholder="XXXX-XXXX-XXXX-..." onEnter={() => void go()} autoFocus hint="The key from your saved sheet. Capitals, dashes and spaces do not matter." />
         )}
         <Checkbox checked={vault} onChange={setVault} label="Include my vault (passwords, one-time codes, API keys)" sub="They stay encrypted inside the file." />
+        {holds && holds.count > 0 && <Checkbox checked={pictures} onChange={setPictures} label="Include the pictures in your notes" sub={picturesNote(holds)} />}
         <div class="muted" style={{ fontSize: "var(--fs-sm)", lineHeight: "var(--lh)" }}><b>Not in the file:</b> {BACKUP_LEAVES_OUT}</div>
         <ErrorNote error={act.error} />
       </div>

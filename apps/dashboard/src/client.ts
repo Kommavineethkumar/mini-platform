@@ -1,5 +1,6 @@
 // The Dashboard's view of the host, as one typed interface. The real implementation talks HTTP with the app token and the
 // SDK; tests use a fake with the same shape. Everything the person could read as an error is turned into plain words here.
+import type { ActionsWanted } from "@mini/sdk";
 import { widgetOptionProblems, type Context, type WidgetOption } from "@mini/types";
 import type { ActionDef, JsonSchema, Size, WidgetDecl } from "./core/types";
 import { MIN_REFRESH, SIZES } from "./core/types";
@@ -27,8 +28,8 @@ export interface WidgetList { decls: WidgetDecl[]; source: "widgets" | "apps" | 
 export type RequestsResult = { ok: true; requests: PendingRequest[] } | { ok: false; reason: "forbidden" | "error"; message: string };
 export interface AppSummary { count: number | null; apps: { id: string; name: string }[]; sessions: number | null; source: "apps" | "actions" }
 export interface HostWidget { status: "loading" | "ok" | "stale" | "error" | "paused" | "off"; data: unknown; updatedAt?: number | null; reason?: string; error?: string }
-/** `beside`: stand next to what was just opened, in a pane added for it, never in its place. `context`: another place the person has, like a project of this workspace; the shell goes there first. */
-export interface OpenArgs { app: string; view?: string; params?: unknown; slot?: string; beside?: boolean; context?: Context }
+/** `context`: another place the person has, like a project of this workspace; the shell goes there first. */
+export interface OpenArgs { app: string; view?: string; params?: unknown; slot?: string; context?: Context }
 
 /** Schedule's day with titles. Only `readDay` reads it. */
 export const DAY_ACTION = "schedule.day.v1";
@@ -36,6 +37,8 @@ export const DAY_ACTION = "schedule.day.v1";
 export const HOURS_ACTION = "schedule.hours.read.v1";
 /** The time the person set aside for tasks, named after them. Only `readBlocks` reads it. */
 export const BLOCKS_ACTION = "schedule.blocks.list.v1";
+/** What was decided in the person's team meetings, and their own next steps. Only `readOutcomes` reads it. */
+export const OUTCOMES_ACTION = "schedule.meetings.outcomes.v1";
 /** What became of a hand-off: `none` means no app here takes it, `cancelled` that the person closed the chooser. */
 export interface SentIntent { ok: boolean; status: string; handler?: string | null; /** What the action of the app that took it answered. */ output?: unknown; message?: string }
 /** `onPending`: Mini asks the person first. `onAllowed`: they said yes. `signal`: stop waiting for them. */
@@ -43,7 +46,8 @@ export interface PressOptions { onPending?: () => void; onAllowed?: () => void; 
 
 export interface HostApi {
   widgets(): Promise<WidgetList>;
-  actions(): Promise<ActionDef[]>;
+  /** The actions here. All of them is a couple of megabytes: whoever knows which it looks for names them in `only`. */
+  actions(only?: ActionsWanted): Promise<ActionDef[]>;
   /** Run an action to draw a widget. A `none` action that needs a decision is reported, never waited for. `at`: in another place the person has; the host refuses one they do not. */
   invokeRead(action: string, input: unknown, at?: Context): Promise<unknown>;
   /**
@@ -56,6 +60,8 @@ export interface HostApi {
   readHours?(input: unknown): Promise<unknown>;
   /** The time set aside for tasks and for focus, for "The week ahead" and with the same care: no tile may read it. Null when Schedule cannot say. */
   readBlocks?(input: unknown): Promise<unknown>;
+  /** What came of the person's team meetings on some days, for "Your week in review" and with the same care. Null when Schedule cannot say. */
+  readOutcomes?(input: unknown): Promise<unknown>;
   /** Run an action because the person pressed a button: waits for approvals. `o`: told while Mini asks them first, and a way to stop waiting. */
   invokePerson(action: string, input: unknown, o?: PressOptions): Promise<unknown>;
   /** What the host's widget runtime (AK19) knows of an app widget: runs it when due, applies its budgets, and says if it is stale, paused or off. */
@@ -82,6 +88,9 @@ export interface HostApi {
   orgConfig?(): Promise<{ values: Record<string, unknown>; stale?: boolean } | null>;
 }
 
+/** What the network library said comes after the host's colon ("Could not reach the portal: io: ..."); it says nothing to a person. */
+export const withoutTail = (msg: string): string => msg.replace(/^(Could not reach the portal): .*$/s, "$1. Check your connection, then try again.");
+
 /** What went wrong, in words a person can act on. */
 export function explain(e: unknown, what = "That"): string {
   const code = (e as { code?: string })?.code;
@@ -96,12 +105,15 @@ export function explain(e: unknown, what = "That"): string {
     case "capability_not_declared": return "Dashboard is not allowed to do that. Allow it in the app's settings.";
     case "forbidden": return msg && msg !== "forbidden" ? msg : "Dashboard is not allowed to do that.";
     case "not_found": return "That is no longer there. The app may have been removed.";
-    case "worker_error":
-    case "upstream_error": return msg;
+    case "worker_error": return msg;
+    case "upstream_error": return withoutTail(msg);
     case "unsupported_role": return "That is not available on this Mini.";
     default: return msg || "Something went wrong. Try again.";
   }
 }
+
+/** Why an app's widget could not be read, when Mini has what it showed before. Short: a tile's line has some forty letters, and how old it is stands after it. */
+export const whyNotRead = (error: string | undefined): string => (/^Sign in again\b/.test(error ?? "") ? "You are signed out" : /^Could not reach the portal\b/.test(error ?? "") ? "Could not reach the portal" : "Couldn't refresh");
 
 export const asDashError = (e: unknown): DashError => (e instanceof DashError ? e : new DashError((e as { code?: string })?.code ?? "internal", explain(e)));
 

@@ -2,6 +2,7 @@
 // Typing never asks another workspace anything (P8): only a press on this row does, once, for the words as they stand. What it finds
 // takes the row's place, under each workspace's name, and goes when the words or the workspace change. The asking and the check
 // before a page opens are state/elsewhereSearch.ts; nothing found here is kept, not even as something opened lately.
+import { headOf } from "../../state/headOf";
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { sameContext } from "../../state/contextSwitch";
 import { api } from "../../api/client";
@@ -27,7 +28,7 @@ export const isElsewhere = (it: PaletteItem | undefined): boolean => !!it && (it
 export const isElsewhereGroup = (g: PaletteGroup): g is ElsewhereGroup => !!g.key?.startsWith(GROUP_PREFIX);
 const foundIn = (it: PaletteItem | undefined): Found | null => (it?.id.startsWith(HIT_PREFIX) ? (it.data as Found) : null);
 
-const cut = (s: string) => { const t = s.replace(/\s+/g, " ").trim(); return t.length > 40 ? `${t.slice(0, 39).trimEnd()}…` : t; };
+const cut = (s: string) => { const t = s.replace(/\s+/g, " ").trim(); return t.length > 40 ? `${headOf(t, 39).trimEnd()}…` : t; };
 const HOW: Record<PageHit["kind"], { word: string; icon: string }> = { tab: { word: "Open", icon: "globe" }, bookmark: { word: "Bookmarked", icon: "bookmark" }, history: { word: "Visited", icon: "history" } };
 const list = (names: readonly string[]) => (names.length < 2 ? names[0] ?? "" : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`);
 
@@ -76,7 +77,7 @@ async function goThere({ hit }: Found): Promise<void> {
 async function openHere({ hit }: Found, onStage: () => void): Promise<void> {
   const url = addressForHere(hit), from = lookPlaces.peek().find((p) => p.context.workspace === hit.workspace);
   if (!url || !from) return;
-  if (!(await readMayLeave(from.context))) { toast("That page's organization keeps its pages in its own workspaces.", { icon: "warn" }); return; }
+  if (!(await readMayLeave(from.context))) { toast("That page's organisation keeps its pages in its own workspaces.", { icon: "warn" }); return; }
   openView({ appId: BROWSER_APP, params: { url, historyProfile: null } });
   onStage(); focusFrontView();
 }

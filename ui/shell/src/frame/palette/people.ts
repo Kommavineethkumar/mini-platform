@@ -1,6 +1,7 @@
 // A teammate, someone from Keep in touch or one of your own contacts (People), as a row of the launcher: what Return does with them, the Actions menu, where the rows
 // stand in the list, and what the words "tasks for Sam", "message Sam", "call Sam" and "task for Sam: send budget" become.
 // Pure: usePeople.ts holds the answers and does what is picked here.
+import * as MINI from "@mini/types/appIds";
 import type { ActionInfo } from "@mini/types";
 import type { CrossHit } from "../../state/crossSearch";
 import { parseQuickAdd, type DateOrder, type QuickTask } from "../../state/quickAdd";
@@ -25,13 +26,17 @@ export type PersonDo =
   /** The same from the person's own contacts: copied, or a new email to them opened. */
   | { do: "reach"; field: "phone" | "email"; id: string; write?: true }
   | { do: "join"; hit: CrossHit }
-  | { do: "goto" | "follow"; id: string };
+  | { do: "goto" | "follow"; id: string }
+  /** Opens "Meet your team" at them. */
+  | { do: "about"; id: string };
 export interface PersonVerb { id: string; title: string; icon: string; /** For the foot, in small letters. */ short: string; does: PersonDo }
 
 export interface PeopleHave {
   actions: readonly Pick<ActionInfo, "id" | "sideEffect">[];
   /** The Portal is here to write in. */
   portal: boolean;
+  /** What this teammate wrote about what they do, for "Meet your team" to open at; null when they wrote nothing. */
+  about?: (id: string) => { does?: string } | null;
   /** Is something known that this teammate did here, for "from Sam" (byTeam.ts) to list. */
   did?: (id: string) => boolean;
   /** The floating launcher sees no other window, so it cannot go where someone is. */
@@ -55,6 +60,7 @@ export function personVerbs(r: PersonRow, t: Together | null, h: PeopleHave): Pe
   if (team && has(h, TASKS_LIST)) out.push({ id: "tasks", title: "See their tasks", icon: "kanban", short: "see their tasks", does: { do: "fill", text: `tasks for ${p.name}` } });
   if (team && h.did?.(p.id)) out.push({ id: "did", title: "See what they shared and changed", icon: "users", short: "see their items", does: { do: "fill", text: `from ${p.name}` } });
   if (team && has(h, TASK_CREATE)) out.push({ id: "assign", title: `Give ${first(p.name)} a task`, icon: "plus", short: "write the task", does: { do: "fill", text: `task for ${p.name}: ` } });
+  if (team && !h.standalone && h.about?.(p.id)) out.push({ id: "about", title: `About ${first(p.name)}`, icon: "user", short: "read about them", does: { do: "about", id: p.id } });
   if (has(h, EVENT_CREATE)) out.push({ id: "plan", title: "Plan a call with them", icon: "cal", short: "plan a call", does: { do: "fill", text: `call with ${p.name} ` } });
   if (!h.standalone && p.at) out.push({ id: "goto", title: `Go to ${p.at}`, icon: "right", short: "go to it", does: { do: "goto", id: p.id } }, { id: "follow", title: `Follow ${first(p.name)}`, icon: "users", short: "follow them", does: { do: "follow", id: p.id } });
   if (p.email) out.push({ id: "email", title: "Copy their email", icon: "copy", short: "copy it", does: { do: "copy", text: p.email, said: `Copied ${first(p.name)}’s email.` } });
@@ -91,7 +97,8 @@ export function personItem(r: PersonRow, t: Together | null, h: PeopleHave): Pal
     // Said once the answer is here, so the row does not change its mind under a press.
     if (v?.id === "message" && t) return row(`Message ${p.name}`, "No call together now, so write to them");
   }
-  return row(p.name, p.state);
+  // What they do stands beside how things are with them: their own "About …" row is not listed then.
+  return row(p.name, [p.state, v && !h.standalone && p.from === "team" ? h.about?.(p.id)?.does : undefined].filter(Boolean).join(" · "));
 }
 
 /** "task for Sam: send budget by friday", as rows that make it; each asks first, as every task others can see does. */
@@ -104,7 +111,7 @@ export function taskFor(m: Named | null, actions: readonly ActionInfo[], now: nu
 }
 
 /** The apps that hold people, and the rows of the same person among the things found in those apps. */
-export const KEPT_APP = "dev.mini.keepintouch", CONTACTS_APP = "dev.mini.people";
+export const KEPT_APP = MINI.keepintouch, CONTACTS_APP = MINI.people;
 const inTheirApp = (p: FoundPerson): string[] => [...(p.from === "kept" || p.kept ? [`thing:${KEPT_APP}:${p.kept ?? p.id}`] : []), ...(p.card ? [`thing:${CONTACTS_APP}:${p.card.id}`] : [])];
 
 const taskItem = (h: CrossHit): PaletteItem => ({ id: h.id, kind: "task", title: h.title, sub: h.sub, icon: "kanban", data: h });
@@ -114,12 +121,12 @@ const LAST: ReadonlySet<string> = new Set(["verb", "agent", "web"]);
 /**
  * Puts the people in the list. One named in full stands under whatever else is called exactly that; a beginning of a name stands
  * under everything it names as well ("ca" is Canvas before it is Cara). Words that ask for something of a person lead. The shell's
- * own "Go to …" and "Follow …" for the same people are in their Actions menu then, so they are not listed twice, nor are the rows
+ * own "Go to …", "Follow …" and "About …" for the same people are in their Actions menu then, so they are not listed twice, nor are the rows
  * that Keep in touch and People give of the same people among their own things (picker/appThings.ts).
  */
-export function placePeople(groups: PaletteGroup[], m: Named | null, items: readonly PaletteItem[], tasks: Together["tasks"] | null, typed: string, keep = 0): PaletteGroup[] {
+export function placePeople(groups: PaletteGroup[], m: Named | null, items: readonly PaletteItem[], tasks: Together["tasks"] | null, typed: string, keep = 0, about?: PeopleHave["about"]): PaletteGroup[] {
   if (!m || !items.length) return groups;
-  const twice = new Set(m.people.flatMap(({ p }) => [`command:people.go:${p.id}`, `command:people.follow:${p.id}`, ...inTheirApp(p)]));
+  const twice = new Set(m.people.flatMap(({ p }) => [`command:people.go:${p.id}`, `command:people.follow:${p.id}`, ...(p.from === "team" && about?.(p.id) ? [`command:starter.mate:${p.id}`] : []), ...inTheirApp(p)]));
   const theirs = tasks?.hits.map(taskItem) ?? [];
   for (const t of theirs) twice.add(t.id);
   const rest = groups.map((g) => (g.items.some((i) => twice.has(i.id)) ? { ...g, items: g.items.filter((i) => !twice.has(i.id)) } : g)).filter((g) => g.items.length);

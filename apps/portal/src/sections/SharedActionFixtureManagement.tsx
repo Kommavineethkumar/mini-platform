@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Button, Dialog, Select } from "@mini/kit";
+import { Failed } from "../kitx";
 import { mini, toPortalError } from "../host";
 import { getAccount, sharedActionFixtures, withFreshPortalReads, type SharedActionManaged, type SharedActionManagement, type SharedActionPreview } from "../portal";
 
@@ -90,7 +91,7 @@ export function SharedActionFixtureManagement({ account, workspace, workspaceNam
     <p>Sharing lets the receiving workspace review one version. It grants no execution permission.</p>
     {busy && <p role="status">Checking Portal…</p>}
     {notice && <p role="status">{notice}</p>}
-    {error && <p role="alert">{error}</p>}
+    <Failed error={error} />
     {review && contract ? <section aria-label="Review sharing change">
       <h4>{review.action === "publish" ? "Share" : "Retire"} version {review.row.reference.revision}</h4>
       <p>Receiving workspace: <strong>{review.audience.name ?? "Removed workspace"}</strong>{review.audience.slug ? ` (${review.audience.slug})` : ""}</p>

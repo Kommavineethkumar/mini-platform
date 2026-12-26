@@ -51,9 +51,9 @@ export function loadLauncherSettings(alone = false): Promise<void> {
 const put = (make: (before: LauncherSettings) => LauncherSettings | string): Promise<string | null> => inTurn(async () => {
   let before: LauncherSettings;
   try { before = (await stored()) ?? launcherSettings.peek(); }
-  catch { return "Mini could not read your launcher's settings, so it changed nothing. Try again."; }
+  catch { return "Mini could not read your command bar's settings, so it changed nothing. Try again."; }
   const next = make(before);
-  if (typeof next === "string") return `${next[0]!.toUpperCase()}${next.slice(1)}.`;
+  if (typeof next === "string") return `${next[0].toUpperCase()}${next.slice(1)}.`;
   launcherSettings.value = next;
   replacePalettePins(next.pins);
   try { await save(next); known = true; return null; }

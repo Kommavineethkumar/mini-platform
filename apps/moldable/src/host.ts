@@ -1,4 +1,5 @@
 // The only file that talks to the Mini SDK for the UI: builds the `Services` the app is written against.
+import { copyText } from "@mini/kit/src/copyText";
 import { mini } from "@mini/sdk";
 import { askForFolder } from "@mini/sdk/workspaceFolder";
 import { Session } from "./core/session";
@@ -34,16 +35,6 @@ function openRows(store: Services["store"], ws: Services["workspace"]): OpenPage
     mini.on("lifecycle", ({ state }) => pages.lifecycle(state));
     return pages;
   } catch { return undefined; }
-}
-
-async function copy(text: string): Promise<boolean> {
-  try { await navigator.clipboard.writeText(text); return true; } catch { /* the sandbox may refuse: use the old way */ }
-  const ta = document.createElement("textarea");
-  ta.value = text; ta.style.position = "fixed"; ta.style.opacity = "0";
-  document.body.append(ta); ta.select();
-  const ok = document.execCommand("copy");
-  ta.remove();
-  return ok;
 }
 
 /** Starts a session with the person's saved tools loaded. `available` tells the Code surface whether a workspace folder exists. */
@@ -91,7 +82,7 @@ export async function makeServices(): Promise<Services> {
       } catch { return null; }
     },
     onWhere: (f) => mini.collab.onScope(f),
-    open: async () => (await import("./teamBook")).openTeamBook(mini.collab, { kv: mini.kv, workspace: mini.context?.workspace, did: (words, item) => mini.shared.did(words, item) }),
+    open: async () => (await import("./teamBook")).openTeamBook(mini.collab, { kv: mini.kv, workspace: mini.context?.workspace, did: (words, item) => mini.shared.did(words, item), gone: (page) => mini.shared.gone?.(page) }),
     openViews: async () => (await import("./teamViews")).openTeamViews(mini.collab),
     openValue: async (key) => (await import("./teamValue")).openTeamValue(mini.collab, key),
     openPins: async () => (await import("./teamPins")).openTeamPins(mini.collab),
@@ -102,5 +93,5 @@ export async function makeServices(): Promise<Services> {
   // know it leaves it out, and the note is a plain one).
   const keepInNotes = async (markdown: string) =>
     (await mini.intents.send({ intent: "create.note", data: { text: markdown, kind: "notebook" } })).ok === true;
-  return { session, store, workspace: ws, copy, loadSample: () => loadSamplePages(store), listActions, keepInNotes, folder, openPages: openRows(store, ws), team, onStored };
+  return { session, store, workspace: ws, copy: copyText, loadSample: () => loadSamplePages(store), listActions, keepInNotes, folder, openPages: openRows(store, ws), team, onStored };
 }

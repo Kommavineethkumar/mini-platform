@@ -1,7 +1,7 @@
 {
   "tasks": {
-    "a receipt, into spending and belongings": { "passed": true, "modelCalls": 5, "toolCalls": 5, "usd": 0.049 },
-    "what is left this month, from three apps": { "passed": true, "modelCalls": 3, "toolCalls": 4, "usd": 0.0347 },
-    "something you lent, in three apps": { "passed": true, "modelCalls": 3, "toolCalls": 4, "usd": 0.0363 }
+    "a receipt, into spending and belongings": { "passed": true, "modelCalls": 5, "toolCalls": 5, "usd": 0.0409 },
+    "what is left this month, from three apps": { "passed": true, "modelCalls": 3, "toolCalls": 4, "usd": 0.0293 },
+    "something you lent, in three apps": { "passed": true, "modelCalls": 3, "toolCalls": 4, "usd": 0.0324 }
   }
 }

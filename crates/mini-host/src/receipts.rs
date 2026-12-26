@@ -185,6 +185,28 @@ pub fn answer(found: &Receipt, new: &Receipt, in_flight: bool) -> MiniError {
     MiniError::new(ErrorCode::Conflict, message).with_detail(detail)
 }
 
+/// How a keyed call went, for its own caller, without sending it again (`actions.invoke/outcome`): `not_started` when it
+/// never ran here, `running`, `done` with its `outcome` (and `errorCode`), or `unknown` when it was started and nothing
+/// says how it ended. `not_started` is certain only within [`RECEIPT_MAX_AGE_MS`] of the call.
+pub fn outcome(state: &HostState, caller: &str, key: &str) -> MiniResult<Value> {
+    let in_flight = is_in_flight(state, caller, key);
+    // Read after the look at what is running: a call that ends in between has completed its receipt by now.
+    let Some(found) = find(state, caller, key)? else {
+        return Ok(json!({ "state": if in_flight { "running" } else { "not_started" } }));
+    };
+    let mut out = json!({ "action": found.action, "startedAt": found.started_at });
+    if found.state == DONE {
+        out["state"] = json!("done");
+        out["outcome"] = json!(found.outcome.as_deref().unwrap_or("ok"));
+        if let Some(code) = &found.error_code {
+            out["errorCode"] = json!(code);
+        }
+    } else {
+        out["state"] = json!(if in_flight { "running" } else { "unknown" });
+    }
+    Ok(out)
+}
+
 /// Remove receipts older than [`RECEIPT_MAX_AGE_MS`], then each caller's oldest beyond [`RECEIPT_MAX_ROWS`]. Rows are
 /// read as stored (never unsealed): only their age and the caller tag of their key matter here.
 pub fn prune(state: &HostState, now: i64) -> MiniResult<usize> {

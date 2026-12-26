@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><title>QR codes, layer 1</title>
+<defs>
+  <linearGradient id="qrcodes-back" gradientUnits="userSpaceOnUse" x1="36" y1="36" x2="60" y2="60">
+    <stop offset="0" stop-color="#00BCBC"/>
+    <stop offset="1" stop-color="#007272"/>
+  </linearGradient>
+</defs>
+<path d="M39.5 35h3a4.5 4.5 0 0 1 4.5 4.5v3a4.5 4.5 0 0 1 -4.5 4.5h-3a4.5 4.5 0 0 1 -4.5 -4.5v-3a4.5 4.5 0 0 1 4.5 -4.5zM53.5 35h3a4.5 4.5 0 0 1 4.5 4.5v3a4.5 4.5 0 0 1 -4.5 4.5h-3a4.5 4.5 0 0 1 -4.5 -4.5v-3a4.5 4.5 0 0 1 4.5 -4.5zM39.5 49h3a4.5 4.5 0 0 1 4.5 4.5v3a4.5 4.5 0 0 1 -4.5 4.5h-3a4.5 4.5 0 0 1 -4.5 -4.5v-3a4.5 4.5 0 0 1 4.5 -4.5zM53.5 49h3a4.5 4.5 0 0 1 4.5 4.5v3a4.5 4.5 0 0 1 -4.5 4.5h-3a4.5 4.5 0 0 1 -4.5 -4.5v-3a4.5 4.5 0 0 1 4.5 -4.5z" fill="url(#qrcodes-back)"/>
+</svg>

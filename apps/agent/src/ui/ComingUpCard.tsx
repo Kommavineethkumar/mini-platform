@@ -9,6 +9,7 @@ import type { Run } from "../core/types";
 import { clock as clockWords } from "./bots/lookWords";
 import { openView } from "./common";
 import type { Controller } from "./controller";
+import { onToNew } from "./keyFocus";
 
 /** Rows before "Show all": a normal week fits, and a full one does not push the chat away. */
 export const ROWS = 8;
@@ -32,6 +33,9 @@ export function whenOf(i: ComingItem): string {
   return i.time ? clock(i.time) : "";
 }
 const moreOf = (i: ComingItem): string => [i.placeTime ? "Time at that place" : "", i.time && i.until && !i.since ? `Until ${shortDay(i.until)}` : "", i.detail ?? "", i.repeats ? i.repeats.charAt(0).toUpperCase() + i.repeats.slice(1) : ""].filter(Boolean).join(" · ");
+
+/** `America/New_York` as a person says it. */
+const zoneWords = (zone: string): string => zone.split("/").at(-1)?.replaceAll("_", " ") ?? zone;
 
 function Row({ item, was, c }: { item: ComingItem; was?: string; c: Controller }) {
   const open = openOf(item), when = was ?? whenOf(item), what = numbersMasked(item.what), more = numbersMasked(moreOf(item));
@@ -68,9 +72,9 @@ export function ComingUpCard({ run, c }: { run: Pick<Run, "steps">; c: Controlle
           <ul>{g.rows.map((r, i) => <Row key={i} item={r.item} {...(r.was ? { was: r.was } : {})} c={c} />)}</ul>
         </div>
       ))}
-      {!all && count > ROWS + 1 && <div><Button size="sm" onClick={() => setAll(true)}>{`Show ${count - ROWS} more`}</Button></div>}
+      {!all && count > ROWS + 1 && <div><Button size="sm" onClick={(e) => { onToNew(e, ".ag-coming", "li button"); setAll(true); }}>{`Show ${count - ROWS} more`}</Button></div>}
       {got.more && (all || count <= ROWS + 1) ? <div class="muted">{`${got.more} more after that. Ask for later days to see them.`}</div> : null}
-      {got.timeZone && <div class="muted">{`Times are on your clock (${got.timeZone}).`}</div>}
+      {got.timeZone && <div class="muted">{`Times are on your clock (${zoneWords(got.timeZone)}).`}</div>}
       {missing.map((m) => <div key={m.app} class="ag-coming-missing"><Icon name="warn" size={13} color="var(--warn-ink)" /><span>{`${m.app}: ${m.why}.`}</span></div>)}
     </section>
   );

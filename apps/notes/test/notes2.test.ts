@@ -62,7 +62,7 @@ describe("[[backlinks]]", () => {
     expect(findNoteByTitle(notes, " ROADMAP ")?.id).toBe("a");
     expect(findNoteByTitle(notes, "Missing")).toBeUndefined();
     expect(findNoteByTitle(notes, "  ")).toBeUndefined();
-    expect(backlinksFor(notes[0]!, notes).map((n) => n.id)).toEqual(["c", "b"]);
+    expect(backlinksFor(notes[0], notes).map((n) => n.id)).toEqual(["c", "b"]);
     expect(backlinksFor(note("x", ""), [note("y", "[[Untitled]]")])).toEqual([]);
   });
 });
@@ -153,7 +153,7 @@ describe("trash", () => {
     const [review] = (await worker["notes.trash.list.v1"](undefined, ctx)).notes;
     const history = await worker["notes.revisions.list.v1"]({ id }, ctx);
     expect(history.revisions).toHaveLength(1);
-    const expectedTrashedAt = review!.trashedAt!;
+    const expectedTrashedAt = review.trashedAt!;
     const input = { id, permanent: true, expectedWorkspace: ws, expectedTrashedAt };
     expect(await worker["notes.delete.v1"]({ ...input, expectedTrashedAt: expectedTrashedAt + 1 }, ctx)).toEqual({ deleted: false });
     expect(calls.some(call => call.op === "compareExchangeMany")).toBe(false);
@@ -171,7 +171,7 @@ describe("trash", () => {
 
     await worker["notes.delete.v1"]({ id }, ctx);
     const [fresh] = (await worker["notes.trash.list.v1"](undefined, ctx)).notes;
-    expect(await worker["notes.delete.v1"]({ ...input, expectedTrashedAt: fresh!.trashedAt! }, ctx)).toEqual({ deleted: true });
+    expect(await worker["notes.delete.v1"]({ ...input, expectedTrashedAt: fresh.trashedAt! }, ctx)).toEqual({ deleted: true });
     expect([...store.keys()]).toEqual([]);
   });
 
@@ -185,16 +185,16 @@ describe("trash", () => {
       if (op === "compareExchangeMany") throw new Error("unknown op compareExchangeMany");
       return cap(capability, op, args);
     };
-    await expect(worker["notes.delete.v1"]({ id, permanent: true, expectedTrashedAt: review!.trashedAt! }, ctx))
+    await expect(worker["notes.delete.v1"]({ id, permanent: true, expectedTrashedAt: review.trashedAt! }, ctx))
       .rejects.toThrow(/Update Mini/);
-    expect(store.get(`note:${id}`)).toMatchObject({ text: "Keep the reviewed note", trashedAt: review!.trashedAt });
+    expect(store.get(`note:${id}`)).toMatchObject({ text: "Keep the reviewed note", trashedAt: review.trashedAt });
     expect(calls.some(call => call.op === "delete" || call.op === "deleteGuarded")).toBe(false);
   });
 
   it("the sidebar drops a pinned note when it is trashed and gets it back on restore", async () => {
     const { ctx, calls } = fakeCtx();
     const { id } = await worker["notes.create.v1"]({ text: "Pinned", pinned: true }, ctx);
-    const last = () => (calls.filter((c) => c.capability === "shell.sidebar").pop()?.args as { entries: { id: string }[] }).entries.map((e) => e.id);
+    const last = () => (calls.filter((c) => c.capability === "shell.sidebar").pop()?.args as { entries: { id: string }[] } | undefined)?.entries.map((e) => e.id);
     expect(last()).toEqual([id]);
     await worker["notes.delete.v1"]({ id }, ctx);
     expect(last()).toEqual([]);

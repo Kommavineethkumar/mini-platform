@@ -95,6 +95,8 @@
 :root[data-motion="reduced"] :is(.rh-list, .rh-card, .rh-keys kbd, .rh-step[data-done] .rh-check) { animation: none; }
 :root[data-motion="reduced"] :is(.rh-ghost, .rh-ghost-switch, .rh-ghost-switch > span, .rh-ring-fill) { transition: none; }
 @media (forced-colors: active) {
+  .rh-list, .rh-card { border: 1px solid CanvasText; }
+  .rh-step[aria-current="step"] { outline: 2px solid Highlight; outline-offset: -2px; }
   .rh-ghost { border-color: Highlight; background: none; }
   .rh-ring-fill { stroke: Highlight; }
   .rh-hand path { fill: Highlight; stroke: Canvas; }

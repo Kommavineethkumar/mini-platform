@@ -200,7 +200,7 @@ it("a menu or Edit widget open on a widget of the project closes with it, and st
   }
 });
 
-it("a dashboard the organization fixed shows everything and offers nothing", async () => {
+it("a dashboard the organisation fixed shows everything and offers nothing", async () => {
   const m = await mount({ kept: { b: A } });
   await go(A);
   await act(async () => { m.store.fixed.value = true; });

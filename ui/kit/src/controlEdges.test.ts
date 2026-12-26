@@ -11,7 +11,7 @@ const read = (f: string) => readFileSync(join(here, f), "utf8").replace(/\/\*[\s
 const tokens = read("tokens.css"), widgets = read("widgets.css");
 const body = (css: string, from: string) => { const at = css.indexOf(from); if (at < 0) throw new Error(from); return css.slice(at, css.indexOf("}", at)); };
 const theme = { light: body(tokens, ":root, .mini {\n  --desk:"), dark: body(tokens, ".dark, .mini.dark {\n") };
-const colour = (t: "light" | "dark", n: string): Rgb => parseColor(new RegExp(`${n}:([^;]+);`).exec(theme[t])![1]!)!.rgb;
+const colour = (t: "light" | "dark", n: string): Rgb => parseColor(new RegExp(`${n}:([^;]+);`).exec(theme[t])![1])!.rgb;
 const lin = (v: number) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
 const gam = (v: number) => (v <= 0.0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - 0.055);
 /** color-mix(in oklab, c p%, #000): OKLab scales with the cube root of light, so the linear channels scale by p cubed. */
@@ -28,7 +28,7 @@ describe("the dot on a card that chooses one thing, in Settings and in setup", (
 });
 
 describe("a widget's accent words", () => {
-  const light = parseColor(/--wgl-accent, (#\w+)/.exec(widgets)![1]!)!.rgb, dark = parseColor(/--wgd-accent, (#\w+)/.exec(widgets)![1]!)!.rgb;
+  const light = parseColor(/--wgl-accent, (#\w+)/.exec(widgets)![1])!.rgb, dark = parseColor(/--wgd-accent, (#\w+)/.exec(widgets)![1])!.rgb;
   const share = Number(/color-mix\(in oklab, var\(--wg-accent\) (\d+)%, #000\)/.exec(widgets)![1]) / 100;
   it("read at 4.5:1 on the widget and on its grey chip", () => {
     const ink = towardsBlack(light, share);
@@ -43,7 +43,7 @@ describe("a widget's accent words", () => {
     expect(widgets).toMatch(/\.wv-chart:not\(\.wv\) > \.wv-cap \{ flex: none; \}/);
   });
   it("use the ink, never the fill, and the dark count badge has dark figures", () => {
-    for (const m of widgets.matchAll(/([^{}]*)\{([^{}]*)\}/g)) if (/(?:^|[;\s])color: var\(--wg-accent[,)]/.test(m[2]!)) throw new Error(m[1]!.trim());
-    expect(contrastRatio(parseColor(/--wgd-on-accent, (#\w+)/.exec(widgets)![1]!)!.rgb, dark)).toBeGreaterThanOrEqual(4.5);
+    for (const m of widgets.matchAll(/([^{}]*)\{([^{}]*)\}/g)) if (/(?:^|[;\s])color: var\(--wg-accent[,)]/.test(m[2])) throw new Error(m[1].trim());
+    expect(contrastRatio(parseColor(/--wgd-on-accent, (#\w+)/.exec(widgets)![1])!.rgb, dark)).toBeGreaterThanOrEqual(4.5);
   });
 });

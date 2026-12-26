@@ -4,7 +4,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { h, render } from "preact";
 import { act } from "preact/test-utils";
-import { apps, layout, paletteOpen, toasts } from "../state/store";
+import { apps, contexts, layout, paletteOpen, toasts } from "../state/store";
 import { usageInfo } from "../state/usage";
 import { dispatchPalettePayload, paletteSession } from "../state/desktopBridge";
 import { handlePaletteDispatch } from "./commands";
@@ -70,7 +70,7 @@ describe("a sentence with a time", () => {
     expect(calls).toEqual([{ action: "schedule.event.create.v1", input: { title: "Lunch with Sam", date: "2026-12-25", time: "13:00", minutes: 60 } }]);
     expect(paletteOpen.value).toBe(false);
     const t = must(toasts.value.at(-1));
-    expect([t.text, t.action, t.private]).toEqual(["Added “Lunch with Sam” to your calendar: tomorrow, Fri Dec 25, 1:00 PM.", "Open", true]);
+    expect([t.text, t.action, t.private]).toEqual(["Added “Lunch with Sam” to your calendar for tomorrow, Fri Dec 25, at 1:00 PM.", "Open", true]);
     act(() => t.onAction?.());
     expect(layout.value.items.map((i) => i.appId)).toEqual(["dev.mini.schedule"]);
   });
@@ -84,7 +84,7 @@ describe("a sentence with a time", () => {
     await open("remind me to call mum at 5pm"); await key("Enter");
     expect(calls[0]).toEqual({ action: "platform.reminder.set.v1", input: { text: "Call mum", at: new Date(2026, 11, 24, 17).toISOString() } });
     const t = must(toasts.value.at(-1));
-    expect([t.text, t.action]).toEqual(["Mini will remind you today, 5:00 PM: Call mum", "Undo"]);
+    expect([t.text, t.action]).toEqual(["Mini will remind you today at 5:00 PM: “Call mum”.", "Undo"]);
     // The launcher keeps it too, its name first, until it is taken back.
     expect(launcherChanges.value[0]?.line).toBe("Set the reminder “Call mum”");
     await act(async () => { t.onAction?.(); });
@@ -138,6 +138,20 @@ describe("changing the parts first", () => {
     await act(async () => { button("Add the task").click(); }); await flush();
     expect(calls).toHaveLength(1);
   });
+  it("the form, or its question, goes when another workspace comes to the front", async () => {
+    const inWs = (id: string) => ({ active: { workspace: id }, local: [{ id: "one", name: "One" }, { id: "two", name: "Two" }], accounts: [] }) as never, was = contexts.value;
+    contexts.value = inWs("one");
+    await open("send invoice by friday"); await key("Tab");
+    expect(root.querySelector('[data-place="form"]')).not.toBeNull();
+    await act(async () => { contexts.value = inWs("two"); });
+    await vi.waitFor(async () => { await flush(); expect([root.querySelector("[data-place]") === null, field().value, document.activeElement === field()]).toEqual([true, "send invoice by friday", true]); });
+    await key("Tab"); await act(async () => { button("Add the task").click(); }); await flush();
+    expect(root.querySelector('[data-place="ask"]')).not.toBeNull();
+    await act(async () => { contexts.value = inWs("one"); });
+    await vi.waitFor(async () => { await flush(); expect(root.querySelector("[data-place]") === null).toBe(true); });
+    expect(calls).toEqual([]);
+    contexts.value = was;
+  });
   it("a reminder with no time asks for it instead of guessing", async () => {
     await open("remind me to call mum"); await key("Enter");
     expect(calls).toEqual([]);
@@ -176,9 +190,10 @@ describe("in the floating palette", () => {
     const sent = must(vi.mocked(dispatchPalettePayload).mock.calls[0]?.[0]);
     expect(sent).toMatchObject({ kind: "action", actionId: "schedule.event.create.v1", quick: { kind: "event", appId: "dev.mini.schedule" } });
     answer = () => ({ created: true, id: "e1" });
+    act(() => render(null, root)); // the main window has no floating launcher in it
     await act(async () => { handlePaletteDispatch(sent); }); await flush();
     expect(calls).toHaveLength(1);
-    expect(toasts.value.at(-1)).toMatchObject({ text: "Added “Lunch with Sam” to your calendar: tomorrow, Fri Dec 25, 1:00 PM.", action: "Open" });
+    expect(toasts.value.at(-1)).toMatchObject({ text: "Added “Lunch with Sam” to your calendar for tomorrow, Fri Dec 25, at 1:00 PM.", action: "Open" });
   });
   it("changes the parts there too", async () => {
     await open("focus 25 min on the report", { standalone: true }); await key("Tab");

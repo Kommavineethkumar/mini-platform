@@ -5,6 +5,7 @@ import { summaryShown } from "../../state/summaryShown";
 import { listed } from "../../state/inboxMuteLogic";
 import { whenText } from "../../state/inboxLogic";
 import type { Need, NeedsAsk } from "../../state/needsYou";
+import type { FarRow } from "../../state/launcherLink";
 import type { PaletteItem } from "../../state/rank";
 import { waitText } from "../../state/requestSnooze";
 import type { PaletteGroup } from "./bar";
@@ -16,7 +17,9 @@ const PREFIX = "need:";
 export const NEEDS_ROWS = 8, NEEDS_MOST = 40;
 
 /** `line`: nothing waits, the inbox is being read, or the names stay hidden; Return opens the inbox. */
-export type NeedRow = { need: Need; who: string } | { more: number } | { line: string };
+export type NeedRow = { need: Need; who: string } | { more: number } | { line: string } | FarNeed;
+/** The same in the floating launcher: a row of the main window, by its id there. `far` null: a line, which opens the inbox. */
+export interface FarNeed { far: string | null; verb: string; ask: NeedsAsk; appId?: string }
 export const needRowOf = (it: PaletteItem | undefined): NeedRow | null => (it?.id.startsWith(PREFIX) ? (it.data as NeedRow) : null);
 export const needOf = (it: PaletteItem | undefined): Need | null => { const r = needRowOf(it); return r && "need" in r ? r.need : null; };
 /** Whose face the row has: a teammate's. */
@@ -54,6 +57,7 @@ export const needsTitle = (ask: NeedsAsk, count: number): string => (count ? `${
 const NONE: Record<NeedsAsk, string> = { needs: "Nothing needs you right now", inbox: "Nothing needs you right now", asks: "Nothing waits for your answer", mentions: "No new mentions", unread: "Nothing unread" };
 
 const said = (text: string, sub: string, icon: string): PaletteItem => ({ id: `${PREFIX}line`, kind: "view", title: text, ...(sub ? { sub } : {}), icon, data: { line: text } satisfies NeedRow });
+export const moreRow = (more: number): PaletteItem => ({ id: `${PREFIX}more`, kind: "view", title: `Show ${more} more`, icon: "more", data: { more } satisfies NeedRow });
 export interface NeedsShown {
   ask: NeedsAsk;
   needs: readonly Need[];
@@ -72,8 +76,19 @@ export function needItems(s: NeedsShown): PaletteItem[] {
   const failed = s.inbox === "failed" ? [said("Mini cannot read your team's inbox now", "Open the inbox to try again", "warn")] : [];
   if (!n) return s.inbox === "reading" ? [said("Looking…", "", "clock")] : failed.length ? failed : [said(NONE[s.ask], "", "check")];
   const shown = s.needs.slice(0, s.all ? NEEDS_MOST : NEEDS_ROWS), more = Math.min(n, NEEDS_MOST) - shown.length;
-  return [...shown.map((x) => needItem(x, s.nameOf(x), s.now)), ...(more > 0 ? [{ id: `${PREFIX}more`, kind: "view", title: `Show ${more} more`, icon: "more", data: { more } satisfies NeedRow } as PaletteItem] : []), ...failed];
+  return [...shown.map((x) => needItem(x, s.nameOf(x), s.now)), ...(more > 0 ? [moreRow(more)] : []), ...failed];
 }
+
+/** What the main window tells the floating launcher of its rows: what each says and does, and nothing of what it holds. `needs`: what the first rows are about; none when the names stay hidden. */
+export const needsForFar = (items: readonly PaletteItem[], needs: readonly Need[]): FarRow[] => items.map((it, i) => {
+  const appId = (it.data as { appId?: string } | undefined)?.appId, n = needs[i], verb = needVerb(it) ?? (n ? "open" : null);
+  return { id: n?.id ?? null, title: it.title, ...(it.sub ? { sub: it.sub } : {}), ...(it.icon ? { icon: it.icon } : {}), ...(appId ? { appId } : {}), ...(verb ? { verb } : {}) };
+});
+/** Those rows, in the floating launcher. */
+export const farNeedItems = (rows: readonly FarRow[], ask: NeedsAsk): PaletteItem[] => rows.map((r, i) => ({
+  id: `${PREFIX}${r.id ?? `line${i}`}`, kind: "view", title: r.title, ...(r.sub ? { sub: r.sub } : {}), ...(r.icon ? { icon: r.icon } : {}),
+  data: { far: r.id, verb: r.verb ?? "open", ask, ...(r.appId ? { appId: r.appId } : {}) } satisfies FarNeed,
+}));
 
 /** The place these words named before there was an answer: it keeps the first row, so Return does what it did. */
 const PAGE: Partial<Record<NeedsAsk, string>> = { inbox: "command:openInbox", asks: "page:requests" };
@@ -92,6 +107,7 @@ export function placeNeeds(groups: PaletteGroup[], ask: NeedsAsk | null, items: 
 export function needVerb(it: PaletteItem | undefined): string | null {
   const r = needRowOf(it);
   if (!r) return null;
+  if ("far" in r) return r.verb;
   if ("more" in r) return "show them";
   if ("line" in r) return "open the inbox";
   return r.need.kind === "request" ? "review it" : "open";

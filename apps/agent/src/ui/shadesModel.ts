@@ -73,7 +73,7 @@ export function afterword(step: Step | undefined, ask = false): string | undefin
   const name = stepName(step);
   if (step.status === "stopped") return `Not answered, the run stopped: ${name}`;
   if (ask) return step.status === "denied" ? "Skipped the question" : "Answered";
-  if (step.status === "denied") return `Denied: ${name}`;
+  if (step.status === "denied") return `Not allowed: ${name}`;
   return `Allowed: ${name}`;
 }
 

@@ -14,7 +14,7 @@
 .tpl-row.drawn { font-family: var(--mono); font-size: var(--fs-sm); color: var(--faint); }
 .tpl-row.table { font-family: var(--mono); font-size: var(--fs-sm); }
 .tpl-dot { flex: none; min-width: 10px; color: var(--muted); font-variant-numeric: tabular-nums; }
-.tpl-box { flex: none; width: 14px; height: 14px; margin-top: calc((var(--lh-loose) * 1em - 14px) / 2); /* style-ok: the 14px box in the middle of its line */ border: var(--bw-md) solid var(--hair2); border-radius: var(--r-xs); }
+.tpl-box { flex: none; box-sizing: border-box; width: 14px; height: 14px; margin-top: calc((var(--lh-loose) * 1em - 14px) / 2); /* style-ok: the 14px box in the middle of its line */ border: var(--bw-md) solid var(--hair2); border-radius: var(--r-xs); }
 .tpl-part { cursor: pointer; border-radius: var(--r-xs); -webkit-box-decoration-break: clone; box-decoration-break: clone; }
 /* Words can be chosen with the pointer, though a press on them does something. */
 .tpl-paper .tpl-part { -webkit-user-select: text; user-select: text; }
@@ -52,6 +52,8 @@
 .tpl-did > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .tpl-rename { flex: 1; min-width: 0; display: flex; align-items: flex-start; gap: var(--sp-15); }
 .tpl-rename > :first-child { flex: 1; min-width: 0; }
+/* In the middle of the field, also with an error under it. */
+.tpl-rename > .btn { margin-top: calc((var(--field-h) - var(--hit-sm)) / 2); }
 .tpl-for { display: flex; flex-direction: column; gap: var(--sp-2); align-items: flex-start; }
 .tpl-for .tpl-say { margin: 0; }
 .tpl-menu-head { padding: var(--sp-1) var(--sp-2) var(--sp-05); font-size: var(--fs-meta); color: var(--muted); }

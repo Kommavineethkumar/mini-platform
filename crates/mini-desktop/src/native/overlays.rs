@@ -27,6 +27,8 @@ impl Native {
     /// A window's shell holds (`on`, also its heartbeat) or releases occlusion. Only that window's pages are swapped
     /// (or, `lift` on macOS, drawn under the lifted shell).
     pub fn occlude(&mut self, win: &str, on: bool, lift: bool, backdrop: bool) {
+        // Every open overlay is a small box, whether or not this system can draw it over live pages.
+        let small = lift;
         #[cfg(target_os = "macos")]
         let lift = allow_live_overlay(lift, backdrop, can_override_hit_test());
         #[cfg(not(target_os = "macos"))]
@@ -34,7 +36,10 @@ impl Native {
         if !self.windows.contains_key(win) { return; }
         let fx = if on {
             let visible = self.visible_pages(win);
-            self.windows.get_mut(win).unwrap().occlusion.on(visible, lift, Instant::now())
+            let (o, now) = (&mut self.windows.get_mut(win).unwrap().occlusion, Instant::now());
+            let mut fx = o.on(visible.clone(), lift, now);
+            if small { fx.extend(o.refresh(visible, now)); }
+            fx
         } else {
             self.windows.get_mut(win).unwrap().occlusion.off()
         };

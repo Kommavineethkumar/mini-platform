@@ -67,7 +67,7 @@ describe("command rows", () => {
   });
 
   it("says who made a command that is not the person's yet", () => {
-    expect(ownCommandRows([{ ...own({ do: "ask", prompt: "p" }), madeBy: { kind: "agent", name: "Agent" } }])[0]!.sub).toBe("Made by Agent · Asks the agent");
+    expect(ownCommandRows([{ ...own({ do: "ask", prompt: "p" }), madeBy: { kind: "agent", name: "Agent" } }])[0].sub).toBe("Made by Agent · Asks the agent");
   });
 });
 
@@ -87,9 +87,9 @@ describe("aliases", () => {
     expect(aliasMatch(rows, aliases, "")).toBeNull();
   });
   it("leads, listed once", () => {
-    const g = leadRow([{ kind: "launch", title: "Commands", items: rows }], rows[1]!, "k", "Alias");
+    const g = leadRow([{ kind: "launch", title: "Commands", items: rows }], rows[1], "k", "Alias");
     expect(g.map((x) => [x.title, x.items.length])).toEqual([["Alias", 1], ["Commands", rows.length - 1]]);
-    expect(leadRow([{ kind: "launch", title: "Commands", items: [rows[0]!] }], rows[0]!, "k", "Alias")).toHaveLength(1);
+    expect(leadRow([{ kind: "launch", title: "Commands", items: [rows[0]] }], rows[0], "k", "Alias")).toHaveLength(1);
   });
 });
 

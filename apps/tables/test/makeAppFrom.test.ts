@@ -15,17 +15,18 @@ const seed = async (csv: string, more: Partial<Parameters<typeof tableSeed>[0]> 
 const typed = async (cells: string[]) => { const { name: _, ...rest } = (await seed(`What,N\n${cells.map((c, i) => `${c},${i}`).join("\n")}\n`)).table?.columns[0] ?? { name: "" }; return rest; };
 
 describe("tableSeed", () => {
-  it("hands over the headings with what they hold, five rows as shown, the count, and the way back", async () => {
+  it("hands over the headings with what they hold, the rows as shown, the count, and the way back", async () => {
     const rows = ["Lin,lin@a.com,$1200.50,10%,2026-03-01,yes,Paid", "Bo,bo@a.com,$3,20%,2026-03-02,no,Open", "Ida,ida@a.com,$4,30%,2026-03-03,yes,Open", "Sam,sam@a.com,$5,40%,2026-03-04,no,Open", "Eve,eve@a.com,$6,50%,2026-03-05,yes,Paid", "Kit,kit@a.com,$7,60%,2026-03-06,no,Late"];
     const out = await seed(`Name,Mail,Cost,Share,Day,Sent,State\n${rows.join("\n")}\n`);
     expect(out).toEqual({
       kind: "table", title: "Orders 2026", back: { view: "main", params: { path: "money/Orders 2026.csv" } },
       table: {
         columns: [{ name: "Name", type: "text" }, { name: "Mail", type: "email" }, { name: "Cost", type: "number" }, { name: "Share", type: "number" }, { name: "Day", type: "date" }, { name: "Sent", type: "yesno" }, { name: "State", type: "choice", choices: ["Open", "Paid", "Late"] }],
-        rows: rows.slice(0, 5).map((r) => r.split(",")), count: 6,
+        rows: rows.map((r) => r.split(",")), count: 6,
       },
     });
-    expect(makeAppRequest(out).data).toMatchObject(out);
+    const { data } = makeAppRequest(out);
+    expect([data.table?.rows.length, data.sheet?.rows]).toEqual([5, out.table?.rows]);
   });
 
   it("calls words a choice only when a few of them come up again, whatever their case", async () => {
@@ -59,7 +60,7 @@ describe("tableSeed", () => {
   });
 
   it("takes no more than Builder does", () => {
-    const { columns, rows, choices, choice } = SEED_LIMITS;
-    expect(TAKES).toEqual({ columns, rows, choices, choice });
+    const { choices, choice } = SEED_LIMITS;
+    expect(TAKES).toEqual({ choices, choice });
   });
 });

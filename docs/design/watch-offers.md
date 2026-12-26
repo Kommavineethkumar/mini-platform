@@ -68,10 +68,10 @@ Kept on this device, per workspace (`browser.watchOffers`): when Mini last asked
 | `watchOfferNow.ts` | The offer on show, for Main, without the rest |
 | `ui/WatchOffer.tsx` | The line (the kit's `OfferLine`) |
 
-`watchOfferLink.ts` is the only file that knows the page watcher. It calls `browser.watch.list.v1`, `create` and `remove`, and hands the watcher over once per view with `offerWatches({ on, has, start })`. The switch to bring the offers back belongs beside the person's list of watches: `watchOffersOn` and `setWatchOffersOn`.
+`watchOfferLink.ts` is the only file that knows the page watcher. It calls `browser.watch.list.v1`, `create` and `remove`, and hands the watcher over once per view with `offerWatches({ on, has, start })`. The switch to bring the offers back is in the menu of Watched pages, **Offer to watch pages** (`ui/WatchedPages.tsx`): `watchOffersOn` and `setWatchOffersOn`.
 
 ## What it can't do yet
 
-- The words are in English, German, French, Spanish, Italian, Portuguese and Dutch. The page's own data works in every language.
+- The words are in English and the languages of [watch-languages.md](watch-languages.md). The page's own data works in every language.
 - A page drawn in a frame (the web preview) can't be read, so it gets no offer there.
 - A shop that says a thing is sold out only in a picture is not noticed.

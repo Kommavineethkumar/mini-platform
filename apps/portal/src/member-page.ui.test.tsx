@@ -6,7 +6,7 @@ import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 const HOUR = 3_600_000;
-const world = vi.hoisted(() => ({ role: "owner", benRole: "member", setRole: vi.fn(), go: vi.fn(), audit: vi.fn(), approve: vi.fn(), revoke: vi.fn(), badges: vi.fn(), tablet: "pending" }));
+const world = vi.hoisted(() => ({ role: "owner", benRole: "member", setRole: vi.fn(), go: vi.fn(), audit: vi.fn(), approve: vi.fn(), revoke: vi.fn(), badges: vi.fn(), tablet: "pending", phone: "" }));
 vi.mock("./portal", async (orig) => ({
   ...(await orig<typeof import("./portal")>()),
   memberPage: async () => ({ rows: [{ userId: "u1", name: "Uma", email: "u1@x.test", role: "owner", status: "active" }, { userId: "ben", name: "Ben", email: "ben@x.test", role: world.benRole, status: "active" }], nextCursor: null }),
@@ -15,6 +15,7 @@ vi.mock("./portal", async (orig) => ({
   devices: async () => [
     { id: "d1", userId: "ben", name: "Studio laptop", os: "macos", miniVersion: "1", status: "approved", lastSeenAt: Date.now() - 5 * HOUR },
     { id: "d2", userId: "ben", name: "New tablet", os: "linux", miniVersion: "1", status: world.tablet },
+    ...(world.phone ? [{ id: "d4", userId: "ben", name: "New phone", os: "ios", miniVersion: "1", status: world.phone }] : []),
     { id: "d3", userId: "u1", name: "Uma's laptop", os: "macos", miniVersion: "1", status: "approved", lastSeenAt: Date.now() }],
 }));
 vi.mock("./session", () => ({ useLive: () => {}, useSession: () => ({
@@ -28,7 +29,7 @@ const { Members } = await import("./sections/Members");
 const { ConfirmHost } = await import("./kitx");
 const root = document.body.appendChild(document.createElement("div"));
 beforeEach(() => {
-  world.role = "owner"; world.benRole = "member"; world.tablet = "pending";
+  world.role = "owner"; world.benRole = "member"; world.tablet = "pending"; world.phone = "";
   world.approve.mockImplementation(async () => { world.tablet = "approved"; });
   world.revoke.mockImplementation(async () => { world.tablet = "revoked"; });
   world.audit.mockResolvedValue([{ id: "a1", at: Date.now() - 2 * HOUR }]);
@@ -124,4 +125,23 @@ it("asks before a waiting device is denied, and a no changes nothing", async () 
   await press("Deny device");
   await vi.waitFor(() => expect(world.revoke).toHaveBeenCalledExactlyOnceWith("org_1", "d2"));
   await vi.waitFor(() => expect(sheet()?.textContent).not.toContain("New tablet"));
+});
+
+it("approves every waiting device of theirs after one question that names them, and only when several wait", async () => {
+  await open("Ben");
+  await vi.waitFor(() => expect(labelled("Approve New tablet")).toBeTruthy());
+  expect(labelled("Approve all devices for Ben")).toBeNull();
+  await act(async () => { render(null, root); });
+  world.phone = "pending";
+  world.approve.mockImplementation(async (_org: string, id: string) => { if (id === "d2") world.tablet = "approved"; else world.phone = "approved"; });
+  await open("Ben");
+  await vi.waitFor(() => expect(labelled("Approve all devices for Ben")).toBeTruthy());
+  await act(async () => { labelled("Approve all devices for Ben")?.click(); });
+  await vi.waitFor(() => expect(dialogs().some((d) => d.textContent?.includes("Approve all 2 devices for Ben?") && d.textContent.includes("New phone, New tablet"))).toBe(true));
+  expect(world.approve).not.toHaveBeenCalled();
+  const question = dialogs().find((d) => d.textContent?.includes("Approve all 2 devices"));
+  await act(async () => { [...(question?.querySelectorAll("button") ?? [])].find((b) => b.textContent === "Approve all")?.click(); });
+  await vi.waitFor(() => expect(world.approve.mock.calls).toEqual([["org_1", "d4"], ["org_1", "d2"]]));
+  await vi.waitFor(() => expect(labelled("Approve all devices for Ben")).toBeNull());
+  expect(world.badges).toHaveBeenCalled();
 });

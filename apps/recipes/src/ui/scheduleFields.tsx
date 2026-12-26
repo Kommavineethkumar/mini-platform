@@ -1,5 +1,5 @@
 // Shared schedule picker state and form fields for `RoutineSheet` and `HeartbeatSheet`.
-import { Checkbox, Field, NumberField, Segmented, Select, TimeField } from "@mini/kit";
+import { Checkbox, Field, NumberField, Segmented, Select, TimeField, useMakesRoom } from "@mini/kit";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { defaultCatchUp, deviceTzOffset, deviceZone, type ScheduleForm, validZone, zoneOffsetAt } from "../core";
 import { perDayOf } from "../eventRest";
@@ -75,8 +75,13 @@ export function ScheduleFields({ s }: { s: ReturnType<typeof useScheduleFields> 
     if (was.current !== "cron" && s.kind === "cron" && focusFell()) custom.current?.querySelector("input")?.focus();
     was.current = s.kind;
   }, [s.kind]);
+  // What the choice asks for comes in under it. The time stays where it is between the kinds that have one, and only makes room for the days.
+  const box = useRef<HTMLDivElement>(null), timed = (k: ScheduleKind) => k !== "interval" && k !== "cron";
+  const shows = timed(s.kind) ? (s.kind === "days" ? "days" : "time") : s.kind, before = useRef(s.kind);
+  useMakesRoom(box, shows, timed(s.kind) && timed(before.current) ? ":scope > .rc-days" : ":scope > :not(:first-child)");
+  useLayoutEffect(() => { before.current = s.kind; }, [s.kind]);
   return (
-    <>
+    <div ref={box} class="rc-parts">
       <div>
         <div class="lbl">Runs</div>
         <Segmented<ScheduleKind>
@@ -122,7 +127,7 @@ export function ScheduleFields({ s }: { s: ReturnType<typeof useScheduleFields> 
       ) : (
         <TimeField label="At" value={s.at} onInput={s.setAt} />
       )}
-    </>
+    </div>
   );
 }
 

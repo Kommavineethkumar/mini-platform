@@ -7,10 +7,13 @@
 //   - A due date changes only when it is today or past. A task that was only picked for today (Board, "Plan today") goes into
 //     the plan of the day it is carried to, on this device, and its own date, or having none, stays as it is. So does one that
 //     only had a time set aside today that is over; planning a new time for it is Schedule's (closeDay.ts).
+//   - A task with time set aside later today is still planned: it says when, and stays unless the person chooses otherwise. Once
+//     that time is over and it is still open, it is a task like the others.
 //   - Nothing happens before the press, and the press says what it does. A task nobody decided about stays as it is.
+import { homeWeek } from "@mini/types/region";
 import type { WorkingDays } from "@mini/kit";
 import type { OpenTarget } from "./types";
-import type { Planned } from "./closeDay";
+import { sameName, type Ahead, type Planned } from "./closeDay";
 import { dayAfter, dayOf } from "./days";
 
 export const BOARD_APP = "dev.mini.teamboard";
@@ -66,14 +69,7 @@ export function picksOf(out: unknown, today: string): string[] {
 // ---------------------------------------------------------------- the days
 
 /** The days off where the person is, 1 for Monday to 7 for Sunday. */
-export function daysOff(): readonly number[] {
-  try {
-    const locale = new Intl.Locale(new Intl.DateTimeFormat().resolvedOptions().locale) as Intl.Locale & { weekInfo?: { weekend?: number[] }; getWeekInfo?(): { weekend?: number[] } };
-    const off = (locale.getWeekInfo?.() ?? locale.weekInfo)?.weekend;
-    if (Array.isArray(off) && off.length > 0 && off.length < 7) return off;
-  } catch { /* an engine without it: Saturday and Sunday */ }
-  return [6, 7];
-}
+export const daysOff = (): readonly number[] => homeWeek().off;
 const isOff = (day: string, off: readonly number[]): boolean => off.includes(noon(day).getDay() || 7);
 const after = (day: string): string => dayAfter(noon(day).getTime());
 
@@ -133,15 +129,19 @@ export interface SettleItem {
   note: string;
   /** The time set aside for it today that is over. */
   passed?: Planned;
+  /** The time set aside for it that is on now or still to come today. */
+  ahead?: Ahead;
   /** Whether the press can carry it to another day, and whether it can mark it done. */
   canMove: boolean; canDone: boolean;
   open: OpenTarget;
 }
-export interface SettleOf { board: Board; picks: readonly string[]; /** Times set aside today that are over. */ passed?: readonly Planned[]; today: string; /** This Board can put a task in the plan of a later day. */ canPick: boolean; carried: Carried }
+export interface SettleOf { board: Board; picks: readonly string[]; /** Times set aside today that are over. */ passed?: readonly Planned[]; /** The person's own times that are not over yet today, soonest first. */ ahead?: readonly Ahead[]; today: string; /** This Board can put a task in the plan of a later day. */ canPick: boolean; carried: Carried }
 
+/** "5:00 – 6:00 PM", as the person's clock says it. */
+const rangeWords = (a: Ahead): string => new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" }).formatRange(a.start, a.end);
 const clock = (p: Planned | undefined): number => (p ? Number(p.start.slice(11, 13)) * 60 + Number(p.start.slice(14, 16)) : 0);
 /** The person's open tasks that were for today: what they picked, then what is due today, then what was due before, the latest first, then what had a time today. */
-export function settleItems({ board, picks, passed = [], today, canPick, carried }: SettleOf): SettleItem[] {
+export function settleItems({ board, picks, passed = [], ahead = [], today, canPick, carried }: SettleOf): SettleItem[] {
   const at = new Map(picks.map((id, i) => [id, i])), times = new Map(passed.map((p) => [p.task, p])), told = dayIn(carried, today);
   const left = new Set(told?.left ?? []), moved = new Map((told?.moved ?? []).map((m) => [m.id, m]));
   const settled = (t: Task): boolean => {
@@ -155,10 +155,13 @@ export function settleItems({ board, picks, passed = [], today, canPick, carried
     .map((t, i) => ({ t, i, r: rank(t) })).sort((a, b) => a.r[0] - b.r[0] || a.r[1] - b.r[1] || a.i - b.i)
     .map(({ t }): SettleItem => {
       const picked = at.has(t.id), dated = isDue(t), time = times.get(t.id);
-      const why = picked || !time ? "Picked for today" : `Planned for ${new Date(time.start).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })} today`;
+      const later = ahead.find((a) => sameName(a.title, t.title)), planned = later && `Planned ${rangeWords(later)} today`;
+      const why = planned ?? (picked || !time ? "Picked for today" : `Planned for ${new Date(time.start).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })} today`);
+      const due = t.due && dueWords(t.due, today);
       return {
-        id: t.id, title: t.title, due: t.due, column: t.column, picked, ...(time ? { passed: time } : {}),
-        note: dated ? dueWords(t.due, today) : t.due ? `${why}, ${dueWords(t.due, today).replace(/^Due/, "due")}` : why,
+        id: t.id, title: t.title, due: t.due, column: t.column, picked, ...(time ? { passed: time } : {}), ...(later ? { ahead: later } : {}),
+        // "Planned 5 to 6 PM today" says already that it is for today.
+        note: planned && t.due === today ? planned : dated && !planned ? due : due ? `${why}, ${due.charAt(0).toLowerCase()}${due.slice(1)}` : why,
         canMove: !board.readOnly && (dated || canPick), canDone: !board.readOnly && !board.review && !t.blocked,
         open: { app: BOARD_APP, view: "main", params: { task: t.id } },
       };
@@ -172,7 +175,7 @@ export type Choice = CarryDay["id"] | "leave" | "done";
 export function choiceOf(i: SettleItem, chosen: ReadonlyMap<string, Choice>, days: readonly CarryDay[]): Choice {
   const c = chosen.get(i.id);
   if (c === "leave" || (c === "done" && i.canDone) || (i.canMove && days.some((d) => d.id === c))) return c as Choice;
-  return i.canMove ? "next" : "leave";
+  return i.canMove && !i.ahead ? "next" : "leave";
 }
 
 export type Step =
@@ -180,14 +183,15 @@ export type Step =
   | { kind: "due"; id: string; title: string; was: string; to: string; pick: boolean }
   | { kind: "pick"; id: string; title: string; was: string; to: string }
   | { kind: "done"; id: string; title: string; was: string; from: string }
-  | { kind: "leave"; id: string; title: string };
+  /** `waits`: nobody decided it, its time today is still to come. */
+  | { kind: "leave"; id: string; title: string; waits?: true };
 
 export function stepsOf(items: readonly SettleItem[], chosen: ReadonlyMap<string, Choice>, days: readonly CarryDay[], today: string, canPick: boolean): Step[] {
   return items.map((i): Step => {
     const base = { id: i.id, title: i.title }, c = choiceOf(i, chosen, days);
     if (c === "done") return { ...base, kind: "done", was: i.due, from: i.column };
     const to = days.find((d) => d.id === c)?.day;
-    if (!to) return { ...base, kind: "leave" };
+    if (!to) return { ...base, kind: "leave", ...(i.ahead && !chosen.has(i.id) ? { waits: true as const } : {}) };
     return i.due && i.due <= today ? { ...base, kind: "due", was: i.due, to, pick: i.picked && canPick } : { ...base, kind: "pick", was: i.due, to };
   });
 }

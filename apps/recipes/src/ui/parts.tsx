@@ -4,10 +4,13 @@ import type { ComponentChildren } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { type Recipe, type RunRecord, type StepResult, AGENT_APP, KNOWN_EVENTS, appInfo, eventChoice, eventGroups, formatWhen, deviceTzOffset, looksLikeEvent, runFailed, stepName } from "../core";
 import { maskSecrets } from "../readable";
-import { plainWhy } from "../whyFailed";
+import { fixStep, plainWhy } from "../whyFailed";
+import { howItWent, ownWords } from "../whyStopped";
+import { FIX_ICON, OwnWords, doFix } from "./FixIt";
 import { type ActionInfo, type RoutineRow, api, explain } from "./api";
 import { isQuestion } from "../question";
 import { isRetired, knownEvent } from "../events";
+import { AppMark } from "./AppMark";
 import { resultLine, stepsToSay } from "../resultWords";
 import { extrasLine } from "../stepEach";
 import { focusFell, useRowKeys } from "./focus";
@@ -107,10 +110,10 @@ const EVENTS_SEARCH = 8;
  * a search once there are many; "Another event…" (or "Use" on a searched name that is not listed) keeps any other event name
  * typed in by hand. `main`: the routine runs only for this, so the list is open until one is picked.
  */
-export function EventTrigger({ value, onChange, events = KNOWN_EVENTS, main = false }: { value: string; onChange: (v: string) => void; events?: readonly string[]; main?: boolean }) {
+export function EventTrigger({ value, onChange, events = KNOWN_EVENTS, main = false, made }: { value: string; onChange: (v: string) => void; events?: readonly string[]; main?: boolean; /** The apps the person made (RecordWhen.tsx): how many rows, what is picked in words, whether a search finds one, and the rows. */ made?: { count: number; now?: string; finds: (q: string) => boolean; rows: (q: string, done: () => void) => ComponentChildren } }) {
   const [open, setOpen] = useState(main && !value);
   const [q, setQ] = useState("");
-  const [other, setOther] = useState(value !== "" && !events.includes(value) && !isRetired(value));
+  const [other, setOther] = useState(value !== "" && !events.includes(value) && !isRetired(value) && !made?.now);
   const groups = useMemo(() => eventGroups(events, q), [events, q]);
   const now = value ? eventChoice(value) : null;
   const known = knownEvent(value);
@@ -129,7 +132,7 @@ export function EventTrigger({ value, onChange, events = KNOWN_EVENTS, main = fa
       <legend class="lbl">{main ? "Runs when" : "Also when something happens (optional)"}</legend>
       {(!main || value || other || !open) && (
         <div class="rc-evt-now">
-          <span class="rc-evt-what" title={now?.event}>{now ? <>{now.app} · {now.label}</> : main ? "Nothing picked yet" : "No event"}</span>
+          <span class="rc-evt-what" title={made?.now ? undefined : now?.event}>{made?.now ? made.now : now ? <>{now.app} · {now.label}</> : main ? "Nothing picked yet" : "No event"}</span>
           <Button size="sm" expanded={open} onClick={() => setOpen(!open)}>{open ? "Close" : value ? "Change" : "Choose an event"}</Button>
         </div>
       )}
@@ -137,7 +140,8 @@ export function EventTrigger({ value, onChange, events = KNOWN_EVENTS, main = fa
       {!open && known?.needs && <div class="rc-sub">{known.needs}</div>}
       {open && (
         <EventPick>
-          {events.length > EVENTS_SEARCH && <Field ariaLabel="Search events" value={q} onInput={setQ} placeholder="Search events" icon="search" />}
+          {events.length + (made?.count ?? 0) > EVENTS_SEARCH && <Field ariaLabel="Search events" value={q} onInput={setQ} placeholder="Search events" icon="search" />}
+          {made?.rows(q, () => { setOther(false); setOpen(false); setQ(""); })}
           {groups.map((g) => (
             // biome-ignore lint/a11y/useSemanticElements: WebKit counts a fieldset's legend twice in a column and leaves a gap
             <div key={g.appId} role="group" aria-label={g.app} class="rc-evt-app">
@@ -149,7 +153,7 @@ export function EventTrigger({ value, onChange, events = KNOWN_EVENTS, main = fa
               ))}
             </div>
           ))}
-          {groups.length === 0 && <div class="rc-sub">{typed ? `No listed event matches “${typed}”.` : "None of the apps installed here can start a routine."}</div>}
+          {groups.length === 0 && !made?.finds(q) && <div class="rc-sub">{typed ? `No listed event matches “${typed}”.` : "None of the apps installed here can start a routine."}</div>}
           {typed && looksLikeEvent(typed) && !events.includes(typed) && <Button size="sm" onClick={() => { onChange(typed); setOther(true); setOpen(false); setQ(""); }}>Use “{typed}”</Button>}
           <div class="rc-evt-foot">
             {value && !main && <Button size="sm" kind="ghost" onClick={() => pick("")}>No event</Button>}
@@ -181,7 +185,7 @@ export function AppTiles({ recipe, installed, catalogue = "pending", size = 24, 
       {apps.slice(0, few).map((a) => {
         const info = appInfo(a);
         const missing = installed && installed.size > 0 && !installed.has(a);
-        return <span key={a} class={`rc-tile${missing ? " missing" : ""}`} style={{ width: size, height: size }} title={tileTitle(info.name, a)}><Icon name={info.icon} size={14} /></span>;
+        return <span key={a} class={`rc-tile${missing ? " missing" : ""}`} style={{ width: size, height: size }} title={tileTitle(info.name, a)}><AppMark app={a} size={14} /></span>;
       })}
       {apps.length > few && <span class="rc-tile-n" title={apps.slice(few).map((a) => appInfo(a).name).join(", ")}>+{apps.length - few}</span>}
       {agent && recipe.prompt.trim() && <span class="rc-tile agent" style={{ width: size, height: size }} title={tileTitle("Uses Mini's agent", AGENT_APP)}><Icon name="agent" size={14} /></span>}
@@ -228,23 +232,31 @@ function stepLine(s: StepResult) {
   );
 }
 
+/** A step without what its app said, which is among the details. */
+const withoutWords = ({ error: _said, ...s }: StepResult): StepResult => s;
+
 /** After a run whose step did only the first part of a long list. Focus lands on the run's result, so it is reached next. */
 export const RunNext = ({ n, disabled, onRun }: { n: number; disabled: boolean; onRun: () => void }) => (
   <div class="rdid-undo"><Button size="sm" icon="play" disabled={disabled} onClick={onRun}>{n === 1 ? "Run the last one" : `Run the next ${n}`}</Button><span class="rc-sub rdid-plan">Runs the recipe again for the ones it did not come to.</span></div>
 );
 
 /** `actions`: the host's list, for "What this run did" under the result; without it every step is a line. */
-export function RunResult({ run, actions = [], onUndone, share, next, after }: { /** RunDid.tsx */ after?: (run: RunRecord) => ComponentChildren; /** Go on with the rest of a list (`RunNext`). */ next?: ComponentChildren; run: RunRecord; actions?: readonly ActionInfo[]; onUndone?: () => unknown; /** The button that shares what it made (Results.tsx). */ share?: ComponentChildren }) {
+export function RunResult({ run, actions = [], onUndone, share, next, after, fix }: { /** Where the step that puts it right is offered: the recipe and its answers as they are now, and how to go to one. */ fix?: { recipe: Recipe; inputs: Readonly<Record<string, string>>; installed: ReadonlySet<string>; edit: (input: string, was: string) => void }; /** RunDid.tsx */ after?: (run: RunRecord) => ComponentChildren; /** Go on with the rest of a list (`RunNext`). */ next?: ComponentChildren; run: RunRecord; actions?: readonly ActionInfo[]; onUndone?: () => unknown; /** The button that shares what it made (Results.tsx). */ share?: ComponentChildren }) {
   const did = actions.length > 0;
+  // Why it stopped is the line itself, and the step's own words are under it. Running it again is the sheet's own button.
+  const why = run.fail, stopped = why?.step ? run.steps[why.step - 1] : undefined;
+  const step = why && fix ? fixStep({ reason: "", fail: why }, fix.recipe, fix) : null;
   const tone = run.status === "ok" || run.status === "handoff" ? "good" : run.status === "skipped" || run.status === "waiting" || (run.stopped && !runFailed(run)) ? "" : "bad";
   return (<>
     <div class={`rc-result ${tone}`} role="status">
       <div class="rc-result-h">
-        <StatusPill status={run.status} />
+        <StatusPill status={howItWent(run)} />
         <span class="sum">{did ? resultLine(run) : run.summary}</span>
         <span class="rc-sub">{formatWhen(run.at, deviceTzOffset(), Date.now())}</span>
       </div>
-      {(did ? stepsToSay(run) : run.steps).map((s, i) => (did && s.status === "ok" && !isQuestion(s) ? null : <div key={i}>{stepLine(s)}</div>))}
+      {(did ? stepsToSay(run) : run.steps).map((s, i) => (did && s.status === "ok" && !isQuestion(s) ? null : <div key={i}>{stepLine(s === stopped ? withoutWords(s) : s)}</div>))}
+      {why && fix && step && step.kind !== "none" && step.kind !== "deleted" && <div class="rs-acts"><Button size="sm" icon={FIX_ICON[step.kind]} onClick={() => doFix(step, { edit: (input) => { if (input) fix.edit(input, why.value ?? ""); } })}>{step.label}</Button></div>}
+      {why && <OwnWords words={ownWords(run)} action={stopped?.action} />}
       {next}
       {run.started?.length ? <div class="rc-sub">Started {namesOf(run.started.map((t) => `“${t.label}”`))}, which {run.started.length === 1 ? "runs" : "run"} after this.</div> : null}
       {run.text && <div style={{ whiteSpace: "pre-wrap" }}>{run.text}</div>}

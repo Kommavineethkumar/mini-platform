@@ -123,7 +123,7 @@ it("the installable runtime accepts the parent handshake and calls the real invo
   try {
     installedRuntime([],(_blocks,mini)=>{clients.push(mini);},{h,render},{useState});
     window.dispatchEvent(new MessageEvent("message",{source:window.parent,data:{mini:1,type:"init",hostUrl:"http://127.0.0.1:7420",token:"app-token",context:{workspace:"local:one"},theme:"dark"}}));
-    expect(await clients[0]!.call("notes.count.v1",{})).toEqual({count:3});
+    expect(await clients[0].call("notes.count.v1",{})).toEqual({count:3});
     expect(fetch).toHaveBeenCalledWith("http://127.0.0.1:7420/api/v1/actions/invoke",expect.objectContaining({headers:{Authorization:"Bearer app-token","Content-Type":"application/json"}}));
   } finally {vi.unstubAllGlobals();document.documentElement.classList.remove("dark");}
 });

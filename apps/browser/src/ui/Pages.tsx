@@ -197,14 +197,14 @@ const BOOKMARK_ORDER_OPTIONS: { value: BookmarkOrder; label: string }[] = [
   { value: "title", label: "Title A to Z" },
 ];
 
-/** The Browser's own compass (apps/browser/icon.svg) in one ink, drawn faint. A private tab shows the private glyph instead. */
+/** The Browser's own compass, its needle on a blue disc. A private tab shows the private glyph instead. */
 function StartMark({ privateTab }: { privateTab: boolean }) {
   return (
     <div class="start-mark" aria-hidden="true">
       {privateTab ? <Icon name="eyeoff" size={40} /> : (
-        <svg viewBox="14 14 36 36" width="40" height="40" fill="none" aria-hidden="true">
-          <circle cx="32" cy="32" r="17" stroke="currentColor" stroke-width="1.5" opacity=".55" />
-          <path d="M32 15V17.8M32 46.2V49M15 32H17.8M46.2 32H49" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
+        <svg viewBox="12 12 40 40" width="56" height="56" fill="none" aria-hidden="true">
+          <circle class="start-disc" cx="32" cy="32" r="19" />
+          <path d="M32 16.5V18.5M32 45.5V47.5M16.5 32H18.5M45.5 32H47.5" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" opacity=".5" />
           <path d="M42.5 21.5L35.2 35.2L28.8 28.8Z" fill="currentColor" />
           <path d="M21.5 42.5L28.8 28.8L35.2 35.2Z" fill="currentColor" opacity=".55" />
         </svg>
@@ -521,7 +521,7 @@ export function ImportBookmarksButton({ size = "sm", kind, label = "Import bookm
   return (
     <span class="imp" ref={root}>
       <Button size={size} kind={kind} icon="upload" disabled={held} onClick={() => input.current?.click()}>{label}</Button>
-      <input ref={input} type="file" accept=".html,.htm,.json,.txt,text/html,application/json,text/plain" class="imp-file" tabIndex={-1} aria-hidden="true" onChange={onFile} />
+      <input ref={input} type="file" accept=".html,.htm,.json,.txt,.csv,text/html,application/json,text/plain" class="imp-file" tabIndex={-1} aria-hidden="true" onChange={onFile} />
       <span class={`imp-status${status.done && !busy ? " done" : ""}`} role="status" aria-live="polite">{busy ? "Reading the file…" : status.text}</span>
       {imported && !busy && <Button size="sm" kind="ghost" title="Remove the bookmarks and folders this import added" onClick={(e) => void undoImport(imported, e.currentTarget)}>Undo</Button>}
       {/* On the page's body, not in here: a header can be a containing block that would trap a fixed dialog. */}
@@ -756,7 +756,7 @@ function PageTile({ kept, url, title, viewer, onOpen, onOpenAtChange, onOpenBack
 }
 
 /**
- * The new tab. `viewer` is the tab it is shown in: with Look again on (Labs), a Bookmarks or Recently visited tile whose page holds
+ * The new tab. `viewer` is the tab it is shown in: with Look again on, a Bookmarks or Recently visited tile whose page holds
  * changes not looked at yet in that tab's profile wears the count, and a plain click opens it there at the change (`onOpenAtChange`);
  * Option-click opens it as it is now. A private or Agent tab shows no counts.
  */
@@ -938,7 +938,7 @@ const LazyPageWordsKept = lazyModule(() => import("./PageWords").then((m) => m.P
 const VISITS_BESIDE_WORDS = 8;
 
 /**
- * History rows say which profile a visit was in, and open again in that profile (Prompt 33). With Look again on (Labs), a row whose
+ * History rows say which profile a visit was in, and open again in that profile (Prompt 33). With Look again on, a row whose
  * page holds changes not looked at yet wears "2 changes since Tue", and a plain click opens it at the change (`onOpenAtChange`);
  * Option-click opens it as it is now. `viewer` is the tab History is shown in: a private or Agent tab shows no counts.
  */
@@ -1393,7 +1393,7 @@ export function folderGoneText(name: string, count: number): string {
 }
 
 /**
- * The Bookmarks page. `viewer` is the tab it is shown in: with Look again on (Labs), a bookmark whose page holds changes not looked at
+ * The Bookmarks page. `viewer` is the tab it is shown in: with Look again on, a bookmark whose page holds changes not looked at
  * yet in that tab's profile wears the count, and a plain click opens it at the change in a new tab (`onOpenAtChange`); Option-click
  * opens it as it is now. A private or Agent tab shows no counts.
  */

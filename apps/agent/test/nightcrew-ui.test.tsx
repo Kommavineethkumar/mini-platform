@@ -84,6 +84,7 @@ describe("Labs: The night crew view", () => {
     // The review card shows the draft the task wrote.
     await act(() => [...review.querySelectorAll<HTMLButtonElement>(".nc-more")].find((b) => b.textContent === "Show the draft")?.click());
     expect(review.querySelector(".nc-result")?.textContent).toBe("Dear all, you are invited.");
+    expect(review.querySelector<HTMLElement>('.nc-result[role="group"][aria-label="The draft"]')?.tabIndex).toBe(0); // it scrolls
     const paper = must(root.querySelector(".nc-paper"));
     // Both cards that need you came from the two done tasks: they are said as of them, not as two more.
     expect(paper.textContent).toContain("Overnight: 2 done · 2 of them need you.");

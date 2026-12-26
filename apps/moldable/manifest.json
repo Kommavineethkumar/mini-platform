@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.moldable",
   "name": "Moldable",
-  "version": "0.25.0",
+  "version": "0.28.2",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -618,7 +618,7 @@
       "key": "labsMoldTalk",
       "type": "boolean",
       "title": "Labs: Change a view by describing it",
-      "description": "In Tools, say how a saved table view should change (put a column first, sort, hide rows, mark overdue rows red). Moldable proposes each part as its own change with a before and after, and nothing changes until you accept a part; every accepted change can be undone. Worked out on this computer from a few fixed rules, with no network and no model, and it says plainly what it did not understand. Off by default; also in Settings › Labs.",
+      "description": "In Tools, say how a saved table view should change (put a column first, sort, hide rows, mark overdue rows red). Moldable proposes each part as its own change with a before and after, and nothing changes until you accept a part; every accepted change can be undone. Worked out on this computer from a few fixed rules, with no network and no model, and it says plainly what it did not understand. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     }
   ],

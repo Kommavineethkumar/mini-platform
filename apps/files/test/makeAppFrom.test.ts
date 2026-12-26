@@ -15,7 +15,7 @@ describe("a table", () => {
       { name: "Name", type: "text" }, { name: "Cost", type: "number" }, { name: "Due", type: "date" }, { name: "Paid", type: "yesno" },
       { name: "Status", type: "choice", choices: ["To do", "Doing", "Done"] }, { name: "Site", type: "link" }, { name: "Mail", type: "email" },
     ]);
-    expect(seed.table?.rows).toEqual(rows.slice(0, 5));
+    expect(seed.table?.rows).toEqual(rows);
     expect(seed.table?.count).toBe(8);
     expect(seed.text).toBeUndefined();
   });

@@ -15,7 +15,7 @@ export function TeamSuggested({ versions, onTry }: TeamSuggestedProps) {
     <ul class="bd-says" aria-label="Suggested versions">
       {[...versions.filter((a) => !a.used), ...versions.filter((a) => a.used)].map((a) => (
         <li key={a.key} class="bd-say" {...(a.used ? { "data-done": "" } : {})}>
-          <Avatar name={a.by} size={24} />
+          <Avatar name={a.face ?? a.by} size={24} />
           <div class="bd-say-body">
             <p><b>{a.by}</b> {a.mine ? "suggest" : "suggests"} a version <span class="muted small num">{ago(a.at)}{a.used ? `, used as version ${a.used.number}` : ""}</span></p>
             {a.question && <p class="bd-say-text">{a.question}</p>}

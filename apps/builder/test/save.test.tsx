@@ -50,7 +50,7 @@ describe("⌘S in the code editor", () => {
     expect(e.defaultPrevented).toBe(true); // the browser's own Save page stays shut
     await act(async () => { await Promise.resolve(); });
     expect(save).toHaveBeenCalledTimes(1);
-    expect(JSON.stringify(save.mock.calls[0]![0])).toContain("// kept");
+    expect(JSON.stringify(save.mock.calls[0][0])).toContain("// kept");
     expect(frame().getAttribute("srcdoc")).not.toBe(before); // no 260 ms wait
     expect(frame().getAttribute("srcdoc")).toContain("// kept");
     expect(pill("Saved")?.textContent).toContain(SAVE);

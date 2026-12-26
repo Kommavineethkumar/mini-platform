@@ -20,10 +20,10 @@ export function SidebarPieces() {
   // Out of sight while Mini is locked, presenting or shared, but not closed: what was typed in one is still there after.
   const away = lockedNow.value || presenting.value || screenShared.value;
   return (
-    <div class="sb-pieces" role="region" aria-label="Pieces">
+    <section class="sb-pieces" aria-label="Pieces">
       <SectionHead id={FOLD} title="Pieces" count={has.count} />
       {open && <div class="sp-frame" data-away={away ? "" : undefined} style={{ height: `${Math.max(24, has.height)}px` }}><AppFrame item={ITEM} app={app} slotOverride="sidebar-panel" hidden={away} /></div>}
       {open && away && <span class="sp-away">Hidden while Mini is locked, presenting or shared.</span>}
-    </div>
+    </section>
   );
 }

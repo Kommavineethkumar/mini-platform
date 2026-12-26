@@ -1,6 +1,7 @@
 // "Answer here" (⌘K): which typed words read as a question or a request for words, what is sent to the model for them, and what
 // is said when no answer comes. Pure. The model gets the words, the selected text when the row named it, and nothing else; it has
 // no tools (`textOnly`, which the host enforces). palette/answerAsk.ts asks, picker/AnswerPlace.tsx shows the reply.
+import { headOf } from "../../state/headOf";
 import { HostError, explain } from "../../api/client";
 import type { PaletteItem } from "../../state/rank";
 import { askWithSelection, type BarSelection } from "./barRows";
@@ -82,14 +83,14 @@ export function answerRows(text: string, selection: BarSelection | null, again: 
   const asked: Asked = { question, ...(selection && aboutSelection(question) ? { selection } : {}) };
   return [{
     id: ANSWER_ROW_ID, kind: "agent", icon: "chat",
-    title: again(asked) ? "Back to the answer" : asked.selection ? "Answer here, with the selected text" : "Answer here",
+    title: again(asked) ? "Back to the answer" : asked.selection ? (asked.selection.copied ? "Answer here, with what you copied" : "Answer here, with the selected text") : "Answer here",
     sub: again(asked) ? "Your question was answered here" : "A quick reply in this window", data: asked,
   }];
 }
 
 /** The sentence beside the row: what is sent, and what is not. */
 export function answerSays(a: Asked): string {
-  return `Sends ${a.selection ? "your question and the selected text" : "your question"} to your AI model and shows the reply here. It cannot use your apps or see anything else, and nothing is saved here.`;
+  return `Sends ${a.selection ? (a.selection.copied ? "your question and what you copied" : "your question and the selected text") : "your question"} to your AI model and shows the reply here. It cannot use your apps or see anything else, and nothing is saved here.`;
 }
 
 // ---------------------------------------------------------------- the exchange
@@ -146,12 +147,12 @@ export const noteOf = (t: Turn): string => `# ${t.q.replace(/\s+/g, " ").trim().
 
 /** The whole exchange, for the Agent to go on from. `max` in characters: the oldest words go first. */
 export function exchangeText(asked: Asked, turns: readonly Turn[], max = 20_000): string {
-  const head = "A quick exchange in the launcher. The answers were written by an AI model without tools.";
+  const head = "A quick exchange in the command bar. The answers were written by an AI model without tools.";
   const parts = turns.map((t, i) => `Question: ${i === 0 && asked.selection ? askWithSelection(t.q, asked.selection) : t.q}${i === 0 && asked.things?.length ? `\nAbout: ${asked.things.map(nameOf).join(", ")}` : ""}${t.a.trim() ? `\n\nAnswer: ${t.a.trim()}` : ""}`);
   let left = max - head.length - 2;
   const kept: string[] = [];
   for (const p of [...parts].reverse()) {
-    if (p.length + 2 > left) { if (!kept.length) kept.unshift(`${p.slice(0, Math.max(0, left - 1))}…`); break; }
+    if (p.length + 2 > left) { if (!kept.length) kept.unshift(`${headOf(p, Math.max(0, left - 1))}…`); break; }
     kept.unshift(p);
     left -= p.length + 2;
   }

@@ -12,7 +12,7 @@ import type { QuickFilter } from "../quickFilters";
 import type { Announce, NotesRefs, Ref } from "../ui/types";
 import { ListHead, ListMore, ListNothing, ListNotice, LookActs } from "./ListHead";
 import { ListRows } from "./ListRows";
-import { cleanName, freeName, isAnything, listsOf, nameOf, newestFirst, nowhere, sameLook, withTags, type KeptList, type Look } from "./model";
+import { changedLists, cleanName, freeName, isAnything, listsOf, nameOf, newestFirst, nowhere, sameLook, withTags, type KeptList, type Look } from "./model";
 import "./lists.css";
 
 export const LISTS_LAB = "labsKeptLists";
@@ -75,8 +75,7 @@ export function useLists(
     const at = whereNow.current, ws = workspace.current, to = roomRef.current ? `${STORE_KEY}:${at}` : STORE_KEY;
     setKept((k) => (k.where === at ? { ...k, lists: newestFirst(make(k.lists)) } : k));
     queue.current = queue.current.then(async () => {
-      const now = listsOf(await mini.kv.get(to, ws));
-      await mini.kv.set(to, { v: 1, lists: newestFirst(make(now)) }, ws);
+      await mini.kv.set(to, changedLists(await mini.kv.get(to, ws), make), ws);
     }).catch(async () => {
       if (at !== whereNow.current) return;
       setError(NOT_KEPT);
@@ -181,7 +180,7 @@ export function useLists(
     /** `named`: the menu button of a narrow pane says its name already, with `beside` after it. */
     head: (count: number | undefined, named: boolean) => (on ? <ListHead list={on} count={count} changed={changed} naming={naming} setNaming={setNaming} acts={acts} named={named} /> : null),
     beside: (count: number | undefined) => (on && !naming ? <ListMore list={on} count={count} setNaming={setNaming} acts={acts} /> : null),
-    looks: (shown: readonly NoteView[] | null) => (anything ? <LookActs look={look} kept={!!on && !changed} changed={changed} acts={acts} also={tagsOn.length && shown?.length ? () => tagCounts([...shown]).filter((t) => !tagsOn.includes(t.tag)) : undefined} /> : null),
+    looks: (shown: readonly NoteView[] | null, empty: boolean) => (anything ? <LookActs look={look} empty={empty} kept={!!on && !changed} changed={changed} acts={acts} also={tagsOn.length && shown?.length ? () => tagCounts([...shown]).filter((t) => !tagsOn.includes(t.tag)) : undefined} /> : null),
     nothing: on && !changed ? <ListNothing list={on} missing={whole && all.notes ? nowhere(on, all.notes) : []} tagLine={tagged ? tagLine : undefined} onNew={startNew} /> : null,
     startNew, newLabel: tagged ? `New note tagged ${tagLine}` : undefined,
     /** Tags have other names in every note now (`now` says which): the lists, and what is showing, look for those. A tag that was

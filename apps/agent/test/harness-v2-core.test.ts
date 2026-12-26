@@ -186,8 +186,8 @@ describe("risk classes, permission rules and dry runs", () => {
 
 describe("unified diff", () => {
   it("diffs lines with hunks, counts and context", () => {
-    const before = ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j"].join("\n") + "\n";
-    const after = ["a", "b", "c", "D", "e", "f", "g", "h", "i", "j", "k"].join("\n") + "\n";
+    const before = `${["a", "b", "c", "d", "e", "f", "g", "h", "i", "j"].join("\n")}\n`;
+    const after = `${["a", "b", "c", "D", "e", "f", "g", "h", "i", "j", "k"].join("\n")}\n`;
     const d = computeUnifiedDiff("docs/x.md", before, after, { contextLines: 1 });
     expect(d).toMatchObject({ path: "docs/x.md", additions: 2, deletions: 1 });
     expect(d.unified.split("\n")).toEqual(["--- a/docs/x.md", "+++ b/docs/x.md", "@@ -3,3 +3,3 @@", " c", "-d", "+D", " e", "@@ -10,1 +10,2 @@", " j", "+k"]);
@@ -930,11 +930,13 @@ describe("loop: settling, retries, fallback and loop detection", () => {
 
   it("stops a run that repeats the same failing call", async () => {
     const same = () => [tool(`t${Math.random()}`, "notes__get__v1", { text: "x" }), done("tool_use")];
-    const p = new FakePlatform({ actions: [action("notes.get.v1")], invoke: () => ({ status: "denied", invocation: "i", error: { code: "not_found", message: "No such note" } }), script: [same, same, same, same, [text("never"), done()]] });
+    const p = new FakePlatform({ actions: [action("notes.get.v1")], invoke: () => ({ status: "denied", invocation: "i", error: { code: "not_found", message: "No such note" } }), script: [same, same, same, same, [text("There is no such note."), done()]] });
     const r = await runTurn(p, { text: "x", options: opts() });
     expect(r.run).toMatchObject({ status: "stopped", reason: "no_progress" });
-    expect(p.requests).toHaveLength(4);
-    expect(r.text).toContain("failed 4 times in a row");
+    // The second to fourth are answered without the app, then the model has one reply without tools.
+    expect(p.invocations).toHaveLength(1);
+    expect(p.requests).toHaveLength(5);
+    expect(r.text).toMatch(/There is no such note\.\s+Stopped: The same step \(notes\.get\.v1\) kept failing\.$/);
   });
 });
 
@@ -1014,6 +1016,6 @@ describe("AgentSession: queue management and per-send options", () => {
     expect(runs.map((r) => r.interactionMode)).toContain("plan");
     expect(p.requests[0].system).toContain("Plan mode");
     expect(p.requests[1].system).toContain("Sort mail by urgency.");
-    expect(p.requests[1].system).toContain("Read mode");
+    expect(p.requests[1].system).toContain("Look only");
   });
 });

@@ -260,7 +260,7 @@ describe("the widget summary", () => {
     expect(String(big.caption)).toHaveLength(SURFACE_LIMITS.widgetCaption);
     const many = widgetData({ items: Array.from({ length: 40 }, (_, i) => ({ title: `Item ${i} ${"x".repeat(200)}` })) }, "Tasks");
     expect((many.items as unknown[]).length).toBe(SURFACE_LIMITS.widgetItems);
-    expect((many.items as { title: string }[])[0]!.title).toHaveLength(SURFACE_LIMITS.widgetItemText);
+    expect((many.items as { title: string }[])[0].title).toHaveLength(SURFACE_LIMITS.widgetItemText);
   });
 });
 
@@ -323,7 +323,7 @@ describe("the generated worker", () => {
 
   it("widget: reads the summary the page saved and changes nothing", async () => {
     const { ctx, calls, kv } = fakeCtx({ "ls:app:widget": JSON.stringify({ value: "3 left", label: "Tasks" }) });
-    const out = await workerOf(d)[ids.widget]!({}, ctx);
+    const out = await workerOf(d)[ids.widget]({}, ctx);
     expect(out).toEqual({ kind: "metric", title: "Tasks", value: "3 left" });
     expect(checkWidgetData(out)).toBeNull();
     expect(calls).toEqual(["storage.kv/get"]);
@@ -331,25 +331,25 @@ describe("the generated worker", () => {
   });
 
   it("widget: nothing saved, or storage that cannot be read, is an empty widget and never an error", async () => {
-    expect(await workerOf(d)[ids.widget]!({}, fakeCtx().ctx)).toEqual({ kind: "empty", title: "Tasks", empty: { text: "Open Tasks to get started." } });
+    expect(await workerOf(d)[ids.widget]({}, fakeCtx().ctx)).toEqual({ kind: "empty", title: "Tasks", empty: { text: "Open Tasks to get started." } });
     const broken = { cap: async () => { throw new Error("locked"); } };
-    expect((await workerOf(d)[ids.widget]!({}, broken)).kind).toBe("empty");
+    expect((await workerOf(d)[ids.widget]({}, broken)).kind).toBe("empty");
   });
 
   it("add: puts one cleaned line under its own key, outside the app's localStorage", async () => {
     const { ctx, kv } = fakeCtx({ "ls:app:items": "[]" });
-    const out = await workerOf(d)[ids.add]!({ text: "  Buy\u0000 milk\n<img src=x onerror=alert(1)>  " }, ctx);
+    const out = await workerOf(d)[ids.add]({ text: "  Buy\u0000 milk\n<img src=x onerror=alert(1)>  " }, ctx);
     expect(out).toEqual({ ok: true, waiting: 1 });
     const keys = Object.keys(kv).filter((k) => k.startsWith(INBOX_PREFIX));
     expect(keys).toHaveLength(1);
     // Stored as text, one line, nothing interpreted: the page hands it to the app as a string.
-    expect(kv[keys[0]!]).toBe("Buy milk <img src=x onerror=alert(1)>");
+    expect(kv[keys[0]]).toBe("Buy milk <img src=x onerror=alert(1)>");
     expect(kv["ls:app:items"]).toBe("[]");
   });
 
   it("add: cuts a long line, and refuses an empty one or a full inbox in plain words", async () => {
     const { ctx, kv } = fakeCtx();
-    const add = workerOf(d)[ids.add]!;
+    const add = workerOf(d)[ids.add];
     await add({ text: "x".repeat(5000) }, ctx);
     expect(String(Object.values(kv)[0])).toHaveLength(SURFACE_LIMITS.inboxText);
     for (const bad of [{}, { text: "" }, { text: "   \n" }, { text: 7 }, null, "text"]) await expect(add(bad, ctx)).rejects.toThrow("Give the text to add.");
@@ -363,9 +363,9 @@ describe("the generated worker", () => {
     vi.useFakeTimers();
     try {
       vi.setSystemTime(1_000);
-      await workerOf(d)[ids.add]!({ text: "first" }, ctx);
+      await workerOf(d)[ids.add]({ text: "first" }, ctx);
       vi.setSystemTime(20_000);
-      await workerOf(d)[ids.add]!({ text: "second" }, ctx);
+      await workerOf(d)[ids.add]({ text: "second" }, ctx);
     } finally {
       vi.useRealTimers();
     }
@@ -384,7 +384,7 @@ describe("the generated worker", () => {
       "junk",
     ]);
     const { ctx, kv, toasts } = fakeCtx({ "ls:app:reminders": list });
-    const run = workerOf(d)[ids.reminders]!;
+    const run = workerOf(d)[ids.reminders];
     expect(await run({}, ctx)).toEqual({ sent: 2 });
     expect(toasts).toEqual([
       { text: "Tasks: Call mum", deliver: true },
@@ -401,9 +401,9 @@ describe("the generated worker", () => {
     const now = Date.now();
     const many = Array.from({ length: 8 }, (_, i) => ({ at: now - 1000 - i, text: `R${i} ${"x".repeat(400)}` }));
     const { ctx, kv, toasts } = fakeCtx({ "ls:app:reminders": JSON.stringify(many), [`${REMINDED_PREFIX}1-old`]: 1 });
-    const run = workerOf(d)[ids.reminders]!;
+    const run = workerOf(d)[ids.reminders];
     expect(await run({}, ctx)).toEqual({ sent: SURFACE_LIMITS.remindersPerRun });
-    expect(String(toasts[0]!.text).length).toBeLessThanOrEqual("Tasks: ".length + SURFACE_LIMITS.reminderText);
+    expect(String(toasts[0].text).length).toBeLessThanOrEqual("Tasks: ".length + SURFACE_LIMITS.reminderText);
     expect(kv[`${REMINDED_PREFIX}1-old`]).toBeUndefined();
     expect(await run({}, ctx)).toEqual({ sent: 3 });
     kv["ls:app:reminders"] = "[]";
@@ -413,7 +413,7 @@ describe("the generated worker", () => {
 
   it("reminders: a notification that fails is not marked, so the next run tries again", async () => {
     const kv = { "ls:app:reminders": JSON.stringify([{ at: Date.now() - 10, text: "Call" }]) };
-    const run = workerOf(d)[ids.reminders]!;
+    const run = workerOf(d)[ids.reminders];
     await expect(run({}, fakeCtx(kv, { notifyFails: true }).ctx)).rejects.toThrow("no notifications");
     expect(Object.keys(kv).filter((k) => k.startsWith(REMINDED_PREFIX))).toEqual([]);
     const again = fakeCtx(kv);
@@ -422,7 +422,7 @@ describe("the generated worker", () => {
 
   it("reminders: nothing saved is a quiet run", async () => {
     const { ctx, toasts } = fakeCtx();
-    expect(await workerOf(d)[ids.reminders]!({}, ctx)).toEqual({ sent: 0 });
+    expect(await workerOf(d)[ids.reminders]({}, ctx)).toEqual({ sent: 0 });
     expect(toasts).toEqual([]);
   });
 
@@ -585,7 +585,7 @@ describe("the page side", () => {
     expect(page.toasts).toHaveLength(1);
     const d = appDraft(REMINDERS);
     const worker = fakeCtx(kv);
-    expect(await workerOf(d)[surfaceActionIds(d.id).reminders]!({}, worker.ctx)).toEqual({ sent: 0 });
+    expect(await workerOf(d)[surfaceActionIds(d.id).reminders]({}, worker.ctx)).toEqual({ sent: 0 });
     expect(worker.toasts).toEqual([]);
   });
 

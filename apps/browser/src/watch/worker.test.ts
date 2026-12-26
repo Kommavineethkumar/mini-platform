@@ -13,11 +13,11 @@ let clock = START;
 type Site = { status?: number; body?: string; headers?: Record<string, string>; url?: string } | Error;
 
 /** The host as the watcher sees it: storage with compare-and-swap, a site, a model, a window that may be there, the schedule. */
-function host(o: { site?: Site; model?: (body: any) => unknown; models?: boolean; page?: unknown; shop?: unknown; kv?: Record<string, unknown>; computer?: Record<string, unknown> } = {}) {
+function host(o: { site?: Site; model?: (body: unknown) => unknown; models?: boolean; page?: unknown; shop?: unknown; kv?: Record<string, unknown>; computer?: Record<string, unknown> } = {}) {
   const kv = new Map<string, unknown>(Object.entries(o.kv ?? {})), calls: { cap: string; op: string; args: any }[] = [], schedules = new Map<string, any>();
   const state = { site: o.site ?? { body: html("<p>Sold out</p>") }, page: o.page, model: o.model, models: o.models ?? !!o.model, computer: o.computer, pageId: "wv_1", beforeSave: undefined as undefined | (() => void), actions: [] as { id: string; appId: string }[] };
   const same = (k: string, c: any) => JSON.stringify(kv.get(k)) === JSON.stringify(c.present ? c.value : undefined);
-  const cap = async (capability: string, op: string, args: any = {}): Promise<any> => {
+  const cap = async (capability: string, op: string, args: any = {}): Promise<unknown> => {
     calls.push({ cap: capability, op, args });
     switch (`${capability}/${op}`) {
       case "storage.kv/get": return { value: structuredClone(kv.get(args.key)) ?? null };
@@ -104,6 +104,58 @@ describe("tell me when it says something", () => {
     await watchActions["browser.watch.seen.v1"]({}, h.ctx());
     for (const site of [no, yes]) { h.state.site = site; await later(h); }
     expect(h.toasts()).toHaveLength(2);
+  });
+});
+
+describe("trying before anything is set up", () => {
+  const attempt = (h: Host, input: Record<string, unknown>, ctx = h.ctx()) => watchActions["browser.watch.try.v1"]({ url: URL_, ...input }, ctx);
+  it("answers with the page's own line and keeps nothing", async () => {
+    const h = host();
+    expect(await attempt(h, { ask: "when it says “Sold out”" })).toMatchObject({ title: "Tickets", met: true, quote: "Sold out" });
+    expect(await attempt(h, { ask: "when it says “Book now”" })).toMatchObject({ met: false });
+    expect([...h.kv.keys()]).toEqual([WATCH_KV.ledger]);
+    expect(h.schedules.size).toBe(0);
+  });
+  it("gives the page's lines to the person's own form and to nobody else", async () => {
+    const h = host();
+    expect(await attempt(h, {})).toMatchObject({ page: { title: "Tickets", lines: expect.arrayContaining(["Sold out"]) } });
+    for (const actor of [{ kind: "agent" }, { kind: "app", appId: "dev.mini.bills" }]) expect(await attempt(h, {}, h.ctx(actor))).not.toHaveProperty("page");
+  });
+  it("says why a page can't be read, and whether waiting helps", async () => {
+    expect(await attempt(host({ site: { status: 401 } }), {})).toMatchObject({ met: null, problem: { code: "sign_in", lasting: true } });
+    expect(await attempt(host({ site: { status: 503 } }), {})).toMatchObject({ problem: { code: "site_error", lasting: false } });
+  });
+  it("sends the page to a model only after the yes", async () => {
+    const h = host({ model: () => ({ answer: "yes", line: 13 }) }), ask = "when it can't be bought any more";
+    await expect(attempt(h, { ask })).rejects.toMatchObject({ code: "invalid_input", detail: { reason: "needs_model" } });
+    expect(h.did("model", "complete")).toEqual([]);
+    expect(await attempt(h, { ask, allowModel: true })).toMatchObject({ met: true, quote: "Sold out" });
+  });
+  it("refuses what may not be watched", async () => {
+    await expect(attempt(host(), { private: true })).rejects.toMatchObject({ code: "forbidden" });
+    await expect(attempt(host(), { url: "http://localhost:3000/" })).rejects.toMatchObject({ code: "invalid_input" });
+  });
+});
+
+describe("putting a removed watch back", () => {
+  it("brings back the same watch with its checks, once", async () => {
+    const h = host();
+    const { watch } = await create(h, { ask: "when it says “Book now”" });
+    const { checks } = await watchActions["browser.watch.results.v1"]({ id: watch.id }, h.ctx());
+    await watchActions["browser.watch.remove.v1"]({ id: watch.id }, h.ctx());
+    expect(h.schedules.size).toBe(0);
+    expect(await watchActions["browser.watch.restore.v1"]({ watch, checks }, h.ctx())).toEqual({ restored: true });
+    expect(await watchActions["browser.watch.restore.v1"]({ watch, checks }, h.ctx())).toEqual({ restored: false });
+    expect(h.watch()).toMatchObject({ id: watch.id, createdAt: watch.createdAt, until: watch.until, status: "on", nextAt: clock });
+    expect(h.watch()).not.toHaveProperty("means");
+    expect((await watchActions["browser.watch.results.v1"]({ id: watch.id }, h.ctx())).checks).toEqual(checks);
+    expect(h.schedules.size).toBe(1);
+  });
+  it("is the person's alone, and takes no page that may not be watched", async () => {
+    const h = host(), { watch } = await create(h, {});
+    await watchActions["browser.watch.remove.v1"]({ id: watch.id }, h.ctx());
+    for (const actor of [{ kind: "agent" }, { kind: "app", appId: "dev.mini.bills" }]) await expect(watchActions["browser.watch.restore.v1"]({ watch }, h.ctx(actor))).rejects.toMatchObject({ code: "forbidden" });
+    for (const bad of [{ ...watch, url: "http://127.0.0.1/" }, { ...watch, id: "../list" }, { ...watch, status: "x" }, null]) await expect(watchActions["browser.watch.restore.v1"]({ watch: bad }, h.ctx())).rejects.toMatchObject({ code: "invalid_input" });
   });
 });
 
@@ -226,7 +278,7 @@ describe("a page that cannot be read", () => {
 describe("a computer that has other things to do", () => {
   it.each([
     ["memory is short", { paused: false, availableMemoryBytes: 200 * 1024 ** 2 }], ["the battery is being saved", { paused: false, power: "saving" }],
-    ["background work is paused", { paused: true }],
+    ["background work is paused", { paused: true }], ["there is no way out to any site", { paused: false, online: false }],
   ])("waits while %s, comes back soon, and then looks", async (_why, computer) => {
     const h = host();
     await create(h, { ask: "when it says “Book now”" });
@@ -237,13 +289,20 @@ describe("a computer that has other things to do", () => {
     expect(await later(h, 5)).toMatchObject({ checked: 1, waiting: 0 });
     expect([...h.schedules.values()][0].spec.minutes).toBe(15);
   });
+  it("blames the connection and not the site when the person presses without one", async () => {
+    const h = host();
+    const { watch } = await create(h, {});
+    h.state.computer = { paused: false, online: false };
+    h.state.site = Object.assign(new Error("dns error"), { code: "upstream_error" });
+    expect(await watchActions["browser.watch.check.v1"]({ id: watch.id }, h.ctx())).toMatchObject({ check: { problem: "no_connection" }, watch: { fails: 0 } });
+  });
   it("looks once an hour at most on the battery", async () => {
     const h = host({ computer: { paused: false, power: "battery" } });
     await create(h, { every: 15 });
-    expect(h.watch().nextAt! - clock).toBeGreaterThanOrEqual(60 * 60_000);
+    expect((h.watch().nextAt ?? Number.NaN) - clock).toBeGreaterThanOrEqual(60 * 60_000);
     h.state.computer = { paused: false, power: "plugged" };
     await later(h);
-    expect(h.watch().nextAt! - clock).toBeLessThanOrEqual(20 * 60_000);
+    expect((h.watch().nextAt ?? Number.NaN) - clock).toBeLessThanOrEqual(20 * 60_000);
   });
 });
 
@@ -321,6 +380,10 @@ describe("other apps", () => {
     await expect(create(h, { call: "notes.create.v1" }, h.ctx(trips))).rejects.toMatchObject({ code: "invalid_input" });
     const theirs = await create(h, { ask: "when it says “Book now”", ref: "trip_1", tell: "quiet", call: "trips.page.changed.v1" }, h.ctx(trips));
     expect(theirs.watch.owner).toEqual({ kind: "app", appId: "dev.mini.trips" });
+    // How they stand says nothing of the page, so an app may ask in the background.
+    const stand = await watchActions["browser.watch.state.v1"]({}, h.ctx(trips));
+    expect(stand.watches).toHaveLength(1); expect(stand.watches[0]).toMatchObject({ status: "on", every: expect.any(Number) });
+    expect(JSON.stringify(stand)).not.toMatch(/https?:|Tickets/);
     const list = await watchActions["browser.watch.list.v1"]({}, h.ctx(trips));
     expect(list.watches.map((w) => w.id)).toEqual([theirs.watch.id]);
     await expect(watchActions["browser.watch.results.v1"]({ id: mine.watch.id }, h.ctx(trips))).rejects.toMatchObject({ code: "not_found" });
@@ -454,5 +517,32 @@ describe("a price and the stock of a shop", () => {
     await watchActions["browser.watch.edit.v1"]({ id: h.watch().id, shop: null }, h.ctx());
     expect(h.watch().shop).toBeUndefined();
     await expect(create(h, { ask: "when the price drops", shop: { size: 5 } })).rejects.toMatchObject({ code: "invalid_input" });
+  });
+});
+
+describe("trying a price before it is watched", () => {
+  const ask = (h: Host, input: object, over: object = {}) => watchActions["browser.watch.try.v1"]({ url: URL_, ask: "when the price drops", ...input }, { ...h.ctx({ kind: "app", appId: "dev.mini.notes" }), ...over });
+  const two = { body: html("<h1>Copper Kettle</h1><p>With lid ₹1,299</p><p>Without lid ₹999</p><button>Add to cart</button>", "Copper Kettle") };
+  it("reads the price of a page that holds little more than that, and takes no menu for a shop's page", async () => {
+    const small = (body: string) => ask(host({ site: { body: `<!doctype html><html><head><title>Copper Kettle</title></head><body>${body}</body></html>` } }), {});
+    expect(await small("<h1>Copper Kettle</h1><p>₹1,299</p><button>Add to cart</button>")).toMatchObject({ met: false, shop: { price: { n: 1299, u: "INR" }, stock: "in" } });
+    expect(await small("<h1>Copper Kettle</h1><p>₹1,299</p><p>Sold out</p>")).toMatchObject({ shop: { price: { n: 1299 }, stock: "out" } });
+    const data = '<script type="application/ld+json">{"@type":"Product","name":"Copper Kettle","offers":{"price":"1299","priceCurrency":"INR"}}</script>';
+    for (const body of [`${data}<nav>Home Shop Help</nav><div id="root"></div>`, "<nav>Home Shop Help</nav><p>Free delivery over ₹499</p>", "<h1>Copper Kettle</h1><p>₹1,299</p><button>Add to cart</button><p>Loading…</p>"]) expect(await small(body), body).toMatchObject({ problem: { code: "empty" } });
+  });
+  it("gives the prices to choose from, and takes the one chosen", async () => {
+    const h = host({ site: two }), first = await ask(h, {}) as { problem?: unknown; shop?: { choices: { n: number; pick?: unknown }[] } };
+    expect(first).toMatchObject({ met: null, problem: { code: "no_price" }, shop: { why: "several", choices: [{ n: 1299 }, { n: 999 }] } });
+    expect(first).not.toHaveProperty("page");
+    expect(await ask(h, { shop: { pick: first.shop?.choices[1]?.pick } })).toMatchObject({ met: false, shop: { price: { n: 999, u: "INR" }, stock: "in" } });
+  });
+  it("does not look at a site the organisation blocks, or at one the page sends on to", async () => {
+    const h = host({ site: two }), policy = { policy: { browser: { blockedDomains: ["blocked.example"] } } };
+    expect(await ask(h, { url: "https://blocked.example/k" }, policy)).toMatchObject({ problem: { code: "blocked", lasting: true } });
+    expect(h.did("net.fetch", "request")).toEqual([]);
+    h.state.site = { ...two, url: "https://blocked.example/k" };
+    const sent = await ask(h, {}, policy);
+    expect(sent).toMatchObject({ problem: { code: "blocked" } });
+    expect(sent).not.toHaveProperty("shop");
   });
 });

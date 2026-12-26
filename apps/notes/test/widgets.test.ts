@@ -32,11 +32,11 @@ describe("Notes widgets and intents", () => {
     expect(checkWidgetData(w)).toBeNull();
     expect(w.kind).toBe("list");
     expect(w.items!.map((i) => i.id)).toEqual([b.id]);
-    expect(w.items![0]!.open).toEqual({ app: "dev.mini.notes", view: "main", params: { noteId: b.id } });
+    expect(w.items![0].open).toEqual({ app: "dev.mini.notes", view: "main", params: { noteId: b.id } });
     expect(w.footer!.text).toBe("1 more pinned");
     const all = await worker["notes.widget.pinned.v1"](undefined, ctx);
     expect(all.items!.map((i) => i.id)).toEqual([b.id, a.id]);
-    expect(all.items![1]!.subtitle).toBe("flights and hotels");
+    expect(all.items![1].subtitle).toBe("flights and hotels");
     await expect(worker["notes.widget.pinned.v1"]({ limit: 0 }, ctx)).rejects.toThrow(/limit/);
   });
 
@@ -57,7 +57,7 @@ describe("Notes widgets and intents", () => {
     expect(empty.add).toEqual(w.add);
     const all = await worker["notes.widget.recent.v1"](undefined, ctx);
     expect(all.items!.map((i) => i.id)).toEqual([b.id, a.id]);
-    expect(all.items![1]!.icon).toBe("note");
+    expect(all.items![1].icon).toBe("note");
   });
 
   it("a shared link arrives as the mapped note text (share.url map)", async () => {

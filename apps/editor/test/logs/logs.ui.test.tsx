@@ -86,3 +86,40 @@ it("the switch turned off while a log shows gives the text back", async () => {
   expect(root.querySelector(".lg")).toBeNull();
   expect(tab("Log")).toBeUndefined();
 });
+
+it("an unfolded entry is said, its places are Tab stops, and Enter on one opens it", async () => {
+  await start(); await open("server.log");
+  await vi.waitFor(async () => { await settle(); expect(rows().length).toBe(5); });
+  const box = must(root.querySelector<HTMLElement>(".lg-box"));
+  const key = async (k: string, el: HTMLElement = box) => { const e = new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true }); await act(async () => { el.dispatchEvent(e); }); return e.defaultPrevented; };
+  await act(async () => { box.focus(); });
+  await key("Home"); await key("ArrowDown"); await key("ArrowRight");
+  await vi.waitFor(async () => { await settle(); expect(root.querySelector(".lg-ref")).not.toBeNull(); });
+  expect(root.querySelector('.lg-main > [role="status"]')?.textContent).toContain("OrderService.java");
+  const place = must(root.querySelector<HTMLElement>(".lg-ref"));
+  expect(place.tabIndex).toBe(0);
+  // Left to the button itself, and the entry stays open.
+  expect(await key("Enter", place)).toBe(false);
+  expect(root.querySelector(".lg-ref")).not.toBeNull();
+  await key("ArrowDown");
+  expect(root.querySelector<HTMLElement>(".lg-ref")?.tabIndex).toBe(-1);
+});
+it("a chip taken off from the keyboard hands it to the lines, and a pattern that does not read is tied to its field", async () => {
+  await start(); await open("server.log");
+  await vi.waitFor(async () => { await settle(); expect(rows().length).toBe(5); });
+  await act(async () => { must(tab("Problems", "Show")).click(); });
+  await act(async () => { must(root.querySelector<HTMLElement>(".lg-kind")).click(); });
+  await settle();
+  const off = must(root.querySelector<HTMLElement>('[aria-label="Show every line"]'));
+  off.focus();
+  await act(async () => { off.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); off.click(); });
+  await settle();
+  expect(off.isConnected).toBe(false);
+  expect(document.activeElement).toBe(root.querySelector(".lg-box"));
+  const field = must(root.querySelector<HTMLInputElement>(".lg-find input"));
+  await act(async () => { field.value = "/(/"; field.dispatchEvent(new Event("input", { bubbles: true })); });
+  await vi.waitFor(async () => { await settle(); expect(field.getAttribute("aria-invalid")).toBe("true"); });
+  const wrong = must(root.querySelector(".lg-bad"));
+  expect(wrong.textContent).toBeTruthy();
+  expect(field.getAttribute("aria-describedby")).toBe(wrong.id);
+});

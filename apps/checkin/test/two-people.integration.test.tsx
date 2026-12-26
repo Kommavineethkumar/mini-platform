@@ -164,10 +164,10 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a release checklist is one list for eve
     await pa.press("Share it with the project");
     await pb.says("Security review");
     expect(line(pb, "Security review")?.textContent).toContain("Waiting for a sign-off");
-    // Nobody's page takes a sign-off written in someone else's name.
+    // Nobody signs off in someone else's name: the Portal refuses it.
     const room = await b.collab.room<SignValue>(ROOM, { scope: "team" });
     const docs = await until("the line", () => room.entries().find(e => e.value.kind === "line" && e.value.title === "Security review"));
-    await room.update(saidKey(docs.id, asha.id), { kind: "said", on: milestone.id, line: docs.id, words: "Security review", name: "Asha", say: "signed" });
+    await expect(room.update(saidKey(docs.id, asha.id), { kind: "said", on: milestone.id, line: docs.id, words: "Security review", name: "Asha", say: "signed" })).rejects.toThrow("not_yours");
     await room.remove((await until("Docs", () => room.entries().find(e => e.value.kind === "line" && e.value.title === "Docs"))).id);
     await until("the later change", () => !line(pv, "Docs"));
     expect(line(pv, "Security review")?.textContent).not.toContain("signed");
@@ -304,7 +304,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("what is in the way is one list for ever
 
     // Nobody’s page takes it from somebody else that hers is cleared, or that a third person helps.
     await ben.update(clearedId(wayKey(asha, "legal review")), { kind: "cleared", who: asha, words: "legal review", name: "Asha" });
-    await ben.update(helpId(wayKey(asha, "legal review"), t.of("Cara").id), { kind: "help", who: asha, words: "legal review", name: "Cara" });
+    await expect(ben.update(helpId(wayKey(asha, "legal review"), t.of("Cara").id), { kind: "help", who: asha, words: "legal review", name: "Cara" })).rejects.toThrow("not_yours");
     // Asha clears the other one in one window, and her second window follows. Undo brings it back with who was helping.
     const second = await pageOf(await t.of("Asha").mini(APP));
     await until("her other window", () => lines(second).length === 3);
@@ -559,7 +559,7 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a teammate is asked about a blocker whi
     await pa.press("Ask Cara about “API keys”");
     await see("the ask at Cara’s", pc, () => asked(pc).includes("Asha needs you: API keys"));
     await see("the viewer", pv, () => row(pv, "API keys").includes("Asked Cara, no answer yet"));
-    expect(pv.button(/^(On it|Not me|Ask|Stop asking)/)).toBeUndefined();
+    expect(pv.button(/^(On it|Not me|Ask (?!for access)|Stop asking)/)).toBeUndefined();
 
     // A few words, then on it. The words stay.
     await pc.press("Answer in a few words: “API keys”");
@@ -642,3 +642,19 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("whoever comes back is told what came si
     expect(vic.button("Post as a project update")).toBeUndefined();
   } finally { for (const p of pages.splice(0)) await p.leave(); await t.end(); }
 }, 90_000);
+
+it.skipIf(!process.env.MINI_E2E_BINARY)("a teammate’s check-in shows on the others’ screens as it is written, and what they were typing stays", async () => {
+  const t = await team({ people: ["Asha", "Ben"], apps: [APP, BOARD], project: "Launch" });
+  try {
+    const asha = t.of("Asha"), ben = t.of("Ben");
+    const [a, b] = await Promise.all([asha.mini(APP), ben.mini(APP)]);
+    const pb = await pageOf(b);
+    await pb.says("No check-ins yet");
+    const box = await until("Completed", () => pb.root.querySelector<HTMLTextAreaElement>(".composer textarea"));
+    await act(async () => { box.value = "Half a line"; box.dispatchEvent(new Event("input", { bubbles: true })); });
+    await a.portal.request(asha.account, "POST", `projects/${t.project}/updates`, { health: "on_track", body: "## Completed\n- Sent the invites\n\n## Up next\nNone\n\n## Blockers\nNone", syncProjectHealth: false });
+    // Ben presses nothing, and does not leave the page and come back.
+    await pb.says("Sent the invites");
+    expect(box.isConnected && box.value).toBe("Half a line");
+  } finally { for (const p of pages.splice(0)) await p.leave(); await t.end(); }
+}, 60_000);

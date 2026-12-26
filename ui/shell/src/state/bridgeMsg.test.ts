@@ -141,6 +141,10 @@ describe("bridge message validation", () => {
   it("toast", () => {
     expect(ok({ mini: 1, type: "toast", text: "Saved", action: "Undo" })).toEqual({ type: "toast", text: "Saved", action: "Undo" });
     expect(ok({ mini: 1, type: "toast", text: "Couldn't copy", tone: "error" })).toEqual({ type: "toast", text: "Couldn't copy", tone: "error" });
+    // Words that nobody else has any more, for a button that copies them. An app's own button comes first.
+    expect(ok({ mini: 1, type: "toast", text: "Not sent", tone: "error", copy: "My words" })).toEqual({ type: "toast", text: "Not sent", tone: "error", copy: "My words" });
+    expect(ok({ mini: 1, type: "toast", text: "Not sent", copy: "  " })).toEqual({ type: "toast", text: "Not sent" });
+    expect(ok({ mini: 1, type: "toast", text: "Not sent", action: "Open", copy: "My words" })).toEqual({ type: "toast", text: "Not sent", action: "Open" });
     expect(ok({ mini: 1, type: "toast", text: "Saved", tone: "loud" })).toEqual({ type: "toast", text: "Saved" });
     expect(ok({ mini: 1, type: "toast", text: "" })).toBeNull();
     expect(ok({ mini: 1, type: "toast", text: "x", action: 1 })).toBeNull();
@@ -468,6 +472,12 @@ describe("collab and announce messages", () => {
     expect(m("collab.mode", { mode: "solo" })).toBeNull();
     expect(m("collab.mode")).toBeNull();
   });
+  it("collab.keeps counts whole changes under a name", () => {
+    expect(m("collab.keeps", { room: "tasks", waiting: 2 })).toEqual({ type: "collab.keeps", room: "tasks", waiting: 2 });
+    expect(m("collab.keeps", { room: "tasks", waiting: 0 })).toEqual({ type: "collab.keeps", room: "tasks", waiting: 0 });
+    for (const bad of [{ waiting: 1 }, { room: "", waiting: 1 }, { room: "tasks" }, { room: "tasks", waiting: -1 }, { room: "tasks", waiting: 1.5 }, { room: "x".repeat(65), waiting: 1 }]) expect(m("collab.keeps", bad)).toBeNull();
+  });
+
   it("collab.who keeps one plain line for the name and asks only on `true`", () => {
     expect(m("collab.who")).toEqual({ type: "collab.who" });
     expect(m("collab.who", { item: " Price\n\u202elist ", ask: true })).toEqual({ type: "collab.who", item: "Price list", ask: true });

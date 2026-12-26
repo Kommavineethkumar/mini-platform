@@ -182,7 +182,7 @@ describe("Explain this error (ask.agent intent)", () => {
     expect(i.intent).toBe("ask.agent");
     expect(i.data.prompt).toContain("zsh · mini");
     expect(i.data.attachments).toEqual([{ kind: "terminal", title: "zsh · mini", text: "error: boom" }]);
-    expect(explainIntent("x".repeat(50_000), "t").data.attachments[0]!.text).toHaveLength(40_000);
+    expect(explainIntent("x".repeat(50_000), "t").data.attachments[0].text).toHaveLength(40_000);
     expect(explainIntent("e", "t", "/p", 2).data.prompt).toContain("The last command exited with code 2.");
     expect(explainIntent("e", "t", "/p").data.prompt).not.toContain("exited with code");
   });

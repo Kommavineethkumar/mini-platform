@@ -80,7 +80,7 @@ export class NoiseGate {
   private learn(rms: number) {
     this.recent.push(rms);
     if (this.recent.length > FLOOR_WINDOW) this.recent.shift();
-    const quiet = [...this.recent].sort((a, b) => a - b)[Math.min(1, this.recent.length - 1)]!;
+    const quiet = [...this.recent].sort((a, b) => a - b)[Math.min(1, this.recent.length - 1)];
     if (this.calibrating > 0) this.floor = quiet; // the first chunks: whatever the room is
     else if (this.steady) { const w = this.recent.slice(-STEADY_WINDOW); this.floor = w.reduce((a, b) => a + b, 0) / w.length; } // a steady sound is the room
     else if (quiet < this.floor) this.floor = quiet;

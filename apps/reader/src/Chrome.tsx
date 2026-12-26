@@ -8,6 +8,7 @@ import { FONT_MAX, FONT_MIN, FONT_STEP, LINE_STEPS, ZOOM_MAX, ZOOM_MIN, type Fit
 import { ariaKeys, shownKeys, type CommandId } from "./keys";
 import type { OutlineItem } from "./reading/queries";
 import type { DocState } from "./session";
+import { useDropsFrom, useSidePanel } from "./motion";
 import { ResultRows } from "./view/ResultRows";
 import type { FindOptions } from "./view/find";
 
@@ -63,6 +64,8 @@ export interface BarProps {
   onSizeStep: (dir: 1 | -1) => void;
   onChange?: (patch: Partial<Prefs>) => void;
   pageInput: { current: HTMLInputElement | null };
+  /** The numbers printed on the pages ("iv", "12"), in order; without them, or where they only count from 1, pages are counted. */
+  labels?: readonly string[] | null;
   onLeavePageField?: () => void;
 }
 
@@ -89,7 +92,7 @@ function onMenuKey(e: KeyboardEvent) {
   if (!items.length) return;
   const at = items.indexOf(document.activeElement as HTMLElement);
   const to = e.key === "Home" ? 0 : e.key === "End" ? items.length - 1
-    : e.key === "ArrowDown" ? (at + 1) % items.length : ((at < 0 ? 0 : at) - 1 + items.length) % items.length;
+    : e.key === "ArrowDown" ? (at + 1) % items.length : (Math.max(at, 0) - 1 + items.length) % items.length;
   items[to].focus();
 }
 
@@ -111,6 +114,7 @@ const TAB_STAYS = { trap: true, autofocus: false, restore: false } as const;
 export function Menu({ name, label, opener, focusFirst = false, children }: { name: string; label: string; opener: string; focusFirst?: boolean; children: ComponentChildren }) {
   const root = useRef<HTMLDivElement>(null);
   useFocusScope(root, TAB_STAYS);
+  useDropsFrom(root, opener);
   useEffect(() => {
     const menu = root.current;
     const items = menuItems(menu);
@@ -132,10 +136,22 @@ function pageDigits(text: string): string {
   });
 }
 
+/** The page someone means by what they typed: the one printed with it, else that many pages from the start. Null for neither. */
+export function pageTyped(text: string, pages: number, labels?: readonly string[] | null): number | null {
+  const typed = pageDigits(text).trim(), printed = labels ? labels.findIndex((l) => l.trim().toLowerCase() === typed.toLowerCase()) : -1;
+  if (typed && printed >= 0) return printed + 1;
+  const page = Number(typed);
+  return /^[0-9]+$/.test(typed) && Number.isSafeInteger(page) && page >= 1 ? Math.min(pages, page) : null;
+}
+/** The printed numbers, when they say more than counting the pages does. */
+export const printedLabels = (labels: readonly string[] | null | undefined, pages: number): readonly string[] | null =>
+  labels?.length === pages && labels.some((l, i) => l && l !== String(i + 1)) ? labels : null;
+
 export function Bar(p: BarProps) {
   const [draft, setDraft] = useState<string | null>(null);
   const [invalidPage, setInvalidPage] = useState(false);
   const composingPage = useRef(false);
+  const printed = printedLabels(p.labels, p.pages), shownPage = printed?.[p.page - 1] || String(p.page);
   const sizeLabel = p.view === "reflow" ? "text size" : "zoom";
   // Fit, zoom and rotation belong to the page view: their controls are off in the reading view, and their menus closed.
   const pageOnly = p.view === "page";
@@ -147,7 +163,7 @@ export function Bar(p: BarProps) {
     <>
     <Glass hidden={p.hidden} onFocusIn={p.hidden ? p.onReveal : undefined} role="toolbar" aria-label="Reader controls" data-mini-region="toolbar" data-mini-region-label="Toolbar">
       <div class="grp">
-        <Tool icon="sidebar" label="Contents and search results" pressed={p.sidebar} onClick={p.onSidebar} command="toggleSidebar" />
+        <Tool icon="sidebar" label={SIDEBAR_LABEL} pressed={p.sidebar} onClick={p.onSidebar} command="toggleSidebar" />
         <Tool icon="search" label="Find in PDF" pressed={p.findOpen} onClick={p.onFind} command="find" />
       </div>
       <div class="grp nav">
@@ -155,7 +171,8 @@ export function Bar(p: BarProps) {
         {p.pages > 1 && <Tool icon="up" label="Previous page" onClick={step(-1)} disabled={p.stepTo(-1) === p.page} command="prev" />}
         <label class="pageno">
           <span class="sr">Page number</span>
-          <input ref={p.pageInput} inputMode="numeric" value={draft ?? String(p.page)} aria-label={`Page, of ${p.pages}`} aria-invalid={invalidPage || undefined}
+          <input ref={p.pageInput} inputMode={printed ? "text" : "numeric"} value={draft ?? shownPage} aria-label={printed ? `Page, ${p.page} of ${p.pages}` : `Page, of ${p.pages}`} aria-invalid={invalidPage || undefined} aria-describedby={invalidPage ? "page-wrong" : undefined}
+            style={printed ? { width: `${Math.min(8, Math.max(3.2, (draft ?? shownPage).length + 0.4))}ch` } : undefined}
             onFocus={(e) => e.currentTarget.select()}
             onCompositionStart={() => { composingPage.current = true; }}
             onCompositionEnd={(e) => { composingPage.current = false; setInvalidPage(false); setDraft(pageDigits(e.currentTarget.value)); }}
@@ -165,13 +182,9 @@ export function Bar(p: BarProps) {
               e.stopPropagation();
               if (composingPage.current || e.isComposing || e.keyCode === 229 || e.repeat) return;
               if (e.key === "Enter") {
-                const digits = pageDigits(e.currentTarget.value).trim();
-                const page = Number(digits);
-                if (!/^[0-9]+$/.test(digits) || !Number.isSafeInteger(page) || page < 1) {
-                  setInvalidPage(true);
-                  return;
-                }
-                p.onPage(Math.min(p.pages, page));
+                const page = pageTyped(e.currentTarget.value, p.pages, printed);
+                if (page === null) { setInvalidPage(true); e.currentTarget.select(); return; }
+                p.onPage(page);
               } else if (e.key !== "Escape") return;
               const field = e.currentTarget;
               if (field.ownerDocument.activeElement === field) {
@@ -179,7 +192,8 @@ export function Bar(p: BarProps) {
                 if (field.ownerDocument.activeElement === field) field.blur();
               }
             }} />
-          <span class="of" aria-hidden="true">/ {p.pages}</span>
+          <span class="of" aria-hidden="true">{printed ? `(${p.page} of ${p.pages})` : `/ ${p.pages}`}</span>
+          {invalidPage && <span class="page-wrong" id="page-wrong" role="alert">Type a page number from {printed?.[0] || 1} to {printed?.[p.pages - 1] || p.pages}.</span>}
         </label>
         {p.pages > 1 && <Tool icon="down" label="Next page" onClick={step(1)} disabled={p.stepTo(1) === p.page} command="next" />}
       </div>
@@ -249,6 +263,7 @@ export function Appearance({ prefs, view, spreadsAllowed, onChange, onRotate, on
 }) {
   const root = useRef<HTMLDivElement>(null);
   useFocusScope(root, TAB_STAYS);
+  useDropsFrom(root, 'button[aria-label="Appearance"]');
   // Move focus into the dialog.
   // Closed with the keyboard still in it, it hands it back to its bar button, as the bar's menus do.
   useEffect(() => {
@@ -372,16 +387,35 @@ export interface SidebarProps<H extends ResultHit> {
   pagesPanel?: ComponentChildren;
 }
 
+export const SIDEBAR_LABEL = "Contents and search results";
+
 export function Sidebar<H extends ResultHit>(p: SidebarProps<H>) {
   const hasPages = p.pagesPanel !== undefined && p.pagesPanel !== null;
   const tab: SidebarTab = p.tab === "pages" && !hasPages ? "outline" : p.tab;
   // Another tab settles in the panel's place when the person picks it, not when a search they are typing opens Results.
-  const body = useRef<HTMLDivElement>(null), shownTab = useRef(tab);
+  const panel = useRef<HTMLElement>(null), body = useRef<HTMLDivElement>(null), shownTab = useRef(tab);
+  useSidePanel(panel);
   useLayoutEffect(() => {
     if (shownTab.current === tab) return;
     shownTab.current = tab;
     if (body.current && personActed()) settle(body.current, SETTLE_SM);
   }, [tab]);
+  // Contents opens at the chapter that is on the page, and follows it: chapter 26 of a long book is far below the first.
+  const here = useRef<HTMLButtonElement>(null), placed = useRef(false), chapter = p.chapter;
+  useLayoutEffect(() => {
+    const box = body.current, row = here.current;
+    if (tab !== "outline") { placed.current = false; return; }
+    if (!box || !row) return;
+    const at = row.getBoundingClientRect(), view = box.getBoundingClientRect(), above = at.top - view.top, below = at.bottom - view.bottom;
+    if (above < 0 || below > 0) box.scrollTop += placed.current ? (above < 0 ? above - 6 : below + 6) : above - (box.clientHeight - at.height) / 2;
+    placed.current = true;
+  }, [tab, chapter]);
+  // Opened with Enter on its button, the keyboard goes to the chapter that is on the page. Escape takes it back (App.tsx).
+  useLayoutEffect(() => {
+    const from = body.current?.ownerDocument.activeElement;
+    if (tab === "outline" && from?.getAttribute("aria-label") === SIDEBAR_LABEL && from.matches(":focus-visible"))
+      body.current?.querySelector<HTMLElement>('.outline button[tabindex="0"]')?.focus({ preventScroll: true });
+  }, []);
   const contentsMessage = !p.textReady ? p.progress
     : p.outlineRead === "pending" ? "Checking PDF bookmarks…"
     : p.outlineRead === "unavailable" ? "Couldn’t read this PDF’s bookmarks."
@@ -404,7 +438,7 @@ export function Sidebar<H extends ResultHit>(p: SidebarProps<H>) {
     tabs[to]?.click();
   };
   return (
-    <aside class="side" aria-label="Document navigation" data-mini-region="sidebar" data-mini-region-label="Contents sidebar" onKeyDown={(e) => {
+    <aside ref={panel} class="side" aria-label="Document navigation" data-mini-region="sidebar" data-mini-region-label="Contents sidebar" onKeyDown={(e) => {
       if (e.key !== "Escape" || e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
       e.preventDefault();
       e.stopPropagation();
@@ -426,7 +460,7 @@ export function Sidebar<H extends ResultHit>(p: SidebarProps<H>) {
             <ul class="outline" {...outlineRows.props}>
               {p.outline.map((o, i) => (
                 <li key={i} style={{ paddingLeft: `${(o.level - 1) * 12}px` }}>
-                  <button type="button" tabIndex={outlineRows.tabIndex(i)} class={p.chapter === o ? "cur" : ""} aria-current={p.chapter === o ? "location" : undefined} onClick={() => p.onPage(o.page)}><span class="t">{o.title}</span>{p.times?.[i] && <span class="n chapter-time" title="Reading time">{p.times[i]}</span>}<span class="n">{o.page}</span></button>
+                  <button type="button" ref={p.chapter === o ? here : undefined} tabIndex={outlineRows.tabIndex(i)} class={p.chapter === o ? "cur" : ""} aria-current={p.chapter === o ? "location" : undefined} onClick={() => p.onPage(o.page)}><span class="t">{o.title}</span>{p.times?.[i] && <span class="n chapter-time" title="Reading time">{p.times[i]}</span>}<span class="n">{o.page}</span></button>
                 </li>
               ))}
             </ul>

@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.voice",
   "name": "Voice",
-  "version": "2.20.0",
+  "version": "2.23.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -295,6 +295,10 @@
         "properties": {
           "changed": {
             "type": "boolean"
+          },
+          "undo": {
+            "type": "null",
+            "description": "Nothing changed, so there is nothing to take back."
           }
         }
       },
@@ -319,11 +323,11 @@
   "capabilities": [
     {
       "id": "model",
-      "reason": "Turn your speech into text, and read replies and texts aloud when you pick a provider for that, with the voice models you chose in Settings › Models. Audio and the text to speak go only to that provider."
+      "reason": "Turn your speech into text, and read replies and texts aloud when you pick a provider for that, with the voice models you chose in Settings › Agent › Models. Audio and the text to speak go only to that provider."
     },
     {
       "id": "shell.views",
-      "reason": "Hand what you said to the Agent and open Settings › Models."
+      "reason": "Hand what you said to the Agent and open Settings › Agent › Models."
     },
     {
       "id": "speech",
@@ -331,11 +335,11 @@
     },
     {
       "id": "storage.kv",
-      "reason": "Remember the bot selected for voice requests across Voice views. While Keep my last 5 transcripts is on, also keep the words of your last 5 requests, or your last 20 or 50 if you choose so (up to 200 characters each), when you said them and which bot they went to, so Recent and the Voice widget can show them. Voice messages you leave for bots, their answers and messages they leave you are kept as words until you delete them. A text you have read aloud is kept with your place in it until you reach the end, for 3 days at most, for the last 5. Texts you line up to be read next are kept until their turn, for 3 days at most, up to 10. The words you tell Voice it gets wrong are kept until you remove them; in a team workspace each person who signs in has a list of their own. One of them goes to everyone in that workspace, with your name, only after you have seen the two words and pressed Share, until you stop sharing it. The words your team shares are kept on this device too, with the ones you turned off for yourself, so Voice can write them right offline. In a team workspace, a debrief goes to everyone there only after you have seen exactly what goes and pressed Share, and so do the answers you share and the tasks you take, say are done or put on the Board. The team's handoffs are kept on this device too, so you can read them offline, and what you share while offline waits here until you are back online. A message you say or type to the team goes the same way, only when you press Send, until you take it back; which ones you have heard is kept on this device only. No recording is kept or shared."
+      "reason": "Remember the bot selected for voice requests across Voice views. While Keep my last 5 transcripts is on, also keep the words of your last 5 requests, or your last 20 or 50 if you choose so (up to 200 characters each), when you said them and which bot they went to, so Recent and the Voice widget can show them. Voice messages you leave for bots, their answers and messages they leave you are kept as words until you delete them. A text you have read aloud is kept with your place in it until you reach the end, for 3 days at most, for the last 5. Texts you line up to be read next are kept until their turn, for 3 days at most, up to 10. The words you tell Voice it gets wrong are kept until you remove them; in a team workspace each person who signs in has a list of their own. One of them goes to everyone in that workspace, with your name, only after you have seen the two words and pressed Share, until you stop sharing it. The words your team shares are kept on this device too, with the ones you turned off for yourself, so Voice can write them right offline. In a team workspace, a debrief goes to everyone there only after you have seen exactly what goes and pressed Share, and so do the answers you share and the tasks you take, say are done or put on the Board. The team's handoffs are kept on this device too, so you can read them offline, and what you share while offline waits here until you are back online. A message you say or type to the team goes the same way, only when you press Send, until you take it back; which ones you have heard is kept on this device only. What you were still writing when you closed Voice, in the box on Talk or in a debrief, is kept as words on this device until you finish, send or discard it, for 7 days at most; in a team workspace only you see yours. No recording is kept or shared."
     },
     {
       "id": "actions.invoke",
-      "reason": "Check that the Agent started and finished, so Voice can confirm out loud. Also lists your team projects and the people in your team, so you can pick who a message or a task is for, adds a debrief to the Board project you share it with, and puts tasks of a team handoff on the team's Board when you press for it."
+      "reason": "Check that the Agent started and finished, so Voice can confirm out loud. Also lists your team projects and the people in your team, so you can pick who a message or a task is for, adds a debrief to the Board project you share it with, makes a note and tasks on your own board from a debrief when you press Keep, and puts tasks of a team handoff on the team's Board when you press for it."
     },
     {
       "id": "device.microphone",
@@ -401,14 +405,14 @@
       "key": "provider",
       "type": "string",
       "title": "Speech recognition",
-      "description": "A provider id from Settings › Models, \"browser\" for the browser's speech recognition, or empty for automatic.",
+      "description": "A provider id from Settings › Agent › Models, \"browser\" for the browser's speech recognition, or empty for automatic.",
       "default": ""
     },
     {
       "key": "speakProvider",
       "type": "string",
       "title": "Speak with",
-      "description": "A provider id from Settings › Models that speaks the answers, or empty for this computer's own voice.",
+      "description": "A provider id from Settings › Agent › Models that speaks the answers, or empty for this computer's own voice.",
       "default": ""
     },
     {
@@ -454,7 +458,7 @@
       "key": "labsNarrateSteps",
       "type": "boolean",
       "title": "Labs: Narrate each step",
-      "description": "While the Agent works on what you said, Voice says the title of each step it takes, short and at most one line every few seconds. The titles go to the voice you speak with, so a speech provider receives them as text. Off by default; also in Settings › Labs.",
+      "description": "While the Agent works on what you said, Voice says the title of each step it takes, short and at most one line every few seconds. The titles go to the voice you speak with, so a speech provider receives them as text. Off by default; also in Settings › Advanced › Labs.",
       "default": false
     },
     {
@@ -497,6 +501,11 @@
       "prefix": "voice.read.",
       "class": "transcripts",
       "days": 3
+    },
+    {
+      "prefix": "voice.unfinished.",
+      "class": "transcripts",
+      "days": 7
     }
   ],
   "roles": [

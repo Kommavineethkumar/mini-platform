@@ -71,7 +71,7 @@ fn install(fx: &Fx, id: &str, name: &str, source: &str, actions: Value, capabili
         let grant = Grant { id: format!("gr-{id}-{}", c.id), app_id: id.into(), capability: c.id.clone(), constraints: json!(c.constraints), scope: scope.clone(), decision: RuleDecision::Allow, granted_by: "user".into(), created_at: 1, expires_at: None };
         fx.host.state.store.grant_insert(&grant).unwrap();
     }
-    let app = InstalledApp { id: id.into(), version: "1.0.0".into(), manifest, scope, enabled: true, required: false, source: source.into(), sha256: "fixture".into(), installed_at: 1, dir: Default::default() };
+    let app = InstalledApp { id: id.into(), version: "1.0.0".into(), manifest: manifest.into(), scope, enabled: true, required: false, source: source.into(), sha256: "fixture".into(), installed_at: 1, dir: Default::default() };
     fx.host.state.store.app_upsert(&app).unwrap();
 }
 
@@ -98,7 +98,7 @@ fn fixture() -> Fx {
 }
 
 fn req(collection: &str, attended: bool) -> InvokeRequest {
-    InvokeRequest { action: RUN.into(), input: json!({ "collection": collection }), context: None, task: Some("run_1".into()), wait_ms: 0, stain: None, claim: None, idempotency_key: None, attended }
+    InvokeRequest { action: RUN.into(), input: json!({ "collection": collection }), context: None, task: Some("run_1".into()), wait_ms: 0, stain: None, private: None, claim: None, idempotency_key: None, attended }
 }
 fn agent() -> Actor {
     Actor::App { app_id: AGENT_APP.into() }
@@ -360,4 +360,76 @@ async fn a_command_the_agent_runs_cannot_use_the_persons_own_token() {
     let other = InvokeRequest { action: "tools.nothing.v1".into(), ..req("orders", false) };
     assert!(refuse_command(&fx.host.state, &other).is_ok(), "only actions that ask every time");
     assert_eq!((runs(&fx), waiting(&fx).len()), (0, 0));
+}
+
+// ---------------------------------------------------------------- What is private in a call (`InvokeRequest::private`)
+
+const POST: &str = "board.card.add.v1";
+
+fn post(private: Option<Value>) -> InvokeRequest {
+    InvokeRequest { action: POST.into(), input: json!({ "title": "Dentist, Dr Rao" }), private, ..req("orders", true) }
+}
+fn note() -> Option<Value> {
+    Some(json!({ "facts": [{ "text": "Dentist, Dr Rao", "from": "your Schedule" }], "seenBy": "Everyone in Launch" }))
+}
+fn with_board() -> Fx {
+    let fx = fixture();
+    let input = json!({ "type": "object", "properties": { "title": { "type": "string" } }, "required": ["title"] });
+    install(&fx, "dev.test.board", "Board", "file", json!([{ "id": POST, "title": "Add a card", "sideEffect": "local", "handler": "worker", "input": input }]), json!([]));
+    fx
+}
+fn pending(r: InvokeResponse) -> String {
+    match r {
+        InvokeResponse::Pending { request, .. } => request,
+        other => panic!("should ask: {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn a_call_that_shows_others_something_private_asks_whatever_is_allowed_and_only_once() {
+    let fx = with_board();
+    let s = &fx.host.state;
+    trust_everything(&fx);
+    // With nothing private in it, the same call just runs.
+    assert!(matches!(dispatch::invoke(s, agent(), post(None)).await.unwrap(), InvokeResponse::Ok { .. }));
+    let id = pending(dispatch::invoke(s, agent(), post(note())).await.unwrap());
+    let r = s.store.request_get(&id).unwrap().unwrap();
+    let card = card::of(&r).unwrap();
+    assert_eq!(card.private.as_deref(), Some("Has “Dentist, Dr Rao” from your Schedule. Everyone in Launch would see it."));
+    assert_eq!(card.offers.iter().map(|o| o.id).collect::<Vec<_>>(), [OfferId::Deny, OfferId::Once]);
+    for d in [Decision::AllowTask, Decision::AllowAlways] {
+        assert_eq!(reason(&dispatch::decide(s, &id, d, None, None).unwrap_err()), "private", "{d:?}");
+    }
+    // Places that do not show the line cannot say yes for it.
+    for via in dispatch::DECIDE_SURFACES {
+        let e = dispatch::decide_from(s, &id, Decision::AllowOnce, None, None, None, "user", Some(via)).unwrap_err();
+        assert_eq!(reason(&e), "needs_full_card", "{via}");
+    }
+    dispatch::decide(s, &id, Decision::AllowOnce, None, None).unwrap();
+    assert!(matches!(dispatch::invoke(s, agent(), post(note())).await.unwrap(), InvokeResponse::Ok { .. }));
+    pending(dispatch::invoke(s, agent(), post(note())).await.unwrap());
+    assert_eq!(runs(&fx), 2);
+}
+
+#[tokio::test]
+async fn a_yes_for_the_task_does_not_cover_something_private() {
+    let fx = with_board();
+    let s = &fx.host.state;
+    s.store.setting_set("agent.mode", &json!("ask")).unwrap();
+    let id = pending(dispatch::invoke(s, agent(), post(None)).await.unwrap());
+    dispatch::decide(s, &id, Decision::AllowTask, None, None).unwrap();
+    assert!(matches!(dispatch::invoke(s, agent(), post(None)).await.unwrap(), InvokeResponse::Ok { .. }));
+    pending(dispatch::invoke(s, agent(), post(note())).await.unwrap());
+}
+
+#[tokio::test]
+async fn only_minis_agent_says_what_is_private_and_only_in_one_short_line() {
+    let fx = with_board();
+    let s = &fx.host.state;
+    trust_everything(&fx);
+    let other = Actor::App { app_id: "dev.test.other".into() };
+    assert!(matches!(dispatch::invoke(s, other, post(note())).await.unwrap(), InvokeResponse::Ok { .. }), "dropped, not shown as Mini's word");
+    let e = dispatch::invoke(s, agent(), post(Some(json!({ "facts": [], "seenBy": "x" })))).await.unwrap_err();
+    assert_eq!(reason(&e), "bad_private");
+    assert_eq!(runs(&fx), 1);
 }

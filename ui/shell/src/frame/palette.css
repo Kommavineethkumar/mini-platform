@@ -13,16 +13,12 @@
   animation: none;
 }
 
-.pal-head input {
-  min-width: 140px;
-}
-
-/* The scopes are a quiet line of words under the field, not a control beside it: no tray, small, muted, and a soft pill on the
-   one that is on. In a very narrow window they still scroll, with a faded edge. */
+/* The scopes are a quiet line of words, not a control: no tray, small, muted, and a soft pill on the one that is on. They stand at
+   the end of the field while it keeps room for a few words (styles.css gives it that room), and under it when it would not. In a
+   very narrow window they still scroll, with a faded edge. */
 .pal-head { flex-wrap: wrap; row-gap: var(--sp-2); }
 .pal-head .scopes {
   order: 3;
-  flex: 1 1 100%;
   max-width: 100%;
   display: flex;
   align-items: center;
@@ -68,7 +64,10 @@
   gap: var(--sp-2);
   padding: var(--sp-3);
   border-bottom: 1px solid var(--hair);
+  animation: mini-line-in var(--dur-enter) var(--ease);
 }
+:root[data-motion="reduced"] .pal-snippet-editor { animation-name: mini-fade; }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .pal-snippet-editor { animation-name: mini-fade; } }
 
 .pal-snippet-editor textarea {
   min-height: 90px;
@@ -260,8 +259,10 @@ html.mini-linux .palette.standalone { box-sizing: border-box; background: var(--
 /* With a preview beside it the list has little room: the row in hand gives the key's place to its own words, since the foot names
    the same key beside what it does. */
 @container pal-list (max-width: 32em) { .pal-item[aria-selected="true"] > .kbd[aria-hidden="true"] { display: none; } }
-/* In a very narrow window the foot stays on one line: the name of the group gives way first, then a long word for Return. */
+/* In a very narrow window the foot stays on one line: the hints for a keyboard step out, then the name of the group gives way, then a
+   long word for Return. */
 @container pal-root (max-width: 36em) {
+  .pal-root > .pal-foot > :is(.pal-tip, .pal-tip-esc, .pal-call-toggle) { display: none; }
   .pal-root > .pal-foot { flex-wrap: nowrap; }
   .pal-foot > .lp-foot-name { flex-basis: 0; }
   .pal-foot > .pal-foot-main.pal-foot-main:not(.pal-retry) { min-width: 0; flex: 0 1 auto; }

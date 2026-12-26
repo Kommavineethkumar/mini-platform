@@ -2,7 +2,7 @@
 // in a table is in a room of its own, which only its page opens (useTeamRows.ts).
 import type { CollabScope } from "@mini/sdk";
 import { useMemo } from "preact/hooks";
-import { badRow, badTable, idOf, LIST_ROOM, type Listed, mayTakeOff, type Ready, roomOf, rowKey, tableKey, type TeamRow, type TeamTable } from "./teamTables";
+import { badRow, badTable, idOf, LIST_ROOM, type Listed, mayTakeOff, nameFor, pastOf, type Ready, roomOf, rowKey, tableKey, type TeamRow, type TeamTable } from "./teamTables";
 import { inRoom, placeName, useTeamRoom } from "./useTeamRoom";
 
 export interface TeamTables {
@@ -15,6 +15,8 @@ export interface TeamTables {
   unreachable: boolean;
   mayTakeOff: (t: TeamTable) => boolean;
   share: (ready: Ready) => Promise<void>;
+  /** Gives it another name for everyone. */
+  rename: (t: Listed, name: string) => Promise<void>;
   /** Takes it off for everyone. What comes back puts all of it there again, as it was. */
   takeOff: (t: Listed) => Promise<() => Promise<void>>;
 }
@@ -25,6 +27,11 @@ const clearRows = (id: string) => inRoom<TeamRow, { id: string; row: TeamRow }[]
   if (rows.length) await room.batch(rows.map((r) => ({ op: "del" as const, id: rowKey(r.id) })));
   return rows;
 });
+/** What was removed from it goes with it. Nobody can open it any more, so nobody waits for this. */
+const clearPast = (id: string) => inRoom<unknown, void>(pastOf(id), () => null, async (room) => {
+  const kept = room.entries();
+  if (kept.length) await room.batch(kept.map((e) => ({ op: "del" as const, id: e.id })));
+}).catch(() => { /* the rows are off, and that is what was asked */ });
 
 /** Undefined in a personal workspace. */
 export function useTeamTables(team: CollabScope | undefined): TeamTables | undefined {
@@ -46,10 +53,20 @@ export function useTeamTables(team: CollabScope | undefined): TeamTables | undef
     async share({ id, table, rows }) {
       try { await putRows(id, rows); await list({ id, ...table }); } catch (e) { await clearRows(id).catch(() => { /* nobody sees rows without a name */ }); throw e; }
     },
-    async takeOff(t) {
+    async rename({ id }, words) {
       if (!room) throw Object.assign(new Error("not reached"), { code: "collab_offline" });
+      const now = room.get(tableKey(id))?.value, name = nameFor(words);
+      if (!now) throw new Error("gone");
+      // With what it was before: a table somebody takes off meanwhile does not come back by its name.
+      if (name && name !== now.name) await room.update(tableKey(id), { ...now, name }, { base: now });
+    },
+    async takeOff(t) {
+      // Now or not at all: a removal that waited here would take it off later, after the person was told that it was not.
+      if (room?.status !== "live") throw Object.assign(new Error("not reached"), { code: "collab_offline" });
       await room.remove(tableKey(t.id));
-      const rows = await clearRows(t.id);
+      // Off the list it is off. Rows that could not be cleared are still there when it comes back.
+      const rows = await clearRows(t.id).catch(() => []);
+      void clearPast(t.id);
       return async () => { if (rows.length) await putRows(t.id, rows); await list(t); };
     },
   };

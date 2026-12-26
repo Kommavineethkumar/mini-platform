@@ -1,11 +1,9 @@
-import { createMini } from "./mini";
-import { withLifecycle } from "./lifecycle";
-
 export * from "@mini/types";
 export { createMini, mintStandalone, type MintStandaloneOptions, type ViewHandoff, type ViewParamsListener } from "./mini";
 export type { ActionMap, WorkerActions } from "./worker";
 export { indexedDocumentList, indexedSearchKeys, type DocumentFacet, type DocumentOrder } from "./docs";
-export type { Mini, MiniEnv, MiniEventMap, UiHandlerCtx, InvokeOptions, InvokeOrWaitOptions, ReadyOptions } from "./mini";
+export { actionsPath } from "./mini";
+export type { ActionsWanted, Mini, MiniEnv, MiniEventMap, UiHandlerCtx, InvokeOptions, InvokeOrWaitOptions, ReadyOptions } from "./mini";
 export { MiniApiError, isMiniError, toMiniError, CollabError, CollabPermissionError, CollabConflictError, CollabClosedError, isCollabError, isCollabPermissionError } from "./errors";
 export { SSEParser, sseEvents } from "./sse";
 export { RelayRpc } from "./relayRpc";
@@ -15,6 +13,7 @@ export type { BridgeEnv } from "./bridge";
 export { PACK_FIELDS, PACK_TOKENS_MAX, PROTOCOL, TEXT_SCALE_MAX, TEXT_SCALE_MIN, isEnvelope, parseAccentColor, parseContrast, parseDensity, parseIconPack, parseInit, parsePackFrame, parsePackLayout, parsePackTokens, parseTextScale, parseTransparency } from "./protocol";
 export type { PackField } from "./protocol";
 export type { Envelope, InitInfo, Theme } from "./protocol";
+export type { WebData, WebDataAnswer, WebDataField, WebDataKind, WebDataListed, WebDataRow, WebDataSource, WebDataWants } from "./webData";
 export type { Kv, Fs, FsChange, FsEntry, FsStat, NetAttach, NetInit, NetRedirect, NetResponse, ModelChunk, ModelRequest, ModelMessage, VaultItemMeta, ActivityQuery, Notify, ToastOptions } from "./caps";
 export type { PtyAgent, PtyAgentPattern, PtyApi, PtyConnection, PtyKeep, PtyKeepMode, PtySession, PtySnapshot, PtySpawnOptions, PtyTranscript } from "./pty";
 export type { Git } from "./git";
@@ -24,6 +23,7 @@ export { makeCondense, CONDENSE_CACHE, type MiniCondense } from "./condense";
 export { connectPty } from "./pty";
 export type { Webview, WebviewCreateOptions, WebviewCreated, WebviewEvent, WebviewInfo, FindResult, Bounds, FrameRect } from "./webview";
 export type { MiniUi, ContextMenuItem, OpenViewOptions, BesideView } from "./ui";
+export type { BesideItem } from "./besideItem";
 export type { OccludeUi, OverlayReport } from "./occlude";
 export type { SeamLiftHow, SeamUi, SeamWatchOpts } from "./seam";
 export type { SeamChanged, SeamCrossed, SeamCrossedKind, SeamCrossedVia, SeamLifted, SeamLiftedVia, SeamPlace } from "@mini/types/seam";
@@ -51,6 +51,7 @@ export { onLifecycle, lifecycleState, withLifecycle, type LifecycleState, type L
 export { ADD_ON_MENU_TIMEOUT_MS, ADD_ON_RUN_TIMEOUT_MS, type AddOnRunResult, type MiniAddOns } from "./addOns";
 export type { MiniLinks, WentToLink } from "./links";
 export { intentOf, parseIntentBack, INTENT_BACK_MAX_BYTES, INTENT_TIMEOUT_MS, type MiniIntents, type IntentRequest, type IntentDelivery } from "./intents";
+export { OPEN_LINKS_INTENT, OPEN_LINKS_MAX, openLinkKey, openLinks, openLinksLabel, parseOpenLinks, webLinksIn, type OpenLink, type OpenLinksAsk, type OpenLinksData } from "./openLinks";
 export * from "./makeApp";
 export { makeStatus, type MiniStatus } from "./status";
 export * from "./activities";
@@ -84,5 +85,4 @@ export type { MiniMessages, MessagesHost, MessagesTarget, ConversationHandle, Se
 export { makeChannels } from "./channels";
 export type { MiniChannels, ChannelsHost, Channel, ChannelAccount } from "./channels";
 
-/** The singleton for the current page. `await mini.ready()` first. */
-export const mini = /*#__PURE__*/ withLifecycle(/*#__PURE__*/ createMini());
+export { mini } from "./page"; // in a file of its own: this one only passes names on, so a bundler leaves out what a page does not import

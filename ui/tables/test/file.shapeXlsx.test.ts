@@ -45,6 +45,16 @@ describe("a formula after rows were moved", () => {
     expect(to("SUM(D2:D8)", at(2, true))).toBe("SUM(D2:D9)");
     expect(to("SUM(D2:D6)", at(7, false))).toBe("SUM(D2:D6)");
   });
+  it("keeps the lists that one total goes through side by side, or each word would go with the figure of another row", () => {
+    const at = (line: number) => new Moves([], [{ at: line, count: 1, edge: true }]);
+    for (const line of [2, 9]) {
+      expect(to('SUMIF(A2:A8,"Food",D2:D8)', at(line), 10)).toBe('SUMIF(A2:A9,"Food",D2:D9)');
+      expect(to("SUMPRODUCT($B$2:$B$8,D2:D8)", at(line), 10)).toBe("SUMPRODUCT($B$2:$B$9,D2:D9)");
+    }
+    // A list of other rows, and one of another sheet at the same place, say nothing about it.
+    expect(to("SUM(D2:D8)+SUM(B4:B8)", at(9), 10)).toBe("SUM(D2:D9)+SUM(B4:B8)");
+    expect(to("SUM(Other!D2:D8)+SUM(B2:B8)", at(9), 10)).toBe("SUM(Other!D2:D8)+SUM(B2:B8)");
+  });
 });
 
 describe("a workbook with rows and columns changed", () => {

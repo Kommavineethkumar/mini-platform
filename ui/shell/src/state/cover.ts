@@ -2,10 +2,10 @@
 // part of what the person who is away says of themselves (@mini/types/teamStatus), so it shows and ends with their status. What the one
 // who covers wants them to know is an entry `back-<them>~<who covered>` of the workspace's core room `starters`. The reads, the
 // writes and what Home shows are coverStore.ts, the dialog frame/AwayDialog.tsx, the cards frame/CoverCard.tsx.
+import { oneLine as line } from "@mini/types/oneLine";
 export { BACK_MAX, NOTE_MAX, backId, backValue, cleanLines, coverValue, parseBack, parseCover, type Back, type Cover } from "@mini/types/teamStatus";
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
-const line = (v: unknown, max: number): string => (typeof v === "string" ? [...v.replace(/[\s\p{Cc}\p{Cf}]+/gu, " ").trim()].slice(0, max).join("").trim() : "");
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
 // ------------------------------------------------------------------ what cannot wait

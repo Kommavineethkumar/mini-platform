@@ -1,6 +1,7 @@
 // Full tool output, spilled out of band. When a result is too long for the model's inline budget the model gets the
 // head and tail (see `resultForModel`) plus a hint, and the whole text (up to 256 KB) is kept at `out:<runId>:<stepId>`
 // so the model can page or grep it with `read_output` and the UI can show it (`readStepOutput`).
+import { wordsIn } from "./memory/text";
 import { wrapUntrusted } from "./guard";
 import { foldOutputSearchCase } from "./output-literal-case";
 import { RESULT_INLINE_CHARS, serializeForModel } from "./prompt";
@@ -233,7 +234,7 @@ export async function readStepOutput(store: KvStore, outputRef: string, opts: Re
     const asked = query.slice(0, 200);
     // A search that finds nothing is usually asked too narrowly (a phrase in another word order, or only from an
     // offset) and reads as "it is not there". Widen it one step at a time and say which step answered.
-    const words = [...new Set(asked.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) ?? [])];
+    const words = [...new Set(wordsIn(asked.toLowerCase()).filter((w) => w.length > 2))];
     const wordIndex = (line: string, all: boolean) => {
       const lower = line.toLowerCase();
       let first = -1;

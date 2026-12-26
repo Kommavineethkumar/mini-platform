@@ -94,6 +94,33 @@ describe("the switch", () => {
   });
 });
 
+describe("a note that changed elsewhere", () => {
+  it("is read again while it is open, and not once it was deleted or another note was opened", async () => {
+    await start(false);
+    await press(row("Offsite")); await fire("storage.changed", { key: "note:n_plan" }); await wait(400);
+    expect(mocks.api.get.mock.calls.map((c) => c[0])).toEqual(["n_plan"]);
+    await fire("storage.changed", { key: "note:n_plan" }); await press(row("Caterer")); await wait(400);
+    expect(mocks.api.get).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("the way in from the list", () => {
+  it("is there once a note links to another or something is to tidy; until then a note's More menu opens the page", async () => {
+    const all = mocks.db;
+    mocks.db = [note("n_food", "# Caterer\nCooks for twelve.", 40)];
+    await start(); await wait(600);
+    expect(way()).toBeNull();
+    await press(row("Caterer")); await press(host.querySelector('.editor [aria-label="More"]')); await press([...document.querySelectorAll('[role="menuitem"]')].find((b) => b.textContent === "Show connections"));
+    await until(() => $(".links-middle"));
+    // While its page is open the row says so.
+    expect(way()?.getAttribute("aria-pressed")).toBe("true");
+    await press(way()); expect(way()).toBeNull();
+    mocks.db = all;
+    await fire("storage.changed", { key: "note:n_plan" });
+    await until(() => way());
+  });
+});
+
 describe("around a note", () => {
   it("shows both sides with their sentences, walks, and goes back", async () => {
     await page();

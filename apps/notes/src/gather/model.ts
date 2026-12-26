@@ -10,7 +10,8 @@ import { parseSource, sourceKey, sourceView, type SourceRef } from "@mini/sdk";
 import type { KeptItem, KeptOpen, KeptProvider } from "@mini/sdk/kept";
 import { isTrashed, titleOf, type NoteView } from "../core";
 import { digestOf, type Digest } from "../related/model";
-import { citesOf, siteOf, type Cite } from "../sources/parse";
+import { bookKey, bookName } from "../sources/books";
+import { booksOf, citesOf, siteOf, type Cite } from "../sources/parse";
 
 export type GatherKind = "web" | "pdf" | "notes" | "app";
 
@@ -36,6 +37,8 @@ export interface Gathered {
   icon?: string;
   /** For a quote of another note: that note's title. */
   note?: string;
+  /** For words read in a book, which nothing here opens (sources/books.ts): which book, and where in it. */
+  book?: { key: string; at: string };
   /** The app to ask for the words in full, and the row to ask for. */
   ask?: { provider: KeptProvider; source: string; id: string };
   /** Its own view in the app that keeps it. */
@@ -112,11 +115,16 @@ export function fromNotes(notes: readonly NoteView[], openId: string | null): Ga
         });
       }
     }
+    // Words from a book open where they are kept: in the note.
+    for (const b of booksOf(n.text)) for (const q of b.quotes) out.push({
+      key: `note\n${n.id}\n${q.from}`, kind: "notes", words: q.text, cut: false, title: bookName(b), place: null, via: b.via ?? "", at: n.updatedAt, private: false, note: n.title || titleOf(n.text),
+      book: { key: bookKey(b), at: b.at ?? "" }, open: { app: "dev.mini.notes", view: "main", params: { noteId: n.id } },
+    });
   }
   return out.sort((a, b) => b.at - a.at);
 }
 
-const sameWords = (g: Gathered): string => `${g.place ? sourceKey(g.place) : g.kind}\n${flat(g.words).toLowerCase().slice(0, 120)}`;
+const sameWords = (g: Gathered): string => `${g.place ? sourceKey(g.place) : g.book?.key ?? g.kind}\n${flat(g.words).toLowerCase().slice(0, 120)}`;
 
 /** Every row once: words kept in an app and again in a note are the app's, which opens at them. */
 export function gatherAll(kept: readonly Gathered[], notes: readonly Gathered[]): Gathered[] {
@@ -131,12 +139,16 @@ export function gatherAll(kept: readonly Gathered[], notes: readonly Gathered[])
   return out;
 }
 
+/** Where in its book: the page alone when it has one, as the row is narrow and the line in the note says the rest. */
+export const bookPlace = (g: Gathered): string => (g.book?.at ?? "").replace(/^(pages? [^,]+), .*$/, "$1");
+
 /** The line under a row's words: "Quay · en.wikipedia.org", "Tides and harbours · page 2", and the note a quote is in. */
 export function whereOf(g: Gathered): string {
   const p = g.place, parts: string[] = [];
   if (g.words) parts.push(g.title);
   if (p?.kind === "page") { const site = siteOf(p.url); if (site !== g.title) parts.push(site); }
   if (p?.kind === "document") { const file = fileOf(p.path); if (!g.words || !p.page) { if (file !== g.title) parts.push(file); } if (p.page) parts.push(`page ${p.page}`); }
+  if (g.book?.at) parts.push(bookPlace(g));
   if (g.kind === "app") parts.push(g.via);
   if (g.note) parts.push(`in ${g.note}`);
   return parts.filter(Boolean).join(" · ");

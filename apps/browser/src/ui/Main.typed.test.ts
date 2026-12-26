@@ -17,8 +17,7 @@ import { ready as init, mini } from "../mini";
 import { boot, dispatch, settings, uid } from "../state";
 import { typedList, typedOffer, typedPanel } from "../typedGate";
 
-// biome-ignore lint/suspicious/noExplicitAny: a band command's input and answer are whatever that command takes
-const handlers = new Map<string, (input: any) => any>();
+const handlers = new Map<string, (input: unknown) => unknown>();
 let root: HTMLElement, spy: { mockRestore(): void };
 const settle = () => new Promise((r) => setTimeout(r, 40));
 const open = async (url: string, extra: { private?: boolean; agent?: boolean } = {}) => { const id = uid("tab"); await act(async () => { await dispatch({ type: "open", id, url, private: !!extra.private, agent: !!extra.agent, activate: true, now: Date.now() }); await settle(); }); return id; };

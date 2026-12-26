@@ -38,6 +38,8 @@ export function TimesPanel({ at, label, length, onLength, due = "", today, ask, 
     e.preventDefault();
     next.focus();
   };
+  // Not where the line above the times says it already.
+  const count = offer?.first.length ? offer.first.length + offer.later.length : 0;
   const row = (s: Slot) => <button key={s.stamp} type="button" class="mi" onClick={() => onPick(s)}><span>{slotWords(s, today)}</span></button>;
   return (
     <Popover x={at.x} y={at.y} width={PLAN_WIDTH} role="dialog" modal label={label} onClose={onClose}>
@@ -45,17 +47,18 @@ export function TimesPanel({ at, label, length, onLength, due = "", today, ask, 
         <Segmented kind="choice" label="How long" items={LENGTH_ITEMS} value={length} onChange={onLength} />
         {/* biome-ignore lint/a11y/noStaticElementInteractions: the arrow keys are a second way between the buttons inside it. */}
         <div class="plan-times" aria-busy={times === undefined} onKeyDown={step}>
-          {times === undefined && <>
-            <span class="sr-only" role="status">Looking for open times on your Schedule…</span>
-            {Array.from({ length: OFFERED }, (_, i) => <div key={i} class="plan-wait" aria-hidden="true"><Skeleton width={i % 2 ? "58%" : "68%"} height={10} /></div>)}
-          </>}
-          {times === null && <>
-            <p role="status">Schedule did not answer.</p>
-            <button type="button" class="mi" onClick={() => { setFound(undefined); setAttempt((n) => n + 1); }}><Icon name="refresh" size={14} /><span>Try again</span></button>
-          </>}
-          {offer && !first && <p role="status">No time this long is open in the next four weeks.</p>}
+          {/* Always here: the times came without a word, and a line that comes with its words is often missed. */}
+          <div role="status">
+            {times === undefined && <span class="sr-only">Looking for open times on your Schedule…</span>}
+            {times === null && <p>Schedule did not answer.</p>}
+            {offer && !first && <p>No time this long is open in the next four weeks.</p>}
+            {offer?.said && !offer.first.length && <p>{offer.said}</p>}
+            {count > 0 && <span class="sr-only">{count === 1 ? "1 open time." : `${count} open times.`}</span>}
+          </div>
+          {times === undefined && Array.from({ length: OFFERED }, (_, i) => <div key={i} class="plan-wait" aria-hidden="true"><Skeleton width={i % 2 ? "58%" : "68%"} height={10} /></div>)}
+          {times === null && <button type="button" class="mi" onClick={() => { setFound(undefined); setAttempt((n) => n + 1); }}><Icon name="refresh" size={14} /><span>Try again</span></button>}
           {offer?.first.map(row)}
-          {offer?.said && <p>{offer.said}</p>}
+          {offer?.said && offer.first.length > 0 && <p>{offer.said}</p>}
           {offer?.later.map(row)}
         </div>
         <MenuSep />

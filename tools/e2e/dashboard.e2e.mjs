@@ -74,7 +74,7 @@ try {
   await check("opens with a greeting, the date, the composer, Needs you, Recent activity and Quick links", async () => {
     await frame.getByRole("heading", { name: /^Good (morning|afternoon|evening)$/ }).waitFor();
     await frame.getByPlaceholder("Ask the Agent, or write something down…").waitFor();
-    await frame.getByText("All clear. Nothing is waiting for you.").waitFor();
+    await frame.getByText("No requests to decide").waitFor();
     await frame.getByText("Quick links").first().waitFor();
     await frame.getByText("Recent activity").first().waitFor();
     const l = await labels(frame);

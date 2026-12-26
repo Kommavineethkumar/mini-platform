@@ -5,6 +5,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
+import { showWords } from "./showWords";
 import { capabilitiesFor, collabScopeKey, type CollabRole, type CollabScope, type WireOp } from "@mini/types";
 
 const mocks = vi.hoisted(() => ({ collab: undefined as unknown, context: { workspace: "ws_1", account: "acc_1" }, stored: new Map<string, unknown>()}));
@@ -73,6 +74,8 @@ describe("your own templates in a shared room", () => {
   it("where the notes are view only nothing is offered", async () => {
     await mount("viewer");
     await act(async () => { host.querySelector<HTMLElement>(".item")?.click(); }); await tick(1_100);
+    expect(host.querySelector(".tpl-offer, .tpl-line, .fill-strip")).toBeNull();
+    await showWords(host);
     expect(host.querySelector("textarea.body")).toBeTruthy();
     expect(host.querySelector(".tpl-offer, .tpl-line, .fill-strip")).toBeNull();
     await press("More");

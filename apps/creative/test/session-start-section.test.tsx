@@ -4,7 +4,7 @@
 // recap stays where it was. Reduced motion holds both still.
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { type CollabStatus } from "@mini/sdk";
+import type { CollabStatus } from "@mini/sdk";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";

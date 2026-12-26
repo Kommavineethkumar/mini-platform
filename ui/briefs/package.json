@@ -16,8 +16,10 @@
     "./day": "./src/day.ts",
     "./going": "./src/going.ts",
     "./handover": "./src/handover.ts",
+    "./help": "./src/help.ts",
     "./how-answer": "./src/HowAnswer.tsx",
     "./look-over": "./src/lookOver.ts",
+    "./remind": "./src/remind.ts",
     "./use-ask-how": "./src/useAskHow.ts"
   },
   "scripts": {

@@ -2,13 +2,14 @@
 // (Touch Bar strip, Control Deck, or the phone remote) from the slot and the room it has.
 import { render, type ComponentType } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { useFocusScope } from "@mini/kit";
+import { useExit, useFocusScope } from "@mini/kit";
 import { mini as sdkMini, type Mini, type MiniPoint } from "@mini/sdk";
 import { createLinkSource, createMiniSource, defaultLinkEnv, isLinkPage, resolveBootstrap, type LinkEnv, type LinkOptions, type LinkSource, type MiniApi, type MiniSourceOptions, type RemoteSource } from "../client";
 import { isObj, layoutFor, resolveTarget, type Layout } from "../model";
 import type { RemoteSnapshot } from "../protocol";
 import { ActionSheet } from "./ActionSheet";
 import { ConnBanner } from "./bits";
+import { NoticePill } from "./NoticePill";
 import { watchPointParts } from "../pointParts";
 import { linkStore, miniStore, useRemote, type PrefStore, type RemoteCtl, type SheetRequest } from "./state";
 import { SentStrip, SentToPhone, useSentToPhone } from "./SentToPhone";
@@ -80,11 +81,12 @@ const readStrip = () => { try { return globalThis.localStorage?.getItem(STRIP_KE
 /** The sheet an action opens for its details or its confirmation: a modal dialog, so focus goes in and stays in, Escape cancels it,
  *  and focus goes back to the action after. */
 function SheetModal({ ctl, sheet, bottom }: { ctl: RemoteCtl; sheet: SheetRequest; bottom: boolean }) {
-  const ref = useRef<HTMLDivElement>(null);
+  const ref = useRef<HTMLDivElement>(null), wrap = useRef<HTMLDivElement>(null);
   const close = () => ctl.setSheet(null);
   useFocusScope(ref, { onEscape: close, trap: true });
+  useExit(wrap);
   return (
-    <div class={`modal-wrap${bottom ? " bottom" : ""}`}>
+    <div ref={wrap} class={`modal-wrap sheet-wrap${bottom ? " bottom" : ""}`}>
       <div class="scrim" aria-hidden="true" onClick={close} />
       <div ref={ref} class="modal sheet-modal" role="dialog" aria-modal="true" aria-label={sheet.title}>
         <ActionSheet ctl={ctl} req={sheet} />
@@ -137,7 +139,7 @@ export function RemoteApp({ source, store, mini, slot, settings }: RemoteAppProp
     if (!mini?.status) return;
     try {
       const p = devices > 0
-        ? mini.status.set({ icon: "qr", text: String(devices), tooltip: `${devices} phone${devices === 1 ? "" : "s"} paired with Remote`, tint: "ok" })
+        ? mini.status.set({ icon: "qr", text: String(devices), tooltip: `${devices} phone${devices === 1 ? "" : "s"} connected with Remote`, tint: "ok" })
         : mini.status.clear();
       void Promise.resolve(p).catch(() => {});
     } catch { /* older host */ }
@@ -181,6 +183,9 @@ export function RemoteApp({ source, store, mini, slot, settings }: RemoteAppProp
 
   const toPhone = inMini ? <SentToPhone s={sent} onPair={onPair} /> : null;
 
+  // A press that went well is a tick on its button for a moment, and nothing a screen reader hears. What needs more words is a notice.
+  const done = !ctl.notice && Object.entries(ctl.feedback).some(([key, f]) => f === "ok" && !key.startsWith("req:"));
+
   // The phone layout has its own main part, between its header and its tabs.
   const Root = layout === "mobile" ? "div" : "main";
   return (
@@ -195,7 +200,8 @@ export function RemoteApp({ source, store, mini, slot, settings }: RemoteAppProp
       {layout !== "mobile" && ctl.conn !== "live" && ctl.conn !== "unpaired" && <ConnBanner conn={ctl.conn} detail={ctl.connError} onRetry={() => void source.refresh()} />}
       {sheetModal}
       {pairOpen && <PairingModal ctl={ctl} waiting={inMini ? sent.items : undefined} onClose={() => setPairOpen(false)} />}
-      <div class={`notice${ctl.notice ? ` show ${ctl.notice.kind}` : ""}`} role="status" aria-live="polite">{ctl.notice?.text}</div>
+      <p class="sr-only" role="status">{done ? "Done." : ""}</p>
+      <NoticePill notice={ctl.notice} />
     </Root>
   );
 }
@@ -222,6 +228,8 @@ export async function mount(el: HTMLElement, deps: MountDeps = {}): Promise<Remo
       const hasAuth = /(?:^|[#&])pair=/.test(env.location.hash ?? "") || !!env.storage?.some((s) => { try { return !!s.getItem(`mini.remote.client.${boot.sessionId}`); } catch { return false; } });
       await (hasAuth ? Mobile : PairEntry).preload().catch(() => {});
       render(<RemoteApp source={source} store={linkStore(boot.sessionId)} />, el);
+      // A paired phone needs the page for a new code the moment Mini closes, and by then there is nobody left to load it from.
+      if (hasAuth) void PairEntry.preload().catch(() => {});
       return source;
     }
   }

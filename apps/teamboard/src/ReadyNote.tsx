@@ -3,12 +3,13 @@
 // approves nothing and the task stays in its column.
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, ErrorNote, Icon, ago } from "@mini/kit";
-import { looksGoodBody, looksGoodTo, readyNote, requestNote } from "@mini/briefs/handover";
+import { looksGoodBody, looksGoodTo, openAsk, readyNote, remindedWords, requestNote } from "@mini/briefs/handover";
 import type { BoardData, Comment, Task } from "./core";
 import { boardDoneColumn } from "./core";
 import { NoteWords, newestNote } from "./TaskWaits";
+import { AskElse, RemindRow, lateAsk, type RemindApi } from "./Remind";
 import { reviewColumnOf } from "./reviewAsk";
-import { tellOnce, type TellApi } from "./tellOnce";
+import { tellOnce } from "./tellOnce";
 
 /** Everybody who said that it looks good since it was asked, each once, in the order they first did. */
 export function lookedBy(comments: readonly Comment[] | null, ask: Comment): Comment[] {
@@ -17,7 +18,7 @@ export function lookedBy(comments: readonly Comment[] | null, ask: Comment): Com
     .filter((c) => !seen.has(c.author.id) && !!seen.add(c.author.id));
 }
 
-interface Props { task: Task; data: BoardData; comments: readonly Comment[] | null; meId: string; api: TellApi; /** May this person comment here? */ canSay: boolean; /** It was said: read the comments again. */ onSaid: () => void }
+interface Props { task: Task; data: BoardData; comments: readonly Comment[] | null; meId: string; api: RemindApi; /** The comments as they are now. */ onRows: (rows: Comment[], sent: boolean) => void; /** May this person comment here? */ canSay: boolean; /** It was said: read the comments again. */ onSaid: () => void }
 
 export function ReadyNote(props: Props) {
   const { task, data, comments } = props;
@@ -26,7 +27,7 @@ export function ReadyNote(props: Props) {
   return <Look key={ask.id} {...props} ask={ask} />;
 }
 
-function Look({ task, data, comments, meId, api, canSay, onSaid, ask }: Props & { ask: Comment }) {
+function Look({ task, data, comments, meId, api, canSay, onSaid, onRows, ask }: Props & { ask: Comment }) {
   const [now, setNow] = useState<{ sending?: boolean; error?: string; /** It may have been posted: when it was first tried. */ since?: number; saidAt?: number }>({});
   const busy = useRef(false);
   const line = useRef<HTMLDivElement>(null);
@@ -36,7 +37,10 @@ function Look({ task, data, comments, meId, api, canSay, onSaid, ask }: Props & 
   // The button goes once it is said: the keyboard stays here, with the line that says so.
   useEffect(() => { if (now.saidAt !== undefined && document.activeElement === document.body) line.current?.focus({ preventScroll: true }); }, [now.saidAt]);
   const words = readyNote(ask);
-  if (!words && !asked && !looked.length) return null;
+  const late = lateAsk(comments, "look", task, meId);
+  // For the one who was asked: the reminder is no second ask, it stands with the first.
+  const reminded = asked && !mine ? remindedWords(openAsk(comments ?? [], "look")?.remindedAt, Date.now()) : "";
+  if (!words && !asked && !looked.length && !late) return null;
   const say = async () => {
     if (busy.current) return;
     busy.current = true;
@@ -54,7 +58,8 @@ function Look({ task, data, comments, meId, api, canSay, onSaid, ask }: Props & 
     <section class="done-note ready mini-settle-sm" aria-label={title}>
       <h3 class="cap">{title}</h3>
       {words && <NoteWords words={words} people={data.people} />}
-      <div class="muted done-note-by"><Icon name="eye" size={12} /> {ask.author.name} · {ago(ask.createdAt)}</div>
+      {late ? <RemindRow task={task} data={data} meId={meId} api={api} onRows={onRows} ask={late}><AskElse task={task} data={data} meId={meId} api={api} onRows={onRows} ask={late} /></RemindRow>
+        : <div class="muted done-note-by"><Icon name="eye" size={12} /> {ask.author.name} · {ago(ask.createdAt)}{reminded && ` · ${reminded}`}</div>}
       {names.map((c) => <div key={c.id} class="done-note-by look-said"><Icon name="check" size={12} /> {c.author.name} said it looks good · {ago(c.createdAt)}</div>)}
       {mine && <div ref={line} class="done-note-by look-said" role="status" tabIndex={-1}><Icon name="check" size={12} /> You said it looks good · {ago(looked.find((c) => c.author.id === meId)?.createdAt ?? now.saidAt ?? 0)}</div>}
       {asked && !mine && <Button size="sm" class="look-good" label={`${again ? "Try again, tell" : "Looks good, tell"} ${ask.author.name}`} busy={!!now.sending} onClick={() => void say()}>{again ? "Try again" : "Looks good"}</Button>}

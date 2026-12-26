@@ -37,7 +37,7 @@ export function BringInSheet() {
   // No folder yet, and Mini can make one: bringing a file in makes it, and each such row says so.
   const makes = folder === false && canMakeFolder();
   const [place, setPlace] = useState<string | null>(null);
-  useEffect(() => { let live = true; if (makes) void folderPlace().then((p) => { if (live) setPlace(p); }); return () => { live = false; }; }, [makes]);
+  useEffect(() => { let live = true; if (makes) void folderPlace(activeWorkspaceId.value).then((p) => { if (live) setPlace(p); }); return () => { live = false; }; }, [makes, activeWorkspaceId.value]);
   const has = { app: (id: string) => !!apps.get(id)?.enabled, folder, makes };
 
   // Asked again when an app that can tell arrives, and when the person comes back from choosing a folder.
@@ -89,10 +89,11 @@ export function BringInSheet() {
     const p = placeOf(r);
     if (p?.id === "workspace") { closeBringIn(rows.peek().length > 1); dropRow(r.id); newWorkspaceOpen.value = true; return; }
     if (p?.id === "restore") {
-      broughtBackup.value = r.file ?? null;
+      // One that lies in a folder or a ZIP is read out of it only now.
+      try { broughtBackup.value = r.file ?? (await r.give?.("restore"))?.[0]?.file ?? null; } catch (e) { setRow(r.id, { state: "failed", note: refusalWords(e) }); return; }
       dropRow(r.id);
       closeBringIn(rows.peek().length > 0);
-      openCore("settings", "privacy");
+      openCore("settings", "privacy", { row: "backup-restore" }); // the row is in a folded part, and so is the window it opens
       return;
     }
     if ((!r.file && !r.give) || !p) return;
@@ -181,13 +182,13 @@ export function BringInSheet() {
           <div class="bi-zone">
             <Icon name="download" size={20} />
             <span class="bi-zone-t">{over ? "Let go to bring it in" : "Drop files or a folder here"}</span>
-            <span class="bi-zone-s">PDFs, notes, tasks, calendars, contacts, tables, pictures, bookmarks or passwords. An export from another app can stay a ZIP file.</span>
+            <span class="bi-zone-s">PDFs, notes, tasks, calendars, contacts, tables, pictures, bookmarks, chats or passwords. An export from another app can stay a ZIP file.</span>
           </div>
         ) : (
           // biome-ignore lint/a11y/noRedundantRoles: WebKit takes the list role off a list drawn without bullets.
           <ul class="bi-list" role="list" aria-label="Files">
             {list.map((r) => <FileRow key={r.id} r={r} need={r.state === "ready" ? needs(r) : null} making={makes && r.state === "ready" && placeOf(r)?.id === "keep" && !needs(r) ? madeWords(place) : undefined} others={othersOf(r)} busy={busy} adding={adding} solo={list.length === 1}
-              look={looks.includes(r) && quiet.length === 0 && looks[0] !== r ? () => void go(r) : undefined} onAdd={(k) => void addApp(k)} onFolder={chooseFolder} />)}
+              look={looks.includes(r) && list.length > 1 ? () => void go(r) : undefined} onAdd={(k) => void addApp(k)} onFolder={chooseFolder} />)}
           </ul>
         )}
         <span class="sr-only" role="status" aria-live="polite">{said(list, busy, only && makes && placeOf(only)?.id === "keep" ? madeWords(place) : "")}</span>

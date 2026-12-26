@@ -223,7 +223,7 @@ describe("models.key", () => {
 
   it("takes the host's own errors: a missing key by its words, a refused key by status 401 or 403", () => {
     const { ctx } = keyCtx({ agent: "claude-sonnet-4-5" }, [anthropic, ollama]);
-    expect(planFix({ source: "models.key", code: "invalid_input", message: "provider `anthropic` has no API key; add one in Settings → Models" }, ctx)?.diff)
+    expect(planFix({ source: "models.key", code: "invalid_input", message: "provider `anthropic` has no API key; add one in Settings › Agent › Models" }, ctx)?.diff)
       .toEqual(["− Agent tasks: claude-sonnet-4-5 (Anthropic)", "+ Agent tasks: llama3.3 (Ollama)"]);
     const keyed = keyCtx({ agent: "claude-sonnet-4-5" }, [{ ...anthropic, apiKeyItem: "v" }, ollama]);
     const refused = (status: number) => planFix({ source: "models.key", code: "upstream_error", message: "invalid x-api-key", detail: { provider: "anthropic", status } }, keyed.ctx);

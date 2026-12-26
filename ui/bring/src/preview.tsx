@@ -1,7 +1,9 @@
 // What an import shows before anything changes: the count, the first few rows, what is already here, what stays behind, and every
 // row that is left out with its reason. And the line that offers to take the last import back. Words from a file are only ever text.
 import { Disclosure, LinkButton } from "@mini/kit";
+import "./found.css";
 import "./preview.css";
+import { Told } from "./told";
 
 const SHOWN_LEFT = 100;
 
@@ -35,7 +37,8 @@ export function BringPreview({ message, head, sample = [], notes = [], left = []
   const figures = figureColumns(sample);
   return (
     <div class="bring-found">
-      <p role="status"><b>{message}</b></p>
+      <p><b>{message}</b></p>
+      <Told text={message} />
       {sample.length > 0 && (
         <table class="bring-sample">
           {head && <thead><tr>{head.map((h, n) => <th key={h} scope="col" data-cut-tip="" class={figures.has(n) ? "n" : undefined}>{h}</th>)}</tr></thead>}

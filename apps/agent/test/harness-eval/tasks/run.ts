@@ -5,8 +5,9 @@ import type { AgentPlatform, CompleteRequest, ModelChunk, Run, Usage } from "../
 import { opts } from "../../fake";
 import { READ, WRITE, costOf } from "../cost-model";
 import { Player, tokensOf, type Moves, type Turn } from "./player";
-import type { Check, Ended } from "./checks";
+import { check, type Check, type Ended } from "./checks";
 import type { Job } from "./jobs";
+import { lookOver, notTaken, takenBack } from "./taken-back";
 import type { EvalTask, Group } from "./tasks";
 import { WholeMini } from "./whole";
 import { World } from "./world";
@@ -19,6 +20,9 @@ export interface Score {
   missed: Check[];
   modelCalls: number;
   toolCalls: number;
+  /** Tool calls that came back as an error, and those made again as they were after they had failed. */
+  failed: number;
+  repeated: number;
   /** Input tokens in full-price tokens (cost-model.ts), and what the player wrote. */
   input: number;
   output: number;
@@ -50,6 +54,22 @@ function trace(w: World, last: CompleteRequest | undefined): void {
   console.log(`changed: ${short(w.changes.map((c) => c.action))}\nasked: ${short(w.questions)}`);
 }
 
+/** The calls that failed, and the ones made again unchanged after they had, over every request the model was sent. */
+function stumbles(requests: readonly CompleteRequest[]): { failed: number; repeated: number } {
+  const calls = new Map<string, string>(), error = new Map<string, boolean>();
+  for (const m of requests.flatMap((r) => r.messages)) for (const b of typeof m.content === "string" ? [] : m.content) {
+    if (b.type === "tool_use" && !calls.has(b.id)) calls.set(b.id, JSON.stringify([b.name, b.input]));
+    if (b.type === "tool_result" && !error.has(b.toolUseId)) error.set(b.toolUseId, b.isError === true);
+  }
+  const bad = new Set<string>();
+  let failed = 0, repeated = 0;
+  for (const [id, call] of calls) {
+    if (bad.has(call)) repeated++;
+    if (error.get(id)) { failed++; bad.add(call); }
+  }
+  return { failed, repeated };
+}
+
 export interface How { play?: (m: Moves) => Turn; live?: LiveModel }
 
 export async function runTask(task: EvalTask | Job, o: How = {}): Promise<Score> {
@@ -61,11 +81,17 @@ export async function runTask(task: EvalTask | Job, o: How = {}): Promise<Score>
   const w = new WholeMini(task);
   const close = await w.open();
   try {
+    const was = await lookOver(w);
     task.prepare?.(w);
     // Whatever a job made fail is mended before its checks look at the apps.
-    const s = await play(task, "Across apps", w, (ended) => { w.before = w.after = undefined; return task.check(w, ended); }, o);
+    const s = await play(task, "Across apps", w, (ended) => { w.before = w.after = undefined; return waysBack(w, task.check(w, ended), was); }, o);
     return { ...s, apps: w.apps };
   } finally { close(); }
+}
+
+async function waysBack(w: WholeMini, checks: Check[] | Promise<Check[]>, was: ReadonlyMap<string, string>): Promise<Check[]> {
+  const refused = notTaken(w);
+  return [...(await checks), check("every undo an app gave is one that Mini takes", refused.length === 0, refused), await takenBack(w, was)];
 }
 
 async function play(task: Pick<EvalTask, "id" | "says" | "newChatFrom" | "mode" | "options" | "play" | "helper" | "reaches">, group: Group, w: World, check: (e: Ended) => Check[] | Promise<Check[]>, o: How): Promise<Score> {
@@ -138,7 +164,7 @@ async function play(task: Pick<EvalTask, "id" | "says" | "newChatFrom" | "mode" 
   const input = Math.round((usage.cachedInputTokens ?? 0) * READ + (usage.cacheWriteInputTokens ?? 0) * WRITE + fresh);
   return {
     id: task.id, group, passed: checks.every((c) => c.ok), missed: checks.filter((c) => !c.ok),
-    modelCalls: w.requests.length, toolCalls,
+    modelCalls: w.requests.length, toolCalls, ...stumbles(w.requests),
     input, output: usage.outputTokens, sent: usage.inputTokens,
     usd: o.live ? usageCost(o.live.model, usage).usd : (input * YARDSTICK.input + usage.outputTokens * YARDSTICK.output) / 1e6, ms: Math.round(performance.now() - started),
   };

@@ -1,0 +1,57 @@
+/* The code of a task (Labs, tasks/): the thin line in the margin, the chip in the status bar, the card, and what its two lists add to
+   the look of Quick open and of the changed files. Colours are the kit's eight tints (`data-peer-hue`). */
+.ed .cm-editor .cm-tasks { width: var(--sp-25); }
+.ed .cm-tasks .cm-gutterElement { position: relative; }
+.ed .cm-task { position: absolute; inset: 0; display: flex; gap: 1px; padding-left: 1px; cursor: pointer; }
+.ed .cm-task > i { width: 2px; background: var(--peer); transform-origin: top; }
+.ed .cm-task:hover > i { width: 3px; }
+@keyframes tk-draw { from { transform: scaleY(0); } }
+
+.tk-dot { position: relative; flex: none; display: inline-block; width: var(--sp-2); height: var(--sp-2); border-radius: var(--r-round); background: var(--peer); }
+.ed .status .sb.ed-task { flex: 0 1 auto; gap: var(--sp-15); min-width: 0; border: 0; padding: 0; background: none; color: var(--ink); font: inherit; cursor: pointer; }
+.ed .ed-task > span:first-child { display: inline-flex; flex: none; }
+.ed .ed-task-t { max-width: 28ch; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ed.compact .ed-task-t { max-width: 12ch; }
+.ed .status .sb.ed-task.from { color: var(--muted); }
+.ed .ed-task.from .tk-dot { box-sizing: border-box; border: 1.5px solid var(--peer); background: none; }
+.ed .ed-task:hover .ed-task-t { text-decoration: underline; }
+.ed .ed-task:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; border-radius: var(--r-xs); }
+.ed.compact .status:has(.ed-task) :is(.sb.lang, .sb.lines) { display: none; }
+
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion="reduced"]) .ed .cm-task-new { animation: tk-draw both linear; }
+  :root:not([data-motion="reduced"]) .tk-pulse .tk-dot::after { content: ""; position: absolute; inset: 0; border-radius: inherit; background: var(--peer); animation: mini-breathe var(--dur-slow) var(--ease) both; }
+}
+
+.tk-head { padding: var(--sp-15) var(--sp-2) var(--sp-1); }
+.tk-title { display: flex; align-items: baseline; gap: var(--sp-15); min-width: 0; margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); color: var(--ink); overflow-wrap: anywhere; outline: none; }
+.tk-title b { min-width: 0; font-weight: inherit; }
+.tk-sub { margin: var(--sp-05) 0 0; color: var(--muted); font-size: var(--fs-sm); }
+.tk-sub svg { vertical-align: -2px; margin-right: var(--sp-05); }
+.tk-card { padding: var(--sp-2); }
+.tk-place { margin: var(--sp-2) 0 0; color: var(--ink); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.tk-acts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--sp-15); margin-top: var(--sp-25); }
+.tk-acts .tk-off { margin-right: auto; color: var(--muted); }
+
+/* In the Changes view: which task the commit is for, and the offer after it */
+.ed .tk-for { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; min-height: var(--hit-sm); color: var(--muted); }
+.ed .tk-for-t { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ed .tk-after p { min-width: 0; margin: 0; overflow-wrap: anywhere; }
+.ed .tk-after [role="alert"] { color: var(--danger-ink); }
+
+.ed .tk-pick .res .n { flex: 0 1 auto; }
+.ed .tk-pick .tk-d { flex: 1 100000 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: var(--fs-sm); }
+
+.ed .tk-list .tk-row { display: flex; align-items: baseline; gap: var(--sp-25); min-height: calc(26px * var(--text-scale)); box-sizing: border-box; padding: var(--sp-1) var(--sp-25) var(--sp-1) var(--sp-8); border-radius: var(--c-row-r, var(--r-sm)); font-size: var(--fs-sm); color: var(--ink); cursor: pointer; }
+.ed .tk-list .tk-w { flex: 0 0 auto; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.ed .tk-list code { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); color: var(--muted); }
+.ed .tk-list .tk-c { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ed .tk-list .tk-when { flex: none; color: var(--muted); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; }
+.ed .tk-list .lost .tk-w { color: var(--muted); }
+.ed .tk-list .tk-why { flex: none; color: var(--warn-ink); font-size: var(--fs-meta); }
+
+@media (pointer: coarse) { .ed .tk-list .tk-row { min-height: var(--hit-sm); align-items: center; } }
+@media (forced-colors: active) {
+  .ed .cm-task > i, .tk-dot { forced-color-adjust: none; background: CanvasText; }
+  .ed .ed-task.from .tk-dot { border-color: CanvasText; background: none; }
+}

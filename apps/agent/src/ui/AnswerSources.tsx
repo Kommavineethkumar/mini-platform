@@ -6,7 +6,7 @@ import { Icon, useMakesRoom } from "@mini/kit";
 import { sourceOpenLabel, sourceView } from "@mini/sdk";
 import type { ComponentChildren } from "preact";
 import { useId, useState, useRef } from "preact/hooks";
-import { shownSources, siteOf, sourceId, sourceName } from "../core/sources";
+import { REF_ICON, shownSources, siteOf, sourceId, sourceName } from "../core/sources";
 import { TABLES_APP } from "../core/tableAsks";
 import type { Run, Source } from "../core/types";
 import { SourceIcon } from "./AnswerLink";
@@ -18,16 +18,15 @@ const CHIPS = 8;
 /** Most rows the "Also came up" list draws: a run that read many pages passed hundreds of links. */
 const ALSO_ROWS = 40;
 
-const ICON = { document: "book", file: "file", note: "note", chat: "chat" } as const;
-const iconOf = (ref: NonNullable<Source["ref"]>) => (ref.kind === "file" && /\.(png|jpe?g|gif|webp|svg|avif|heic|bmp|tiff?)$/i.test(ref.path) ? "image" : ICON[ref.kind]);
+const iconOf = (ref: NonNullable<Source["ref"]>) => (ref.kind === "file" && /\.(png|jpe?g|gif|webp|svg|avif|heic|bmp|tiff?)$/i.test(ref.path) ? "image" : REF_ICON[ref.kind as keyof typeof REF_ICON]);
 
 /** Tables at the answer, with the rows behind it marked. It checks the question against the file as it is now. */
 const tableView = ({ path, sheet, ask }: NonNullable<Source["table"]>) => ({ app: TABLES_APP, view: "main", slot: "pane", params: { path, ...(sheet ? { sheet } : {}), ...(ask ? { ask } : {}) } });
 
-/** Open a PDF at its page, a note, a chat or a table at its answer. A page is a link and never comes here. */
+/** Open a PDF at its page, a note, a task… in the workspace and project it is in, or a table at its answer. A page is a link and never comes here. */
 export function openSource(c: Pick<Controller, "mini"> | undefined, s: Source): void {
   if (!(s.ref || s.table) || !c) return;
-  try { c.mini.ui.openView((s.table ? tableView(s.table) : s.ref && sourceView(s.ref)) as never); } catch { toastError(c, "Could not open that source."); }
+  try { c.mini.ui.openView((s.table ? tableView(s.table) : s.ref && sourceView(s.ref, c.mini.context)) as never); } catch { toastError(c, "Could not open that source."); }
 }
 
 /** A source as something to press: a link for a page, a button for anything else. */

@@ -8,6 +8,8 @@ import * as api from "../portal";
 import { Avatar, CopyButton, toast } from "../kitx";
 import { chainAbove, managerChoices } from "../orgchart";
 import { ROLE_LABEL, canOpenSection } from "../perms";
+import { mayStart } from "../answerHere";
+import { meOf } from "./answerParts";
 import { useSession } from "../session";
 import { bare } from "../util";
 import type { OrgTask, Person } from "../types";
@@ -91,7 +93,7 @@ export function PersonSheet({ person, people, onOpen, onClose, onSaved, access, 
     setError(null);
   };
   const close = () => leave(onClose);
-  const canMessage = !self && canOpenSection("messages", s.role, s.isOperator);
+  const canMessage = !self && canOpenSection("messages", s.role, s.isOperator) && mayStart(meOf(s));
   /** Opens a new message to this person in Messages. An address names one person where a name may not; nothing is sent until it is written. */
   const message = () => leave(() => { onClose(); s.go("messages", { to: person.email || person.name }); });
   /** The board opens and the sheet stays, so a title being written is still there on the way back. */
@@ -111,7 +113,7 @@ export function PersonSheet({ person, people, onOpen, onClose, onSaved, access, 
       <KV keyWidth={110} rows={[
         ...(person.email ? [["Email", person.email] as [string, string]] : []),
         ["Reports to", above.length ? <span>{above.map((p, i) => <>{i > 0 && <span class="muted"> › </span>}{link(p)}</>)}</span> : <span class="muted">Nobody</span>],
-        ["Reports", reports.length ? <span style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-05) var(--sp-25)" }}>{reports.map(link)}</span> : <span class="muted">None</span>],
+        ...(reports.length ? [["Reports", <span style={{ display: "flex", flexWrap: "wrap", gap: "var(--sp-05) var(--sp-25)" }}>{reports.map(link)}</span>] as [string, ComponentChildren]] : []),
       ]} />
       {access}
       {/* Your own work is on Home, and a guest is given names only. */}

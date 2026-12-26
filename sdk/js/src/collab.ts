@@ -19,6 +19,7 @@ import { collabOutbox, hasUnsettledCollabWrites, readKvPrefix, type Draft } from
 import { createCollabScopeState } from "./collabScope";
 import { CollabClosedError, CollabConflictError, CollabError, CollabPermissionError, MiniApiError } from "./errors";
 import { isRetryable } from "./messages";
+import { ownWords } from "./ownWords";
 import { isRecord, sameData, type Envelope, type InitInfo } from "./protocol";
 
 // ------------------------------------------------------------------ public types
@@ -73,14 +74,17 @@ export interface CollabEvents<T, A> {
    * awaited (that one rejects), nor for one in `unsent`. They are not kept: `value` is the only copy of what was written, so give
    * the words back where there are any. `message` can be shown as it is, and holds the words of a single short one. What was refused
    * before anyone listened comes with the first `subscribe("refused")`. An app that listens to neither this nor `conflict` has
-   * Mini show `message` for it.
+   * Mini show `message` for it, with a button that copies the words.
    */
   refused: { writes: CollabRefusedWrite[]; message: string };
 }
 
 const REFUSED_WAIT_MS = 1500;
 /** A change made offline that was refused later. `code` is conflict, forbidden, too_large or invalid. */
-export type CollabRefusedWrite = CollabUnsentWrite;
+export interface CollabRefusedWrite extends CollabUnsentWrite {
+  /** With too_large: the change is not too long by itself, the room holds as much as it can. */
+  full?: true;
+}
 
 /** A write kept on this device for review. Codes include room_changed, room_unverified, conflict and forbidden. */
 export interface CollabUnsentWrite {
@@ -103,6 +107,9 @@ export interface CollabRoom<T, A> {
   readonly status: CollabStatus;
   /** Set on a fork: where it was copied from. */
   readonly origin: CollabOrigin | undefined;
+  /** What the portal says it does for this room beyond storing it, once it has answered. Empty with an older portal, or before
+   *  the first answer; always empty for a personal room. */
+  readonly features?: readonly string[];
 
   get(id: string): CollabEntry<T> | undefined;
   entries(): CollabEntry<T>[];
@@ -178,6 +185,11 @@ export interface MiniCollab {
    * For a press only. Nothing comes back, so an app never learns who is on the list or whether anybody asked.
    */
   who?(opts?: { item?: string; ask?: boolean }): void;
+  /**
+   * For changes to team work that this app keeps by itself, outside a room (Board's tasks): how many of them, in what it calls
+   * `name`, still wait to be sent. Mini counts them with the rooms' own, in the pill and when the app closes. Say 0 once they are sent.
+   */
+  keeps?(name: string, waiting: number): void;
 }
 
 /** What a room needs from its surroundings. `mini.collab` supplies it; tests pass fakes. */
@@ -197,6 +209,8 @@ export interface CollabHost {
   /** Host events (`portal.collab.ops`, `portal.collab.presence`, `portal.resync`). May throw when the socket is not ready. */
   hostEvent?(type: string, cb: (e: MiniEvent) => void): () => void;
   onVisibility?(cb: (visible: boolean) => void): () => void;
+  /** The shell's "save now" (`lifecycle` "discarding"): this page most likely goes about 300 ms later. */
+  onLeaving?(cb: () => void): () => void;
 }
 
 // ------------------------------------------------------------------ drivers
@@ -208,7 +222,7 @@ export interface CollabSendResult {
   roomGeneration?: string;
   /** `at` is the portal's clock when it applied the op (absent from older portals). */
   applied: { i: number; seq: number; value?: unknown; at?: number }[];
-  rejected: { i: number; code: string; current?: unknown; message?: string; retained?: WireOp }[];
+  rejected: { i: number; code: string; current?: unknown; message?: string; retained?: WireOp; /** With too_large: the room is full. */ full?: true }[];
   /** The ops were not sent: they wait in the offline queue and come back in a `flushed` event. */
   queued?: true;
 }
@@ -279,6 +293,7 @@ export type CollabDriverEvent =
 
 export interface CollabDriver {
   readonly roomGeneration?: string;
+  readonly features?: readonly string[];
   load(since?: number): Promise<CollabLoadResult>;
   /** Capture the room generation before these changes join the asynchronous send chain. */
   pinGeneration?(ops: WireOp[]): void;
@@ -304,6 +319,16 @@ const liveSeq = (r: { seq: number } | undefined): number => (r && !("tomb" in r)
 const NOT_STORED = "not_stored";
 /** How long an answered write waits for what others wrote just before it. */
 const CAUGHT_UP_MS = 2_000;
+/** How long the portal may take to answer once the host's live feed of it stopped, before the room says it is offline. */
+const FEED_ANSWER_MS = 5_000;
+/** A save with no answer for this long shows the room as offline. The save itself is still waited for. */
+const SAVE_ANSWER_MS = 8_000;
+/** A save with no answer for this long is also kept on this computer, so that closing the app cannot lose it. */
+const SAVE_KEEP_MS = 2_000;
+/** Told to save now, a page is about to go: for this long every save still on its way is kept at once. */
+const LEAVING_MS = 1_000;
+/** How long such a copy waits before another view may send it: the host gives a request up after 30 s. */
+const SAVE_KEPT_FOR_MS = 30_000;
 const num = (x: unknown): x is number => typeof x === "number" && Number.isFinite(x);
 const validId = (x: unknown): x is string => typeof x === "string" && x.length > 0 && x.length <= 256;
 
@@ -436,7 +461,8 @@ export function personalDriver(host: RelayHost, ctx: CollabDriverContext): Colla
       if ("tomb" in e && e.at < cutoff) { delete r.doc.entries[id]; void store.drop("e", id).catch(() => {}); }
     }
     origin = isRecord(r.meta?.origin) ? (r.meta?.origin as unknown as CollabOrigin) : undefined;
-    return (doc = r.doc);
+    doc = r.doc;
+    return doc;
   };
   const meta = (d: Pick<CollabDoc<unknown, unknown>, "head">) => ({ v: 1, head: d.head, ...(origin ? { origin } : {}) });
   const relay = (payload: WireLocal) => host.post?.("collab.local", { room: ctx.room, scopeKey: relayKey, payload });
@@ -517,6 +543,9 @@ const retryDelayMs = (e: unknown, attempt: number): number => {
   const asked = e instanceof MiniApiError ? e.retryAfterMs : undefined;
   return Math.min(60_000, Math.max(250, asked ?? 500 * 2 ** attempt));
 };
+/** The portal takes no more into this room (its `room is full` answer), as against one change that is too large by itself. */
+const isFull = (e: unknown): boolean => e instanceof MiniApiError && e.status === 413 && isRecord(e.detail) && num(e.detail.maxEntries);
+const FULL_WORDS = "There is no room left here for more. Something has to be removed first.";
 // Team workspace ids arrive both bare and qualified (`<account>/<ws>` from the host, `<org>:<ws>` elsewhere).
 const bareId = (x: unknown): string => { const s = String(x ?? ""); return s.slice(Math.max(s.lastIndexOf(":"), s.lastIndexOf("/")) + 1); };
 const sameId = (a: unknown, b: unknown): boolean => a !== undefined && b !== undefined && (a === b || bareId(a) === bareId(b));
@@ -712,15 +741,28 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
   let scopeReadable = scope.capabilities.canRead, accessRemoved = false, accessVersion = 0;
   const outbox = collabOutbox(host.kv, prefix, ctx.workspace, validOp);
   const shownDrafts = new Map<string, Draft>();
+  /** Stored copies of saves whose request is still open here. The queue does not send past them. */
+  const kept = new Set<string>();
+  /** Saves with no answer yet: each keeps its copy when called. */
+  const inFlight = new Set<() => void>();
+  let leavingUntil = 0;
   // A first offline open and legacy queue rows can target only a room with no recorded deletion.
   const initialGeneration = "initial";
   let roomGeneration: string | undefined;
+  let features: readonly string[] = [];
   // Unlike roomGeneration, this never comes from KV, a POST receipt or the initial fallback.
   // Only a live Portal load can establish support for the strict one-shot generation guard.
   let loadedGeneration: string | undefined;
   // A replacement can already have the same head, or a higher one, than the deleted room.
   const differentGeneration = (r: unknown) =>
     isRecord(r) && typeof r.roomGeneration === "string" && r.roomGeneration !== (roomGeneration ?? initialGeneration);
+  /** Whole reads under way. The room starts no second one meanwhile, and the running one may have been answered before the news. */
+  let reading = 0;
+  /** Another room took this one's place: read it whole, and look once more after a read that is already running. */
+  function readReplacement() {
+    if (reading) catchUpRequested = true;
+    emit({ k: "resync" });
+  }
   const pinned = new WeakMap<WireOp, string>();
   const persisting = new Map<string, { result?: CollabSendResult }>();
   const completed = new Map<Draft, boolean>();
@@ -946,11 +988,11 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
       const op = ops[a.i];
       if (!op) continue;
       const value = op.op === "set" && a.value !== undefined ? a.value : op.op === "del" ? undefined : op.value;
-      done.push({ ...op, ...(op.op === "set" && a.value !== undefined ? { value } : {}), seq: a.seq, by: op.by ?? scope.self?.id } as WireOp);
+      done.push({ ...op, ...(op.op === "set" && a.value !== undefined ? { value } : {}), ...(op.op !== "arr" && num(a.at) ? { at: a.at } : {}), seq: a.seq, by: op.by ?? scope.self?.id } as WireOp);
       // Kept bare (no base, ifSeq or seq): a re-send after a restore is a fresh compare-and-set (`missingWrites`).
       if (num(a.at)) kept.push({ op: op.op === "arr" ? { op: "arr", key: op.key, value } : op.op === "set" ? { op: "set", id: op.id, value } : { op: "del", id: op.id }, at: a.at, kept: Date.now(), ...(r.roomGeneration ? { roomGeneration: r.roomGeneration } : {}) });
     }
-    if (r.rejected.some((row) => row.code === "room_replaced")) emit({ k: "resync" });
+    if (r.rejected.some((row) => row.code === "room_replaced")) readReplacement();
     else if (r.roomGeneration && !roomGeneration) roomGeneration = r.roomGeneration;
     observe(done, r.head);
     void catchUp();
@@ -978,22 +1020,62 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
     host.post?.("collab.local", { room, scopeKey: scope.key, payload: byteLength(JSON.stringify(payload)) <= 60 * 1024 ? payload : compact });
   }
 
-  async function flushQueue(renew: () => Promise<boolean>) {
+  /** Keep a copy of changes whose request got no answer yet. Storage that refuses leaves the save as it was. */
+  async function keepCopies(ops: WireOp[]): Promise<Draft[]> {
+    const drafts: Draft[] = [];
+    try {
+      const order = await outbox.reserve(ops.length);
+      for (const [i, op] of ops.entries()) {
+        drafts.push(await outbox.enqueue(order + i, op, undefined, false, Date.now() + SAVE_KEPT_FOR_MS, ({ stored }) => kept.add(stored.id), pinned.get(op) ?? roomGeneration ?? initialGeneration));
+      }
+    } catch (e) { console.error("[mini] collab could not keep a copy of a save", e); }
+    return drafts;
+  }
+
+  const refusal = (e: unknown): { code: string; full?: true } => {
+    const status = e instanceof MiniApiError ? e.status : 0;
+    return { code: status === 403 ? "forbidden" : status === 413 ? "too_large" : "invalid", ...(isFull(e) ? { full: true as const } : {}) };
+  };
+  /** The changes of a request that was refused whole, one at a time and in order. What gets no answer is left for the next run. */
+  async function postEach(part: Draft[], renew: () => Promise<boolean>, last: boolean): Promise<CollabSendResult> {
+    const res: CollabSendResult = { head, applied: [], rejected: [] };
+    for (const [i, draft] of part.entries()) {
+      if ((closed && !last) || accessRemoved || !await renew()) break;
+      try {
+        const one = await post([draft.op], undefined, [draft]);
+        res.head = one.head;
+        if (one.roomGeneration) res.roomGeneration = one.roomGeneration;
+        res.applied.push(...one.applied.map((a) => ({ ...a, i })));
+        res.rejected.push(...one.rejected.map((r) => ({ ...r, i })));
+      } catch (e) {
+        if (accessRemoved || isOffline(e) || isTransient(e)) break;
+        res.rejected.push({ i, ...refusal(e) });
+      }
+    }
+    return res;
+  }
+
+  /** `last`: the room is closed. What is refused then stays in the queue: the next one to open the room is told. */
+  async function flushQueue(renew: () => Promise<boolean>, last = false) {
     await cleanCompleted();
     for await (const part of outbox.batches(COLLAB_LIMITS.opsPerRequest)) {
+      if (part.some((draft) => kept.has(draft.stored.id))) return flushLater(undefined, 1_000);
       const wait = Math.max(...part.map((draft) => draft.stored.notBefore ?? 0)) - Date.now();
       if (wait > 0) return flushLater(undefined, wait);
-      if (closed || accessRemoved || !await renew()) return;
-      if (closed || accessRemoved) return;
+      if ((closed && !last) || accessRemoved || !await renew()) return;
+      if ((closed && !last) || accessRemoved) return;
       const ops = part.map((draft) => draft.op);
       let res: CollabSendResult;
       try { res = await post(ops, undefined, part); } catch (e) {
         if (accessRemoved) return;
         if (isOffline(e)) throw e;
         if (isTransient(e)) return flushLater(e);
-        const code = e instanceof MiniApiError && e.status === 403 ? "forbidden" : e instanceof MiniApiError && e.status === 413 ? "too_large" : "invalid";
-        res = { head, applied: [], rejected: part.map((_, i) => ({ i, code })) };
+        const why = refusal(e);
+        // The portal takes a request whole or not at all. One change it has no room for must not take the others in it along.
+        if (why.code !== "forbidden" && part.length > 1) res = await postEach(part, renew, last);
+        else res = { head, applied: [], rejected: part.map((_, i) => ({ i, ...why })) };
       }
+      if (last) res = { ...res, rejected: [] };
       const receipts = new Map(res.rejected.map(({ i }) => [i, false]));
       for (const { i } of res.applied) receipts.set(i, true);
       accepted(ops, res);
@@ -1013,6 +1095,15 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
       if (!accessRemoved) relayResults(part, res);
       if (part.some((_, i) => !receipts.has(i))) return flushLater(undefined);
     }
+  }
+
+  /**
+   * A change can still wait for a run under way when its room is closed, as in an app that opens a room for one change. Nobody
+   * else would send it before the room is opened again. Without a connection it waits, as any other.
+   */
+  async function sendRest() {
+    await syncing;
+    if (scopeReadable && !accessRemoved) await outbox.drain((renew) => flushQueue(renew, true)).catch(() => {});
   }
 
   /** Flush the queue in order, then, when we were offline, check the portal answers and ask the room to reload. */
@@ -1188,7 +1279,8 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
     if (force) catchUpRequested = true;
     if (catchingUp) return catchingUp;
     if (!online || (covered >= head && !catchUpRequested)) return Promise.resolve();
-    return (catchingUp = fillGap());
+    catchingUp = fillGap();
+    return catchingUp;
   }
   async function fillGap(): Promise<void> {
     try {
@@ -1201,7 +1293,7 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
         const r = await request<Record<string, unknown>>("GET", `${base}${qs({ since })}`);
         if (closed || !online) return;
         if (version !== snapshotVersion) continue;
-        if (differentGeneration(r) || isRecord(r?.doc) || isRecord(r?.entries)) { emit({ k: "resync" }); return; }
+        if (differentGeneration(r) || isRecord(r?.doc) || isRecord(r?.entries)) { readReplacement(); return; }
         if (Array.isArray(r?.ops)) {
           const ops = r.ops.filter(validOp);
           applyDelta(ops, since, r.head);
@@ -1268,7 +1360,7 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
       return;
     }
     if (d.session === session) return;
-    if (differentGeneration(d)) { emit({ k: "resync" }); return; }
+    if (differentGeneration(d)) { readReplacement(); return; }
     if (!Array.isArray(d.ops)) { observe([], d.head); void catchUp(); return; }
     const ops = d.ops.filter(validOp).map((o) => ({ ...o, by: o.by ?? (typeof e.actorId === "string" ? e.actorId : undefined), ...(o.op !== "arr" ? { at: o.at ?? (num(e.at) ? e.at : undefined) } : {}) }) as WireOp);
     cache(ops);
@@ -1300,10 +1392,15 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
   };
   // The host's live feed of this org stopped or came back. Stopped may be only the feed, so the portal is asked: a room that
   // looks live while nothing can reach it is the worst of the two.
+  const askNow = async () => {
+    // A connection that hangs open refuses nothing: with the feed gone quiet too, no answer in this time is an answer.
+    const wait = setTimeout(() => { if (!closed && !accessRemoved) goOffline(); }, FEED_ANSWER_MS);
+    try { await catchUp(true); } finally { clearTimeout(wait); }
+  };
   sub("portal.feed", (e) => {
     const d = isRecord(e.data) ? e.data : (e as Record<string, unknown>);
     if (d.account !== scope.account || typeof d.orgId !== "string" || !sameId(d.orgId, scope.orgId)) return;
-    if (d.open === true) backAgain(); else if (visible) void catchUp(true);
+    if (d.open === true) backAgain(); else if (visible) void askNow();
   });
   const network = globalThis as Partial<Pick<Window, "addEventListener" | "removeEventListener">>;
   if (network.addEventListener) {
@@ -1316,17 +1413,27 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
     if (isRecord(receipt) && receipt.k === "queue-result") {
       if (receipt.session === session || !Array.isArray(receipt.ids) || !Array.isArray(receipt.applied) || !Array.isArray(receipt.rejected)) return;
       const drafts = new Map([...shownDrafts.values()].map((draft) => [draft.stored.id, draft]));
+      const appliedByIdx = new Map<number, Record<string, unknown>>();
+      for (let k = 0; k < receipt.applied.length; k++) {
+        const value = receipt.applied[k];
+        if (isRecord(value) && typeof value.i === "number" && num(value.seq) && !appliedByIdx.has(value.i)) appliedByIdx.set(value.i, value);
+      }
+      const rejectedByIdx = new Map<number, Record<string, unknown>>();
+      for (let k = 0; k < receipt.rejected.length; k++) {
+        const value = receipt.rejected[k];
+        if (isRecord(value) && typeof value.i === "number" && typeof value.code === "string" && !rejectedByIdx.has(value.i)) rejectedByIdx.set(value.i, value);
+      }
       for (const [i, id] of receipt.ids.entries()) {
         if (typeof id !== "string") continue;
         const draft = drafts.get(id), writing = persisting.get(id);
         if (!draft && !writing) continue;
-        const a = receipt.applied.find((value) => isRecord(value) && value.i === i && num(value.seq));
-        const r = receipt.rejected.find((value) => isRecord(value) && value.i === i && typeof value.code === "string");
+        const a = appliedByIdx.get(i);
+        const r = rejectedByIdx.get(i);
         if (!a && !r) continue;
         const result: CollabSendResult = differentGeneration(receipt)
           ? { head, applied: [], rejected: [{ i: 0, code: "room_changed" }] }
           : { head: num(receipt.head) ? receipt.head : head,
-          applied: a ? [{ ...a, i: 0 }] : [], rejected: r ? [{ ...r, i: 0 }] : [],
+          applied: a ? [{ ...a, i: 0 } as CollabSendResult["applied"][number]] : [], rejected: r ? [{ ...r, i: 0 } as CollabSendResult["rejected"][number]] : [],
         };
         if (writing) writing.result = result;
         else if (draft) {
@@ -1341,13 +1448,18 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
     const p = m.payload;
     if (p.k !== "ops") { emit(p); return; }
     if (p.session === session) return;
-    if (differentGeneration(p)) { emit({ k: "resync" }); return; }
+    if (differentGeneration(p)) { readReplacement(); return; }
     cache(p.ops);
     observe(p.ops, p.head);
     emit({ ...p, origin: "window" });
     void catchUp();
   });
   if (offLocal) offs.push(offLocal);
+  const offLeaving = host.onLeaving?.(() => {
+    leavingUntil = Date.now() + LEAVING_MS;
+    for (const keepNow of inFlight) keepNow();
+  });
+  if (offLeaving) offs.push(offLeaving);
 
   async function loadDrafts(generation?: string) {
     const rows = await outbox.read();
@@ -1360,6 +1472,7 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
 
   return {
     get roomGeneration() { return roomGeneration; },
+    get features() { return features; },
     load: async function load(since = 0): Promise<CollabLoadResult> {
       loadedGeneration = undefined;
       await prepare();
@@ -1369,6 +1482,7 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
       const recheckingAccess = accessRemoved;
       const snapshot = snapshotVersion;
       if (recheckingAccess || resetPending) since = 0;
+      reading++;
       try {
         const before = Math.max(head, cacheHead);
         let r = await request<Record<string, unknown>>("GET", `${base}${qs(since ? { since } : {})}`);
@@ -1382,6 +1496,7 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
         const ops = Array.isArray(r?.ops) ? r.ops.filter(validOp) : undefined;
         const doc = raw ? normalizeDoc(raw, room) : undefined;
         if (recheckingAccess && !doc) { schedule(); return denied; }
+        if (isRecord(r)) features = Array.isArray(r.features) ? r.features.filter((f): f is string => typeof f === "string") : [];
         const next = typeof r.roomGeneration === "string" ? r.roomGeneration : undefined;
         const q = await loadDrafts(next);
         if (version !== accessVersion) return denied;
@@ -1424,6 +1539,7 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
         if (c.doc.head > head) head = c.doc.head;
         return { doc: c.doc, head: c.doc.head, offline: true, queued: q.ops };
       } finally {
+        reading--;
         loaded = true;
       }
     },
@@ -1452,15 +1568,39 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
       await prepare();
       // Keep the generation the user edited through a failed send and a later offline flush.
       const generation = roomGeneration, started = deletions;
+      let copies: Promise<Draft[]> | undefined;
+      const dropCopies = async () => {
+        const drafts = await copies ?? [];
+        copies = undefined;
+        for (const draft of drafts) {
+          if (shownDrafts.get(opKey(draft.op))?.stored.id === draft.stored.id) shownDrafts.delete(opKey(draft.op));
+          // A copy that cannot be removed now is sent again later, where the portal's own check decides.
+          await outbox.complete(draft, true).catch(() => {});
+          kept.delete(draft.stored.id);
+        }
+      };
       if (online && !syncing && !(await outbox.read()).length && online && !syncing) {
-        try { const r = await post(ops); accepted(ops, r); return r; }
-        catch (e) {
+        const wait = setTimeout(() => { if (!closed) goOffline(); }, SAVE_ANSWER_MS);
+        const keepNow = () => { copies ??= keepCopies(ops); };
+        const keep = setTimeout(keepNow, SAVE_KEEP_MS);
+        inFlight.add(keepNow);
+        if (Date.now() < leavingUntil) keepNow();
+        try {
+          const r = await post(ops);
+          accepted(ops, r);
+          const waited = copies, drafts = await copies ?? [];
+          await dropCopies();
+          // Another window opened meanwhile shows the copy as waiting to be sent: tell it how that ended.
+          if (drafts.length === ops.length && !accessRemoved) relayResults(drafts, r);
+          if ((waited || !online) && !accessRemoved && !closed) void sync();
+          return r;
+        } catch (e) {
           if (!accessRemoved) {
             if (isOffline(e)) goOffline();
             else if (isTransient(e)) flushLater(e);
-            else throw e;
+            else { await dropCopies(); throw e; }
           }
-        }
+        } finally { clearTimeout(wait); clearTimeout(keep); inFlight.delete(keepNow); }
       }
       const result: CollabSendResult = { head, applied: [], rejected: [] };
       let queued = false;
@@ -1468,6 +1608,7 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
       try { order = await outbox.reserve(ops.length); }
       catch (e) {
         const message = e instanceof Error ? e.message : String(e);
+        await dropCopies();
         return { head, applied: [], rejected: ops.map((op, i) => ({ i, code: "storage", message, retained: shownDrafts.get(opKey(op))?.op })) };
       }
       for (const [i, op] of ops.entries()) {
@@ -1497,8 +1638,13 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
           if (id) persisting.delete(id);
         }
       }
+      // Only now that the queue holds these changes itself.
+      await dropCopies();
       if (accessRemoved) await savingCache;
-      else if (online) { if (syncing) flushRequested = true; else void sync(); }
+      else if (closed) { if (online || syncing) void sendRest(); }
+      // Also while still offline: a run that has already emptied the queue may be about to say the room is live.
+      else if (syncing) flushRequested = true;
+      else if (online) void sync();
       return queued ? { ...result, queued: true } : result;
     },
     presence(p) {
@@ -1528,6 +1674,7 @@ export function teamDriver(host: CollabHost, ctx: CollabDriverContext): CollabDr
       if (closed) return;
       host.post?.("collab.local", { room, scopeKey: scope.key, payload: { k: "bye", session } satisfies WireLocal });
       closed = true;
+      if (shownDrafts.size && !flushTimer && (online || syncing)) void sendRest();
       if (timer) { clearTimeout(timer); timer = null; }
       if (flushTimer) { clearTimeout(flushTimer); flushTimer = null; }
       if (recoverTimer) { clearTimeout(recoverTimer); recoverTimer = null; }
@@ -1563,7 +1710,8 @@ const newSession = (): string => {
   return `s_${c?.randomUUID ? c.randomUUID().replace(/-/g, "").slice(0, 12) : Math.random().toString(36).slice(2, 14)}`;
 };
 const hueOf = (id: string): number => { let h = 0; for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) >>> 0; return h % 8; };
-const byteLength = (s: string): number => new TextEncoder().encode(s).length;
+const COLLAB_ENCODER = new TextEncoder();
+const byteLength = (s: string): number => COLLAB_ENCODER.encode(s).length;
 
 function permissionError(action: "write" | "arrange", scope: CollabScope): CollabPermissionError {
   const where = scope.label.project || scope.label.workspace || "this workspace";
@@ -1618,6 +1766,8 @@ export async function createCollabRoom<T = unknown, A = unknown>(host: CollabHos
    * The `ifSeq` predates it, so `rebase` moves it on once its `fate` is known (AP-15, ruling 24).
    */
   const readOver = new WeakMap<WireOp, WireOp>();
+  /** The version of the entry each removal of mine was made on. */
+  const takenAt = new WeakMap<WireOp, number>();
   /**
    * What became of a write of mine: the seq it was stored at as sent, or the code it was refused or not stored with.
    * One the portal merged has neither: what is stored is not what the later write was built on.
@@ -1699,7 +1849,7 @@ export async function createCollabRoom<T = unknown, A = unknown>(host: CollabHos
   }
 
   // ---- offline writes refused later: their promise has resolved, so the room says it; held until somebody listens
-  let refusedHeld: CollabRefusedWrite[] = [];
+  let refusedHeld: { write: CollabRefusedWrite; /** The words in it that are this person's. */ words: string }[] = [];
   /** The words in a value that is mostly words, short enough for a notice. */
   const wordsOf = (value: unknown): string => {
     const said = isRecord(value) ? [value.text, value.title, value.name].find((v): v is string => typeof v === "string" && !!v.trim()) : undefined;
@@ -1710,24 +1860,40 @@ export async function createCollabRoom<T = unknown, A = unknown>(host: CollabHos
   function tellRefused(last = false) {
     const listened = !!subs.get("refused")?.size;
     if (!refusedHeld.length || (!listened && (!last || subs.get("conflict")?.size))) return;
-    const writes = refusedHeld, n = writes.length, one = n === 1;
+    const writes = refusedHeld.map((h) => h.write), words = refusedHeld.map((h) => h.words).filter(Boolean), n = writes.length, one = n === 1;
     refusedHeld = [];
-    const every = (code: RegExp) => writes.every((w) => code.test(w.code));
-    const reason = every(/conflict/) ? `: someone changed ${one ? "it" : "them"} first.` : every(/forbidden/) ? ": you can only look here now." : every(/too_large/) ? `: ${one ? "it is" : "they are"} too large.` : ".";
+    const every = (code: RegExp) => writes.every((w) => code.test(w.code)), full = writes.filter((w) => w.full).length;
+    const reason = every(/conflict/) ? `: someone changed ${one ? "it" : "them"} first.` : every(/forbidden/) ? ": you can only look here now."
+      : full === n ? ": there is no room left here for more." : every(/too_large/) && !full ? `: ${one ? "it is" : "they are"} too large.` : ".";
     const said = one ? wordsOf(writes[0]?.value) : "";
     const event = { writes, message: `${one ? "A change" : `${n} changes`} you made offline could not be saved${reason}${said && ` It said “${said}”.`}` };
     if (listened) emit("refused", event);
-    else host.post?.("toast", { text: event.message, tone: "error" });
+    else host.post?.("toast", { text: event.message, tone: "error", ...copyOf(words) });
+  }
+  const copyOf = (words: string[]) => (words.length ? { copy: words.join("\n\n") } : {});
+  /** This person's words in a change, without what the entry already said. */
+  const mineIn = (op: WireOp): string => {
+    if (op.op !== "set") return "";
+    const there = doc.entries[op.id];
+    return ownWords(op.value, [op.base, there && !("tomb" in there) ? there.value : undefined]);
+  };
+  /** Access is taken away while changes wait. They stay on this device, where nobody sees them: say so while the words can be given back. */
+  function tellStranded() {
+    const ops = [...pending.values()].filter((op) => durableDrafts.has(op)), one = ops.length === 1;
+    if (!ops.length || scope.kind === "personal") return;
+    const words = ops.map(mineIn).filter(Boolean), said = one ? wordsOf({ text: words[0] }) : "";
+    host.post?.("toast", { tone: "error", ...copyOf(words),
+      text: `${one ? "A change" : `${ops.length} changes`} you made could not be sent: you no longer have access here. ${one ? "It goes" : "They go"} out if you get access again.${said && ` It said “${said}”.`}` });
   }
   function refusedLater(ops: WireOp[], res: CollabSendResult) {
     if (scope.kind === "personal") return;
-    for (const { i, code } of res.rejected) {
+    for (const { i, code, full } of res.rejected) {
       const op = ops[i];
       if (!op || code === "storage" || code === "room_changed" || code === "room_replaced") continue;
       const value = op.op === "del" ? undefined : op.value ?? undefined;
       // What is there now is what was asked for: nothing was lost.
       if (canRead() && sameData(op.op === "arr" ? arrOf(op.key) : theirsOf(op.id).value, value)) continue;
-      refusedHeld.push({ id: op.op === "arr" ? op.key : op.id, op: op.op, ...(value === undefined ? {} : { value }), code, at: Date.now() });
+      refusedHeld.push({ words: mineIn(op), write: { id: op.op === "arr" ? op.key : op.id, op: op.op, ...(value === undefined ? {} : { value }), code, at: Date.now(), ...(full ? { full } : {}) } });
     }
     tellRefused();
     // The queue of an earlier session goes out while the app is still starting: give it time to listen.
@@ -1881,6 +2047,7 @@ export async function createCollabRoom<T = unknown, A = unknown>(host: CollabHos
     stopBeat();
     peerTimers.forEach(clearTimeout); peerTimers.clear(); seenAt.clear(); peers.clear();
     mine = {};
+    tellStranded();
     doc = emptyDoc(name);
     setStatus("access-removed");
     announceAccess();
@@ -1990,13 +2157,13 @@ export async function createCollabRoom<T = unknown, A = unknown>(host: CollabHos
   }
 
   // ---- shared writes
-  function rejection(op: WireOp, code: string, theirs: CollabEntry<T>): CollabError {
+  function rejection(op: WireOp, code: string, theirs: CollabEntry<T>, full = false): CollabError {
     if (code === "room_replaced") return new CollabError("collab_invalid", "This shared room was deleted or replaced. Review your unsent change before applying it again.");
     if (code === "room_changed") return new CollabError("collab_invalid", "This room was deleted or replaced. Check your unsent changes.");
     if (code === NOT_STORED) return new CollabError("collab_invalid", "An earlier change to this entry was not stored, so this one, made on top of it, was not stored either.");
     if (/conflict/.test(code)) return new CollabConflictError(theirs);
     if (/forbidden/.test(code)) return permissionError(op.op === "arr" ? "arrange" : "write", scope);
-    if (/too_large/.test(code)) return new CollabError("collab_too_large", "The portal refused this change: it is too large.");
+    if (/too_large/.test(code)) return new CollabError("collab_too_large", full ? FULL_WORDS : "The portal refused this change: it is too large.");
     return new CollabError("collab_invalid", `The portal refused this change (${code}).`);
   }
 
@@ -2004,27 +2171,29 @@ export async function createCollabRoom<T = unknown, A = unknown>(host: CollabHos
   function settle(ops: WireOp[], res: CollabSendResult): (CollabError | null)[] {
 
     const errors: (CollabError | null)[] = ops.map(() => null);
-    const applied = new Map(res.applied.map((a) => [a.i, a.seq]));
+    const applied = new Map(res.applied.map((a) => [a.i, a]));
     const rejected = new Map(res.rejected.map((r) => [r.i, r]));
     const stale: string[] = [];
     ops.forEach((op, i) => {
       const k = opKey(op);
       const isMine = pending.get(k) === op;
-      const seq = applied.get(i);
-      if (seq !== undefined) {
+      const accepted = applied.get(i);
+      if (accepted !== undefined) {
+        const seq = accepted.seq;
         op.seq = seq;
-        const accepted = res.applied.find(a => a.i === i);
+        // My own entry says when the portal took it, as everybody else's copy of it does, not what this device's clock said.
+        if (op.op !== "arr" && num(accepted.at)) op.at = accepted.at;
         if (op.op === "set") acked.set(k, { value: op.value, n: ++acks });
         // A removed entry is compared at 0 from then on (`liveSeq`), so a write read over my remove expects 0.
-        fate.set(op, accepted?.value !== undefined ? {} : { seq: op.op === "del" ? 0 : seq });
-        if (op.op === "set" && accepted?.value !== undefined) op.value = accepted.value;
+        fate.set(op, accepted.value !== undefined ? {} : { seq: op.op === "del" ? 0 : seq });
+        if (op.op === "set" && accepted.value !== undefined) op.value = accepted.value;
         // A later edit of this key made while this one was in flight waits in the queue on this one's base: move it on.
         const next = pending.get(k);
         if (next && next !== op) rebase(next);
         const won = applyOp(doc, op, me);
         // An exact set also changes visible metadata from tentative to a confirmed sequence even when its value is identical.
         // Merged writes retain the older notification behavior; this matters for strict reviewed changes.
-        if (isMine) { pending.delete(k); if (!won || accepted?.value !== undefined || (opts.notifySetConfirmation && op.op === "set" && op.base === undefined)) stale.push(k); }
+        if (isMine) { pending.delete(k); if (!won || accepted.value !== undefined || (opts.notifySetConfirmation && op.op === "set" && op.base === undefined)) stale.push(k); }
         return;
       }
       const r = rejected.get(i);
@@ -2044,7 +2213,7 @@ export async function createCollabRoom<T = unknown, A = unknown>(host: CollabHos
         applyOp(doc, cur.tomb === true || cur.value === undefined || (opts.validate && opts.validate(op.id, cur.value) !== null) ? { op: "del", id: op.id, seq: cur.seq, by, at } : { op: "set", id: op.id, value: cur.value, seq: cur.seq, by, at });
       }
       const theirs = theirsOf(op.id);
-      errors[i] = rejection(op, r.code, theirs);
+      errors[i] = rejection(op, r.code, theirs, r.full);
       if (canRead()) emit("conflict", { id: op.id, mine: (op.op === "set" ? op.value : undefined) as T, theirs });
     });
     if (num(res.head) && res.head > doc.head) doc.head = res.head;
@@ -2058,7 +2227,7 @@ export async function createCollabRoom<T = unknown, A = unknown>(host: CollabHos
     if (e instanceof CollabError || !(e instanceof MiniApiError) || scope.kind === "personal") return e;
     if (e.status === 403) return permissionError(op.op === "arr" ? "arrange" : "write", scope);
     if (e.status === 409) return new CollabConflictError(theirsOf(op.op === "arr" ? "" : op.id));
-    if (e.status === 413) return new CollabError("collab_too_large", "This change is too large for the room.", e.detail);
+    if (e.status === 413) return new CollabError("collab_too_large", isFull(e) ? FULL_WORDS : "This change is too large for the room.", e.detail);
     return e;
   }
 
@@ -2205,14 +2374,20 @@ export async function createCollabRoom<T = unknown, A = unknown>(host: CollabHos
         return set;
       }
       if (op.op === "set") {
-        const set: WireOp = { op: "set", id: op.id, value: checkValue(op.id, op.value), ...(op.base !== undefined ? {base:checkValue(op.id,op.base)} : {}), ...(op.ifSeq !== undefined ? { ifSeq: op.ifSeq } : {}) };
+        // "Only where nothing stands", said of an entry that my own removal took away, still waiting to be stored (Undo without a
+        // connection): it goes by the version the removal was made on, so somebody else's change since is still a conflict.
+        const waiting = pending.get(`e:${op.id}`), gone = op.ifSeq === 0 && waiting?.op === "del" ? waiting : undefined;
+        const ifSeq = gone ? takenAt.get(gone) ?? op.ifSeq : op.ifSeq;
+        const set: WireOp = { op: "set", id: op.id, value: checkValue(op.id, op.value), ...(op.base !== undefined ? {base:checkValue(op.id,op.base)} : {}), ...(ifSeq !== undefined ? { ifSeq } : {}) };
         // The room read this `ifSeq` (`update`, `patch`): it predates my own write of the entry still unstored, if any.
-        const prior = roomRead.has(op) ? pending.get(`e:${op.id}`) : undefined;
+        const prior = roomRead.has(op) || gone ? waiting : undefined;
         if (prior) readOver.set(set, prior);
         return set;
       }
       if (op.op !== "del" || !validId(op.id)) throw new CollabError("collab_invalid", 'Each op is {op: "set" | "del" | "arr", …} with a string id or key.');
-      return { op: "del", id: op.id, ...(op.ifSeq !== undefined ? { ifSeq: op.ifSeq } : {}) };
+      const del: WireOp = { op: "del", id: op.id, ...(op.ifSeq !== undefined ? { ifSeq: op.ifSeq } : {}) };
+      takenAt.set(del, liveSeq(doc.entries[op.id]));
+      return del;
     });
     // Compare-and-set against what we know: a stale `ifSeq` never leaves this device, unless the portal is to merge it.
     for (const op of wire) {
@@ -2279,6 +2454,7 @@ export async function createCollabRoom<T = unknown, A = unknown>(host: CollabHos
     get readOnly() { return !roomCaps().canWrite; },
     get status() { return status; },
     get origin() { return origin; },
+    get features() { return driver.features ?? []; },
 
     get: entryOf,
     removedBy(id) { const r = canRead() ? doc.entries[id] : undefined; return r && "tomb" in r && !entryOf(id) ? { by: r.by, at: r.at } : undefined; },
@@ -2530,6 +2706,10 @@ export function makeCollab(c: CapCaller, a: CollabAccess): MiniCollab {
     who(opts = {}) {
       a.init();
       a.post("collab.who", { ...(opts.item ? { item: opts.item.slice(0, 120) } : {}), ...(opts.ask ? { ask: true } : {}) });
+    },
+    keeps(name, waiting) {
+      a.init();
+      a.post("collab.keeps", { room: name, waiting });
     },
   };
 }

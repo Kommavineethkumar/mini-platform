@@ -73,6 +73,10 @@ describe("what a change writes", () => {
     changeLine(now, now.lines.a as Line, { amount: "5" });
     expect(backTo(was, made, now).lines.a).toEqual(now.lines.a);
     expect(backTo(was, made, made).lines.a).toEqual(was.lines.a);
+    // Ticked since by someone: the change goes back, the tick stays.
+    const got = structuredClone(made);
+    (got.lines.a as Line).ticked = 7;
+    expect(backTo(was, made, got).lines.a).toEqual({ ...was.lines.a, ticked: 7 });
   });
   it("keeps whose dish a thing is for when its amount is set by hand, and drops the ids of one's own dishes", () => {
     const p = signed({ text: "200 g paneer", n: 200, unit: "g", src: "meal:m1", dish: "Palak paneer", day: TODAY }, asha);

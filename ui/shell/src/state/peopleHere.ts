@@ -329,7 +329,10 @@ export function wirePeopleHere(): void {
   const gone = () => leave(true);
   const back = (e: PageTransitionEvent) => { if (e.persisted) untracked(changed); };
   const tap = (ev: MiniEvent) => {
-    if (ev.type === "settings.changed") void loadShowOpen();
+    if (ev.type === "settings.changed") {
+      const keys = Array.isArray(ev.keys) ? (ev.keys as unknown[]) : [];
+      if (!keys.length || keys.some((k) => k === SHOW_OPEN_KEY || k === "privacy")) void loadShowOpen();
+    }
     // The Portal was away and may be another version now, or have let this person in.
     else if (ev.type === "portal.resync") refused.value = null;
     else if (ev.type === "portal.collab.presence") { const next = applyPeople(book.peek(), ev as unknown as PresenceEvent, Date.now()); if (next !== book.peek()) book.value = next; }

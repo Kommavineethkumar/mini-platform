@@ -35,7 +35,7 @@ const FULL: Record<string, unknown> = {
   "focus.session.digest.v1": { totals: { completed: 2, focusedMinutes: 75 }, days: [], text: "1 h 15 min of focus in the last 7 days, in 2 blocks." },
   "notes.todos.ticked.v1": { todos: [{ text: "Pay rent", note: "Home" }], more: false },
   "notes.todos.dated.v1": { todos: [{ text: "Call Sam", note: "Home", due: "2026-12-24" }], more: false },
-  "teamboard.report.v1": { done: [{ title: "Ship it" }], overdue: [{ title: "Old one", due: "2026-12-20" }], soon: [], stuck: [], counts: { open: 1 }, text: "Done in the last 7 days\n- Ship it" },
+  "teamboard.report.v1": { done: [{ title: "Ship it" }], overdue: [{ title: "Old one", due: "2026-12-20" }], soon: [], stuck: [], counts: { open: 1 }, count: 2, text: "Done in the last 7 days\n- Ship it" },
   "browser.tabs.export.v1": { count: 1, text: "- [A](https://a.example)" },
   "browser.bookmarks.list.v1": { count: 1, text: "- [B](https://b.example)", bookmarks: [] },
   "browser.history.search.v1": { count: 1, text: "- [C](https://c.example)", entries: [] },
@@ -48,7 +48,7 @@ const NONE: Record<string, unknown> = {
   "schedule.events.list.v1": { events: [], count: 0, text: "Nothing on your schedule." },
   "focus.session.digest.v1": { totals: { completed: 0 }, days: [], text: "No focus blocks finished in the last 7 days." },
   "notes.todos.ticked.v1": { todos: [], more: false }, "notes.todos.dated.v1": { todos: [], more: false },
-  "teamboard.report.v1": { done: [], overdue: [], soon: [], stuck: [], counts: { open: 0 }, text: "Nothing finished." },
+  "teamboard.report.v1": { done: [], overdue: [], soon: [], stuck: [], counts: { open: 0 }, count: 0, text: "Nothing finished." },
   "browser.tabs.export.v1": { count: 0, text: "" }, "browser.bookmarks.list.v1": { count: 0, text: "" }, "browser.history.search.v1": { count: 0, text: "" },
   "platform.git.log.v1": { count: 0, text: "No commits found." }, "browser.navigate.v1": { tabId: "t1" }, "browser.page.compare.v1": { baseline: false, changed: false, said: "a.example has not changed." },
 };
@@ -89,7 +89,7 @@ describe.each(MINE.map((r) => [r.id, r] as const))("%s", (_, r) => {
     const full = await run(r.id, FULL);
     expect(full.out.status, full.out.summary).toBe("ok");
     expect(full.sent.map((s) => s.action)).toEqual(expect.arrayContaining(r.actions.filter((a) => !OWN_ACTIONS.some((o) => o.id === a))));
-    if (["open-my-pages", "focus-and-log", "board-update"].includes(r.id)) return;
+    if (["open-my-pages", "focus-and-log"].includes(r.id)) return;
     const none = await run(r.id, NONE);
     expect(none.out.status).toBe("ok");
     if (r.id === "watch-page") expect(none.out.summary).toBe("Page unchanged.");
@@ -112,7 +112,7 @@ describe.each(MINE.map((r) => [r.id, r] as const))("%s", (_, r) => {
 
 describe("what they write", () => {
   it("the week has only the parts with something in them", async () => {
-    expect((await run("weekly-wrap-up", FULL)).note).toMatch(/^My week, up to \d{4}-\d\d-\d\d\n\n## Focus time\n\n1 h 15 min .*\n\n## To-dos done\n\n- Pay rent \(in Home\)\n\n## Board tasks done\n\n- Ship it$/);
+    expect((await run("weekly-wrap-up", FULL)).note).toMatch(/^My week, up to \d{1,2} [A-Z][a-z]+ \d{4}\n\n## Focus time\n\n1 h 15 min .*\n\n## To-dos done\n\n- Pay rent \(in Home\)\n\n## Board tasks done\n\n- Ship it$/);
     const when = new Date(Date.now() - 2 * 86_400_000).toISOString().slice(0, 11);
     const events = [{ title: "Mine", start: `${when}10:00`, end: `${when}11:00`, yours: true }, { title: "Not mine", start: `${when}10:00`, end: `${when}11:00`, yours: false }, { title: "Later", start: "2099-01-01T10:00", end: "2099-01-01T11:00" }];
     const { note, sent } = await run("weekly-wrap-up", { ...NONE, "schedule.events.list.v1": { events } });

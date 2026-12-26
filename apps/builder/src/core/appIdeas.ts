@@ -3,6 +3,7 @@
 // each only when every action it reads is in the catalog. Which ones is worked out from the list of actions alone: nothing the
 // person keeps is read. Like a starter, a press fills the box and nothing is sent. Pure: no DOM, no Preact, no clock.
 import type { CatalogAction } from "./app/crossApp";
+import type { WebSource } from "./app/webData";
 
 export interface AppIdea {
   /** The card's name, and the name of its app. */
@@ -36,7 +37,7 @@ export const APP_IDEAS: readonly AppIdea[] = [
     text: "What is due this week at home: the bills to pay with their amounts, next to the chores that are due or late. Order both by day with today marked, and add up what the bills come to. Let me look at this week or the next thirty days for the bills. Say so plainly when nothing is due." },
   { label: "Money this month", icon: "chart", look: "beside", needs: ["spending.month.v1", "bills.upcoming.v1"],
     text: "My money this month on one page: what I have spent so far in each category as bars, with the total and how it compares with the month before, next to the bills that are still to come with their dates and amounts. Show what is spent and what is still to be paid as two clear figures at the top. Let me look at earlier months of spending." },
-  { label: "Habits and focus", icon: "target", look: "beside", needs: ["habits.today.v1", "focus.session.digest.v1"],
+  { label: "Habits and focus", icon: "flag", look: "beside", needs: ["habits.today.v1", "focus.session.digest.v1"],
     text: "My habits and my focus time side by side: today's habits with which are done and how many are left, next to how long I spent in focus sessions each day this week as a small bar chart. Show today's focus time and habits done as two figures at the top. Say so plainly when there is nothing for today yet." },
   { label: "Birthdays ahead", icon: "users", look: "beside", needs: ["keepintouch.coming.v1", "schedule.events.list.v1"],
     text: "Whose birthday is next: a countdown to the next birthday from my contacts, then the birthdays and other dates to come over the next two months. Beside each, show what is already in my schedule on that day, or that the day is free. Show how old they will be when that is known. Say so plainly when no birthday is coming." },
@@ -56,6 +57,12 @@ export const APP_IDEAS: readonly AppIdea[] = [
     text: "A quiz from my flashcards: list my decks with how many cards are ready in each, and when I pick one, show the front of one card at a time in large type and turn it over on a press or the space bar. Let me say whether I knew it, count how many I got right, and go again through the ones I missed. Say so plainly when a deck has no cards." },
 ];
 
+/** An idea for website data the person saved in the Browser (core/app/webData.ts): its card says the site in place of an app. */
+const webIdea = (s: WebSource): OfferedIdea => ({
+  label: s.name, icon: "globe", look: "list", needs: [], apps: [s.site],
+  text: `Show “${s.name}” my way: the newest data from ${s.site} on one clear page, easy to read at a glance, with what matters most on top. Let me search, sort and mark the ones I care about, and show those first. Say when the site last had something new, and say so plainly when there is nothing to show.`,
+});
+
 /** "Uses Schedule and Board". */
 export const usesLine = (apps: readonly string[]): string => `Uses ${apps.length <= 1 ? (apps[0] ?? "") : `${apps.slice(0, -1).join(", ")} and ${apps[apps.length - 1]}`}`;
 
@@ -64,9 +71,10 @@ export const dayOf = (at: Date): number => Math.floor((at.getTime() - at.getTime
 
 /**
  * The ideas to offer on `day`: only those whose every action this Mini has, two that put two apps together and one of a single app,
- * each kind filling in where the other has too few. The same all day, and others the next while there are more.
+ * each kind filling in where the other has too few. Website data the person saved gives one, before the others. The same all day, and
+ * others the next while there are more.
  */
-export function ideasFrom(catalog: readonly CatalogAction[], day: number): OfferedIdea[] {
+export function ideasFrom(catalog: readonly CatalogAction[], day: number, web: readonly WebSource[] = []): OfferedIdea[] {
   const app = new Map(catalog.map((a) => [a.id, a.app]));
   const all = APP_IDEAS.filter((i) => i.needs.every((id) => app.has(id)))
     .map((i): OfferedIdea => ({ ...i, apps: [...new Set(i.needs.map((id) => app.get(id) ?? ""))] }));
@@ -74,8 +82,9 @@ export function ideasFrom(catalog: readonly CatalogAction[], day: number): Offer
     const from = list.length ? (((day * step) % list.length) + list.length) % list.length : 0;
     return [...list.slice(from), ...list.slice(0, from)];
   };
+  const saved = turned(web.map(webIdea), 1).slice(0, 1);
   const both = turned(all.filter((i) => i.apps.length > 1), MAX_APP_IDEAS - 1);
   const one = turned(all.filter((i) => i.apps.length === 1), 1);
   const firstBoth = both.slice(0, Math.max(MAX_APP_IDEAS - 1, MAX_APP_IDEAS - one.length));
-  return [...firstBoth, ...one].slice(0, MAX_APP_IDEAS);
+  return [...saved, ...firstBoth, ...one].slice(0, MAX_APP_IDEAS);
 }

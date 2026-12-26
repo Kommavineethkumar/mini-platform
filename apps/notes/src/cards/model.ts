@@ -1,6 +1,8 @@
 // "See your notes as cards" (labs, `labsCards`): what a card shows of a note, how the cards are grouped, and where each one
 // stands. Pure: no SDK, no DOM, so the place of every card is known before any of them is drawn and nothing jumps on a scroll.
-import { NOTE_KINDS, TASK_LINE, extractTags, isPictureLine, kindOf, noteOrder, titleSpan, withoutPictures, words, type NoteKind, type NoteView } from "../core";
+import { homeWeek } from "@mini/types/region";
+import { folded, searchTerms } from "../accents";
+import { NOTE_KINDS, TASK_LINE, extractTags, isPictureLine, kindOf, noteOrder, titleSpan, withoutPictures, type NoteKind, type NoteView } from "../core";
 import { INLINE_RE, trimBareLinkTail } from "../inline";
 import { KIND_PLURAL } from "../kinds";
 import { picturesOf } from "../pictures/model";
@@ -41,6 +43,7 @@ export function pieces(raw: string): Piece[] {
       put(url.replace(/^https?:\/\/(?:www\.)?/, "").replace(/\/$/, ""), "link");
       put(m[10].slice(url.length));
     } else if (m[12] !== undefined) { put(m[11] ?? ""); put(`#${m[12]}`, "tag"); }
+    // A footnote's mark says nothing without the line it belongs to, which a card has no room for.
   }
   put(line.slice(at));
   return out;
@@ -53,9 +56,9 @@ const RULE = /^\s{0,3}([-*_=])(?:\s*\1){2,}\s*$/;
 const QUOTE = /^\s{0,3}(?:>\s?)+(.*)$/;
 const ITEM = /^(\s*)([-*+]|\d{1,9}[.)])\s+(.*)$/;
 const TABLE_RULE = /^\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?\s*$/;
-const ONLY_TAGS = /^\s*(?:#[A-Za-z][\w/-]*[\s,]*)+$/;
+const ONLY_TAGS = /^\s*(?:#\p{L}[\p{L}\p{M}\p{N}_/-]*[\s,]*)+$/u;
 /** Tags at the end of a line file the note and say nothing in it. */
-const LAST_TAGS = /(?:\s+#[A-Za-z][\w/-]*)+\s*$/;
+const LAST_TAGS = /(?:\s+#\p{L}[\p{L}\p{M}\p{N}_/-]*)+\s*$/u;
 const cells = (row: string): string[] => row.trim().replace(/^\|/, "").replace(/\|$/, "").split(/(?<!\\)\|/).map((s) => s.trim().replace(/\\\|/g, "|"));
 const depthOf = (indent: string): number => Math.min(3, Math.floor(indent.replace(/\t/g, "  ").length / 2));
 
@@ -89,13 +92,13 @@ function lineAt(text: string, pos: number): string {
 const said = (line: string): string => (ONLY_TAGS.test(line) ? "" : line.replace(LAST_TAGS, ""));
 /** The first line past the title that holds a word of the search, or -1. */
 function matchLine(lines: readonly string[], from: number, looked: readonly string[]): number {
-  for (let i = from; i < lines.length; i++) { const l = said(lines[i] ?? "").toLowerCase(); if (looked.some((w) => l.includes(w))) return i; }
+  for (let i = from; i < lines.length; i++) { const l = folded(said(lines[i] ?? "")); if (looked.some((w) => l.includes(w))) return i; }
   return -1;
 }
 /** `line` from a little before the first word that was looked for, when that stands too far in for a card to reach. */
 function nearMatch(line: string, looked: readonly string[]): string {
   if (!looked.length || line.length < 120) return line;
-  const low = said(line).toLowerCase(), at = Math.min(...looked.map((w) => low.indexOf(w)).filter((i) => i >= 0));
+  const low = folded(said(line)), at = Math.min(...looked.map((w) => low.indexOf(w)).filter((i) => i >= 0));
   if (!Number.isFinite(at) || at < 90) return line;
   const from = line.indexOf(" ", at - 40);
   return `…${line.slice(from > 0 && from < at ? from + 1 : at)}`;
@@ -164,7 +167,7 @@ const cache = new WeakMap<NoteView, { looked: string; card: Card }>();
 export function cardOf(note: NoteView, query = ""): Card {
   const had = cache.get(note);
   if (had?.looked === query) return had.card;
-  const blocks = blocksOf(note.text, query ? words(query) : []);
+  const blocks = blocksOf(note.text, query ? searchTerms(query) : []);
   const picture = note.text.includes("![") ? picturesOf(note.text)[0]?.path ?? null : null;
   const card: Card = {
     title: note.title.replace(/^\[[ xX]\]\s+/, "") || "Untitled", short: !blocks.length && !picture, kind: kindOf(note), tags: extractTags(note.text), blocks, picture,
@@ -185,12 +188,7 @@ export interface Group { id: string; label: string; items: NoteView[]; /** The p
 const dayStart = (ms: number): number => { const d = new Date(ms); d.setHours(0, 0, 0, 0); return d.getTime(); };
 const shift = (day: number, by: number): number => { const d = new Date(day); d.setDate(d.getDate() + by); return d.getTime(); };
 /** The first day of the week where the person is, 0 for Sunday; Monday where the engine does not say. */
-export function weekStart(locale?: string): number {
-  try {
-    const l = new Intl.Locale(locale ?? new Intl.DateTimeFormat().resolvedOptions().locale) as Intl.Locale & { getWeekInfo?: () => { firstDay: number }; weekInfo?: { firstDay: number } };
-    return ((l.getWeekInfo?.() ?? l.weekInfo)?.firstDay ?? 1) % 7;
-  } catch { return 1; }
-}
+export const weekStart = (locale?: string): number => homeWeek(locale).first % 7;
 
 /** Which day group a time falls in: Today, Yesterday, This week, then each month by its name (with its year once that is another one). */
 export function dayGroups(now: number, firstDay = weekStart()): (ms: number) => { id: string; label: string } {

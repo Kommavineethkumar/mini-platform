@@ -1,6 +1,6 @@
 // Folder layouts (Labs): "Keep this layout…". What changes each time, the folder's tree with ticks, and a name for it all.
 import { Fragment, type ComponentChildren } from "preact";
-import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useEffect, useId, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import { Banner, Button, Checkbox, Field, Icon, Select, Sheet, Spinner } from "@mini/kit";
 import { explain } from "../api";
@@ -33,7 +33,7 @@ export function KeepSheet({ folder, workspace, change, onKept, onClose }: {
 }) {
   const [look, setLook] = useState<Look>(), [failed, setFailed] = useState(""), [attempt, setAttempt] = useState(0);
   const [mine, setMine] = useState<Stored[]>([]);
-  const [target, setTarget] = useState(NEW);
+  const [target, setTarget] = useState(NEW), troubleId = useId();
   const [name, setName] = useState(""), [named, setNamed] = useState(false);
   const [words, setWords] = useState<Word[]>([]);
   const [picks, setPicks] = useState<ReadonlySet<string>>(new Set()), [fresh, setFresh] = useState<ReadonlySet<string>>(new Set());
@@ -183,8 +183,8 @@ export function KeepSheet({ folder, workspace, change, onKept, onClose }: {
           return <li key={word.id} data-off={word.on ? undefined : ""}>
             <Checkbox checked={word.on} onChange={(to) => set(word.id, { on: to })} label={<><span class="sr-only">Make a blank of </span><span class="lay-said" dir="auto">{word.value}</span></>} />
             <Icon name="right" size={12} />
-            <input class="inp" aria-label={`What to call “${word.value}”`} value={word.name} disabled={!word.on} aria-invalid={!!trouble} maxLength={LIMITS.name} onInput={(e) => set(word.id, { name: e.currentTarget.value })} />
-            <span class="lay-why">{trouble ? <span class="lay-warn">{trouble}</span> : <>{word.why && <span>{word.why}</span>}{n > 1 && <span>In {n} names here</span>}</>}</span>
+            <input class="inp" aria-label={`What to call “${word.value}”`} value={word.name} disabled={!word.on} aria-invalid={!!trouble} aria-describedby={trouble ? `${troubleId}-${word.id}` : undefined} maxLength={LIMITS.name} onInput={(e) => set(word.id, { name: e.currentTarget.value })} />
+            <span class="lay-why">{trouble ? <span id={`${troubleId}-${word.id}`} class="lay-warn">{trouble}</span> : <>{word.why && <span>{word.why}</span>}{n > 1 && <span>In {n} names here</span>}</>}</span>
           </li>;
         })}</ul>}
         {marking ? <div class="lay-mark" ref={markBox}>

@@ -76,7 +76,7 @@ it("shows no trace and asks the Board nothing more with the switch off, and goes
   expect(document.body.textContent).not.toContain("Fit my tasks");
   await setLabs({ labsFitTasks: true });
   await settle();
-  expect(line()?.textContent).toContain("2 tasks due this week have no time set aside.");
+  expect(line()?.textContent).toContain("2 Board tasks due this week have no time set aside.");
   await open();
   await setLabs({});
   expect(line()).toBeNull();
@@ -420,6 +420,22 @@ it("shares the one line above the grid with time to hold and with what a search 
   lab.mine.rows = [mineBlock("r1", "t1", on(8, 10)), mineBlock("r2", "t2", on(8, 14))];
   await act(async () => { lab.mine.tell(); });
   expect(lines()).toEqual(["Focus time"]);
+});
+
+it("is offered once: on the line while it is there, else in the menu", async () => {
+  const row = () => [...document.querySelectorAll<HTMLElement>('[role^="menuitem"]')].find((x) => x.textContent === "Fit my tasks");
+  await start();
+  expect(line()?.textContent).toContain("Fit my tasks");
+  await press("More");
+  expect(document.querySelector('[role^="menuitem"]')).not.toBeNull();
+  expect(row()).toBeUndefined();
+  await press("More");
+  lab.mine.rows = [mineBlock("r1", "t1", on(8, 10)), mineBlock("r2", "t2", on(8, 14))];
+  await act(async () => { lab.mine.tell(); });
+  expect(line()).toBeNull();
+  await press("More");
+  await click(row(), "the row in More");
+  expect(panel()).not.toBeNull();
 });
 
 it("says why there is nothing to list", async () => {

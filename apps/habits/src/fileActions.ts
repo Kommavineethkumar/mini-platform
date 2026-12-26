@@ -7,7 +7,7 @@ import { dateText, localDay } from "./days";
 import { conflict, invalid, notFound } from "./edits";
 import { fill, type FileHabit, type Filled, habitsCsv, HABITS_TEXT_MAX, type HabitsFile, newOf, readHabitsFile, REASONS, TEXT_MAX } from "./files";
 import { LINKS } from "./together";
-import { habitKey, pagesOf, readHabits, ticksKey } from "./store";
+import { habitKey, pagesOf, pageToChange, readHabits, ticksKey, yearOver } from "./store";
 
 export interface LastImport { id: string; name: string; what: string; at: number }
 export interface Undo { action: string; input: Record<string, unknown>; title: string }
@@ -173,8 +173,8 @@ async function fillOne(ctx: WorkerCtx, f: FileHabit, habit: Habit, importId: str
     const r = fill(f, habit, await pagesOf(ctx, habit.id)), years = [...r.added.keys()], keys = years.map((y) => ticksKey(habit.id, y)), seen = await getMany(ctx, keys);
     if (!r.days) return 0;
     // Worked out again on exactly what the write is checked against.
-    const now = fill(f, habit, new Map(years.map((y) => [y, readPage(seen[ticksKey(habit.id, y)])])));
-    const entries: Values = Object.fromEntries([...now.added.keys()].map((y) => [ticksKey(habit.id, y), now.pages.get(y)]));
+    const now = fill(f, habit, new Map(years.map((y) => [y, pageToChange(seen[ticksKey(habit.id, y)], habit.name)])));
+    const entries: Values = Object.fromEntries([...now.added.keys()].map((y) => [ticksKey(habit.id, y), yearOver(seen[ticksKey(habit.id, y)], now.pages.get(y) ?? readPage(undefined))]));
     entries[`${CAME}${importId}:${habit.id}`] = { v: 1, years: [...now.added] };
     if (now.days && (await swap(ctx, seen, keys, entries))) return now.days;
   }
@@ -189,14 +189,15 @@ async function emptyOne(ctx: WorkerCtx, id: string, importId: string): Promise<{
     const keys = years.map(([y]) => ticksKey(id, y)), seen = await getMany(ctx, keys), entries: Values = {}, deleteKeys = [key];
     let days = 0, stayed = 0;
     for (const [year, came] of years) {
-      const now = readPage(seen[ticksKey(id, year)]), left = { ...now.days }, skipped = new Set(now.skipped);
+      const now = pageToChange(seen[ticksKey(id, year)]), left = { ...now.days }, skipped = new Set(now.skipped);
       for (const k of new Set([...Object.keys(came.days), ...came.skipped])) {
         if ((now.days[k] ?? 0) !== (came.days[k] ?? 0) || skipped.has(k) !== came.skipped.includes(k)) { stayed++; continue; }
         delete left[k];
         skipped.delete(k);
         days++;
       }
-      if (Object.keys(left).length || skipped.size) entries[ticksKey(id, year)] = { v: 1, days: left, skipped: [...skipped] };
+      const rest = yearOver(seen[ticksKey(id, year)], { v: 1, days: left, skipped: [...skipped] });
+      if (Object.keys(rest.days as object).length || (rest.skipped as unknown[]).length) entries[ticksKey(id, year)] = rest;
       else deleteKeys.push(ticksKey(id, year));
     }
     if (await swap(ctx, seen, keys, entries, deleteKeys)) return { days, stayed };

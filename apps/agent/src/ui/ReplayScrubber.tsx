@@ -262,7 +262,7 @@ export function ReplayScrubber({ c, s, conv, locked, onPreview, onClose, focus }
       style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, max(240px, 40%)), 1fr))" /* two columns at most: the full-width section below holds every track open */, gap: "var(--sp-3)", padding: "var(--sp-2) var(--sp-4)", borderBottom: "var(--bw) solid var(--hair)" }}>
       <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-15)", minWidth: 0 }}
         onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp}>
-        <RewindScrubber items={items} value={cur!.itemId} label="Turns of this chat" restoreLabel={busy ? "Rewinding…" : "Rewind to here"}
+        <RewindScrubber items={items} value={cur.itemId} label="Turns of this chat" restoreLabel={busy ? "Rewinding…" : "Rewind to here"}
           onChange={(id) => pick(turns.findIndex((t) => t.itemId === id))} onRestore={() => void rewind()} />
         <div role="status" class="muted" style={{ fontSize: "var(--fs-sm)" }}>{status}</div>
         {point.rewindItemId && changing.length + takingBack > 0 && <div class="muted" data-leash-before style={{ fontSize: "var(--fs-sm)" }}>{LEASH_BEFORE}</div>}

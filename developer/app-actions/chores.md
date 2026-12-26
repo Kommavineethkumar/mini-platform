@@ -10,6 +10,7 @@ Remembers when you last did the things that come round again, and says what is d
 | [See the shared chores](#see-the-shared-chores) | Lists the chores the team in front shares: when each is due, whose turn it is, who did it last and who is away. | Reads |
 | [See when a chore was last done](#see-when-a-chore-was-last-done) | Says when one chore was last done, when it is next due, and the dates before with their notes. | Reads |
 | [List deleted chores](#list-deleted-chores) | Lists the chores that were deleted and can still be brought back. | Reads |
+| [Name chores for a link](#name-chores-for-a-link) | For links between items of different apps: what the person's own chores with these keys are called and when they are due, or which chores a few words find. | Reads |
 | [Export the chores](#export-the-chores) | Returns every chore as a file: csv for a spreadsheet, with every day it was done, which chores.import.v1 reads back exactly, or ics for a calendar, with each chore once on the day it is due next. | Reads |
 | [Check a list of chores before importing](#check-a-list-of-chores-before-importing) | Says what importing a CSV file would add, which chores are already here and which rows are left out and why. | Reads |
 | [See the last import](#see-the-last-import) | The last file that was imported and can still be taken back, when there is one. | Reads |
@@ -23,6 +24,7 @@ Remembers when you last did the things that come round again, and says what is d
 | [Bring back a deleted chore](#bring-back-a-deleted-chore) | Brings back a chore deleted in the last 30 days, with its history as it was. | Changes |
 | [Import a list of chores](#import-a-list-of-chores) | Adds the chores of a CSV file that Chores made, or of any list with a name and how often, and when it was last done and where when it has them. | Changes |
 | [Take back an import](#take-back-an-import) | Removes the chores one import added. | Changes |
+| [Turn the morning reminder for chores on or off](#turn-the-morning-reminder-for-chores-on-or-off) | Turns Chores' own morning reminder on or off, and sets its time. | Changes |
 | [Delete a chore](#delete-a-chore) | Deletes a chore with its history. | Deletes |
 
 **It answers `dates.items`**: its dates, which Schedule shows ([how](../dates-items.md)).
@@ -204,6 +206,37 @@ It takes nothing.
 | `chores[].id` | string |  |
 | `chores[].name` | string |  |
 | `chores[].when` | string | Like “deleted 2 Nov”. |
+
+## Name chores for a link
+
+`chores.linked.items.v1`
+
+For links between items of different apps: what the person's own chores with these keys are called and when they are due, or which chores a few words find. Never a shared chore of the team. Only Mini's own linking asks this. To find out more, use chores.last.v1.
+
+**Changes nothing. Nobody is asked.**
+
+```js
+const out = await ctx.invoke("chores.linked.items.v1", {});
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `keys` | list of strings | The items to name, by their keys. One that is gone, or that the caller may not see, is left out of the answer. At most 100. |
+| `query` | string | In place of keys: words of the item's name. At most 200 characters. |
+| `limit` | integer | With query: the most to answer. 8 when left out. 1 to 20. |
+| `unattended` | boolean | Filled in by the Agent for a run that nobody is in. Leave it out. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `items` | list of objects |  |
+| `items[].key` | string |  |
+| `items[].title` | string |  |
+| `items[].kind` | string |  |
+| `items[].detail` | string |  |
 
 ## Export the chores
 
@@ -520,6 +553,7 @@ const out = await ctx.invoke("chores.putoff.v1", {});
 | `by` | "few-days", "week", "month" | A few days is three; counted from today, or from its date when that is still ahead. |
 | `to` | string | A day after today, YYYY-MM-DD, in place of “by”. |
 | `clear` | boolean | Stop putting it off. |
+| `back` | object | Only for undo: give it exactly as the answer to putting it off had it. |
 
 **What comes back**
 
@@ -725,6 +759,34 @@ const out = await ctx.invoke("chores.import.undo.v1", { id: "<its id>" });
 | --- | --- | --- |
 | `removed` | integer |  |
 | `message` | string |  |
+
+## Turn the morning reminder for chores on or off
+
+`chores.reminder.set.v1`
+
+Turns Chores' own morning reminder on or off, and sets its time. It says how many chores are due, also when it is their turn on a shared one. Use this when the person asks to be told about their chores each morning. For one reminder at a time they name, use platform.reminder.set.v1. Works only while Mini is open.
+
+**Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.** Answered by the app's own screen, so it needs a Mini window; Mini opens the screen out of sight when it is not open.
+
+```js
+const out = await ctx.invoke("chores.reminder.set.v1", { on: true });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `on` (needed) | boolean | true turns the reminder on, false turns it off. |
+| `time` | string | When it comes, on a 24-hour clock, like 09:00. Leave it out to keep the time as it is. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `on` | boolean |  |
+| `time` | string | The time it is set to, like 09:00, also while it is off. |
+| `message` | string |  |
+| `undo` | object or null | How to take this change back: one of Chores' own actions and its input, with what it does. Null when it was so already. |
 
 ## Delete a chore
 

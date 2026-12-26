@@ -52,6 +52,20 @@ describe("the brief map", () => {
     expect(hint()).toBeUndefined();
   });
 
+  it("settles the map when the rest joins it, and not when a tile is switched", () => {
+    const proto = HTMLElement.prototype as unknown as { animate?: unknown };
+    const played: HTMLElement[] = [];
+    proto.animate = function (this: HTMLElement) { played.push(this); return { cancel() {}, finish() {}, addEventListener() {} }; };
+    try {
+      mount({ onToggle: vi.fn() });
+      act(() => root.querySelector<HTMLElement>('[data-cap="net.fetch"] button, button[data-cap="net.fetch"]')?.click());
+      mount({ onToggle: vi.fn(), lines: LINES.map((l) => ({ ...l, on: true })) });
+      expect(played).toEqual([]);
+      act(() => more()?.click());
+      expect(played).toContain(root.querySelector(".cmap-areas"));
+    } finally { delete proto.animate; }
+  });
+
   it("an app that asks for nothing says so, with no empty map", () => {
     mount({ lines: [] });
     expect(states()).toEqual([]);

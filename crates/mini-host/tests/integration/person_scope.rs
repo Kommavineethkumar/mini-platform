@@ -254,7 +254,7 @@ impl WorkerExecutor for Watched {
         if app.id != PEOPLE {
             return Box::pin(async move {
                 let input = json!({ "name": "Asha Rao", "fields": ["phone"], "unattended": false });
-                let req = InvokeRequest { action: LOOKUP.into(), input: input.clone(), context: Some(ctx.clone()), task, wait_ms: 0, stain: None, claim: None, idempotency_key: None, attended: false };
+                let req = InvokeRequest { action: LOOKUP.into(), input: input.clone(), context: Some(ctx.clone()), task, wait_ms: 0, stain: None, private: None, claim: None, idempotency_key: None, attended: false };
                 let one = env.invoke(actor.clone(), req).await;
                 let two = env.cap(actor, app.id, ctx, "actions.invoke".into(), "invoke".into(), json!({ "action": LOOKUP, "input": input })).await;
                 Ok(json!({

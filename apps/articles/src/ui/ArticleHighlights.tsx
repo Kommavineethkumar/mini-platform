@@ -4,7 +4,7 @@
 import { Icon, IconButton, Kbd, Popover, reducedMotion } from "@mini/kit";
 import type { RefObject } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { anchorOf, lettersOf, locate, type Letters } from "../core/anchor";
+import { anchorOf, lettersOf, locate, wholeWords, type Letters } from "../core/anchor";
 import { articleId, HIGHLIGHTS, type Highlight } from "../core/highlights";
 import type { Short } from "./article";
 import { readText, type PageText } from "./findText";
@@ -125,8 +125,20 @@ export function ArticleHighlights({ store, state, of, scroller, text, short, jum
     if (cut) store.toast({ text: "The first part is highlighted.", sub: `One highlight holds ${HIGHLIGHTS.text.toLocaleString()} characters.` });
     if (withNote) setNoting(made.id);
   };
-  const now = useRef({ mark, chosen, passage, drawn, noting });
-  now.current = { mark, chosen, passage, drawn, noting };
+  /** Words chosen with the pointer are taken whole as it is let go, for the highlight and for Mini's own card (Save to Notes, Copy). */
+  const takeWhole = () => {
+    const sel = document.getSelection(), art = scroller.current?.querySelector(".art-body"), r = chosen();
+    if (!sel || !page || !r || !art?.contains(r.startContainer) || !art.contains(r.endContainer)) return;
+    const from = page.read.placeOf(r.startContainer, r.startOffset), to = page.read.placeOf(r.endContainer, r.endOffset), whole = wholeWords(page.read.text, { from, to });
+    const range = to > from && (whole.from !== from || whole.to !== to) ? page.read.rangeOf(whole) : null;
+    if (!range) return;
+    // Drawn from its end to its start, it stays so: Shift and an arrow go on from the end the person moved.
+    const back = sel.anchorNode === r.endContainer && sel.anchorOffset === r.endOffset;
+    if (back) sel.setBaseAndExtent(range.endContainer, range.endOffset, range.startContainer, range.startOffset);
+    else sel.setBaseAndExtent(range.startContainer, range.startOffset, range.endContainer, range.endOffset);
+  };
+  const now = useRef({ mark, chosen, passage, takeWhole, drawn, noting });
+  now.current = { mark, chosen, passage, takeWhole, drawn, noting };
   useEffect(() => {
     const el = scroller.current;
     if (!el) return;
@@ -143,6 +155,8 @@ export function ArticleHighlights({ store, state, of, scroller, text, short, jum
     };
     const down = (e: Event) => { if ((e.target as Element | null)?.closest?.(".mark-chip")) return; held = true; };
     const up = () => { if (held) { held = false; place(); } };
+    // Before the SDK's own listener reads what is chosen.
+    const letGo = (e: MouseEvent) => { if (e.button === 0) now.current.takeWhole(); };
     const press = (e: MouseEvent) => {
       if ((e.target as Element).closest("a, button") || !(document.getSelection()?.isCollapsed ?? true)) return;
       const hit = drawnAt(now.current.drawn, e.clientX, e.clientY);
@@ -160,13 +174,13 @@ export function ArticleHighlights({ store, state, of, scroller, text, short, jum
     };
     document.addEventListener("selectionchange", place);
     window.addEventListener("pointerdown", down); window.addEventListener("pointerup", up); window.addEventListener("pointercancel", up);
-    window.addEventListener("keydown", key);
+    document.addEventListener("mouseup", letGo, true); window.addEventListener("keydown", key);
     el.addEventListener("click", press); el.addEventListener("pointermove", move);
     return () => {
       cancelAnimationFrame(frame); cancelAnimationFrame(over);
       document.removeEventListener("selectionchange", place);
       window.removeEventListener("pointerdown", down); window.removeEventListener("pointerup", up); window.removeEventListener("pointercancel", up);
-      window.removeEventListener("keydown", key);
+      document.removeEventListener("mouseup", letGo, true); window.removeEventListener("keydown", key);
       el.removeEventListener("click", press); el.removeEventListener("pointermove", move);
     };
   }, []);

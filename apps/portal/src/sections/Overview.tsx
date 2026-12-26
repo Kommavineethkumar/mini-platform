@@ -5,7 +5,8 @@ import { Fold, ShowMore, useFold } from "../fold";
 import { isAdminRole } from "../perms";
 import { useSession } from "../session";
 import { bare, plural } from "../util";
-import { eventsPerDayLabel } from "../chartWords";
+import { dayOfBar, eventsPerDayLabel } from "../chartWords";
+import { homeWeek } from "@mini/types/region";
 import type { ComponentChildren } from "preact";
 import { useEffect, useState } from "preact/hooks";
 import { OrgAtAGlance, useFloorSwitch, useGlanceView, type GlanceView } from "./Floor";
@@ -22,22 +23,21 @@ function StatCard({ onClick, children }: { onClick?: () => void; children?: Comp
 }
 
 const RAMP = ["var(--fill2)", "rgba(219,102,15,.22)", "rgba(219,102,15,.42)", "rgba(219,102,15,.66)", "rgba(219,102,15,.92)"];
-const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
-/** Calendar heat cells: one row per week, Monday first, today is the last cell. `days` is oldest first. */
-function CalendarHeat({ days, now = Date.now() }: { days: number[]; now?: number }) {
+/** Calendar heat cells: one row per week, from the day the person's weeks begin on, the day it is now is the last cell. `days` is oldest first. */
+export function CalendarHeat({ days, now = Date.now() }: { days: number[]; now?: number }) {
   const max = Math.max(1, ...days);
-  const dayMs = 86_400_000;
-  const startMs = now - (days.length - 1) * dayMs;
-  const lead = (new Date(startMs).getDay() + 6) % 7; // Monday = 0
+  const dayAt = (i: number) => dayOfBar(days.length - 1 - i, now);
+  const first = homeWeek().first % 7, lead = (dayAt(0).getDay() - first + 7) % 7;
   const cells: (number | null)[] = [...new Array<null>(lead).fill(null), ...days];
   const rows: (number | null)[][] = [];
   for (let i = 0; i < cells.length; i += 7) rows.push(cells.slice(i, i + 7));
   const bucket = (v: number) => (v <= 0 ? 0 : Math.min(4, Math.ceil((v / max) * 4)));
-  const dateOf = (i: number) => new Date(startMs + (i - lead) * dayMs).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  const dateOf = (i: number) => dayAt(i - lead).toLocaleDateString(undefined, { month: "short", day: "numeric" });
   return (
     <div role="img" aria-label={eventsPerDayLabel(days, now)} style={{ display: "inline-flex", flexDirection: "column", gap: 5 }}>
-      <div style={{ display: "flex", gap: 5 }}>{WEEKDAYS.map((d) => <span key={d} class="muted" style={{ width: 34, fontSize: "var(--fs-micro)", textAlign: "center" }}>{d}</span>)}</div>
+      <div style={{ display: "flex", gap: 5 }}>{WEEKDAYS.map((_, i) => WEEKDAYS[(first + i) % 7]).map((d) => <span key={d} class="muted" style={{ width: 34, fontSize: "var(--fs-micro)", textAlign: "center" }}>{d}</span>)}</div>
       {rows.map((r, ri) => (
         <div key={ri} style={{ display: "flex", gap: 5 }}>
           {Array.from({ length: 7 }, (_, ci) => {
@@ -125,7 +125,7 @@ function OverviewNumbers({ stepsAway, onStepsAway, onStepsLeft }: { stepsAway: b
                 {d.devicesWaiting > 0 && <div style={{ marginTop: "var(--sp-25)" }}><SegBar parts={[[Math.max(0, d.devices - d.devicesWaiting), "var(--ok)"], [d.devicesWaiting, "var(--agent)"]]} height={5} /></div>}
               </StatCard>
             ),
-            week > 0 && <StatCard key="week" onClick={() => s.go("audit", { range: "7d" })}><Stat size={20} n={week} label="events this week" /></StatCard>,
+            week > 0 && <StatCard key="week" onClick={() => s.go("audit", { range: "7d" })}><Stat size={20} n={week} label={`${week === 1 ? "event" : "events"} in the last 7 days`} /></StatCard>,
             waitingNow !== 0 && <StatCard key="approvals" onClick={() => s.go("approvals")}><Stat size={20} n={waitingNow} label={waitingNow === 1 ? "approval waiting" : "approvals waiting"} /></StatCard>,
             (d.listings.approved ?? 0) > 0 && (
               <StatCard key="catalog" onClick={() => s.go("catalog", { tab: "listings", status: "approved" })}>

@@ -115,11 +115,13 @@ function tallyNumber(t: Tally, value: number, f: Format, way: 1 | -1): void {
   if (f.is === "date") { if (value >= 0 && value < 2_958_466) t.date(f.timed && !Number.isInteger(value), way); else t.other(false, way); return; }
   if (f.is === "time") { t.other(false, way); return; }
   const look: NumberLook = f;
-  t.number(look, f.decimals >= 0 ? f.decimals : decimalsOf(value), way);
+  // A third has no end: six of its digits are enough, but not for a figure that only begins there.
+  t.number(look, f.decimals >= 0 ? f.decimals : Math.min(Math.abs(value) < 1e-3 ? 9 : 6, decimalsOf(value)), way, !value);
 }
 function keyNumber(value: number, f: Format, how: How, since1904: boolean): number | null {
   if (how.kind === "date") return f.is === "date" && value >= 0 && value < 2_958_466 ? toMs(value, since1904) : null;
   if (how.kind !== "number" || (f.is !== "number" && f.is !== "text")) return null;
+  if (how.noPercent && f.sign === "%") return null;
   // "12%" is stored as 0.12 and reckoned with as 12, the figure that is read.
   return f.percent ? Number((value * 100).toPrecision(15)) : value;
 }

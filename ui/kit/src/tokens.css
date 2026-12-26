@@ -441,6 +441,9 @@ button, input, textarea, select {
 .btn{min-height:var(--hit);min-width:var(--hit);padding:0 12px;border-radius:var(--c-btn-r, var(--r-md));border:0;background:var(--c-btn-c, var(--pill));background-image:var(--btn-sheen);box-shadow:var(--c-btn-sh, var(--pill-shadow));font-size:var(--fs-body);font-weight:500;display:inline-flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap;flex:none;color:var(--ink);letter-spacing:var(--track-body)}
 .btn.primary{background:var(--fill-sheen),var(--accent-fill);color:var(--on-accent);box-shadow:var(--fill-shadow)}
 .btn.ghost{background:transparent;box-shadow:none}
+/* A quiet button that starts a line: its words line up with the text above it. */
+.btn.ghost.flush{margin-inline-start:-12px}
+.btn.ghost.sm.flush{margin-inline-start:-9px}
 .btn.danger{background:var(--danger-wash);color:var(--danger-ink);box-shadow:none}
 .btn.sm{min-height:var(--hit-sm);min-width:var(--hit-sm);padding:0 9px;font-size:var(--fs-sm);border-radius:var(--c-btn-r, var(--r-sm))}
 .btn.lg{min-height:var(--hit-lg);min-width:var(--hit-lg);padding:0 16px;font-size:var(--fs-body);border-radius:var(--c-btn-r, var(--r-md))}
@@ -688,6 +691,8 @@ button.chip:not(.mini-chip):not(:disabled):where(:not([aria-disabled="true"])):a
 .mini-radio > .box { border-radius: var(--r-round); box-shadow: inset 0 0 0 1.5px var(--ctl-line); transition: background-color var(--dur-base) var(--ease), box-shadow var(--dur-base) var(--ease); }
 .mini-check > .box[data-checked] { background-color: var(--accent-fill); color: var(--on-accent); box-shadow: inset 0 1px 0 rgba(255,255,255,.22), inset 0 0 0 .5px rgba(0,0,0,.18); }
 .mini-radio > .box[data-checked] { box-shadow: inset 0 0 0 5px var(--accent); }
+/* Level with the first line of the label at every text size, on a whole pixel so the ring stays crisp. */
+.mini-check > .box, .mini-radio > .box { margin-top: 1px; margin-top: round(down, (1lh - 16px) / 2, 1px); }
 .mini-check:not(.disabled):hover .box, .mini-radio:not(.disabled):hover .box { box-shadow: inset 0 0 0 1.5px var(--muted); }
 .mini-check:not(.disabled):active .box, .mini-radio:not(.disabled):active .box { box-shadow: inset 0 0 0 1.5px var(--muted); background-color: var(--press); }
 /* Below a 2x screen the ring is one whole pixel: at 1.5 px the box was two pixels on its top and
@@ -704,8 +709,6 @@ button.chip:not(.mini-chip):not(:disabled):where(:not([aria-disabled="true"])):a
 .mini-radio:not(.disabled):hover .box[data-checked] { box-shadow: inset 0 0 0 5px color-mix(in srgb, var(--accent), #000 8%); }
 .mini-radio:not(.disabled):active .box[data-checked] { box-shadow: inset 0 0 0 5px color-mix(in srgb, var(--accent), #000 16%); background-color: transparent; }
 .mini-check.disabled, .mini-radio.disabled { opacity: var(--op-disabled); }
-/* Level with the first line of the label at every text size, on a whole pixel so the ring stays crisp. */
-.mini-check > .box, .mini-radio > .box { margin-top: 1px; margin-top: round(down, (1lh - 16px) / 2, 1px); }
 /* The range thumb (controls.css) grows on hover; its press darkens the accent a step, as a checked box does. An invalid slider keeps its danger colour, and forced colours keep the system highlight. */
 @media (forced-colors: none) {
   .mini-range:active:not(:disabled):not([aria-invalid="true"])::-webkit-slider-thumb { background-color: color-mix(in srgb, var(--accent), #000 16%); }
@@ -753,9 +756,9 @@ html.mini-inactive .mini-subnav-items > .row[aria-current] > .mini-subnav-ic { c
   border-radius: calc(var(--c-pop-r, var(--r-md)) - var(--sp-1)); white-space: nowrap; font-size: var(--fs-body); color: var(--ink); }
 /* A label keeps room for a word or two: with large text a long shortcut goes under it, at the end, instead of squeezing it to letters. */
 .mi:has(> .mi-k) { flex-wrap: wrap; row-gap: 0; }
+.mi .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .mi:has(> .mi-k) > .t { flex-basis: 6em; }
 .mi:has(> .mi-k) > .mi-k { margin-left: auto; padding-left: 16px; }
-.mi .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 /* A finger has no tooltip to read a cut label with, so there it takes a second line. */
 :root[data-pointer="coarse"] .mi:not(.mini-opt, .mi-stack) > .t { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; white-space: normal; line-height: var(--lh-tight); overflow-wrap: anywhere; }
 /* Nor has it keys to press: the shortcut leaves its room to the label (a time or a count at the end stays). */
@@ -769,10 +772,12 @@ html.mini-inactive .mini-subnav-items > .row[aria-current] > .mini-subnav-ic { c
 .mi.mi-stack { white-space: normal; align-items: flex-start; padding-block: var(--sp-1); }
 .mi.mi-stack > .mi-ic, .mi.mi-stack > .mi-k { min-height: calc(var(--fs-body) * var(--lh-tight, 1.25)); display: flex; align-items: center; }
 .mi.mi-stack .mi-sub { display: block; margin-inline-start: 0; }
+.mini-menu-rows:has(.mi-stack) .mi .mi-sub { display: block; margin-inline-start: 0; }
+/* Under a finger a label may take two lines: a short second text goes to the next one whole, never broken in its middle. */
+:root[data-pointer="coarse"] .mi:not(.mi-stack) .mi-sub { display: inline-block; max-width: 100%; }
 /* In a menu where one row's sub is a sentence, every sub goes under its title, so the rows read as one list. */
 .mini-menu-rows:has(.mi-stack) .mi:has(> .t > .mi-sub) { white-space: normal; align-items: flex-start; padding-block: var(--sp-1); }
 .mini-menu-rows:has(.mi-stack) .mi:has(> .t > .mi-sub) > :is(.mi-ic, .mi-k) { min-height: calc(var(--fs-body) * var(--lh-tight, 1.25)); display: flex; align-items: center; }
-.mini-menu-rows:has(.mi-stack) .mi .mi-sub { display: block; margin-inline-start: 0; }
 .mi .mi-k { margin-inline-start: 16px; color: var(--muted); font-size: var(--fs-sm); letter-spacing: .02em; font-variant-numeric: tabular-nums; }
 .mi.sel { background: var(--sel); }
 /* One row is lit at a time. The pointer moving over a row gives it focus (components.tsx, PopoverBody), so the row the keys
@@ -794,14 +799,16 @@ html.mini-inactive .mini-subnav-items > .row[aria-current] > .mini-subnav-ic { c
 /* A group of rows that opens in place (menuGroup.tsx). Its rows stand in from its name, on a hairline that ties them to it. */
 .mi-group { flex: none; }
 .mi-group-chev { transition: transform var(--dur-fast) var(--ease); }
+:dir(rtl) > .mi-group-chev { transform: scaleX(-1); }
 :root[data-motion="reduced"] .mi-group-chev { transition: none; }
 @media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .mi-group-chev { transition: none; } }
-:dir(rtl) > .mi-group-chev { transform: scaleX(-1); }
 .mi-group.open > .mi-group-head { font-weight: var(--fw-semibold); }
 .mi-group.open > .mi-group-head > .mi-group-chev { transform: rotate(90deg); }
 .mi-group-rows { position: relative; padding-inline-start: 14px; margin-block-end: var(--sp-1); }
 .mi-group-rows::before { content: ""; position: absolute; inset-block: 2px; inset-inline-start: 14px; width: 1px; background: var(--hair2); }
 .mi-sep { height: 1px; flex: none; margin: 4px 10px; background: var(--hair2); }
+/* Rows come and go with what the person may do: a line with no row on one of its sides is not drawn. */
+.mi-sep + .mi-sep, .mini-menu-rows > .mi-sep:first-child, .mini-menu-rows > .mi-sep:last-child { display: none; }
 /* A listbox: a field that opens a list whose rows can carry a face and a second line. */
 .mini-listbox { display: flex; align-items: center; gap: 7px; text-align: start; cursor: default; }
 .mini-listbox:disabled { opacity: var(--op-disabled); }
@@ -869,9 +876,10 @@ html.mini-inactive .mini-subnav-items > .row[aria-current] > .mini-subnav-ic { c
 .mini-seg > button:active:not([aria-selected="true"]) { background-color: var(--press); }
 .mini-seg > button[aria-selected="true"] { color: var(--ink); transition: color var(--dur-fast) var(--ease); }
 .mini-seg > button:focus-visible { outline-offset: -1px; }
+/* No will-change on the thumb: a layer of its own hid the chosen words in a dialog long enough to scroll (WebKitGTK). */
 /* biome-ignore lint/style/noDescendingSpecificity: the switch thumb above shares the .thumb name; the two parts never nest, so the order cannot change which rule applies */
 .mini-seg .thumb { position: absolute; z-index: 0; top: 2px; bottom: 2px; left: 0; border-radius: var(--c-thumb-r, var(--r-sm)); background: var(--c-thumb-c, var(--raised)); box-shadow: var(--c-thumb-sh, var(--pill-shadow));
-  transition: transform var(--dur-layout) var(--ease), width var(--dur-layout) var(--ease); will-change: transform; pointer-events: none; }
+  transition: transform var(--dur-layout) var(--ease), width var(--dur-layout) var(--ease); pointer-events: none; }
 .dark .mini-seg .thumb { background: var(--c-thumb-c, #26262b); }
 @media (forced-colors: active) { .dark .mini-seg .thumb { background: Highlight; } }
 .mini-seg:not(.ready) .thumb { transition: none; }
@@ -881,6 +889,7 @@ html.mini-inactive .mini-subnav-items > .row[aria-current] > .mini-subnav-ic { c
 .mini-tabs { position: relative; display: flex; gap: 18px; padding-bottom: 1px; box-shadow: inset 0 -1px 0 var(--hair); max-width: 100%; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
 .mini-tabs::-webkit-scrollbar { display: none; }
 /* A strip that scrolls sideways has no height of its own to defend, so a full sheet or dialog squeezed it to its underline. */
+.mini-tabs { gap: 14px; }
 :is(.mini-sheet, .mini-dialog) .db > .mini-tabs { flex: none; }
 .mini-tabs[data-more-x="end"] { -webkit-mask-image: linear-gradient(to right, black calc(100% - 28px), transparent); mask-image: linear-gradient(to right, black calc(100% - 28px), transparent); }
 .mini-tabs[data-more-x="start"] { -webkit-mask-image: linear-gradient(to left, black calc(100% - 28px), transparent); mask-image: linear-gradient(to left, black calc(100% - 28px), transparent); }
@@ -901,7 +910,6 @@ html.mini-inactive .mini-subnav-items > .row[aria-current] > .mini-subnav-ic { c
 .mini-tabs > button:focus-visible { outline-offset: -2px; border-radius: var(--r-xs); }
 /* Room at the sides for that ring, which the scrolling strip would clip outside the button: at 1px it cut into the first and last letter.
    The gap gives back what the padding takes, so the words stand as far apart as before. */
-.mini-tabs { gap: 14px; }
 .mini-tabs > button { padding-inline: 3px; }
 .mini-tabs .bar { position: absolute; left: 0; bottom: 0; height: 2px; border-radius: 2px; background: var(--ink); transition: transform var(--dur-layout) var(--ease), width var(--dur-layout) var(--ease); pointer-events: none; }
 .mini-tabs:not(.ready) .bar { transition: none; }
@@ -937,7 +945,8 @@ html.mini-inactive .mini-subnav-items > .row[aria-current] > .mini-subnav-ic { c
 .mini-shimmer { background: linear-gradient(90deg, var(--sh-a, var(--muted)) 0%, var(--sh-a, var(--muted)) 40%, var(--sh-b, var(--ink)) 50%, var(--sh-a, var(--muted)) 60%, var(--sh-a, var(--muted)) 100%);
   background-size: 250% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: mini-shimmer 2.4s var(--ease-linear) infinite; }
 @keyframes mini-shimmer { from { background-position: 100% 0 } to { background-position: -150% 0 } }
-.mini-attn { border-radius: inherit; animation: mini-attn 1.8s var(--ease) infinite; }
+/* Calls a few times, then stands still: on a glass surface each frame paints the glass again, for as long as something waits. */
+.mini-attn { border-radius: inherit; animation: mini-attn 1.8s var(--ease) 3; }
 @keyframes mini-attn { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--agent) 55%, transparent) } 70%, 100% { box-shadow: 0 0 0 7px color-mix(in srgb, var(--agent) 0%, transparent) } }
 .mini-pline { position: relative; height: 2px; border-radius: 2px; background: var(--hair2); overflow: hidden; flex: none; }
 .mini-pline > i { position: absolute; left: 0; top: 0; bottom: 0; width: 100%; border-radius: inherit; background: var(--c, var(--agent)); transform-origin: left center; transform: scaleX(var(--v, 0)); transition: transform var(--dur-layout) var(--ease); }
@@ -959,16 +968,20 @@ html.mini-inactive .mini-subnav-items > .row[aria-current] > .mini-subnav-ic { c
 /* A modal dialog is the frontmost thing: toasts go behind it (and behind the palette) instead of lying on its buttons.
    On a narrow or short window a toast and a dialog's footer share the same corner; the toast is back in front as soon
    as the dialog closes. --z-dialog-scrim and --z-picker-scrim are the scrims' own layers (.mini-scrim, the shell's .pal-scrim). */
-:root:has(.mini-dialog) .mini-toasts { z-index: var(--z-dialog-scrim); }
-:root:has(.palette):not(:has(.mini-dialog)) .mini-toasts { z-index: var(--z-picker-scrim); }
+:root .mini-toasts[data-behind="dialog"] { z-index: var(--z-dialog-scrim); }
+:root .mini-toasts[data-behind="picker"] { z-index: var(--z-picker-scrim); }
+/* The stack marks itself (toastsBehind.ts). Asking the page instead made WebKit restyle every element of it each time a dialog
+   opened or closed, so the next two (a dialog wins, and a :not(:has()) would cost the same again) are left only for an app built with a kit that does not mark its stack yet. */
+:root:not([data-toasts-marked]):has(.palette) .mini-toasts { z-index: var(--z-picker-scrim); }
+:root:not([data-toasts-marked]):has(.mini-dialog) .mini-toasts { z-index: var(--z-dialog-scrim); }
 .mini-toasts > .mini-toast { position: absolute; right: 0; bottom: 0; width: 100%; pointer-events: auto;
   transform: translateY(calc(var(--i) * -10px)) scale(calc(1 - var(--i) * .05)); opacity: var(--o, 1); transform-origin: bottom center;
   transition: transform var(--dur-layout) var(--ease), opacity var(--dur-base) var(--ease); }
 .mini-toasts.open > .mini-toast { transform: translateY(calc(var(--y) * -1px)); opacity: 1; }
 .mini-toasts > .mini-toast.hidden { opacity: 0; pointer-events: none; }
 .mini-toasts > .mini-toast.behind { background: var(--pop); }
-.mini-toasts > .mini-toast.behind > * { opacity: 0; transition: opacity var(--dur-fast) var(--ease); }
 .mini-toasts > .mini-toast > * { transition: opacity var(--dur-base) var(--ease); }
+.mini-toasts > .mini-toast.behind > * { opacity: 0; transition: opacity var(--dur-fast) var(--ease); }
 .mini-toast { box-sizing: border-box; display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 7px 8px 7px 14px; border-radius: var(--r-xl);
   background: var(--mat-thin); -webkit-backdrop-filter: var(--mat-thin-filter); backdrop-filter: var(--mat-thin-filter); box-shadow: var(--mat-rim), var(--pop-shadow); color: var(--ink); font-size: var(--fs-body);
   animation: mini-rise var(--dur-layout) var(--ease) backwards; touch-action: pan-y; }
@@ -990,6 +1003,8 @@ html.mini-inactive .mini-subnav-items > .row[aria-current] > .mini-subnav-ic { c
 /* A toast's `detail` lines (the shell's request cells under Tide): full width under the text, lined up with it, before the actions. */
 .mini-toast:has(> .td) { flex-wrap: wrap; row-gap: 4px; }
 .mini-toast .td { order: 2; flex: 1 0 100%; min-width: 0; padding-inline-start: 25px; color: var(--muted); font-size: var(--fs-sm); line-height: 1.35; }
+/* In an app nothing makes it a border box, and the room at its start pushed the words out of the notice. */
+.mini-toast .td { box-sizing: border-box; }
 .mini-toast .ta { display: flex; flex-wrap: wrap; gap: 6px; flex: none; align-items: center; max-width: 100%; }
 .mini-toast.acts { flex-wrap: wrap; row-gap: 6px; padding-bottom: 8px; }
 .mini-toast.acts .tt { flex-basis: calc(100% - 60px); -webkit-line-clamp: 3; }
@@ -1231,8 +1246,8 @@ button.collab-pill:active, .presence-more:active { background: color-mix(in srgb
 /* An icon among a toolbar's icons: at rest, with nothing to say, it is as quiet as they are. Read-only, a copy or offline keep the ring. */
 .collab-pill[data-compact][data-state="edit"]:not([data-offline], [data-waiting], [aria-expanded="true"]) { border-color: transparent; background: transparent; }
 button.collab-pill[data-compact][data-state="edit"]:not([data-offline], [data-waiting]):hover { background: var(--hover); }
-.collab-pill[data-compact] .collab-pill-label { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); }
 .collab-pill-label { overflow: hidden; text-overflow: ellipsis; }
+.collab-pill[data-compact] .collab-pill-label { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); }
 /* The count stays where the words step back (compact), and keeps its width as it falls. */
 .collab-pill-waiting { flex: none; font-variant-numeric: tabular-nums; }
 .collab-pill-icon { position: relative; display: inline-flex; flex: none; }
@@ -1250,7 +1265,6 @@ button.collab-pill[data-compact][data-state="edit"]:not([data-offline], [data-wa
 .collab-pop-head { margin-top: 12px; font-size: var(--fs-meta); font-weight: 600; color: var(--muted); }
 .collab-pop-people { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
 .collab-pop-people > li { display: flex; align-items: baseline; gap: 6px; }
-.collab-pop-people .peer-glyph { color: var(--peer, var(--muted)); }
 .collab-pop-actions { display: flex; flex-direction: column; gap: 6px; margin-top: 12px; }
 .presence-stack { display: inline-flex; align-items: center; list-style: none; margin: 0; padding: 0 0 0 4px; }
 .presence-stack > li { display: inline-flex; margin-left: -4px; }
@@ -1258,6 +1272,7 @@ button.collab-pill[data-compact][data-state="edit"]:not([data-offline], [data-wa
 /* The next chip covers the last 4 px of this one and its ring 2 more: room for both, or the ring cut the second initial (AL read "Al"). */
 .presence-stack > li:has(+ li .peer-chip) .peer-chip { padding-inline-end: 10px; }
 .peer-glyph { font-size: .8em; line-height: 1; flex: none; }
+.collab-pop-people .peer-glyph { color: var(--peer, var(--muted)); }
 .presence-more { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; min-width: var(--hit); min-height: var(--hit); margin-left: 6px; padding: 0 6px; border: 1px solid var(--faint); border-radius: 999px; background: var(--pill); color: var(--ink); font: inherit; font-size: var(--fs-meta); cursor: default; }
 /* Under a finger the count keeps its reach, not a ring that size: beside the faces it read as a big empty badge. */
 :root[data-pointer="coarse"] .presence-more { margin-left: 0; }
@@ -1382,9 +1397,9 @@ button.collab-pill[data-compact][data-state="edit"]:not([data-offline], [data-wa
 .mini-bot[data-drawn] .mini-bot-art, :root:not([data-icon-pack="classic"]) .mini-bot[data-icon] .mini-bot-art { background: none; border-radius: 0; overflow: visible; transform: none; }
 .mini-bot-icon { display: block; width: 100%; height: 100%; -webkit-user-drag: none; }
 :root:not([data-icon-pack="classic"]) .mini-bot[data-icon] .mini-bot-ring, :root[data-icon-pack="classic"] .mini-bot-icon { display: none; }
+:root:not([data-icon-pack="classic"]) .mini-bot[data-icon]:is([data-badge="think"], [data-badge="work"]) .mini-bot-badge, .mini-bot[data-drawn]:is([data-badge="think"], [data-badge="work"]) .mini-bot-badge { color: var(--ink2); }
 :root[data-icon-pack="classic"] .mini-bot[data-icon]:not([data-flat]):is([data-badge="think"], [data-badge="work"]) .mini-bot-badge { display: none; }
 /* The orb's hue is not the icon's, so a mark at work is plain ink beside one. */
-:root:not([data-icon-pack="classic"]) .mini-bot[data-icon]:is([data-badge="think"], [data-badge="work"]) .mini-bot-badge, .mini-bot[data-drawn]:is([data-badge="think"], [data-badge="work"]) .mini-bot-badge { color: var(--ink2); }
 @keyframes mini-bot-sweep { to { transform: rotate(360deg); } }
 @keyframes mini-bot-pulse { 50% { opacity: .55; } }
 @keyframes mini-bot-breathe { 50% { transform: scale(1.035); } }

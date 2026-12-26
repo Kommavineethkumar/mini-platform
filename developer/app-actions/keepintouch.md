@@ -7,7 +7,7 @@ Remembers the people who matter to you: their birthdays, when you last talked, a
 | Action | What it does | |
 | --- | --- | --- |
 | [See birthdays, promises and who to talk to](#see-birthdays-promises-and-who-to-talk-to) | Lists birthdays and other dates in the next days (30 when left out) with the gift ideas saved for each, what the person promised someone and has not done, and who it is time to say hello to because the rhythm the person chose has passed. | Reads |
-| [Find people](#find-people) | Finds people the person keeps in touch with by name, circle, how they know them, or a word in their notes, gift ideas and promises. | Reads |
+| [Find people](#find-people) | Finds people the person keeps in touch with by name, circle, how they know them, or a word in their notes, gift ideas, promises and what was said in a talk. | Reads |
 | [See one person's notes, gift ideas and promises](#see-one-persons-notes-gift-ideas-and-promises) | Everything kept about one person: birthday and dates, notes worth remembering, gift ideas, what they promised them, and when they last talked and what was said. | Reads |
 | [List deleted people](#list-deleted-people) | Lists who was deleted and can still be brought back. | Reads |
 | [Note that you talked](#note-that-you-talked) | Notes that the person talked to someone, today or on a day before, with an optional line on what was said. | Changes |
@@ -25,6 +25,7 @@ Remembers the people who matter to you: their birthdays, when you last talked, a
 | [Take back a change to a person](#take-back-a-change-to-a-person) | Takes back one of the last eight changes to a person, as the “undo” of another answer says. | Changes |
 | [Bring back a deleted person](#bring-back-a-deleted-person) | Brings back someone deleted in the last 30 days, with everything kept about them. | Changes |
 | [Add several people](#add-several-people) | Adds up to 200 people at once, for example from a contact file the person chose. | Changes |
+| [Turn the morning reminder for birthdays and promises on or off](#turn-the-morning-reminder-for-birthdays-and-promises-on-or-off) | Turns Keep in touch's own morning reminder on or off, and sets its time. | Changes |
 | [Delete people](#delete-people) | Deletes a person with everything kept about them. | Deletes |
 
 **It answers `dates.items`**: its dates, which Schedule shows ([how](../dates-items.md)).
@@ -90,7 +91,7 @@ const out = await ctx.invoke("keepintouch.coming.v1", {});
 
 `keepintouch.people.search.v1`
 
-Finds people the person keeps in touch with by name, circle, how they know them, or a word in their notes, gift ideas and promises. With no query it lists everyone by name. Use this to find who the person means, or “who is moving in March?”. Phone numbers, email addresses and street addresses are left out; to get them for one person, use keepintouch.person.get.v1 with contact: true.
+Finds people the person keeps in touch with by name, circle, how they know them, or a word in their notes, gift ideas, promises and what was said in a talk. With no query it lists everyone by name. Use this to find who the person means, or “who is moving in March?”. Phone numbers, email addresses and street addresses are left out; to get them for one person, use keepintouch.person.get.v1 with contact: true.
 
 **Changes nothing. Nobody is asked.**
 
@@ -335,6 +336,7 @@ const out = await ctx.invoke("keepintouch.note.add.v1", { text: "Call the plumbe
 
 | Field | Type | What it is |
 | --- | --- | --- |
+| `already` | boolean | It was there already, so nothing was added. undo is null then. |
 | `person` | object |  |
 | `person.id` | string |  |
 | `person.name` | string |  |
@@ -348,7 +350,7 @@ const out = await ctx.invoke("keepintouch.note.add.v1", { text: "Call the plumbe
 | `person.talkedToday` | boolean |  |
 | `person.hello` | string | Since when it is time to say hello, YYYY-MM-DD. Absent when it is not. |
 | `person.later` | string | Not shown under “Say hello” before this day, because the person said not now. |
-| `undo` | object | How to take this change back: one of this app's own actions and its input, with what it does in a line. |
+| `undo` | object or null | How to take this change back: one of this app's own actions and its input, with what it does in a line. |
 
 ## Add a gift idea
 
@@ -375,6 +377,7 @@ const out = await ctx.invoke("keepintouch.gift.add.v1", { idea: "…" });
 
 | Field | Type | What it is |
 | --- | --- | --- |
+| `already` | boolean | It was there already, so nothing was added. undo is null then. |
 | `person` | object |  |
 | `person.id` | string |  |
 | `person.name` | string |  |
@@ -388,7 +391,7 @@ const out = await ctx.invoke("keepintouch.gift.add.v1", { idea: "…" });
 | `person.talkedToday` | boolean |  |
 | `person.hello` | string | Since when it is time to say hello, YYYY-MM-DD. Absent when it is not. |
 | `person.later` | string | Not shown under “Say hello” before this day, because the person said not now. |
-| `undo` | object | How to take this change back: one of this app's own actions and its input, with what it does in a line. |
+| `undo` | object or null | How to take this change back: one of this app's own actions and its input, with what it does in a line. |
 
 ## Change a person's details
 
@@ -583,6 +586,7 @@ const out = await ctx.invoke("keepintouch.promise.add.v1", { text: "Call the plu
 
 | Field | Type | What it is |
 | --- | --- | --- |
+| `already` | boolean | It was there already, so nothing was added. undo is null then. |
 | `person` | object |  |
 | `person.id` | string |  |
 | `person.name` | string |  |
@@ -596,7 +600,7 @@ const out = await ctx.invoke("keepintouch.promise.add.v1", { text: "Call the plu
 | `person.talkedToday` | boolean |  |
 | `person.hello` | string | Since when it is time to say hello, YYYY-MM-DD. Absent when it is not. |
 | `person.later` | string | Not shown under “Say hello” before this day, because the person said not now. |
-| `undo` | object | How to take this change back: one of this app's own actions and its input, with what it does in a line. |
+| `undo` | object or null | How to take this change back: one of this app's own actions and its input, with what it does in a line. |
 | `promise` | string | The promise's id. |
 
 ## Change a promise or say it is done
@@ -833,6 +837,36 @@ const out = await ctx.invoke("keepintouch.people.import.v1", { people: [ { name:
 | `added[].id` | string |  |
 | `added[].name` | string |  |
 | `undo` | object | How to take this change back: one of this app's own actions and its input, with what it does in a line. |
+
+## Turn the morning reminder for birthdays and promises on or off
+
+`keepintouch.reminder.set.v1`
+
+Turns Keep in touch's own morning reminder on or off, and sets its time. It says, without names, when a birthday, another date or a promise is near, and on Mondays, if they want, how many people to say hello to. Use this when the person asks to be told each morning about birthdays or people to talk to. For one reminder at a time they name, use platform.reminder.set.v1. Works only while Mini is open.
+
+**Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.** Answered by the app's own screen, so it needs a Mini window; Mini opens the screen out of sight when it is not open.
+
+```js
+const out = await ctx.invoke("keepintouch.reminder.set.v1", { on: true });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `on` (needed) | boolean | True turns the reminder on, false turns it off. |
+| `time` | string | When, on a 24-hour clock (HH:MM), like 09:00. Left out, it stays as it was; 09:00 at first. |
+| `mondays` | boolean | True: on Mondays it also says how many people they have not talked to in a while. Left out, this stays as it was. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `on` | boolean |  |
+| `time` | string | HH:MM, on a 24-hour clock. |
+| `mondays` | boolean |  |
+| `message` | string |  |
+| `undo` | object or null | How to take this change back: one of this app's own actions and its input, with what it does in a line. |
 
 ## Delete people
 

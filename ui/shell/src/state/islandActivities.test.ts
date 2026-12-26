@@ -62,7 +62,7 @@ describe("island.activity events", () => {
     expect(run("Tidy the notes · failed")).toMatchObject({ icon: "warn", tint: "danger" });
     expect(run("Tidy the notes · stopped")).toMatchObject({ icon: "stop", tint: "accent" });
     expect(run("Tidy the notes · done")).toMatchObject({ tint: "ok" });
-    expect(run("Tidy the notes · done")!.icon).toBeUndefined();
+    expect(run("Tidy the notes · done").icon).toBeUndefined();
   });
   it("marks an out-of-date one as stale and shows old notify/island states as basic activities after the real ones", () => {
     receiveActivity(start("t1", { staleAt: 5000 }), 1000);

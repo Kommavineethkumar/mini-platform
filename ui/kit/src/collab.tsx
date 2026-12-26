@@ -9,6 +9,7 @@
 import { cloneElement, isValidElement, type ComponentChildren, type JSX } from "preact";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Icon, Portal, useFocusScope } from "./components";
+import { useExit } from "./exit";
 import { reducedMotion } from "./motion";
 import { useOverlayHold } from "./overlay";
 import { minTopBelowTraffic } from "./trafficZone";
@@ -75,13 +76,13 @@ export function peerHue(hue: number): number {
   return ((n % PEER_HUES) + PEER_HUES) % PEER_HUES;
 }
 /** The shape glyph that goes with a hue. */
-export function peerShape(hue: number): string { return PEER_SHAPES[peerHue(hue)]!; }
+export function peerShape(hue: number): string { return PEER_SHAPES[peerHue(hue)]; }
 /** Up to two initials: "Asha Rao" → "AR", "asha" → "A". */
 export function peerInitials(name: string): string {
   const words = name.trim().split(/\s+/).filter(Boolean);
   if (!words.length) return "?";
-  const first = [...words[0]!][0] ?? "";
-  const last = words.length > 1 ? [...words[words.length - 1]!][0] ?? "" : "";
+  const first = [...words[0]][0] ?? "";
+  const last = words.length > 1 ? [...words[words.length - 1]][0] ?? "" : "";
   return (first + last).toUpperCase();
 }
 /** "Asha (manager)": the accessible name of a peer wherever only a mark is drawn. */
@@ -237,7 +238,7 @@ export interface CollabStatusPillProps {
   personalCopy?: boolean;
   /** "Switch to my personal copy" (true) / "Back to team" (false). The button is shown only when this is given. */
   onPersonalCopy?: (on: boolean) => void;
-  /** "Fork to Personal". The button is shown only when this is given. */
+  /** "Start a new personal copy". The button is shown only when this is given. */
   onFork?: () => void;
   /** For read-only roles: who can grant edit access. */
   askWhom?: string;
@@ -313,6 +314,7 @@ const POP_WIDTH = 300;
 function CollabPopover(p: CollabStatusPillProps & { id: string; state: CollabPillState; offline: boolean; anchor: { current: HTMLElement | null }; onClose: () => void }) {
   const { scope, peers = [], state, offline, anchor } = p;
   const ref = useRef<HTMLDivElement>(null);
+  useExit(ref);
   const close = useRef(p.onClose);
   close.current = p.onClose;
   // Under the pill, kept inside the window. Placed from the first draw: a panel still hidden while it waits for its place cannot
@@ -364,11 +366,12 @@ function CollabPopover(p: CollabStatusPillProps & { id: string; state: CollabPil
               // biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none
               <ul role="list" class="collab-pop-people">
                 {peers.map((peer) => {
-                  const editing = peer.editing ? p.editingLabel?.(peer.editing, peer) ?? peer.editing : undefined;
+                  // `peer.editing` is an id: without a name for it, only that they are editing is said.
+                  const what = peer.editing ? p.editingLabel?.(peer.editing, peer) : undefined;
                   return (
                     <li key={peer.session ?? peer.id} data-peer-hue={peerHue(peer.hue)}>
                       <span class="peer-glyph" aria-hidden="true">{peerShape(peer.hue)}</span>
-                      <span>{peer.name}, {peer.role}{editing ? `, editing ${editing}` : ""}</span>
+                      <span>{peer.name}, {peer.role}{peer.editing ? `, editing${what ? ` ${what}` : ""}` : ""}</span>
                     </li>
                   );
                 })}
@@ -385,7 +388,7 @@ function CollabPopover(p: CollabStatusPillProps & { id: string; state: CollabPil
               {state === "copy" ? "Back to team" : "Switch to my personal copy"}
             </button>
           )}
-          {p.onFork && <button type="button" class="btn" onClick={act(p.onFork)}>Fork to Personal</button>}
+          {p.onFork && <button type="button" class="btn" onClick={act(p.onFork)}>Start a new personal copy</button>}
         </div>
       )}
     </div>

@@ -39,8 +39,8 @@ const LAYOUTS: Record<Exclude<PresetId, "default">, Want[]> = {
 export function dashboardWidget(available: WidgetDecl[], app: string, widget: string): WidgetDecl | undefined {
   return available.find((w) => w.appId === app && w.id === widget && (!w.placements || w.placements.includes("dashboard")));
 }
-const fit = (w: WidgetDecl, size: Size): Size => (w.sizes.includes(size) ? size : w.sizes.includes(w.defaultSize) ? w.defaultSize : w.sizes[0] ?? "m");
-const appInstance = (w: WidgetDecl, size: Size): Instance => ({ id: uid(), ref: { t: "app", app: w.appId, widget: w.id }, size: fit(w, size) });
+const sizeFor = (w: WidgetDecl, size: Size): Size => (w.sizes.includes(size) ? size : w.sizes.includes(w.defaultSize) ? w.defaultSize : w.sizes[0] ?? "m");
+const appInstance = (w: WidgetDecl, size: Size): Instance => ({ id: uid(), ref: { t: "app", app: w.appId, widget: w.id }, size: sizeFor(w, size) });
 
 /**
  * The dashboard a preset makes from what is installed. Widgets of apps that are not installed are left out and named in

@@ -70,3 +70,4 @@ html:root[data-tablet-rooms] { --hit: 44px; --hit-sm: 44px; --hit-lg: 48px; --ic
 }
 /* Forced colours: the room you are in is a ring drawn as a shadow, so it is outlined instead. */
 @media (forced-colors: active) { .tr-card[aria-current="true"] { outline: 2px solid Highlight; outline-offset: -2px; } }
+@media (forced-colors: active) { .tr-sheet, .tr-slide-bar { border: 1px solid CanvasText; } }

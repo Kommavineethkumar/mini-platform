@@ -15,9 +15,11 @@ import { WorkspaceMenuItem } from "./WorkspaceMosaic";
 import { keyFor, shortcutOs } from "../../state/shortcuts";
 import { formatChord, workspaceGoCommand, WORKSPACE_JUMPS } from "../../state/shortcutsModel";
 import { canSplitWorkspaces, openOtherWorkspace, otherWorkspaces } from "../../state/otherWorkspace";
+import { accountStatus } from "../../pages/settings/accountsLogic";
 import { workspaceEdit, type WorkspaceEdit } from "../../state/workspaceEdit";
 import { orderedWorkspaces, stepWorkspace } from "../../state/workspaceStep";
 import { MORE_LABEL, useMoreFold } from "../menuFold";
+import { MenuRoom } from "./MenuRoom";
 
 /** How many workspaces besides the open one show before More…. Mini keeps no record of when a workspace was last used, so
  *  these are the ones that follow it in the menu's own order. */
@@ -68,12 +70,13 @@ export function WorkspaceMenu({ x, y, up, onClose }: { x: number; y: number; up?
   const edit = (kind: WorkspaceEdit["kind"]) => () => { onClose(); if (mine) workspaceEdit.value = { id: mine.id, kind }; };
   return (
     <Popover x={x} y={y} up={up} width={284} onClose={onClose} label="Switch workspace">
+      <MenuRoom shows={all}>
       {local.length > 0 && <div class="sb-mh">Personal</div>}
       {local.map((w) => <WorkspaceMenuItem key={w.id} seed={w.id} check={act?.workspace === w.id} shortcut={jumpKey(order, w.id)} onClick={go({ workspace: w.id })}>{w.name}</WorkspaceMenuItem>)}
       {t?.accounts.filter((a) => a.orgs.length === 0 || a.orgs.some((o) => o.workspaces.some((w) => shows(w.id)))).map((a, i) => (
         <div key={a.id}>
           {(local.length > 0 || i > 0) && <MenuSep />}
-          <div class="sb-mh"><span class="grow" style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{a.user.email}</span>{a.status && a.status !== "ok" && a.status !== "connected" && <span style={{ color: "var(--warn-ink)", fontWeight: "var(--fw-medium)" }}>{a.status}</span>}</div>
+          <div class="sb-mh"><span class="grow" style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{a.user.email}</span>{a.status && a.status !== "ok" && accountStatus(a.status).kind === "warn" && <span style={{ color: "var(--warn-ink)", fontWeight: "var(--fw-medium)" }}>{accountStatus(a.status).label}</span>}</div>
           {a.orgs.filter((o) => !fold || o.workspaces.some((w) => shows(w.id))).map((o) => (
             <div key={o.id}>
               <div style={{ padding: "var(--sp-15) var(--sp-2) var(--sp-05)", fontSize: "var(--fs-sm)", display: "flex", alignItems: "center", gap: "var(--sp-15)" }}><TeamMark org={o} /><b style={{ fontWeight: "var(--fw-semibold)" }}>{o.name}</b><span class="muted">{o.role}</span></div>
@@ -88,6 +91,7 @@ export function WorkspaceMenu({ x, y, up, onClose }: { x: number; y: number; up?
         </div>
       ))}
       {fold && <MenuItem icon="more" sub={`${order.length - near.size} more workspaces`} onClick={reveal}><span ref={moreLabel}>{MORE_LABEL}</span></MenuItem>}
+      </MenuRoom>
       <MenuSep />
       {/* Flow ACC-10: step through the workspaces from here too; the toast after it names where you landed. */}
       {order.length > 1 && <>

@@ -5,6 +5,8 @@ const KEYS: [string[], string][] = [
   [["↵"], "Read the post"],
   [["esc"], "Back to the list"],
   [["S"], "Save, or remove from Saved"],
+  [["M"], "Mark as read, or as unread"],
+  [["Shift M"], "Mark all of this site as read"],
   [["F"], "Fewer like this"],
   [["O"], "Open the page in the Browser"],
   [["/"], "Search saved pages and posts"],

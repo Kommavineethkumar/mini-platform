@@ -62,12 +62,12 @@ describe("the Agent's skills as rows", () => {
     expect(skillSub(SK[0] as PaneSkill)).toBe("Sort the inbox · from your skills folder");
     expect(skillSub(SK[2] as PaneSkill)).toBe("Skill");
     const rows = skillRows(SK, "", "pane-1");
-    expect(rows.map((r) => r.title)).toEqual(["/triage", "/summarize", "/review"]);
+    expect(rows.map((r) => r.title)).toEqual(["Triage", "Summarize", "Review"]);
     expect(isSkillRow(rows[0])).toBe(true);
     expect(rows[0]?.data).toMatchObject({ itemId: "pane-1", skill: { name: "triage" } });
-    expect(skillRows(SK, "note", "p").map((r) => r.title)).toEqual(["/summarize"]);
+    expect(skillRows(SK, "note", "p").map((r) => r.title)).toEqual(["Summarize"]);
     expect(skillRows(SK, "/rev", "p").map((r) => r.title)).toEqual(["/review"]);
-    expect(skillRows(SK, "s", "p").map((r) => r.title)).toEqual(["/summarize", "/triage"]);
+    expect(skillRows(SK, "s", "p").map((r) => r.title)).toEqual(["Summarize", "Triage"]);
     expect(isSkillRow({ id: "agent:ask", kind: "agent", title: "Ask" })).toBe(false);
   });
 
@@ -95,9 +95,9 @@ describe("run a skill by typing its name (skills in the command bar)", () => {
   const run = (q: string) => skillRows(SK, q, "p").map((r) => [r.title, (r.data as SkillRowData).run]);
 
   it("marks a row to run only when what was typed is exactly the skill's name, with or without a leading slash, in any case", () => {
-    expect(run("triage")).toEqual([["/triage", true], ["/triage-later", false]]);
+    expect(run("triage")).toEqual([["Triage", true], ["Triage later", false]]);
     expect(run("/triage")).toEqual([["/triage", true], ["/triage-later", false]]);
-    expect(run("  TRIAGE ")).toEqual([["/triage", true], ["/triage-later", false]]);
+    expect(run("  TRIAGE ")).toEqual([["Triage", true], ["Triage later", false]]);
   });
 
   it("fills the box instead for a partial name, a name followed by words, or nothing typed", () => {
@@ -136,7 +136,7 @@ describe("the Browse skills row", () => {
     expect(browseRow("skills", false)).toBeNull();
   });
 
-  it("is also found by the words for changing a skill: edit, change, customise, customize and reset", () => {
+  it("is also found by the words for changing a skill: edit, change, customise, customise and reset", () => {
     for (const q of ["edit", "Change", "customise", "customize", "cust", "reset", "edit skills", "reset skill"]) expect(browseRow(q, true)?.id).toBe(BROWSE_ROW_ID);
     expect(browseRow("edit", false)).toBeNull();
     for (const q of ["ed", "edit my notes today", "changelog entry"]) expect(browseRow(q, true)).toBeNull();

@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
 const css = read("../src/styles.css");
 
-describe("Team board release layout", () => {
+describe("Board release layout", () => {
   it("centres an empty column's placeholder", () => {
     expect(read("../src/Board.tsx")).toContain('class="col-empty"');
     expect(css).toContain('.col-body > .col-empty.mini-empty-panel[data-size="inline"] { justify-content: center;');

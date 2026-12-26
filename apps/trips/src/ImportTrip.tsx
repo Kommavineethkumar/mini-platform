@@ -14,7 +14,7 @@ import { type Desk, explain, trips } from "./shared";
 const BYTES_MAX = 1_000_000;
 const FILES_MAX = 20;
 
-export function ImportTrip({ trip, brought, desk, onOpen, onClose }: { /** Files chosen already, in Mini's "Bring something in". */ brought?: BroughtFile[] | undefined; /** The trip it was opened from. */ trip?: string; desk: Desk; onOpen: (id: string) => void; onClose: () => void }) {
+export function ImportTrip({ trip, brought, desk, onTakenBack, onOpen, onClose }: { /** Files chosen already, in Mini's "Bring something in". */ brought?: BroughtFile[] | undefined; /** The trip it was opened from. */ trip?: string; desk: Desk; /** The way back in the message about the import has nothing left to do. */ onTakenBack: () => void; onOpen: (id: string) => void; onClose: () => void }) {
   const [last, setLast] = useState<LastImport | null>(null);
   // Only a way back that is offered; without an answer the window works as well.
   useEffect(() => { trips.call("trips.import.last.v1", {}).then((r) => setLast(r.last), () => undefined); }, []);
@@ -22,6 +22,7 @@ export function ImportTrip({ trip, brought, desk, onOpen, onClose }: { /** Files
     onClose();
     try {
       const r = await desk.takingBack(() => trips.call("trips.import.undo.v1", { id }));
+      onTakenBack();
       await desk.reload();
       desk.tell(r.message);
     } catch (e) { desk.fail(e); }

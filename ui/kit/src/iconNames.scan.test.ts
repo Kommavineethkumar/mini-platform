@@ -38,7 +38,7 @@ describe("icon names", () => {
       const text = readFileSync(f, "utf8");
       return [...text.matchAll(/\bicon: "([\w-]+)"/g)].flatMap((m) => {
         seen++;
-        return Object.hasOwn(ICONS, m[1]!) ? [] : [`${relative(root, f).split(sep).join("/")}:${text.slice(0, m.index).split("\n").length} ${m[1]}`];
+        return Object.hasOwn(ICONS, m[1]) ? [] : [`${relative(root, f).split(sep).join("/")}:${text.slice(0, m.index).split("\n").length} ${m[1]}`];
       });
     });
     expect(seen).toBeGreaterThan(500);

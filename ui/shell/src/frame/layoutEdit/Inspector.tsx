@@ -3,7 +3,7 @@
 // with the draft's values on top so an edit shows at once. Numbers are typed or scrubbed (drag the letter: 1 px per 2 px, ⇧ ×10).
 import { Fragment } from "preact";
 import { useEffect, useRef } from "preact/hooks";
-import { formatShortcut } from "@mini/kit";
+import { formatShortcut, useLeaving } from "@mini/kit";
 import { LIMITS, patchOverride, type RegionInfo, type RegionOverride } from "@mini/types/layoutEdit";
 import {
   TOPBAR_ACTION_PREFIX, lockedKeys, canHideShell, draft, hooks, overrideOf, pageEditing, scope, sendPatch, targetOf, inspectorDock, patchRegion, preview, resetRegion, selection, setInspectorDock, toggleHidden,
@@ -32,7 +32,7 @@ const NAMES: Record<Key, string> = { w: "Width", h: "Height", pt: "Padding top",
 function patchOf(k: Key, n: number): Record<string, unknown> {
   if (k === "w") return { width: n };
   if (k === "h") return { height: n };
-  if (k in SIDE) { const [p, s] = SIDE[k]!; return { [p]: { [s]: n } }; }
+  if (k in SIDE) { const [p, s] = SIDE[k]; return { [p]: { [s]: n } }; }
   return { [k]: n };
 }
 const range = (k: Key): [number, number] => (k === "w" || k === "h" ? [LIMITS.size.min, LIMITS.size.max] : k.startsWith("m") ? [LIMITS.margin.min, LIMITS.margin.max] : k === "gap" ? [0, LIMITS.gap.max] : k === "border" ? [0, LIMITS.border.max] : k === "radius" ? [0, LIMITS.radius.max] : [0, LIMITS.space.max]);
@@ -45,7 +45,7 @@ function valueOf(info: RegionInfo, ov: RegionOverride | undefined, k: Key): numb
     case "gap": return r(ov?.gap ?? info.gap);
     case "border": return r(ov?.border ?? info.border);
     case "radius": return r(ov?.radius ?? info.radius);
-    default: { const [p, s] = SIDE[k]!; return r(ov?.[p]?.[s] ?? info[p][s]); }
+    default: { const [p, s] = SIDE[k]; return r(ov?.[p]?.[s] ?? info[p][s]); }
   }
 }
 
@@ -125,6 +125,7 @@ function Empty() {
       <b>Select a region</b>
       Click anything inside the scope: the sidebar, the top bar, a pane header, or a block inside an app. Hover shows what you would select.
       <ul>
+        <li><span>Select what Tab is on</span><span class="kbd-k">Enter</span></li>
         <li><span>Select parent</span><span class="kbd-k">Esc</span></li>
         <li><span>Hide region</span><span class="kbd-k">Delete</span></li>
         <li><span>Undo</span><span class="kbd-k">{formatShortcut("Mod+Z")}</span></li>
@@ -134,6 +135,7 @@ function Empty() {
 }
 
 export function Inspector() {
+  const leaving = useLeaving<HTMLElement>();
   const dock = inspectorDock.value;
   const sel = selection.value;
   const d = draft.value;
@@ -159,7 +161,7 @@ export function Inspector() {
     apply(sel, { order: cur + delta });
   };
   return (
-    <aside class={`ed-ui ed-mat ed-insp ${pageEditing.value ? "floating beside" : dock}`} data-mle-ui="" aria-label="Inspector"
+    <aside ref={leaving} class={`ed-ui ed-mat ed-insp ${pageEditing.value ? "floating beside" : dock}`} data-mle-ui="" aria-label="Inspector"
       style={pageEditing.value && scope.value.kind === "pane" ? besidePane(scope.value.itemId) ?? undefined : undefined}>
       <div class="hd">
         <div style={{ flex: 1, minWidth: 0 }}>
@@ -193,8 +195,8 @@ export function Inspector() {
                 {owned && <div style={{ color: "var(--muted)", fontSize: "var(--fs-meta)", marginTop: "var(--sp-1)" }}>{noMargin ? "The top bar keeps its size and place, so the layout button always stays in reach." : "Its size follows the window's layout: drag the sidebar or pane grips."}</div>}
               </fieldset>
               <fieldset class="sec"><legend class="t">Spacing</legend>
-                <div class="ed-row"><span class="lab">Padding</span><div class="ed-grid g4">{(["pt", "pr", "pb", "pl"] as const).map((k) => <Num key={k} sel={sel} k={k} label={k[1]!.toUpperCase()} value={valueOf(info, ov, k)} />)}</div></div>
-                <div class="ed-row"><span class="lab">Margin</span><div class="ed-grid g4">{(["mt", "mr", "mb", "ml"] as const).map((k) => <Num key={k} sel={sel} k={k} label={k[1]!.toUpperCase()} value={valueOf(info, ov, k)} disabled={noMargin} />)}</div></div>
+                <div class="ed-row"><span class="lab">Padding</span><div class="ed-grid g4">{(["pt", "pr", "pb", "pl"] as const).map((k) => <Num key={k} sel={sel} k={k} label={k[1].toUpperCase()} value={valueOf(info, ov, k)} />)}</div></div>
+                <div class="ed-row"><span class="lab">Margin</span><div class="ed-grid g4">{(["mt", "mr", "mb", "ml"] as const).map((k) => <Num key={k} sel={sel} k={k} label={k[1].toUpperCase()} value={valueOf(info, ov, k)} disabled={noMargin} />)}</div></div>
                 <div class="ed-row" title={hasGap ? undefined : "Gap applies to flex and grid containers"}><span class="lab">Gap</span><div class="ed-grid"><Num sel={sel} k="gap" label="↔" value={valueOf(info, ov, "gap")} disabled={!hasGap} /><span /></div></div>
               </fieldset>
               <fieldset class="sec"><legend class="t">Style</legend>

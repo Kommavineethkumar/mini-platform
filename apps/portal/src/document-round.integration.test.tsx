@@ -117,3 +117,42 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("asked, answered, dealt with, changed, t
     expect(looks.round && reader.summaryWords(looks.round)).toBe("Ben looked: looks good");
   } finally { for (const p of pages.splice(0)) await p.leave(); await t.end(); }
 }, 120_000);
+
+it.skipIf(!process.env.MINI_E2E_BINARY)("comes in while the other looks, becomes a task, and ends with what came of it", async () => {
+  const APP = "dev.mini.portal";
+  const t = await team({ people: ["Asha", "Ben"], apps: [APP, "dev.mini.teamboard"], project: "Launch" });
+  try {
+    const asha = t.of("Asha"), ben = t.of("Ben"), project = t.project ?? "";
+    const [a, b] = await Promise.all([asha.mini(APP), ben.mini(APP)]);
+    const file = (text: string) => ({ fileName: "plan.pdf", pdf: Buffer.from(`%PDF-1.4\n${text}`).toString("base64"), pages: [{ text }] });
+    const { review } = await a.portal.request<ReviewDetail>(asha.account, "POST", `/projects/${project}/document-reviews`, { title: "Launch plan", ...file("The launch is on Monday.") });
+    const path = `/document-reviews/${review.id}`, at = { workspace: t.workspace, project, review: review.id };
+    const now = await b.portal.request<ReviewDetail>(ben.account, "GET", path);
+    await b.portal.request(ben.account, "POST", `${path}/comments`, { revision: 1, contentHash: now.revisions?.[0]?.sha256, page: 1, quote: "Monday", body: "Monday is a holiday." });
+
+    const mine = await show("documents", a, asha.account, at);
+    await mine.press("Ask for a review…");
+    await until("the people", () => mine.root.querySelectorAll("fieldset label").length > 0);
+    const boxes = [...mine.root.querySelectorAll<HTMLInputElement>("fieldset input")];
+    if (!boxes[0]?.checked) await act(async () => { boxes[0]?.click(); });
+    await mine.press("Ask Ben");
+    await mine.says("You asked Ben");
+    await mine.press("Make a task…");
+    await until("who may have it", () => mine.root.querySelectorAll("select option").length > 2);
+    await act(async () => { const s = mine.root.querySelector("select") as HTMLSelectElement; s.value = ben.id; s.dispatchEvent(new Event("change", { bubbles: true })); });
+    await mine.press("Give Ben the task");
+    await mine.says("To do, Ben");
+    await mine.press("Mark dealt with");
+
+    const theirs = await show("documents", b, ben.account, at);
+    await theirs.says("To do, Ben");
+    await theirs.press("Looks good");
+    // Nobody pressed anything on Asha's side: the Portal told her page.
+    await mine.press("Finish this review…");
+    await mine.press("Finish this review");
+    await mine.says("Ben agreed on revision 1.");
+    await mine.says("One task came of it:");
+    await theirs.says("Ben agreed on revision 1.");
+    expect(theirs.names().filter((n) => /^(Looks|Needs|Finish|Ask)/.test(n))).toEqual([]);
+  } finally { for (const p of pages.splice(0)) await p.leave(); await t.end(); }
+}, 120_000);

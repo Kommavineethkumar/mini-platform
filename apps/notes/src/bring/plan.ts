@@ -112,4 +112,4 @@ export function stayWords(c: Coming, more: { unused: number; web: number }): str
     ...(more.unused ? [`${count(more.unused, "picture")} that no note shows ${more.unused === 1 ? "is" : "are"} left out.`] : []),
   ];
 }
-export const OFFER = "To bring the pictures too, turn on “Pictures in notes” in Settings, under Labs.";
+export const OFFER = "To bring the pictures too, turn on “Pictures in notes” in Settings › Advanced › Labs.";

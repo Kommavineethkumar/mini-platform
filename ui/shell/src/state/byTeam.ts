@@ -179,11 +179,31 @@ const SPOKEN = /^(?:who (?:said|mentioned|talked about|asked about|commented on)
 
 /** "Who changed the launch plan", "who has worked on budget", "who shared the logo with me". */
 const WHOSE = new RegExp(`^who(?:'s|s)? ${HELPS}(${VERB.filter(([w]) => w !== "said" && w !== "decided").map(([, v]) => v).join("|").replace("do|did|done|doing|up to|", "")}) (.+)$`);
+/** "Who do I ask about pricing", "who knows about the launch plan". */
+const WHOM = /^(?:who(?:m)? (?:(?:do|can|could|should) (?:i|we) (?:ask|talk to|speak to)|to ask|to talk to|knows(?: (?:the most|most|more|anything|something))?) (?:about|on)) (.+)$/;
 function readWho(what: TeamWhat, rest: string, r: ByTimeReading, known: TeamKnown): ByTeam | null {
   for (const { rest: thing, span } of times(rest, r)) {
-    const t = thing ? thingOf(thing.replace(/ (?:with|to) (?:me|us|the team)$/, ""), known) : null;
+    const named = thing.replace(/ (?:with|to) (?:me|us|the team)$/, ""), place = inApp(named, known), t = place.app ? place : named ? thingOf(named, known) : null;
     // "Who shared this" and "who changed anything" name no item.
     if (t && (t.words || t.app) && !/^(?:this|that|it|these|those)$/.test(t.words)) return { by: { who: "all" }, what, ...(t.app ? { app: t.app } : {}), words: t.words.replace(/^(?:the|our|my) /, ""), span, each: true };
+  }
+  return null;
+}
+
+/** "What did I miss", "what's new from Priya", "what happened to the launch plan". "What's new" alone is Mini's own news. */
+const MISSED = /^(?:(?:show me |tell me )?what (?:did|have) (?:i|we) miss(?:ed)?|catch me up)(?: (?:in|on|with) (.+))?$/;
+const NEWS = /^(?:what(?:'s|s| is| was) new|anything new|any news|what(?:'s|s| has| is)? (?:happened|happening)) (from|with|in|on|to|about) (.+)$/;
+function readNews(line: string, r: ByTimeReading, known: TeamKnown): ByTeam | null {
+  for (const { rest, span } of times(line, r)) {
+    const all: ByTeam = { by: { who: "others" }, what: "any", words: "", span }, missed = MISSED.exec(rest), news = missed ? null : NEWS.exec(rest);
+    const about = missed?.[1] ?? news?.[2];
+    if (missed && !about) return all;
+    if (!about) continue;
+    const by = grammarOf(known).who(about);
+    if (by) return by.who === "me" ? null : by.who === "all" ? all : { ...all, by };
+    // "New from" is only ever somebody.
+    const t = news?.[1] === "from" ? null : thingOf(about, known);
+    if (t && (t.app || t.words) && !/^(?:this|that|it|these|those|me)$/.test(t.words)) return { ...all, ...(t.app ? { app: t.app } : {}), words: t.words.replace(/^(?:the|our) /, "") };
   }
   return null;
 }
@@ -197,6 +217,11 @@ export function readByTeam(typed: string, r: ByTimeReading, known: TeamKnown): B
     for (const { rest, span } of times(spoken, r)) if (rest && rest.split(" ").length <= WORDS_MOST) return { by: { who: "all" }, what: "said", ...inApp(rest, known), span };
     return null;
   }
+  // Whom to ask is whoever had a hand in it: nobody's knowledge is guessed at, and the heading says what is listed.
+  const askAbout = WHOM.exec(line)?.[1];
+  if (askAbout) return readWho("any", askAbout, r, known);
+  const news = readNews(line, r, known);
+  if (news) return news;
   const whose = WHOSE.exec(line);
   if (whose?.[1] && whose[2]) return readWho(verbOf(whose[1], 1), whose[2], r, known);
   const about = /^(.+?) (?:about|called|named|titled) (.+)$/.exec(line);

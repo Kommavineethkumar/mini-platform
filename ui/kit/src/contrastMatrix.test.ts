@@ -15,7 +15,7 @@ function declarations(selector: string, has?: string): Map<string, string> {
   for (let at = css.indexOf(`\n${selector} {`); at >= 0; at = css.indexOf(`\n${selector} {`, at + 1)) {
     const open = css.indexOf("{", at);
     const out = new Map<string, string>();
-    for (const m of css.slice(open + 1, css.indexOf("}", open)).matchAll(/(--[\w-]+)\s*:\s*([^;]+);/g)) out.set(m[1]!, m[2]!.trim());
+    for (const m of css.slice(open + 1, css.indexOf("}", open)).matchAll(/(--[\w-]+)\s*:\s*([^;]+);/g)) out.set(m[1], m[2].trim());
     if (!has || out.has(has)) return out;
   }
   throw new Error(`tokens.css has no rule "${selector}"${has ? ` declaring ${has}` : ""}`);
@@ -26,7 +26,7 @@ type Theme = keyof typeof themes;
 function value(theme: Theme, name: string, depth = 0): string | undefined {
   const v = themes[theme].get(name);
   const ref = v && /^var\((--[\w-]+)\)$/.exec(v);
-  return ref && depth < 8 ? value(theme, ref[1]!, depth + 1) : v;
+  return ref && depth < 8 ? value(theme, ref[1], depth + 1) : v;
 }
 /** The token as an opaque colour, or undefined when it is a tint, a gradient or not a colour (those are not measured here). */
 function opaque(theme: Theme, name: string): Rgb | undefined {

@@ -1,14 +1,14 @@
-// "Shared by your team": the runbooks and commands people in the workspace shared, newest first, and one command opened to read (a
-// runbook opens in RunbookPanel.tsx). Everything here was written by others and arrives cleaned (commandShare.ts `readShared`): it is
-// shown as text, never as HTML and never in xterm, and nothing in it runs. "Put at the prompt" types the command into the person's own
-// shell without Enter.
+// "Shared by your team": the runbooks and commands people in the workspace shared, newest first, after the runbooks that are planned within
+// a day, and one command opened to read (a runbook opens in RunbookPanel.tsx). Everything here was written by others and arrives cleaned
+// (commandShare.ts `readShared`): it is shown as text, never as HTML and never in xterm, and nothing in it runs. "Put at the prompt" types
+// the command into the person's own shell without Enter.
 import type { CollabStatus } from "@mini/sdk";
 import { Badge, Button, Dialog, EmptyPanel, Icon, ListRow, useKeepFocus, useListMotion } from "@mini/kit";
-import type { ComponentChildren } from "preact";
+import type { ComponentChildren, RefObject } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { ending } from "./cmdLog";
 import { linesLeftOut, runLine, runWord, shareTitle } from "./commandShare";
-import { whenWords } from "./plan";
+import { nextPlan, soonFirst, whenWords } from "./plan";
 import { doneWord, stepsWord } from "./runbook";
 import type { TeamRunbook } from "./runbookRoom";
 import { Names } from "./RunThroughs";
@@ -39,6 +39,27 @@ export const missing = (state: RoomState, onRetry: () => void) => notHere(state,
   ? <EmptyPanel icon="cloudoff" size="compact" announce title="Not on this device yet" body="You are offline. It opens when you are back online, if it is still shared." />
   : <EmptyPanel icon="eyeoff" size="compact" announce title="This is no longer shared" body="It was taken off your team's list." />);
 
+/**
+ * While the keyboard is in the list each row keeps its place and a new one goes last; the order is made anew once it has left. A press on
+ * a row takes the keyboard out of the rows, to the panel around them, where buttons take no focus (Safari's engine): that is not leaving.
+ */
+function useStill<T extends { key: string }>(list: RefObject<HTMLElement>, rows: readonly T[]): T[] {
+  const held = useRef(false), order = useRef<string[]>([]), [, again] = useState(0);
+  const at = document.activeElement;
+  held.current = !!at && (!!list.current?.contains(at) || (held.current && at === list.current?.closest("aside")));
+  const has = new Map(rows.map((r) => [r.key, r])), was = held.current ? order.current : [], known = new Set(was);
+  order.current = [...was, ...rows.map((r) => r.key).filter((k) => !known.has(k))];
+  useEffect(() => {
+    const panel = list.current?.closest("aside");
+    let t: ReturnType<typeof setTimeout> | undefined;
+    // A moment later, when it is known where the keyboard went: to the next row, for one that is gone.
+    const left = () => { clearTimeout(t); t = setTimeout(() => { if (held.current) again((n) => n + 1); }); };
+    panel?.addEventListener("focusout", left);
+    return () => { clearTimeout(t); panel?.removeEventListener("focusout", left); };
+  }, []);
+  return order.current.flatMap((k) => has.get(k) ?? []);
+}
+
 export interface SharedPanelProps {
   shares: readonly TeamShare[];
   books: readonly TeamRunbook[];
@@ -63,11 +84,13 @@ export function SharedPanel(p: SharedPanelProps) {
   const now = useNow(), list = useRef<HTMLUListElement>(null), bookList = useRef<HTMLUListElement>(null), body = useRef<HTMLDivElement>(null);
   useKeepFocus(body); // a row can go while the keyboard is on it
   const [at, setAt] = useState(p.from);
-  const shares = latest(p.shares), books = latest(p.books), all = [...books, ...shares];
+  const shares = latest(p.shares), books = useStill(body, latest(soonFirst(p.books, now))), all = [...books, ...shares];
   useListMotion(list, shares.map((s) => s.key));
   useListMotion(bookList, books.map((b) => b.key));
   const tabRow = all.some((s) => s.key === at) ? at : all[0]?.key;
   const shut = isShut(p.state);
+  /** The rows stand here. In their place there may be a note that the list could not be loaded, and then nothing is counted. */
+  const listed = all.length > 0 && !shut && p.state !== "failed";
 
   const row = (s: TeamShare) => {
     const end = s.run ? ending({ running: !!s.run.running, exit: s.run.exit }) : null;
@@ -88,7 +111,7 @@ export function SharedPanel(p: SharedPanelProps) {
   const last = (x: { at: number; people: string[] }) => <>{dayWord(x.at, now)} by <Names of={x.people} /></>;
   const bookRow = (b: TeamRunbook) => {
     // What is ahead stands in the place of what was.
-    const next = b.plans.find((x) => x.when > now), under = (words: ComponentChildren) => <span class="booklastdone"><span class="sr-only">. </span>{words}</span>;
+    const next = nextPlan(b.plans, now), under = (words: ComponentChildren) => <span class="booklastdone"><span class="sr-only">. </span>{words}</span>;
     return (
     <ListRow data-prow="" tabIndex={b.key === tabRow ? 0 : -1} onFocus={() => setAt(b.key)} onClick={() => p.onOpenBook(b)}
       lead={<Icon name="list" size={14} />} title={b.title} sub={<><bdi>{b.by}</bdi> · {b.waiting ? "not sent yet" : b.done ? doneWord(b.done, b.steps.length) : stepsWord(b.steps.length)}
@@ -99,13 +122,13 @@ export function SharedPanel(p: SharedPanelProps) {
   };
 
   return (
-    <SidePanel title="Shared by your team" over={p.over} focus={p.focus} onClose={p.onClose} note={all.length ? String(all.length) : undefined}
+    <SidePanel title="Shared by your team" over={p.over} focus={p.focus} onClose={p.onClose} note={listed ? String(all.length) : undefined}
       bar={p.state === "offline" && <div class="spanel-bar sharebar" role="status"><Icon name="cloudoff" size={14} />You are offline, so the latest may be missing.</div>}
       footer={p.canShare && all.length > 0 && !shut && <>
         <Button size="sm" icon="plus" onClick={p.onNewBook}>New runbook…</Button>
-        <Button size="sm" icon="users" onClick={p.onShareLast}>Share the last command…</Button>
+        <Button size="sm" icon="share" onClick={p.onShareLast}>Share the last command…</Button>
       </>}>
-      <div ref={body}>{all.length > 0 && !shut && p.state !== "failed" ? <>
+      <div ref={body}>{listed ? <>
           {books.length > 0 && <h3 class="spanel-group">Runbooks</h3>}
           {books.length > 0 && <ul class="spanel-rows" ref={bookList}>{books.map((b) => <li key={b.key} data-flip-key={b.key}>{bookRow(b)}</li>)}</ul>}
           {books.length > 0 && shares.length > 0 && <h3 class="spanel-group">Commands</h3>}

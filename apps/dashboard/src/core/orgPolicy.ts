@@ -80,7 +80,7 @@ export function parseTeamLayout(values: unknown): TeamLayout | null {
 /** The team's widgets as a dashboard. An app widget whose app is not installed here is left out (the rest still show). */
 export function teamDoc(team: TeamLayout, available: WidgetDecl[]): Doc {
   // Ids follow the widget, so a rebuild (an app came or went) keeps each widget's state instead of reloading them all.
-  const newId = (r: WidgetRef) => "team_" + refKey(r).replace(/[^\w-]/g, "_").slice(0, 90);
+  const newId = (r: WidgetRef) => `team_${refKey(r).replace(/[^\w-]/g, "_").slice(0, 90)}`;
   const items: Instance[] = [];
   for (const t of team.items) {
     if (t.ref.t === "builtin") {

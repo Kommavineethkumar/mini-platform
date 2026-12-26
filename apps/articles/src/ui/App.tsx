@@ -1,6 +1,10 @@
 // Articles: the list and the article, side by side when there is room and one over the other when there is not.
 import { Button, ErrorNote, IconButton, MenuItem, MenuSep, Tabs, ToastStack, UNDO_WINDOW_MS } from "@mini/kit";
+import { useBrought, windowOpen } from "@mini/bring/brought";
+import type { BroughtFile } from "@mini/bring/drop";
 import { mini } from "@mini/sdk";
+import { onBroughtFiles } from "@mini/sdk/broughtFile";
+import { mineId } from "@mini/sdk/linked";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { call, keepTextSize, openAddress, readTextSize } from "../api";
 import { articleId, type Highlight, type MarkedArticle } from "../core/highlights";
@@ -14,13 +18,15 @@ import { Bringer, useBringer } from "./bring";
 import { BringDialog } from "./BringDialog";
 import { BringLine } from "./BringLine";
 import { Cover } from "./Cover";
+import { holdPlace } from "./holdPlace";
 import { HighlightsLink, HighlightsPage } from "./HighlightsPage";
 import { Sun } from "./marks";
 import { useLabSwitch } from "./labSwitch";
 import { MoreMenu } from "./Menu";
-import { placeOfTitle, usePageSettles, type From } from "./motion";
+import { articleLeaves, listReturns, placeOfTitle, usePageSettles, type From } from "./motion";
 import { Fewer } from "./Fewer";
 import { inOrder, NewTab } from "./NewTab";
+import { readPlaces } from "./places";
 import { keyOf, placeOf, type Reading, type Tab } from "./params";
 import { SavedTab } from "./SavedTab";
 import { SearchBar, SearchResults } from "./Search";
@@ -33,7 +39,7 @@ import { RowSkeletons } from "./Skeletons";
 import { type State, Store, useStore } from "./store";
 import { takeSites } from "./takeSites";
 import { TeamLink, TeamPage, teamRow } from "./TeamReading";
-import { LIST, useOnShow, useTeamReading } from "./useTeamReading";
+import { LIST, useLinkable, useOnShow, useTeamReading } from "./useTeamReading";
 import { mine } from "./words";
 import { useSize } from "./useSize";
 import { LeftPage, WordsPage } from "./WordsPage";
@@ -49,8 +55,16 @@ export function App() {
   const state = useStore(store);
   const bringer = useMemo(() => new Bringer(store), []);
   const bring = useBringer(bringer);
-  const [bringing, setBringing] = useState(false);
-  const root = useRef<HTMLElement>(null), list = useRef<HTMLDivElement>(null);
+  const [bringing, setBringing] = useState(false), [brought, setBrought] = useState<BroughtFile[]>();
+  useBrought((take) => onBroughtFiles(mini, take), (files) => {
+    if (!state.ready) return false;
+    if (bringer.busy) return "Articles is still bringing in the sites from before.";
+    if (!bringing && windowOpen()) return "Finish what is open in Articles first.";
+    setBrought(files);
+    setBringing(true);
+    return undefined;
+  });
+  const root = useRef<HTMLElement>(null), list = useRef<HTMLDivElement>(null), pageBox = useRef<HTMLDivElement>(null);
   const size = useSize(root);
   const wide = size === "l" || size === "xl";
   const [tab, setTab] = useState<Tab>("new");
@@ -125,10 +139,24 @@ export function App() {
   }, []);
   /** What a teammate's link names, as soon as the list is known. */
   const [askedTeam, setAskedTeam] = useState<string | null>(null), toArticle = useRef(false);
-  useEffect(() => mini.shared?.onOpen?.((key) => setAskedTeam(key)), []);
+  /** One of the person's own saved pages, from what it is linked to in another app. */
+  const [linked, setLinked] = useState<string | null>(null);
+  useEffect(() => mini.shared?.onOpen?.((key) => { const id = mineId(key); if (id) setLinked(id); else setAskedTeam(key); }), []);
+  /** A link does not take away what is half written, in a window or as a word to watch for: it says so, and everything stays. */
+  const inTheWay = () => {
+    const on = !!document.querySelector('[role="dialog"]') || [...document.querySelectorAll<HTMLInputElement>(".words-add input")].some((i) => i.value.trim());
+    if (on) store.toast({ text: "Finish or close what is open in Articles first." });
+    return on;
+  };
+  useEffect(() => {
+    if (!linked || !state.ready) return;
+    setLinked(null);
+    void store.renewSaved().then(() => { if (store.state.saved.some((p) => p.id === linked && !p.auto)) { if (!inTheWay()) go({ saved: linked }); } else if (!store.state.error) store.toast({ text: "This article is not here any more." }); });
+  }, [linked, state.ready]);
   useEffect(() => {
     if (!askedTeam || !state.ready || !team?.articles) return;
     setAskedTeam(null);
+    if (inTheWay()) return;
     toSub("team");
     const k = readingKeyOf(askedTeam), a = k?.kind === "a" ? team.find(k.article) : undefined;
     toArticle.current = !!a;
@@ -148,12 +176,15 @@ export function App() {
 
   /** To the row the article was opened from, with the keyboard on it. Beside the list the article stays until the next Escape. */
   const toRow = useRef<string | null>(null);
+  /** The article lay over the list until the press on Back. */
+  const wasOver = useRef(false);
   const back = useCallback((keep = false) => {
     const { reading } = now.current;
     if (!reading) return;
     const row = keep ? rowOf(rowKey(reading)) : null;
     if (row) { row.focus(); return; }
     toRow.current = rowKey(reading);
+    if (!now.current.wide) { wasOver.current = true; articleLeaves(root.current?.querySelector<HTMLElement>(":scope > .pane:not([data-exit])")); }
     setReading(null);
   }, []);
   useLayoutEffect(() => {
@@ -162,6 +193,8 @@ export function App() {
     toRow.current = null;
     row?.focus({ preventScroll: true });
     row?.scrollIntoView?.({ block: "nearest" });
+    if (wasOver.current) listReturns(pageBox.current);
+    wasOver.current = false;
   }, [reading]);
   const closeSite = () => { toSite.current = siteId; setSiteId(null); };
   const toSite = useRef<string | null>(null);
@@ -238,13 +271,17 @@ export function App() {
     store.go(place.words ? { at: "words" } : null);
   }, []);
 
+  // Lists read again on coming back may be longer above what the person sees: the row at the top of the screen stays there.
+  const putBack = useRef<(() => void) | null>(null);
+  useLayoutEffect(() => { putBack.current?.(); putBack.current = null; }, [state.news, state.saved, state.sites]);
   const settled = () => !now.current.reading && (list.current?.scrollTop ?? 0) < 40;
   useEffect(() => {
     void readTextSize().then(setTextStep);
+    void readPlaces();
     void store.load().then(() => store.look(true, settled));
     const off = [
       mini.onViewParams((p) => go(p)),
-      mini.on("visibility", (on) => { if (on) { void store.back(settled); void store.renewMarked(); } }),
+      mini.on("visibility", (on) => { if (on) { void store.back(settled, () => { putBack.current = holdPlace(list.current); }); void store.renewMarked(); } }),
     ];
     const ready = keepSearchable();
     const line = () => store.set({ offline: !navigator.onLine });
@@ -260,6 +297,9 @@ export function App() {
   // Only what the whole team can open is named to it: an article on the list while it is on screen, or the list itself.
   const openId = articleId(post?.url ?? page?.url ?? (reading?.kind === "shared" ? reading.url : undefined)), openShared = reading ? team?.find(openId) : undefined;
   useOnShow(openShared ? { key: articleKey(openShared.id), title: openShared.title } : !reading && inTeam ? LIST : null);
+
+  const own = state.saved.find((p) => !p.auto && p.id === (reading?.kind === "post" ? post?.savedId : reading?.id));
+  useLinkable(own?.id, own?.title);
 
   const resize = useCallback((by: number) => setTextStep((s) => { const to = Math.max(-1, Math.min(3, s + by)); if (to !== s) keepTextSize(to); return to; }), []);
 
@@ -301,10 +341,15 @@ export function App() {
         case "s": case "S": {
           done();
           const p = inPane ? undefined : focusedPost();
-          const saved = p?.savedId ? now.current.state.saved.find((x) => x.id === p.savedId) : undefined;
-          if (!p) acts.current?.save();
-          else if (saved) void (saved.auto ? store.keepAuto(saved) : store.remove(saved));
-          else void store.save({ url: p.url, title: p.title, post: p });
+          if (p) store.keepOrRemove(p); else acts.current?.save();
+          break;
+        }
+        case "m": case "M": {
+          const p = inPane && reading?.kind === "post" ? postOf(reading) : focusedPost();
+          if (!p) break;
+          done();
+          if (e.shiftKey) void store.markAll(everyPost(now.current.state).filter((x, i, all) => x.siteId === p.siteId && all.findIndex((y) => y.id === x.id) === i));
+          else void store.mark([p], !p.readAt);
           break;
         }
         case "f": case "F": { const p = inPane && reading?.kind === "post" ? postOf(reading) : focusedPost(); if (p) { done(); store.set({ fewer: p }); } break; }
@@ -323,7 +368,13 @@ export function App() {
 
   const unread = state.news.some((p) => !p.readAt);
   const under = !!reading && !wide;
-  const pageBox = useRef<HTMLDivElement>(null);
+  // Try again is gone once the sites are here: the keyboard goes on with the first post, else with what there is to press.
+  const troubled = useRef(false);
+  useLayoutEffect(() => {
+    const was = troubled.current;
+    troubled.current = !!state.error;
+    if (was && !state.error && document.hasFocus() && (!document.activeElement || document.activeElement === document.body)) pageBox.current?.querySelector<HTMLElement>("[data-row],button")?.focus({ preventScroll: true });
+  }, [state.error]);
   usePageSettles(pageBox, !state.ready || state.error || bare || state.place || underSaved || (tab === "sites" && site) ? "" : inSearch ? "search" : inShort ? "short" : tab);
   return (
     <main class="articles" ref={root} data-size={size} data-layout={bare ? "bare" : wide ? "beside" : "over"}>
@@ -357,7 +408,7 @@ export function App() {
               : state.place?.at === "words" ? <WordsPage store={store} state={state} siteId={state.place.siteId} />
               : state.place ? <LeftPage store={store} state={state} reading={reading} onOpen={openPost} />
               : inShort ? <ShortVersion store={store} state={state} run={short} reading={reading} onOpen={openPost} />
-              : tab === "new" ? (state.sites.length ? <NewTab store={store} state={state} reading={reading} onOpen={openPost} onShort={shortOn && state.news.filter((p) => !p.readAt).length >= FROM ? toShort : undefined} /> : <><TeamLink team={team} onOpen={() => toSub("team")} /><NoSites /></>)
+              : tab === "new" ? (state.sites.length ? <NewTab store={store} state={state} reading={reading} onOpen={openPost} onSite={(id) => { setTab("sites"); setSiteId(id); if (list.current) list.current.scrollTop = 0; }} onShort={shortOn && state.news.filter((p) => !p.readAt).length >= FROM ? toShort : undefined} /> : <><TeamLink team={team} onOpen={() => toSub("team")} /><NoSites /></>)
               : inMarks ? <HighlightsPage store={store} state={state} current={openId} onOpen={(a, h) => void openHighlight(a, h)} onBack={() => setSub(null)} />
               : inTeam && team ? <TeamPage store={store} team={team} current={openShared?.id ?? null} onOpen={openTeam} onBack={() => setSub(null)} />
               : tab === "saved" ? <><TeamLink team={team} onOpen={() => toSub("team")} /><HighlightsLink marked={state.marked} onOpen={() => toSub("marks")} /><SavedTab store={store} state={state} reading={reading} onOpen={openPage} /></>
@@ -372,8 +423,8 @@ export function App() {
         : wide && !bare && state.ready && !state.error && <Cover state={state} tab={tab} onPost={openPost} onPage={openPage} />}
       {add && <AddDialog store={store} state={state} start={add.url} page={add.page} onClose={() => setAdd(null)}
         onSite={(id) => { setTab("sites"); setSiteId(id); setReading(null); }} onSaved={(id) => { setTab("saved"); setSiteId(null); openPage({ id }); }} />}
-      {bringing && !bringer.busy && <BringDialog sites={state.sites} onClose={() => setBringing(false)}
-        onFollow={(picked) => { setBringing(false); setTab("sites"); setSiteId(null); void bringer.start(picked); }} />}
+      {bringing && !bringer.busy && <BringDialog sites={state.sites} brought={brought} onClose={() => { setBringing(false); setBrought(undefined); }}
+        onFollow={(picked) => { setBringing(false); setBrought(undefined); setTab("sites"); setSiteId(null); void bringer.start(picked); }} />}
       {state.fewer && <Fewer key={state.fewer.id} store={store} state={state} post={state.fewer} />}
       {keys && <Shortcuts onClose={() => setKeys(false)} />}
       <p class="sr-only" role="status">{state.said}</p>
@@ -388,7 +439,7 @@ const Welcome = ({ onAdd, onBring }: { onAdd: () => void; onBring: () => void })
     <h1>A quiet place to read</h1>
     <p>Follow the sites you like, and their new posts come here. When you have read them, that is all: the list ends.</p>
     <p>You can also save any page with its pictures, and read it later without a connection.</p>
-    <Button kind="primary" size="lg" icon="plus" onClick={onAdd}>Add your first site</Button>
+    <Button kind="primary" size="lg" icon="plus" onClick={onAdd}>Add a site or a page</Button>
     <Button kind="ghost" onClick={onBring}>Bring sites from another reader</Button>
   </div>
 );

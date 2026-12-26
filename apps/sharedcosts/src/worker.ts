@@ -1,21 +1,23 @@
 // The actions of Shared costs. The one place that writes: the view, the launcher and the Agent all come through here, so they
 // follow the same rules. The rules are in the pure modules beside this file; storage is in store.ts.
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
+import { isStill, leftAs } from "@mini/sdk/undo";
 import { datesInRange, type DatesInput, type DatesList, datesRefused, mayReadDates, parseDatesInput } from "@mini/sdk/dates";
+import { type LinkedItem, linkedItems, mineId, mineKey, parseLinkedAsk, whoAsksLinked } from "@mini/sdk/linked";
 import type { LauncherAnswer, WidgetData } from "@mini/types";
 import { balancesScreen, balancesWidget, entryOut, type EntryOut, explain, type ExplainOut, findScreen, type GroupFull, type GroupOut, groupOut, type GroupRow, groupRow, inOrder, sayIn, summary, toCsv } from "./answers";
 import { changedFields, type CostFields, costFrom, fieldsOf, paymentFrom, type PaymentFields, personIn, type Problem } from "./costs";
-import { guessCurrency, isCurrency } from "./currencies";
-import { dayCount, dayInWords, dayOf, isDay, monthOf } from "./days";
+import { guessCurrency, isCurrency } from "@mini/types/currencies";
+import { addDays, dayCount, dayInWords, dayOf, dayTitle, isDay, monthOf } from "./days";
 import { type FileActions, fileActions } from "./fileActions";
-import { type Cost, type Entry, forMe, type Group, GROUP_NAME_MAX, isPayment, isTripId, ME, nameProblem, NO_SUMS, oneLine, type Payment, PEOPLE_MAX, QUESTION_MAX, type Person, sumsOf, tally } from "./group";
-import { costDates } from "./forSchedule";
+import { type Cost, type Entry, forMe, type Group, GROUP_NAME_MAX, isPayment, isTripId, ME, nameProblem, ownNameProblem, NO_SUMS, oneLine, type Payment, PEOPLE_MAX, QUESTION_MAX, type Person, sumsOf, tally } from "./group";
+import { type Ahead, costDates, costsAhead } from "./forSchedule";
 import { plainMoney, readAmount, toDecimal } from "./money";
 import { mineIn, type MineOut, whyNot } from "./mine";
 import { comingUp, nextOf } from "./monthly";
 import { owed, type OwedOut } from "./owed";
 import { follow, putThere, type SpendingState, stateOf, takeAway, takeOut } from "./spending";
-import { change, create, type Draft, keepMyName, listGroups, myName, notRead, open, refuse, sweep, whichGroup } from "./store";
+import { change, create, type Draft, keepMyName, listGroups, teamHere, myName, notRead, open, refuse, sweep, whichGroup } from "./store";
 import { settle } from "./split";
 import { countWord, NO_BUDGET, wentOver } from "./words";
 
@@ -36,26 +38,28 @@ export type Actions = FileActions & {
   "sharedcosts.summary.v1": { input: InGroup & { costs?: boolean; myName?: string }; output: { text: string } };
   "sharedcosts.export.v1": { input: InGroup; output: { name: string; csv: string; rows: number } };
   "sharedcosts.cost.add.v1": { input: InGroup & CostFields; output: Saved };
-  "sharedcosts.cost.update.v1": { input: { id: string } & CostFields; output: Saved };
+  "sharedcosts.cost.update.v1": { input: { id: string; expected?: Record<string, unknown> } & CostFields; output: Saved };
   "sharedcosts.cost.again.v1": { input: { id: string }; output: Saved };
   "sharedcosts.cost.question.v1": { input: { id: string; text?: string; open?: boolean }; output: Saved };
   "sharedcosts.cost.answer.v1": { input: { id: string; right?: boolean }; output: Saved };
   "sharedcosts.payment.add.v1": { input: InGroup & PaymentFields & { /** Only when just this is owed now. */ owed?: boolean }; output: Saved };
-  "sharedcosts.payment.update.v1": { input: { id: string } & PaymentFields; output: Saved };
+  "sharedcosts.payment.update.v1": { input: { id: string; expected?: Record<string, unknown> } & PaymentFields; output: Saved };
   "sharedcosts.payment.confirm.v1": { input: { id: string; came?: boolean }; output: Saved };
   "sharedcosts.entry.delete.v1": { input: { id: string }; output: Saved };
   "sharedcosts.entry.restore.v1": { input: { id: string; /** False: its share was not in Spending when it was deleted. */ share?: boolean }; output: Saved };
   "sharedcosts.group.add.v1": { input: { name: string; people: string[]; currency?: string; trip?: string }; output: GroupSaved };
-  "sharedcosts.group.update.v1": { input: { group: string; name?: string; currency?: string; archived?: boolean; intoSpending?: boolean; trip?: string; settleBy?: string; budget?: string | number }; output: GroupSaved };
+  "sharedcosts.group.update.v1": { input: { group: string; name?: string; currency?: string; archived?: boolean; intoSpending?: boolean; spendFrom?: string; trip?: string; settleBy?: string; budget?: string | number; expected?: Record<string, unknown> }; output: GroupSaved };
   "sharedcosts.group.delete.v1": { input: { group: string }; output: GroupSaved };
   "sharedcosts.group.restore.v1": { input: { id: string }; output: GroupSaved };
-  "sharedcosts.person.save.v1": { input: { group: string; person?: string; name: string }; output: GroupSaved };
+  "sharedcosts.person.save.v1": { input: { group: string; person?: string; name: string; /** From the undo of a removal: the id they had. */ again?: string; /** Someone else who has the person's own name. */ other?: boolean; expected?: Record<string, unknown> }; output: GroupSaved };
   "sharedcosts.person.remove.v1": { input: { group: string; person: string }; output: GroupSaved };
   "sharedcosts.spending.state.v1": { input: InGroup; output: SpendingState };
   "sharedcosts.spending.set.v1": { input: { id: string; there?: boolean }; output: { id: string; message: string; undo?: Undo } };
   "sharedcosts.spending.write.v1": { input: InGroup; output: { written: number; message: string; more: boolean } };
   "sharedcosts.myname.set.v1": { input: { name: string }; output: { name: string } };
   "sharedcosts.dates.list.v1": { input: DatesInput; output: DatesList };
+  "sharedcosts.coming.v1": { input: { to?: string }; output: { today: string; coming: Ahead[] } };
+  "sharedcosts.linked.items.v1": { input: { keys?: string[]; query?: string; limit?: number }; output: { items: LinkedItem[] } };
   "sharedcosts.launcher.balances.v1": { input: Record<string, never>; output: LauncherAnswer };
   "sharedcosts.launcher.find.v1": { input: { query?: string }; output: LauncherAnswer };
   "sharedcosts.widget.balances.v1": { input: Record<string, never>; output: WidgetData };
@@ -65,6 +69,8 @@ const APP = "dev.mini.sharedcosts";
 const LIST_USUAL = 50;
 /** The most days of one\'s own costs asked for at once. */
 const MINE_DAYS = 400;
+/** What is coming up, when no last day is named. */
+const COMING_DAYS = 31;
 const SCREEN_GROUPS = 20;
 
 const today = (): string => dayOf(new Date());
@@ -137,6 +143,19 @@ async function withSpending(ctx: WorkerCtx, r: Saved): Promise<Saved> {
   if (r.entry.kind !== "cost" || !(r.entry.inSpending || r.group.intoSpending)) return r;
   const { said, there } = await follow(ctx, r.group.id, r.entry.id), { inSpending: _was, ...entry } = r.entry;
   return { ...r, entry: there ? { ...entry, inSpending: true } : entry, ...(said ? { message: `${r.message} ${said}`, spending: said } : {}) };
+}
+/** What a group's own change can put back, as it stands. */
+const groupHolds = (g: Group): Record<string, unknown> => ({ name: g.name, currency: g.currency, archived: !!g.archived, trip: g.trip ?? "", settleBy: g.settleBy ?? "", budget: g.budget ? toDecimal(g.budget, g.currency) : 0, intoSpending: g.spend !== undefined });
+/** What puts an entry back: only the fields that changed, so that what is changed later stays. When one is there only before or only
+ *  after, like a new way to split, they go back together. */
+function whatChanged(before: object, after: object): object {
+  const was = Object.entries(before), now = after as Record<string, unknown>, only = (f: object) => Object.fromEntries(Object.entries(f).filter(([k]) => !isStill({ [k]: now[k] }, before)));
+  const alike = was.every(([k]) => k in after) && Object.keys(after).every((k) => k in before), back = alike ? only(before) : before;
+  return Object.keys(back).length ? { ...back, expected: leftAs(alike ? only(after) : after) } : before;
+}
+/** An undo leaves alone what was changed again since. */
+function asLeft(what: string, expected: unknown, now: object): void {
+  if (!isStill(expected, now)) throw refuse(`${what} was changed again since, so it was left as it is.`, "conflict");
 }
 const groupSaved = (d: Draft, message: string, undo: Undo) => (): GroupSaved => ({ group: groupRow(d.group), message, undo: { ...undo, title: undo.title.slice(0, 80) } });
 
@@ -238,15 +257,16 @@ export default defineWorker<Actions>({
   },
 
   async "sharedcosts.cost.update.v1"(input, ctx) {
-    const { id, ...fields } = input ?? {};
+    const { id, expected, ...fields } = input ?? {};
     return withSpending(ctx, await change(ctx, groupOfEntry(id), (d) => {
       const was = d.entry(id);
       if (isPayment(was)) throw refuse("That is a payment. Change it with sharedcosts.payment.update.v1.");
       const before = fieldsOf(was, d.group.currency);
+      asLeft(was.what, expected, before);
       const cost: Cost = must(costFrom(changedFields(before, fields), d.group, today(), { id, at: was.at, ...(was.by ? { by: was.by } : {}), ...(was.spent ? { spent: was.spent } : {}), ...(was.monthly ? { monthly: was.monthly } : {}) }));
       d.take(was);
       d.put(cost);
-      return saved(d, cost, "Saved", { action: "sharedcosts.cost.update.v1", input: { id, ...before }, title: `Put ${was.what} back as it was` });
+      return saved(d, cost, "Saved", { action: "sharedcosts.cost.update.v1", input: { id, ...whatChanged(before, fieldsOf(cost, d.group.currency)) }, title: `Put ${was.what} back as it was` });
     }));
   },
 
@@ -309,16 +329,17 @@ export default defineWorker<Actions>({
   },
 
   async "sharedcosts.payment.update.v1"(input, ctx) {
-    const { id, ...fields } = input ?? {};
+    const { id, expected, ...fields } = input ?? {};
     return change(ctx, groupOfEntry(id), (d) => {
       const was = d.entry(id);
       if (!isPayment(was)) throw refuse("That is a cost. Change it with sharedcosts.cost.update.v1.");
-      const before: PaymentFields = { from: was.from, to: was.to, amount: toDecimal(was.amount, d.group.currency), date: was.date, note: was.note ?? "" };
+      const held = (p: Payment): PaymentFields => ({ from: p.from, to: p.to, amount: toDecimal(p.amount, d.group.currency), date: p.date, note: p.note ?? "" }), before = held(was);
+      asLeft("The payment", expected, before);
       const given = Object.fromEntries(Object.entries(fields).filter(([, v]) => v !== undefined));
       const payment = heard(must(paymentFrom({ ...before, ...given }, d.group, today(), { id, at: was.at, ...(was.by ? { by: was.by } : {}) })), d, was);
       d.take(was);
       d.put(payment);
-      return saved(d, payment, "Saved:", { action: "sharedcosts.payment.update.v1", input: { id, ...before }, title: "Put the payment back as it was" });
+      return saved(d, payment, "Saved:", { action: "sharedcosts.payment.update.v1", input: { id, ...whatChanged(before, held(payment)) }, title: "Put the payment back as it was" });
     });
   },
 
@@ -367,9 +388,9 @@ export default defineWorker<Actions>({
   async "sharedcosts.group.add.v1"(input, ctx) {
     const name = groupName(input?.name);
     if (!Array.isArray(input.people)) throw refuse("people is a list of names, without your own.");
-    const people: Person[] = [{ id: "me", name: ME, me: true }];
+    const people: Person[] = [{ id: "me", name: ME, me: true }], mine = await myName(ctx);
     for (const given of input.people) {
-      const who = typeof given === "string" ? oneLine(given) : "", problem = nameProblem(who, people);
+      const who = typeof given === "string" ? oneLine(given) : "", problem = nameProblem(who, people) ?? ownNameProblem(who, mine);
       if (problem) throw refuse(problem);
       people.push({ id: `p_${random()}`, name: who });
     }
@@ -386,6 +407,7 @@ export default defineWorker<Actions>({
     const { id } = await whichGroup(ctx, input?.group ?? "");
     return change(ctx, id, (d) => {
       const was = d.group, before: Record<string, unknown> = { group: id };
+      asLeft(was.name, input.expected, groupHolds(was));
       let said = "Saved", also = "";
       if (input.name !== undefined) { before.name = was.name; d.group = { ...d.group, name: groupName(input.name) }; }
       if (input.currency !== undefined) {
@@ -425,11 +447,14 @@ export default defineWorker<Actions>({
       }
       if (input.intoSpending !== undefined) {
         const { spend, ...rest } = d.group;
+        // An undo starts on the day that it had, and not today: what came in between is not left out.
+        const from = spend ?? (isDay(input.spendFrom) && input.spendFrom < today() ? input.spendFrom : today());
         before.intoSpending = spend !== undefined;
-        d.group = input.intoSpending ? { ...rest, spend: spend ?? today() } : rest;
-        said = input.intoSpending ? "From today, your shares go into Spending:" : "Your shares no longer go into Spending by themselves:";
+        if (spend) before.spendFrom = spend;
+        d.group = input.intoSpending ? { ...rest, spend: from } : rest;
+        said = input.intoSpending ? `From ${dayInWords(from, today())}, your shares go into Spending:` : "Your shares no longer go into Spending by themselves:";
       }
-      return groupSaved(d, `${said} ${d.group.name}.${also}`, { action: "sharedcosts.group.update.v1", input: before, title: `Put ${was.name} back as it was` });
+      return groupSaved(d, `${said} ${d.group.name}.${also}`, { action: "sharedcosts.group.update.v1", input: { ...before, expected: Object.fromEntries(Object.entries(groupHolds(d.group)).filter(([k]) => k in before)) }, title: `Put ${was.name} back as it was` });
     });
   },
 
@@ -455,16 +480,19 @@ export default defineWorker<Actions>({
 
   async "sharedcosts.person.save.v1"(input, ctx) {
     const { id } = await whichGroup(ctx, input?.group ?? ""), fresh = `p_${random()}`;
-    const name = typeof input.name === "string" ? oneLine(input.name) : "";
+    const name = typeof input.name === "string" ? oneLine(input.name) : "", mine = input.person === undefined && !input.other && !input.again ? await myName(ctx) : null;
     return change(ctx, id, (d) => {
       const was = input.person === undefined ? undefined : person(d, input.person);
       if (was?.me && !d.group.team) throw refuse("You stay “Me” here. The name for texts you share is asked when you copy a summary.");
-      const problem = nameProblem(name, d.group.people.filter((p) => p.id !== was?.id && (!p.me || d.group.team)));
+      // Somebody who was removed comes back as the one they were, so what was done before that can be taken back too.
+      if (was) asLeft(was.name, input.expected, { name: was.name });
+      const who = typeof input.again === "string" && /^p_[0-9a-f]{12}$/.test(input.again) && !d.group.people.some((p) => p.id === input.again) ? input.again : fresh;
+      const problem = nameProblem(name, d.group.people.filter((p) => p.id !== was?.id && (!p.me || d.group.team))) ?? (d.group.team ? null : ownNameProblem(name, mine));
       if (problem) throw refuse(problem, "conflict");
       if (!was && d.group.people.length >= PEOPLE_MAX) throw refuse(`A group can have up to ${PEOPLE_MAX} people.`, "conflict");
-      d.group = { ...d.group, people: was ? d.group.people.map((p) => (p.id === was.id ? { ...p, name } : p)) : [...d.group.people, { id: fresh, name }] };
-      return was ? groupSaved(d, `${was.name} is now ${name}.`, { action: "sharedcosts.person.save.v1", input: { group: id, person: was.id, name: was.name }, title: `Call ${name} ${was.name} again` })
-        : groupSaved(d, `Added ${name} to ${d.group.name}. ${name} joins new costs, not the ones before.`, { action: "sharedcosts.person.remove.v1", input: { group: id, person: fresh }, title: `Remove ${name}` });
+      d.group = { ...d.group, people: was ? d.group.people.map((p) => (p.id === was.id ? { ...p, name } : p)) : [...d.group.people, { id: who, name }] };
+      return was ? groupSaved(d, `${was.name} is now ${name}.`, { action: "sharedcosts.person.save.v1", input: { group: id, person: was.id, name: was.name, expected: { name } }, title: `Call ${name} ${was.name} again` })
+        : groupSaved(d, `Added ${name} to ${d.group.name}. ${name} joins new costs, not the ones before.`, { action: "sharedcosts.person.remove.v1", input: { group: id, person: who }, title: `Remove ${name}` });
     });
   },
 
@@ -476,7 +504,7 @@ export default defineWorker<Actions>({
       if (used) throw refuse(`${p.name} is in ${countWord(used, "entry", "entries")}, so ${p.name} stays in the group. Without ${p.name} those would no longer add up.`, "conflict");
       if (d.group.people.length <= 2) throw refuse("A group needs at least one other person.", "conflict");
       d.group = { ...d.group, people: d.group.people.filter((x) => x.id !== p.id) };
-      return groupSaved(d, `Removed ${p.name} from ${d.group.name}.`, { action: "sharedcosts.person.save.v1", input: { group: id, name: p.name }, title: `Add ${p.name} again` });
+      return groupSaved(d, `Removed ${p.name} from ${d.group.name}.`, { action: "sharedcosts.person.save.v1", input: { group: id, name: p.name, again: p.id }, title: `Add ${p.name} again` });
     });
   },
 
@@ -508,6 +536,28 @@ export default defineWorker<Actions>({
     const range = parseDatesInput(input), groups: Draft[] = [];
     for (const g of await listGroups(ctx)) if (!g.archived) groups.push(await open(ctx, g.id));
     return { icon: "users", dates: datesInRange(costDates(groups, range, today()), range) };
+  },
+
+  async "sharedcosts.coming.v1"(input, ctx) {
+    const day = today(), to = input?.to === undefined ? addDays(day, COMING_DAYS) : input.to, groups: Draft[] = [];
+    if (!isDay(to)) throw refuse("to is a day written like 2026-12-31.");
+    if (dayCount(to) - dayCount(day) > MINE_DAYS) throw refuse(`Ask for at most ${MINE_DAYS} days ahead.`);
+    for (const g of await listGroups(ctx)) if (!g.archived) groups.push(await open(ctx, g.id));
+    return { today: day, coming: costsAhead(groups, to, day).filter((c) => c.date <= to).sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0)) };
+  },
+
+  // By name and day, never an amount or who pays. Of what a team shares only the groups: a cost there has no key that the team knows.
+  async "sharedcosts.linked.items.v1"(input, ctx) {
+    whoAsksLinked(ctx.actor, ctx.task);
+    const ask = parseLinkedAsk(input), keys = "keys" in ask ? ask.keys : null, most = keys ? keys.length : "limit" in ask ? ask.limit : 0, now = today();
+    const groups = await listGroups(ctx, keys ? [...new Set(keys.map((k) => (mineId(k) ?? k).split(".")[0] ?? ""))] : undefined), own = groups.filter((g) => !g.team);
+    const found = linkedItems(input, [...own.map((g) => ({ key: mineKey(g.id), title: g.name, kind: "Group" })), ...(await teamHere(ctx, groups)).map((g) => ({ key: g.id, title: g.name, kind: "Group", detail: `Shared with ${g.team?.place}` }))]).items;
+    // Costs take a read for each group, so only the groups that the keys name are read, or by words the ones in use last, until there are enough.
+    for (const g of keys ? own.filter((g) => keys.some((k) => k.startsWith(mineKey(`${g.id}.`)))) : own.filter((g) => !g.archived).slice(0, SCREEN_GROUPS)) {
+      if (found.length >= most) break;
+      found.push(...linkedItems(input, (await open(ctx, g.id)).entries.flatMap((e) => (isPayment(e) ? [] : [{ key: mineKey(e.id), title: e.what, kind: "Cost", detail: `${dayTitle(e.date, now)}, ${g.name}` }]))).items);
+    }
+    return { items: found.slice(0, most) };
   },
 
   async "sharedcosts.launcher.balances.v1"(_input, ctx) {

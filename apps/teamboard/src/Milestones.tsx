@@ -17,6 +17,9 @@ export function MilestoneManager({ milestones, readError, retrying, onRetry, tas
   onClose: () => void; onChanged: () => void; onOpenTask: (t: Task) => void;
 }) {
   const [editing, setEditing] = useState<string | "new" | null>(focus ?? null);
+  // Back put the keyboard on the first milestone, whichever one was looked at.
+  const last = useRef(focus ?? null);
+  if (editing) last.current = editing;
   // Going between the list and a milestone is a step inside one sheet: the sheet stays where it is and what it holds
   // settles (styles.css, .mini-sheet[data-step]). The marker sits just before the sheet, to find it by.
   const at = useRef<HTMLSpanElement>(null);
@@ -47,20 +50,21 @@ export function MilestoneManager({ milestones, readError, retrying, onRetry, tas
   const list = orderMilestones(milestones);
   return (
     <>{marker}<Sheet label="Milestones" title="Milestones" sub="Group tasks by what they are for, with a target date." width={440} onClose={onClose}
-      footer={<><span class="grow" />{canWrite && <Button icon="plus" onClick={() => go("new")}>New milestone</Button>}<Button onClick={onClose}>Close</Button></>}>
+      footer={<>{canWrite && <Button icon="plus" onClick={() => go("new")}>New milestone</Button>}<span class="grow" /><Button onClick={onClose}>Close</Button></>}>
       <div class="sheet-body">
         {readError && <div>
           <ErrorNote error={`${list.length ? "Showing the last confirmed milestones. " : ""}Could not load milestones: ${readError}`} />
           {onRetry && <Button size="sm" disabled={retrying} onClick={onRetry}>{retrying ? "Checking milestones…" : "Retry milestones"}</Button>}
         </div>}
-        {!readError && list.length === 0 && <EmptyPanel size="compact" icon={null} title="No milestones yet." body={canWrite ? "Add one to group tasks and see how far along they are." : undefined} />}
+        {!readError && list.length === 0 && <EmptyPanel size="compact" icon={null} title="No milestones yet" body={canWrite ? "Add one to group tasks and see how far along they are." : undefined} />}
         <ul class="ms-list">
           {list.map((m) => {
             const p = milestoneProgress(m, tasks, doneColumn);
             const late = m.status !== "closed" && (p.total === 0 || p.done < p.total) ? -(daysUntil(m.dueDate ?? null, dayString(new Date())) ?? 0) : 0;
             return (
               <li key={m.id}>
-                <button type="button" class="ms-row" onClick={() => go(m.id)}>
+                {/* biome-ignore lint/a11y/noAutofocus: Back goes to the milestone that was left, not to the first. */}
+                <button type="button" class="ms-row" autoFocus={m.id === last.current} onClick={() => go(m.id)}>
                   <span class="ms-main">
                     <span class="ms-name">{m.title}</span>
                     <span class="ms-meta muted">{isDay(m.dueDate) ? `Target ${shortDay(m.dueDate)}` : "No target date"}{late > 0 && <span class="ms-late"> · {late} {late === 1 ? "day" : "days"} late</span>}</span>
@@ -306,6 +310,7 @@ function MilestoneForm({ milestone, missing, tasks, doneColumn, api, canWrite, o
             <label for="ms-title">Title</label>
             <input id="ms-title" class="inp" value={title} maxLength={120} readOnly={fieldsLocked} placeholder="Release 1.4" ref={milestone || missing ? undefined : focusOnMount}
               onInput={(e) => edit({ title: e.currentTarget.value })} onCompositionStart={() => startComposition("title")}
+              onKeyDown={(e) => { if (e.key !== "Enter" || e.isComposing || e.keyCode === 229) return; e.preventDefault(); if (!e.repeat && ready) void save(); }}
               onCompositionEnd={(e) => finishComposition("title", e.currentTarget.value)} />
             <span class="k">Target date</span>
             <div class="due-row">
@@ -346,7 +351,7 @@ function MilestoneForm({ milestone, missing, tasks, doneColumn, api, canWrite, o
           {milestone && (
             <div class="blockers">
               <div class="cap">Tasks on this board · {mine.length}</div>
-              {mine.length === 0 && <EmptyPanel size="compact" icon={null} title="No task on this board counts towards it yet." body="Set the milestone in a task to add it." />}
+              {mine.length === 0 && <EmptyPanel size="compact" icon={null} title="No task on this board counts towards it yet" body="Set the milestone in a task to add it." />}
               <ul class="ms-tasks">{mine.map((t) => (
                 <li key={t.id}><button type="button" class={`ms-task${t.column === doneColumn ? " done" : ""}`}
                   disabled={saving || !!confirmDelete || !!discard} onClick={() => openLinked(t)}>{t.title}</button></li>

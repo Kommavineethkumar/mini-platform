@@ -5,7 +5,7 @@ import { PAGE_CHANGED } from "../core/net";
 import { KINDS, kindOfAll } from "../core/plays";
 import type { Post, Site } from "../core/types";
 import { openAddress } from "../api";
-import { Filter, has, LONG } from "./Filter";
+import { Filter, focusFilter, has, LONG } from "./Filter";
 import { Rhythm } from "./marks";
 import { MoreMenu } from "./Menu";
 import { keyOf, type Reading } from "./params";
@@ -50,7 +50,7 @@ export function SitesTab({ store, state, onSite }: { store: Store; state: State;
           ))}
         </ul>
       </Rows>
-      {!sites.length && <div class="end blank" role="status"><p class="end-title">No site matches</p><Button onClick={() => setQuery("")}>Clear search</Button></div>}
+      {!sites.length && <div class="end blank" role="status"><p class="end-title">No site matches</p><Button onClick={() => { focusFilter(); setQuery(""); }}>Clear search</Button></div>}
     </>
   );
 }
@@ -77,6 +77,7 @@ export function SitePage({ store, state, site, reading, onOpen, onBack }: { stor
         <span class="grow" />
         <MoreMenu label="Site options" text="Site options">{(close) => <>
           <MenuItem icon="refresh" onClick={() => { close(); void store.checkSite(site); }}>Look for new posts</MenuItem>
+          <MenuItem icon="check" disabled={!posts?.some((p) => !p.readAt)} onClick={() => { close(); void store.markAll(posts); }}>Mark all as read</MenuItem>
           <MenuItem icon="globe" onClick={() => { close(); void openAddress(site.home); }}>Open the site</MenuItem>
           <MenuItem icon="edit" onClick={() => { close(); setRenaming(true); }}>Rename</MenuItem>
           <MenuItem icon="filter" onClick={() => { close(); store.go({ at: "words", siteId: site.id }); }}>Choose posts by words</MenuItem>

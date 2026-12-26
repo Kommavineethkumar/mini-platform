@@ -10,8 +10,8 @@ asked for once, whoever asked to be told is told, and, if somebody wants that, a
 ## What a person sees
 
 - **"Watch with the team…"** in the Browser's More menu, in the group with "Add to team reading list…". The dialog has the name, the address as the
-  team gets it, what anyone sees on the page now, "Tell when (optional)", how often, and "Add a task to the Board when that happens".
-  One press adds it. "Tell when" takes the sentences the page watcher reads by itself, like "when it says “In stock”". One that needs an
+  team gets it, what anyone sees on the page now, "What should Mini look for?", how often, and "Add a task to the Board when that happens".
+  One press adds it. "What should Mini look for?" takes the sentences the page watcher reads by itself, like "when it says “In stock”". One that needs an
   AI service is refused: it would use the service of whoever's computer is on.
 - **"Watched pages"** on the Team side of Read later: what changed last, whose computer looked and when, and who is told. A row has
   one button, "Tell me too", until the person is told. Check now, Edit, Stop telling me and Remove for everyone are behind its More.
@@ -93,5 +93,5 @@ round, several computers), `teamWatches.test.ts` (menu, dialog and list), `teamW
 ## Not done
 
 - Telling people without Mini open. Nothing runs outside their computers.
-- Watching a page behind a sign-in for a team.
+- Watching a page behind a sign-in for a team. [watch-signed-in.md](watch-signed-in.md) is for one person, on purpose.
 - Finding out by itself that somebody left, to take their name off the row.

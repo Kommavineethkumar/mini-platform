@@ -545,7 +545,7 @@ export function AuthDialog({ prompt, pageUrl }: { prompt: AuthPrompt; pageUrl?: 
       <Field label="User name" value={user} onInput={setUser} autoFocus onEnter={() => user && void send(false)} />
       <Field label="Password" type="password" value={pass} onInput={setPass} onEnter={() => user && void send(false)} hint={`Sent only to ${what}. The Browser doesn't keep it.`} />
       {/* Vault asks the person to approve this use and waits for the answer: say so while it does. */}
-      <div role="status" aria-live="polite">{(vaultWait || vaultLooking) && <div class="muted" style={{ fontSize: "var(--fs-sm)", marginTop: "var(--sp-15)" }}>{vaultWait ? VAULT_WAITING : VAULT_LOOKING}</div>}</div>
+      <div role="status" aria-live="polite" class="br-dialog-status">{(vaultWait || vaultLooking) && <div class="muted" style={{ fontSize: "var(--fs-sm)", marginTop: "var(--sp-15)" }}>{vaultWait ? VAULT_WAITING : VAULT_LOOKING}</div>}</div>
       {msg && <div role="status" style={{ fontSize: "var(--fs-sm)", color: "var(--danger-ink)", marginTop: "var(--sp-15)" }}>{msg}</div>}
     </Dialog>
   );

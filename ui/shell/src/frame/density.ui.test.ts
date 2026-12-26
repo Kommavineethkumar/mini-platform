@@ -1,44 +1,19 @@
 // The shell's own CSS on phones, tablets and touch screens: finger-sized targets from the kit's density tokens (NU4),
 // safe areas, the dynamic viewport and the keyboard inset (NU5), and type that follows --text-scale with controls that grow
 // instead of clipping (NU8). Target sizes are worked out from the CSS with the kit's own fine and coarse token values.
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { parseCssRules as rules, walkFiles } from "../testCss";
 
 const SRC = join(dirname(fileURLToPath(import.meta.url)), "..");
 const KIT = join(SRC, "..", "..", "kit", "src");
 const read = (rel: string) => readFileSync(join(SRC, rel), "utf8");
-const walk = (dir: string, out: string[] = []): string[] => {
-  for (const n of readdirSync(dir)) { const p = join(dir, n); if (statSync(p).isDirectory()) walk(p, out); else if (n.endsWith(".css")) out.push(p); }
-  return out;
-};
-const CSS = walk(SRC).map((f) => ({ file: relative(SRC, f).replace(/\\/g, "/"), text: readFileSync(f, "utf8") }));
-
-interface Rule { at: string[]; selector: string; decls: Map<string, string> }
-/** Every style rule, with the at-rules around it; a later declaration of a property wins. */
-function rules(css: string): Rule[] {
-  const src = css.replace(/\/\*[\s\S]*?\*\//g, "");
-  const out: Rule[] = [];
-  const walkRules = (from: number, to: number, at: string[]) => {
-    for (let i = from; i < to;) {
-      const open = src.indexOf("{", i);
-      if (open < 0 || open >= to) return;
-      let depth = 0, close = open;
-      for (; close < to; close++) { if (src[close] === "{") depth++; else if (src[close] === "}" && --depth === 0) break; }
-      const prelude = src.slice(i, open).trim();
-      if (prelude.startsWith("@")) { if (!prelude.startsWith("@keyframes")) walkRules(open + 1, close, [...at, prelude]); }
-      else {
-        const decls = new Map<string, string>();
-        for (const d of src.slice(open + 1, close).split(";")) { const c = d.indexOf(":"); if (c > 0) decls.set(d.slice(0, c).trim(), d.slice(c + 1).trim()); }
-        out.push({ at, selector: prelude.replace(/\s+/g, " "), decls });
-      }
-      i = close + 1;
-    }
-  };
-  walkRules(0, src.length, []);
-  return out;
-}
+const CSS = walkFiles(SRC, (n) => n.endsWith(".css")).map((f) => ({
+  file: relative(SRC, f).replace(/\\/g, "/"),
+  text: readFileSync(f, "utf8"),
+}));
 const RULES = new Map(CSS.map(({ file, text }) => [file, rules(text)]));
 /** The declarations of every top-level rule with exactly this selector in a file, in cascade order. */
 function decls(file: string, selector: string): Map<string, string> {
@@ -150,6 +125,15 @@ describe("safe areas and the viewport (NU5)", () => {
     expect(decls("styles.css", ".lightbox img").get("max-height")).toContain("var(--vvh)");
   });
 
+  it("leaves a dialog's height to the kit, which ends it inside its pane and above the keyboard: a page's own limit once put Save below the window", () => {
+    const own = [...RULES].flatMap(([file, rules]) => rules.filter((r) => /\.mini-dialog$/.test(r.selector) && r.decls.has("max-height")).map((r) => `${file}: ${r.selector}`));
+    expect(own).toEqual([]);
+    for (const r of tokens.filter((r) => r.selector === ".mini-dialog" && r.decls.has("max-height"))) {
+      expect(r.decls.get("max-height")).toContain("calc(100 * var(--dvh) - var(--dlg-top) - 12px - var(--bottom-inset))");
+      expect(r.decls.get("max-height")).toContain("calc(100% - var(--dlg-top) - 12px - var(--bottom-inset))");
+    }
+  });
+
   it("starts measuring the keyboard before the first paint", () => {
     const main = read("main.tsx");
     expect(main.indexOf("installViewport();")).toBeGreaterThan(0);
@@ -171,11 +155,7 @@ describe("text size in the shell (NU8)", () => {
   });
 
   it("writes inline type sizes on the scale too: tokens, or textPx() off it", () => {
-    const tsx = (dir: string, out: string[] = []): string[] => {
-      for (const n of readdirSync(dir)) { const p = join(dir, n); if (statSync(p).isDirectory()) tsx(p, out); else if (n.endsWith(".tsx") && !/\.test\./.test(n)) out.push(p); }
-      return out;
-    };
-    const fixed = tsx(SRC).flatMap((f) => [...readFileSync(f, "utf8").matchAll(/fontSize:\s*[^,}\n]*?\b\d+(?:\.\d+)?\b(?!px \* var)/g)]
+    const fixed = walkFiles(SRC, (n) => n.endsWith(".tsx") && !/\.test\./.test(n)).flatMap((f) => [...readFileSync(f, "utf8").matchAll(/fontSize:\s*[^,}\n]*?\b\d+(?:\.\d+)?\b(?!px \* var)/g)]
       .filter((m) => !/var\(--fs-|textPx\(/.test(m[0])).map((m) => `${relative(SRC, f)}: ${m[0]}`));
     expect(fixed).toEqual([]);
   });

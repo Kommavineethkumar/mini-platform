@@ -3,6 +3,7 @@
 // while it is empty.
 import type { RefObject } from "preact";
 import { useEffect } from "preact/hooks";
+import { focusOwed } from "./focusBack";
 
 /** Whether view params ask for the app's first step. */
 export const asksFirstStep = (params: unknown): boolean => !!params && typeof params === "object" && (params as { startWith?: unknown }).startWith === "first";
@@ -15,7 +16,7 @@ export const asksFirstStep = (params: unknown): boolean => !!params && typeof pa
  */
 export function useFirstField(box: RefObject<HTMLElement>, asked = 0): void {
   useEffect(() => {
-    const free = () => (!document.activeElement || document.activeElement === document.body) && !document.querySelector("[aria-modal=true]");
+    const free = () => !focusOwed() && (!document.activeElement || document.activeElement === document.body) && !document.querySelector("[aria-modal=true]");
     const take = () => box.current?.querySelector<HTMLElement>("input:not([type=hidden]):not(:disabled),textarea:not(:disabled)")?.focus({ preventScroll: true });
     if (asked > 0 || (document.hasFocus() && free())) take();
     const come = () => { if (free()) take(); };

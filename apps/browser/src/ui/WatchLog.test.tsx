@@ -7,12 +7,12 @@ import type { LogState, PageLog } from "../watch/log/core";
 import { LOG_KV, type LogCtx } from "../watch/log/log";
 
 const opened: unknown[] = [];
-vi.mock("../mini", () => ({ mini: { ui: { openView: (v: unknown) => { opened.push(v); } } } }));
+vi.mock("../mini", () => ({ mini: { context: { workspace: "ws-a" }, ui: { openView: (v: unknown) => { opened.push(v); } } } }));
 const { WatchLog } = await import("./WatchLog");
 
 const watch = { id: "w_1", url: "https://fx.example/usd", title: "Dollar to rupee", rule: { kind: "change" }, once: false } as Watch;
 const AT = Date.UTC(2026, 11, 24, 11, 28);
-let root: HTMLElement, kv: Map<string, unknown>, sent: { action: string; input: any }[], answers: Record<string, (input: any) => unknown>;
+let root: HTMLElement, kv: Map<string, unknown>, sent: { action: string; input: unknown }[], answers: Record<string, (input: any) => unknown>;
 const ctx: LogCtx = {
   async cap(capability, op, a: any = {}) {
     if (capability !== "storage.kv") return {};
@@ -69,6 +69,34 @@ describe("starting a log", () => {
     await act(async () => { all(".wl-row")[0]?.click(); });
     await settle();
     expect((kv.get(LOG_KV.log("w_1")) as PageLog).to).toEqual({ kind: "note", id: "n_1", title: "Money", heading: "Dollar to rupee" });
+  });
+  it("asks for a folder where the workspace has none, and starts by itself once it is there", async () => {
+    const none = () => ({ path: "", why: "noFolder", words: "This workspace has no folder to save in yet." });
+    answers["tables.create.v1"] = none; answers["tables.files.v1"] = () => ({ files: [], why: "noFolder" });
+    const back = async () => { await act(async () => { window.dispatchEvent(new Event("focus")); }); await settle(); };
+    await show(); await press("Start a log"); await press("A table you have…");
+    expect(document.querySelector(".wl-said")?.textContent).toBe("This workspace has no folder yet. Start a new table to set one up.");
+    await act(async () => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+    await press("Start a log"); await press("New table");
+    expect(root.querySelector('[role="alert"]')?.textContent).toBe("This workspace has no folder to save in yet.");
+    const tries = () => sent.filter((s) => s.action === "tables.create.v1").length;
+    await back();
+    expect(tries()).toBe(1); // not before they said that they want one
+    await press("Set up a folder");
+    expect(opened).toEqual([{ app: "core", view: "settings", params: { section: "workspaces", edit: "ws-a", focus: "folder", n: expect.any(Number) } }]);
+    await back();
+    expect([tries(), !!named("Set up a folder")]).toEqual([2, true]); // back without one
+    answers["tables.create.v1"] = () => ({ path: "Dollar to rupee.csv" });
+    await back(); await back();
+    expect([tries(), root.querySelector('[role="alert"]')]).toEqual([3, null]);
+    expect(root.textContent).toContain("Dollar to rupee.csv, nothing written yet.");
+  });
+  it("goes into a note instead when they would rather not set up a folder", async () => {
+    answers["tables.create.v1"] = () => ({ path: "", why: "noFolder", words: "This workspace has no folder to save in yet." });
+    answers["notes.create.v1"] = () => ({ id: "n_9" });
+    await show(); await press("Start a log"); await press("New table");
+    await press("Another place for this log"); await press("New note");
+    expect([(kv.get(LOG_KV.log("w_1")) as PageLog).to, !!named("Set up a folder")]).toEqual([{ kind: "note", id: "n_9", title: "Dollar to rupee" }, false]);
   });
   it("says why it could not start, and leaves it to start again", async () => {
     answers["tables.create.v1"] = () => { throw Object.assign(new Error("x"), { code: "not_found" }); };

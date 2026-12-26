@@ -25,11 +25,11 @@ pub fn check_provider(policy: &Value, kind: &str, has_key: bool) -> MiniResult<(
     let models = &policy["models"];
     if let Some(list) = models["allowedProviders"].as_array().filter(|l| !l.is_empty()) {
         if !list.iter().any(|k| k.as_str() == Some(kind)) {
-            return Err(denied(format!("Your organization doesn't allow {kind} models here. Pick another provider in Settings > Models."), "models.allowedProviders"));
+            return Err(denied(format!("Your organisation doesn't allow {kind} models here. Pick another provider in Settings › Agent › Models."), "models.allowedProviders"));
         }
     }
     if models["allowOwnKeys"].as_bool() == Some(false) && has_key {
-        return Err(denied("Your organization doesn't allow models that use your own API keys here. Use a local model, or ask an admin.".into(), "models.allowOwnKeys"));
+        return Err(denied("Your organisation doesn't allow models that use your own API keys here. Use a local model, or ask an admin.".into(), "models.allowOwnKeys"));
     }
     Ok(())
 }
@@ -48,7 +48,7 @@ pub fn check_use(policy: &Value, p: &Provider, model: &str) -> MiniResult<()> {
         if let Some(list) = policy["gatewayAllowedModels"].as_array().filter(|l| !l.is_empty()) {
             let bare = model.split_once('/').map(|(_, m)| m).unwrap_or(model);
             if !list.iter().any(|m| m.as_str().is_some_and(|m| m == model || m == bare)) {
-                return Err(denied(format!("Your organization's gateway doesn't offer {model}. Pick one of its models in Settings > Models."), "models.gatewayAllowedModels"));
+                return Err(denied(format!("Your organisation's gateway doesn't offer {model}. Pick one of its models in Settings › Agent › Models."), "models.gatewayAllowedModels"));
             }
         }
     }
@@ -78,7 +78,7 @@ pub fn block_secrets(policy: &Value) -> bool {
     policy["data"]["blockSecretsInPrompts"].as_bool() == Some(true)
 }
 
-pub const SECRET_MARK: &str = "[removed: looks like a secret, blocked by your organization's policy]";
+pub const SECRET_MARK: &str = "[removed: looks like a secret, blocked by your organisation's policy]";
 
 fn is_sep(c: char) -> bool {
     c.is_whitespace() || matches!(c, '"' | '\'' | '`' | ',' | ';' | '(' | ')' | '[' | ']' | '{' | '}' | '<' | '>')
@@ -302,7 +302,7 @@ impl RunTokens {
     pub fn remaining(&self, run: &str, limit: u64) -> MiniResult<u64> {
         let used = self.0.lock().unwrap().get(run).copied().unwrap_or(0);
         if used >= limit {
-            return Err(denied(format!("This run reached your organization's limit of {limit} tokens. Start a new task to continue."), "models.maxTokensPerRun"));
+            return Err(denied(format!("This run reached your organisation's limit of {limit} tokens. Start a new task to continue."), "models.maxTokensPerRun"));
         }
         Ok(limit - used)
     }

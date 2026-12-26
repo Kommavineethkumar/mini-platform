@@ -92,7 +92,7 @@ export function FailedNote({ failed, engineName, offerBuiltIn, onRetry, onBuiltI
   return (
     <PageNote icon="warn" title={engineName ? `${engineName} could not open this page` : "This page didn't open"}
       action={{ label: "Try again", run: onRetry }} secondary={offerBuiltIn ? { label: "Open in Built-in", run: onBuiltIn } : undefined}>
-      {failed}{offerBuiltIn ? " Settings › Browser engine can switch every tab back to Built-in." : ""}
+      {failed}{offerBuiltIn ? " Settings › Advanced › Browser engine can switch every tab back to Built-in." : ""}
     </PageNote>
   );
 }

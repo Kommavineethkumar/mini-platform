@@ -277,7 +277,7 @@ the installed copy stays and the history says why.
 <!-- sdk:begin type:CapabilityRequest -->
 | Field | Type | Notes |
 | --- | --- | --- |
-| `id` | `"storage.kv" \| "storage.docs" \| "storage.person" \| "host.fs" \| "host.git" \| "host.pty" \| "host.process" \| "net.fetch" \| "host.webview" \| "vault" \| "model" \| "condense" \| "actions.invoke" \| "notify" \| "portal.api" \| "shell.views" \| "activity.read" \| "browser.data" \| "schedule" \| "speech" \| "device.microphone" \| "shell.sidebar" \| "host.service" \| "host.metrics" \| "system.read" \| "collab.messages" \| "channels.read" \| "channels.send" \| "host.desktop" \| "skills.write" \| "shell.launcher" \| "web.pdf" \| "net.listen"` | One of the capability ids. |
+| `id` | `"storage.kv" \| "storage.docs" \| "storage.person" \| "host.fs" \| "host.git" \| "host.pty" \| "host.process" \| "net.fetch" \| "host.webview" \| "vault" \| "model" \| "condense" \| "actions.invoke" \| "notify" \| "portal.api" \| "shell.views" \| "activity.read" \| "browser.data" \| "schedule" \| "speech" \| "device.microphone" \| "shell.sidebar" \| "host.service" \| "host.metrics" \| "system.read" \| "collab.messages" \| "channels.read" \| "channels.send" \| "host.desktop" \| "skills.write" \| "shell.launcher" \| "shell.settings" \| "web.pdf" \| "net.listen" \| "web.data"` | One of the capability ids. |
 | `reason?` | `string` | Plain words for the install review. |
 <!-- sdk:end -->
 
@@ -290,6 +290,7 @@ the installed copy stays and the history says why.
 | `host.pty` | none | Install review |
 | `host.process` | `commands`: exact command names allowed | Install review |
 | `net.fetch` | `hosts`: `example.com`, `*.example.com`, `127.0.0.1`; `askLocal`: `true` asks the person about other addresses on their own network | Install review |
+| `web.data` | none | Install review, then once for each source |
 | `host.webview` | none (desktop only) | Install review |
 | `host.service` | `commands`: names on `PATH`, absolute paths or `${dataDir}/...` | Install review |
 | `vault` | none | Install review, then a request on every use |
@@ -300,6 +301,7 @@ the installed copy stays and the history says why.
 | `shell.sidebar` | none | Automatically once declared |
 | `shell.views` | none | Install review: lets the app open other apps' views |
 | `shell.launcher` | none | Install review: lets the app read and change the person's launcher |
+| `shell.settings` | none | First-party apps |
 | `activity.read` | none | Install review |
 | `device.microphone` | none | Install review |
 | `portal.api` | none | First-party Portal and Team board apps, or by admin rule |
@@ -336,7 +338,7 @@ Settings are per-person options that Mini shows in the app's settings page and t
 
 A value of the wrong type, a number outside its range, a `json` value over 64 KB, or a key you did not declare, is refused. See [Storage and settings](storage-and-settings.md).
 
-The box for a `json` setting and the range beside a number (`2 to 60`) show once the person turns on "JSON and number ranges in app settings" in Settings, Labs. The host checks both either way. A Mini from before these existed installs the app too, but does not check a number's range or the size of a `json` value, so keep reading settings carefully.
+The box for a `json` setting and the range beside a number (`2 to 60`) show once the person turns on "JSON and number ranges in app settings" in Settings › Advanced › Labs. The host checks both either way. A Mini from before these existed installs the app too, but does not check a number's range or the size of a `json` value, so keep reading settings carefully.
 
 ## orgSettings
 
@@ -414,7 +416,7 @@ The box for a `json` setting and the range beside a number (`2 to 60`) show once
 
 ## intro (Labs: First look)
 
-**Labs, off by default.** An app can introduce itself, or what changed, with a short note that each person sees once, the first time they open each new version: a small blue card over the app's pane with a badge, a bold title, one line of text and **Got it**. People see it only with **Labs › First look** turned on (Builder's `labsFirstLook` setting, also in Settings › Labs); with it off nothing is drawn and the field is ignored.
+**Labs, off by default.** An app can introduce itself, or what changed, with a short note that each person sees once, the first time they open each new version: a small blue card over the app's pane with a badge, a bold title, one line of text and **Got it**. People see it only with **Labs › First look** turned on (Builder's `labsFirstLook` setting, also in Settings › Advanced › Labs); with it off nothing is drawn and the field is ignored.
 
 ```json
 "intro": {

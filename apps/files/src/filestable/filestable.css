@@ -76,6 +76,7 @@ td > .ft-cell.out { text-decoration: line-through; }
 .ft-pages { display: flex; flex: none; align-items: center; justify-content: center; gap: var(--sp-1); color: var(--muted); font-size: var(--fs-sm); }
 
 .ft-card { display: grid; flex: none; gap: var(--sp-2); margin: var(--sp-3); padding: var(--sp-3); border-radius: var(--r-lg); background: var(--raised); box-shadow: var(--card-shadow); }
+@media (forced-colors: active) { .ft-source.text, .ft-card { border: 1px solid CanvasText; } }
 .ft-alts, .ft-offers { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-15); min-width: 0; margin: 0; padding: 0; border: 0; color: var(--muted); font-size: var(--fs-sm); }
 .ft-alts > .chip, .ft-offers > .chip { max-width: 100%; overflow: hidden; font-variant-numeric: tabular-nums; text-overflow: ellipsis; }
 .ft-cardfoot { display: flex; justify-content: flex-end; gap: var(--sp-2); }

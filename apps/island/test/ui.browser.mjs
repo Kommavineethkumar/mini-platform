@@ -19,7 +19,7 @@ try {
       window.messages = [];
       window.addEventListener('message', (e) => {
         const m = e.data;
-        if (!m || m.mini !== 1) return;
+        if (m?.mini !== 1) return;
         window.messages.push(m);
         if (m.type === 'hello') e.source.postMessage({ mini: 1, type: 'init', hostUrl: location.origin, token: 'tok_0123456789abcdef', app: { id: 'dev.mini.island', version: '1.0.0' }, view: { id: view, instance: 'test', slot: view === 'bar' ? 'topbar-island' : 'pane' }, context: { workspace: 'local:test' }, theme: 'light', settings: {} }, '*');
         if (view === 'bar' && m.type === 'link.hello' && m.role === 'consumer') e.source.postMessage({ mini: 1, type: 'link.status', link: 'voice.session', state: 'up' }, '*');

@@ -1,12 +1,13 @@
 // What the person put in the menu bar popover (and so the notch island): placed widgets, pinned quick actions, and the apps whose
 // activities or status items they hid there. One core setting, saved the way the top bar saves its choices. The glance relay
 // (glanceBoot.ts) turns this into what is drawn; nothing here draws.
+import * as MINI from "@mini/types/appIds";
 import { computed, signal } from "@preact/signals";
 import type { Manifest } from "@mini/types";
 import { supportsPlacement } from "@mini/types";
 import { api } from "../api/client";
 import { GLANCE_ACTIONS_MAX, GLANCE_WIDGETS_MAX } from "./glanceModel";
-import { appById, eventTaps, readSetting, failToast, toast } from "./store";
+import { appById, eventTaps, readSetting, failToast } from "./store";
 
 export const MENUBAR_KEY = "menubar.surface";
 
@@ -30,9 +31,9 @@ export const EMPTY_MENUBAR: MenubarPrefs = { widgets: [], actions: [], hideActiv
  * next event, the focus timer and my tasks. In the order they are drawn.
  */
 export const MENUBAR_DEFAULT_WIDGETS: readonly MenubarWidgetRef[] = [
-  { app: "dev.mini.schedule", widget: "next" },
-  { app: "dev.mini.focus", widget: "active" },
-  { app: "dev.mini.teamboard", widget: "my-open" },
+  { app: MINI.schedule, widget: "next" },
+  { app: MINI.focus, widget: "active" },
+  { app: MINI.teamboard, widget: "my-open" },
 ];
 const HIDDEN_MAX = 200;
 const ID_MAX = 200;

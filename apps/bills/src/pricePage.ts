@@ -3,7 +3,7 @@
 // The page is compared with itself: the plan the person has, at the price it had then, against the same plan now. What they really pay
 // may differ from the page (an older price, tax, another country), so the page never says what the bill costs. Nothing here changes a
 // bill; it only says that there is something to decide. A wrong match is worse than none, so whatever is not certain counts as not found.
-import { currencyOf, isCurrency } from "./currencies";
+import { currencyOf, isCurrency } from "@mini/types/currencies";
 import { isDay, type Unit } from "./days";
 
 /** One price a page shows, as the Browser reads it (docs/design/shop-prices.md, "Plans"). The words are the page's own: they are shown as text and never followed. */
@@ -74,8 +74,20 @@ export function pageAddress(raw: string): { url: string } | { help: string } {
   const url = `https://${host}${u.pathname}${kept.length ? `?${kept.join("&")}` : ""}`;
   return url.length > URL_MAX ? { help: "That address is too long to keep." } : { url };
 }
+const NUMBERED = /\d(?:[-_.]?\d){7,}/;
+/** The page a bill was added from, only to open it again: any web address, without a password, a session, a long number or tracking in it. Null when it is none. */
+export function webPage(raw: unknown): string | null {
+  let u: URL;
+  try { u = new URL(typeof raw === "string" ? raw.trim() : ""); } catch { return null; }
+  if (!/^https?:$/.test(u.protocol) || !u.hostname || u.username || u.password) return null;
+  const kept = u.search.replace(/^\?/, "").split("&").filter((part) => { const name = part.split("=")[0] ?? ""; return part && !PRIVATE.test(name) && !TRACKING.test(name); });
+  // A long number is an account, a customer or an order: the address ends before it.
+  const steps = u.pathname.split("/"), at = steps.findIndex((s) => NUMBERED.test(s)), path = at < 0 ? u.pathname : `${steps.slice(0, at).join("/")}/`, asks = at < 0 ? kept.filter((part) => !NUMBERED.test(part)) : [];
+  const url = `${u.origin}${path}${asks.length ? `?${asks.join("&")}` : ""}`;
+  return url.length > URL_MAX ? null : url;
+}
 /** "music.example", as a person names a site. */
-export const siteOf = (url: string): string => url.replace(/^https:\/\//, "").replace(/[/?].*$/, "").replace(/^www\./, "");
+export const siteOf = (url: string): string => url.replace(/^https?:\/\//, "").replace(/[/?].*$/, "").replace(/^www\./, "");
 
 // ---------------------------------------------------------------- what is stored
 
@@ -124,10 +136,11 @@ const real = (prices: readonly PlanPrice[]): PlanPrice[] => {
 export const priceKey = (p: PlanPrice): string => [named(p), p.currency, rhythm(p), p.amount, p.tax ?? ""].join("|");
 
 /** A bare "$" is most likely the dollar the person pays in; without one it stays the US dollar the Browser took it for. */
-const asPaid = (prices: readonly PlanPrice[], code: string): PlanPrice[] => {
+export function inTheirs<P extends { currency: string; guessed?: true }>(p: P, code: string): P {
   const theirs = currencyOf(code);
-  return prices.map((p) => (p.guessed && p.currency !== code && theirs.symbol.endsWith("$") && theirs.digits === currencyOf(p.currency).digits ? { ...p, currency: code } : p));
-};
+  return p.guessed && p.currency !== code && theirs.symbol.endsWith("$") && theirs.digits === currencyOf(p.currency).digits ? { ...p, currency: code } : p;
+}
+const asPaid = (prices: readonly PlanPrice[], code: string): PlanPrice[] => prices.map((p) => inTheirs(p, code));
 const sameName = (mine: PlanPrice, prices: readonly PlanPrice[]): PlanPrice[] => prices.filter((p) => samePlace(p, mine) && named(p) === named(mine));
 const besideOf = (mine: PlanPrice, prices: readonly PlanPrice[]): Pick<PricePage, "beside"> => {
   const beside = [...new Set(sameName(mine, prices).map((p) => p.amount))].filter((a) => a !== mine.amount).slice(0, BESIDE_MAX);

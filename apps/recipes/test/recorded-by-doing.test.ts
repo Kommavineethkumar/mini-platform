@@ -41,7 +41,7 @@ describe("a recipe recorded by doing", () => {
     // Ask mode: the email is not sent; the run says why instead of reporting ok.
     expect(out.status).toBe("partial");
     expect(out.steps.map((s) => s.status)).toEqual(["ok", "ok", "skipped"]);
-    expect(out.steps[2]?.error).toBe("external steps need Full mode");
+    expect(out.steps[2]?.error).toBe("a step that sends something out needs “Run every step”");
   });
 
   it("a second recording with the same name is a new recipe, never a replacement", async () => {

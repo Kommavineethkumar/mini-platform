@@ -162,12 +162,14 @@ pub struct WindowInit<'a> {
 #[allow(clippy::too_many_arguments)]
 pub fn shell_init_script_for(win: &WindowInit<'_>, token: &str, host_url: &str, platform: &str, dev: bool, ipc_nonce: &str, vibrant: bool, env: &EnvInit<'_>) -> String {
     let mut s = format!(
-        "window.__MINI__ = Object.freeze({{ token: {}, hostUrl: {}, desktop: true, platform: {}, vibrant: {}, windowId: {}, windows: true, stageResize: true, liveCard: true, runtimeId: {}, environment: Object.freeze({{ id: {}, name: {}, kind: {} }}) }});",
+        "window.__MINI__ = Object.freeze({{ token: {}, hostUrl: {}, desktop: true, platform: {}, vibrant: {}, windowId: {}, windows: true, stageResize: true, liveCard: true, pickFolder: {}, runtimeId: {}, environment: Object.freeze({{ id: {}, name: {}, kind: {} }}) }});",
         js_string(token),
         js_string(host_url),
         js_string(platform),
         vibrant,
         js_string(win.window_id),
+        // A folder field offers the system's folder dialog only for a folder of this computer.
+        env.kind == "local",
         js_string(win.runtime_id),
         js_string(env.id),
         js_string(env.name),
@@ -376,6 +378,12 @@ pub fn shell_run_script(key: &str) -> String {
     format!("window.__MINI_SHELL__ && window.__MINI_SHELL__.shellRun && window.__MINI_SHELL__.shellRun({})", js_string(key))
 }
 
+/// The person pressed one of the Browser's own keys while one of its pages had the keyboard (Windows, Linux):
+/// `window.__MINI_SHELL__.browserKey(key)`, which runs it in the Browser view that has the page.
+pub fn browser_key_script(key: &str) -> String {
+    format!("window.__MINI_SHELL__ && window.__MINI_SHELL__.browserKey && window.__MINI_SHELL__.browserKey({})", js_string(key))
+}
+
 /// Tell a Browser page that is already open which run keys the person has moved. `event` is the random name its own script
 /// listens for (`assets/automation/page-peek.js`); it is not the page's message nonce, and what it carries is no secret.
 pub fn page_keys_script(event: &str, keys: &[crate::autostate::PageKey]) -> String {
@@ -547,6 +555,11 @@ pub fn menubar_pictures_script(offered: &[crate::screen_picture::Want]) -> Strin
 /// Hand the menu bar popover one part of what the person picked in the file dialog (`crate::menubar_files::answers`).
 pub fn menubar_files_script(answer: &Value) -> String {
     format!("window.__MINI_SHELL__ && window.__MINI_SHELL__.menubarFiles && window.__MINI_SHELL__.menubarFiles({})", js_json(answer))
+}
+
+/// The answer to `folder.pick`: `window.__MINI_SHELL__.folderPicked({id, path})`, with a null path when the person cancelled.
+pub fn folder_picked_script(id: &str, path: Option<&str>) -> String {
+    format!("window.__MINI_SHELL__ && window.__MINI_SHELL__.folderPicked && window.__MINI_SHELL__.folderPicked({})", js_json(&json!({ "id": id, "path": path })))
 }
 
 /// Hand the menu bar popover the picture it asked for, or why there is none (`crate::screen_picture::answer`).
@@ -1082,7 +1095,7 @@ console.log(JSON.stringify({ src: swept(() => { f.src = "about:blank"; }), srcdo
     #[test]
     fn shell_init_script_sets_the_global_and_gates_the_context_menu() {
         let prod = shell_init_script("msh_abc", "http://127.0.0.1:7410", "macos", false, "nonce123", true);
-        assert!(prod.contains("window.__MINI__ = Object.freeze({ token: \"msh_abc\", hostUrl: \"http://127.0.0.1:7410\", desktop: true, platform: \"macos\", vibrant: true, windowId: \"main\", windows: true, stageResize: true, liveCard: true, runtimeId: \"rt_main\", environment: Object.freeze({ id: \"local\", "));
+        assert!(prod.contains("window.__MINI__ = Object.freeze({ token: \"msh_abc\", hostUrl: \"http://127.0.0.1:7410\", desktop: true, platform: \"macos\", vibrant: true, windowId: \"main\", windows: true, stageResize: true, liveCard: true, pickFolder: true, runtimeId: \"rt_main\", environment: Object.freeze({ id: \"local\", "));
         assert!(prod.contains(", kind: \"local\" }) });"));
         assert!(prod.contains("contextmenu"));
         assert!(prod.contains("mini-vibrant") && prod.contains("\"mini-macos\""));
@@ -1138,6 +1151,9 @@ console.log(JSON.stringify({ src: swept(() => { f.src = "about:blank"; }), srcdo
         assert_eq!(shortcut_script("voice", "down"), "window.__MINI_SHELL__ && window.__MINI_SHELL__.shortcut && window.__MINI_SHELL__.shortcut(\"voice\", \"down\")");
         let r = shortcut_result_script(&json!({"name": "voice", "ok": false, "reason": "taken \u{2028}"}));
         assert!(r.contains("shortcutResult({") && r.contains("\"ok\":false") && !r.contains('\u{2028}'));
+        let folder = folder_picked_script("f_1", Some("/home/o'neil/a \"b\"\u{2028}"));
+        assert!(folder.contains("folderPicked({") && folder.contains(r#"a \"b\""#) && !folder.contains('\u{2028}'), "{folder}");
+        assert!(folder_picked_script("f_1", None).contains("\"path\":null"));
         assert!(global_shortcuts_script(&json!({"supported": false, "reason": "x"})).contains("globalShortcuts({"));
     }
 
@@ -1180,7 +1196,7 @@ console.log(JSON.stringify({ src: swept(() => { f.src = "about:blank"; }), srcdo
     #[test]
     fn pop_out_windows_get_their_own_id_class_and_nonce() {
         let pop = shell_init_script_for(&WindowInit { window_id: "win_2", pop: true, runtime_id: "rt_0a1b2c3d4e" }, "msh_abc", "http://127.0.0.1:7410", "linux", false, "nonce-pop", false, &EnvInit::local());
-        assert!(pop.contains("windowId: \"win_2\", windows: true, stageResize: true, liveCard: true, runtimeId: \"rt_0a1b2c3d4e\", environment: "));
+        assert!(pop.contains("windowId: \"win_2\", windows: true, stageResize: true, liveCard: true, pickFolder: true, runtimeId: \"rt_0a1b2c3d4e\", environment: "));
         assert!(pop.contains("\"mini-desktop\",\"mini-linux\",\"mini-pop\""));
         assert!(pop.contains("\"nonce-pop\"") && pop.contains("msh_abc"));
         let main = shell_init_script("msh_abc", "http://127.0.0.1:7410", "linux", false, "n", false);
@@ -1200,7 +1216,9 @@ console.log(JSON.stringify({ src: swept(() => { f.src = "about:blank"; }), srcdo
         assert!(s.contains("token: \"wtok_remote\""), "{s}");
         assert!(s.contains("hostUrl: \"http://127.0.0.1:53111\""), "{s}");
         assert!(s.contains("environment: Object.freeze({ id: \"env_0123456789ab\", name: \"Studio Mini\", kind: \"remote\" })"), "{s}");
+        assert!(s.contains("pickFolder: false"), "another computer's folders are not in this one's dialog: {s}");
         let local = shell_init_script("msh_abc", "http://127.0.0.1:7410", "linux", false, "n", false);
+        assert!(local.contains("pickFolder: true"), "{local}");
         assert!(local.contains("id: \"local\"") && local.contains("kind: \"local\""), "{local}");
     }
 

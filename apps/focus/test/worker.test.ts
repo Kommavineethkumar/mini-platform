@@ -54,6 +54,24 @@ describe("focus sessions",()=>{
  });
 });
 
+describe("a block that ran out while Mini was closed", () => {
+  it("counts on the day it ended, not on the day Mini was opened again", async () => {
+    vi.useFakeTimers();
+    try {
+      // Friday 5:00 PM, and then nothing until Monday 9:00 AM.
+      vi.setSystemTime(new Date(2026, 5, 5, 17));
+      const c = fake();
+      await worker["focus.session.start.v1"]({ minutes: 50, title: "Spec" }, c);
+      vi.setSystemTime(new Date(2026, 5, 8, 9));
+      expect(await worker["focus.session.status.v1"]({}, c)).toMatchObject({ status: "idle", todayCount: 0, session: { status: "completed" } });
+      const { digests } = await worker["focus.digest.list.v1"]({}, c) as { digests: { completedAt: string; focusedMin: number }[] };
+      expect(digests).toMatchObject([{ completedAt: new Date(2026, 5, 5, 17, 50).toISOString(), focusedMin: 50 }]);
+      const { days } = await worker["focus.session.digest.v1"]({}, c) as { days: { date: string; focusedMinutes: number }[] };
+      expect(days.filter((d) => d.focusedMinutes > 0)).toEqual([{ date: "2026-06-05", completed: 1, focusedMinutes: 50 }]);
+    } finally { vi.useRealTimers(); }
+  });
+});
+
 describe("more time for a block", () => {
   it("counts the added minutes when the block ends, and asks to be woken at the new end", async () => {
     vi.useFakeTimers();
@@ -105,7 +123,7 @@ it("claims an idle Focus session once across concurrent worker callers", async (
     { status: "rejected", reason: expect.objectContaining({ code: "conflict", message: "A focus block is already active" }) },
   ]);
   const winner = results.find(r => r.status === "fulfilled");
-  expect(c.store.get("focus.session")).toEqual((winner?.value as { session: unknown }).session);
+  expect(c.store.get("focus.session")).toEqual((winner?.value as { session: unknown } | undefined)?.session);
   expect(c.notifications).toHaveLength(1);
 });
 

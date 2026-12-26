@@ -108,7 +108,8 @@ export function rowTaker(tools: Tools, tables: readonly TableSpec[], t: TableSpe
       try {
         if (!given || typeof given !== "object" || Array.isArray(given)) throw new Error("This is not a record.");
         const values = { ...given } as Record<string, unknown>;
-        const can = t.fields.filter((f) => f.type !== "file");
+        for (const k of Object.keys(values)) tools.settable(t, k);
+        const can = t.fields.filter((f) => f.type !== "file" && !f.works);
         const extra = Object.keys(values).find((k) => !can.some((f) => f.name === k));
         if (extra !== undefined) throw new Error(`There is no "${tools.text(extra, 40, false)}" on the ${t.many}. A field you can set is one of ${tools.or(can.map((f) => f.name))}.`);
         // `make` looks a link up among the records it is given: only the right one, so many rows do not mean many searches.
@@ -208,7 +209,7 @@ export function cellReader(tools: Tools, columns: ReturnType<typeof columnReader
   /** How sure it is that a column belongs to a field, 0 when it cannot. */
   const score = (t: TableSpec, f: TableField, c: SheetColumn): number => Math.max(scoreAs(f.name, t, f, c), f.label ? scoreAs(f.label, t, f, c) : 0);
   const scoreAs = (name: string, t: TableSpec, f: TableField, c: SheetColumn): number => {
-    if (f.type === "file") return 0;
+    if (f.type === "file" || f.works) return 0;
     const a = bare(name);
     const b = bare(c.header);
     let n = 0;
@@ -229,7 +230,9 @@ export function cellReader(tools: Tools, columns: ReturnType<typeof columnReader
   /** The first guess, best matches first; each column goes to one field, and each field gets one. */
   const guess = (t: TableSpec, cols: readonly SheetColumn[]): (string | null)[] => {
     const out: (string | null)[] = cols.map(() => null);
-    const pairs = cols.flatMap((c, i) => t.fields.map((f) => ({ i, f, n: score(t, f, c) }))).filter((p) => p.n > 0).sort((a, b) => b.n - a.n || a.i - b.i);
+    // A column that a field here works out by itself, as in a file this app saved: it goes nowhere, not to another field like it.
+    const sum = (c: SheetColumn) => t.fields.some((f) => f.works && [f.name, f.label ?? f.name].some((n) => bare(n) === bare(c.header)));
+    const pairs = cols.flatMap((c, i) => (sum(c) ? [] : t.fields).map((f) => ({ i, f, n: score(t, f, c) }))).filter((p) => p.n > 0).sort((a, b) => b.n - a.n || a.i - b.i);
     const used = new Set<string>();
     for (const p of pairs) {
       if (out[p.i] || used.has(p.f.name)) continue;
@@ -239,7 +242,7 @@ export function cellReader(tools: Tools, columns: ReturnType<typeof columnReader
     // One column of dates and one field for a date: they belong together, whatever they are called.
     for (const kind of ["date", "email"] as const) {
       const from = cols.flatMap((c, i) => (out[i] === null && (c.type === kind || (kind === "date" && c.type === "datetime")) ? [i] : []));
-      const to = t.fields.filter((f) => !used.has(f.name) && (f.type === kind || (kind === "date" && f.type === "datetime")));
+      const to = t.fields.filter((f) => !used.has(f.name) && !f.works && (f.type === kind || (kind === "date" && f.type === "datetime")));
       if (from.length === 1 && to.length === 1) out[from[0] ?? 0] = to[0]?.name ?? null;
     }
     const title = t.fields.find((f) => f.name === t.title);
@@ -346,7 +349,10 @@ export function recordWriter(tools: Tools, kind: string) {
     };
     const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
     const lines = [t.fields.map((f) => cell(capital(tools.say(f)))).join(",")];
-    for (const r of rowsOf(t.name)) lines.push(t.fields.map((f) => cell(r[f.name], f)).join(","));
+    for (const kept of rowsOf(t.name)) {
+      const r = tools.work(t, kept);
+      lines.push(t.fields.map((f) => cell(r[f.name], f)).join(","));
+    }
     return `\ufeff${lines.join("\r\n")}\r\n`;
   };
 
@@ -383,6 +389,7 @@ export function recordWriter(tools: Tools, kind: string) {
         }
         const fields: Record<string, unknown> = {};
         for (const f of t.fields) {
+          if (f.works) continue;
           fields[f.name] = tools.empty(f);
           const given = r[f.name];
           if (tools.blank(given)) continue;

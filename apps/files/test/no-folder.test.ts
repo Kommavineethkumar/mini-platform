@@ -68,7 +68,7 @@ describe("noFolderView", () => {
 });
 
 describe("chooseFolderTarget", () => {
-  it("opens Settings › Workspaces on this workspace's folder field, once per press", () => {
+  it("opens Settings › Accounts › Workspaces on this workspace's folder field, once per press", () => {
     expect(chooseFolderTarget("local:ws_1", 7)).toEqual({ app: "core", view: "settings", params: { section: "workspaces", edit: "local:ws_1", focus: "folder", n: 7 } });
   });
 });

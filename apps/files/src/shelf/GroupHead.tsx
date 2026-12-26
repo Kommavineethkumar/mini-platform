@@ -11,7 +11,7 @@ export function GroupHead({ group, open, fixed, fresh, change, onFold, onRename,
       <Icon name={open ? "down" : "right"} size={12} /><strong title={group.name}>{group.name}</strong><span class="shelf-count">{group.files.length}</span>
       {!open && fresh > 0 && <span class="shelf-mark"><i aria-hidden="true" />{fresh} new</span>}
     </button>
-    {change && <MoreMenu label={`More for the group ${group.name}`} menuLabel="Group" width={220} groups={[[
+    {change && <MoreMenu label={`More for the group ${group.name}`} menuLabel="Group" width={280} groups={[[
       { key: "rename", label: "Rename group…", icon: "edit", disabled: !change.online, onSelect: onRename },
       { key: "apart", label: "Take the group apart", sub: "The files stay shared", icon: "folder", disabled: !change.online, onSelect: onApart },
     ]]} />}

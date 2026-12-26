@@ -2,7 +2,7 @@
 // followed there. The words of a page are only ever shown as text.
 import { Button, LinkButton, ListRow } from "@mini/kit";
 import { useMoney } from "./amounts";
-import { currencyOf } from "./currencies";
+import { currencyOf } from "@mini/types/currencies";
 import { dateText, rhythmText } from "./days";
 import type { BillOut, PriceChange } from "./outlook";
 import { moneyOf } from "./Price";
@@ -58,7 +58,7 @@ export function PricePagePart({ bill, page, watches, today, onChoose, onOpenPage
   const { mine, choices } = page, code = useMoney().cash.code, stuck = !watches ? "Nothing looks at it now: Browser is turned off or needs an update." : trouble(page, bill, today);
   return (
     <section aria-labelledby="bi-price-page">
-      <h3 id="bi-price-page" class="bi-group">Price page</h3>
+      <h3 id="bi-price-page" class="bi-group mini-home-label">Price page</h3>
       {page.state === "waiting" && !stuck && <p>Bills looks at it soon, and tells you when the price changes.</p>}
       {mine && <p>{`${mine.plan ? `${mine.plan}, ` : ""}${page.change ? "now " : ""}${sayThere(page.change?.amount ?? mine.amount, mine.currency)} ${priceSub(mine, code)}. ${ago(page, today)}`.trim()}</p>}
       {page.state === "none" && <p>None of its prices is yours, so no price is followed.</p>}

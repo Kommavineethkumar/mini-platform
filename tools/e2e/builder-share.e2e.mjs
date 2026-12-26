@@ -5,7 +5,7 @@
 //   CHROME=/path/to/chromium node tools/e2e/builder-share.e2e.mjs [--binary target/debug/mini] [--out DIR]
 // Not exercised: a model writing the app (a stand-in on this computer answers with a fixed page).
 import { join } from "node:path";
-import { answer, BUILDER, check, must, person, plan, run, sleep, team, tmp, until } from "./builder-rig.mjs";
+import { answer, BUILDER, check, must, person, plan, run, sleep, team, tmp, until, words } from "./builder-rig.mjs";
 
 await run(async () => {
   const { all: [asha, ravi, priya, lee], portalUrl, pcall, operator, operatorPassword, org, ws } = await team(["Asha", "Ravi", "Priya", "Lee"]);
@@ -36,7 +36,7 @@ await run(async () => {
 
   await check("Ravi adds it from the inbox with one press, for themselves only, and opens it", async () => {
     const inbox = await ravi.openInbox();
-    must((await inbox.innerText()).includes("Asha shared an app with you"), "the inbox does not say who shared it");
+    must((await words(inbox)).includes("Asha shared an app with you"), "the inbox does not say who shared it");
     await ravi.picture("2-receiver-inbox");
     await inbox.getByRole("button", { name: /See the app/ }).click();
     await ravi.says("Install Team lunch?");
@@ -46,7 +46,7 @@ await run(async () => {
     await ravi.press("Install");
     await ravi.says("Team lunch is ready");
     await ravi.press("Open Team lunch");
-    await until("the app to open", async () => (await ravi.frame(id).locator("h1").innerText()) === "Team lunch");
+    await until("the app to open", async () => (await words(ravi.frame(id).locator("h1"))) === "Team lunch");
     must((await ravi.apps()).find((a) => a.id === id).scope.kind === "user", "it was added for more than Ravi");
   });
 
@@ -77,10 +77,10 @@ await run(async () => {
     await asha.picture("5-sender-records");
     await asha.press("Share its records");
     const line = (p) => p.frame(id).locator("[data-mini-team-bar]");
-    await until("the app's question", async () => (await line(asha).innerText()).includes("Share this app's records with Sales?"));
-    must((await line(ravi).innerText()).includes("Only you can see these records"), "Ravi was offered records before the press");
+    await until("the app's question", async () => (await words(line(asha))).includes("Share this app's records with Sales?"));
+    must((await words(line(ravi))).includes("Only you can see these records"), "Ravi was offered records before the press");
     await line(asha).getByRole("button", { name: "Share with Sales" }).click();
-    await until("Ravi to be asked", async () => (await line(ravi).innerText()).includes("Asha shares this app's records with Sales."));
+    await until("Ravi to be asked", async () => (await words(line(ravi))).includes("Asha shares this app's records with Sales."));
     await ravi.picture("6-receiver-records");
   });
 
@@ -116,7 +116,7 @@ await run(async () => {
     const mine = await settings(olga), his = await settings(ravi), hers = await settings(asha);
     must(await isOn(mine) && await isOn(his) && await isOn(hers), "the switch is not on to begin with");
     must(await mine.isEnabled() && await his.isDisabled() && await hers.isDisabled(), "the wrong person can press the switch");
-    must(/Set by your organisation/.test(await ravi.view.locator('[data-setting="org-sharing"]').innerText()), "Ravi is not told who sets it");
+    must(/Set by your organisation/.test(await words(ravi.view.locator('[data-setting="org-sharing"]'))), "Ravi is not told who sets it");
     await olga.picture("11-admin-switch-on");
     await mine.click();
     await until("the switch to be off for Olga", async () => !(await isOn(mine)));
@@ -165,7 +165,7 @@ await run(async () => {
     await asha.press("Let them share it");
     await until("Priya to hear", async () => (await priya.unread()) === 1);
     await priya.library();
-    await until("the app on top of the Library", async () => (await priya.view.locator(".lib-shared").first().innerText()).includes("Shared by Ravi"));
+    await until("the app on top of the Library", async () => (await words(priya.view.locator(".lib-shared").first())).includes("Shared by Ravi"));
     await priya.picture("8-receiver-library");
   });
 
@@ -178,7 +178,7 @@ await run(async () => {
     const asked = await asha.unread();
     await ravi.build("Add the window seats", [answer("Desk bookings", "Desk bookings by window")], 3);
     await ravi.share();
-    must(!(await ravi.box().innerText()).includes("says yes before anyone gets it"), "Ravi is told to wait for an admin");
+    must(!(await words(ravi.box())).includes("says yes before anyone gets it"), "Ravi is told to wait for an admin");
     await ravi.picture("8b-member-shares");
     await ravi.press("Send this version");
     await ravi.says("New version sent");

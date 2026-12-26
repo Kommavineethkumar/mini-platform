@@ -138,7 +138,7 @@ function seedDoc(state: Record<string, unknown>, prior: BotMemoryDoc, now: numbe
   const keys: BotMemoryDoc["keys"] = {};
   for (const [k, v] of Object.entries(state)) {
     if (k === "_seen") continue;
-    keys[k] = { value: copy(v), updatedAt: prior.keys[k]?.updatedAt ?? now, ...(prior.keys[k]?.kind ? { kind: prior.keys[k]!.kind } : {}) };
+    keys[k] = { value: copy(v), updatedAt: prior.keys[k]?.updatedAt ?? now, ...(prior.keys[k]?.kind ? { kind: prior.keys[k].kind } : {}) };
   }
   return { v: 2, keys, ...(prior.seen ? { seen: copy(prior.seen) } : {}), updatedAt: now };
 }

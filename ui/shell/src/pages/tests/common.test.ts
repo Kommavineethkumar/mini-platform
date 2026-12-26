@@ -64,16 +64,16 @@ describe("scopes", () => {
   it("members of an org workspace cannot install for the workspace or project", () => {
     const o = installScopes(tree({ account: "acct_1", org: "org_1", workspace: "ws_eng", project: "p_1" }));
     expect(o.map((x) => x.scope.kind)).toEqual(["user", "workspace", "project"]);
-    expect(o[0]!.disabled).toBeUndefined();
-    expect(o[1]!.disabled).toMatch(/admin/);
-    expect(o[2]!.disabled).toMatch(/manager/);
+    expect(o[0].disabled).toBeUndefined();
+    expect(o[1].disabled).toMatch(/admin/);
+    expect(o[2].disabled).toMatch(/manager/);
   });
   it("workspace admins and org admins can", () => {
     const wsAdmin = installScopes(tree({ account: "acct_1", org: "org_1", workspace: "ws_eng", project: "p_1" }, "member", "admin"));
     expect(wsAdmin.every((x) => !x.disabled)).toBe(true);
     const orgAdmin = installScopes(tree({ account: "acct_1", org: "org_1", workspace: "ws_eng" }, "owner", "member"));
     expect(orgAdmin.map((x) => x.value)).toEqual(["user", "workspace:ws_eng"]);
-    expect(orgAdmin[1]!.disabled).toBeUndefined();
+    expect(orgAdmin[1].disabled).toBeUndefined();
   });
   it("no tree means just me", () => {
     expect(installScopes(undefined)).toHaveLength(1);
@@ -89,19 +89,19 @@ describe("scopes", () => {
     expect(orgIndex(t)).toMatchObject({ org_1: "org_1", ws_eng: "org_1", p_1: "org_1" });
   });
   it("publish scopes and approvers", () => {
-    const acct = tree().accounts[0]!;
+    const acct = tree().accounts[0];
     const s = publishScopes(acct);
     expect(s.map((x) => x.scope.kind)).toEqual(["user", "org", "workspace", "project"]);
     expect(approverFor("user").needsApproval).toBe(false);
     expect(approverFor("org").who).toMatch(/owner or admin/);
-    expect(canSelfApprove(acct, s[0]!)).toBe(true);
-    expect(canSelfApprove(acct, s[1]!)).toBe(false); // member
-    const admin = tree({}, "admin").accounts[0]!;
-    expect(canSelfApprove(admin, publishScopes(admin)[1]!)).toBe(true);
+    expect(canSelfApprove(acct, s[0])).toBe(true);
+    expect(canSelfApprove(acct, s[1])).toBe(false); // member
+    const admin = tree({}, "admin").accounts[0];
+    expect(canSelfApprove(admin, publishScopes(admin)[1])).toBe(true);
     expect(publishScopes(undefined)).toHaveLength(1);
   });
   it("guests cannot publish to the org", () => {
-    const g = tree({}, "guest").accounts[0]!;
+    const g = tree({}, "guest").accounts[0];
     expect(publishScopes(g)).toHaveLength(1);
   });
 });
@@ -110,7 +110,7 @@ describe("svg", () => {
   it("only turns real svg into a data url", () => {
     expect(svgDataUrl('<svg viewBox="0 0 16 16"><path d="M0 0"/></svg>')).toMatch(/^data:image\/svg\+xml;utf8,/);
     expect(svgDataUrl("<div onclick=x>")).toBeUndefined();
-    expect(svgDataUrl("<svg>" + "x".repeat(70_000) + "</svg>")).toBeUndefined();
+    expect(svgDataUrl(`<svg>${"x".repeat(70_000)}</svg>`)).toBeUndefined();
   });
   it("never uses non-svg strings", () => {
     expect(iconSource("javascript:alert(1)")).toBeUndefined();

@@ -82,7 +82,7 @@ pub fn create(tx: &mut Tx<'_>, user: &User, org_key: &str, body: Value) -> MiniR
                 .ok_or_else(|| MiniError::not_found("Workspace not found."))?;
             if w.org_id != org.id {
                 return Err(MiniError::invalid(
-                    "Workspace does not belong to this organization.",
+                    "Workspace does not belong to this organisation.",
                 ));
             }
             (w.id.clone(), Target::Workspace(w.id))
@@ -202,7 +202,7 @@ fn remove_member(
             });
             if !other_owner {
                 return Err(MiniError::forbidden(
-                    "The last organization owner cannot be removed.",
+                    "The last organisation owner cannot be removed.",
                 ));
             }
         }

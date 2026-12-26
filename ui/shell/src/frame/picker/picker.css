@@ -43,6 +43,7 @@
 .lp-detail.wide { flex: 1; min-width: 0; padding: var(--sp-4); overflow-y: auto; display: flex; flex-direction: column; gap: var(--sp-3); outline: none; }
 .lp-text { white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--fs-body); line-height: var(--lh); user-select: text; }
 .lp-detail dl { margin: 0; display: flex; flex-direction: column; border-top: 1px solid var(--hair); }
+.lp-wait > div { display: flex; align-items: center; gap: var(--sp-25); height: 38px; padding: 0 var(--sp-25); }
 .lp-detail dl > div { display: flex; justify-content: space-between; gap: var(--sp-3); padding: var(--sp-15) 0; border-bottom: 1px solid var(--hair); font-size: var(--fs-sm); }
 .lp-detail dt { color: var(--muted); flex: none; }
 .lp-detail dd { margin: 0; text-align: end; overflow-wrap: anywhere; user-select: text; }
@@ -64,7 +65,6 @@
 /* Rows to come. They wait a moment themselves: an app that answers at once shows none. */
 .lp-wait { animation: lp-late var(--dur-enter) step-end; }
 @keyframes lp-late { from { visibility: hidden; } }
-.lp-wait > div { display: flex; align-items: center; gap: var(--sp-25); height: 38px; padding: 0 var(--sp-25); }
 .lp-problem { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-2) var(--sp-4); border-top: 1px solid var(--hair); font-size: var(--fs-sm); color: var(--danger-ink); }
 .lp-problem > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .lp-foot-name { flex: 1 1 8em; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -83,9 +83,7 @@
 /* The Actions menu sits over the list, at the foot's end, where its button is. */
 .lp-actions-away { position: absolute; inset: 0; z-index: 1; /* style-ok: over the list inside the launcher only */ }
 .lp-actions { position: absolute; z-index: 2; /* style-ok: over the list inside the launcher only */ inset-inline-end: var(--sp-2); bottom: var(--sp-2); width: min(320px, calc(100% - 2 * var(--sp-2))); max-height: calc(100% - 2 * var(--sp-2)); display: flex; flex-direction: column; border-radius: var(--c-pop-r, var(--r-lg)); background: var(--sheet); box-shadow: var(--c-pop-sh, var(--pop-shadow)); overflow: hidden; animation: mini-fade-c var(--dur-fast) var(--ease); }
-/* Its edge is the shadow's ring; the settings that draw no ring, or a faint one, get a line of their own. */
-:root[data-contrast="more"] .lp-actions { border: 1px solid var(--hair); }
-@media (prefers-contrast: more) { .lp-actions { border: 1px solid var(--hair); } }
+/* Its edge is the shadow's ring, which More contrast strengthens by itself; forced colours draw no shadow, so there it gets a line. */
 @media (forced-colors: active) { .lp-actions { border: 1px solid CanvasText; } }
 .lp-actions.top { bottom: auto; top: var(--sp-2); }
 .lp-actions-head { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3); border-bottom: 1px solid var(--hair); }
@@ -101,6 +99,10 @@
 .pal-list > .pal-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--sp-1); min-height: 100%; box-sizing: border-box; overflow-wrap: anywhere; }
 .lp-empty > svg { margin-bottom: var(--sp-1); }
 .lp-empty > button { margin-top: var(--sp-2); }
+/* A row that adds what was typed: all that was understood shows before the press, on as many lines as it takes. */
+.pal-list .pal-item.adds .tl { flex-flow: column nowrap; gap: var(--sp-05); max-height: none; }
+.pal-list .pal-item.adds .tl :is(.a, .b) { flex: none; max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
 /* An alias on its row. */
 .lp-alias { flex: none; padding: 0 var(--sp-15); border: 1px solid var(--hair); border-radius: var(--r-sm); color: var(--muted); font-size: var(--fs-meta); }
 @media (max-width: 760px) { .lp-crumb { max-width: 60%; } }
+@media (forced-colors: active) { .lp-act[aria-selected="true"] { outline: 2px solid Highlight; outline-offset: -2px; } }

@@ -18,9 +18,9 @@ it("lists Collections everywhere, and the row that adds a page only where its pa
 });
 
 it("fits what the shell takes with every other row on, and leaves no title over rows that went", () => {
-  const full = ids({ ...base, addCard: true, designPick: true, practice: true, pageChecks: "record", pageCalls: true, lassoRegion: true, markPage: true, makeGuide: true, collect: true, liveCard: true, tables: true, files: true, teamPage: true, pick: "Pick this page", comparePages: true, detailsRow: "Fill in your details…", print: "Print…", translate: true, darkPage: true, followSite: true, siteSearch: "Add this site’s search…", canCloseDuplicates: true, canCloseUnpinned: true, hasPrivateTabs: true, snoozed: Array.from({ length: 8 }, (_, n) => ({ id: `t${n}`, title: "x", until: "y" })) });
+  const full = ids({ ...base, addCard: true, designPick: true, practice: true, pageChecks: "record", pageCalls: true, lassoRegion: true, markPage: true, makeGuide: true, collect: true, liveCard: true, tables: true, files: true, teamPage: true, pick: "Pick this page", comparePages: true, detailsRow: "Fill in your details…", print: "Print…", translate: true, darkPage: true, followSite: true, siteSearch: "Add this site’s search…", canCloseDuplicates: true, canCloseUnpinned: true, hasPrivateTabs: true, snoozed: Array.from({ length: 8 }, (_, n) => ({ id: `t${n}`, title: "x", until: "y" })), sets: [{ id: "g1", name: "Morning", next: "Tomorrow 9:00 AM" }] });
   expect(full.length).toBeLessThanOrEqual(TOOLBAR_LIMITS.menu);
   expect(full).toContain(COLLECT_ITEM);
   expect(full).toContain("menu:closePrivate");
-  expect(full.includes("g:snoozed")).toBe(full.some((id) => id.startsWith("unsnooze:")));
+  expect(full.includes("g:back")).toBe(full.some((id) => /^(?:unsnooze|pageSet):/.test(id)));
 });

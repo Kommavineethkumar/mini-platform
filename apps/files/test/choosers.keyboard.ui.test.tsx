@@ -90,6 +90,19 @@ it("makes the files to compare with one Tab stop", async () => {
   expect(rows()[5]?.tabIndex).toBe(0);
 });
 
+it("empties the search for a file to compare with before Escape closes the chooser", async () => {
+  const onClose = vi.fn();
+  await draw(<ComparePicker path="f07" onPick={() => {}} onClose={onClose} />);
+  const field = document.querySelector<HTMLInputElement>('[aria-label="Search for the other file"]');
+  if (!field) throw new Error("no field");
+  await act(async () => { field.focus(); field.value = "f09"; field.dispatchEvent(new Event("input", { bubbles: true })); });
+  expect(rows()).toHaveLength(1);
+  await key("Escape");
+  expect([field.value, rows().length, onClose.mock.calls.length]).toEqual(["", 6, 0]);
+  await key("Escape");
+  expect(onClose).toHaveBeenCalledTimes(1);
+});
+
 it("goes back to the button that was pressed when sharing or asking fails", async () => {
   let fail = () => {};
   const failing = () => new Promise<never>((_, no) => { fail = () => no(new Error("Offline")); });

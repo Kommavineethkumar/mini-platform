@@ -62,6 +62,8 @@ Read and write files inside folders you name. Every path is resolved by the oper
 
 `roots` accepts `${workspace}` (the workspace's folder), `${home}` or `~`, and absolute paths. `mode` is `"r"` (default) or `"rw"`. A relative path starts at the first root. Ops: `read`, `write`, `list`, `stat`, `mkdir`, `remove`, and the ones for [a SQLite file](#a-sqlite-file). Files over 10 MB are refused; `write` takes `createDirs` and `append`; `watch` is not supported yet. A workspace with no folder gives `invalid_input` ("this workspace has no folder"). The review reads "Read and change files in [...]" and shows your folders.
 
+Three places are closed whatever your roots are, and fail with `forbidden` and a `detail.reason`: Mini's own folder (`mini_profile`), places that hold sign-in keys or passwords, such as `.ssh`, `.npmrc` or a browser's profile (`credential_store`), and, for ops that change something, git's own files, `.git` and what is in it (`git_metadata`). Reading `.git` is allowed; use `host.git` to change a repository.
+
 ```ts file=examples/cap-tour/src/worker.ts region=fs
 // host.fs: paths must stay inside the roots the manifest declared. A relative path starts at the first root,
 // so with roots ["${workspace}"] "captour.txt" is a file in the workspace's folder.
@@ -152,7 +154,7 @@ await mini.git.switchBranch({ branch: "fix-login" }).catch((e) => {
 
 Interactive terminals for people (the Terminal app uses this). Ops: `spawn`, `write`, `resize`, `kill`, `list`, `info`, `rename`, `update`, `snapshot`, `transcript`; data flows over a WebSocket, which `mini.pty.connect` wraps. Use `host.process` for anything that is not a person typing.
 
-Sessions follow shell integration: `info` and `list` report the folder the shell last announced (OSC 7, else `startCwd`), the title it set (`oscTitle`), the name a person gave (`customName`, set with `rename`; `null` clears it), `lastExitCode` and `commandRunning` (OSC 133), and a `bells` count. `spawn` takes `name`, and a bare `command` is looked up on `PATH` (for custom profiles). `update` lets a view report `cwd` or `title` itself, and `snapshot` returns the recent scrollback as plain text (`maxBytes`).
+Sessions follow shell integration: `info` and `list` report the folder the shell last announced (OSC 7, else `startCwd`), the title it set (`oscTitle`), the name a person gave (`customName`, set with `rename`; `null` clears it), `lastExitCode` and `commandRunning` (OSC 133), and a `bells` count. `repo` is `{root, branch, commit}` for the git repository the folder is in (`commit` only when no branch is checked out), or null. `spawn` takes `name`, and a bare `command` is looked up on `PATH` (for custom profiles). `update` lets a view report `cwd` or `title` itself, and `snapshot` returns the recent scrollback as plain text (`maxBytes`).
 
 ```ts file=examples/cap-tour/src/views.ts region=pty
 // host.pty: a real terminal. Spawn it, then connect the data socket.
@@ -164,7 +166,7 @@ conn.send("echo hello\n");
 
 ## net.fetch
 
-HTTP requests, made by the host, to hosts you list. `hosts` accepts `example.com` (exact), `*.example.com` (subdomains) and `*` (any public host, which the portal scan flags). Loopback and private addresses need an **exact** entry such as `127.0.0.1` or `10.0.0.5:8080`; wildcards never match them, and a wildcard-matched name that resolves to a private address is refused. Redirects are followed (at most 5) and each hop is checked again. Bodies up to 10 MB, 30 seconds per request.
+HTTP requests, made by the host, to hosts you list. `hosts` accepts `example.com` (exact), `*.example.com` (subdomains) and `*` (any public host). The install review and the portal scan flag `*`, and an entry that is a whole ending, such as `*.com` or `*.co.uk`: it reaches every site under it. Loopback and private addresses need an **exact** entry such as `127.0.0.1` or `10.0.0.5:8080`; wildcards never match them, and a wildcard-matched name that resolves to a private address is refused. Redirects are followed (at most 5) and each hop is checked again. Bodies up to 10 MB, 30 seconds per request.
 
 ```json
 { "id": "net.fetch", "hosts": ["api.example.com", "*.cdn.example.com"], "reason": "Fetch the weather forecast" }
@@ -261,7 +263,7 @@ ls.send(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params }))
 
 ## vault
 
-Access to saved logins without ever seeing a secret. `list` returns metadata; `fill` puts a credential into one of your own native pages, and only on the login's own site. Accepting the capability does not allow silent use: **every** `list` and `fill` raises a request, unless the person set an "always allow" rule. Show a waiting state, because the call can take up to two minutes.
+Access to saved logins without ever seeing a secret. `list` returns metadata; `fill` puts a credential into one of your own native pages, and only on the login's own site. Accepting the capability does not allow silent use: **every** `list` and `fill` raises a request, also when the person pressed the button that led to it. A rule covers the one kind of use it names: a yes to `list` does not cover `fill`. If the person declined `vault`, calls are refused without a question. Show a waiting state, because the call can take up to two minutes.
 
 ```ts file=examples/cap-tour/src/views.ts region=vault
 // vault: metadata only. Listing and filling raise a request each time, so be ready to wait for the person.
@@ -298,7 +300,7 @@ async "captour.model.v1"(input, ctx) {
 },
 ```
 
-With no provider configured the call fails with `not_found` and a message telling the person to add one in **Settings › Models**. Show it as written. Calling a model is `external` (the prompt leaves the device for the provider), so an agent that triggers it may be asked. `transcribe {audio, mime, language?}` takes up to 25 MB of base64 audio.
+With no provider configured the call fails with `not_found` and a message telling the person to add one in **Settings › Agent › Models**. Show it as written. Calling a model is `external` (the prompt leaves the device for the provider), so an agent that triggers it may be asked. `transcribe {audio, mime, language?}` takes up to 25 MB of base64 audio.
 
 ## web.pdf
 
@@ -311,6 +313,20 @@ Save one PDF into the `PDFs` folder of the person's workspace, from a public web
 `mini.capStream("web.pdf", "get", { url }, { signal })` gives `{type: "progress", received, total?}`, then `{type: "done", path, name, size, reused, url}` or `{type: "error", error}`. Abort the signal to stop; nothing is kept then. `mini.cap("web.pdf", "keep", { path })` copies a PDF that lies directly in Downloads.
 
 No sign-in or cookie is sent, private addresses are refused, a PDF is at most 200 MB, nothing is ever replaced, and an agent is refused. Every refusal carries `detail.reason` and a sentence you can show as written ([CONTRACT](../docs/CONTRACT.md) § 3.0.5).
+
+## web.data
+
+Rows from a website: a table of rates, a list of jobs, one price. The person saves it once in the Browser ("Use data from this page…") and your app reads it, always up to date, with no page open, no scraper of your own and no access to the site.
+
+```json
+{ "id": "web.data", "reason": "Show the exchange rates you saved" }
+```
+
+```ts
+const stop = mini.webData.watch(sourceId, ({ rows, at, stale }) => draw(rows, at, stale?.says), { onProblem: say });
+```
+
+The person is asked once for each source, by its name and site. An agent that acts through your app never raises that question. The whole page: [Website data](website-data.md).
 
 ## condense
 
@@ -457,7 +473,7 @@ Chat channels: the chat apps (Telegram, Discord, Slack, WhatsApp and iMessage) t
 - **`channels.read` shows very little.** Which channels exist, whether each is on, and for each connected account only that it is connected and since when. No account ids, handles or names, no pending accounts, no pairing code, no bot handle, and never the token.
 - **`channels.send` reaches the person only.** A message goes to the accounts the person has connected, never to anyone else. Every message your app causes starts with a line naming your app, so it cannot pass as Mini's own voice. At most 4,000 characters, and 10 messages per app per minute (`429 rate_limited` with `detail.retryAfterMs`).
 - **Nothing connected is not an error.** `send` answers `{ sent: 0 }` when no channel is on or no account is connected.
-- **Set-up is the person's.** Tokens, pairing and connecting accounts happen in Settings > Channels; no app can do them, with any capability.
+- **Set-up is the person's.** Tokens, pairing and connecting accounts happen in Settings › Devices and remote access › Channels; no app can do them, with any capability.
 - **No change event.** `channels.changed` is not delivered to apps; call `list()` when you need the current state.
 - **Not in a remote session.** An app opened through a Mini Relay session is refused on both routes.
 
@@ -516,6 +532,19 @@ The person's launcher (Mod+K): what they gave an alias, pinned or hid, and the c
 
 The changes and the shapes are in [Commands and screens in the launcher](launcher.md#what-the-person-changed-and-the-agent).
 
+## shell.settings
+
+A short list of the person's everyday settings: theme, accent colour, density, motion, contrast, transparency, where Mini opens, whether windows come back, and Do Not Disturb. Reserved for Mini's own apps, so that an agent can turn on dark mode or Do Not Disturb when the person asks. Any other app gets `forbidden`.
+
+```json
+{ "id": "shell.settings", "reason": "Turn on dark mode or Do Not Disturb when you ask an agent to" }
+```
+
+- **`get`** answers `{settings, startPages, startPageLocked}`. **`set`** takes any of the settings and answers `{before, settings}`: all of them are changed, or none.
+- **Nothing else can be reached.** Security, privacy, spending and what an agent may do are not in the list.
+
+Your app needs none of this to look right: the kit follows the person's theme, accent, density and motion by itself.
+
 ## portal.api and browser.data
 
 `portal.api` proxies requests to the person's connected portal as them. `browser.data` reads browser history and bookmarks. Both are reserved for first-party apps (the Portal app, Team board, the Browser) or granted by an administrator's rule; the portal's package scan flags `portal.api`. Third-party apps should not plan around them. A first-party reader that asks the same GET again and again (a tree walked a folder at a time) may pass `maxAgeMs` (up to 60000) to `portal.api/request`: the host then answers again with what it got for the same app, account, context and path no longer ago than that, and drops it on any write to that portal (HOST_API). `portal.api/peopleHere` tells such an app's worker which teammates have Mini open in the workspace or project it works in.
@@ -565,7 +594,7 @@ Read a window of another program on this computer and press a control in it, thr
 | `setValue` | `snapshot`, `element`, `value` (at most 2,000 characters) | `{ ok, path, verified }` |
 
 * **A snapshot is text.** `tree` has one line per element, at most 500 elements and 64 KiB; `truncated` says when the window had more. A password field never shows its value. A snapshot lasts two minutes and is used up by one `press` or `setValue`, so take a new one before the next action.
-* **Three gates.** The person turns on "Hands on the desk" in Settings › Labs (until then: `forbidden` with `detail.reason` `lab_off`). An organisation can switch it off with `devices.allowDesktopControl` (`denied_by_rule`, `org_policy`). Then the person is asked before `windows`, `snapshot`, `press` and `setValue`.
+* **Three gates.** The person turns on "Hands on the desk" in Settings › Advanced › Labs (until then: `forbidden` with `detail.reason` `lab_off`). An organisation can switch it off with `devices.allowDesktopControl` (`denied_by_rule`, `org_policy`). Then the person is asked before `windows`, `snapshot`, `press` and `setValue`.
 * **Acting is asked every time.** For an agent, a rule or a yes for the task can cover `windows` and `snapshot`. `press` and `setValue` take only "Allow once", and the request names the control as it is at that moment. An agent in read-only mode is refused with `denied_by_rule`.
 * **Refusals to handle:** `forbidden` with `permission_denied` (Mini has no accessibility permission yet: call `requestAccess`), `app_not_declared`, `app_blocked` or `secure_field`; `conflict` with `screen_locked`, `snapshot_stale`, `snapshot_expiring` (a `press` or `setValue` on a snapshot with under 16 seconds left: nobody is asked, take a new snapshot) or `element_not_enabled`. At most 60 calls per 10 seconds per app.
 * **What it does not do:** pointer or keyboard input at coordinates, scrolling, dragging, screenshots, or starting a program. A press may bring the other program's window forward.

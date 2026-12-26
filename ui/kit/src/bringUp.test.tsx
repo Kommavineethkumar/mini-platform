@@ -5,6 +5,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useBringUp, type BringUpHost, type BringUpThing } from "./bringUp";
+import { askAgain } from "./oneAsk";
 import { BRING_UP, BRING_UP_UNDO, NEXT_MEETINGS, SHARE_POINT, SHARE_POINT_UNDO, bringUpInput, canBringUp, canShare, readBroughtUp, readComing, readShared, readTakenBack, whenSaid } from "./bringUpModel";
 
 const NOW = new Date(2026, 11, 3, 9, 30).getTime();
@@ -178,6 +179,7 @@ describe("for everyone in the meeting", () => {
     await press("Bring up in a meeting…");
     expect(button("Everyone in the meeting")).toBeUndefined();
     act(() => render(null, root));
+    askAgain(m);
     answers[NEXT_MEETINGS] = { status: "ok", output: { meetings: [team] } };
     list = LIST;
     await show();

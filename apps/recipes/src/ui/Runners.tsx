@@ -1,9 +1,9 @@
 // Who runs a shared recipe for the team (../teamRuns.ts): the lines on the shared recipe, the dialog that shows this person's own
 // line before it goes, the offer under Routines when that line no longer fits, and a quiet word beside a new routine.
-import { Button, Dialog, Icon } from "@mini/kit";
+import { Button, Dialog, Icon, SETTLE_SM, personActed, settle, useListMotion } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { type ComponentChildren, Fragment } from "preact";
-import { useState } from "preact/hooks";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Recipe, Routine } from "../core";
 import { type Cover, timesWords } from "../teamCover";
 import type { TeamRecipe } from "../teamRecipes";
@@ -102,6 +102,9 @@ export function WhoRuns({ team, item, recipes, routines, ready, onShareRun, onCh
   const line = useOwnLine(team), cover = useCovering({ team, recipes, routines, onChanged, onYes: onCover });
   const asked = cover.mine(item), left = cover.leftOn(item), offers = cover.offers(item);
   useFocusStays(`${mine?.press ?? ""} ${asked?.key ?? ""} ${left.length} ${offers.length}`, ".mini-sheet button");
+  // Told, or taken back: the line says the other thing now.
+  const said = useRef<HTMLDivElement>(null), stands = mine?.press ?? "", stood = useRef(stands);
+  useLayoutEffect(() => { if (stood.current !== stands && said.current && personActed()) settle(said.current, SETTLE_SM); stood.current = stands; }, [stands]);
   return <>{line.dialog}{cover.dialog}{(rows.length > 0 || mine || asked || left.length > 0 || line.error || cover.error || ready.length > 0) && (
     <section class="rc-group" aria-label="Who runs this">
       <div class="lbl rf-lbl">Who runs this</div>
@@ -111,7 +114,7 @@ export function WhoRuns({ team, item, recipes, routines, ready, onShareRun, onCh
       })}
       {rows.length > NAMED && <div class="rc-sub">{rows.length - NAMED} more {rows.length - NAMED === 1 ? "teammate runs" : "teammates run"} this.</div>}
       {mine && (
-        <div class="rt-line">
+        <div ref={said} class="rt-line">
           <span class="rt-say">{mine.say}{mine.press === "hide" && offers.length > 0 && <> <bdi>{namesOf(offers)}</bdi> {offers.length === 1 ? "offers" : "offer"} to cover for you.</>}</span>
           {mine.press === "hide" && cover.ask(item, when)}
           {mine.press && team.canWrite && !(asked && mine.press === "hide") && line.button(item, when, mine.press)}
@@ -134,10 +137,12 @@ export function RunsToTell({ team, recipes, routines, onChanged }: { team: Team;
   const tell = useOwnLine(team), cover = useCovering({ team, recipes, routines, onChanged });
   const wrong = team.linked ? team.items.flatMap(cover.wrong) : [];
   useFocusStays([...rows.map((r) => r.item.key), ...wrong.map((r) => r.key)].join(" "), ".rc-tab button");
+  const lines = useRef<HTMLElement>(null);
+  useListMotion(lines, [...rows.map((r) => r.item.key), ...wrong.map((r) => r.key)]);
   return <>{tell.dialog}{cover.dialog}{(rows.length + wrong.length > 0 || tell.error || cover.error) && (
-    <section class="rc-group" aria-label="What the team sees">
+    <section ref={lines} class="rc-group" aria-label="What the team sees">
       {rows.map(({ item, line, when }) => (
-        <div key={item.key} class="rt-line" role="status">
+        <div key={item.key} data-flip-key={item.key} class="rt-line" role="status">
           <Icon name="users" size={13} />
           <span class="rt-say">{team.name} still sees that you run “{item.opened.recipe.title}” {inside(line.when)}. {when ? `Your routine now runs ${inside(when)}.` : "No routine on this computer runs it now."}</span>
           {tell.button(item, when, when ? "tell" : "stop", item.opened.recipe.title)}

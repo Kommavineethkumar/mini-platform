@@ -13,7 +13,8 @@
 //   id and the words Creative wrote on it. Never a person.
 // - The card names the app, never a person (`fromApp: { app, at }`). While nobody has voted on it, reacted to it, stacked it,
 //   labelled it, moved it or written over it, a later update replaces its words; once people took it up, a later update adds a
-//   new card. People's cards are never touched.
+//   new card. People's cards are never touched. What newer versions let people put on the card (a task, a drawing, a sticker, a
+//   link) counts too, and older versions are told of it (`letCardGo`).
 // - Nothing changed since the session was last told: nothing is written, and the answer is 0 new, 0 gone. A session that was
 //   never told (started before this, or with the lab off) is told now, quietly, as where it starts.
 // - A view-only session, or one whose live session has ended, is not changed: the answer is "not done".
@@ -92,14 +93,32 @@ export function toldText(app: string, changes: { added: readonly string[]; gone:
   return text.length > LIMITS.text ? `${text.slice(0, LIMITS.text - 1).trimEnd()}…` : text;
 }
 
-/** The entries that make a card people's: a vote, a reaction, an answer, a task, a planned event, a place in a stack, a stack's name or a place in the parking lot. */
+/** The entries that make a card people's, whichever version reads them: a vote, a reaction, a place in a stack or a stack's name. */
+const TAKES_UP: ReadonlySet<unknown> = new Set(["vote", "react", "stack", "stackname"]);
+/** The same, but unknown to versions from before them: an answer, a task, a planned event, a place in the parking lot, an agreement,
+ *  an action item, a drawing, a sticker, an ask to look and a link to another card. */
+const TAKES_UP_SINCE: ReadonlySet<unknown> = new Set(["answer", "task", "planned", "park", "call", "agree", "sealed", "todo", "ink", "sticker", "asklook", "link"]);
+const isOn = (v: Record<string, unknown>, card: string): boolean => v.card === card || v.onto === card || (v.t === "link" && (v.from === card || v.to === card));
+/** The entries that make a card people's. */
 export function takenUp(entries: Iterable<{ id: string; value: unknown }>, card: string): boolean {
   for (const e of entries) {
     const v = rec(e.value);
-    if (!v) continue;
-    if ((v.t === "vote" || v.t === "react" || v.t === "stack" || v.t === "stackname" || v.t === "answer" || v.t === "task" || v.t === "planned" || v.t === "park" || v.t === "call" || v.t === "agree" || v.t === "sealed") && (v.card === card || v.onto === card)) return true;
+    if (v && (TAKES_UP.has(v.t) || TAKES_UP_SINCE.has(v.t)) && isOn(v, card)) return true;
   }
   return false;
+}
+
+/**
+ * The app's kept outline once `me` has taken up Creative's own card in a way an older version cannot see: it no longer names the
+ * card. An older version that hears of the next change would take the card as untouched, and write over it or take it away with
+ * the task or drawing on it; with no card named it adds a new one, as this version does for one taken up. Null: nothing to say.
+ */
+export function letCardGo(entries: ReturnType<TellRoom["entries"]>, me: string): { id: string; value: AppOutline; ifSeq: number } | null {
+  const id = appOutlineId(IN_STEP_APP), entry = entries.find((e) => e.id === id);
+  if (!entry || entry.pending || !isAppOutline(entry.value) || !entry.value.card) return null;
+  const { card, said: _said, ...value } = entry.value;
+  const mine = entries.some((e) => { const v = rec(e.value); return !!v && TAKES_UP_SINCE.has(v.t) && isOn(v, card) && rec(v.by)?.id === me; });
+  return mine ? { id, value, ifSeq: entry.seq } : null;
 }
 
 /** Whether `v` is still exactly the card Creative last wrote for the app: no person has written over it, labelled or moved it. */

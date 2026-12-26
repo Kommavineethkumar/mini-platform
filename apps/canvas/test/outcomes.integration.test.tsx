@@ -70,3 +70,46 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("the list is the same for everyone, a vi
     await t.end();
   }
 }, 120_000);
+
+it.skipIf(!process.env.MINI_E2E_BINARY)("a voted idea becomes one task and goes to the one who was picked; one that somebody took meanwhile stays with them", async () => {
+  const t = await team({ people: ["Asha", "Ben"], apps: [CANVAS, BOARD], project: "Launch" });
+  let open: { leave(): void } | null = null;
+  try {
+    const asha = t.of("Asha"), ben = t.of("Ben"), a = await asha.mini(CANVAS), who = { id: asha.id, name: "Asha" }, s = "aaaaaaaaaaaa";
+    const free = (await a.call<{ task: { id: string } }>("teamboard.task.create.v1", { title: "Invite the press" })).task.id;
+    await (await a.collab.room("canvas-tasks")).update("canvas:seed:1", { kind: "task", shape: "seed:1", title: "Invite the press", name: "Asha", state: "made", task: free });
+    await (await a.collab.room("canvas-workshop")).update(`w:${asha.id}`, { kind: "workshop", id: s, title: "Pick one", facilitator: who, stage: "published", opened: { collect: 1, published: 1 }, voters: 1,
+      results: [{ idea: `i:${s}:bbbbbbbbbbb1`, text: "Lower the price", author: who, votes: 2 }, { idea: `i:${s}:bbbbbbbbbbb2`, text: "Yearly discount", author: who, votes: 1 }],
+      decision: { idea: `i:${s}:bbbbbbbbbbb1`, title: "Go to 10", rationale: "", review: null, followUps: [{ title: "x", assignee: who, due: null }] }, publication: { state: "published", by: who, at: 1, decisionTask: { id: "d", title: "Go to 10" }, tasks: [] } });
+    const tasks = async () => ((await asha.call("GET", `/portal/${asha.account}/projects/${t.project}/board`)) as { tasks: { id: string; title: string; assignee: string | null }[] }).tasks;
+    const dialog = () => document.querySelector("[role=dialog]"), press = async (el: () => HTMLElement | null | undefined) => (await until("a button", el)).click();
+    const pick = async (title: string) => {
+      await press(() => document.querySelector<HTMLElement>(`[aria-label="Give “${title}” to someone"]`));
+      const list = await until("Ben in the list", () => { const l = dialog()?.querySelector("select"); return l && [...l.options].some((o) => o.value === ben.id) ? l : null; });
+      list.value = ben.id; list.dispatchEvent(new Event("change", { bubbles: true }));
+      return () => [...(dialog()?.querySelectorAll("button") ?? [])].find((b) => b.textContent === "Give it to Ben");
+    };
+
+    const pa = await page(a); open = pa;
+    await pa.outcomes();
+    (await until("the idea", () => document.querySelector<HTMLInputElement>(".outcomes input[type=checkbox]"))).click();
+    await press(() => pa.button("Make 1 task"));
+    const give = await pick("Yearly discount");
+    await press(give);
+    await until("Ben has it", async () => (await tasks()).some((x) => x.title === "Yearly discount" && x.assignee === `user:${ben.id}`));
+    expect((await tasks()).filter((x) => x.title === "Yearly discount")).toHaveLength(1);
+    await until("the dialog is closed", () => !dialog());
+    // What the dialog promised: Ben is told.
+    await until("Ben is told", async () => JSON.stringify(await ben.call("GET", `/portal/${ben.account}/orgs/${ben.context.org}/notifications`)).includes("Yearly discount"));
+
+    const late = await pick("Invite the press");
+    await until("the button", late);
+    await asha.call("PATCH", `/portal/${asha.account}/tasks/${free}`, { assignee: `user:${asha.id}` });
+    late()?.click();
+    await until("who has it", () => dialog()?.textContent?.includes("Asha has this task now, so nothing was changed."));
+    expect((await tasks()).find((x) => x.id === free)?.assignee).toBe(`user:${asha.id}`);
+  } finally {
+    open?.leave();
+    await t.end();
+  }
+}, 120_000);

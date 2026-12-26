@@ -11,6 +11,7 @@ import { kindOf, type Column, type Kind } from "./columns";
 import { ColumnsMenu } from "./ColumnsMenu";
 import { sheetOf, tableName } from "./export";
 import type { Fix } from "./keep";
+import type { Paper } from "./paper";
 import { storeFor } from "./read";
 import { SourcePanel, type Picked } from "./SourcePanel";
 import type { Sorted } from "./sources";
@@ -38,7 +39,7 @@ export function TableSheet({ host }: { host: SheetHost }) {
   const [at, setAt] = useState<At>(), [checking, setChecking] = useState(false), [focus, setFocus] = useState(0), [picked, setPicked] = useState<Picked>();
   const [menu, setMenu] = useState<{ what: "columns" | "save"; x: number; y: number }>(), [sort, setSort] = useState<{ id: ColumnId | "file"; down: boolean }>({ id: "file", down: false });
   const [noteAt, setNoteAt] = useState(0), [asking, setAsking] = useState<Column>(), [said, setSaid] = useState(""), [saving, setSaving] = useState(false), [made, setMade] = useState<string>(), [failed, setFailed] = useState("");
-  const table = useRef<HTMLTableElement>(null), opener = useRef<HTMLElement | null>(null);
+  const paper = useRef<Paper>(null), table = useRef<HTMLTableElement>(null), opener = useRef<HTMLElement | null>(null);
 
   const inTable = useMemo(() => rows.filter((r) => !r.out), [rows]);
   const kinds = useMemo(() => columns.map((c): Kind => kindOf(c, inTable.map((r) => cellOf(r, c.id).v))), [columns, inTable]);
@@ -163,9 +164,9 @@ export function TableSheet({ host }: { host: SheetHost }) {
           <div><strong title={open.path}>{open.name}</strong>{checking && <span class="num" role="status">{place >= 0 ? (queue.length > 1 ? `${queue.length} left to check` : "The last one to check") : ""}</span>}</div>
           <IconButton icon="x" label="Close the file" onClick={close} />
         </div>
-        <SourcePanel item={open.item} at={picked?.at ?? value?.at} onPick={column ? setPicked : undefined}>
+        <SourcePanel item={open.item} at={picked?.at ?? value?.at} onPick={column ? setPicked : undefined} paper={paper}>
           {open.skipped ? <p class="ft-note">{plural(open.skipped, "page")} in the middle of this file {open.skipped === 1 ? "was" : "were"} not read.</p> : null}
-          {column && <CellCard key={cellKey} value={value} column={column} kind={kindFor(column.id)} picked={picked} monthFirst={monthFirst} checking={checking} silent={open.state === "no-text"} focus={focus} onFix={fix} onSkip={skip} />}
+          {column && <CellCard key={cellKey} value={value} column={column} kind={kindFor(column.id)} picked={picked} monthFirst={monthFirst} checking={checking} silent={open.state === "no-text"} focus={focus} paper={paper} onFix={fix} onSkip={skip} />}
         </SourcePanel>
       </aside>}
     </div>

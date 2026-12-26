@@ -68,6 +68,8 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("two people who open a meeting's shared 
     // Asked again, by another app's question: it is there.
     expect(await b.call("notes.meeting.team.v1", { key: meeting.key })).toEqual({ team: true, noteId: ID });
     expect(await b.call("notes.meeting.team.v1", { key: "evt2" })).toEqual({ team: true });
+    // Its open to-dos, for the meeting's next steps, only when they are asked for; the viewer's device answers the same.
+    for (const m of [b, v]) expect(await m.call("notes.meeting.team.v1", { key: meeting.key, todos: true })).toEqual({ team: true, noteId: ID, todos: [{ text: "Ben: write the post" }] });
     room.close();
   } finally { for (const p of pages.splice(0)) p.leave(); vi.doUnmock("@mini/sdk"); await t.end(); }
 }, 120_000);

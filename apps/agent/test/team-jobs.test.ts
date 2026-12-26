@@ -54,6 +54,27 @@ it("shares, reads, updates and stops, and leaves no words in a room or on a read
   expect(await mine.device.read("loose")).toEqual({});
 });
 
+it("makes one copy of a chat that its owner shares from two windows", async () => {
+  const one = await deskOf(amy), two = await deskOf(amy);
+  await shareChat(one, parcel(says("Is Tuesday right?", "Yes.")));
+  await calm();
+  await expect(shareChat(two, parcel(says("Is Tuesday right?")))).rejects.toThrow("You shared this chat already, in another window.");
+  await calm();
+  expect(chatRows(two.list.entries())).toMatchObject([{ turns: 2 }]);
+  expect(copies()).toHaveLength(1);
+  // While the second is on its way, the first arrives.
+  const slow = await deskOf(ben), other = await deskOf(ben), open = slow.open, late = parcel(says("Hi"), { mine: { chat: "c9", sent: ["t0"], kept: [] } });
+  slow.open = async (name, check) => { slow.open = open; await shareChat(other, late); await calm(); return await open(name, check); };
+  await expect(shareChat(slow, late)).rejects.toThrow("in another window");
+  await calm();
+  expect(chatRows(two.list.entries()).filter((c) => c.by.id === "usr_ben")).toHaveLength(1);
+  expect(copies()).toHaveLength(2);
+  // Another chat is another matter, and so is this one once it is no longer shared.
+  await stopSharing(one, chatRows(one.list.entries()).find((c) => c.by.id === "usr_amy") as SharedChat);
+  await calm();
+  await shareChat(two, parcel(says("Is Tuesday right?")));
+});
+
 it("lets a teammate change nothing of it, and shows no words that pose as someone else's", async () => {
   const mine = await deskOf(amy), his = await deskOf(ben);
   const chat = await shareChat(mine, parcel(says("Hi")));
@@ -119,7 +140,7 @@ it("leaves nothing of a chat that was read, also when Mini puts words down after
 });
 
 it("ends by itself: off every list at its time, and gone once its owner's device is there", async () => {
-  const mine = await deskOf(amy), his = await deskOf(ben), until = Date.now() + 86_400_000;
+  const mine = await deskOf(amy), his = await deskOf(ben), until = Date.now() + 86_400_000, gone: string[] = [];
   const chat = await shareChat(mine, parcel(says("Hi", "Hello")));
   const kept = await updateChat(mine, chat.id, parcel(says("Hi", "Hello"), { until }));
   // Only the end differed, so the words stay where they are.
@@ -129,12 +150,14 @@ it("ends by itself: off every list at its time, and gone once its owner's device
   const rows = his.list.entries();
   expect(chatRows(rows, until - 1)).toMatchObject([{ until }]);
   expect(chatRows(rows, until)).toEqual([]);
-  await endShares(mine);
+  await endShares(mine, (id) => { gone.push(id); });
   // A teammate's device never takes down what someone else shared.
-  await endShares({ ...his, now: () => until });
+  await endShares({ ...his, now: () => until }, (id) => { gone.push(id); });
+  expect(gone).toEqual([]);
   expect(chatRows(his.list.entries())).toHaveLength(1);
-  await endShares({ ...mine, now: () => until });
+  await endShares({ ...mine, now: () => until }, (id) => { gone.push(id); });
   await calm();
+  expect(gone).toEqual([chat.id]);
   expect(team.names()).toEqual([]);
   expect(await mine.device.read("mine")).toEqual({});
 });

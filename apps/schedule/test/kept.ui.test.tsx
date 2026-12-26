@@ -299,3 +299,23 @@ it("a personal workspace has none of it, and opens no room", async () => {
   expect(bands()).toEqual([]);
   expect(await more("meetings")).toBeUndefined();
 });
+
+it("asks before a form that was filled in is lost to Escape, and not for one that was only opened", async () => {
+  const pressEscape = () => act(async () => { need(document.activeElement, "focus").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+  await start();
+  await open("Keep a time free of meetings");
+  await pressEscape();
+  expect(dialog()).toBeNull();
+  await open("Keep a time free of meetings");
+  field("A few words (optional)").focus();
+  await type("A few words (optional)", "Back soon");
+  await pressEscape();
+  expect(document.body.textContent).toContain("Leave without saving?");
+  await press("Keep editing");
+  expect(field("A few words (optional)").value).toBe("Back soon");
+  // As it was opened again: nothing to lose.
+  await type("A few words (optional)", "");
+  await pressEscape();
+  expect(dialog()).toBeNull();
+  expect(lab.kept.update).not.toHaveBeenCalled();
+});

@@ -6,6 +6,7 @@
 // that is the moment the person knows whether they still want it.
 import { signal } from "@preact/signals";
 import { repeatSaid } from "@mini/types/snoozeRepeat";
+import { untilWords } from "./core/snoozeChange";
 import { sameSnoozeState, snoozeLabel, snoozeStateOf, type SnoozeState } from "./core/snooze";
 import { pageTitle } from "./core/url";
 import { mini } from "./mini";
@@ -19,8 +20,20 @@ export const snoozeAsked = signal<{ tabId: string; x?: number; y?: number } | nu
 export async function ensureWakeSchedule(): Promise<void> {
   try { await mini.cap("schedule", "set", { id: WAKE_SCHEDULE, action: "browser.snooze.wake.v1", every: "1m", label: "Bring snoozed tabs back" }); } catch { /* this view's own timer still brings them back */ }
 }
+/**
+ * Have the worker look after the snoozed tabs now, not in a minute: a page that waits for a change gets its first look while the person
+ * may still be there, and one that no longer waits is no longer looked at.
+ */
+let waited = false;
+export async function tendNow(): Promise<void> {
+  waited = tabs.peek().tabs.some((t) => t.snoozeChange);
+  try { await mini.call("browser.snooze.wake.v1", {}); } catch { /* the minute's run does it */ }
+}
 export async function dropWakeScheduleIfIdle(): Promise<void> {
-  if (tabs.value.tabs.some((t) => t.snoozedUntil)) return;
+  waited ||= tabs.value.tabs.some((t) => t.snoozeChange);
+  // The worker takes the schedule away itself, once it has let go of the pages that waited.
+  if (waited && !tabs.value.tabs.some((t) => t.snoozeChange)) return tendNow();
+  if (tabs.value.sets?.length || tabs.value.tabs.some((t) => t.snoozedUntil)) return;
   try { await mini.cap("schedule", "remove", { id: WAKE_SCHEDULE }); } catch { /* none */ }
 }
 
@@ -67,11 +80,11 @@ export async function undoSnooze(id: string): Promise<boolean> {
 /** A tab was snoozed: its time is watched, and unless the shell speaks for several at once (`quiet`), the person is told, with Undo. */
 export function saySnoozed(id: string, until: number, quiet = false): void {
   noteSnoozed();
-  void ensureWakeSchedule();
+  const tab = find(id), rule = tab?.snoozeRepeat;
+  void ensureWakeSchedule().then(() => (tab?.snoozeChange ? tendNow() : undefined));
   if (quiet) return;
   lastSnoozed = id;
-  const rule = find(id)?.snoozeRepeat;
-  mini.ui.toast(`${nameOf(id)} snoozed until ${snoozeLabel(until)}${rule ? `, then ${repeatSaid(rule)}` : ""}`, UNDO_SNOOZE);
+  mini.ui.toast(`${nameOf(id)} snoozed until ${tab?.snoozeChange ? untilWords(tab) : snoozeLabel(until)}${rule ? `, then ${repeatSaid(rule)}` : ""}`, UNDO_SNOOZE);
 }
 
 /** An open page that repeats was closed: say when it comes back, and offer to stop. */

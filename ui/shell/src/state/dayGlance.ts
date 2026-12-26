@@ -8,6 +8,8 @@
 // Free time goes by the Schedule's own rule (apps/schedule/src/freeTime.ts and lengths.ts `workDay`): Monday to Friday, 8 AM to
 // 6 PM on the clock, from the quarter hour on, or the person's own hours where they set them there ("My working hours", Labs). An event that Schedule says is not the person's takes none of their time; one it
 // cannot tell takes it, so a busy time is never offered as free.
+import * as MINI from "@mini/types/appIds";
+import { headOf } from "./headOf";
 import type { WorkingDays } from "@mini/kit";
 import { hitsFromTasks, type CrossHit } from "./crossSearch";
 import { callOf, eventsOf } from "./crossSources";
@@ -71,7 +73,7 @@ export interface Known {
 }
 
 const MINUTE = 60_000, HOUR = 60 * MINUTE;
-export const SCHEDULE_APP = "dev.mini.schedule";
+export const SCHEDULE_APP = MINI.schedule;
 export const DUE_DAYS = 7;
 /** How far back a to-do in a note still counts as late: a date in an old note is more often history than a promise. */
 export const TODO_BACK_DAYS = 30;
@@ -94,11 +96,14 @@ const LEAD = /^(?:my\s+day|(?:my\s+)?agenda|what(?:['’]?s|\s+is)\s+(?:on|due)|
 /** Three letters are as likely the start of another word ("sun", "mon"). */
 const SHORT = /^(?:mon|tue|wed|thu|fri|sat|sun)$/i;
 
-/** The days a phrase names: one day, or the rest of this week or all of the next. A week starts on Monday, as in quick add. */
-function daysOf(words: string, r: Reading): { from: number; to: number; week: "this" | "next" | null } | null {
-  const today = startOfDay(r.now), toSunday = (7 - new Date(today).getDay()) % 7;
-  if (/^this\s+week$/i.test(words)) return { from: today, to: addDays(today, toSunday), week: "this" };
-  if (/^next\s+week$/i.test(words)) return { from: addDays(today, toSunday + 1), to: addDays(today, toSunday + 7), week: "next" };
+/** How a question is read. `weekStart`: the first day of this person's week, 0 for Sunday, as finding by time has it (byTime.ts `readingAt`); Monday when left out. */
+export type GlanceReading = Reading & { weekStart?: number };
+
+/** The days a phrase names: one day, or the rest of this week or all of the next. */
+function daysOf(words: string, r: GlanceReading): { from: number; to: number; week: "this" | "next" | null } | null {
+  const today = startOfDay(r.now), toEnd = ((r.weekStart ?? 1) + 13 - new Date(today).getDay()) % 7;
+  if (/^this\s+week$/i.test(words)) return { from: today, to: addDays(today, toEnd), week: "this" };
+  if (/^next\s+week$/i.test(words)) return { from: addDays(today, toEnd + 1), to: addDays(today, toEnd + 7), week: "next" };
   // "3/4" is as well a sum.
   if (SHORT.test(words) || /^\d+\/\d+$/.test(words)) return null;
   const day = dayAlone(words, r);
@@ -106,7 +111,7 @@ function daysOf(words: string, r: Reading): { from: number; to: number; week: "t
 }
 
 /** What a typed line asks about the days ahead, or null when it is a search like any other. */
-export function readGlance(typed: string, r: Reading): Glance | null {
+export function readGlance(typed: string, r: GlanceReading): Glance | null {
   const line = typed.trim().replace(/\s+/g, " ").replace(/\s?\?$/, "");
   if (line.length < 3 || line.length > 60) return null;
   if (NEXT.test(line)) return { ask: "next" };
@@ -149,7 +154,7 @@ export function wantedKinds(g: Glance): ReadonlySet<ThingKind> {
 type Row = Record<string, unknown>;
 const str = (v: unknown): string => (typeof v === "string" ? v : "");
 const num = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
-const oneLine = (v: unknown, n = 120): string => { const t = str(v).replace(/[\s\p{Cc}]+/gu, " ").trim(); return t.length > n ? `${t.slice(0, n - 1)}…` : t; };
+const oneLine = (v: unknown, n = 120): string => { const t = str(v).replace(/[\s\p{Cc}]+/gu, " ").trim(); return t.length > n ? `${headOf(t, n - 1)}…` : t; };
 const rowsOf = (out: unknown, key: string): Row[] => {
   const list = (out as Row | null | undefined)?.[key];
   return Array.isArray(list) ? list.filter((x): x is Row => !!x && typeof x === "object" && (x as Row).private !== true) : [];

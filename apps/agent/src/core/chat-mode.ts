@@ -26,7 +26,7 @@ export function chatModeOf(interactionMode: InteractionMode | undefined, mode: M
 }
 
 /** The next preset round, for the shortcut and `/chat`-style commands; a chat outside the presets goes to Work. */
-export const nextChatMode = (now: ChatMode | undefined): ChatMode => (now ? CHAT_MODES[(CHAT_MODES.indexOf(now) + 1) % CHAT_MODES.length]! : "work");
+export const nextChatMode = (now: ChatMode | undefined): ChatMode => (now ? CHAT_MODES[(CHAT_MODES.indexOf(now) + 1) % CHAT_MODES.length] : "work");
 
 /**
  * What a mode shows of the work, not only what it may do: Chat and Vibe are for the answer, so a turn's steps and the

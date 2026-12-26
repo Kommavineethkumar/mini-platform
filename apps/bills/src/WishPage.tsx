@@ -36,10 +36,9 @@ export function WishPage({ row, today, subs, onStart, onRefuse, onAgain, onRewis
         {!wish.no && <Button icon="check" haspopup="dialog" onClick={() => onStart(row)}>We pay for it now</Button>}
         {mayRefuse(row, me) && <Button onClick={() => onRefuse(row)}>Not now</Button>}
         {wish.no && mine && <Button onClick={() => onAgain(row)}>Ask again</Button>}
-        <span class="bi-grow" />
         {(mayWithdraw(row, me) || wish.no) && <IconButton icon="more" label={`More for ${wish.name}`} haspopup="menu" onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMenu({ x: r.right - MENU, y: r.bottom + 4 }); }} />}
       </div>}
-      {wish.about && <section><h3 class="bi-group">What it is for</h3><p class="bi-note">{wish.about}</p></section>}
+      {wish.about && <section><h3 class="bi-group mini-home-label">What it is for</h3><p class="bi-note">{wish.about}</p></section>}
       <Uses users={row.users} me={me} would can={can && !wish.no} onUse={(uses) => onUse(row, uses)} />
       <p class="hint">{`Everyone in ${team} sees this page. Bills buys nothing itself.`}</p>
       {menu && <Popover x={menu.x} y={menu.y} width={MENU} label={`More for ${wish.name}`} onClose={() => setMenu(null)}>

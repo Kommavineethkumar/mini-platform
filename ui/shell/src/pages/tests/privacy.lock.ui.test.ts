@@ -77,9 +77,9 @@ describe("Privacy and data: the status text matches the unlock slot and the keys
 
 describe("Privacy and data: what comes first", () => {
   const cards = () => [...root.querySelectorAll<HTMLElement>(".set-group[data-setting]")].filter((g) => !g.closest("details")).map((g) => g.dataset.setting);
-  it("is the lock, what is kept and deleting, with where the data lives behind More", async () => {
+  it("is the lock, a backup, what is kept and deleting, with where the data lives behind More", async () => {
     await mountPrivacy(ready({ recovery: { acknowledged: true, fingerprint: "8F2A" } } as never));
-    expect(cards()).toEqual(["lock", "retention", "clear-history", "privacy-status", "recovery"]);
+    expect(cards()).toEqual(["lock", "backup", "retention", "clear-history", "privacy-status", "recovery"]);
     expect(root.querySelector('details [data-setting="data-location-link"]')).not.toBeNull();
   });
   it("is the protection while it needs something from the person", async () => {
@@ -135,7 +135,7 @@ describe("Privacy and data: backup and restore", () => {
     await click(go());
     await settle();
     expect(backup).toHaveBeenCalledWith({ passphrase: "correct horse battery", includeVault: true });
-    expect(text(root)).toContain("Saved mini-backup-");
+    expect(text(root)).toContain("Your backup is ready: mini-backup-");
     expect(text(root)).toContain(".minibackup");
     expect(document.querySelector('[role="dialog"]')).toBeNull();
     expect(URL.createObjectURL).toHaveBeenCalled();

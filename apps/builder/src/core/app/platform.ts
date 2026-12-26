@@ -76,7 +76,7 @@ export const BUILT_IN: readonly PlatformCapability["prompt"][] = [
   { label: "Tools", text: TOOLS_PLAN_TEXT },
   {
     label: "Reminders",
-    text: `for anything due at a set time, keep the list in localStorage "${REMINDERS_KEY}" as JSON [{"at": <time in ms, date.getTime()>, "text": "short text"}] and save it again after every change. Mini shows each one once as a notification when it is due, also while the app is closed (then up to ${SURFACE_LIMITS.remindersEverySec / 60} minutes late; the person switches that on once in Settings, under Background tasks). Do not call mini.notify for these as well. Leave a due reminder in the list until the person marks it done or deletes it. Permissions "storage.kv" and "notify".`,
+    text: `for anything due at a set time, keep the list in localStorage "${REMINDERS_KEY}" as JSON [{"at": <time in ms, date.getTime()>, "text": "short text"}] and save it again after every change. Mini shows each one once as a notification when it is due, also while the app is closed (then up to ${SURFACE_LIMITS.remindersEverySec / 60} minutes late; the person switches that on once in Settings › Advanced › Background tasks). Do not call mini.notify for these as well. Leave a due reminder in the list until the person marks it done or deletes it. Permissions "storage.kv" and "notify".`,
   },
   {
     label: "Scheduled jobs",

@@ -13,6 +13,7 @@
 .ed .ed-name-card pre { margin: var(--sp-15) 0 0; max-height: 240px; overflow: auto; font-family: var(--mono); font-size: var(--fs-sm); line-height: var(--lh); tab-size: 2; }
 .ed .ed-name-field { display: block; max-width: 100%; height: calc(28px * var(--text-scale)); box-sizing: border-box; border: 0; border-radius: var(--r-sm); padding: 0 var(--sp-2); background: var(--field); box-shadow: var(--field-ring); color: var(--ink); font-family: var(--mono); font-size: var(--fs-sm); }
 .ed .ed-name-field:focus { outline: 2px solid var(--focus-ring); outline-offset: 0; }
+@media (forced-colors: active) { .ed .ed-name-field { border: 1px solid CanvasText; } }
 .ed .ed-name-said { margin-top: var(--sp-15); font-size: var(--fs-sm); color: var(--muted); }
 .ed .ed-name-card p.ed-name-said { margin-top: var(--sp-15); }
 .ed .ed-name-said.warn { color: var(--warn-ink); }

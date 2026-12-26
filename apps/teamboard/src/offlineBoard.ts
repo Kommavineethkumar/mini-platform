@@ -1,0 +1,650 @@
+// A team board without a connection (docs/design/collaboration-framework.md, "A team board without a connection"). The board as it
+// was last read is kept on this device, and so is what somebody adds, moves or changes while the Portal cannot be reached: the board
+// shows it as if it were saved, marked, and it goes out the next time the board is read. Every change goes with what the task was
+// before it, so it never takes the place of a newer one a teammate made: that part is not sent, and the person is told and picks.
+//
+// A comment waits the same way, behind the ones of its task that wait already. The comments of a task that were read before are in
+// keptTalk.ts.
+//
+// Only what is safe to say later is kept. Moving to Done where a review is asked for, deleting, approving and the board's own
+// settings need the Portal's answer at that moment, so they fail as they always did.
+import { addressParts, type TaskAssignee } from "@mini/types";
+import { moveLocal, type AssigneeIn, type BoardData, type Comment, type Milestone, type Person, type Task } from "./core";
+import { keptTalk, type ReadTalk } from "./keptTalk";
+import { EMPTY, type Draft } from "./mentionPick";
+import type { KvStore } from "./personal";
+import type { BoardApi, MoveArgs, NewTask, TaskPatch } from "./portal";
+
+/** A task that is only on this device so far. */
+const WAITING = "waiting-";
+export const onlyHere = (id: string): boolean => id.startsWith(WAITING);
+
+/** How long a save may hang before the change is kept here and the person goes on. */
+const SLOW_MS = 8_000;
+/** The board is written down at most this often, and a value may hold 1 MB. */
+const SAVE_MS = 15_000, SAVE_MAX = 900_000, SAME_MS = 5 * 60_000;
+/** One view sends at a time; a view that closed while it sent holds the others up no longer than this. */
+const LEASE_MS = 45_000;
+/** A change the Portal fails on this often, while it answers everything else, is one it cannot take. */
+const TRIES = 5;
+/** Clocks of two machines differ a little: a comment this much older than the first try can still be that one. */
+const SKEW_MS = 60_000;
+
+export interface AddOp { kind: "add"; id: string; at: number; input: NewTask; /** It went out and no answer came: one like it, made after the newest task the board had then, is this one. */ after?: number; tries?: number }
+export interface ChangeOp { kind: "change"; id: string; at: number; title: string; patch: TaskPatch; base: Partial<Task>; tries?: number }
+export type Op = AddOp | ChangeOp;
+/** A comment that waits. `words` is what stood in the box, to go back there. `tried`: when it first went out, so it may be there already. */
+export interface SayOp { id: string; at: number; task: string; title: string; body: string; words: Draft; parent?: string; tried?: number; tries?: number }
+/** What was not taken. `field` is set where a teammate changed the same thing first: `theirs` is what it is now. */
+export interface Refusal { id: string; at: number; title: string; why: string; task?: string; field?: string; mine?: unknown; theirs?: unknown; mineLabel?: string; add?: NewTask; patch?: TaskPatch; say?: SayOp }
+interface Kept { v: 1; ops: Op[]; refused: Refusal[]; says?: SayOp[]; lease?: { by: string; until: number } }
+interface Snapshot { v: 1; at: number; data: BoardData; milestones?: Milestone[]; me?: Me; /** Finished tasks left out, so that it fits. */ cut?: number }
+type Me = { id: string; name: string };
+
+export interface LastBoard { at: number; data: BoardData; milestones?: Milestone[]; me?: Me; cut: number }
+export interface OfflineBoard {
+  api: BoardApi;
+  /** A read of the board: sends what waits, then answers with the board and whatever still does. */
+  read(fetch?: () => Promise<BoardData>): Promise<BoardData>;
+  /** The connection is gone, and the board shown is the one a change is kept against. */
+  keeping(): boolean;
+  /** The last board that was read, on this device, with what waits drawn in. */
+  last(): Promise<LastBoard | null>;
+  /** A task as the Portal last had it, without what waits. */
+  known(id: string): Task | undefined;
+  /** Something else found the connection gone: what is changed now is kept without trying first. */
+  cut(): void;
+  now(): OfflineNow;
+  subscribe(fn: () => void): () => void;
+  remember(me: Me): void;
+  /** The Portal's id of a task that was made here, once it is sent. */
+  sentAs(id: string): string | undefined;
+  /** The comments of a task: the Portal's, or without a connection the ones read last here, with when that was. */
+  comments(id: string): Promise<ReadTalk>;
+  /** Says something on a task. Null when it waits here. */
+  say(task: Pick<Task, "id" | "title">, words: Draft, body: string, parent?: string): Promise<Comment | null>;
+  /** Takes a comment that waits back, to write on. Null when it is on its way or gone. */
+  unsay(id: string): Promise<Draft | null>;
+  /** Send my words after all, over a teammate's. */
+  useMine(id: string): Promise<void>;
+  dismiss(id: string): Promise<void>;
+  close(): void;
+}
+export interface OfflineNow {
+  offline: boolean;
+  /** Tasks with a change that waits. */
+  waiting: ReadonlySet<string>;
+  refused: readonly Refusal[];
+  says: readonly SayOp[];
+  /** Tasks with anything that waits, comments too, and how many things that is. */
+  marked: ReadonlySet<string>; count: number;
+}
+export const NOTHING_WAITS: OfflineNow = { offline: false, waiting: new Set(), refused: [], says: [], marked: new Set(), count: 0 };
+
+const codeOf = (e: unknown) => (e as { code?: unknown } | null)?.code;
+/** The Portal was not reached, or its answer was lost. Anything else is an answer. */
+export const notReached = (e: unknown): boolean => { const c = codeOf(e); return c === "upstream_error" || c === "network_error" || c === "timeout"; };
+/** Nothing is wrong with the change itself: signed out, or asked to wait. */
+const notNow = (e: unknown): boolean => { const c = codeOf(e); return notReached(e) || c === "unauthenticated" || c === "rate_limited" || c === "capability_not_granted"; };
+const trimmed = (s: string) => s.replace(/^\p{White_Space}+|\p{White_Space}+$/gu, "");
+
+const META = ["base", "workflowRevision", "reviewedRevision", "index", "force", "via", "viaApp", "assigneeLabel"];
+const parts = (p: TaskPatch): string[] => Object.keys(p).filter((k) => !META.includes(k) && (p as Record<string, unknown>)[k] !== undefined);
+const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+
+function assigned(a: AssigneeIn | null, label: string | undefined, people: readonly Person[]): TaskAssignee {
+  if (!a) return { assignee: null, assigneeLabel: null };
+  if (typeof a !== "string") return { assignee: null, assigneeLabel: a.name ?? null };
+  const p = addressParts(a);
+  return { assignee: a, assigneeLabel: p?.kind === "user" ? people.find((x) => x.id === p.id)?.name ?? label ?? null : label ?? p?.bot ?? null };
+}
+
+function withFields(was: Task["fields"] | undefined, change: Record<string, unknown>): Task["fields"] {
+  const out: Record<string, unknown> = { ...was };
+  for (const [k, v] of Object.entries(change)) { if (v === null || v === undefined) delete out[k]; else out[k] = v; }
+  return out as Task["fields"];
+}
+
+/** The task as the change leaves it. Its `updatedAt` stays: that is the Portal's to say. */
+export function patched(t: Task, p: TaskPatch, people: readonly Person[]): Task {
+  return {
+    ...t,
+    ...(p.title !== undefined ? { title: trimmed(p.title) } : {}),
+    ...(p.notes !== undefined ? { notes: p.notes.replace(/\p{White_Space}+$/u, "") } : {}),
+    ...(p.assignee !== undefined ? assigned(p.assignee, p.assigneeLabel, people) : {}),
+    ...(p.due !== undefined ? { due: p.due } : {}),
+    ...(p.milestoneId !== undefined ? { milestoneId: p.milestoneId } : {}),
+    ...(p.risk !== undefined ? { risk: p.risk } : {}),
+    ...(p.labels !== undefined ? { labels: p.labels } : {}),
+    ...(p.fields !== undefined ? { fields: withFields(t.fields, p.fields) } : {}),
+  };
+}
+
+function made(op: AddOp, b: BoardData, tasks: readonly Task[], me: Me | undefined): Task {
+  const i = op.input, column = i.column ?? b.board.columns[0]?.id ?? "";
+  const bare: Task = {
+    id: op.id, boardId: b.board.id, workspaceId: b.board.workspaceId ?? "", projectId: b.board.projectId ?? null, title: "", notes: "", column,
+    order: tasks.reduce((m, t) => (t.column === column ? Math.max(m, t.order + 1) : m), 0),
+    assignee: null, assigneeLabel: null, due: null, labels: [], fields: {}, createdBy: me ?? { id: "", name: "You" }, via: i.via ?? null,
+    createdAt: op.at, updatedAt: op.at, commentCount: 0,
+  };
+  return patched(bare, i as TaskPatch, b.people);
+}
+
+/** The board with what waits drawn in. */
+export function overlay(b: BoardData, ops: readonly Op[], me?: Me): BoardData {
+  if (!ops.length) return b;
+  let tasks = b.tasks;
+  for (const op of ops) {
+    if (op.kind === "add") { if (!tasks.some((t) => t.id === op.id)) tasks = [...tasks, made(op, b, tasks, me)]; continue; }
+    const was = tasks.find((t) => t.id === op.id);
+    if (!was) continue;
+    const next = patched(was, op.patch, b.people);
+    tasks = tasks.map((t) => (t === was ? next : t));
+    const to = op.patch.column;
+    if ((to !== undefined && to !== was.column) || op.patch.index !== undefined) tasks = moveLocal(tasks, op.id, to ?? was.column, op.patch.index);
+  }
+  return { ...b, tasks };
+}
+
+/** One change on top of another of the same task: the newest words, and what the task was before the first of them. Null once nothing is left. */
+export function folded(op: ChangeOp | undefined, id: string, at: number, title: string, patch: TaskPatch, was: Partial<Task>): ChangeOp | null {
+  const { base: given, workflowRevision: _w, reviewedRevision: _r, ...p } = patch;
+  const base: Record<string, unknown> = { ...op?.base };
+  const next = { ...op?.patch, ...p } as Record<string, unknown>;
+  if (p.fields) next.fields = { ...(op?.patch.fields ?? {}), ...p.fields };
+  const from = { ...was, ...given } as Record<string, unknown>;
+  for (const k of parts(p)) {
+    if (k === "fields") {
+      const had = { ...(base.fields as object | undefined) } as Record<string, unknown>, now = (from.fields ?? {}) as Record<string, unknown>;
+      for (const f of Object.keys(p.fields ?? {})) if (!(f in had)) had[f] = now[f] ?? null;
+      base.fields = had;
+    } else if (!(k in base)) {
+      base[k] = from[k] ?? null;
+      if (k === "assignee") base.assigneeLabel = from.assigneeLabel ?? null;
+    }
+  }
+  // Put back to what it was, it is no change.
+  for (const k of parts(next as TaskPatch)) {
+    if (k === "fields") {
+      const f = next.fields as Record<string, unknown>, had = base.fields as Record<string, unknown>;
+      for (const key of Object.keys(f)) if (same(f[key], had[key])) { delete f[key]; delete had[key]; }
+      if (!Object.keys(f).length) { delete next.fields; delete base.fields; }
+    } else if (same(next[k], base[k]) && (k !== "assignee" || same(next.assigneeLabel, base.assigneeLabel) || next.assignee !== null) && !(k === "column" && next.index !== undefined)) dropPart(next, base, k);
+  }
+  return parts(next as TaskPatch).length || next.index !== undefined ? { kind: "change", id, at: op?.at ?? at, title, patch: next as TaskPatch, base: base as Partial<Task> } : null;
+}
+function dropPart(patch: Record<string, unknown>, base: Record<string, unknown>, k: string): void {
+  delete patch[k]; delete base[k];
+  if (k === "assignee") { delete patch.assigneeLabel; delete base.assigneeLabel; }
+  if (k === "column") { delete patch.index; delete patch.force; }
+}
+
+const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+function keptOf(raw: unknown): Kept {
+  if (!isObj(raw) || raw.v !== 1 || !Array.isArray(raw.ops) || !Array.isArray(raw.refused)) return { v: 1, ops: [], refused: [] };
+  const ops = raw.ops.filter((o): o is Op => isObj(o) && typeof o.id === "string" && typeof o.at === "number" && (o.kind === "add" ? isObj(o.input) && typeof o.input.title === "string" : o.kind === "change" && isObj(o.patch) && isObj(o.base)));
+  const refused = raw.refused.filter((r): r is Refusal => isObj(r) && typeof r.id === "string" && typeof r.title === "string" && typeof r.why === "string");
+  const says = Array.isArray(raw.says) ? raw.says.flatMap((s): SayOp[] => (isObj(s) && typeof s.id === "string" && typeof s.task === "string" && typeof s.title === "string" && typeof s.body === "string"
+    ? [{ ...(s as unknown as SayOp), words: isObj(s.words) && typeof s.words.text === "string" && Array.isArray(s.words.marks) ? s.words as unknown as Draft : { ...EMPTY, text: s.body } }] : [])) : [];
+  const l = raw.lease;
+  return { v: 1, ops, refused, ...(says.length ? { says } : {}), ...(isObj(l) && typeof l.by === "string" && typeof l.until === "number" ? { lease: { by: l.by, until: l.until } } : {}) };
+}
+function snapshotOf(raw: unknown): Snapshot | null {
+  if (!isObj(raw) || raw.v !== 1 || typeof raw.at !== "number" || !isObj(raw.data)) return null;
+  const d = raw.data;
+  return isObj(d.board) && typeof d.board.id === "string" && Array.isArray(d.board.columns) && Array.isArray(d.tasks) && Array.isArray(d.people) && isObj(d.can) ? raw as unknown as Snapshot : null;
+}
+
+/** What fits in one stored value: the oldest finished tasks go first. Null when even the open ones do not fit. */
+export function fitting(s: Snapshot, max = SAVE_MAX): Snapshot | null {
+  const size = (x: unknown) => new TextEncoder().encode(JSON.stringify(x)).length;
+  let over = size(s) - max;
+  if (over <= 0) return s;
+  const done = s.data.board.columns.at(-1)?.id, out = new Set<string>();
+  for (const t of s.data.tasks.filter((x) => x.column === done).sort((a, b) => a.updatedAt - b.updatedAt)) {
+    if (over <= 0) break;
+    out.add(t.id); over -= size(t) + 1;
+  }
+  return over > 0 ? null : { ...s, data: { ...s.data, tasks: s.data.tasks.filter((t) => !out.has(t.id)) }, cut: out.size };
+}
+
+export interface OfflineOptions {
+  store: KvStore; key: string;
+  /** Who is signed in: their own tasks are what a lost answer is looked up among. */
+  me: () => Promise<Me>;
+  /** Changes that waited are sent. */
+  onSent?: (n: number) => void;
+  /** A change waits though the Portal may be there: read the board again. */
+  wake?: () => void;
+  /** The task whose words are being written right now: what waits of it is not sent under them. */
+  hold?: () => string | undefined;
+  clock?: () => number; newId?: () => string; slowMs?: number;
+}
+
+export function offlineBoard(inner: BoardApi, o: OfflineOptions): OfflineBoard {
+  const clock = o.clock ?? Date.now, newId = o.newId ?? (() => crypto.randomUUID());
+  const view = newId(), boardKey = `${o.key}/board`;
+  let kept: Kept = { v: 1, ops: [], refused: [] }, known = false, offline = false, last: Snapshot | null = null, stored: Promise<Snapshot | null> | undefined;
+  let me: Me | undefined;
+  const sent = new Map<string, string>();
+  /** A save that hangs: its change is kept, and is not sent a second time before this one ended. */
+  const hanging = new Map<string, { op: string; saved: Promise<Task | null> }>();
+  /** The same for a comment, and the one that is being sent. */
+  const saying = new Map<string, Promise<Comment | null>>();
+  let onItsWay: string | undefined;
+  const talk = keptTalk(o.store, `${o.key}/comments`, clock);
+  const listeners = new Set<() => void>();
+  const NO_SAYS: SayOp[] = [];
+  let state: OfflineNow = NOTHING_WAITS;
+  const tell = () => {
+    const ids = kept.ops.map((op) => op.id), says = kept.says ?? NO_SAYS;
+    if (state.offline === offline && state.refused === kept.refused && (state.says === says || (!says.length && !state.says.length)) && ids.length === state.waiting.size && ids.every((id) => state.waiting.has(id))) return;
+    state = { offline, waiting: new Set(ids), refused: kept.refused, says, marked: new Set([...ids, ...says.map((s) => s.task)]), count: ids.length + says.length };
+    for (const fn of listeners) fn();
+  };
+
+  const newest = (d: BoardData) => d.tasks.reduce((m, t) => Math.max(m, t.createdAt), 0);
+
+  // ---- the two stored values
+  /** Nothing can be written down here (a full or broken store): a change that does not get through fails, as it did without all this. */
+  let broken = false;
+  let swaps = !!o.store.compareExchange; // an older host has no such call
+  let queue: Promise<unknown> = Promise.resolve(), keptAs: string | undefined;
+  /** One change of the kept list at a time, here and against another view of this board. */
+  const change = (fn: (k: Kept) => Kept): Promise<void> => {
+    const run = queue.then(async () => {
+      for (let i = 0; ; i++) {
+        const raw = await o.store.get(o.key), words = JSON.stringify(raw ?? null), was = words === keptAs ? kept : keptOf(raw), next = fn(was);
+        if (next !== was) {
+          const value = next.ops.length || next.refused.length || next.lease || next.says?.length ? next : { v: 1 as const, ops: [], refused: [] };
+          const swapped = swaps ? await o.store.compareExchange!(o.key, raw ?? undefined, value).catch((e: unknown) => { if (codeOf(e) !== "unsupported") throw e; swaps = false; }) : undefined;
+          if (!swaps) await o.store.set(o.key, value);
+          else if (!swapped) { if (i < 30) continue; throw new Error("The board's waiting changes kept changing: try again."); }
+          keptAs = JSON.stringify(value);
+        } else keptAs = words;
+        kept = next; known = true; tell();
+        return;
+      }
+    });
+    queue = run.catch(() => {});
+    return run;
+  };
+  const reload = () => change((k) => k).catch(() => {});
+  let savedAs = "", savedAt = 0, timer: ReturnType<typeof setTimeout> | undefined;
+  const save = () => {
+    timer = undefined;
+    if (!last) return;
+    let fits: Snapshot | null, words: string;
+    try { const { at: _at, ...rest } = last; words = JSON.stringify([rest, me?.id]); if (words === savedAs && last.at - savedAt < SAME_MS) return; fits = fitting({ ...last, ...(me ? { me } : {}) }); }
+    catch { return; } // nothing that can be written down
+    if (!fits) return;
+    savedAs = words; savedAt = last.at;
+    void o.store.set(boardKey, fits).catch(() => { savedAs = ""; });
+  };
+  let wrote = -Infinity;
+  const saveSoon = () => {
+    if (timer !== undefined) return;
+    const wait = wrote + SAVE_MS - clock();
+    if (wait <= 0) { wrote = clock(); save(); } else timer = setTimeout(() => { wrote = clock(); save(); }, wait);
+  };
+  const forget = () => { last = null; stored = Promise.resolve(null); savedAs = ""; clearTimeout(timer); timer = undefined; void o.store.delete?.(boardKey).catch(() => {}); talk.forget(); };
+  const lastRead = async (): Promise<Snapshot | null> => {
+    if (!last) {
+      stored ??= o.store.get(boardKey).then(snapshotOf, () => null);
+      const s = await stored;
+      last ??= s;
+    }
+    return last;
+  };
+
+  /** What the board shows of this task now. */
+  const shown = async (id: string): Promise<Task | undefined> => { const s = await lastRead(); return s ? overlay(s.data, kept.ops, me ?? s.me).tasks.find((t) => t.id === id) : undefined; };
+  const put = (t: Task | undefined) => { if (last && t) last = { ...last, data: { ...last.data, tasks: last.data.tasks.some((x) => x.id === t.id) ? last.data.tasks.map((x) => (x.id === t.id ? { ...x, ...t } : x)) : [...last.data.tasks, t] } }; };
+  const leave = <T,>(id: string, answer: T): T => { if (last) last = { ...last, data: { ...last.data, tasks: last.data.tasks.filter((t) => t.id !== id) } }; return answer; };
+
+  // ---- sending what waits
+  /** One op against the board as it is now. True when it is settled; throws what `notNow` says, to stop. */
+  async function send(op: Op, fresh: BoardData, claimed: Set<string>): Promise<boolean> {
+    const stamp = JSON.stringify(op);
+    const done = (t: Task, went: Op = op) => { if (op.kind === "add") sent.set(op.id, t.id); put(t); return change((k) => {
+      const now = k.ops.find((x) => x.id === op.id);
+      if (!now) return k;
+      const others = k.ops.filter((x) => x !== now);
+      // What was said on a task that was only here is said on the Portal's from now on.
+      if (now.kind === "add" && k.says?.some((s) => s.task === op.id)) k = { ...k, says: k.says.map((s) => (s.task === op.id ? { ...s, task: t.id } : s)) };
+      if (JSON.stringify(now) === JSON.stringify(went)) return { ...k, ops: others };
+      // It was changed again while it was on its way: what differs from what was sent goes next, from there.
+      const was = went.kind === "add" ? went.input as unknown as Partial<Task>
+        : { ...(now.kind === "change" ? now.base : {}), ...went.patch, fields: { ...(now.kind === "change" ? now.base.fields : {}), ...went.patch.fields } } as unknown as Partial<Task>;
+      const rest = folded(undefined, t.id, now.at, now.kind === "add" ? now.input.title : now.title, (now.kind === "add" ? now.input : now.patch) as TaskPatch, was);
+      return { ...k, ops: [...others, ...(rest ? [rest] : [])] };
+    }); };
+    const refuse = (r: Omit<Refusal, "id" | "at" | "title">, left?: ChangeOp) => change((k) => ({ ...k,
+      ops: k.ops.flatMap((x) => (x.id !== op.id || JSON.stringify(x) !== stamp ? [x] : left ? [left] : [])),
+      refused: [...k.refused, { id: newId(), at: clock(), title: op.kind === "add" ? op.input.title : op.title, ...r }].slice(-50) }));
+    const hung = hanging.get(op.id);
+    if (hung) {
+      const saved = await hung.saved;
+      hanging.delete(op.id);
+      if (saved) { claimed.add(saved.id); await done(saved, JSON.parse(hung.op) as Op); return true; }
+    }
+    try {
+      if (op.kind === "add") {
+        const title = trimmed(op.input.title), mine = me;
+        const since = op.after;
+        const there = !mine || since === undefined ? undefined : fresh.tasks.find((t) => t.createdBy.id === mine.id && t.createdAt > since && t.title === title && !claimed.has(t.id));
+        const t = there ?? await inner.createTask(op.input);
+        claimed.add(t.id);
+        await done(t);
+        return true;
+      }
+      const was = fresh.tasks.find((t) => t.id === op.id);
+      if (!was) { await refuse({ why: "The task is no longer on this board.", patch: op.patch }); return true; }
+      const revision = op.patch.column !== undefined ? fresh.board.reviewWorkflow?.revision : undefined;
+      await done(await inner.updateTask(op.id, { ...op.patch, base: op.base, ...(revision ? { workflowRevision: revision } : {}) }));
+      return true;
+    } catch (e) {
+      if (notNow(e)) {
+        if (notReached(e) && (op.tries ?? 0) + 1 >= TRIES) { await refuse({ why: "The portal failed on this change several times.", ...(op.kind === "add" ? { add: op.input } : { task: op.id, patch: op.patch }) }); return true; }
+        await change((k) => ({ ...k, ops: k.ops.map((x) => (x.id === op.id && JSON.stringify(x) === stamp ? { ...x, tries: (x.tries ?? 0) + 1, ...(x.kind === "add" ? { after: x.after ?? newest(fresh) } : {}) } : x)) }));
+        throw e;
+      }
+      const detail = (e as { detail?: { reason?: unknown; field?: unknown; current?: unknown } } | null)?.detail;
+      const field = detail?.reason === "field_conflict" && typeof detail.field === "string" ? detail.field : undefined;
+      if (op.kind === "change" && field && field in op.patch) {
+        const patch = { ...op.patch } as Record<string, unknown>, base = { ...op.base } as Record<string, unknown>, mine = patch[field], label = op.patch.assigneeLabel;
+        dropPart(patch, base, field);
+        const left = parts(patch as TaskPatch).length ? { ...op, patch: patch as TaskPatch, base: base as Partial<Task> } : undefined;
+        // All custom fields answer as one: only the ones that were changed here are the matter.
+        const theirs = field === "fields" && isObj(mine) ? Object.fromEntries(Object.keys(mine).map((f) => [f, (detail?.current as Record<string, unknown> | null)?.[f] ?? null])) : detail?.current ?? null;
+        await refuse({ why: "A teammate changed it first.", task: op.id, field, mine, theirs, ...(field === "assignee" && label ? { mineLabel: label } : {}) }, left);
+        return left ? send(left, fresh, claimed) : true;
+      }
+      const why = trimmed(String((e as { message?: unknown } | null)?.message ?? "")) || "The portal did not take it.";
+      await refuse({ why, ...(op.kind === "add" ? { add: op.input } : { task: op.id, patch: op.patch }) });
+      return true;
+    }
+  }
+  /** One comment that waited. True when it is settled; throws what `notNow` says, to stop. */
+  async function sendSay(s: SayOp, claimed: Set<string>): Promise<boolean> {
+    const settled = (refusal?: string) => change((k) => {
+      const { says, ...rest } = k, left = (says ?? []).filter((x) => x.id !== s.id);
+      return { ...rest, ...(left.length ? { says: left } : {}), ...(refusal ? { refused: [...k.refused, { id: newId(), at: clock(), title: s.title, why: refusal, task: s.task, say: s }].slice(-50) } : {}) };
+    });
+    if (onlyHere(s.task)) {
+      if (kept.ops.some((op) => op.id === s.task)) return false;
+      await settled("The task it was written on was not sent.");
+      return true;
+    }
+    const hung = saying.get(s.id), said = await hung;
+    saying.delete(s.id);
+    if (said) { claimed.add(said.id); await settled(); return true; }
+    onItsWay = s.id;
+    try {
+      if (!kept.says?.some((x) => x.id === s.id)) return true; // taken back meanwhile
+      if (s.tried !== undefined) {
+        const since = s.tried - SKEW_MS, there = (await inner.comments(s.task)).find((c) => !c.from && c.author.id === me?.id && c.body === s.body && (c.thread?.parentId ?? undefined) === s.parent && c.createdAt >= since && !claimed.has(c.id));
+        if (there) { claimed.add(there.id); await settled(); return true; }
+      } else {
+        // Written down before it goes: Mini may close before the answer is here.
+        const tried = clock();
+        await change((k) => ({ ...k, says: k.says?.map((x) => (x.id === s.id ? { ...x, tried } : x)) }));
+      }
+      claimed.add((await inner.addComment(s.task, s.body, undefined, s.parent)).id);
+      await settled();
+      return true;
+    } catch (e) {
+      if (notNow(e)) {
+        if (notReached(e) && (s.tries ?? 0) + 1 >= TRIES) { await settled("The portal failed on this comment several times."); return true; }
+        await change((k) => ({ ...k, says: k.says?.map((x) => (x.id === s.id ? { ...x, tries: (x.tries ?? 0) + 1 } : x)) }));
+        throw e;
+      }
+      await settled(codeOf(e) === "not_found" ? "The task is no longer on this board, or the comment it answers is gone." : trimmed(String((e as { message?: unknown } | null)?.message ?? "")) || "The portal did not take it.");
+      return true;
+    } finally { onItsWay = undefined; }
+  }
+  let sending = false;
+  /** How many were settled. Only one view sends at a time, and only once it knows who is asking. */
+  async function sendAll(fresh: BoardData, hold: string | undefined): Promise<number> {
+    if (sending || (!kept.says && !kept.ops.some((op) => op.id !== hold))) return 0;
+    sending = true;
+    let n = 0;
+    const before = kept.refused.length;
+    try {
+      me ??= await o.me();
+      let mine = false;
+      await change((k) => { mine = !k.lease || k.lease.by === view || k.lease.until <= clock() || k.lease.until > clock() + LEASE_MS; return mine ? { ...k, lease: { by: view, until: clock() + LEASE_MS } } : k; });
+      if (!mine) return 0;
+      const claimed = new Set<string>();
+      for (const op of [...kept.ops]) if (op.id !== hold && await send(op, fresh, claimed)) n++;
+      for (const s of [...kept.says ?? []]) if (await sendSay(s, claimed)) n++;
+    } catch { /* the rest waits for the next read */ }
+    finally {
+      sending = false;
+      await change((k) => { if (k.lease?.by !== view) return k; const { lease: _l, ...rest } = k; return rest; }).catch(() => {});
+    }
+    const good = n - (kept.refused.length - before);
+    if (good > 0) o.onSent?.(good);
+    return n;
+  }
+
+  // ---- keeping a change
+  const review = (column: string | undefined, d: BoardData | undefined) => column !== undefined && column === d?.board.reviewWorkflow?.doneColumn;
+  const canKeep = async (p: TaskPatch) => { const s = await lastRead(); return !!s && !broken && !p.reviewedRevision && !review(p.column, s.data); };
+  const slow = <T,>(p: Promise<T>): Promise<T> => {
+    let t: ReturnType<typeof setTimeout>;
+    return Promise.race([p, new Promise<never>((_, no) => { t = setTimeout(() => no(Object.assign(new Error("The portal has not answered yet."), { code: "timeout", hanging: true })), o.slowMs ?? SLOW_MS); })]).finally(() => clearTimeout(t));
+  };
+  const went = () => { offline = true; tell(); };
+  /** Keep it, say what the board shows of it, and remember a save that may still get there. */
+  const keep = async (id: string, fn: (k: Kept) => Kept, e: unknown, was?: Promise<Task>): Promise<Task> => {
+    await change(fn).catch(() => { broken = true; throw e; });
+    if (was && (e as { hanging?: unknown } | null)?.hanging) {
+      const op = kept.ops.find((x) => x.id === id);
+      if (op) { hanging.set(id, { op: JSON.stringify(op), saved: was.catch(() => null) }); void was.then(() => o.wake?.(), () => {}); }
+    }
+    if (!offline) o.wake?.();
+    const t = await shown(id);
+    if (!t) throw e;
+    return t;
+  };
+  const gone = () => Object.assign(new Error("That no longer exists. It may have been deleted, or you may not have access to it any more."), { code: "not_found" });
+  const later = () => Object.assign(new Error("This task is not sent yet. You can do that once you are online."), { code: "waiting_here" });
+
+  const add = (input: NewTask, s: Snapshot, e: unknown, was?: Promise<Task>) => {
+    const id = `${WAITING}${newId()}`, after = was ? { after: newest(s.data) } : {};
+    return keep(id, (k) => ({ ...k, ops: [...k.ops, { kind: "add", id, at: clock(), input, ...after }] }), e, was);
+  };
+  const edit = async (id: string, patch: TaskPatch, e: unknown, was?: Promise<Task>): Promise<Task> => {
+    const now = await shown(id);
+    if (!now) throw e;
+    return keep(id, (k) => {
+      const op = k.ops.find((x) => x.id === id);
+      if (op?.kind === "add") {
+        const { base: _b, workflowRevision: _w, index: _i, force: _f, ...p } = patch;
+        return { ...k, ops: k.ops.map((x) => (x === op ? { ...op, input: { ...op.input, ...p, ...(p.fields ? { fields: withFields(op.input.fields as Task["fields"], p.fields) } : {}) } as NewTask } : x)) };
+      }
+      const next = folded(op, id, clock(), now.title, patch, now);
+      return { ...k, ops: op ? k.ops.flatMap((x) => (x === op ? (next ? [next] : []) : [x])) : next ? [...k.ops, next] : k.ops };
+    }, e, was);
+  };
+  const drop = (id: string) => change(({ says, ...k }) => {
+    const left = says?.filter((s) => s.task !== id);
+    return { ...k, ops: k.ops.filter((x) => x.id !== id), ...(left?.length ? { says: left } : {}) };
+  });
+
+  /** Through to the Portal when it is there and nothing of this task waits; else kept here. */
+  const save1 = async (id: string, patch: TaskPatch, through: () => Promise<Task>): Promise<Task> => {
+    if (!known) await reload();
+    if (onlyHere(id)) {
+      if (kept.ops.some((op) => op.id === id)) return edit(id, patch, later());
+      const real = sent.get(id);
+      if (real) return api.updateTask(real, patch);
+      throw gone();
+    }
+    const waits = kept.ops.some((op) => op.id === id);
+    if ((offline || waits) && await canKeep(patch)) return edit(id, patch, later());
+    const p = through();
+    try { const t = await slow(p); put(t); return t; }
+    catch (e) {
+      if (!notReached(e)) throw e;
+      if (!(await canKeep(patch))) { if ((e as { hanging?: unknown }).hanging) return p; throw e; }
+      went();
+      return edit(id, patch, e, p);
+    }
+  };
+
+  const changed = {
+    /** What a change is checked against: without a connection the board that is kept, as it is with what waits. */
+    board: async (...a: Parameters<BoardApi["board"]>) => {
+      if (a[0] && Object.keys(a[0]).length) return inner.board(...a);
+      try { return await read(); }
+      catch (e) { const s = notReached(e) && !broken ? await lastBoard() : null; if (!s) throw e; return s.data; }
+    },
+    milestones: async () => {
+      try { const m = await inner.milestones(); if (last) { last = { ...last, milestones: m }; saveSoon(); } return m; }
+      catch (e) { const m = notReached(e) ? (await lastRead())?.milestones : undefined; if (m) return m; throw e; }
+    },
+    createTask: async (input: NewTask) => {
+      if (!known) await reload();
+      const s = await lastRead(), can = !!s && !broken && !review(input.column, s.data);
+      if (offline && can) return add(input, s, later());
+      const p = inner.createTask(input);
+      try { const t = await slow(p); put(t); return t; }
+      catch (e) {
+        if (!notReached(e)) throw e;
+        if (!can) { if ((e as { hanging?: unknown }).hanging) return p; throw e; }
+        went();
+        return add(input, s, e, p);
+      }
+    },
+    updateTask: (id: string, patch: TaskPatch) => save1(id, patch, () => inner.updateTask(id, patch)),
+    moveTask: (id: string, to: string | MoveArgs, index?: number) => {
+      const a: MoveArgs = typeof to === "string" ? { column: to, index } : to;
+      return save1(id, { column: a.column, ...(a.index === undefined ? {} : { index: a.index }), ...(a.force ? { force: true } : {}) }, () => inner.moveTask(id, to, index));
+    },
+    deleteTask: async (id: string) => {
+      if (!onlyHere(id)) return leave(id, await inner.deleteTask(id));
+      const real = sent.get(id);
+      return real ? inner.deleteTask(real) : drop(id);
+    },
+    ...(inner.previewDeletion ? { previewDeletion: async (id: string) => {
+      if (!onlyHere(id)) return inner.previewDeletion!(id);
+      const t = await shown(id);
+      if (!t) throw gone();
+      return { taskId: id, title: t.title, commentCount: 0, reviewedDeletion: WAITING };
+    } } : {}),
+    ...(inner.deleteReviewedTask ? { deleteReviewedTask: async (...a: Parameters<NonNullable<BoardApi["deleteReviewedTask"]>>) => {
+      if (onlyHere(a[0])) return drop(a[0]);
+      leave(a[0], await inner.deleteReviewedTask!(...a));
+    } } : {}),
+    comments: async (...a: Parameters<BoardApi["comments"]>) => (onlyHere(a[0]) ? [] : inner.comments(...a)),
+  };
+  // Whatever else is asked of a task that is only here, the Portal has never heard of it.
+  const rest = Object.fromEntries(Object.entries(inner).map(([k, fn]) => [k, typeof fn === "function"
+    ? (...a: unknown[]) => (typeof a[0] === "string" && onlyHere(a[0]) ? Promise.reject(later()) : (fn as (...x: unknown[]) => unknown)(...a)) : fn]));
+  const api = { ...rest, ...changed } as unknown as BoardApi;
+
+  async function read(fetch: () => Promise<BoardData> = () => inner.board()): Promise<BoardData> {
+    let d: BoardData;
+    try { d = await fetch(); }
+    catch (e) {
+      if (notReached(e)) { await lastRead(); went(); }
+      else if (codeOf(e) === "forbidden" || codeOf(e) === "not_found") forget(); // taken out of it: nothing of it stays here
+      throw e;
+    }
+    offline = false;
+    const has = (x: BoardData) => { last = { v: 1, at: clock(), data: x, ...(last?.milestones ? { milestones: last.milestones } : {}) }; };
+    has(d);
+    await reload();
+    if (await sendAll(d, o.hold?.())) {
+      try { has(await fetch()); } catch (e) { if (notReached(e)) offline = true; }
+    }
+    saveSoon();
+    tell();
+    return overlay(last!.data, kept.ops, me);
+  }
+
+  const comments = async (id: string): Promise<ReadTalk> => {
+    if (onlyHere(id)) return { rows: [] };
+    try {
+      if (offline) throw Object.assign(new Error("You are offline."), { code: "network_error" });
+      const rows = await slow(inner.comments(id));
+      void talk.keep(id, rows);
+      return { rows };
+    } catch (e) {
+      if (!notReached(e)) { if (codeOf(e) === "forbidden" || codeOf(e) === "not_found") void talk.keep(id, null); throw e; }
+      const was = await talk.read(id);
+      if (!was) throw e;
+      return was;
+    }
+  };
+  const say: OfflineBoard["say"] = async (t, words, body, parent) => {
+    if (!known) await reload();
+    const task = sent.get(t.id) ?? t.id, id = newId(), at = clock();
+    if (onlyHere(task) && !kept.ops.some((op) => op.id === task)) throw gone();
+    const wait = (more: Partial<SayOp>, e: unknown) => change((k) => ({ ...k, says: [...k.says ?? [], { id, at, task, title: t.title, body, words, ...(parent ? { parent } : {}), ...more }] })).catch(() => { broken = true; throw e; });
+    if (!broken && (offline || onlyHere(task) || kept.says?.some((s) => s.task === task))) {
+      await wait({}, later());
+      if (!offline) o.wake?.();
+      return null;
+    }
+    const p = inner.addComment(task, body, undefined, parent);
+    try { return await slow(p); }
+    catch (e) {
+      if (!notReached(e)) throw e;
+      if (broken) { if ((e as { hanging?: unknown }).hanging) return p; throw e; }
+      if ((e as { hanging?: unknown }).hanging) { saying.set(id, p.catch(() => null)); void p.then(() => o.wake?.(), () => {}); }
+      went();
+      await wait({ tried: at }, e);
+      return null;
+    }
+  };
+
+  let shownLast: { s: Snapshot; ops: readonly Op[]; me: Me | undefined; is: LastBoard } | undefined;
+  const lastBoard = async (): Promise<LastBoard | null> => {
+    if (!known) await reload();
+    const s = await lastRead();
+    if (!s) return null;
+    // The same answer while nothing changed, so that a board that cannot be read is not drawn over and over.
+    if (shownLast?.s === s && shownLast.ops === kept.ops && shownLast.me === me) return shownLast.is;
+    const is: LastBoard = { at: s.at, data: overlay(s.data, kept.ops, me ?? s.me), milestones: s.milestones, me: me ?? s.me, cut: s.cut ?? 0 };
+    shownLast = { s, ops: kept.ops, me, is };
+    return is;
+  };
+  return {
+    api, read,
+    last: lastBoard,
+    keeping: () => offline && !broken && last !== null,
+    known: (id) => last?.data.tasks.find((t) => t.id === id),
+    cut: () => { if (last || stored) went(); },
+    now: () => state,
+    subscribe: (fn) => { listeners.add(fn); return () => { listeners.delete(fn); }; },
+    remember: (who) => { me = who; saveSoon(); },
+    sentAs: (id) => sent.get(id),
+    comments, say,
+    unsay: async (id) => {
+      const s = kept.says?.find((x) => x.id === id);
+      if (!s || onItsWay === id || saying.has(id)) return null;
+      await change(({ says, ...k }) => { const left = says?.filter((x) => x.id !== id); return { ...k, ...(left?.length ? { says: left } : {}) }; });
+      return s.words;
+    },
+    useMine: async (id) => {
+      const r = kept.refused.find((x) => x.id === id);
+      if (!r) return;
+      if (r.say) {
+        const { tries: _t, ...again } = r.say;
+        await change((k) => ({ ...k, says: [...k.says ?? [], again], refused: k.refused.filter((x) => x.id !== id) }));
+        return;
+      }
+      if (r.add) await api.createTask(r.add);
+      else if (r.task && r.field) await api.updateTask(r.task, { [r.field]: r.mine, ...(r.mineLabel ? { assigneeLabel: r.mineLabel } : {}), base: { [r.field]: r.theirs } } as TaskPatch);
+      else if (r.task && r.patch) await api.updateTask(r.task, r.patch);
+      else return;
+      await change((k) => ({ ...k, refused: k.refused.filter((x) => x.id !== id) }));
+    },
+    dismiss: (id) => change((k) => ({ ...k, refused: k.refused.filter((x) => x.id !== id) })),
+    close: () => { if (timer !== undefined) { clearTimeout(timer); save(); } listeners.clear(); },
+  };
+}

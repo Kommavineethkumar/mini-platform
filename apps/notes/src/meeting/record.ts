@@ -38,8 +38,11 @@ export function meetingBook(stored: unknown): MeetingBook {
       && isTime(m.start) && isTime(m.at) && typeof m.noteId === "string" && /^n_[a-z0-9]{1,40}$/.test(m.noteId);
   });
 }
-/** The list as it is stored. */
-export const stored = (book: MeetingBook): { meetings: MeetingBook } => ({ meetings: book });
+/** The list as it is stored in place of `was`. A meeting in it that cannot be read stays. */
+export function stored(book: MeetingBook, was: unknown): { meetings: unknown[] } {
+  const rows = (was as { meetings?: unknown } | null | undefined)?.meetings;
+  return { meetings: [...book, ...(Array.isArray(rows) ? rows : []).filter((r) => r !== null && !meetingBook({ meetings: [r] }).length)] };
+}
 
 /** The event behind a meeting, whether it repeats or not. */
 const eventOf = (m: Pick<Meeting, "key" | "series">): string => m.series ?? m.key;

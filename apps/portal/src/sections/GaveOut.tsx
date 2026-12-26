@@ -1,71 +1,23 @@
 // Home's "Work you gave out": the tasks this person handed to other people, where each one stands in words, and one press to
 // ask how a quiet one is going. Nothing shows while there is nothing to say. The pure part is ../gaveOut.ts.
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Avatar, LinkButton, Section } from "@mini/kit";
 import type { HandoverComment } from "@mini/briefs/handover";
 import { useAskHow } from "@mini/briefs/use-ask-how";
 import * as api from "../portal";
 import { Async, useResource } from "../kitx";
 import { useSession } from "../session";
-import type { OrgTask } from "../types";
-import { GAVE_LABEL, GAVE_LIMIT, NO_ANSWER, changedWords, commentsMark, gaveOut, gaveWords, inGroups, mayAsk, saidOf, whereOf, type GaveRow } from "../gaveOut";
+import { GAVE_LABEL, GAVE_LIMIT, NO_ANSWER, changedWords, gaveOut, gaveWords, inGroups, mayAsk, saidOf, whereOf, type GaveRow } from "../gaveOut";
 import { useOnScreen } from "../onScreen";
 import { dueText } from "../projects";
-import { taskComments } from "../taskComments";
+import { useSaid } from "../useSaid";
 import { bare } from "../util";
 import { answerKey } from "./answerParts";
 import { goingPorts } from "./answerPorts";
 import { openBoard } from "./Projects";
 import { List } from "../moves";
 
-// Comments already read, by person and task, so that coming back to Home reads nothing again until a task changed.
-interface Kept { mark: string; comments: HandoverComment[] }
-const kept = new Map<string, Kept>();
-const KEPT_MAX = 60;
-function keep(key: string, value: Kept) {
-  kept.delete(key);
-  kept.set(key, value);
-  for (const old of kept.keys()) { if (kept.size <= KEPT_MAX) break; kept.delete(old); }
-}
-/** Test hook: forget the comments that were read. */
-export function forgetSaid() { kept.clear(); }
-
-/** The comments of these few tasks, read once for each state of a task and only while the list is on screen. */
-function useComments(account: string, meId: string, rows: readonly GaveRow[], on: boolean) {
-  const [, redraw] = useState(0);
-  const wanted = useRef(new Map<string, string>());
-  const live = useRef(true);
-  useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
-  const keyOf = (task: string) => JSON.stringify([account, meId, task]);
-  const read = rows.filter((r) => r.holder.local);
-  const marks = JSON.stringify(read.map((r) => [r.task.id, commentsMark(r.task)]));
-  useEffect(() => {
-    if (!on) return;
-    for (const { task } of read) {
-      const key = keyOf(task.id), mark = commentsMark(task);
-      if (kept.get(key)?.mark === mark || wanted.current.get(key) === mark) continue;
-      if (task.commentCount === 0) { keep(key, { mark, comments: [] }); redraw((n) => n + 1); continue; }
-      wanted.current.set(key, mark);
-      // A read that fails is tried again when the task changes: the row says less until then, and nothing untrue. An answer
-      // for an earlier state of the task is not shown over a later one.
-      taskComments(account, task.id).then((comments) => {
-        if (wanted.current.get(key) !== mark) return;
-        keep(key, { mark, comments });
-        if (live.current) redraw((n) => n + 1);
-      }, () => {});
-    }
-  }, [on, marks, account, meId]);
-  return {
-    of: (task: string): HandoverComment[] | undefined => kept.get(keyOf(task))?.comments,
-    /** Comments that a press just read. */
-    put: (task: OrgTask, comments: HandoverComment[]) => {
-      const key = keyOf(task.id), mark = commentsMark(task);
-      wanted.current.delete(key);
-      keep(key, { mark, comments });
-      redraw((n) => n + 1);
-    },
-  };
-}
+export { forgetSaid } from "../useSaid";
 
 export function GaveOut({ today }: { today: string }) {
   const s = useSession();
@@ -82,7 +34,7 @@ function GaveOutList({ today }: { today: string }) {
   const [all, setAll] = useState(false);
   const [seen, onScreen] = useOnScreen();
   const shown = rows.slice(0, all ? rows.length : GAVE_LIMIT), read = rows.slice(0, GAVE_LIMIT);
-  const comments = useComments(s.account, me, read, onScreen);
+  const comments = useSaid(s.account, me, read.filter((r) => r.holder.local).map((r) => r.task), onScreen);
 
   // A list that never loaded says nothing: this person may have given nothing out, and Your work already says what failed.
   if (!rows.length) return null;

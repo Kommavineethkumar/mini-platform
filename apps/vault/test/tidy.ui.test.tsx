@@ -28,7 +28,7 @@ const card = () => host.querySelector<HTMLElement>(".tidy-card");
 const groups = () => [...host.querySelectorAll(".tidy-group")].map(g => [g.querySelector("h3")?.textContent, ...[...g.querySelectorAll(".tidy-row strong")].map(s => s.textContent)]);
 const count = () => card()?.querySelector('[role="status"]')?.textContent;
 const start = async () => { await act(async () => render(<App />, host)); await flush(); await press("More"); await press("Tidy up…"); };
-const escape = async (at: Element) => { await act(async () => { at.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); }); await flush(); };
+const pressEscape = async (at: Element) => { await act(async () => { at.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); }); await flush(); };
 
 beforeEach(() => {
   localStorage.clear(); mock.calls = []; mock.open.mockReset(); mock.create.mockReset(); mock.remove.mockReset();
@@ -102,7 +102,7 @@ it("opens Change password and comes back to the list after it", async () => {
   expect(card()).toBeNull();
   expect(host.querySelector(".detail")?.getAttribute("aria-label")).toBe("Item details: Old bank");
   expect(host.querySelector(".change-card")).not.toBeNull();
-  await escape(must(host.querySelector(".change-card")));
+  await pressEscape(must(host.querySelector(".change-card")));
   expect(count()).toBe("4 things are worth a look.");
   // Opened from the list itself, a login closes to the list.
   await press("Close tidy up");
@@ -167,7 +167,7 @@ it("keeps the keyboard in the card as rows go, and gives it back on Escape", asy
   leave.focus();
   await press("Leave it as it is: Forum");
   expect(document.activeElement?.getAttribute("aria-label")).toBe("Edit in Settings: Shop");
-  await escape(must(card()));
+  await pressEscape(must(card()));
   expect(card()).toBeNull();
   await act(async () => { await new Promise(done => setTimeout(done, 5)); });
   expect(document.activeElement?.getAttribute("aria-label")).toBe("More");

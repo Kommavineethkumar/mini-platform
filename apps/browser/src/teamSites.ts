@@ -1,11 +1,12 @@
 // "Note about this site for the team": a word that teammates find when they open the site. What may be shared and what is believed is in
 // core/teamSites.ts, the room in teamPages.ts, the dialog in ui/TeamSiteDialog.tsx, the line over a page in ui/TeamSiteNote.tsx, the
 // list in ui/TeamSites.tsx. Which notes somebody has dealt with is kept on their own computer and told to nobody.
-import { effect, signal } from "@preact/signals";
+import { effect } from "@preact/signals";
 import { TEAM_SITES_MAX, cleanSiteNote, notesOn, runOut, siteName, siteOffer, type TeamSiteNote, type TeamSiteRow } from "./core/teamSites";
 import type { Refusal } from "./core/teamPages";
 import type { Tab } from "./core/types";
 import { mini } from "./mini";
+import { putAway } from "./putAway";
 import { uid } from "./state";
 import { TEAM_CLOSED, askOfTeam, said, teamHere, teamPagesStatus, teamSites, teamWhy } from "./teamPages";
 
@@ -46,28 +47,19 @@ export async function removeSiteNote(id: string): Promise<string | null> {
 
 // ---------------------------------------------------------------- what the person has dealt with, kept on this computer
 
-const SEEN_KEY = "browser.teamSitesSeen";
 /** A note that was changed since is a new one. */
-const stamp = (r: TeamSiteRow) => `${r.id} ${r.at}`;
-/** Null until it was read, so no line stands for a moment and goes again. */
-const seen = signal<ReadonlySet<string> | null>(null);
+const away = putAway<TeamSiteRow>("browser.teamSitesSeen", TEAM_SITES_MAX * 4, (r) => `${r.id} ${r.at}`);
 
 const none: readonly TeamSiteRow[] = [];
 /** The teammates' notes for the site in this tab that the person has not dealt with. */
 export const siteNotesFor = (t: Tab | null | undefined): readonly TeamSiteRow[] => {
-  const known = seen.value, rows = teamSites.value;
-  return !known || !rows.length || !t || t.private || t.agent ? none : notesOn(rows, t.url, Date.now()).filter((r) => !r.mine && !known.has(stamp(r)));
+  const known = away.ready(), rows = teamSites.value;
+  return !known || !rows.length || !t || t.private || t.agent ? none : notesOn(rows, t.url, Date.now()).filter((r) => !r.mine && away.isNew(r));
 };
-export function gotSiteNote(row: TeamSiteRow): void {
-  const next = [...new Set([...(seen.peek() ?? []), stamp(row)])].slice(-TEAM_SITES_MAX * 4);
-  seen.value = new Set(next);
-  void mini.kv.set(SEEN_KEY, next).catch(() => { /* it shows once more after a restart */ });
-}
+export const gotSiteNote = away.got;
 
 export function startTeamSites(): () => void {
-  void Promise.resolve(mini.kv.get<unknown>(SEEN_KEY)).catch(() => undefined).then((v) => {
-    seen.value = new Set([...(Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : []), ...(seen.peek() ?? [])]);
-  });
+  away.read();
   // My notes that have run out go when the list opens.
   return effect(() => {
     if (teamPagesStatus.value !== "ready") return;

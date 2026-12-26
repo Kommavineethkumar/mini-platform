@@ -2,7 +2,7 @@
 // Nothing is drawn until Mini has said that Focus is here.
 import { useEffect, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
-import { Button } from "@mini/kit";
+import { Button, actionsHere } from "@mini/kit";
 import type { EventAbout, Span } from "./model";
 import { taskPlace } from "./about";
 import { focusHere, focusMinutes, focusOpen } from "./focusTime";
@@ -16,7 +16,7 @@ export function OpenFocus({ about, planned, now, onError }: {
   useEffect(() => {
     if (!due) return;
     let live = true;
-    const ask = () => void Promise.resolve().then(() => mini.cap<unknown>("actions.invoke", "list", {})).then(focusHere, () => false).then((v) => { if (live) setHere(v); });
+    const ask = () => void Promise.resolve().then(() => actionsHere<unknown>(mini)).then(focusHere, () => false).then((v) => { if (live) setHere(v); });
     ask();
     const off = mini.on("visibility", (v) => { if (v) ask(); });
     return () => { live = false; off?.(); };

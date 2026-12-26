@@ -16,7 +16,7 @@ export function LatelyDialog({ shared, today, onOpen, onThank, onClose }: { shar
         {days.length === 0 && <p class="muted">Nothing yet. What anyone marks done shows here.</p>}
         {days.map(({ day, done }) => (
           <section key={day} aria-labelledby={`ch-did-${day}`}>
-            <h3 id={`ch-did-${day}`} class="ch-group">{latelyTitle(day, today)}</h3>
+            <h3 id={`ch-did-${day}`} class="ch-group mini-home-label">{latelyTitle(day, today)}</h3>
             {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
             <ul role="list">{done.map((d) => { const { chore: c, done: h } = d, name = c.row.name, who = h.mine ? "You" : (h.by?.name ?? ""); const sub = [`${who}${h.with ? `, with ${namesText(h.with, me.id)}` : ""}`, h.note, h.thanks.length > 0 && `Thanks from ${namesText(h.thanks, me.id)}`].filter(Boolean).join(" · "); return (
               <li key={`${c.chore.id}:${h.by?.id}`}><ListRow wrap title={name} sub={sub} aria-label={`${name}: ${sub.replaceAll(" · ", ", ")}`} onClick={() => onOpen(c.chore.id)}

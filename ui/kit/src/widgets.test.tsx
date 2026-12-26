@@ -3,9 +3,10 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { act } from "preact/test-utils";
 import { render } from "preact";
 import { Icon } from "./components";
-import { ADD_WAIT_MS, RedactedBody, Ring, WidgetBody, WidgetCard, WidgetDetail, nowIndex, presetVars, splitFor, widgetThemeAttrs, type WgData, type WgPreset } from "./widgets";
+import { ADD_WAIT_MS, RedactedBody, Ring, Said, WidgetBody, WidgetCard, WidgetDetail, WidgetStateLine, nowIndex, presetVars, splitFor, widgetThemeAttrs, type WgData, type WgPreset } from "./widgets";
 
 const root = document.createElement("div");
 document.body.append(root);
@@ -92,6 +93,11 @@ describe("a large card", () => {
     at({ kind: "list", items: items(2) });
     expect(root.querySelector(".wv-sum-meta")?.textContent).toContain("20");
     for (const size of ["m", "xl"] as const) { at({ kind: "list", items: items(2) }, size); expect(root.querySelector(".wg")?.getAttribute("data-wlay")).toBe("side"); }
+  });
+
+  it("keeps its tools off the rows beside the summary: they lay on the first row's words and its More", () => {
+    const css = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "widgets.css"), "utf8");
+    expect(css).toMatch(/\[data-wlay="side"\] > \.wg-tools \{[^}]*inset-inline-end: calc\(100% - var\(--wg-glass-w, 42%\)/);
   });
 
   it("gives few rows two lines and many rows one, up to seven", () => {
@@ -474,6 +480,20 @@ describe("doing things in place", () => {
     expect([rows({ add }), rows({ actions }), rows({ add, actions })]).toEqual([2, 2, 1]);
   });
 
+  it("a medium card with no room for \"+1 more\" under its rows says it in its box, until there are words in it", async () => {
+    const items = ["A", "B", "C"].map((title) => ({ title, subtitle: "Today" })), add = { id: "t.add.v1", label: "Add", field: "title" };
+    const show = (list: object[]) => render(<WidgetDetail size="m" data={{ kind: "list", value: list.length, subtitle: "due", items: list as never, add }} act={{ run: () => true }} />, root);
+    show(items);
+    expect(root.querySelector(".wv-add")?.textContent).toContain("+1 more");
+    const input = root.querySelector<HTMLInputElement>(".wv-add input") as HTMLInputElement;
+    input.value = "D";
+    await act(async () => { input.dispatchEvent(new Event("input", { bubbles: true })); });
+    expect(root.querySelector(".wv-add")?.textContent).not.toContain("more");
+    render(null, root);
+    show(items.slice(0, 2));
+    expect(root.textContent).not.toContain("more");
+  });
+
   it("says Add for a box that adds, and Send for one that asks or describes", async () => {
     for (const [label, word] of [["Add a task", "Add"], ["Ask the agent", "Send"]] as const) {
       render(<WidgetBody data={{ kind: "list", items: [], add: { id: "t.add.v1", label, field: "title" } }} act={{ run: () => true }} />, root);
@@ -562,4 +582,25 @@ it("a small world clock says its first city once, and the next one under it", ()
   expect(root.querySelector(".wv-first .wv-badge")?.textContent).toMatch(/\d:\d\d/);
   render(<WidgetBody data={{ ...d, items: d.items!.slice(0, 1) }} size="s" />, root);
   expect(root.querySelector(".wv-first .wv-title")?.textContent).toBe("Tokyo");
+});
+
+it("says a state line in the words it has room for, and keeps the whole for the tooltip and a screen reader", () => {
+  const text = "Couldn't refresh: the portal did not answer.";
+  render(<WidgetStateLine text={text} action={{ label: "Open Diagnostics", short: "Open", onClick: () => {} }} />, root);
+  // Nothing can be measured here, so the whole is drawn.
+  expect(root.querySelector(".wv-state .t")?.textContent).toBe(text);
+  expect(root.querySelector<HTMLElement>(".wv-state .t")?.title).toBe(text);
+  expect(root.querySelector("button")?.getAttribute("aria-label")).toBe("Open Diagnostics");
+  render(<Said text={text} said="Couldn't refresh" />, root);
+  expect(root.querySelector("[aria-hidden]")?.textContent).toBe("Couldn't refresh");
+  expect(root.querySelector(".sr-only")?.textContent).toBe(text);
+});
+
+it("does not say \"0 left\" of a ring that is full", () => {
+  const ring = (value: number): WgData => ({ kind: "progress", progress: { value, max: 8, label: value === 8 ? "All done today" : "glasses" } });
+  render(<WidgetDetail data={ring(8)} size="m" />, root);
+  expect(root.textContent).toContain("All done today");
+  expect(root.textContent).not.toContain("left");
+  render(<WidgetDetail data={ring(5)} size="m" />, root);
+  expect(root.textContent).toContain("3 left");
 });

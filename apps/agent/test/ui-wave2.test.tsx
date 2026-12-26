@@ -548,7 +548,7 @@ describe("2 · Bot Studio: a suggested schedule turns on in one click", () => {
     expect(need(root.querySelector(".bd-note"), "duty note").textContent).toContain("checks in on its own");
   });
 
-  it("the bot's own botScheduleHint is offered too; Customize… hands everything to Recipes; Not now puts it off", async () => {
+  it("the bot's own botScheduleHint is offered too; Customise… hands everything to Recipes; Not now puts it off", async () => {
     const { c, data, invoked, views } = await setup({ invoke: (a) => (a === "recipes.routine.list.v1" ? { status: "ok", output: { routines: [] } } : { status: "ok", output: { routine: {} } }) });
     await act(async () => { await c.createBot("Watcher"); });
     const id = c.state.conv!.id;
@@ -568,7 +568,7 @@ describe("2 · Bot Studio: a suggested schedule turns on in one click", () => {
     expect(c.scheduleSuggestion(c.state.conv!)).toBeUndefined();
   });
 
-  it("a schedule in words Mini cannot set up alone offers only Customize…; a refusal is said in plain words", async () => {
+  it("a schedule in words Mini cannot set up alone offers only Customise…; a refusal is said in plain words", async () => {
     const { c, data } = await setup({ invoke: (a) => (a === "recipes.routine.list.v1" ? { status: "ok", output: { routines: [] } } : { status: "denied", error: { code: "forbidden", message: "Recipes may not do that here." } }) });
     await act(async () => { await c.createBot("Rain"); });
     const id = c.state.conv!.id;
@@ -697,7 +697,7 @@ describe("4 · Images in the composer and in the thread", () => {
     let ev!: Event;
     await attaching(c, () => { ev = paste(ta, [png()]); });
     expect(ev.defaultPrevented).toBe(true);
-    const a = c.state.attachments[0]!;
+    const a = c.state.attachments[0];
     expect(a).toMatchObject({ kind: "image", label: "Pasted image", mediaType: "image/png", text: "" });
     expect(a.data).toBe(toBase64(new Uint8Array(64).fill(7)));
     expect(root.querySelector(".img-chip img")!.getAttribute("src")).toBe(`data:image/png;base64,${a.data}`);
@@ -778,7 +778,7 @@ describe("4 · Images in the composer and in the thread", () => {
     expect(ev.defaultPrevented).toBe(true);
     expect(box.classList.contains("drag")).toBe(false);
     expect(c.state.attachments.map((x) => x.label)).toEqual(["shot.png"]);
-    await act(async () => { drag(box, "drop", [new File(["hello"], "notes.txt", { type: "text/plain" })]); });
+    await act(async () => { drag(box, "drop", [new File(["hello"], "song.mp3", { type: "audio/mpeg" })]); });
     expect(root.querySelector(".composer-inner")?.textContent).toContain(OFFICE_ATTACH.refused);
   });
 
@@ -853,12 +853,12 @@ describe("4 · Images in the composer and in the thread", () => {
     expect(c.state.attaching).toBeUndefined();
   });
 
-  it("dropping a .pdf or .txt shows the refusal, starts no read and attaches nothing", async () => {
+  it("dropping a .mov or .mp3 shows the refusal, starts no read and attaches nothing", async () => {
     const { c } = await setup();
     await show(c);
     const box = need(root.querySelector<HTMLElement>(".composer"), ".composer");
     const started = [vi.spyOn(c, "attachImageFiles"), vi.spyOn(c, "attachDocumentFiles")];
-    await act(async () => { drag(box, "drop", [new File(["%PDF-1.4"], "report.pdf", { type: "application/pdf" }), new File(["hi"], "notes.txt", { type: "text/plain" })]); });
+    await act(async () => { drag(box, "drop", [new File(["x"], "song.mp3", { type: "audio/mpeg" }), new File(["hi"], "clip.mov", { type: "video/quicktime" })]); });
     expect(root.querySelector(".composer-inner")?.textContent).toContain(OFFICE_ATTACH.refused);
     expect(started[0]).not.toHaveBeenCalled();
     expect(started[1]).not.toHaveBeenCalled();
@@ -993,7 +993,7 @@ describe("5 · Questions answered inline; requests reviewed over the pane", () =
     const chips = [...root.querySelectorAll<HTMLButtonElement>(".ask-choice")];
     expect(chips.map((b) => b.textContent)).toEqual(["Tuesday", "Wednesday"]);
     expect(root.textContent).toContain("Which day works?");
-    await act(() => { chips[1]!.click(); });
+    await act(() => { chips[1].click(); });
     const msg = sent(shell)[0];
     expect(msg).toMatchObject({ mini: 1, type: "question.answer", requestId: "req_1", decision: "answer", choiceId: "wed" });
     expect(msg.text).toBeUndefined();
@@ -1046,7 +1046,7 @@ describe("5 · Questions answered inline; requests reviewed over the pane", () =
     const input = need(byLabel<HTMLInputElement>("Your answer: What note should we include?"), "detail answer");
     const [tuesday, wednesday] = [...root.querySelectorAll<HTMLButtonElement>('[role="radio"]')];
     const submit = () => input.form?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
-    await act(() => { tuesday!.click(); });
+    await act(() => { tuesday.click(); });
     await type(input, "Old wording");
     await act(() => {
       input.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
@@ -1056,7 +1056,7 @@ describe("5 · Questions answered inline; requests reviewed over the pane", () =
     });
     expect(sent(shell)).toEqual([]);
     await act(() => {
-      wednesday!.click();
+      wednesday.click();
       input.value = "確認";
       input.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: "確認" }));
       submit();
@@ -1149,7 +1149,7 @@ describe("5 · Questions answered inline; requests reviewed over the pane", () =
     expect(sent(shell)[0]).toMatchObject({ type: "question.answer", decision: "answer", text: "Thursday after 3" });
     await act(async () => { reply(shell, sent(shell)[0].id, false, "This request is already allowed."); await Promise.resolve(); });
     expect(root.querySelector(".ask-error")!.textContent).toBe("This request is already allowed.");
-    await act(() => { root.querySelectorAll<HTMLButtonElement>(".ask-choice")[0]!.click(); });
+    await act(() => { root.querySelectorAll<HTMLButtonElement>(".ask-choice")[0].click(); });
     expect(sent(shell)[1]).toMatchObject({ decision: "answer", choiceId: "tue", text: "Thursday after 3" });
     await act(async () => { reply(shell, sent(shell)[1].id, false, "Try again."); await Promise.resolve(); });
     await act(() => { btn("Cancel")!.click(); });
@@ -1358,7 +1358,7 @@ describe("6 · Continue, Retry and Edit & resend", () => {
     it("refuses when the history no longer ends the way the chat shows (summarized away, or changed)", () => {
       const items = [user("m1", "first"), runItem("i1", "r1"), user("m2", "second"), runItem("i2", "r2")];
       const runs = { r1: run("r1"), r2: run("r2") };
-      expect(rewindTo(chat(items, [{ role: "user", content: "second" }, assistant("A2")]), "m1", runs)).toMatchObject({ ok: false, reason: expect.stringContaining("summarized") });
+      expect(rewindTo(chat(items, [{ role: "user", content: "second" }, assistant("A2")]), "m1", runs)).toMatchObject({ ok: false, reason: expect.stringContaining("summarised") });
       expect(rewindTo(chat(items, [{ role: "user", content: "first" }, assistant("A1"), { role: "user", content: "something else" }]), "m1", runs)).toMatchObject({ ok: false });
       // The summary merged in front of the message stays when the message is taken back.
       const summarized = chat(items.slice(2), [{ role: "user", content: [{ type: "text", text: "[Summary]" }, { type: "text", text: "second" }] }, assistant("A2")]);
@@ -1419,7 +1419,7 @@ describe("6 · Continue, Retry and Edit & resend", () => {
     const failed = run("r1", { conversationId: "conv_1", status: "error", error: "Model unavailable", prompt: "Summarize my week", title: "Summarize my week", segments: [] });
     await seed(c, chat([user("m1", "Summarize my week"), runItem("i1", "r1")], [{ role: "user", content: "Summarize my week" }], { lastRunId: "r1", lastStatus: "error" }), [failed]);
     await show(c);
-    expect(root.textContent).toContain("The run failed: Model unavailable");
+    expect(root.textContent).toContain("The AI service is busy right now. Your message is fine.");
     await act(async () => { btn("Retry")!.click(); });
     await idle(c);
     const saved = data.get("conv:conv_1") as Conversation;
@@ -1434,7 +1434,7 @@ describe("6 · Continue, Retry and Edit & resend", () => {
     const { c, data } = await setup();
     await seed(c, chat([user("m1", "Plan the trip"), runItem("i1", "r1"), user("m2", "Thanks"), runItem("i2", "r2")], [{ role: "user", content: "Plan the trip" }, assistant("…"), { role: "user", content: "Thanks" }, assistant("You're welcome.")], { lastRunId: "r2", lastStatus: "done" }), [run("r1", { status: "stopped", prompt: "Plan the trip", segments: [] }), run("r2", { prompt: "Thanks", segments: [{ type: "text", text: "You're welcome." }] })]);
     await show(c);
-    expect(root.querySelectorAll('button[aria-label="Retry: send this message again"]').length).toBe(1); // on the last reply only
+    expect(root.querySelectorAll('button[aria-label^="Ask again for a new answer"]').length).toBe(1); // on the last reply only
     await act(async () => { (root.querySelector(".halted-card button") as HTMLElement).click(); });
     await idle(c);
     const saved = data.get("conv:conv_1") as Conversation;
@@ -1447,13 +1447,13 @@ describe("6 · Continue, Retry and Edit & resend", () => {
     await show(c);
     const edits = root.querySelectorAll<HTMLButtonElement>('button[aria-label="Edit and resend this message"]');
     expect(edits.length).toBe(2);
-    await act(() => { edits[0]!.click(); });
+    await act(() => { edits[0].click(); });
     const box = byLabel<HTMLTextAreaElement>("Edit your message")!.querySelector?.("textarea") ?? root.querySelector<HTMLTextAreaElement>(".msg-user-edit textarea")!;
     expect(box.value).toBe("first");
     expect(box.getAttribute("autocorrect")).toBe("off");
     await act(() => { box.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
     expect(root.querySelector(".msg-user-edit")).toBeNull();
-    await act(() => { root.querySelectorAll<HTMLButtonElement>('button[aria-label="Edit and resend this message"]')[0]!.click(); });
+    await act(() => { root.querySelectorAll<HTMLButtonElement>('button[aria-label="Edit and resend this message"]')[0].click(); });
     await type(root.querySelector<HTMLTextAreaElement>(".msg-user-edit textarea")!, "first, but shorter");
     await act(async () => { btn("Save & resend")!.click(); });
     await idle(c);
@@ -1552,7 +1552,7 @@ describe("6 · Continue, Retry and Edit & resend", () => {
     const sent = vi.spyOn(c, "send");
     const editing = c.editAndResend("m1", "Attempted revised text");
     await aboutToSave;
-    const newerHistory = [original.history[0]!, assistant("Another view compacted this reply.")];
+    const newerHistory = [original.history[0], assistant("Another view compacted this reply.")];
     if (change === "switch") expect(await c.open(other.id)).toBe(true);
     else await actual.call(c.store, { ...original, history: newerHistory });
     release();
@@ -1859,7 +1859,7 @@ describe("7 · Check-in model, app scopes and the bot's working state", () => {
     const sheet = document.querySelector<HTMLElement>('.mini-sheet[aria-label="Bot settings"]')!;
     await settle(5);
     expect(pick("Check-in model (optional)").value).toBe("test::fake");
-    const term = [...sheet.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')].find((x) => x.closest("label")!.textContent!.includes("terminal.*"))!;
+    const term = [...sheet.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')].find((x) => x.closest("label")!.textContent.includes("terminal.*"))!;
     expect(term.closest("label")!.textContent).toContain("Terminal");
     await act(() => { term.click(); });
     await act(() => { const s = pick("Check-in model (optional)"); s.value = "test::deep"; s.dispatchEvent(new Event("change", { bubbles: true })); });
@@ -1962,7 +1962,7 @@ describe("7b · Bots made elsewhere (Portal, Recipes, other apps) keep what they
     expect(botExtras({ scopes: many }).botAllowedActions).toEqual(many.slice(0, 64));
     expect(botExtras({ scopes: ["p".repeat(100)] }).botAllowedActions).toEqual(["p".repeat(100)]);
     expect(availableBotScopes([], ["*"]).find((s) => s.id === "*")).toMatchObject({ label: "Any action" });
-    expect(accessLine({ mode: "read", scopes: ["*", "notes.*"] })).toBe("Read only · Any action, Notes");
+    expect(accessLine({ mode: "read", scopes: ["*", "notes.*"] })).toBe("Look only · Any action, Notes");
   });
 
   it("saving Bot settings of a Portal bot keeps its * and : scopes and its whole role", async () => {
@@ -2047,12 +2047,12 @@ describe("7b · Bots made elsewhere (Portal, Recipes, other apps) keep what they
     const outbox = vi.spyOn(c.store, "updateOutbox");
     await act(async () => { await c.send("Compare these", { attachments: [image("a.png"), image("b.png"), { kind: "page", label: "Docs", text: "Spec" }] }); });
     await idle(c);
-    const journal = structuredClone(await outbox.mock.results[0]!.value) as Queued[]; // what the admission stored
+    const journal = structuredClone(await outbox.mock.results[0].value) as Queued[]; // what the admission stored
     // The journal entry: its images without their data, the rest as sent.
     expect(JSON.stringify(journal).length).toBeLessThan(700_000);
     expect(journal).toMatchObject([{ text: "Compare these", attachments: [{ kind: "image", label: "a.png" }, { kind: "image", label: "b.png" }, { kind: "page", label: "Docs", text: "Spec" }] }]);
-    expect(journal[0]!.interactionMode).toBe(c.state.interactionMode);
-    expect(journal[0]!.attachments!.every((a) => a.data === undefined)).toBe(true);
+    expect(journal[0].interactionMode).toBe(c.state.interactionMode);
+    expect(journal[0].attachments!.every((a) => a.data === undefined)).toBe(true);
     // The run got both images.
     const conv = data.get("conv:conv_bot") as Conversation;
     expect(conv.items.find((i) => i.kind === "user")).toMatchObject({ attachments: [{ label: "a.png" }, { label: "b.png" }, { label: "Docs" }] });
@@ -2091,8 +2091,8 @@ describe("8 · Side panel: switch between bots and chats", () => {
     // The Bots page's order (bots/roster.ts): Orion's pin does not lift it above Atlas.
     expect(rows.map((r) => r.querySelector(".t")!.textContent)).toEqual(["Atlas", "Orion", "Plan the launch"]);
     expect(drawn(rows[1])).toBe(hueOf("Orion"));
-    expect(rows[0]!.getAttribute("aria-checked")).toBe("true");
-    await act(async () => { rows[2]!.click(); await new Promise((r) => setTimeout(r, 10)); });
+    expect(rows[0].getAttribute("aria-checked")).toBe("true");
+    await act(async () => { rows[2].click(); await new Promise((r) => setTimeout(r, 10)); });
     expect(opened).toHaveBeenCalledWith("conv_plain");
     expect(c.state.conv?.id).toBe("conv_plain");
     expect(root.querySelector(".ag-switch-btn .mini-bot")).toBeNull();
@@ -2162,7 +2162,7 @@ describe("the hero card of a new chat", () => {
     expect(root.querySelector(".composer-id")!.textContent).toBe("Agent: works through 1 app");
     expect(root.querySelector(".composer-id .hero-orb canvas")).not.toBeNull();
     expect(root.querySelector(".hero-skills-h")?.textContent).toBe("Try one of these, or type your own");
-    expect(chipTexts()).toEqual(["/standup", "/review-pr", "Sum up my notes", "Make a note", "Make a plan", "What's going on here?"]);
+    expect(chipTexts()).toEqual(["/standup", "/review-pr", "Make a note", "Make a plan", "Sum up my notes"]);
     // Only skill chips carry the skill mark, and nothing is written under them.
     const chips = [...root.querySelectorAll<HTMLButtonElement>(".hero-chip")];
     expect(chips.filter((b) => b.querySelector("svg")).map((b) => b.dataset.slug)).toEqual(["standup", "review-pr"]);
@@ -2172,14 +2172,22 @@ describe("the hero card of a new chat", () => {
     expect(btn("/compact")).toBeUndefined();
   });
 
-  it("shows starter chips in a workspace with no skills and no apps, and never more than six", async () => {
+  it("names a skill an app brought in plain words, after the starters", async () => {
+    const { c } = await setup();
+    await act(() => c.set({ skills: [{ ...skill("build-full-app"), source: "app:dev.mini.platform" }, skill("standup")] }));
+    await show(c);
+    expect(chipTexts()).toEqual(["/standup", "Make a plan", "What's going on here?", "Build full app"]);
+    await act(() => btn("Build full app")!.click());
+    expect(root.querySelector<HTMLTextAreaElement>("#ag-input")!.value).toBe("/build-full-app ");
+  });
+
+  it("shows starter chips in a workspace with no skills and no apps, and at most three of the person's own skills", async () => {
     const { c } = await setup();
     await show(c);
     expect(root.querySelector(".hero-skills-h")?.textContent).toBe("Try one of these, or type your own");
     expect(chipTexts()).toEqual(["Make a plan", "What's going on here?"]);
     await act(() => c.set({ skills: Array.from({ length: 12 }, (_, i) => skill(`skill-${i}`)) }));
-    expect(chipTexts()).toHaveLength(6);
-    expect(chipTexts().every((t) => t!.startsWith("/skill-"))).toBe(true);
+    expect(chipTexts()).toEqual(["/skill-0", "/skill-1", "/skill-2", "Make a plan", "What's going on here?"]);
   });
 
   it("puts a starter that needs finishing in the composer, and does not send it", async () => {
@@ -2330,7 +2338,7 @@ describe("the hero card of a new chat", () => {
     const glyph = async (label: string) => (await moreRow(label))?.querySelector("svg")?.innerHTML;
     const tasks = await glyph("Tasks");
     expect(tasks).toBeTruthy();
-    expect(tasks).not.toBe(await glyph("Open run inspector"));
+    expect(tasks).not.toBe(await glyph("See steps"));
     await closeMore();
   });
 
@@ -2859,7 +2867,7 @@ describe("new chats, hand-offs and chips stay with the chat they belong to", () 
     await idle(c);
     expect(c.state.conv).toBeUndefined();
     expect(input().value).toBe("");
-    const started = c.state.convs[0]!.id;
+    const started = c.state.convs[0].id;
     expect(await c.draftOf(started)).toBe("Why did this fail?");
     await act(async () => { await c.open(started); });
     expect(c.state.attachments).toMatchObject([handed]);
@@ -2983,7 +2991,7 @@ describe("new chats, hand-offs and chips stay with the chat they belong to", () 
     await idle(c);
     expect(c.state.conv).toBeUndefined();
     expect(input().value).toBe("");
-    const started = c.state.convs[0]!.id;
+    const started = c.state.convs[0].id;
     expect(await c.draftOf(started)).toBe("");
     await act(async () => { await c.open(started); });
     expect(c.state.attachments).toEqual([]);
@@ -3238,7 +3246,7 @@ describe("unsent messages of new chats that never became chats are kept, durably
     await settle(10);
     expect(c2.state.recovered.map((r) => [r.kind, r.text, r.attachments])).toEqual([["sending", "Long task", []], ["draft", "Then tidy up", [chip]]]);
     expect(byLabel("Unsent messages")!.textContent).toContain("This may already have been sent: check your chats first.");
-    const tidy = c2.state.recovered[1]!.id;
+    const tidy = c2.state.recovered[1].id;
     await act(async () => { await c2.restoreRecovered(tidy); });
     await settle(10);
     expect(input().value).toBe("Then tidy up");
@@ -3418,7 +3426,7 @@ describe("unsent messages: one durable owner at a time, across reloads, competin
     c.set({ attachments: [chip] });
     await type(input(), "Kick off");
     await flush(c);
-    const recId = stored(s.data)[0]!.id;
+    const recId = stored(s.data)[0].id;
     // A starter goes out without the composer's chip or words: they stay in the new chat, and move with it to its chat.
     await act(async () => { await c.send("Summarize the repo", { attachments: [] }); });
     await idle(c);
@@ -3458,12 +3466,12 @@ describe("unsent messages: one durable owner at a time, across reloads, competin
     await show(b);
     expect(b.state.recovered).toEqual([]);
     expect(byLabel("Unsent messages")).toBeNull();
-    await act(async () => { await b.discardRecovered(rec!.id); });
+    await act(async () => { await b.discardRecovered(rec.id); });
     expect(b.state.error).toContain("not discarded");
     expect(drafts(s.data)).toEqual([rec]);
 
     // B briefly sees the expired draft. A wakes and renews before B's still-visible Restore reaches storage.
-    lapse(s, rec!.id);
+    lapse(s, rec.id);
     await act(async () => { await b.refreshUnsent(); });
     expect(byLabel("Unsent messages")?.textContent).toContain("Then tidy up");
     const restore = need(btn("Put it back"), "expired draft's Restore button");
@@ -3472,12 +3480,12 @@ describe("unsent messages: one durable owner at a time, across reloads, competin
     await act(async () => {
       await a.flushDrafts();
       [renewed] = drafts(s.data);
-      expect(renewed).toMatchObject({ id: rec!.id, owner: me(a), text: "Then tidy up", attachments: [chip] });
+      expect(renewed).toMatchObject({ id: rec.id, owner: me(a), text: "Then tidy up", attachments: [chip] });
       expect(renewed?.leaseUntil).toBeGreaterThan(Date.now());
       expect(restore.isConnected).toBe(true);
       restore.click();
-      expect(restoreRecovered).toHaveBeenCalledExactlyOnceWith(rec!.id);
-      await restoreRecovered.mock.results[0]!.value;
+      expect(restoreRecovered).toHaveBeenCalledExactlyOnceWith(rec.id);
+      await restoreRecovered.mock.results[0].value;
     });
     expect(b.state.error).toBe("That message is open in another view.");
     expect(byLabel("Unsent messages")).toBeNull();
@@ -3486,7 +3494,7 @@ describe("unsent messages: one durable owner at a time, across reloads, competin
     expect(drafts(s.data)).toEqual([renewed]);
 
     // A stops renewing again: after its lease, B's next new chat takes the text and attachment over together.
-    lapse(s, rec!.id);
+    lapse(s, rec.id);
     await act(async () => { b.newChat(); });
     await vi.waitFor(() => { expect(input().value).toBe("Then tidy up"); }, { timeout: 1000 });
     expect(await b.draftOf(undefined)).toBe("Then tidy up");
@@ -3505,11 +3513,11 @@ describe("unsent messages: one durable owner at a time, across reloads, competin
     await holdDraft(a, { kind: "terminal", label: "Terminal: git status", text: "clean" });
     const b = await view(s);
     const [rec] = drafts(s.data);
-    lapse(s, rec!.id);
+    lapse(s, rec.id);
     await act(async () => { b.newChat(); });
     await settle(10);
     expect(await b.draftOf(undefined)).toBe("Then tidy up");
-    return { a, b, id: rec!.id };
+    return { a, b, id: rec.id };
   };
 
   it("a stale owner whose message was taken over and sent elsewhere never brings it back", async () => {
@@ -3546,10 +3554,10 @@ describe("unsent messages: one durable owner at a time, across reloads, competin
     const a = await view(s);
     await holdDraft(a, { kind: "terminal", label: "Terminal: ls", text: "x" });
     const [rec] = drafts(s.data);
-    lapse(s, rec!.id);
+    lapse(s, rec.id);
     const b = await view(s);
-    expect(b.state.recovered.map((r) => r.id)).toEqual([rec!.id]);
-    await act(async () => { await b.discardRecovered(rec!.id); });
+    expect(b.state.recovered.map((r) => r.id)).toEqual([rec.id]);
+    await act(async () => { await b.discardRecovered(rec.id); });
     expect(drafts(s.data)).toEqual([]);
     await flush(a);
     expect(drafts(s.data)).toEqual([]);
@@ -3567,15 +3575,15 @@ describe("unsent messages: one durable owner at a time, across reloads, competin
     const [rec] = stored(s.data);
     s.data.set(RECOVERED, [{ ...rec, leaseUntil: Date.now() - 1 }]);
     const b = await view(s);
-    await act(async () => { await b.restoreRecovered(rec!.id); });
+    await act(async () => { await b.restoreRecovered(rec.id); });
     expect(await b.draftOf(undefined)).toBe("Draft in view A");
     // A keeps typing (it never saw the take-over), then saves: B's record is untouched, A's newer words get their own.
     a.saveDraft(undefined, "Draft in view A, edited later");
     await flush(a);
     await flush(a);
     expect(a.state.error).toContain("kept as a separate copy");
-    expect(stored(s.data).map((r) => [r.text, r.owner === me(a) ? "a" : r.owner === me(b) ? "b" : "?"]).sort((x, y) => x[1]!.localeCompare(y[1]!))).toEqual([["Draft in view A, edited later", "a"], ["Draft in view A", "b"]]);
-    expect(stored(s.data).find((r) => r.owner === me(a))!.id).not.toBe(rec!.id);
+    expect(stored(s.data).map((r) => [r.text, r.owner === me(a) ? "a" : r.owner === me(b) ? "b" : "?"]).sort((x, y) => x[1].localeCompare(y[1]))).toEqual([["Draft in view A, edited later", "a"], ["Draft in view A", "b"]]);
+    expect(stored(s.data).find((r) => r.owner === me(a))!.id).not.toBe(rec.id);
   });
 
   it("a claimed or discarded message leaves every other view's Unsent messages at once, and a crashed view's lease is noticed when it lapses", async () => {
@@ -3632,7 +3640,7 @@ describe("unsent messages: one durable owner at a time, across reloads, competin
     await flush(b);
     const convs = await b.store.listConversations();
     expect(convs).toHaveLength(1);
-    expect(await usersOf(b, convs[0]!.id)).toEqual(["/report Q3 numbers"]);
+    expect(await usersOf(b, convs[0].id)).toEqual(["/report Q3 numbers"]);
     expect(stored(s.data)).toEqual([]);
   });
 
@@ -3849,7 +3857,7 @@ describe("unsent messages: one durable owner at a time, across reloads, competin
     const drafts = [await a.draftOf(undefined), await b.draftOf(undefined)];
     expect(drafts.filter((d) => d === "Only once")).toHaveLength(1);
     expect(stored(s.data)).toHaveLength(1);
-    expect([me(a), me(b)]).toContain(stored(s.data)[0]!.owner);
+    expect([me(a), me(b)]).toContain(stored(s.data)[0].owner);
   });
 
   it("discarding a message whose newer copy only this view has also removes the older saved copy, and it never comes back", async () => {
@@ -4005,7 +4013,7 @@ describe("the production view's lifecycle: unsent work is written when hidden, l
     await act(async () => { window.dispatchEvent(pageEvent("pagehide", true)); });
     await settle(20);
     expect((c as unknown as { disposed: boolean }).disposed).toBe(false);
-    expect(stored(data)[0]!.owner).toBe((c as unknown as { unsent: { me: string } }).unsent.me);
+    expect(stored(data)[0].owner).toBe((c as unknown as { unsent: { me: string } }).unsent.me);
     data.set(RECOVERED, [...stored(data), { id: "kept_other", kind: "draft", text: "Elsewhere", attachments: [], at: 9 }]);
     await act(async () => { window.dispatchEvent(pageEvent("pageshow", true)); });
     await settle(20);
@@ -4321,7 +4329,7 @@ describe("Prompt 18 · a run shows the skills that governed it, at the version i
     const rows = [...list.querySelectorAll("li")];
     // invoked first, then read, then only offered (by name within each)
     expect(rows.map((r) => r.getAttribute("data-skill"))).toEqual(["team:acme:workspace:ws_1:style", "team:acme:project:p_a:weekly", "profile:notes", "team:acme:triage"]);
-    const row = (id: string) => list.querySelector(`[data-skill="${id}"]`)!.textContent!;
+    const row = (id: string) => list.querySelector(`[data-skill="${id}"]`)!.textContent;
     expect(row("team:acme:triage")).toContain("v2");
     expect(row("team:acme:triage")).toContain("Superseded");
     expect(row("team:acme:triage")).not.toContain("v3");
@@ -4336,8 +4344,8 @@ describe("Prompt 18 · a run shows the skills that governed it, at the version i
 
   it("leaves only the exact versionless saved skill row unconfirmed", async () => {
     const { version: _version, ...versionless } = live("triage", 2);
-    const earlier = { ...recorded[0]!, id: "team:acme:agenda", name: "agenda" };
-    const newer = { ...recorded[0]!, id: "team:acme:brief", name: "brief" };
+    const earlier = { ...recorded[0], id: "team:acme:agenda", name: "agenda" };
+    const newer = { ...recorded[0], id: "team:acme:brief", name: "brief" };
     const { c, mini, skillCalls, invoked } = await setup({
       skills: [versionless, live("style", 4, "workspace", "ws_1"), live("agenda", 1), live("brief", 3)],
     });
@@ -4354,15 +4362,15 @@ describe("Prompt 18 · a run shows the skills that governed it, at the version i
     expect(invoked).toEqual([]);
     expect(model).not.toHaveBeenCalled();
     expect(btn("Retry skill versions")).toBeUndefined();
-    expect(row(recorded[1]!.id)).toContain("Retracted"); // exact ID absent
+    expect(row(recorded[1].id)).toContain("Retracted"); // exact ID absent
     expect(row(earlier.id)).toContain("Retracted"); // exact ID known, but at an earlier version
-    expect(row(recorded[2]!.id)).toContain("v4");
-    expect(row(recorded[2]!.id)).not.toMatch(/Can't check|Retracted|Superseded/);
+    expect(row(recorded[2].id)).toContain("v4");
+    expect(row(recorded[2].id)).not.toMatch(/Can't check|Retracted|Superseded/);
     expect(row(newer.id)).toContain("v2");
     expect(row(newer.id)).not.toContain("v3");
-    expect(row(recorded[0]!.id)).toContain("v2");
-    expect(row(recorded[0]!.id)).toContain("Can't check");
-    expect(row(recorded[0]!.id)).not.toContain("Retracted");
+    expect(row(recorded[0].id)).toContain("v2");
+    expect(row(recorded[0].id)).toContain("Can't check");
+    expect(row(recorded[0].id)).not.toContain("Retracted");
     expect(list().textContent?.match(/Can't check/g)).toEqual(["Can't check"]);
   });
 
@@ -4380,7 +4388,7 @@ describe("Prompt 18 · a run shows the skills that governed it, at the version i
       }
       return { skills: [live("triage", 3)] };
     });
-    await c.store.saveRun(run("run_skill_read", { skills: [recorded[0]!], skillsContext: original }));
+    await c.store.saveRun(run("run_skill_read", { skills: [recorded[0]], skillsContext: original }));
     await act(() => render(<RunView c={c} runId="run_skill_read" />, root));
     const text = () => root.querySelector('[aria-label="Skills used"]')?.textContent ?? "";
     await vi.waitFor(() => expect(text()).toMatch(/Can't check|Retracted/));
@@ -4401,7 +4409,7 @@ describe("Prompt 18 · a run shows the skills that governed it, at the version i
     let finish!: (saved: Awaited<ReturnType<Controller["readSavedRunSkills"]>>) => void;
     const pending = new Promise<Awaited<ReturnType<Controller["readSavedRunSkills"]>>>((resolve) => { finish = resolve; });
     const read = vi.spyOn(c, "readSavedRunSkills").mockResolvedValueOnce(undefined).mockReturnValueOnce(pending);
-    await c.store.saveRun(run("run_skill_read", { skills: [recorded[0]!], skillsContext: original }));
+    await c.store.saveRun(run("run_skill_read", { skills: [recorded[0]], skillsContext: original }));
     await act(() => render(<RunView c={c} runId="run_skill_read" />, root));
     const retry = await vi.waitFor(() => need(btn("Retry skill versions"), "saved skill read retry"));
     retry.focus();
@@ -4422,7 +4430,7 @@ describe("Prompt 18 · a run shows the skills that governed it, at the version i
   it("does not compare a saved skill against the current workspace if the original run scope is missing", async () => {
     const { c, skillCalls } = await setup();
     const prior = skillCalls.length;
-    await c.store.saveRun(run("run_legacy_skill", { skills: [recorded[0]!] }));
+    await c.store.saveRun(run("run_legacy_skill", { skills: [recorded[0]] }));
     await act(() => render(<RunView c={c} runId="run_legacy_skill" />, root));
     const text = () => root.querySelector('[aria-label="Skills used"]')?.textContent ?? "";
     await vi.waitFor(() => expect(text()).toMatch(/Can't check|Retracted/));

@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { handoverBody, stuckBody, takeBackBody, trackBody } from "@mini/briefs/handover";
+import { canHelpBody, handoverBody, remindBody, stuckBody, takeBackBody, trackBody } from "@mini/briefs/handover";
 import type { MailItem, Message, OrgNotification } from "@mini/types";
 import { discussionTitle } from "@mini/types/itemDiscussion";
 import { handoverBody as itemHandover } from "./itemThreadLogic";
@@ -74,7 +74,7 @@ it("does not mention a bot, someone who left, or a writer it cannot see", () => 
   for (const said of [[wrote("bot:helper")], [wrote("user:gone")], []]) expect(messageTarget(msg("hi"), conv(), said, "me").to).toBeUndefined();
 });
 
-it("says when a conversation goes to another organization, and when it cannot be written in", () => {
+it("says when a conversation goes to another organisation, and when it cannot be written in", () => {
   expect(messageTarget(msg("hi"), conv({ members: ["user:me", "user:ana", "user:joe@other.example"] }), [wrote("user:ana")], "me").reads).toContain("It also goes to other.example.");
   expect(messageTarget(msg("hi"), conv({ members: ["user:ana"] }), [wrote("user:ana")], "me").closed).toBe("You can read this conversation but not write in it.");
   expect(messageTarget(msg("hi", discussionTitle("dev.mini.notes", "n_1")), conv({ title: discussionTitle("dev.mini.notes", "n_1") }), [wrote("user:ana")], "me").reads).toBe("Ana Diaz is told. Everyone who can open the item can read it.");
@@ -93,6 +93,42 @@ it.each(["Can I have this back? @{me}", "Not finished yet. @{me}\nThe back is bl
   expect(commentTarget(n, [have(1), asked], "me").taken).toBe(false);
   expect(commentTarget(n, [asked, have(9)], "me").taken).toBe(true);
   expect(haveBody(n, commentTarget(n, [asked], "me"))).toBe("I have this. @{ana}");
+});
+
+it("answers an offer of help under it, and has no thumbs up for it", () => {
+  const n = task(canHelpBody("me")), t = commentTarget(n, [comment("c_1", "ana", n.body)], "me");
+  expect(answersFor(n, "me")).toEqual({ reply: true, take: false, back: false });
+  expect([t.parentId, answerBody(n, t, "Yes please")]).toEqual(["c_1", "@{ana} Yes please"]);
+});
+
+it("offers for a reminder what the ask itself offers, and only to who is reminded", () => {
+  expect(answersFor(task(remindBody("me", "look")), "me")).toEqual({ reply: true, take: false, back: false, good: true });
+  expect(answersFor(task(remindBody("me", "answer")), "me")).toEqual({ reply: true, take: true, back: false });
+  expect(answersFor(task(remindBody("me", "decision")), "me")).toEqual({ reply: true, take: false, back: false });
+  for (const about of ["look", "answer"] as const) expect(answersFor(task(remindBody("zed", about)), "me")).toEqual({ reply: true, take: false, back: false, nod: "Got it" });
+});
+
+it("sends the answer to a reminder to the newest ask its writer made of the reader", () => {
+  const at = (id: string, by: string, body: string, createdAt: number, from: string | null = null) => comment(id, by, body, { createdAt, from });
+  const look = task(remindBody("me", "look")), again = at("c_1", "ana", look.body, 20), ready = "Ready for review. @{me}";
+  const asks = [at("a_1", "ana", ready, 1), at("a_2", "ana", `${ready}\nPage two`, 5), at("a_3", "zed", ready, 7), at("a_4", "ana", "Ready for review. @{zed}\ncc @{me}", 8), at("a_5", "ana", ready, 9, "bot:ana/helper"), again, at("a_6", "ana", ready, 30)];
+  expect(commentTarget(look, asks, "me")).toMatchObject({ to: { id: "ana" }, parentId: "a_2", taken: false });
+  // An older "Looks good" was for the round before; one given since the ask settles it.
+  expect(commentTarget(look, [...asks, at("g", "me", "Looks good. @{ana}", 3)], "me").taken).toBe(false);
+  expect(commentTarget(look, [...asks, at("g", "me", "Looks good. @{ana}", 12)], "me").taken).toBe(true);
+  const over = task(remindBody("me", "answer")), given = [at("h_1", "ana", handoverBody("me", { next: "Print" }), 4), at("c_1", "ana", over.body, 20)];
+  expect(commentTarget(over, given, "me")).toMatchObject({ parentId: "h_1", taken: false });
+  expect(commentTarget(over, [...given, at("t", "me", "I have this. @{ana}", 12)], "me").taken).toBe(true);
+});
+
+it("takes only a reply to a reminder whose ask is gone, or that a bot wrote", () => {
+  const n = task(remindBody("me", "look")), ask = comment("a_1", "ana", "Ready for review. @{me}", { createdAt: 1 });
+  for (const all of [[comment("c_1", "ana", n.body)], [ask, comment("c_1", "ana", n.body, { from: "bot:ana/helper" })]]) {
+    const t = commentTarget(n, all, "me");
+    expect([t.parentId, t.closed, t.moved]).toEqual(["c_1", undefined, "What was asked is no longer on the task. Reply, or open the task."]);
+  }
+  const no = task(remindBody("me", "decision"));
+  expect(commentTarget(no, [comment("c_1", "ana", no.body)], "me")).toMatchObject({ parentId: "c_1", moved: undefined });
 });
 
 it("takes a task only while it is still the reader's", () => {

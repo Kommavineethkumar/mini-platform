@@ -20,7 +20,7 @@ describe("hardcodedColors on a long stylesheet", () => {
     ]).flat());
   });
   it("numbers a colour after many on one long line", () => {
-    expect(hardcodedColors(".a{color:#fff}".repeat(50) + "\n.b{color:#000}").map((c) => c.line)).toEqual([...Array(50).fill(1), 2]);
+    expect(hardcodedColors(`${".a{color:#fff}".repeat(50)}\n.b{color:#000}`).map((c) => c.line)).toEqual([...Array(50).fill(1), 2]);
   });
   it("does not rescan the sheet for each colour", () => {
     const css = ".x{color:#fff;background:rgb(1,2,3)}\n".repeat(2000);
@@ -57,7 +57,7 @@ describe("a keystroke in a large draft", () => {
     const sources = Object.values(d.files).reduce((n, f) => n + f.length, 0);
     const { editor } = await open(d);
     const stringify = vi.spyOn(JSON, "stringify");
-    await type(editor, editor.value + "a");
+    await type(editor, `${editor.value}a`);
     const chars = stringify.mock.results.reduce((n, r) => n + (typeof r.value === "string" ? r.value.length : 0), 0);
     expect(sources).toBeGreaterThan(150_000);
     expect(chars).toBeLessThan(sources / 10);
@@ -72,9 +72,9 @@ describe("typing, with the preview, the problems, the save and undo", () => {
     const { editor, frame } = await open(start, store);
     const first = need(frame.getAttribute("srcdoc"), "frame.getAttribute('srcdoc')");
 
-    await type(editor, editor.value + "\n// one");
-    await type(editor, editor.value + "\n// two");
-    await type(editor, editor.value + "\n// three");
+    await type(editor, `${editor.value}\n// one`);
+    await type(editor, `${editor.value}\n// two`);
+    await type(editor, `${editor.value}\n// three`);
     expect(editor.value.endsWith("// three")).toBe(true);
     expect(frame.getAttribute("srcdoc")).toBe(first); // the pause has not passed: nothing rebuilt yet
     expect(set).not.toHaveBeenCalled();
@@ -98,7 +98,7 @@ describe("typing, with the preview, the problems, the save and undo", () => {
     const css = need(root, "root").querySelector("textarea.code") as HTMLTextAreaElement;
     expect(editor).toBe(css);
     expect(need(root, "root").querySelector(".ed-issues")).toBeNull();
-    await type(css, ".x {\n  color: #ff0000;\n}\n" + css.value);
+    await type(css, `.x {\n  color: #ff0000;\n}\n${css.value}`);
     expect(need(root, "root").querySelector(".ed-issues")?.textContent).toContain("src/styles.css line 2 writes the colour #ff0000");
     await click("Check before sharing");
     expect(need(root, "root").textContent).toContain("Line 2: color uses #ff0000");

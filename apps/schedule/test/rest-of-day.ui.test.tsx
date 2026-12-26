@@ -4,7 +4,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import manifest from "../manifest.json";
-import { asha, button, buttons, click, handOver, lab, me, need, press, root, row, setLabs, setUp, tearDown } from "./labsHarness";
+import { asha, button, buttons, click, handOver, lab, me, moment, need, press, root, row, setLabs, setUp, tearDown } from "./labsHarness";
 import { dayKey, type ScheduleEvent } from "../src/model";
 import { replyId } from "../src/replies";
 
@@ -307,7 +307,7 @@ describe("the line", () => {
     await act(async () => render(null, root));
     await start();
     expect(line()).toBeNull();
-    focus = session("Budget sheet", on(7, 13, 50));
+    focus = session("Budget sheet", on(7, 13, 50)); moment();
     await act(async () => render(null, root));
     await start();
     expect(line()?.textContent).toContain("“Budget sheet” goes on until 1:50 PM, and “Slides” is planned for 1:30 PM.");
@@ -353,7 +353,7 @@ it("says where to turn it on when the launcher asks for it with the switch off",
   await start();
   await handOver({ restOfDay: true });
   await settle();
-  expect(root.textContent).toContain("Move the rest of the day is off. Turn it on in Settings › Labs, then try again.");
+  expect(root.textContent).toContain("Move the rest of the day is off. Turn it on in Settings › Advanced › Labs, then try again.");
 });
 
 it("in a narrow pane is a sheet, and Cancel gives it back untouched", async () => {

@@ -27,6 +27,9 @@ import botWorker from "../templates/botpack/worker.ts.tpl?raw";
 import botSkill from "../templates/botpack/SKILL.md.tpl?raw";
 import botPack from "../templates/botpack/bot.json.tpl?raw";
 
+/** The publisher of an app until its maker says who that is. People see it where a maker's name stands, so it must not look like a real one. */
+export const MAKER_UNSAID = "Made in Builder";
+
 const obj = (properties: Record<string, unknown> = {}, required: string[] = []) => ({ type: "object", properties, ...(required.length ? { required } : {}) });
 const SLOTS = ["full-page", "pane", "sidebar-panel"];
 
@@ -44,7 +47,7 @@ const focus: Blueprint = {
   draft: {
     id: "com.acme.focus", name: "Focus", version: "0.1.0",
     description: "A focus timer with a notes box, and a Dashboard widget that shows today's minutes.",
-    publisherId: "acme", publisherName: "Acme", surfaces: [],
+    publisherId: "acme", publisherName: MAKER_UNSAID, surfaces: [],
     capabilities: [
       { id: "storage.kv", reason: "Keep your sessions and notes." },
       { id: "notify", reason: "Tell you when a session is done." },
@@ -82,11 +85,11 @@ const quick: Blueprint = {
   icon: "zap",
   surfaces: ["main", "command"],
   offers: ["main", "command", "skill"],
-  highlights: ["“Copy snippet” action in the command palette", "Uses the system clipboard from a click, no permission", "Remembers your snippets"],
+  highlights: ["“Copy snippet” action in the command bar", "Uses the system clipboard from a click, no permission", "Remembers your snippets"],
   draft: {
     id: "com.acme.quick", name: "Quick commands", version: "0.1.0",
-    description: "Save snippets, find one as you type and copy it. “Copy snippet” is also an action in the command palette.",
-    publisherId: "acme", publisherName: "Acme", surfaces: [],
+    description: "Save snippets, find one as you type and copy it. “Copy snippet” is also an action in the command bar.",
+    publisherId: "acme", publisherName: MAKER_UNSAID, surfaces: [],
     capabilities: [{ id: "storage.kv", reason: "Keep your snippets." }],
     files: { view: quickView, styles: quickStyles, worker: quickWorker, skill: quickSkill, bot: "" },
   },
@@ -122,7 +125,7 @@ const watch: Blueprint = {
   draft: {
     id: "com.acme.watchdog", name: "Watchdog", version: "0.1.0",
     description: "Checks the endpoints you list every few minutes and puts an alert in the top bar when one is down.",
-    publisherId: "acme", publisherName: "Acme", surfaces: [],
+    publisherId: "acme", publisherName: MAKER_UNSAID, surfaces: [],
     capabilities: [
       { id: "storage.kv", reason: "Keep the endpoints and the last results." },
       { id: "net.fetch", hosts: ["example.com"], reason: "Check the sites you list." },
@@ -177,7 +180,7 @@ const triage: Blueprint = {
   draft: {
     id: "com.acme.triage", name: "Triage", version: "0.1.0",
     description: "Rank sprint tickets by impact over effort, save the list to your workspace, and let the agent do the same with a skill.",
-    publisherId: "acme", publisherName: "Acme", surfaces: [],
+    publisherId: "acme", publisherName: MAKER_UNSAID, surfaces: [],
     capabilities: [
       { id: "storage.kv", reason: "Keep the last ranking." },
       { id: "host.fs", roots: ["${workspace}"], mode: "rw", reason: "Write triage.md into your workspace folder." },
@@ -211,7 +214,7 @@ const live: Blueprint = {
   draft: {
     id: "com.acme.pulse", name: "Pulse", version: "0.1.0",
     description: "A checklist with two Dashboard widgets: what is still open, and how much is done.",
-    publisherId: "acme", publisherName: "Acme", surfaces: [],
+    publisherId: "acme", publisherName: MAKER_UNSAID, surfaces: [],
     capabilities: [{ id: "storage.kv", reason: "Keep your checklist." }],
     files: { view: liveView, styles: liveStyles, worker: liveWorker, skill: liveSkill, bot: "" },
   },
@@ -260,7 +263,7 @@ const botpack: Blueprint = {
   draft: {
     id: "com.acme.supportdesk", name: "Support desk", version: "0.1.0",
     description: "A support-desk skill and bot for your team: saved replies, a case log, and rules for when to hand over.",
-    publisherId: "acme", publisherName: "Acme", surfaces: [],
+    publisherId: "acme", publisherName: MAKER_UNSAID, surfaces: [],
     capabilities: [{ id: "storage.kv", reason: "Keep the case log." }],
     files: { view: botView, styles: botStyles, worker: botWorker, skill: botSkill, bot: botPack },
   },
@@ -284,7 +287,7 @@ export const BLUEPRINTS: readonly Blueprint[] = [focus, quick, watch, triage, li
 export const DEFAULT_BLUEPRINT = focus.id;
 
 export function blueprint(id: string): Blueprint {
-  return BLUEPRINTS.find((b) => b.id === id) ?? BLUEPRINTS[0]!;
+  return BLUEPRINTS.find((b) => b.id === id) ?? BLUEPRINTS[0];
 }
 
 const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -298,7 +301,7 @@ function widgetsOf(b: Blueprint): { id: string; title: string }[] {
 export function tailoredFiles(b: Blueprint, t: Tailor | undefined): Files {
   const f = { ...b.draft.files };
   if (!t) return f;
-  const ns = (s: string) => (t.ns === b.ns ? s : s.replace(new RegExp("([\"'`])" + esc(b.ns) + "\\.", "g"), `$1${t.ns}.`));
+  const ns = (s: string) => (t.ns === b.ns ? s : s.replace(new RegExp(`(["'\`])${esc(b.ns)}\\.`, "g"), `$1${t.ns}.`));
   f.view = ns(f.view).replace(/mini\.ui\.setTitle\("[^"]*"\)/, `mini.ui.setTitle(${JSON.stringify(t.title)})`);
   f.worker = ns(f.worker);
   for (const w of widgetsOf(b)) {
@@ -311,7 +314,7 @@ export function tailoredFiles(b: Blueprint, t: Tailor | undefined): Files {
       const pack = JSON.parse(f.bot) as { bots?: { id?: string; title?: string; skills?: string[] }[] };
       const bot = pack.bots?.[0];
       if (bot) { bot.id = `${t.slug}-bot`; bot.title = `${t.title} bot`; bot.skills = [t.slug]; }
-      f.bot = JSON.stringify(pack, null, 2) + "\n";
+      f.bot = `${JSON.stringify(pack, null, 2)}\n`;
     } catch { /* the template is ours and parses; a broken one is left as it is */ }
   }
   return f;
@@ -321,7 +324,7 @@ export function tailoredFiles(b: Blueprint, t: Tailor | undefined): Files {
 function tailorPart(p: ManifestPart, b: Blueprint, d: Draft): ManifestPart {
   const t = d.tailor!;
   const walk = (v: unknown): unknown => {
-    if (typeof v === "string") return t.ns !== b.ns && v.startsWith(b.ns + ".") ? t.ns + v.slice(b.ns.length) : v;
+    if (typeof v === "string") return t.ns !== b.ns && v.startsWith(`${b.ns}.`) ? t.ns + v.slice(b.ns.length) : v;
     if (Array.isArray(v)) return v.map(walk);
     if (v && typeof v === "object") return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, walk(x)]));
     return v;

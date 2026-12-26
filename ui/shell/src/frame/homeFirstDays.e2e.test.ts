@@ -138,6 +138,11 @@ it.skipIf(!process.env.MINI_E2E_BINARY)("a project from its first hour to a hand
     // Asha hears what was missing, and hands her work to him. He finds it with her note.
     scope = await be(asha);
     expect(await home()).toEqual(["Ben missed something in your first steps"]);
+    // Then that he has done them all, which waited behind it.
+    await press("Put it away");
+    expect(await home()).toEqual(["Ben has done the first steps in Atlas"]);
+    await press("Got it");
+    expect(await home()).toEqual([]);
     const { tasks } = (await portal(asha, "GET", `projects/${project.id}/board`)) as { tasks: { id: string; assignee: string | null }[] }, hers = tasks.find((x) => !x.assignee);
     await portal(asha, "PATCH", `tasks/${hers?.id}`, { assignee: `user:${asha.id}` });
     const work = await readWork(scope);

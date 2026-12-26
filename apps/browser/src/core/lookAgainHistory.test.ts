@@ -1,4 +1,4 @@
-// Look again (Labs) on the History page: which rows are looked up, the words, and what a click does.
+// Look again on the History page: which rows are looked up, the words, and what a click does.
 import { altName } from "./keyNames";
 import { describe, expect, it } from "vitest";
 import { HISTORY_LOOKUPS, historyForgetLabel, historyForgetQuestion, historyLookups, historyOpensAtChange, historyRowTitle } from "./lookAgainHistory";

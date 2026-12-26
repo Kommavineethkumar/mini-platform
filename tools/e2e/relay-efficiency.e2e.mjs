@@ -376,7 +376,6 @@ scenarios: try {
 result.meta.finishedAt = new Date().toISOString();
 const sessions = { A: meter.report("A") };
 for (const s of ["B", "C"]) if (meter.http.some((r) => r.session === s)) sessions[s] = meter.report(s);
-const totalsOf = (r) => r.total;
 writeFileSync(join(out, "metrics.json"), JSON.stringify({ ...result, measuredSession: "A", sessions, rpc: meter.rpc, pageEvents: meter.events, problems: meter.problems.slice(0, 100) }, null, 2));
 writeFileSync(join(out, "checks.json"), JSON.stringify(checks, null, 2));
 writeFileSync(join(out, "requests.jsonl"), meter.http.map((r) => JSON.stringify(r)).join("\n") + "\n");

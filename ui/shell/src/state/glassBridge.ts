@@ -241,7 +241,7 @@ export function parseCssRgb(css: string): Rgb | null {
 export function wallpaperPath(p: string | null): string | null {
   if (typeof p !== "string" || !p.startsWith("/") || new TextEncoder().encode(p).length > MAX_PATH) return null;
   // eslint-disable-next-line no-control-regex
-  return /[\u0000-\u001f\u007f-\u009f]/.test(p) ? null : p;
+  return /\p{Cc}/u.test(p) ? null : p;
 }
 
 const clampTo = (n: number, max: number) => (Number.isFinite(n) ? Math.min(Math.max(n, 0), max) : 0);
@@ -566,7 +566,7 @@ function request(pass: number) {
 /** Every field the desktop is told about, compared one by one: cheaper than serialising both lists. */
 const sameSize = (a: Size | null, b: Size | null) => a === b || (!!a && !!b && a.w === b.w && a.h === b.h);
 function sameRects(a: readonly Rect[], b: readonly Rect[]): boolean {
-  return a.length === b.length && a.every((r, i) => sameRect(r, b[i]!));
+  return a.length === b.length && a.every((r, i) => sameRect(r, b[i]));
 }
 function sameMeasured(a: readonly Measured[], b: readonly Measured[]): boolean {
   if (a.length !== b.length) return false;

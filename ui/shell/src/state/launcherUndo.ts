@@ -39,7 +39,7 @@ export function forgetChange(id: string): void {
  * when it could not be done, after saying why: the change then stays in the list. `done`: said once it worked, for a `back` that
  * says nothing by itself.
  */
-export function takesBack(said: string, back: () => unknown, o: { appId?: string; done?: string } = {}): () => void {
+export function takesBack(said: string, back: () => unknown, o: { appId?: string; done?: string; /** Where it was done, when that may no longer be the workspace in front. */ workspace?: string } = {}): () => void {
   const id = `change-${++seq}`;
   let taken = false;
   const run = async (): Promise<void> => {
@@ -51,7 +51,7 @@ export function takesBack(said: string, back: () => unknown, o: { appId?: string
       if (o.done) toast(o.done, { icon: "check", private: true });
     } catch (e) { taken = false; failToast(e); }
   };
-  add({ id, line: lineOf(said), at: Date.now(), workspace: activeWorkspaceId.peek(), ...(o.appId ? { appId: o.appId } : {}), back: run });
+  add({ id, line: lineOf(said), at: Date.now(), workspace: o.workspace ?? activeWorkspaceId.peek(), ...(o.appId ? { appId: o.appId } : {}), back: run });
   return () => void run();
 }
 

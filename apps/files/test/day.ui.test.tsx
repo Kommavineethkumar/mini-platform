@@ -234,8 +234,17 @@ it("shows what an item in Trash is before it is put back, and finds one among ma
   await press(button("Put back export-7.txt"));
   await vi.waitFor(() => expect([...disk.fake.files.keys()]).toContain("export-7.txt"));
   expect(trash().textContent).toContain("Nothing in Trash matches “export-7”");
-  await press(button("Clear search"));
+  await press(need([...trash().querySelectorAll("button")].find((b) => b.textContent === "Clear search"), "Clear search"));
   expect(trash().querySelectorAll(".checkpoint-main")).toHaveLength(10);
+  // The button is gone, and the keyboard is back in the box. Escape empties the box before it closes Trash.
+  const field = need(trash().querySelector("input"), "find");
+  expect(focused()).toBe(field);
+  await typeIn(field, "export-1");
+  expect(trash().querySelectorAll(".checkpoint-main")).toHaveLength(1);
+  await key("Escape");
+  expect([field.value, trash().querySelectorAll(".checkpoint-main").length]).toEqual(["", 10]);
+  await key("Escape");
+  expect(document.querySelector('[aria-label="Items in Trash"]')).toBeNull();
 });
 
 it("has no search in a short Trash", async () => {

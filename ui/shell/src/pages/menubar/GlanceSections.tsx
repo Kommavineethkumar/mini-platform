@@ -1,5 +1,6 @@
 // The live sections of the menu bar popover, drawn from the glance model (state/glanceModel.ts). Each section draws
 // nothing when it has nothing. A press is sent to the main shell and the row waits for its answer.
+import * as MINI from "@mini/types/appIds";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { ago, Chip, Icon, ListRow, useCountdown } from "@mini/kit";
 import type { GlanceAct, GlanceActivity, GlanceLine, GlanceModel, GlanceRecent, GlanceRequest, GlanceWidget } from "../../state/glanceModel";
@@ -144,9 +145,9 @@ export function NeedsYou({ model }: { model: GlanceModel }) {
  * A running focus session's own entry (`@island` from an older Focus, whose line does not move). Where the Focus widget's row says
  * how long is left and has the same button, that row says it alone.
  */
-const FOCUS_ENTRIES: readonly string[] = ["dev.mini.focus/block", "dev.mini.focus/@island"];
+const FOCUS_ENTRIES: readonly string[] = [`${MINI.focus}/block`, `${MINI.focus}/@island`];
 const activitiesOf = (m: GlanceModel, withRows?: boolean) => {
-  const row = withRows && m.widgets.some((w) => w.appId === "dev.mini.focus" && w.widget === "active" && w.text);
+  const row = withRows && m.widgets.some((w) => w.appId === MINI.focus && w.widget === "active" && w.text);
   return menubarActivities(m).shown.filter((a) => !row || a.ended || !FOCUS_ENTRIES.includes(a.key));
 };
 
@@ -193,8 +194,8 @@ function Activities({ list }: { list: ReturnType<typeof activitiesOf> }) {
 }
 
 /** What a row's app is drawn as here: the apps these lists mostly come from have their own kit icon. */
-const ROW_ICON: Record<string, string> = { "dev.mini.agent": "agent", "dev.mini.terminal": "term", "dev.mini.builder": "puzzle", "dev.mini.notes": "note",
-  "dev.mini.schedule": "cal", "dev.mini.focus": "clock", "dev.mini.teamboard": "kanban", "dev.mini.vault": "lock", "dev.mini.sysmon": "cpu" };
+const ROW_ICON: Record<string, string> = { [MINI.agent]: "agent", [MINI.terminal]: "term", [MINI.builder]: "puzzle", [MINI.notes]: "note",
+  [MINI.schedule]: "cal", [MINI.focus]: "clock", [MINI.teamboard]: "kanban", [MINI.vault]: "lock", [MINI.sysmon]: "cpu" };
 export const rowIcon = (appId: string): string => ROW_ICON[appId] ?? "zap";
 
 /** Runs at work and running activities, together: one list of what Mini is doing now. `withRows`: the widget rows are on this view too. */

@@ -19,7 +19,7 @@ describe("the card of one recipe", () => {
     expect([w.chosen, w.items?.map((i) => [i.title, i.private]), w.glance?.text]).toEqual([{ text: "Tidy up" }, [["Moves old files", true]], "Not run yet"]);
     expect(manifest.widgets.find((x) => x.id === "run")?.options?.map((o) => (o as { title?: boolean }).title)).toEqual([true]);
     expect(card({ recipe: recipe({ description: "" }) }).items?.[0]?.title).toBe("Ready to run");
-    expect(w.actions).toEqual([{ id: "recipes.run.v1", label: "Run", icon: "play", input: { id: "tidy" } }]);
+    expect(w.actions).toEqual([{ id: "recipes.run.v1", label: "Run", icon: "play", input: { id: "tidy", since: NOW } }]);
   });
 
   it("says what came of the last run, whoever started it", () => {

@@ -64,7 +64,7 @@ export function TeamAsks({ team, asks, canWrite, onMake, onOpen, keeps, onChange
             const making = a.makers.some((m) => m.mine), who = [a.about ? `A change to ${a.about.name}` : "", askLine(a), makingLine(a)].filter(Boolean).join(". "), ours = Boolean(a.about && canWrite && keeps?.(a.about.app));
             return (
               <li key={a.id} class="bd-say">
-                <Avatar name={a.by} size={24} />
+                <Avatar name={a.face ?? a.by} size={24} />
                 <div class="bd-say-body">
                   <p class="bd-say-head"><b>{a.by}</b> <span class="muted small num">{a.waiting ? "Waiting to send" : ago(a.at)}</span></p>
                   <p class="bd-say-text">{a.text}</p>

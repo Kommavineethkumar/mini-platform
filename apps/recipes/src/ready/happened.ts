@@ -40,7 +40,7 @@ export const AFTER: Recipe[] = [
     icon: "bell",
     category: "other",
     inputs: [{ name: "title", label: "Bill", type: "text", required: true }],
-    steps: [{ label: "Start the note", action: "notes.create.v1", input: { text: "{{title}}\n\nKept since {{today}}.\n\n- Customer number:\n- How to cancel:\n- Where the papers are:\n" } }],
+    steps: [{ label: "Start the note", action: "notes.create.v1", input: { text: "{{title}}\n\nKept since {{date}}.\n\n- Customer number:\n- How to cancel:\n- Where the papers are:\n" } }],
     apps: [NOTES],
   }),
 ];

@@ -57,6 +57,8 @@ const AHEAD_DAYS = 365;
 
 export const startOfDay = (t: number): number => { const d = new Date(t); return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime(); };
 export const addDays = (t: number, n: number): number => { const d = new Date(t); return new Date(d.getFullYear(), d.getMonth(), d.getDate() + n).getTime(); };
+/** The same day `n` months on, or the last day of a month that has no such day. */
+const addMonths = (t: number, n: number): number => { const d = new Date(t), last = new Date(d.getFullYear(), d.getMonth() + n + 1, 0); return new Date(last.getFullYear(), last.getMonth(), Math.min(d.getDate(), last.getDate())).getTime(); };
 /** That clock time on that day. One that a clock change skips is the time the clock shows instead. */
 export const atMinute = (day: number, minute: number): number => { const d = new Date(day); return new Date(d.getFullYear(), d.getMonth(), d.getDate(), 0, minute).getTime(); };
 const realDay = (y: number, month: number, date: number): number | null => {
@@ -100,6 +102,8 @@ const NUMBER: Record<string, number> = { a: 1, an: 1, one: 1, two: 2, three: 3, 
 const count = (word: string): number => NUMBER[word.toLowerCase()] ?? Number(word);
 /** When a part of the day is, where no clock time says it; nine in the morning for a day alone. */
 const partAt = (part: string | null): number => (part === "afternoon" ? 14 : part === "evening" ? 18 : part === "night" ? 20 : 9) * 60;
+/** The hours up to here belong to the night before them. */
+const NIGHT_ENDS = 4 * 60;
 type Groups = (string | undefined)[];
 
 /** Minutes said by the groups of `DURATION`, or null when they are not a whole number of them. */
@@ -277,6 +281,7 @@ function readWhen(line: string, { now, order }: Reading, rules: Rules): When {
     let best = -1, score = -1;
     for (const m of out.text.matchAll(new RegExp(named, "gi"))) {
       const rest = out.text.slice(m.index + m[0].length), before = out.text.slice(0, m.index);
+      if (!m[3] && /\blast\s*$/i.test(before)) continue;
       const led = !!(m[1] || m[2] || m[3] || m[5] || m[6]);
       const edge = /^\s*(?:$|at\b|from\b|@|,?\s*\d|,?\s*(?:noon|midday|midnight)\b)/i.test(rest) || /(?:\d|[ap]m|noon|midnight)\s*,?\s*$/i.test(before);
       const s = (led ? 1 : 0) + (edge ? 1 : 0);
@@ -291,13 +296,14 @@ function readWhen(line: string, { now, order }: Reading, rules: Rules): When {
   }
 
   if (!out.day) {
-    cut(`\\bin\\s+(half\\s+an|\\d{1,3}|an?|one|two|three|four)\\s*(?:(${HOUR})|(${MIN})|(days?)|(weeks?))${WORD_END}`, ([n = "", h, m, d, w], x) => {
-      const half = /^half/i.test(n), many = half ? 0.5 : count(n);
+    // "In 1h30", "in 1 hour 30 minutes" and "in an hour and a half" are one length.
+    cut(`\\bin\\s+(?:(\\d{1,2})h(\\d{2})|(half\\s+an|\\d{1,3}(?:\\.\\d{1,2})?|an?|one|two|three|four)\\s*(?:(${HOUR})(?:\\s*(?:and\\s+)?(\\d{1,2})\\s*(?:${MIN})|(\\s+and\\s+a\\s+half))?|(${MIN})|(days?)|(weeks?)|(months?)))${WORD_END}`, ([clockHours, clockMinutes, n = clockHours ?? "", hours, more = clockMinutes, plusHalf, , d, w, mo], x) => {
+      const h = hours ?? clockHours, half = /^half/i.test(n), many = half ? 0.5 : count(n);
       const edge = !/[^\s]/.test(out.text.slice(0, x.index)) || /^\s*(?:$|[.!])/.test(after(x));
-      if (d || w) return half || many < 1 ? null : day("in", { on: "day", at: addDays(today, many * (w ? 7 : 1)) });
+      if (d || w || mo) return !Number.isInteger(many) || many < 1 ? null : day("in", { on: "day", at: mo ? addMonths(today, many) : addDays(today, many * (w ? 7 : 1)) });
       if (rules.relative === "days" || (rules.relative === "edge" && !edge)) return null;
-      const minutes = many * (h ? 60 : 1);
-      if ((half && m) || minutes < 1 || minutes >= DAY_MINUTES) return null;
+      const minutes = many * (h ? 60 : 1) + Number(more ?? 0) + (plusHalf ? 30 : 0);
+      if (!Number.isInteger(minutes) || minutes < 1 || minutes >= DAY_MINUTES) return null;
       out.soon = Math.ceil(now / MINUTE) * MINUTE + minutes * MINUTE;
       return CUT;
     });
@@ -363,8 +369,10 @@ function nextDate(date: number, from: number): number | null {
 const UNREAD_DATE = new RegExp(`${BEFORE}(?:\\d{1,2}\\/\\d{1,2}(?:\\/\\d{2,4})?|20\\d\\d-\\d\\d-\\d\\d|\\d{1,2}(?:st|nd|rd|th)?\\s+(?:${MONTH})\\s+20\\d\\d|(?:${MONTH})\\s+\\d{1,2},?\\s+20\\d\\d)(?![\\w/])`, "i");
 /** A time in another time zone: read as one here it would be wrong by hours, so it is left to the calculator ("3pm PST in IST"). */
 const OTHER_ZONE = new RegExp(`${BEFORE}${TIME}\\s*(?:utc|gmt|[pmce][sd]?t|bst|cest|cet|eet|ist|jst|kst|sgt|hkt|aest|aedt|acst|awst|nzst|nzdt)\\b`, "i");
+/** Days that a time beside them cannot do without: "31 feb", "25.12.", "yesterday", "last friday". Without a time the words may just be a title. */
+const NO_DAY = new RegExp(`${BEFORE}(?:\\d{1,2}(?:st|nd|rd|th)?\\s+(?:of\\s+)?(?:${MONTH})${WORD_END}|\\d{1,2}\\.\\d{1,2}\\.(?:\\d{4}|\\d{2})?(?![\\w.]))|\\b(?:${MONTH})\\s+\\d{1,2}(?:st|nd|rd|th)?(?![\\w:./]|\\s*[-–]\\s*\\d)|\\b(?:yesterday|last\\s+(?:${WEEKDAY}))${WORD_END}`, "i");
 /** The line holds a when that cannot be used as it stands. */
-const unusable = (line: string, w: When): boolean => OTHER_ZONE.test(line) || (!w.day && UNREAD_DATE.test(w.text));
+const unusable = (line: string, w: When): boolean => OTHER_ZONE.test(line) || (!w.day && (UNREAD_DATE.test(w.text) || (w.clocks.length > 0 && NO_DAY.test(w.text))));
 const weekdayFrom = (weekday: number, from: number): number => addDays(from, (weekday - new Date(from).getDay() + 7) % 7);
 
 const longDay = new Intl.DateTimeFormat(undefined, { weekday: "long" });
@@ -397,10 +405,10 @@ function momentOf(w: When, now: number, notes: string[], how: { guess: boolean; 
   if (!w.clocks.length && (!how.guess || (!w.day && !w.part))) return null;
   const minutes = w.clocks.length ? w.clocks : [partAt(w.part)], first = minutes[0] ?? 0;
   if (!w.day || (w.day.on === "day" && w.day.at === today)) {
-    // "Tonight at 1" is the night that starts today.
+    // "Tonight at 1" is the night that starts today, or after midnight the one that is going on.
     if (w.tonight && w.clocks.length) {
       const early = minutes.map((m) => m % 720).find((m) => m < 5 * 60);
-      if (early !== undefined && (minutes.length > 1 || first < 5 * 60)) return { at: atMinute(addDays(today, 1), early), needsTime: false };
+      if (early !== undefined && (minutes.length > 1 || first < 5 * 60)) return { at: atMinute(atMinute(today, early) > now ? today : addDays(today, 1), early), needsTime: false };
     }
     const ahead = minutes.filter((m) => atMinute(today, m) > now);
     // Only a time said without AM or PM has a second meaning, and today it may be the one still ahead.
@@ -413,6 +421,9 @@ function momentOf(w: When, now: number, notes: string[], how: { guess: boolean; 
   const day = dayOf(w.day, now, first);
   if (day === null) return null;
   dayNotes(w, day, now, notes);
+  // "Saturday night at 1" is the night that starts on Saturday.
+  const late = w.part === "night" ? w.clocks.find((m) => m < NIGHT_ENDS) : undefined;
+  if (late !== undefined) return { at: atMinute(addDays(day, 1), late), needsTime: false };
   return { at: atMinute(day, first), needsTime: false };
 }
 
@@ -647,4 +658,21 @@ export function dayInLine(typed: string, r: Reading): { day: number; title: stri
   if (w.tonight) title += " tonight";
   else if (w.part) title += w.part === "night" ? " at night" : ` in the ${w.part}`;
   return { day, title };
+}
+
+const LENGTH = new RegExp(`(?:(?<=^|\\s)(?:for|in)\\s+)?${BEFORE}${DURATION}`, "i");
+/**
+ * How long a line for a timer says, and what it is for: "Pasta 9 min", "9 min pasta", "Timer for 1 h 30 min", "25". The length is where the
+ * line starts or ends; one in the middle is part of the words. The words keep their letters, and are empty when there are none.
+ */
+export function lengthInLine(typed: string): { minutes: number; title: string } | null {
+  const line = spaced(typed.replace(PRIVATE, " ")).replace(/[.!]+$/, "").replace(/^(?:(?:set|start)\s+)?(?:an?\s+)?timer\b\s*:?\s*/i, "");
+  if (!line || line.length > QUICK_MAX) return null;
+  const bare = /^(?:(.*\D)\s+)?(\d{1,4})$/.exec(line), m = LENGTH.exec(line);
+  const minutes = m ? minutesOf(m.slice(1)) : bare ? Number(bare[2]) : null;
+  if (!minutes || minutes > DAY_MINUTES) return null;
+  if (!m) return { minutes, title: spaced(bare?.[1] ?? "") };
+  const before = line.slice(0, m.index).trim(), after = line.slice(m.index + m[0].length).trim();
+  if (before && after) return null;
+  return { minutes, title: before ? before.replace(/[\s,:–—-]+$/, "") : after.replace(/^(?:[,:–—-]\s*)?(?:(?:for|to|on)\s+|timer\b\s*(?:for\s+)?)?/i, "") };
 }

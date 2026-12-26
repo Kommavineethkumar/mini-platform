@@ -60,6 +60,14 @@ export function ReviewTasks({ view, drafts, say, resolves = true, life = null, o
   const resolved = (id: string) => !!resolvedOf(id), tasked = (id: string) => markOf(id)?.is === "made";
   const open = tasks?.known ? view.comments.filter((n) => !resolved(n.id)).length : 0;
 
+  // Why a press was refused is over once the comment stands otherwise, whoever did it, or the team can be reached again.
+  const stands = trouble && JSON.stringify(tasks?.state(trouble.id) ?? null), refusedAt = useRef<{ trouble: typeof trouble; stands: typeof stands }>();
+  useEffect(() => {
+    if (refusedAt.current?.trouble !== trouble) refusedAt.current = { trouble, stands };
+    else if (refusedAt.current?.stands !== stands) setTrouble(undefined);
+  }, [trouble, stands]);
+  useEffect(() => { if (tasks?.online) setTrouble(undefined); }, [tasks?.online]);
+
   const settle = async (note: Note, resolve: boolean, row: HTMLElement | null) => {
     if (!tasks || busy.current.has(note.id)) return;
     busy.current.add(note.id);
@@ -171,10 +179,11 @@ function TaskRow({ view, note, tasks, life, drafts, say }: { view: ReviewView; n
     setWhy("");
     const done = await tasks.make(note, title, draft.to);
     // The panel was closed, or another revision opened: that there is no task still has to be said.
-    if (!live.current) { if (done.is === "refused") mini.ui.toastError(done.why); else drafts.delete(note.id); return; }
+    if (!live.current) { if (done.is === "refused") mini.ui.toastError(done.why); else if (done.is === "made") drafts.delete(note.id); return; }
     setBusy(false);
     if (done.is === "refused") { setWhy(done.why); return; }
-    setDraft(null);
+    // A teammate who got there first may still fail: what was typed goes once there is a task.
+    if (done.is === "made") setDraft(null);
     if (done.is === "made" && !done.found) didReview("made a task from a comment");
     say(done.is === "taken" ? "A teammate got there first. See the comment for the task."
       : done.found ? "This comment already had a task on the board. It is linked here now." : draft.to ? `Task made for ${draft.to.name}.` : "Task made.");

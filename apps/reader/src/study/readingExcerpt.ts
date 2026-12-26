@@ -5,7 +5,7 @@
 import { locatePassage } from "../labs/passage";
 import { placeOn } from "../passageSeek";
 import { pageItemsOf, type PdfDocument, type PdfTextContent, type PdfViewport } from "../pdf";
-import { selectedPages } from "../selectionPages";
+import { selectedPages, selectWholeWords } from "../selectionPages";
 import { lineBoxes, type Box } from "./model";
 import type { ItemRange } from "../view/find";
 
@@ -30,6 +30,7 @@ export function rangeBoxes(content: PdfTextContent, view: PdfViewport, ranges: r
 
 /** The words selected in the reading view as an excerpt: their page, and their lines on it as the PDF draws it (not turned). */
 export async function readingExcerpt(doc: PdfDocument | null, stage: HTMLElement | null): Promise<{ page: number; quote: string; rects: Box[] } | null> {
+  selectWholeWords(stage);
   const sel = selectedPages(stage);
   if (!doc || !sel) return null;
   const kept = { page: sel.from, quote: sel.text, rects: [] as Box[] };

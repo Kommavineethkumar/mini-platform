@@ -11,6 +11,9 @@ import type { CollabEntry } from "@mini/types";
 import { laterKey, plainLine } from "./readLater";
 import { isObj, isPerson, isText, isTime, type Person, type TeamRow } from "./teamPages";
 
+/** The row in every menu on selected words. */
+export const POINT_OUT_LABEL = "Point this out to the team…";
+
 /** On all pages together, and on one of them. */
 export const TEAM_PASSAGES_MAX = 300;
 export const PAGE_PASSAGES_MAX = 20;
@@ -45,6 +48,11 @@ export function teamPassageProblem(id: string, value: unknown): string | null | 
   return PASSAGE_ID.test(id) && isPassage(value) ? null : "That is not a passage on a page of the reading list.";
 }
 
+/** When an entry that is gone was taken away, as the room knows it. Undefined when it no longer says. */
+export type GoneAt = (id: string) => number | undefined;
+/** Long enough since: an entry that was on `on` may go. Words from last week on a page that went a minute ago stay, for its Undo. */
+export const goneLong = (on: string, written: number, now: number, goneAt: GoneAt | undefined, after = 3_600_000): boolean => now - Math.max(written, goneAt?.(on) ?? 0) > after;
+
 export interface TeamPassageRow extends TeamPassage { id: string; mine: boolean; pending: boolean }
 export type TeamPassages = Readonly<Record<string, readonly TeamPassageRow[]>>;
 
@@ -77,9 +85,9 @@ export function teamPassageRows(entries: readonly CollabEntry<unknown>[], rows: 
 }
 
 /** My passages on pages that left the list long enough ago that nobody is about to put the page back. */
-export const orphans = (entries: readonly CollabEntry<unknown>[], me: string, now: number, after = 3_600_000): string[] => {
+export const orphans = (entries: readonly CollabEntry<unknown>[], me: string, now: number, goneAt?: GoneAt): string[] => {
   const pages = new Set(entries.filter((e) => e.id.startsWith("p:")).map((e) => e.id));
-  return entries.filter((e) => { const on = pageOfPassage(e.id); return !!on && !pages.has(on) && e.by === me && isPassage(e.value) && now - e.value.at > after; }).map((e) => e.id);
+  return entries.filter((e) => { const on = pageOfPassage(e.id); return !!on && !pages.has(on) && e.by === me && isPassage(e.value) && goneLong(on, e.value.at, now, goneAt); }).map((e) => e.id);
 };
 
 /** The words in a line of a list or a sentence: cut at a word, with an ellipsis when something is left out. */

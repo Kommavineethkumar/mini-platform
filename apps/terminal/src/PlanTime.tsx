@@ -85,7 +85,7 @@ export function PlanDialog(p: { plan: Planning; team: string; offline: boolean; 
       </div>
       <ErrorNote error={wrong ?? error} />
       <div class="sharefacts">
-        <p>Everyone in {p.team} sees on the runbook that you planned it and when, in their own time.</p>
+        <p data-tells>Everyone in {p.team} sees on the runbook that you planned it and when, in their own time.</p>
         {event ? <p>The event on your Schedule stays on {whenWords(event.start, Date.now())}. You can move it there.</p>
           : schedule ? <p>Then Schedule opens with a new event: this runbook’s name, this time and a link back to it. It is on your Schedule once you create it there.</p>
           : <p>Schedule can’t be reached here, so only your team is told.</p>}

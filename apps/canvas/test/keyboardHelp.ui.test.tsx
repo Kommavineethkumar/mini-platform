@@ -25,7 +25,7 @@ const A = "a:1" as ShapeId, B = "a:2" as ShapeId, N = "a:3" as ShapeId;
  * browser's clipboard events (boardClipboard.ui.test.tsx), the menu key (BoardView.tsx, contextMenu.ui.test.tsx)
  * Tab in a sticky note (nextNote.ui.test.tsx), and F2 and the keys that move a row in the Layers list (LayerRename.tsx, layerMove.ts, layersList.ui.test.tsx).
  */
-const ELSEWHERE = new Set([MENU_SHORTCUT, "/", HELP_KEY, SHIFT, ALT, "Mod+C", "Mod+X", "Mod+V", "Mod+F", "Shift+F10", "F2", "Tab", "Alt+Up", "Alt+Down"]);
+const ELSEWHERE = new Set([MENU_SHORTCUT, "/", HELP_KEY, SHIFT, ALT, "Mod+C", "Mod+X", "Mod+V", "Mod+F", "Shift+F10", "F2", "Tab", "Mod+Enter", "Alt+Up", "Alt+Down"]);
 
 interface Chord { key: string; code: string; mod: boolean; shift: boolean; alt: boolean }
 /** A row's key in the platform's spelling, as the key presses it stands for. */
@@ -181,6 +181,30 @@ describe("the sheet", () => {
     expect(sheet()).toBeNull();
     press("?", before, { shiftKey: true });
     act(() => { document.querySelector<HTMLElement>(".mini-scrim")?.click(); });
+    expect(sheet()).toBeNull();
+  });
+
+  it("finds a key by what it does, by its group or by the key itself, and says when there is none", () => {
+    press("?", before, { shiftKey: true });
+    const box = () => sheet()!.querySelector("input")!;
+    const find = (words: string) => { act(() => { box().value = words; box().dispatchEvent(new InputEvent("input", { bubbles: true })); }); return [...sheet()!.querySelectorAll("dt")].map((d) => d.textContent); };
+    const all = sheet()!.querySelectorAll("dt").length;
+    expect(find("front")).toEqual(["Bring to front"]);
+    expect(find("sticky note")).toContain("Sticky note");
+    expect(find("ctrl d")).toEqual(["Duplicate; again to repeat the step"]);
+    expect(find("tools")).toHaveLength(TOOL_ENTRIES.length);
+    // One letter is a key, not every row it is somewhere in.
+    expect(find("d")).toEqual(["Diamond", "Duplicate; again to repeat the step", "Align right"]);
+    expect(sheet()!.querySelector('[role="status"]')?.textContent).toBe("3 shortcuts");
+    expect(find("nothing like it")).toEqual([]);
+    expect(sheet()!.textContent).toContain('No shortcut matches "nothing like it"');
+    // "?" is a letter there once something is typed; Escape empties the box before it closes the sheet.
+    press("?", box(), { shiftKey: true });
+    expect(sheet()).not.toBeNull();
+    press("Escape", box());
+    expect(sheet()).not.toBeNull();
+    expect(sheet()!.querySelectorAll("dt")).toHaveLength(all);
+    press("?", box(), { shiftKey: true });
     expect(sheet()).toBeNull();
   });
 

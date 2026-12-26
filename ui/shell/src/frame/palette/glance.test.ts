@@ -136,3 +136,24 @@ describe("in the list", () => {
     expect(groups.map((x) => [x.title, x.items.length])).toEqual([["Calculator", 1], ["Your day", 7], ["Notes", 1]]);
   });
 });
+
+describe("while others may see the screen", () => {
+  const hidden = (q: string, known: Known[]) => glanceItems(readGlance(q, { now: NOW, order: "dmy" }) as Glance, { workspace: "w", known: together(known), failed: [], missing: [], now: NOW }, ALL, NOW, true);
+  const doctor = ev("d", "Doctor", "24", "15:00", "16:00", { private: true, link: "https://meet.test/d" });
+  it("an event only the person sees is counted and not named, and its time stays taken", () => {
+    const items = hidden("today", [events(doctor, ev("r", "Design review", "24", "11:45", "12:30"))]);
+    expect(JSON.stringify(items)).not.toMatch(/Doctor|meet\.test\/d/);
+    expect(text(items)[0]?.[0]).toBe("Today: 1 event");
+    expect(agenda(items).says).toContain("1 private event stays hidden while you present or share your screen.");
+    expect(JSON.stringify(hidden("free today", [events(doctor)])[0]?.title)).toContain("3:00");
+  });
+  it("a day with nothing else is not called empty", () => {
+    expect(text(hidden("today", [events(doctor)]))).toEqual([["Today", "1 private event stays hidden while you present or share your screen."]]);
+    expect(text(hidden("what's next", [events(doctor)]))[0]).toEqual(["What's next", "1 private event stays hidden while you present or share your screen."]);
+  });
+});
+it("says the day an event ends on when that is days away", () => {
+  const items = look("what's next", [events({ id: "t", title: "Trip", start: "2026-12-24T09:00", end: "2026-12-27T17:00", day: "2026-12-24" })]);
+  expect(items[0]?.title).toMatch(/^On now: Trip, until Sunday at 5:00.PM$/);
+  expect(items[1]?.sub).toMatch(/^Now, until Sunday at 5:00.PM$/);
+});

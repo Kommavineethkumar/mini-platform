@@ -34,7 +34,7 @@ const LOCK = "answering-run:";
 const LOCK_MS = 60_000;
 
 /** How a run was started, as far as going on needs it. */
-export interface KeptOpts { headless: boolean; tz: number; allow: string[]; via: RunRecord["via"]; routineId?: string; slot?: number; untrusted?: boolean; /** The person started it (privateReads.ts). */ mine?: boolean; /** The names of the inputs that hold what teammates answered (teamAsks.ts). */ fromTeam?: string[]; confirmed?: number[]; /** The steps that waited for a yes and got it. */ yes?: number[]; /** Set when what waits for this recipe starts once it is done (chainStart.ts). */ then?: Then; /** What started it (whenFire.ts), for the steps and the agent part after the question. */ event?: Happened & { answers: EventAnswers } }
+export interface KeptOpts { headless: boolean; tz: number; allow: string[]; via: RunRecord["via"]; routineId?: string; slot?: number; untrusted?: boolean; /** The person started it (privateReads.ts). */ mine?: boolean; /** The run is the person's own (teamSteps.ts). */ own?: boolean; /** Another app asked for it. */ forApp?: boolean; /** The names of the inputs that hold what teammates answered (teamAsks.ts). */ fromTeam?: string[]; confirmed?: number[]; /** The steps that waited for a yes and got it. */ yes?: number[]; /** Set when what waits for this recipe starts once it is done (chainStart.ts). */ then?: Then; /** What started it (whenFire.ts), for the steps and the agent part after the question. */ event?: Happened & { answers: EventAnswers } }
 /** Where a run is between two steps: everything `runSteps` (worker.ts) holds. */
 export interface RunState {
   runId: string;

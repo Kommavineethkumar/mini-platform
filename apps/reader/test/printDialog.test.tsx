@@ -85,6 +85,14 @@ describe("PrintDialog: choosing", () => {
     expect(onPrint).not.toHaveBeenCalled();
   });
 
+  it("prints the choice the keyboard is on with Enter, once, and not a range without pages", async () => {
+    await click(radios()[1]);
+    await key("Enter", must(radios()[1]));
+    expect(onPrint).toHaveBeenCalledExactlyOnceWith([4]);
+    await click(radios()[2]);
+    await key("Enter", must(radios()[2]));
+    expect(onPrint).toHaveBeenCalledTimes(1);
+  });
   it("ignores a retained field Enter when the page choice has already changed", async () => {
     await type("2-3");
     const current = radios()[1];
@@ -286,8 +294,10 @@ describe("PrintDialog: choosing", () => {
     await show({ pages: 200 });
     await type("1-100");
     expect(text()).not.toContain("can take a while");
+    const said = dialog().querySelector('[role="status"]'); // there already, so what comes into it is said
     await type("1-101");
     expect(text()).toContain("Printing 101 pages can take a while");
+    expect(said?.textContent).toBe(warn);
     await click(radios()[1]);
     expect(text()).not.toContain("can take a while");
   });

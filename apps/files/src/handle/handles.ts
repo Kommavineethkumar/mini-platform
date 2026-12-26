@@ -81,7 +81,7 @@ export function handles(host: HandleHost) {
     actions: {
       async "files.handle.v1"(input: { path: string }, ctx: WorkerCtx) {
         if (!mayAsk(ctx.actor, ctx.task)) throw coded("forbidden", REFUSED);
-        if ((ctx.settings as Record<string, unknown> | undefined)?.[MAKE_KEY] !== true) throw coded("forbidden", "Links to files are off. Turn on “Make something from a file” in Settings › Labs first.");
+        if ((ctx.settings as Record<string, unknown> | undefined)?.[MAKE_KEY] !== true) throw coded("forbidden", "Links to files are off. Turn on “Make something from a file” in Settings › Advanced › Labs first.");
         const path = host.itemPath(input?.path), there = await host.stat(ctx, path);
         if (!there.exists) throw coded("not_found", `${path} no longer exists.`);
         const all = await rows(ctx), had = all.find((row) => !row.trash && row.path === path), ref = had?.ref ?? newFileRef();

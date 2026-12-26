@@ -89,7 +89,7 @@ export function nearestMeeting(stored: readonly Stored[], when: "next" | "last",
   const found = can.flatMap((s) => expandEvents([s], span).map((at) => ({ s, at })))
     .filter(({ at }) => (when === "next" ? at.value.end > now : at.value.end <= now) && mine(at) && peopleOn(at.value, at.private, o.me).length > 0)
     .sort((a, b) => (when === "next" ? a.at.value.start - b.at.value.start : b.at.value.end - a.at.value.end) || (a.at.id < b.at.id ? -1 : 1))[0];
-  if (!found) throw new Error(when === "next" ? NO_MEETING : NO_LAST);
+  if (!found) throw Object.assign(new Error(when === "next" ? NO_MEETING : NO_LAST), { code: "not_found" });
   return { ...found, key: keyOf(found.s, found.at, o.onlyMe) };
 }
 export const meetingAsked = (stored: readonly Stored[], input: BriefAsk | undefined, now: number, o: MaySee): FoundEvent => {

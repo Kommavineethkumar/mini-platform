@@ -10,6 +10,7 @@
 .bd-sheet-in[data-prominent] > p { flex: 1; display: grid; gap: var(--sp-05); min-width: 0; margin: 0; }
 .bd-sheet-over { position: fixed; inset: var(--sp-2); display: grid; place-items: center; border: 2px dashed var(--accent); border-radius: var(--r-xl); background: color-mix(in srgb, var(--ground) 88%, transparent); pointer-events: none; }
 .bd-sheet-over > span { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-title); font-weight: var(--fw-semibold); }
+.bd-start-box[hidden] { display: none; }
 .bd-sheet { margin-top: 0; }
 .bd-sheet .bd-ready-head > h3 { min-width: 0; }
 .bd-sheet .bd-ready-head > .muted { white-space: nowrap; }

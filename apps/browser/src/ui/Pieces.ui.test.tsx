@@ -81,10 +81,10 @@ describe("where a piece goes", () => {
   it("says so when it can't be saved, or when the place is full, and stays open", async () => {
     const closed = vi.fn(); f.broken = true;
     await show(<PieceDialog piece={BAR} onClose={closed} />); await press("In the sidebar");
-    expect(document.querySelector("[role=alert]")!.textContent).toContain("could not be saved");
+    expect(document.querySelector("[role=alert]")?.textContent).toContain("could not be saved");
     f.broken = false; f.data.set(KV.pieces, [1, 2, 3, 4].map((n) => ({ ...BAR, id: `x${n}`, place: { in: "side" } })));
     await press("In the sidebar");
-    expect(document.querySelector("[role=alert]")!.textContent).toContain("as many pieces"); expect(kept()).toHaveLength(4); expect(closed).not.toHaveBeenCalled();
+    expect(document.querySelector("[role=alert]")?.textContent).toContain("as many pieces"); expect(kept()).toHaveLength(4); expect(closed).not.toHaveBeenCalled();
   });
   it("keeps mail and health pages off other websites", async () => {
     await show(<PieceDialog piece={{ ...BAR, url: "https://mail.google.com/mail/" }} onClose={() => {}} />);
@@ -98,7 +98,7 @@ describe("a piece on another site's page", () => {
   it("is on every page of the site and its own edge, and on no other site", async () => {
     await put(on("docs.example"));
     await show(<PieceStrip url="https://docs.example/b?x=1" edge="top" />); expect(root.querySelectorAll(".spot")).toHaveLength(1);
-    expect(root.querySelector(".pc-site")!.textContent).toBe("search.example");
+    expect(root.querySelector(".pc-site")?.textContent).toBe("search.example");
     await show(<PieceStrip url="https://docs.example/b?x=1" edge="bottom" />); expect(root.innerHTML).toBe("");
     await show(<PieceStrip url="https://news.example/" edge="top" />); expect(root.innerHTML).toBe("");
   });
@@ -108,15 +108,15 @@ describe("a piece on another site's page", () => {
   });
   it("moves to the other edge, to this page only and back", async () => {
     await put(on("docs.example")); await show(<PieceStrip url="https://docs.example/b#c" edge="top" />);
-    f.menu.pick = "only"; await press("Search options"); expect(kept()[0]!.place).toEqual({ in: "page", site: "docs.example", edge: "top", url: "https://docs.example/b" });
-    f.menu.pick = "site"; await press("Search options"); expect(kept()[0]!.place).toEqual({ in: "page", site: "docs.example", edge: "top" });
-    f.menu.pick = "edge"; await press("Search options"); expect(kept()[0]!.place).toEqual({ in: "page", site: "docs.example", edge: "bottom" });
+    f.menu.pick = "only"; await press("Search options"); expect(kept()[0]?.place).toEqual({ in: "page", site: "docs.example", edge: "top", url: "https://docs.example/b" });
+    f.menu.pick = "site"; await press("Search options"); expect(kept()[0]?.place).toEqual({ in: "page", site: "docs.example", edge: "top" });
+    f.menu.pick = "edge"; await press("Search options"); expect(kept()[0]?.place).toEqual({ in: "page", site: "docs.example", edge: "bottom" });
   });
   it("goes away, and comes back with Undo", async () => {
     await put(on("docs.example")); await show(<PieceStrip url="https://docs.example/" edge="top" />);
     f.menu.pick = "gone"; await press("Search options");
-    expect(kept()).toEqual([]); expect(root.innerHTML).toBe(""); expect(f.toasts[0]!.text).toBe("“Search” is gone.");
-    await act(async () => { f.toasts[0]!.action!.run(); }); await wait();
+    expect(kept()).toEqual([]); expect(root.innerHTML).toBe(""); expect(f.toasts[0]?.text).toBe("“Search” is gone.");
+    await act(async () => { f.toasts[0]?.action?.run(); }); await wait();
     expect(kept()).toEqual([on("docs.example")]); expect(root.querySelectorAll(".spot")).toHaveLength(1);
   });
 });

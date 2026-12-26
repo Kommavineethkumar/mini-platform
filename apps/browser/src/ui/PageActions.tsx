@@ -5,7 +5,7 @@ import { MAKE_APP_LABEL } from "@mini/sdk";
 import { capturePageActionSource, isCurrentPageActionSource, pageActionChanged, sharePageAction, type PageAction, type PageActionSource } from "../integrations";
 import { quietToast } from "../live";
 import { KEPT_ABOUT_LABEL, openKeptAbout } from "../keptAbout";
-import { TAKE_NOTES, addToNote, readingOfTab, takeNotesBeside, useAddToNote } from "../readingNote";
+import { TAKE_NOTES, addToNote, readingOfTab, takeNotesBeside, useAddTo } from "../readingNote";
 import { FOLLOW_SITE_LABEL, articleMenuOpened, canFollow, followSite } from "../articles";
 import { READ_PAGE_LABEL, readPageAloud } from "../readAloud";
 import { tabs } from "../state";
@@ -25,7 +25,7 @@ export const layoutLabel = (n: number) => (n ? `Change this site's layout… (${
  * "Page layout" (flow BRW-23): the way into the layout editor for this site, always there on a page that can be edited, with the
  * person's saved edit count and the way back to the site's own once there are edits (layout editor, phase 3).
  */
-export function PageLayoutItems({ tabId, sep = true, onDone }: { tabId: string; /** A line above it, in a menu with no groups. */ sep?: boolean; onDone(): boolean | void }) {
+export function PageLayoutItems({ tabId, sep = true, onDone }: { tabId: string; /** A line above it, in a menu with no groups. */ sep?: boolean; onDone: (() => boolean) | (() => void) }) {
   const tab = tabs.value.tabs.find((t) => t.id === tabId);
   const site = tab && tabGetsLayout(tab) ? siteKey(tab.url) : null;
   if (!tab || !site) return null;
@@ -51,7 +51,7 @@ export function PageLayoutItems({ tabId, sep = true, onDone }: { tabId: string; 
  * `sendAtRest`: the right-click menu has room for the selection's "Send to…" at rest; else it waits behind "More…". The Browser's own
  * menu has "Send to…" for the page, so there the row says "Send selection to…".
  */
-export function PageActions({ tabId, selection: given, source, at, part = "all", sendAtRest = false, onTranslate, onDone }: { tabId: string; selection?: string; source?: PageActionSource; at?: { x: number; y: number }; part?: "daily" | "rest" | "all" | "agent" | "recipe" | "save" | "read" | "page" | "selected"; sendAtRest?: boolean; onTranslate?(): void; onDone(): boolean | void }) {
+export function PageActions({ tabId, selection: given, source, at, part = "all", sendAtRest = false, onTranslate, onDone }: { tabId: string; selection?: string; source?: PageActionSource; at?: { x: number; y: number }; part?: "daily" | "rest" | "all" | "agent" | "recipe" | "save" | "read" | "page" | "selected"; sendAtRest?: boolean; onTranslate?(): void; onDone: (() => boolean) | (() => void) }) {
   const used = useRef(false), makeApp = useMakeApp();
   useEffect(() => { void articleMenuOpened(tabId); }, [tabId]);
   const follow = canFollow(tabs.value.tabs.find((t) => t.id === tabId));
@@ -81,8 +81,11 @@ export function PageActions({ tabId, selection: given, source, at, part = "all",
   const sendSelection = <MenuItem icon="send" sub="The words you selected" onClick={() => run("sendSelection")}>{SEND_TO}</MenuItem>;
   const isPrivate = !!tabs.value.tabs.find((t) => t.id === tabId)?.private;
   // The note taken beside this page (readingNote.ts) is where its words most likely go: at rest, once one is chosen.
-  const addTo = useAddToNote(tabId, part === "rest" ? undefined : selection);
-  const addRow = addTo && !!selection && <MenuItem icon="note" onClick={() => { if (claim()) void addToNote(tabId, selection, reviewed); }}>{addTo}</MenuItem>;
+  const addTo = useAddTo(tabId, part === "rest" ? undefined : selection);
+  const addRow = !!selection && <>
+    {addTo.note && <MenuItem icon="note" onClick={() => { if (claim()) void addToNote(tabId, selection, reviewed); }}>{addTo.note}</MenuItem>}
+    {addTo.table && <MenuItem icon="grid" onClick={() => { if (claim()) void addToNote(tabId, selection, reviewed, true); }}>{addTo.table}</MenuItem>}
+  </>;
   const canTake = !!readingOfTab(tabs.value.tabs.find((t) => t.id === tabId));
   if (part === "daily") return <>{addRow}{askPage}{!!selection && askSelection}{!!selection && sendAtRest && !isPrivate && sendSelection}</>;
   // The right-click menu offers selection rows only with a selection; the Browser's own menu (no selection known) keeps them.
@@ -95,7 +98,7 @@ export function PageActions({ tabId, selection: given, source, at, part = "all",
     {(part === "all" || part === "agent") && askPage}
     {onTranslate && part === "rest" && <MenuItem icon="globe" onClick={() => { if (claim()) onTranslate(); }}>Translate page</MenuItem>}
     {has("save") && <MenuItem icon="note" onClick={() => run("notePage")}>Save page to Notes</MenuItem>}
-    {has("page") && follow && <MenuItem icon="plus" onClick={() => { if (claim()) void followSite(tabId, reviewed); }}>{FOLLOW_SITE_LABEL}</MenuItem>}
+    {(part === "rest" || part === "all") && follow && <MenuItem icon="plus" onClick={() => { if (claim()) void followSite(tabId, reviewed); }}>{FOLLOW_SITE_LABEL}</MenuItem>}
     {has("read") && !isPrivate && <MenuItem icon="speaker" onClick={() => { if (claim()) void readPageAloud(tabId, reviewed); }}>{READ_PAGE_LABEL}</MenuItem>}
     {has("recipe") && <MenuItem icon="wand" onClick={() => run("recipe")}>Run a recipe on this page…</MenuItem>}
     {has("recipe") && makeApp && <MenuItem icon="puzzle" onClick={() => run("makeApp")}>{MAKE_APP_LABEL}</MenuItem>}

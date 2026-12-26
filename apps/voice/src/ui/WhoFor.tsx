@@ -43,8 +43,11 @@ export function useHandOver(on: boolean): (() => void) | null {
   return on && can ? () => mini.shared.handOver() : null;
 }
 
-/** `names`: whom it is for. One of them is named; of several the person picks. */
+/** `names`: whom it is for. One of them is named; of several the person picks. Mini takes no name from an app, so it is picked there again, and that is said before the press. */
 export function HandOver({ names, onClick }: { names: readonly string[]; onClick: () => void }) {
-  const [one, ...more] = new Set(names);
-  return <Button class="who-tell" size="sm" icon="users" onClick={onClick}>{one && !more.length ? <span class="ell">Hand it to <bdi>{one}</bdi>…</span> : "Hand it to a teammate…"}</Button>;
+  const [one, ...more] = new Set(names), named = one && !more.length;
+  return <>
+    <Button class="who-tell" size="sm" icon="users" onClick={onClick}>{named ? <span class="ell">Hand it to <bdi>{one}</bdi>…</span> : "Hand it to a teammate…"}</Button>
+    <span class="sub">{named ? <>Pick <bdi>{one}</bdi> in the list that opens. They get a notification.</> : "They get a notification."}</span>
+  </>;
 }

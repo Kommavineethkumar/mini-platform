@@ -28,12 +28,12 @@ export function looked(all: SeenGroups, rows: readonly TeamGroupRow[], into: boo
   const next = { ...all };
   let changed = false;
   for (const row of rows) {
-    const known = Object.hasOwn(all, row.id), told = known && !into ? untoldPages(row, all) : [];
-    if (known && !(into ? row.pages.some((p) => !all[row.id]!.seen.includes(p.id)) : told.length)) continue;
+    const known = Object.hasOwn(all, row.id) ? all[row.id] : undefined, told = known && !into ? untoldPages(row, all) : [];
+    if (known && !(into ? row.pages.some((p) => !known.seen.includes(p.id)) : told.length)) continue;
     changed = true;
     // The newest at the end, so the ones let go are those not looked at for longest.
     delete next[row.id];
-    next[row.id] = known && !into ? { seen: all[row.id]!.seen, told: addedPages(row, all).map((p) => p.id) } : { seen: row.pages.map((p) => p.id), told: [] };
+    next[row.id] = known && !into ? { seen: known.seen, told: addedPages(row, all).map((p) => p.id) } : { seen: row.pages.map((p) => p.id), told: [] };
   }
   return changed ? Object.fromEntries(Object.entries(next).slice(-GROUPS_KEPT)) : all;
 }
@@ -42,5 +42,5 @@ const cut = (s: string) => (s.length > 40 ? `${s.slice(0, 39)}…` : s);
 /** "Ben added 2 pages to “Trip”", "The team added 3 pages to 2 shared tab groups". */
 export function addedToWords(news: readonly { row: TeamGroupRow; pages: readonly TeamGroupPageRow[] }[]): string {
   const pages = news.flatMap((n) => n.pages), who = new Set(pages.map((p) => p.by.id)).size === 1 ? pages[0]?.by.name || "A teammate" : "The team";
-  return `${who} added ${pages.length === 1 ? "a page" : `${pages.length} pages`} to ${news.length === 1 ? `“${cut(news[0]!.row.name)}”` : `${news.length} shared tab groups`}`;
+  return `${who} added ${pages.length === 1 ? "a page" : `${pages.length} pages`} to ${news.length === 1 ? `“${cut(news[0]?.row.name ?? "")}”` : `${news.length} shared tab groups`}`;
 }

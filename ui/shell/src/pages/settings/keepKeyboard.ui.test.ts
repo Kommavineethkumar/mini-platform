@@ -84,3 +84,16 @@ it("skips what is in a closed fold, and stops at the fold itself", async () => {
   await tab();
   expect(document.activeElement?.tagName).toBe("SUMMARY");
 });
+
+it("a Tab away from a control goes through when something beside it is taken away in the same moment, as a \"?\" takes its bubble", async () => {
+  await draw(three());
+  const el = button("two");
+  const tip = must(el.closest(".set-row")).appendChild(document.createElement("span"));
+  await act(async () => { el.focus(); });
+  // WebKit: the control has lost the keyboard, the next one does not have it yet, and nothing has said so to the page.
+  const nowhere = vi.spyOn(document, "activeElement", "get").mockReturnValue(document.body);
+  const taken = vi.spyOn(HTMLElement.prototype, "focus");
+  await act(async () => { tip.remove(); await new Promise((r) => setTimeout(r)); });
+  expect(taken).not.toHaveBeenCalled();
+  nowhere.mockRestore();
+});

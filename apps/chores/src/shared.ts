@@ -35,6 +35,8 @@ export const DONES_KEPT = 16;
 /** Days from before it was shared that go along, so "usually every 5 weeks" still holds. Only days: notes stay with their writer. */
 export const PAST_KEPT = 24;
 const GONE_DAYS = 30;
+/** How many days a thank-you is kept. */
+const THANKS_KEPT = 60;
 /** "Say thanks" is offered this long. */
 export const THANKS_DAYS = 7;
 const NAME_LENGTH = 200;
@@ -42,13 +44,14 @@ export const TIMES_KEPT = 6;
 const LONGEST_AWAY = 366;
 export const PARTS_MAX = 12;
 const PART_LENGTH = 60;
+const BEFORE_KEPT = 8;
 
 export interface Person { id: string; name: string }
 /** `log` is the days from before it was shared. */
 export interface FactsValue { v: 1; name: string; every: number; unit: Chore["unit"]; place?: string; notes?: string; months?: number[]; putOff?: PutOff; log: string[]; gone?: string; /** What it takes, each of which someone can do. */ parts?: string[]; /** Due for nobody until someone turns it on again. */ paused?: boolean; pausedBy?: PausedBy }
 /** Who paused it, and the day they did. */
 export interface PausedBy extends Person { day: string }
-export interface DoneValue { name: string; note?: string; /** Who did the other parts. */ with?: Person[] }
+export interface DoneValue { name: string; note?: string; /** Who did the other parts. */ with?: Person[]; /** When it was marked done, for one that was written again since: a correction is not another time it was done. */ at?: number; /** The days it said before it was corrected. What others said of those days they said of this one. */ before?: string[] }
 /** `round`: the last day it was done when these were ticked. Done since: they count no more. */
 export interface PartsValue { name: string; round: string; parts: string[] }
 export interface TurnValue { name: string; /** When they joined: the first of those who never did it goes first. */ since: number; /** `round`: the last day it was done when it was passed on. Done since: it counts no more. */ to?: Person & { round: string; at: number }; /** `round`: as in `to`. */ ask?: { round: string; note?: string } }
@@ -64,6 +67,9 @@ export interface Away { from: string; until: string }
 export interface AwayValue { name: string; /** Oldest first. The ones that are over say which turns passed them by. */ times: Away[] }
 export type SharedValue = FactsValue | DoneValue | TurnValue | ThanksValue | AwayValue | HandValue | PartsValue | NoteValue | OnItValue;
 export interface SharedEntry { id: string; value: SharedValue; by: string; at: number; pending?: true }
+
+/** Beside this prefix and the id one's own chore had, this device keeps the id it got when it went to the team (shareOwn.ts). */
+export const MOVED = "moved:";
 
 export const factsId = (chore: string) => `c:${chore}`;
 export const doneId = (chore: string, day: string, me: string) => `d:${chore}:${day}:${me}`;
@@ -110,10 +116,10 @@ export function entryProblem(id: string, value: unknown): string | null {
   if (!key) return "id";
   if (!isObj(value) || !isName(value.name)) return "name";
   if (key.kind === "c") return readChore({ ...value, id: key.chore, logNotes: {} }) && value.name.length <= 80 && (value.gone == null || isDay(value.gone)) && (value.parts == null || areParts(value.parts)) && (value.pausedBy == null || isPausedBy(value.pausedBy)) ? null : "not a chore";
-  if (key.kind === "d") return value.note !== undefined && !(typeof value.note === "string" && value.note.length <= 300) ? "note" : value.with === undefined || (Array.isArray(value.with) && value.with.length <= PARTS_MAX && value.with.every(isPerson)) ? null : "with";
+  if (key.kind === "d") return value.note !== undefined && !(typeof value.note === "string" && value.note.length <= 300) ? "note" : value.at !== undefined && typeof value.at !== "number" ? "at" : value.before !== undefined && !(Array.isArray(value.before) && value.before.length <= BEFORE_KEPT && value.before.every(isDay)) ? "before" : value.with === undefined || (Array.isArray(value.with) && value.with.length <= PARTS_MAX && value.with.every(isPerson)) ? null : "with";
   if (key.kind === "p") return typeof value.round === "string" && areParts(value.parts) ? null : "parts";
   if (key.kind === "h") return null;
-  if (key.kind === "n") return isDay(value.day) && typeof value.note === "string" && !!value.note.trim() && value.note.length <= 300 ? null : "note";
+  if (key.kind === "n") return isDay(value.day) && typeof value.note === "string" && value.note.trim() && value.note.length <= 300 ? null : "note";
   if (key.kind === "o") return isDay(value.day) && typeof value.round === "string" ? null : "day";
   if (key.kind === "a") return Array.isArray(value.times) && value.times.length <= TIMES_KEPT && value.times.every(isAway) ? null : "times";
   if (key.kind === "y") return typeof value.for === "string" && typeof value.round === "string" ? null : "for";
@@ -201,13 +207,16 @@ export function readShared(entries: readonly SharedEntry[], me: string | undefin
     const past = f.log.filter((d) => isDay(d) && d <= today);
     const days = [...new Set([...past, ...dones.map((x) => (x.key.day > today ? today : x.key.day))])].sort();
     // Whole, also when it is tomorrow already where somebody did it: everybody has to mean the same time.
-    const round = [...past, ...dones.map((x) => x.key.day)].sort().pop() ?? "", putOff = f.putOff && round && f.putOff.from === round ? { ...f.putOff, from: days[days.length - 1] ?? null } : f.putOff;
+    const round = [...past, ...dones.map((x) => x.key.day)].sort().pop() ?? "", before = (x: { e: SharedEntry }): readonly string[] => (x.e.value as DoneValue).before ?? [];
+    // Whether something was said about the time it was last done. The day of that may have been corrected since, or go before another one now.
+    const isRound = (r: string | null | undefined): boolean => r === round || (!!r && dones.some((x) => before(x).includes(r) && (x.key.day === round || r > round)));
+    const putOff = f.putOff && round && isRound(f.putOff.from) ? { ...f.putOff, from: days[days.length - 1] ?? null } : f.putOff;
     const chore = readChore({ ...f, putOff, id, log: days, logNotes: {} });
     if (!chore) return [];
     const history: SharedDone[] = [
       ...dones.map((x) => ({
         day: x.key.day, by: person(x), mine: x.key.who === me, ...((x.e.value as DoneValue).note ? { note: (x.e.value as DoneValue).note } : {}), ...(helpers(x).length ? { with: helpers(x) } : {}),
-        thanks: thanks.filter((t) => t.key.day === x.key.day && t.key.who !== x.key.who).sort((a, b) => a.e.at - b.e.at).map(person),
+        thanks: thanks.filter((t) => (t.key.day === x.key.day || before(x).includes(t.key.day)) && t.key.who !== x.key.who).sort((a, b) => a.e.at - b.e.at).map(person),
       })),
       ...past.filter((d) => !dones.some((x) => x.key.day === d)).map((day) => ({ day, mine: false, thanks: [] })),
     ].sort((a, b) => (a.day < b.day ? 1 : a.day > b.day ? -1 : 0));
@@ -215,18 +224,19 @@ export function readShared(entries: readonly SharedEntry[], me: string | undefin
     const line = lineOf(turns.map((x) => ({ ...person(x), since: (x.e.value as TurnValue).since })), dones.map((x) => ({ day: x.key.day, who: x.key.who, with: helpers(x).map((p) => p.id) })), away);
     const back = new Map(line.flatMap((p) => { const t = awayOn(away.get(p.id), today); return t ? [[p.id, t.until] as const] : []; })), here = line.filter((p) => !back.has(p.id));
     // Only whoever has the turn can pass it on, so the newest word about this round is the one that holds.
-    const passed = turns.flatMap((x) => { const to = (x.e.value as TurnValue).to; return to && to.round === round && here.some((p) => p.id === to.id) ? [{ from: person(x), to }] : []; }).sort((a, b) => b.to.at - a.to.at)[0];
+    const passed = turns.flatMap((x) => { const to = (x.e.value as TurnValue).to; return to && isRound(to.round) && here.some((p) => p.id === to.id) ? [{ from: person(x), to }] : []; }).sort((a, b) => b.to.at - a.to.at)[0];
     const holder = (passed && here.find((p) => p.id === passed.to.id)) ?? here[0];
-    const ask = (turns.find((x) => x.key.who === holder?.id)?.e.value as TurnValue | undefined)?.ask, asked = holder && ask?.round === round ? ask : undefined;
+    const ask = (turns.find((x) => x.key.who === holder?.id)?.e.value as TurnValue | undefined)?.ask, asked = holder && isRound(ask?.round) ? ask : undefined;
     // Two may offer in the same moment: the Portal's clock says who was first.
-    const helper = asked && own.filter((x) => x.key.kind === "y" && x.key.who !== holder?.id && (x.e.value as HandValue).for === holder?.id && (x.e.value as HandValue).round === round).sort((a, b) => a.e.at - b.e.at || (a.key.who < b.key.who ? -1 : 1))[0];
+    const helper = asked && own.filter((x) => x.key.kind === "y" && x.key.who !== holder?.id && (x.e.value as HandValue).for === holder?.id && isRound((x.e.value as HandValue).round)).sort((a, b) => a.e.at - b.e.at || (a.key.who < b.key.who ? -1 : 1))[0];
     const turn = helper ? person(helper) : holder;
     // Of two who began in the same moment, the Portal's clock says who was first. Further east it is tomorrow already, and further west still
     // yesterday: it holds for as long as it is the same day here as when it was said.
-    const on = own.filter((x) => x.key.kind === "o" && (x.e.value as OnItValue).round === round && ((x.e.value as OnItValue).day >= today || localDay(x.e.at) >= today)).sort((a, b) => a.e.at - b.e.at || (a.key.who < b.key.who ? -1 : 1))[0];
-    const ticked = own.filter((x) => x.key.kind === "p" && (x.e.value as PartsValue).round === round).sort((a, b) => a.e.at - b.e.at);
+    const on = own.filter((x) => x.key.kind === "o" && isRound((x.e.value as OnItValue).round) && ((x.e.value as OnItValue).day >= today || localDay(x.e.at) >= today)).sort((a, b) => a.e.at - b.e.at || (a.key.who < b.key.who ? -1 : 1))[0];
+    const ticked = own.filter((x) => x.key.kind === "p" && isRound((x.e.value as PartsValue).round)).sort((a, b) => a.e.at - b.e.at);
     const parts = [...new Set((f.parts ?? []).filter((n) => n.trim()).map(cleanName))].map((name) => ({ name, by: ticked.filter((x) => (x.e.value as PartsValue).parts.includes(name)).map(person) }));
-    const doneSince = (x: { key: Key; e: SharedEntry }, day: string) => dones.some((d) => d.key.day > day || (d.key.day === day && d.key.who !== x.key.who && d.e.at > x.e.at));
+    const markedAt = ({ e }: { e: SharedEntry }) => Math.min((e.value as DoneValue).at ?? e.at, e.at);
+    const doneSince = (x: { key: Key; e: SharedEntry }, day: string) => dones.some((d) => d.key.day > day || (d.key.day === day && d.key.who !== x.key.who && markedAt(d) > x.e.at));
     const notes = own.filter((x) => x.key.kind === "n" && !doneSince(x, (x.e.value as NoteValue).day)).sort((a, b) => a.e.at - b.e.at).map((x) => ({ by: person(x), day: (x.e.value as NoteValue).day, note: (x.e.value as NoteValue).note }));
     const still = { chore, facts: f, row: rowOf(chore, today), history, back, round, parts, notes };
     if (chore.paused) return [{ ...still, line, ...(f.pausedBy ? { pausedBy: { ...f.pausedBy, name: cleanName(f.pausedBy.name) } } : {}) }];
@@ -297,7 +307,7 @@ export const doneWhen = (day: string, today: string): string => (day >= today ? 
 
 // ---------------------------------------------------------------- what a change writes
 
-export type SharedOp = { op: "set"; id: string; value: SharedValue; base?: SharedValue } | { op: "del"; id: string };
+export type SharedOp = { op: "set"; id: string; value: SharedValue; base?: SharedValue; ifSeq?: number } | { op: "del"; id: string; ifSeq?: number };
 
 export function factsOf(c: Chore): FactsValue {
   const { v, name, every, unit, place, notes, months, putOff, paused, log } = c;
@@ -326,27 +336,47 @@ export function readParts(text: string): string[] {
 export function doneOps(entries: readonly SharedEntry[], chore: string, day: string, me: Person, note: string, others: readonly Person[] = []): SharedOp[] {
   const old = entries.flatMap((e) => { const k = keyOf(e.id); return k && k.chore === chore && k.who === me.id && e.by === me.id && (k.kind === "d" || k.kind === "h") ? [k] : []; });
   const kept = old.filter((k) => k.kind === "d" && k.day !== day).map((k) => k.day).sort().slice(-(DONES_KEPT - 1));
-  const stale = old.filter((k) => (k.kind === "d" ? k.day !== day && !kept.includes(k.day) : daysBetween(k.day, day) > 60));
+  const stale = old.filter((k) => (k.kind === "d" ? k.day !== day && !kept.includes(k.day) : daysBetween(k.day, day) > THANKS_KEPT));
+  const before = (entries.find((e) => e.id === doneId(chore, day, me.id) && e.by === me.id)?.value as DoneValue | undefined)?.before;
   return [
-    { op: "set", id: doneId(chore, day, me.id), value: { name: myName(me.name), ...(note ? { note } : {}), ...(others.length ? { with: others.slice(0, PARTS_MAX) } : {}) } },
+    { op: "set", id: doneId(chore, day, me.id), value: { name: myName(me.name), ...(note ? { note } : {}), ...(others.length ? { with: others.slice(0, PARTS_MAX) } : {}), ...(before ? { before } : {}) } },
     ...stale.map((k): SharedOp => ({ op: "del", id: k.kind === "d" ? doneId(chore, k.day, me.id) : thanksId(chore, k.day, me.id) })),
   ];
 }
 
 // The Portal gives fields back in its own order.
 const said = (x: unknown): string | undefined => JSON.stringify(x ?? undefined, (_, v: unknown) => (isObj(v) ? Object.fromEntries(Object.entries(v).sort(([p], [q]) => (p < q ? -1 : 1))) : v));
+type Field = keyof FactsValue;
+/** Fields that only say something together. */
+const TOGETHER: readonly (readonly Field[])[] = [["every", "unit"], ["paused", "pausedBy"]];
+const reads = (f: FactsValue, fields: readonly Field[]): string => fields.map((k) => said(f[k]) ?? "").join();
+/** What a change touched, and which of that someone else changed since. */
+export function factsSince(was: FactsValue, made: FactsValue, now: FactsValue): { mine: (readonly Field[])[]; theirs: (readonly Field[])[] } {
+  const single = ([...new Set([...Object.keys(was), ...Object.keys(made)])] as Field[]).filter((k) => !TOGETHER.some((t) => t.includes(k)));
+  const mine = [...single.map((k) => [k]), ...TOGETHER].filter((k) => reads(was, k) !== reads(made, k));
+  return { mine, theirs: mine.filter((k) => reads(now, k) !== reads(made, k) && reads(now, k) !== reads(was, k)) };
+}
 /** Takes one change back, field by field: what someone else changed since stays theirs. */
 export function factsBack(was: FactsValue, made: FactsValue, now: FactsValue): FactsValue {
-  const next: Record<string, unknown> = { ...now };
-  for (const k of new Set([...Object.keys(was), ...Object.keys(made)]) as Set<keyof FactsValue>) {
-    if (said(was[k]) === said(made[k]) || said(now[k]) !== said(made[k])) continue;
-    if (was[k] == null) delete next[k]; else next[k] = was[k];
-  }
+  const next: Record<string, unknown> = { ...now }, { mine, theirs } = factsSince(was, made, now);
+  for (const k of mine.filter((x) => !theirs.includes(x)).flat()) if (was[k] == null) delete next[k]; else next[k] = was[k];
   return next as unknown as FactsValue;
 }
+/** An entry as it goes back in, or to another day: when it was marked done, and what day it said, go along. */
+export function doneAgain({ value, at }: Pick<SharedEntry, "value" | "at">, day?: { was: string; now: string }): DoneValue {
+  const done = value as DoneValue, before = [...new Set([...(done.before ?? []), ...(day ? [day.was] : [])])].filter((d) => d !== day?.now).slice(-BEFORE_KEPT), first = done.at ?? at;
+  return { name: done.name, ...(done.note ? { note: done.note } : {}), ...(done.with ? { with: done.with } : {}), ...(first ? { at: first } : {}), ...(before.length ? { before } : {}) };
+}
 
-/** Everything of the chores that were taken off the list a month ago. */
+/** From this many entries on, the oldest days go: a room holds 2,000, and then nobody could mark anything done. */
+const FULL_FROM = 1500;
+/** What nobody needs any more: everything of the chores that were taken off the list a month ago, thanks of two months ago, and in a
+ *  room that is nearly full all but the last days each chore was done, whoever did it. */
 export function goneOps(entries: readonly SharedEntry[], today: string): SharedOp[] {
   const gone = new Set(entries.flatMap((e) => { const k = keyOf(e.id), f = e.value as FactsValue; return k?.kind === "c" && f.gone && daysBetween(f.gone, today) > GONE_DAYS ? [k.chore] : []; }));
-  return entries.filter((e) => gone.has(keyOf(e.id)?.chore ?? "")).map((e) => ({ op: "del", id: e.id }));
+  const last = new Map<string, string[]>();
+  if (entries.length >= FULL_FROM) for (const e of entries) { const k = keyOf(e.id); if (k?.kind === "d") last.set(k.chore, [...(last.get(k.chore) ?? []), k.day]); }
+  for (const [chore, days] of last) last.set(chore, days.sort().slice(-DONES_KEPT));
+  const over = (k: Key): boolean => gone.has(k.chore) || (k.kind === "h" && daysBetween(k.day, today) > THANKS_KEPT) || (k.kind === "d" && k.day < (last.get(k.chore)?.[0] ?? ""));
+  return entries.filter((e) => { const k = keyOf(e.id); return !!k && over(k); }).map((e) => ({ op: "del", id: e.id }));
 }

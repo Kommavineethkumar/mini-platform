@@ -4,7 +4,7 @@
 //
 // A web page is its address. Anything else (a PDF, a note, a chat) is the `SourceRef` Mini's apps share, so its chip opens it
 // again at the page (docs/design/sources.md). Everything here is pure; nothing opens or reads anything.
-import { parseSource, sourceKey, sourceLabel, sourceUrl, type SourceRef } from "@mini/sdk";
+import { parseSource, placedSource, sourceKey, sourceLabel, sourceUrl, type SourceRef } from "@mini/sdk";
 import type { ContextAttachment, Run, Source, SourceHow, Step, TableSource } from "./types";
 import { outcomeUnknown } from "./unresolved";
 
@@ -130,6 +130,20 @@ export function extractSources(action: string, output: unknown, input?: unknown)
   return out;
 }
 
+/** A kit icon for what is not a web page. */
+export const REF_ICON: Record<Exclude<SourceRef["kind"], "page">, string> = {
+  document: "book", note: "note", chat: "chat", task: "kanban", event: "cal", file: "file", board: "grid", session: "users", app: "box",
+};
+/** The app each kind is kept in, by the name a person knows it by. */
+export const REF_APP: Record<SourceRef["kind"], string> = {
+  page: "Browser", document: "Reader", note: "Notes", chat: "Agent", task: "Board", event: "Schedule", file: "Files", board: "Canvas", session: "Creative", app: "Builder",
+};
+
+/** The run's sources with the workspace and project they were read in, so each opens there later, wherever the person is then. */
+export const sourcesPlaced = (list: readonly Source[], context: unknown): Source[] => list.map((s) => (s.ref ? { ...s, ref: placedSource(s.ref, context) } : s));
+/** What a message carries, the same way. The same list when there is nothing to say. */
+export const attachmentsPlaced = (list: readonly ContextAttachment[], context: unknown): ContextAttachment[] => list.map((a) => (a.from ? { ...a, from: placedSource(a.from, context) } : a));
+
 // ---------------------------------------------------------------- what a message carries
 
 /** Where a page another app answered about is, or nothing when it says the page is private. */
@@ -147,8 +161,9 @@ export function pdfFrom(output: unknown, path?: string): SourceRef | undefined {
 
 /** The line that names an attachment's place to the model, or nothing when its text already does. It is data like the text. */
 export function placeLine(a: Pick<ContextAttachment, "from" | "url" | "text">): string {
-  const line = a.from?.kind === "page" ? `URL: ${a.from.url}` : a.from?.kind === "document" ? `PDF: ${a.from.path}${a.from.page ? `, page ${a.from.page}` : ""}` : "";
-  if (!line || a.text.includes(line) || (a.url && a.text.includes(`URL: ${a.url}`))) return "";
+  const line = a.from?.kind === "page" ? `URL: ${a.from.url}` : a.from?.kind === "document" ? `PDF: ${a.from.path}${a.from.page ? `, page ${a.from.page}` : ""}`
+    : a.from?.kind === "file" ? `File: ${a.from.path}${a.from.line ? `, line ${a.from.line}` : ""}` : "";
+  if (!line || a.text.includes(line) || (a.from?.kind === "file" && a.text.startsWith(`File: ${a.from.path}\n`)) || (a.url && a.text.includes(`URL: ${a.url}`))) return "";
   return `${line}\n\n`;
 }
 
@@ -267,9 +282,14 @@ export function sourceMarkdown(s: Source): string | null {
   switch (ref.kind) {
     case "page": return `[${title || siteOf(ref.url)}](${linkUrl(ref.url)})`;
     case "document": return [title && title !== ref.path ? title : "", `${plain(ref.path)}${ref.page ? `, page ${ref.page}` : ""}`].filter(Boolean).join(" · ");
-    case "file": return [title && title !== ref.path ? title : "", plain(ref.path)].filter(Boolean).join(" · ");
     case "note": return title ? `[[${title}]]` : "A note";
     case "chat": return title ? `${title} · a chat` : "A chat";
+    case "file": return [title && title !== ref.path ? title : "", `${plain(ref.path)}${ref.line ? `, line ${ref.line}` : ""}`].filter(Boolean).join(" · ");
+    case "event": return `${title || "An event"} · ${ref.day}`;
+    case "task": return title ? `${title} · a task` : "A task";
+    case "board": return title ? `${title} · a board` : "A board";
+    case "session": return title ? `${title} · a session` : "A session";
+    case "app": return title ? `${title} · an app` : "An app";
   }
 }
 
@@ -284,7 +304,7 @@ export function sourcesMarkdown(sources: readonly Source[], room = Number.POSITI
   return "";
 }
 
-/** The sources that may leave the Agent with an answer: the ones that were read, and none from a run that used a private tab. */
-export function keptSources(run: Pick<Run, "sources" | "steps" | "context">, wasPrivate: (run: Pick<Run, "context" | "steps">) => boolean): Source[] {
+/** The sources that may leave the Agent with an answer: the ones that were read, and none from a run that was private. */
+export function keptSources(run: Pick<Run, "sources" | "steps" | "context" | "private">, wasPrivate: (run: Pick<Run, "context" | "steps" | "private">) => boolean): Source[] {
   return wasPrivate(run) ? [] : shownSources(run).read;
 }

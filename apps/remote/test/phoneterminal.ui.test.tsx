@@ -19,7 +19,8 @@ function fakeTerm() {
   let data: ((d: string) => void) | null = null;
   const term: TermLike & { resets: number; disposed: boolean } = {
     cols: 80, rows: 24, resets: 0, disposed: false,
-    open: vi.fn(), write: (b) => { writes.push(new TextDecoder().decode(b)); }, reset() { term.resets++; },
+    // As xterm does: its field takes every key, Tab too.
+    open: vi.fn((el: HTMLElement) => { const f = el.appendChild(document.createElement("textarea")); f.addEventListener("keydown", (e) => { e.preventDefault(); }); }), write: (b) => { writes.push(new TextDecoder().decode(b)); }, reset() { term.resets++; },
     onData: (cb) => { data = cb; return { dispose() { data = null; } }; },
     onResize: () => ({ dispose() {} }), dispose() { term.disposed = true; },
   };
@@ -150,6 +151,44 @@ describe("the terminal view on the phone", () => {
     await wait();
     expect(status(m.root)).toBe("The view is closed.");
   });
+});
+
+describe("the terminal view from the keyboard", () => {
+  const key = (el: Element, k: string, o: KeyboardEventInit = {}) => { const e = new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true, ...o }); act(() => { el.dispatchEvent(e); }); return e; };
+  const at = (label: string) => document.activeElement?.textContent === label;
+  const press = async (root: HTMLElement, label: string) => { const b = button(root, label); act(() => b.focus()); await act(() => { b.click(); }); await wait(); };
+
+  it("goes on to Close when See it goes, and back to Ask again when Close does", async () => {
+    vi.spyOn(document, "hasFocus").mockReturnValue(true);
+    const m = mount(liveLink(false).link);
+    await press(m.root, "See it");
+    expect(at("Close")).toBe(true);
+    await press(m.root, "Close");
+    expect(at("Ask again")).toBe(true);
+    vi.restoreAllMocks();
+  });
+
+  it("lets Tab go on through a view that is only looked at", async () => {
+    const m = mount(liveLink(false).link);
+    await press(m.root, "See it");
+    const field = m.root.querySelector("textarea") as HTMLTextAreaElement;
+    expect(key(field, "Tab").defaultPrevented).toBe(false);
+    expect(key(field, "Tab", { shiftKey: true }).defaultPrevented).toBe(false);
+  });
+
+  it("leaves Tab to the shell while typing, and says and has a way out", async () => {
+    const m = mount(liveLink(true).link);
+    await press(m.root, "See and type");
+    const field = m.root.querySelector("textarea") as HTMLTextAreaElement;
+    act(() => field.focus());
+    expect(key(field, "Tab").defaultPrevented).toBe(true);
+    expect(document.getElementById(field.getAttribute("aria-describedby") ?? "")?.textContent).toMatch(/^To leave the terminal with the keyboard, press .*X\.$/);
+    expect(document.activeElement).toBe(field);
+    key(field, "X", { ctrlKey: true, shiftKey: true });
+    expect(at("Close")).toBe(true);
+  });
+
+  it("puts the output where a screen reader can read it", () => { expect(termOptions({}).screenReaderMode).toBe(true); });
 });
 
 describe("the terminal's options", () => {

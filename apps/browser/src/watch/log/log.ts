@@ -133,6 +133,9 @@ export async function logOf(ctx: LogCtx, id: string): Promise<LogView | null> {
   return log && { log, state: await readState(ctx, id) };
 }
 
+/** The code of an error where a table cannot be made because the workspace has no folder. The screen then offers to set one up. */
+export const NO_FOLDER = "no_workspace_folder";
+
 async function placeOf(ctx: LogCtx, watch: Watch, choice: LogChoice): Promise<LogPlace> {
   if (!ctx.invoke) throw new Error("A log can only be kept inside Mini.");
   if (!("new" in choice)) return choice.kind === "table" ? { kind: "table", path: choice.path } : { kind: "note", id: choice.id, title: choice.title, heading: logName(watch) };
@@ -141,9 +144,9 @@ async function placeOf(ctx: LogCtx, watch: Watch, choice: LogChoice): Promise<Lo
       const made = (await ctx.invoke("notes.create.v1", { text: noteStart(watch), kind: "note" })) as { id?: unknown } | null;
       if (typeof made?.id === "string") return { kind: "note", id: made.id, title: logName(watch) };
     } else {
-      const made = (await ctx.invoke("tables.create.v1", { name: logName(watch), columns: [...COLUMNS] })) as { path?: unknown; words?: unknown } | null;
+      const made = (await ctx.invoke("tables.create.v1", { name: logName(watch), columns: [...COLUMNS] })) as { path?: unknown; words?: unknown; why?: unknown } | null;
       if (typeof made?.path === "string" && made.path) return { kind: "table", path: made.path };
-      if (made?.words) throw Object.assign(new Error(String(made.words)), { said: true });
+      if (made?.words) throw Object.assign(new Error(String(made.words)), { said: true, ...(made.why === "noFolder" ? { code: NO_FOLDER } : {}) });
     }
   } catch (e) {
     if ((e as { said?: boolean }).said) throw e;
@@ -178,9 +181,16 @@ export async function stopLog(ctx: LogCtx, watch: Watch): Promise<void> {
   await forgetLog(ctx, watch.id);
 }
 
-/** The person's own tables, newest first, for the list to choose from. */
-export async function tablesToChoose(ctx: LogCtx): Promise<{ path: string; name: string; folder: string }[]> {
-  const r = (await ctx.invoke?.("tables.files.v1", {})) as { files?: unknown } | null;
+/** Undo of a removal: the log as it was, with the rows that wait. Before the watch itself, so that no check writes in between. */
+export async function putLogBack(ctx: StoreCtx, id: string, was: LogView): Promise<void> {
+  await ctx.cap("storage.kv", "set", { key: LOG_KV.state(id), value: was.state });
+  await ctx.cap("storage.kv", "set", { key: LOG_KV.log(id), value: was.log });
+}
+
+/** The person's own tables, newest first, for the list to choose from. Null: the workspace has no folder. */
+export async function tablesToChoose(ctx: LogCtx): Promise<{ path: string; name: string; folder: string }[] | null> {
+  const r = (await ctx.invoke?.("tables.files.v1", {})) as { files?: unknown; why?: unknown } | null;
+  if (r?.why === "noFolder") return null;
   return Array.isArray(r?.files) ? r.files.filter((f): f is { path: string; name: string; folder: string } => typeof f?.path === "string" && typeof f.name === "string") : [];
 }
 export async function notesToChoose(ctx: LogCtx, words: string): Promise<{ id: string; title: string }[]> {

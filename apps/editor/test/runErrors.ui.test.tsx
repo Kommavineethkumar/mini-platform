@@ -177,6 +177,36 @@ it("a run in another folder says nothing here, and a watch mode offers no second
   expect(document.querySelector(".mini-menu")?.textContent).toContain("It checks again by itself when a file is saved.");
 }, 20_000);
 
+it("a server that runs: its errors are marked as its own, nothing offers to run it again, and Dismiss clears them here and in Terminal", async () => {
+  await mount(); await open("cart.ts");
+  const printed = (id: string, o: Partial<LastRun> = {}) => run(id, { command: "npm run dev", watching: true, server: true, errors: 1, exit: 1, files: [at("cart.ts", 17, 10, "TypeError: no total")], ...o });
+  await tell(printed("s1"));
+  expect(marks()).toEqual(["totl"]); expect(item()?.textContent).toBe("Server: 1 error");
+  await press(item()?.querySelector("button"));
+  expect(caret()).toBe(17); expect(document.querySelector(".ed-problem .ed-lastrun-from")?.textContent).toBe("From the server that is running");
+  await press(root.querySelector(".ed-lastrun-more"));
+  const list = document.querySelector(".mini-menu")?.textContent ?? "";
+  expect(list).toContain("These go when the server starts again or builds."); expect(list).not.toContain("last run");
+  expect(row("Run again")).toBeUndefined();
+  m.call.mockResolvedValueOnce({ ok: true });
+  await press(row("Dismiss"));
+  expect(m.call).toHaveBeenCalledWith("dismiss", { id: "s1" });
+  expect(marks()).toEqual([]); expect(item()).toBeNull();
+  await tell(printed("s2")); // it started again and fails in the same way
+  expect(marks()).toEqual(["totl"]);
+  await tell(null); // ... and the save that fixed it
+  expect(marks()).toEqual([]); expect(item()).toBeNull();
+}, 20_000);
+
+it("a server started before the file was saved ran another text: the list says so, and no line is marked", async () => {
+  mtime = Date.now();
+  await mount(); await open("cart.ts");
+  await tell(run("s", { watching: true, server: true, endedAt: Date.now() + 9000, took: 60_000, files: [at("cart.ts", 17, 10, "TypeError: no total")] }));
+  expect(marks()).toEqual([]);
+  await press(root.querySelector(".ed-lastrun-more"));
+  expect(row("no total")?.textContent).toContain("Changed since the run");
+}, 20_000);
+
 it("beside Run and fix: one set of errors, the ones of the run that finished last, and one place for it in the status bar", async () => {
   m.settings = { labsRunErrors: true, labsRun: true }; m.asks.length = 0;
   await mount(); await open("cart.ts"); await tell(run("mine", { command: "npx eslint ." }));

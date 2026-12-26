@@ -2,9 +2,10 @@
 // A member sees only their own calls; an org owner/admin also sees who spent the budget. The portal decides
 // what each role gets; this view renders exactly that and never shows prompts, replies or keys (none are stored).
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Button, Pill, Section, Table } from "@mini/kit";
+import { Button, Pill, Section } from "@mini/kit";
 import * as api from "../portal";
-import { Async, EmptyState, Note, run, useResource } from "../kitx";
+import { Async, EmptyState, Failed, Note, run, useResource } from "../kitx";
+import { FitTable } from "../fitTable";
 import { useSession } from "../session";
 import { GatewayEstimateReview } from "./GatewayEstimateReview";
 import { useGatewayHoldRelease, validHoldCase } from "../useGatewayHoldRelease";
@@ -38,9 +39,9 @@ function RequestLog({ account, person, org, log, onRefresh }: { account: string;
           {log.byMember.length === 0 ? (
             <EmptyState icon="users" title="Nobody has used the organisation’s AI models this month" sub="Each person’s share of the budget shows here once their agent asks a model." />
           ) : (
-            <Table label="Budget used by person" rows={log.byMember.map((m, i) => ({ key: m.user?.id ?? `m${i}`, ...m }))} columns={[
+            <FitTable at={520} label="Budget used by person" rows={log.byMember.map((m, i) => ({ key: m.user?.id ?? `m${i}`, ...m }))} columns={[
               { key: "u", title: "Member", render: (m) => <b style={{ fontWeight: "var(--fw-semibold)" }}>{m.user?.name ?? m.user?.email ?? "Former member"}</b> },
-              { key: "s", title: "Spent", width: 110, align: "right", render: (m) => <span class="num">{formatUsd(m.spentMicros)}</span> },
+              { key: "s", title: "Spent", width: 110, narrow: "keep", align: "right", render: (m) => <span class="num">{formatUsd(m.spentMicros)}</span> },
               { key: "t", title: "Tokens in / out", width: 150, align: "right", render: (m) => <span class="num muted">{formatTokens(m.inputTokens)} / {formatTokens(m.outputTokens)}</span> },
               { key: "r", title: "Requests", width: 90, align: "right", render: (m) => <span class="num muted">{m.requests}</span> },
             ]} />
@@ -71,11 +72,11 @@ function RequestLog({ account, person, org, log, onRefresh }: { account: string;
 
 function RequestTable({ rows, showUser, onReview }: { rows: GatewayRequest[]; showUser: boolean; onReview?: (requestId: string) => void }) {
   return (
-    <Table label="AI model requests" rows={rows.map((r) => ({ key: r.id, r }))} columns={[
+    <FitTable at={860} label="AI model requests" rows={rows.map((r) => ({ key: r.id, r }))} columns={[
       { key: "w", title: "When", width: 130, render: ({ r }) => <span class="muted">{fmtTime(r.at)}</span> },
-      ...(showUser ? [{ key: "u", title: "Member", width: 140, render: ({ r }: { r: GatewayRequest }) => <span>{r.user?.name ?? r.user?.email ?? "—"}</span> }] : []),
-      { key: "s", title: "Decision", width: 150, render: ({ r }) => { const v = r.reason === "usage_hold_released" ? verdictView("released") : requestStateView(r.state); return <Pill kind={v.kind}>{v.label}</Pill>; } },
-      { key: "y", title: "Why / next step", render: ({ r }) => (
+      ...(showUser ? [{ key: "u", title: "Member", width: 140, narrow: "bare" as const, render: ({ r }: { r: GatewayRequest }) => <span>{r.user?.name ?? r.user?.email ?? "—"}</span> }] : []),
+      { key: "s", title: "Decision", width: 150, narrow: "keep", render: ({ r }) => { const v = r.reason === "usage_hold_released" ? verdictView("released") : requestStateView(r.state); return <Pill kind={v.kind}>{v.label}</Pill>; } },
+      { key: "y", title: "Why / next step", narrow: "bare", blank: ({ r }) => !r.nextStep && !reasonText(r.reason, r.scope) && r.state !== "allowed", render: ({ r }) => (
         <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-05)" }}>
           <span>{reasonText(r.reason, r.scope) || (r.state === "allowed" ? "Within budget" : "")}</span>
           {r.nextStep && <span class="muted" style={{ fontSize: "var(--pt-fs-sm)" }}>{r.nextStep}</span>}
@@ -91,8 +92,8 @@ function RequestTable({ rows, showUser, onReview }: { rows: GatewayRequest[]; sh
             <Button size="sm" kind="ghost" onClick={() => onReview(r.id)}>Review recorded correction</Button>}
         </div>
       ) },
-      { key: "m", title: "Model / workspace", width: 190, render: ({ r }) => <span class="muted">{r.model}{r.workspaceName ? ` · ${r.workspaceName}` : ""}</span> },
-      { key: "c", title: "Cost", width: 100, align: "right", render: ({ r }) => <span class="num">{r.state === "declined" || r.reason === "usage_hold_released" ? "—" : r.state === "waiting" ? <span class="muted" title="Held against the budgets until the reply is booked">up to {formatUsd(r.heldMicros)}</span> : `${r.estimated ? "≈ " : ""}${formatUsd(r.costMicros)}`}</span> },
+      { key: "m", title: "Model / workspace", width: 190, narrow: "bare", render: ({ r }) => <span class="muted">{r.model}{r.workspaceName ? ` · ${r.workspaceName}` : ""}</span> },
+      { key: "c", title: "Cost", width: 100, align: "right", blank: ({ r }) => r.state === "declined" || r.reason === "usage_hold_released", render: ({ r }) => <span class="num">{r.state === "declined" || r.reason === "usage_hold_released" ? "—" : r.state === "waiting" ? <span class="muted" title="Held against the budgets until the reply is booked">up to {formatUsd(r.heldMicros)}</span> : `${r.estimated ? "≈ " : ""}${formatUsd(r.costMicros)}`}</span> },
     ]} />
   );
 }
@@ -114,7 +115,7 @@ function HoldReview({ account, person, org, request, close, onRefresh }: {
   const refreshAfter = (result: typeof controlled.receipt) => { if (result) onRefresh(); };
   return <Section title={terminal === "release" ? "Usage release receipt" : terminal === "booking" ? "Usage booking receipt" : "Unconfirmed usage review"}
     right={<Button size="sm" kind="ghost" onClick={close}>Close usage review</Button>}>
-    {controlled.error && <p role="alert">{controlled.error}</p>}
+    <Failed error={controlled.error} />
     {controlled.closed && <p role="status">Review closed for <code>{controlled.closed.requestId}</code>. The hold remains. Close this panel and reopen the hold to review it again.</p>}
     {controlled.receipt && ("recordedBy" in controlled.receipt
       ? <p role="status">Recorded booking for <code>{controlled.receipt.requestId}</code> · {exactUsd(controlled.receipt.costMicros)} in {controlled.receipt.month} (UTC), {controlled.receipt.inputTokens} input / {controlled.receipt.outputTokens} output tokens. No payment was sent.</p>
@@ -246,8 +247,8 @@ function Reconcile({ org, account }: { org: string; account: string }) {
         ))}
         <Button size="sm" kind="primary" disabled={busy || invalid || !draft.runId.trim()} onClick={check}>Compare</Button>
       </div>
-      {invalid && <p id="run-usage-e" role="alert">Enter whole numbers of 0 or more within the supported range, or leave a count blank.</p>}
-      {wrongRun && <p role="alert">Portal returned a comparison for a different run. Try again.</p>}
+      {invalid && <div id="run-usage-e" class="hint" role="alert" style={{ color: "var(--danger-ink)" }}>Enter whole numbers of 0 or more within the supported range, or leave a count blank.</div>}
+      {wrongRun && <Failed error="Portal returned a comparison for a different run. Try again." />}
       {result && (
         <div style={{ display: "flex", flexDirection: "column", gap: "var(--sp-2)", marginTop: "var(--sp-3)" }} aria-live="polite">
           <div style={{ display: "flex", gap: "var(--sp-2)", alignItems: "center" }}>

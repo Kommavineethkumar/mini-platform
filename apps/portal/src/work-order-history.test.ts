@@ -73,7 +73,7 @@ it("keeps only the same work order's still-listed delivery version selected on r
   const details = (id: string, revisions: number[]) => {
     const sample = timeline(id, "sample");
     return { ...sample, events: revisions.map(revision => ({
-      ...sample.events[0]!, id: `submitted-${revision}`, step: "delivery_submitted", revision,
+      ...sample.events[0], id: `submitted-${revision}`, step: "delivery_submitted", revision,
     })) };
   };
   let visible = [1, 2];

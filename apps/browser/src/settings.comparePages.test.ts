@@ -32,6 +32,6 @@ describe("Labs: Compare pages setting", () => {
   it("adds no way for an agent or another app to read a comparison", () => {
     const actions = (manifest as { actions: { id: string; output: { properties?: object }; description: string }[] }).actions.filter((a) => /compare/i.test(a.id) && a.id !== "browser.page.compare.v1");
     expect(actions.map((a) => a.id)).toEqual(["browser.tabs.compare.v1"]);
-    expect(actions[0]?.output.properties).toEqual({ ok: { type: "boolean" } });
+    expect(actions[0]?.output.properties).toEqual({ ok: { type: "boolean" }, message: { type: "string", maxLength: 0 } });
   });
 });

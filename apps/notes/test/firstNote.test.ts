@@ -1,6 +1,7 @@
 // What a new note can start from (src/ui/starters.ts): today's date, and the caret where the person writes first.
 import { expect, it } from "vitest";
 import { extractActionItemLines, titleOf } from "../src/core";
+import { homeOf } from "@mini/types/region";
 import { FIRST_STARTERS, MORE_STARTERS } from "../src/ui/starters";
 
 const thursday = new Date(2026, 11, 24, 10);
@@ -32,4 +33,10 @@ it("leaves no mark of its own in the text, and nothing open to do yet", () => {
     expect(text).not.toContain("|");
     expect(extractActionItemLines(text)).toEqual([]);
   }
+});
+
+it("names the week by its Sunday where the person's weeks begin on one", () => {
+  const at = globalThis as { miniHome?: unknown }, was = at.miniHome, week = FIRST_STARTERS.find((x) => x.id === "week");
+  at.miniHome = homeOf({ country: "US" });
+  try { expect(titleOf(week?.make(new Date(2026, 11, 20, 9)).text ?? "")).toMatch(/^Week of .*20/); } finally { at.miniHome = was; }
 });

@@ -148,6 +148,10 @@ it("shows every folder and file first, leaves out what is unticked or taken, mov
   const type = (value: string) => act(() => { field.value = value; field.dispatchEvent(new Event("input", { bubbles: true })); });
   await type("");
   expect(go()?.disabled).toBe(true);
+  // What is wrong with the name is said with its field.
+  const wrong = document.getElementById(field.getAttribute("aria-describedby") ?? "");
+  expect(wrong?.className).toBe("tidy-wrong");
+  expect(wrong?.textContent?.trim()).toBeTruthy();
   await type("Meetings");
   await act(() => { field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); });
   await press(go());
@@ -171,11 +175,11 @@ it("asks about unsaved edits before their file moves, and can be stopped", async
   await act(() => { text.value = "changed"; text.dispatchEvent(new Event("input", { bubbles: true })); });
   await open();
   await press(go());
-  expect(modal("Discard unsaved changes?")).not.toBeNull();
+  expect(modal("Save your changes?")).not.toBeNull();
   expect(files()).toEqual(Object.keys(many));
   let release = () => {};
   calls.gate = new Promise<void>((done) => { release = done; });
-  await press(buttonIn(modal("Discard unsaved changes?"), "Discard changes"));
+  await press(buttonIn(modal("Save your changes?"), "Discard changes"));
   await settle();
   await press(buttonIn(root, "Stop"));
   release();
@@ -303,4 +307,13 @@ describe("Do this every week?", () => {
     expect(line()?.textContent).toContain("Moved 7 items");
     expect(weekly()).toBeNull();
   });
+});
+
+it("says what another way to group gives", async () => {
+  await mount(FILES);
+  await open();
+  const said = sheet()?.querySelector('.sr-only[role="status"]');
+  expect(said?.textContent).toMatch(/^3 folders\. /);
+  await press(buttonIn(sheet(), "By name")); await settle();
+  expect(said?.textContent).toBe("No clear groups by name");
 });

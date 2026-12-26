@@ -23,6 +23,7 @@ const APPS: Record<string, OwnApp> = {
   odd: { name: 'A "strange" <b>one</b>', one: "it", fields: [
     { label: "ID", type: "text" }, { label: "Search", type: "choice", options: ["A|b", "Yes!", "yes", '"c"'] }, { label: "Name", type: "text" }, { label: "name", type: "text" }, { label: "", type: "url" },
     { label: "</script><b>", type: "list" }, { label: "class", type: "yesno" }, { label: "addedBy", type: "text" }, { label: "Photo", type: "file" }, { label: "2024", type: "number" }, { label: "One word", type: "choice", options: ["only"] }] },
+  plants: { name: "House plants", one: "house plant", many: "house plants", fields: [{ label: "Name", type: "text" }, { label: "Watered on", type: "date" }, { label: "Status", type: "choice", options: ["New", "Done"] }, { label: "Cost", type: "number" }] },
   tiny: { name: "Ages", one: "age", fields: [{ label: "Age", type: "number" }] },
 };
 

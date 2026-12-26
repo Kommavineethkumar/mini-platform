@@ -3,6 +3,7 @@
 import { describe, expect, it } from "vitest";
 import type { SourceRef } from "@mini/sdk";
 import { parseLaunch } from "../../agent/src/core/launch";
+import { codeMarkdown } from "../../notes/src/code/block";
 import { docCitation, parseCapture } from "../../notes/src/capture/capture";
 import { provenanceLine } from "../../notes/src/core";
 import { askParams } from "../src/askSources";
@@ -28,6 +29,9 @@ describe("a source line", () => {
     expect(sourceLine(PDF)).toBe(docCitation(must(parseCapture({ capture: { title: "Cells", path: "papers/cells.pdf", page: 3, app: "Reader" } }))));
     expect(sourceLine({ kind: "document", path: "a.pdf" })).toBe("> — Source: a.pdf · via Reader");
     expect(sourceLine({ kind: "page", url: "https://www.tideline.example/" })).toBe("> — Source: [tideline.example](https://www.tideline.example/) · via Browser");
+    const code = { kind: "file" as const, path: "src/a.ts", line: 3, to: 5, title: "run [x]" };
+    expect(sourceLine(code)).toBe("> — Source: run (x) · src/a.ts, lines 3–5 · via Editor");
+    expect(sourceLine(code)).toBe(codeMarkdown({ code: "a", source: code, via: "Editor" }).split("\n").at(-1));
     expect(sourceLine({ kind: "note", id: "n1", title: "Ideas" })).toBe("> — Source: Ideas · via Notes");
     expect(sourceLine({ kind: "chat", id: "c1" })).toBe("> — Source: A chat · via Agent");
   });

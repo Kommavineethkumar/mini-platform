@@ -20,6 +20,7 @@ vi.mock("@mini/sdk", async () => ({
     ui: { setTitle: vi.fn(), toast: sdk.toast, toastError: sdk.toastError, openView: sdk.openView }, request: sdk.request,
   },
 }));
+import { formatShortcut } from "@mini/kit";
 import { App } from "../src/App";
 
 if (!globalThis.ResizeObserver) globalThis.ResizeObserver = class { observe() {} disconnect() {} unobserve() {} } as unknown as typeof ResizeObserver;
@@ -51,15 +52,33 @@ describe("the note editor's More menu", () => {
     await mount();
     await open();
     expect(more().getAttribute("aria-expanded")).toBe("true");
-    expect(rows().map((b) => b.querySelector(".t")?.firstChild?.textContent)).toEqual(["Add from your sources…", "Copy with formatting", "Make a copy", "Send to…", "Add to a task…", "More…", "Delete note"]);
+    expect(rows().map((b) => b.querySelector(".t")?.firstChild?.textContent)).toEqual(["Add from your sources…", "Copy with formatting", "Make a copy", "Make a page for someone…", "Send to…", "Add to a task…", "More…", "Delete note"]);
     const menu = must(document.querySelector('[role="menu"][aria-label="More"]'));
     const kids = [...menu.querySelectorAll('[role="menuitem"], [role="separator"]')].map((e) => e.getAttribute("role"));
-    expect(kids.map((r) => (r === "separator" ? "-" : "o")).join("")).toBe("oooooo-o");
+    expect(kids.map((r) => (r === "separator" ? "-" : "o")).join("")).toBe("ooooooo-o");
     // Simple first: a menu stays within about ten rows.
     expect(rows().length).toBeLessThanOrEqual(10);
     // Nothing went away: the rest opens in place.
     await act(async () => { must(row("More…")).click(); });
     for (const name of ["Change kind…", "Copy as Markdown", "Agents can only read", "Export as Markdown", "Import notes…"]) expect(row(name)).toBeDefined();
+  });
+
+  it("Keyboard shortcuts lists the keys that move a line, finds them by other words, and gives the keyboard back", async () => {
+    await mount();
+    await openAll();
+    await act(async () => { must(row("Keyboard shortcuts")).click(); });
+    await tick();
+    const dialog = must(document.querySelector<HTMLElement>('[role="dialog"]'));
+    const keysOf = (does: string) => [...must([...dialog.querySelectorAll("dt")].find((d) => d.firstChild?.textContent?.startsWith(does))).nextElementSibling?.querySelectorAll(".kbd") ?? []].map((k) => k.textContent);
+    expect(keysOf("Move a line")).toEqual([formatShortcut("Alt+Shift+ArrowUp")]);
+    expect(keysOf("Move it down")).toEqual([formatShortcut("Alt+Shift+ArrowDown")]);
+    expect(dialog.textContent).not.toContain("Strikethrough");
+    const box = must(dialog.querySelector("input"));
+    await act(async () => { box.value = "indent"; box.dispatchEvent(new Event("input", { bubbles: true })); });
+    expect([...dialog.querySelectorAll("dt")].map((d) => d.textContent)).toEqual(["Set a list item in, or back out"]);
+    await act(async () => { must(dialog.querySelector<HTMLButtonElement>('[aria-label="Close"]')).click(); });
+    await tick();
+    expect(document.activeElement).toBe(more());
   });
 
   it("closes on Escape and gives the keyboard back to More", async () => {

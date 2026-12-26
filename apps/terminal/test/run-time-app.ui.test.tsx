@@ -293,7 +293,7 @@ it("a window that comes back does not open it again, and an event Terminal does 
   await vi.waitFor(() => expect(f.toast).toHaveBeenLastCalledWith("Terminal no longer has the command of that event, so nothing was put at the prompt"));
   await settings({});
   await tell("params", { task: "p1", at: NOW + 2 });
-  expect(f.toast).toHaveBeenLastCalledWith("Turn on “Time left, and a time to run it later” in Settings › Labs to put this command at the prompt");
+  expect(f.toast).toHaveBeenLastCalledWith("Turn on “Time left, and a time to run it later” in Settings › Advanced › Labs to put this command at the prompt");
   expect(f.spawned).toEqual([]);
 });
 

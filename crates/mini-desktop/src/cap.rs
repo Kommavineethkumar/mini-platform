@@ -7,6 +7,7 @@ use crate::registry::{Entry, Registry};
 use mini_contract::{
     new_id, Actor, BoxFuture, CapCall, CapOutput, Capability, Context, ErrorCode, HostEnv, MiniError, MiniResult, SideEffect,
 };
+use mini_host::engines::stay_out::StayOut;
 use serde_json::{json, Value};
 use std::collections::VecDeque;
 use std::rc::Rc;
@@ -16,7 +17,7 @@ use std::time::Duration;
 /// A validated, ownership-checked request for the main thread.
 #[derive(Debug)]
 pub enum NativeCmd {
-    Create { id: String, app_id: String, view_instance: String, window: String, url: String, bounds: Bounds, store: Store, visible: bool, third_party: Option<CookiePolicy>, start_ground: Option<String>, start_hold: Vec<String> },
+    Create { id: String, app_id: String, view_instance: String, window: String, url: String, bounds: Bounds, store: Store, visible: bool, third_party: Option<CookiePolicy>, start_ground: Option<String>, start_hold: Vec<String>, stay_out: Option<StayOut>, way_out: Option<u16>, page_menu: bool },
     Adopt { id: String, app_id: String, view_instance: String, fence: Option<u64> },
     /// Recheck ownership on the UI thread, after any earlier queued adoption has completed. `gen`: the page's ownership
     /// generation when the command was queued; any adoption since (even one back to `view_instance`) refuses it.
@@ -262,10 +263,16 @@ impl Core {
         let native = self.timeouts.native;
         let script = self.timeouts.script;
         match op {
-            Op::Create { url, bounds, store, view_instance, visible, third_party, start_ground, start_hold } => {
+            Op::Create { url, bounds, store, view_instance, visible, third_party, start_ground, start_hold, stay_out, page_menu } => {
                 // The page goes into the window of the frame that asks (a pop-out's frame, else the main window).
                 let window = self.registry.route(&app, &view_instance)?;
                 let id = new_id("wv");
+                let way = match &stay_out {
+                    // Only a private page has a store of its own; any other shares one, way out included, with the person's pages.
+                    Some(rule) if store == Store::Private && rule.guards_connections() && crate::way_out::direct().await => Some(self.registry.way_out(&id, rule).await?),
+                    _ => None,
+                };
+                let way_out = way.as_ref().map(|w| w.port());
                 let loading = url != "about:blank";
                 self.registry.insert(
                     &id,
@@ -284,7 +291,10 @@ impl Core {
                         visible,
                     },
                 )?;
-                let cmd = NativeCmd::Create { id: id.clone(), app_id: app, view_instance, window, url, bounds, store, visible, third_party, start_ground, start_hold };
+                let cmd = NativeCmd::Create { id: id.clone(), app_id: app, view_instance, window, url, bounds, store, visible, third_party, start_ground, start_hold, stay_out, way_out, page_menu };
+                if let Some(way) = way {
+                    self.registry.keep_way_out(&id, way);
+                }
                 match self.send(cmd, native).await {
                     Ok(_) => Ok(json!({ "id": id, "loading": loading })),
                     Err(e) => {

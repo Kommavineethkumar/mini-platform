@@ -16,7 +16,7 @@ vi.mock("../tabActions", () => ({ copyAndToast }));
 vi.mock("../state", () => ({ settings: signal({ ...DEFAULT_SETTINGS }), activeTab: signal(null), tabs: signal({ tabs: [{ id: "t" }] }) }));
 vi.mock("../teamPages", () => ({ canAskTeamPage: (t?: { id: string }) => team.value && t?.id === "t" }));
 vi.mock("../teamPassages", () => ({ POINT_OUT_LABEL: "Point this out to the team…", askTeamPassage }));
-vi.mock("../readingNote", () => ({ useAddToNote: () => null, addToNote: vi.fn() })); // the note beside a page has its own test
+vi.mock("../readingNote", () => ({ useAddTo: () => ({ note: null, table: null }), addToNote: vi.fn() })); // the note beside a page has its own test
 vi.mock("../live", () => ({ quietToast: (t: string) => toasts.push(t) }));
 vi.mock("../clipboardRich", () => ({ copyRich: async (r: { text: string; html: string }) => { rich.push(r); return true; } }));
 vi.mock("../mini", () => ({ mini: { kv: {}, app: { id: "dev.mini.browser" }, context: { workspace: "w1" }, on: () => () => {}, ui: { openView: (o: (typeof opened)[number]) => { opened.push(o); } } } }));

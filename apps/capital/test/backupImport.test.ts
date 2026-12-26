@@ -88,3 +88,36 @@ describe("bringing it in and taking it back", () => {
     expect(total({ hours: 1, backlog: 2, tasks: 3 })).toBe(6);
   });
 });
+
+describe("when something goes wrong", () => {
+  it("an import that stops part way can be taken back whole, or run again without doubles", async () => {
+    for (const next of ["undo", "again"] as const) {
+      const { store, run } = host(), file = backup(["a", "b", "c", "d"].map((id) => hour(id)));
+      store.set("capital.hours.mine", hour("mine"));
+      const set = store.set.bind(store);
+      store.set = (k, v) => { if (k === "capital.hours.c") throw new Error("disk full"); return set(k, v); };
+      await expect(run("backup.import", { backup: file, batch: "one", name: "old" })).rejects.toThrow("disk full");
+      store.set = set;
+      const { last } = await run<{ last: { id: string } }>("backup.last");
+      if (next === "undo") {
+        expect(await run("backup.undo", { id: last.id })).toMatchObject({ restored: true, removed: 2 });
+        expect([...store.keys()]).toEqual(["capital.hours.mine"]);
+      } else {
+        expect(await run("backup.import", { backup: file, batch: "two", name: "old" })).toMatchObject({ imported: { hours: 2 }, skipped: { hours: 2 } });
+        expect((await run<{ hours: Row[] }>("hour.list")).hours.map((h) => h.id).sort()).toEqual(["a", "b", "c", "d", "mine"]);
+      }
+    }
+  });
+  it("a record that cannot be read is left as it is, hides no other, and an import does not go over it", async () => {
+    for (const odd of ['{"id":"a","inten', [hour("a")], { v: 2, hour: { id: "a" } }]) {
+      const { store, run } = host();
+      store.set("capital.hours.a", odd);
+      store.set("capital.hours.b", hour("b"));
+      expect((await run<{ hours: Row[] }>("hour.list")).hours.map((h) => h.id)).toEqual(["b"]);
+      await expect(run("hour.done", { id: "a" })).rejects.toMatchObject({ code: "conflict", message: expect.stringContaining("could not be read. Nothing was changed") });
+      await expect(run("hour.delete", { id: "a" })).rejects.toMatchObject({ code: "conflict" });
+      expect(await run("backup.import", { backup: backup([hour("a"), hour("c")]), batch: "one", name: "old" })).toMatchObject({ imported: { hours: 1 }, skipped: { hours: 1 } });
+      expect(store.get("capital.hours.a")).toEqual(odd);
+    }
+  });
+});

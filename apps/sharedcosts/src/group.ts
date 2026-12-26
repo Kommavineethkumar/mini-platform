@@ -1,6 +1,6 @@
 // What the app keeps, and what follows from it: a group of people, their costs and payments, what each one's part is, and each
 // one's balance. Stored values may be old, damaged or edited by hand, so everything passes through the readers here. Pure.
-import { isCurrency } from "./currencies";
+import { isCurrency } from "@mini/types/currencies";
 import { dayCount, isDay, isMonth, monthOf } from "./days";
 import { type Item, readItems } from "./items";
 import { convert, MAX_MINOR } from "./money";
@@ -144,6 +144,18 @@ export function readGroup(v: unknown): Group | null {
   };
 }
 
+export type GroupPart = "people" | "months" | "team";
+/** Which parts of a stored group are there and cannot be read whole. Its entries hang on them, so they are never written over. */
+export function unreadParts(v: unknown): GroupPart[] {
+  if (!isObj(v)) return [];
+  const bad = (x: unknown, good: (row: unknown) => boolean): boolean => x !== undefined && x !== null && !(Array.isArray(x) && x.every(good));
+  return [
+    ...(bad(v.people, (p) => isObj(p) && !!text(p.id) && !!text(p.name).trim()) ? ["people" as const] : []),
+    ...(bad(v.months, isMonth) ? ["months" as const] : []),
+    ...(v.team !== undefined && v.team !== null && !readTeam(v.team) ? ["team" as const] : []),
+  ];
+}
+
 function readTeam(v: unknown): Team | null {
   const by = isObj(v) ? readTeammate(v.by) : null;
   return isObj(v) && by && text(v.scope) ? { scope: text(v.scope), project: text(v.project), place: text(v.place), by, self: text(v.self), ...(v.unread === true ? { unread: true as const } : {}) } : null;
@@ -193,6 +205,12 @@ export function readEntry(v: unknown, people: readonly Person[]): Entry | null {
 
 export const readMonth = (v: unknown, month: string, people: readonly Person[]): Entry[] =>
   list(isObj(v) ? v.entries : undefined).flatMap((e) => { const r = readEntry(e, people); return r && monthOf(r.date) === month ? [r] : []; });
+
+/** The rows of a stored month that cannot be read, or null when it is there and none of it can be. */
+export function unreadRows(v: unknown, month: string, people: readonly Person[]): unknown[] | null {
+  if (v === undefined || v === null) return [];
+  return isObj(v) && Array.isArray(v.entries) ? v.entries.filter((e) => { const r = readEntry(e, people); return !r || monthOf(r.date) !== month; }) : null;
+}
 
 /** Newest day first, and inside a day the one written last. */
 export const newestFirst = (a: Entry, b: Entry): number => (a.date === b.date ? b.at - a.at : a.date < b.date ? 1 : -1);
@@ -318,9 +336,11 @@ export function find<T extends { id: string; name: string }>(all: readonly T[], 
 /** "Ana, Ben and Carla" */
 export const andWords = (words: readonly string[]): string => (words.length < 2 ? words.join("") : `${words.slice(0, -1).join(", ")} and ${words[words.length - 1]}`);
 
+/** "ana" typed in a hurry is Ana. A name with a capital anywhere, a digit or an address stays as it was typed. */
+const asName = (n: string): string => (/^\p{Ll}/u.test(n) && !/[\p{Lu}\d@]/u.test(n) ? n.charAt(0).toUpperCase() + n.slice(1) : n);
 /** Several names typed in one line: "Ana, Ben and Carla". Doubled ones once. */
 export function splitNames(typed: string): string[] {
-  const names = typed.split(/[,;\n]| and | & /i).map(oneLine).filter(Boolean);
+  const names = typed.split(/[,;\n]| and | & /i).map((n) => asName(oneLine(n))).filter(Boolean);
   return names.filter((n, i) => names.findIndex((x) => sameName(x, n)) === i);
 }
 
@@ -332,3 +352,7 @@ export function nameProblem(name: string, others: readonly Pick<Person, "name">[
   const taken = others.find((p) => sameName(p.name, name));
   return taken ? `${taken.name} is in the group already. Add something to tell them apart, like ${taken.name.slice(0, NAME_MAX - 3)} B.` : null;
 }
+
+/** Why a new person may not go by the name the person who keeps the group has given as their own (`mine`), or null: they would be in it twice. */
+export const ownNameProblem = (name: string, mine: string | null): string | null =>
+  mine && sameName(name, mine) ? `${name} is your own name, and you are in the group already. Leave it out. For someone else called ${name}, add something to tell you apart, like ${name.slice(0, NAME_MAX - 3)} B.` : null;

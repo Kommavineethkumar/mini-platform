@@ -52,6 +52,15 @@ it("offers none for another app's action, one that sends something out of Mini, 
   expect(toasts.value.at(-1)?.action).toBeUndefined();
 });
 
+it("says when what was finished comes again, where the answer tells", async () => {
+  output = { done: true, next: { at: new Date(new Date().getFullYear() + 1, 0, 7, 19).getTime() } };
+  await runWidgetButton(APP, { ...ADD, done: "Done" }, () => undefined);
+  expect(toasts.value.at(-1)?.text.replace(/\s/g, " ")).toBe("Done. Next: Jan 7, 7:00 PM");
+  output = { next: { at: "soon" } };
+  await runWidgetButton(APP, { ...ADD, done: "Done" }, () => undefined);
+  expect(toasts.value.at(-1)?.text).toBe("Done");
+});
+
 const lines = (...titles: string[]): WidgetAction[] => titles.map((title) => ({ ...ADD, input: { title } }));
 
 it("adds a pasted list in order, says once how many, and one Undo takes them all back, the last first", async () => {
@@ -79,4 +88,10 @@ it("stops asking a host that does not answer, and says nothing was added", async
   invoke.mockRejectedValue(new TypeError("Failed to fetch"));
   const why = await runWidgetMany(APP, lines("Milk", "Eggs", "Bread"), () => undefined);
   expect([why.length, why.every((w) => /Cannot reach Mini/.test(w ?? "")), invoke.mock.calls.length, toasts.value.length]).toEqual([3, true, 1, 0]);
+});
+
+it("a press while the Portal can't be reached says so in plain words, without what the network library said", async () => {
+  invoke.mockRejectedValue(new HostError(502, { code: "upstream_error", message: "Could not reach the portal: io: Connection refused (os error 111)" } as never));
+  expect(await runWidgetButton(APP, ADD, () => undefined)).toBe(false);
+  expect(toasts.value.at(-1)?.text).toBe("Could not reach the portal. Check your connection, then try again.");
 });

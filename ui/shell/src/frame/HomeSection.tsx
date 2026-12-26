@@ -14,10 +14,10 @@ export function HomeSection({ title, name, children, more, attrs }: { title: str
   );
 }
 
-/** A right-click, or the menu key, on a row opens the same menu the row has in the sidebar. */
+/** A right-click, the menu key or Shift+F10 on a row opens the same menu the row has in the sidebar. */
 export type OnMenu = (m: MenuAt) => void;
 /** Where a row's menu opens. */
-export function menuSpot(ev: MouseEvent): { x: number; y: number } {
+function menuSpot(ev: MouseEvent): { x: number; y: number } {
   const r = (ev.currentTarget as HTMLElement).getBoundingClientRect();
   const byKey = ev.clientX === 0 && ev.clientY === 0; // the menu key reports no place of its own
   return { x: byKey ? r.left : ev.clientX, y: byKey ? r.bottom : ev.clientY };
@@ -30,6 +30,13 @@ export function menuAt(open: (x: number, y: number) => void) {
       ev.preventDefault();
       const { x, y } = menuSpot(ev);
       open(x, y);
+    },
+    // A Mac sends no contextmenu for Shift+F10 and has no menu key, so the row's menu was out of reach there.
+    onKeyDown: (ev: KeyboardEvent) => {
+      if (ev.key !== "ContextMenu" && !(ev.shiftKey && ev.key === "F10")) return;
+      ev.preventDefault();
+      const r = (ev.currentTarget as HTMLElement).getBoundingClientRect();
+      open(r.left, r.bottom);
     },
   };
 }

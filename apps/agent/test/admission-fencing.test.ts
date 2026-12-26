@@ -72,7 +72,7 @@ describe("dead-letter retry attempts", () => {
     // Both read `pending`, then race to swap: the second swap sees a changed value, re-reads, and is refused.
     const g = gate();
     let paused = false;
-    const slow = view(kv, async (key) => { if (key === K.botDlq && !paused) (paused = true, await g.wait()); });
+    const slow = view(kv, async (key) => { if (key === K.botDlq && !paused) { paused = true; await g.wait(); } });
     const first = claimDeadLetterRetry(slow, entry.id, 10);
     await g.reached;
     const second = await claimDeadLetterRetry(kv, entry.id, 11);
@@ -112,7 +112,7 @@ describe("dead-letter retry attempts", () => {
     if (!one.ok) throw new Error("claim failed");
     // The bot was busy: given back untouched, attempts unchanged.
     expect(await releaseDeadLetterRetry(kv, entry.id, one.attemptId)).toMatchObject({ status: "pending", attempts: 1 });
-    expect((await listDeadLetters(kv))[0]!.retryAttempt).toBeUndefined();
+    expect((await listDeadLetters(kv))[0].retryAttempt).toBeUndefined();
     const two = await claimDeadLetterRetry(kv, entry.id, 11);
     if (!two.ok) throw new Error("claim failed");
     expect(await settleRetryingDeadLetter(kv, entry.id, { status: "resolved" }, one.attemptId)).toMatchObject({ status: "retrying" });
@@ -235,7 +235,7 @@ describe("safety records need atomic storage", () => {
     expect(await mem.get("x")).toBeUndefined();
     await mem.set(K.botDlq, [{ id: "dlq_1", conversationId: "bot", source: "s", prompt: "p", error: "e", failedAt: 1, attempts: 1, status: "pending" }]);
     await expect(claimDeadLetterRetry(kv, "dlq_1", 1)).rejects.toMatchObject({ code: "atomic_unavailable" });
-    expect((await mem.get<DeadLetterEntry[]>(K.botDlq))![0]!.status).toBe("pending");
+    expect((await mem.get<DeadLetterEntry[]>(K.botDlq))![0].status).toBe("pending");
   });
 });
 
@@ -339,7 +339,7 @@ describe("approval requests are on the claim before the run waits", () => {
     await botChat(h.p);
     let invoked = 0;
     const pending = h.p.invokeImpl!;
-    h.p.invokeImpl = async (...a) => (invoked++, pending(...a));
+    h.p.invokeImpl = async (...a) => { invoked++; return pending(...a); };
     const swap = h.p.store.compareExchange.bind(h.p.store);
     h.p.store.compareExchange = async (key, expected, next) => {
       if (key === K.lock("bot") && (next as BotClaim | undefined)?.unresolvedRequests) return false;
@@ -401,7 +401,7 @@ function workerCtx(respond: Responder, kv = new Map<string, unknown>()) {
       if (cap === "storage.kv" && op === "get") return { value: kv.has(args.key) ? JSON.parse(JSON.stringify(kv.get(args.key))) : undefined };
       if (cap === "storage.kv" && op === "set") return void kv.set(args.key, JSON.parse(JSON.stringify(args.value)));
       if (cap === "storage.kv" && op === "delete") return void kv.delete(args.key);
-      if (cap === "model" && op === "complete") return (models++, respond(args, n++));
+      if (cap === "model" && op === "complete") { models++; return respond(args, n++); }
       if (cap === "actions.invoke" && op === "list") return { actions: [action("notes.create.v1", "local"), action("notes.list.v1")] };
       if (cap === "actions.invoke" && op === "invoke") return { status: "ok", output: { id: "n_1" }, invocation: "i" };
       if (cap === "actions.invoke" && (op === "endTask" || op === "skills")) return {};
@@ -653,7 +653,7 @@ describe("dead-letter retries through the worker", () => {
 
   it("two retries asked for at once run the kept event once", async () => {
     const g = gate();
-    const { ctx, kv, models } = workerCtx(async () => (await g.wait(), say("done")));
+    const { ctx, kv, models } = workerCtx(async () => { await g.wait(); return say("done"); });
     const dead = await letterIn(kv);
     const first = worker["agent.bot.deadletter.v1"]({ op: "retry", id: dead.id }, ctx as never);
     await g.reached;
@@ -666,7 +666,7 @@ describe("dead-letter retries through the worker", () => {
 
   it("a discard while the admitted retry runs is refused: the run's attempt stays as evidence and the retry settles it", async () => {
     const g = gate();
-    const { ctx, kv } = workerCtx(async () => (await g.wait(), say("done")));
+    const { ctx, kv } = workerCtx(async () => { await g.wait(); return say("done"); });
     const dead = await letterIn(kv);
     const retry = worker["agent.bot.deadletter.v1"]({ op: "retry", id: dead.id }, ctx as never);
     await g.reached;
@@ -741,7 +741,7 @@ describe("keyed trigger firings through the worker", () => {
 function pausingGets(kv: MemoryKv, pauseKey: string, g: ReturnType<typeof gate>): KvStore {
   let paused = false;
   return {
-    get: async (key) => { if (key === pauseKey && !paused) (paused = true, await g.wait()); return kv.get(key); },
+    get: async (key) => { if (key === pauseKey && !paused) { paused = true; await g.wait(); } return kv.get(key); },
     set: (key, value) => kv.set(key, value),
     delete: (key) => kv.delete(key),
     compareExchange: (key, expected, next) => kv.compareExchange(key, expected, next),
@@ -772,7 +772,7 @@ describe("key recovery reads the ledger before the claim and writes only an unch
     await claimTriggerIdempotency(kv, "bot", "evt", 1000, { fireId: "fire_a" });
     const g = gate();
     let paused = false;
-    const slow = view(kv, async (key) => { if (key === K.botIdem("bot") && !paused) (paused = true, await g.wait()); });
+    const slow = view(kv, async (key) => { if (key === K.botIdem("bot") && !paused) { paused = true; await g.wait(); } });
     const recovery = recoverTriggerIdempotency(slow, "bot", "evt", late, { decision: "rerun" });
     await g.reached;
     await takeBotAndAdmit(kv);
@@ -903,7 +903,7 @@ describe("a held firing's dead letter is fenced against a delayed writer, and ne
   /** A writer that read the dead letters and is paused just before its compare-and-swap. */
   const pausedWriter = (kv: MemoryKv, g: ReturnType<typeof gate>) => {
     let paused = false;
-    return view(kv, async (key) => { if (key === K.botDlq && !paused) (paused = true, await g.wait()); });
+    return view(kv, async (key) => { if (key === K.botDlq && !paused) { paused = true; await g.wait(); } });
   };
   const heldKey = async (kv: MemoryKv) => {
     await claimTriggerIdempotency(kv, "bot", "evt", 1000, { fireId: "fire_a" });
@@ -995,7 +995,7 @@ describe("a held firing's dead letter is fenced against a delayed writer, and ne
       const { ctx, kv, models } = setup();
       const g = gate();
       ctx.hook = async (cap, op, args) => {
-        if (cap === "storage.kv" && op === "compareExchange" && args.key === K.botDlq) (ctx.hook = undefined, await g.wait());
+        if (cap === "storage.kv" && op === "compareExchange" && args.key === K.botDlq) { ctx.hook = undefined; await g.wait(); }
       };
       const firing = fire(ctx);
       await g.reached;
@@ -1042,7 +1042,7 @@ describe("dead-letter retention fails closed: no fence or unresolved entry is ev
     await heldKey(kv);
     const g = gate();
     let paused = false;
-    const writer = view(kv, async (key) => { if (key === K.botDlq && !paused) (paused = true, await g.wait()); });
+    const writer = view(kv, async (key) => { if (key === K.botDlq && !paused) { paused = true; await g.wait(); } });
     const writing = ensureDeadLetter(writer, held("dlq_h"));
     await g.reached;
     expect(await recoverTriggerIdempotency(kv, "bot", "evt", late, { decision: "rerun" })).toEqual({ status: "decided", decision: "rerun" });
@@ -1064,7 +1064,7 @@ describe("dead-letter retention fails closed: no fence or unresolved entry is ev
     const g = gate();
     let paused = false;
     const writer: KvStore = {
-      get: async (key) => { if (key === K.botDlqFence("dlq_h") && !paused) (paused = true, await g.wait()); return kv.get(key); },
+      get: async (key) => { if (key === K.botDlqFence("dlq_h") && !paused) { paused = true; await g.wait(); } return kv.get(key); },
       set: (key, value) => kv.set(key, value),
       delete: (key) => kv.delete(key),
       compareExchange: (key, expected, next) => kv.compareExchange(key, expected, next),

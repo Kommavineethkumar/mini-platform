@@ -87,8 +87,14 @@ impl Member {
     }
     /// Opens the app's screen in the team's workspace and starts its server the way `createHelper` does.
     async fn open(&self) -> (String, Resp) {
-        let t = call("POST", self.url(&format!("/api/v1/apps/{APP}/token")), &self.host.shell_token, json!({"instance": "i1", "context": self.context})).await;
-        let token = t["token"].as_str().unwrap().to_string();
+        let body = json!({"instance": "i1", "context": self.context}).to_string().into_bytes();
+        let t = send("POST", self.url(&format!("/api/v1/apps/{APP}/token")), &self.host.shell_token, "application/json", body).await;
+        // Once Mini has heard that this person left the workspace, the screen itself is refused.
+        if t.0 == 403 {
+            return (String::new(), t);
+        }
+        assert!(t.0 < 300, "{} {}", t.0, t.1);
+        let token = t.1["token"].as_str().unwrap().to_string();
         let r = self.cap(&token, "start", json!({"id": "server", "command": "python3", "args": ARGS})).await;
         (token, r)
     }
@@ -188,7 +194,10 @@ async fn two_members_share_one_app_server_on_their_portal() {
     call("DELETE", format!("{api}/workspaces/{ws}/members/{id}"), &op, Value::Null).await;
     for _ in 0..2 {
         let (_, r) = ben.open().await;
-        assert_eq!((r.0, &r.1["error"]["detail"]["reason"]), (403, &json!("team_left")), "{}", r.1);
+        // Before Mini has heard of it from the Portal the app's server says why; once it has, the workspace itself is gone.
+        let e = &r.1["error"];
+        let said = e["detail"]["reason"] == "team_left" || e["message"] == "This view's workspace or project is no longer available.";
+        assert!(r.0 == 403 && said, "{}", r.1);
     }
     portal.shutdown().await;
 }

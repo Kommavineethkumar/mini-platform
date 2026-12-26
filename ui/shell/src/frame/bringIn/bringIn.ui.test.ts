@@ -97,7 +97,7 @@ describe("the sheet", () => {
     const go = vi.fn();
     carry.keepCopy.mockResolvedValue({ ok: true, note: "Kept as Budget.csv in your workspace folder.", open: { label: "Open in Files", go } });
     contexts.value = { local: [{ id: "local:ws_1", name: "Personal" }], accounts: [], active: { workspace: "local:ws_1" } } as never;
-    vi.spyOn(api, "status").mockResolvedValue({ profile: "/home/pat/.mini" } as never);
+    vi.spyOn(api, "seedPlace").mockResolvedValue({ folder: "/home/pat/.mini/workspaces/personal" });
     const seed = vi.spyOn(api, "seedWorkspace").mockRejectedValueOnce(new Error("The disk is full.")).mockResolvedValue({ id: "local:ws_1", name: "Personal", folder: "/x" });
     try {
       openBringIn({ files: [TABLE()] });
@@ -148,6 +148,22 @@ describe("exports from other apps", () => {
     expect(handed()).toEqual(["board.json"]);
     expect(carry.keepCopy).not.toHaveBeenCalled();
   });
+  it("knows the ZIP that ChatGPT gives out and hands it to the Agent's own import", async () => {
+    apps.value = ["agent", "files"].map(app);
+    openBringIn({ files: [new File([zipFile([["chat.html", "<html>"], ["conversations.json", JSON.stringify([{ title: "Soup", mapping: {}, current_node: "a" }])]])], "chatgpt.zip")] });
+    await says("Chats from ChatGPT, 1 chat. Agent shows what it found and asks before it adds anything.");
+    press("Continue in Agent");
+    await vi.waitFor(() => expect(carry.handToApp).toHaveBeenCalledExactlyOnceWith("agent", expect.any(Array)));
+    expect(handed()).toEqual(["chatgpt.zip"]);
+  });
+  it("knows highlights and references by what is in them, also in a two-byte encoding, and other such text is refused as before", async () => {
+    const two = (t: string) => { const b = new Uint8Array(2 + t.length * 2); b.set([0xff, 0xfe]); for (let i = 0; i < t.length; i++) b[2 + i * 2] = t.charCodeAt(i); return b; };
+    const clips = "Dune (Lee, Ann)\n- Your Highlight on page 1 | Added on x\n\nWords\n==========\n";
+    openBringIn({ files: [file("My Clippings.txt", clips), new File([two(clips)], "Clippings 2.txt"), file("lib.bib", "@article{lee,\n title = {A}\n}\n"), new File([two("just words")], "plain.txt")] });
+    await vi.waitFor(() => expect(rows.value.every((r) => r.state === "ready")).toBe(true), 8000);
+    expect(rows.value.map((r) => [r.name, r.words?.what, r.words?.places[0]?.app])).toEqual([["My Clippings.txt", "Highlights from Kindle, 1 entry", "notes"], ["Clippings 2.txt", "Highlights from Kindle, 1 entry", "notes"], ["lib.bib", "References in BibTeX, 1 reference", "reader"],
+      ["plain.txt", expect.stringContaining("isn't saved as UTF-8"), undefined]]);
+  });
   it("lists each thing in a Google Takeout, gives each app its part, and leaves the rest where it is", async () => {
     openBringIn({ files: [new File([zipFile([
       ["Takeout/Keep/a.json", JSON.stringify({ textContent: "Milk", isTrashed: false })], ["Takeout/Tasks/Tasks.json", JSON.stringify({ kind: "tasks#taskLists", items: [{ title: "Home", items: [{ title: "a" }] }] })],
@@ -167,6 +183,15 @@ describe("exports from other apps", () => {
     await says("Notes in Markdown, 2 notes");
     await says("Make the folder a workspace");
     await vi.waitFor(() => expect(rows.value.map((r) => r.words?.places[0]?.id)).toEqual(["hand", "workspace"]));
+  });
+  it("one file in a folder shows the way to its app, as the others do, and no offer about the folder", async () => {
+    openBringIn({ folders: [{ name: "Moving", inside: async () => [TRELLO(), file("home.ics", ics)].map((f) => ({ file: f, path: `Moving/${f.name}` })) }] });
+    await says("home.ics");
+    const links = [...document.querySelectorAll(".bi-row")].map((row) => [...row.querySelectorAll(".bi-acts button")].map((b) => b.textContent));
+    expect(links).toEqual([["Continue in Board"], ["Continue in Schedule"]]);
+    expect(text()).not.toContain("a workspace");
+    document.querySelector<HTMLButtonElement>(".bi-row .bi-acts button")?.click();
+    await vi.waitFor(() => expect(carry.handToApp).toHaveBeenCalledExactlyOnceWith("board", expect.any(Array)));
   });
   it("gives a pile of files a row for each thing, not for each file", async () => {
     openBringIn({ files: Array.from({ length: 60 }, (_, i) => file(`${i}.md`, "x")) });
@@ -190,6 +215,13 @@ describe("exports from other apps", () => {
     press("Continue in Settings");
     await vi.waitFor(() => expect(broughtBackup.value?.name).toBe("mini-backup-2026-12-24.minibackup"));
     expect(bringInOpen.value).toBe(false);
+    broughtBackup.value = null;
+  });
+  it("takes a backup out of a chosen folder to Settings", async () => {
+    openBringIn({ folders: [{ name: "Old computer", inside: async () => [{ file: file("mine.minibackup", "MINIBACKUP"), path: "Old computer/mine.minibackup" }] }] });
+    await says("Backup of Mini");
+    press("Continue in Settings");
+    await vi.waitFor(() => expect(broughtBackup.value?.name).toBe("mine.minibackup"));
     broughtBackup.value = null;
   });
 });

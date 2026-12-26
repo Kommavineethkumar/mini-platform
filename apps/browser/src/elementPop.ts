@@ -18,7 +18,7 @@ import { tabs } from "./state";
 import { wv, type WebviewEvent } from "./webview";
 import { openBrowserView } from "./mini";
 import { isWebUrl } from "./core/url";
-import { elementView, ID_PATH_STEP, MAX_SELECTOR, validSelector } from "./elementView";
+import { elementView, validSelector } from "./elementView";
 
 // The picker's own tests reach the shared pieces through this module.
 export { elementView, MAX_SELECTOR, validSelector } from "./elementView";

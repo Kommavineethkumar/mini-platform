@@ -2,10 +2,12 @@
 // passages and the person's own words. Pressing one opens its PDF at the passage. Ticking some, or all that were found, sends
 // them on as one set; a project's list also goes whole, as one note or copied. What it lists and picks is useAllStudies.ts; what it sends, share.ts.
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
-import { Button, Checkbox, Field, MenuItem, MenuSep } from "@mini/kit";
+import { Button, Checkbox, MenuItem, MenuSep } from "@mini/kit";
 import { SEND_TO } from "@mini/sdk/sendTo";
+import { START_TABLE } from "@mini/sdk/readingTable";
 import { focusLost } from "../keepFocus";
 import { onRowKey } from "../labs/PanelShell";
+import { SearchField } from "../SearchField";
 import { pickKey, type PdfExcerpts } from "./library";
 import type { Excerpt } from "./model";
 import { MoreMenu } from "./MoreMenu";
@@ -36,7 +38,7 @@ export function AllExcerpts({ all }: { all: AllApi }) {
   const groups = all.found.map((d) => { const rows = d.excerpts.slice(0, Math.max(0, room)); room -= rows.length; return { d, rows }; }).filter((g) => g.rows.length > 0);
   return (
     <>
-      <Field icon="search" ariaLabel="Search your excerpts" placeholder="Search excerpts and your words" value={all.query} onInput={all.setQuery} />
+      <SearchField label="Search your excerpts" placeholder="Search excerpts and your words" value={all.query} onInput={all.setQuery} />
       <p class="study-found" role="status">{all.query.trim() ? (total ? `${excerptWords(total)} found` : "No excerpt has these words.") : ""}</p>
       <div ref={box} style={{ display: "contents" }}>{groups.map(({ d, rows }) => <PdfGroup key={d.path} d={d} rows={rows} all={all} />)}</div>
       {total > most && <Button size="sm" onClick={(e) => { if (e.currentTarget === document.activeElement) next.current = most; setShown({ query: all.query, rows: most + ROWS_SHOWN }); }}>Show {Math.min(ROWS_SHOWN, total - most)} more</Button>}
@@ -92,9 +94,11 @@ export function AllFoot({ all, share }: { all: AllApi; share: ShareApi }) {
         <MoreMenu label="More for the selected excerpts" up>{(close) => <>
           <MenuItem icon="agent" onClick={() => { close(); share.ask(docs()); }}>Ask the Agent about these</MenuItem>
           <MenuItem icon="grid" onClick={() => { close(); share.toBoard(docs()); }}>Put on a board</MenuItem>
+          {share.table && all.chosen.length > 1 && <MenuItem icon="layers" onClick={() => { close(); share.table?.(docs()); }}>{START_TABLE}</MenuItem>}
           {share.session && <MenuItem icon="users" onClick={() => { close(); share.session?.(docs()); }}>Talk about these in a session</MenuItem>}
           <MenuItem icon="copy" onClick={() => { close(); share.copy(docs()); }}>Copy excerpts</MenuItem>
           <MenuItem icon="download" onClick={() => { close(); share.save(docs()); }}>Save as a file</MenuItem>
+          <MenuItem icon="columns" onClick={() => { close(); share.saveTable(docs()); }}>Save as a CSV file</MenuItem>
           <MenuItem icon="send" onClick={() => { close(); share.send(docs()); }}>{SEND_TO}</MenuItem>
           <MenuSep />
           {rest && <MenuItem icon="check" onClick={() => { close(); all.pick(found, true); }}>{selectAll}</MenuItem>}

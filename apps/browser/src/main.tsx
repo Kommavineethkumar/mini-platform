@@ -1,5 +1,6 @@
 import { render } from "preact";
 import "@mini/kit";
+import "@mini/kit/src/parts/homeApp.css";
 import "./ui/styles.css";
 import "./ui/touch.css";
 import { registerAgentActions } from "./agent";
@@ -45,7 +46,8 @@ import { startPageLinks } from "./pageLinks";
 import { watchPremended } from "./premended";
 import { watchClosedTabs } from "./closedTabsLab";
 import { watchSiteCards } from "./siteCards";
-import { piecesLabOn, watchPieces } from "./pieces/piecesLab";
+import { watchOpenLinks } from "./groupBack";
+import { watchPieces } from "./pieces/piecesLab";
 import { gravityOn, watchGravity } from "./gravity";
 import { watchPlaceMarks } from "./placeMarks";
 import { watchProjectTabs } from "./projectTabs";
@@ -56,6 +58,8 @@ import { watchSitesWait } from "./sitesWait";
 import { createLinkNotice } from "./linkNotice";
 import { watchKinPage } from "./kinPage";
 import { registerPageChecks } from "./pagecheck/actions";
+import { startSites } from "./sites/link";
+import { startLooks } from "./sites/looksLink";
 import { watchNotices } from "./noticesLab";
 
 // The shell says whether Pre-mended is on (premended.ts) right after the handshake, before the view loads: listen first.
@@ -64,6 +68,8 @@ watchPremended(mini);
 watchClosedTabs(mini);
 // And for Live cards for websites (siteCards.ts): until the shell says it is on, no page is read for a card.
 watchSiteCards(mini);
+// Open links together (groupBack.ts): until the shell says it is on, a group offers no way back.
+watchOpenLinks(mini);
 // And for Live pieces (pieces/pieces.ts): until the shell says it is on, no piece is offered or opened.
 watchPieces(mini);
 // Sites that wait while you focus (sitesWait.ts): the switch, and the word that Focus's block changed.
@@ -154,6 +160,8 @@ async function start() {
     ]);
     registerAgentActions();
     registerPageChecks();
+    startSites();
+    startLooks();
     render(<Main say={linkNotice.say} />, root);
     watchSeams();
     placeSeams();

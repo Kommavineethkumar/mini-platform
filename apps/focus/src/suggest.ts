@@ -22,14 +22,9 @@ export function planSuggestions(answer: unknown, now: number, timeOf: (ms: numbe
   }).sort((a, b) => a.at - b.at).map(({ title, why }) => ({ title, why }));
 }
 
-/** What a new Board starts with (apps/teamboard/src/personal.ts `seedState`): cards about Mini, not the person's work. */
-const STARTERS: ReadonlySet<string> = new Set(["Explore the files in this workspace", "Hand a task to the Agent", "Draft a note or blueprint for your next idea"]);
-
-/** The open tasks of the Board, in the order Focus offers them, without the ones a new board came with. */
+/** The open tasks of the Board, in the order Focus offers them. */
 export function boardSuggestions(answer: unknown, now: number, personal: boolean): Suggestion[] {
-  const r = rec(answer);
-  const own = r && Array.isArray(r.tasks) ? { ...r, tasks: r.tasks.filter((t) => !STARTERS.has(str(rec(t)?.title))) } : answer;
-  return (offeredTasks(own, now, personal) ?? []).map((task) => ({ title: cleanTitle(task.title), why: task.due ? dueWords(task.due, now) : "On your Board", task }));
+  return (offeredTasks(answer, now, personal) ?? []).map((task) => ({ title: cleanTitle(task.title), why: task.due ? dueWords(task.due, now) : "On your Board", task }));
 }
 
 /** The first few, each title once: today's plan leads, since the person has already chosen it. */

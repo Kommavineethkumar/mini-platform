@@ -1,7 +1,8 @@
 // Chats in and out: the ones a person had with ChatGPT or Claude, from the file those services give them, and all chats here as a
 // ZIP. The file is read twice, once to show what is in it and once for the chats that were ticked, so a long history is never
 // held in memory. Nothing is sent anywhere and nothing from the file is run.
-import { BringFiles } from "@mini/bring/drop";
+import { useGiven } from "@mini/bring/brought";
+import { BringFiles, type BroughtFile } from "@mini/bring/drop";
 import { saveZip } from "@mini/bring/save";
 import { dayStamp, refusalWords } from "@mini/bring/text";
 import { BusyButton, Button, Checkbox, Dialog, ErrorNote, Icon, LinkButton, ProgressLine } from "@mini/kit";
@@ -42,7 +43,7 @@ async function undoImport(c: Controller, id: string, tell?: (done: number) => vo
 
 type Work = { what: string; done: number; of: number };
 
-export function ImportChatsDialog({ c, onClose }: { c: Controller; onClose: () => void }) {
+export function ImportChatsDialog({ c, brought, onClose }: { c: Controller; /** What the person brought into Mini for this window. */ brought?: BroughtFile[] | undefined; onClose: () => void }) {
   const [files, setFiles] = useState<File[]>([]);
   const [found, setFound] = useState<ScannedFile>();
   const [here, setHere] = useState<Here>();
@@ -76,6 +77,8 @@ export function ImportChatsDialog({ c, onClose }: { c: Controller; onClose: () =
       if (mine === asked.current) setWork(undefined);
     }
   }
+
+  useGiven(brought, (given) => choose(given.map((x) => x.file)));
 
   async function add(): Promise<void> {
     const of = picked.size, now = Date.now();
@@ -135,23 +138,26 @@ export function ImportChatsDialog({ c, onClose }: { c: Controller; onClose: () =
     : size > IMPORT_BYTES_MAX ? "That is more than one import can hold. Untick some and bring those in afterwards." : "";
   const known = (found?.chats.length ?? 0) - fresh.length;
   const busy = !!work;
+  const inFile = !found ? "" : fresh.length ? `${chatsWord(fresh.length)} you can add from ${fromWords([...new Set(fresh.map((x) => x.from))])}` : found.chats.length ? "Every chat in this file is here already." : "Nothing was said in the chats in this file.";
   return (
     <Dialog title="Import or export chats" width={520} onClose={busy && work.of ? undefined : onClose} footer={<>
       <Button disabled={busy && work.of > 0} onClick={onClose}>{found && !fresh.length ? "Close" : "Cancel"}</Button>
       {found && fresh.length > 0 && <BusyButton kind="primary" busy={work?.what === "Adding"} busyLabel="Adding…" disabled={!picked.size || !!over || busy} onClick={() => void add()}>{picked.size ? `Add ${chatsWord(picked.size)}` : "Add chats"}</BusyButton>}
     </>}>
       <div class="ag-imp">
+        {/* Always here: a line that comes with its words in it is not read out. */}
+        <span class="sr-only" role="status">{work ? "" : inFile}</span>
         <BringFiles label="ChatGPT or Claude export" accept=".zip,.json,application/zip,application/json" multiple disabled={busy} fileNames={files.map((f) => f.name)} buttonLabel={files.length ? "Choose another file" : "Choose file"}
           hint={files.length ? undefined : "The ZIP that ChatGPT or Claude made when you asked to export your data, or one from Mini. It is read on this device and sent nowhere."}
           onFiles={(f) => void choose(f.map((x) => x.file))} />
         <ErrorNote error={error} />
         {work && <div class="ag-imp-work" role="status"><span>{work.of ? `${work.what}, ${num(work.done)} of ${num(work.of)}` : work.what}</span><ProgressLine label={work.what} {...(work.of ? { value: work.done / work.of } : {})} /></div>}
         {found && !work && <>
-          <p role="status"><b>{fresh.length ? `${chatsWord(fresh.length)} you can add from ${fromWords([...new Set(fresh.map((x) => x.from))])}` : found.chats.length ? "Every chat in this file is here already." : "Nothing was said in the chats in this file."}</b></p>
+          <p><b>{inFile}</b></p>
           {fresh.length > 0 && <Pick chats={fresh} picked={picked} onPick={setPicked} />}
           {over && <p class="ag-imp-over" role="alert">{over}</p>}
           <ul class="ag-imp-notes">
-            {fresh.length > 0 && <li>Like every chat, each one is deleted 30 days after you last used it, or when you chose in Settings, Privacy. Today counts as used.</li>}
+            {fresh.length > 0 && <li>Like every chat, each one is deleted 30 days after you last used it, or when you chose in Settings › Privacy and security. Today counts as used.</li>}
             {known > 0 && fresh.length > 0 && <li>{`${chatsWord(known)} ${known === 1 ? "is" : "are"} here already.`}</li>}
             {fresh.length > 0 && <li>What was said comes along. Pictures, files, voice, steps of tools and other versions of a message do not.</li>}
             {found.shortened > 0 && <li>{`${chatsWord(found.shortened)} ${found.shortened === 1 ? "is" : "are"} very long, so only the newer part comes along.`}</li>}
@@ -191,14 +197,16 @@ function Pick({ chats, picked, onPick }: { chats: readonly FoundChat[]; picked: 
   const row = (x: FoundChat) => (
     <li key={x.key} class="ag-imp-chat"><Checkbox checked={picked.has(x.key)} onChange={(on) => set([x], on)} label={<span dir="auto">{x.title}</span>} sub={`${dayOf(x.lastAt)}, ${x.count === 1 ? "1 message" : `${num(x.count)} messages`}`} /></li>
   );
+  const none = `No chat is named “${q.trim()}”.`;
   const ticked = count(hits), allOn = ticked === hits.length && hits.length > 0;
   return (
     <div class="ag-imp-pick">
       <input class="inp" type="search" aria-label="Search the chats in this file" placeholder="Search the names" value={q} onInput={(e) => setQ(e.currentTarget.value)} />
+      <span class="sr-only" role="status">{!query ? "" : hits.length ? `${chatsWord(hits.length)} found` : none}</span>
       {hits.length > 0 && <div class="ag-imp-all"><Checkbox checked={allOn} onChange={(on) => set(hits, on)} label={query ? `Select these ${chatsWord(hits.length)}` : "Select all"} /><span class="muted" role="status">{`${num(ticked)} of ${num(hits.length)} selected`}</span></div>}
       <div class="ag-imp-list">
         {query ? (
-          hits.length ? <ul>{hits.slice(0, SHOWN).map(row)}</ul> : <p class="muted">{`No chat is named “${q.trim()}”.`}</p>
+          hits.length ? <ul>{hits.slice(0, SHOWN).map(row)}</ul> : <p class="muted">{none}</p>
         ) : months.map(([month, of]) => {
           const n = count(of), isOpen = open.has(month);
           return (

@@ -11,7 +11,7 @@ form > .taken-note { grid-column: 1 / -1; margin: 0; }
 /* Free time: a dashed slot as wide as a row, pressed to plan there. */
 .free-gap {
   display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-1) var(--sp-3);
-  width: 100%; margin: var(--sp-1) 0; padding: var(--sp-15) var(--sp-2); text-align: left; white-space: normal;
+  width: calc(100% + 2 * var(--sp-2)); margin: var(--sp-1) calc(-1 * var(--sp-2)); padding: var(--sp-15) var(--sp-2); text-align: left; white-space: normal;
   border: 1px dashed var(--hair3); border-radius: var(--r-md); background: transparent; box-shadow: none; color: var(--muted); font-weight: var(--fw-regular); font-variant-numeric: tabular-nums;
 }
 .free-gap:hover:not(:disabled) { color: var(--ink); box-shadow: none; }

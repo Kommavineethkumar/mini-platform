@@ -186,6 +186,7 @@ describe("The thread pane in the chat", () => {
     const scroller = await threadChat();
     const height = { v: 2000 };
     measured(scroller, height);
+    scroller.dispatchEvent(new Event("wheel", { bubbles: true }));
     scroller.scrollTop = 100;
     await act(async () => { scroller.dispatchEvent(new Event("scroll")); });
     height.v = 2400;

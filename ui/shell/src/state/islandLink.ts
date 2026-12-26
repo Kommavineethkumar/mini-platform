@@ -130,8 +130,9 @@ export class LinkBroker {
   hello(frame: BrokerFrame, msg: Extract<LinkIn, { type: "link.hello" }>) {
     if (!this.declared(frame.appId, msg.link, msg.role)) { frame.post({ type: "link.status", link: msg.link, state: "down", reason: "refused" }); return; }
     const k = key(frame.frameId, msg.link, msg.role);
-    const prev = this.regs.get(k);
-    prev?.cancelRetry?.();
+    // The same frame again: its app was loaded anew (updated, or reloaded), and knows nothing of who was on the other side. The old
+    // side ends first, so that a provider is asked to open again and is told that a consumer it had is gone.
+    this.remove(k, "stopped");
     this.silent.delete(k);
     const reg: Reg = { frameId: frame.frameId, appId: frame.appId, link: msg.link, role: msg.role, lastSeen: this.env.now(), buckets: { t: this.env.now(), pub: 0, sig: 0, calls: 0 } };
     if (msg.role === "provider") { reg.version = msg.version; reg.features = msg.features; }
@@ -159,7 +160,7 @@ export class LinkBroker {
   appsChanged() {
     for (const [k, r] of [...this.regs]) {
       const app = this.env.apps().find((a) => a.id === r.appId);
-      if (!app || !app.enabled) this.remove(k, "disabled");
+      if (!app?.enabled) this.remove(k, "disabled");
     }
     this.reconcile();
     this.onChange();
@@ -259,7 +260,7 @@ export class LinkBroker {
     // try again later (a provider that was still starting, a hiccup); the delay grows and stops at the last step
     const n = c.attempts ?? 0;
     c.attempts = n + 1;
-    const delay = this.o.retryMs[Math.min(n, this.o.retryMs.length - 1)]!;
+    const delay = this.o.retryMs[Math.min(n, this.o.retryMs.length - 1)];
     c.cancelRetry = this.env.after(delay, () => { c.cancelRetry = undefined; if (this.regs.get(key(c.frameId, c.link, "consumer")) === c && c.state === "down") this.reconcile(); });
   }
 
@@ -307,7 +308,7 @@ export class LinkBroker {
   async call(frameId: string, msg: Extract<LinkIn, { type: "link.call" }>) {
     const c = this.regs.get(key(frameId, msg.link, "consumer"));
     const reply = (m: Record<string, unknown>) => this.env.frame(frameId)?.post({ type: "link.result", re: msg.id, ...m });
-    if (!c || c.state !== "up" || !c.bound) return reply({ ok: false, error: { code: "not_found", message: `${msg.link} is not available.` } });
+    if (c?.state !== "up" || !c.bound) return reply({ ok: false, error: { code: "not_found", message: `${msg.link} is not available.` } });
     c.lastSeen = this.env.now();
     if (!this.allow(c, "calls")) return reply({ ok: false, error: { code: "conflict", message: "Too many calls." } });
     const pf = c.bound.frameId ? this.env.frame(c.bound.frameId) : undefined;

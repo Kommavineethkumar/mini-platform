@@ -124,6 +124,14 @@ it("does not repeat an occurrence delete or close a replacement dialog after a l
   expect(button("Create event")).toBeTruthy();
 });
 
+it("says a full disk once, without sending the person to look for an event that cannot be there", async () => {
+  await show({ onSave: vi.fn(async () => { throw new Error("Mini could not save because the disk is full. Free some space and try again."); }), onClose: vi.fn() });
+  await act(async () => { button("Create event").click(); });
+  expect(root.textContent).toContain("Free some space and try again.");
+  expect(root.textContent).not.toContain("Check the schedule");
+  expect(title().value).toBe("Fixture session");
+});
+
 it("keeps the original event and audience when its reply cannot be confirmed", async () => {
   const save = gate();
   const onSave = vi.fn(() => save.pending);
@@ -448,6 +456,14 @@ it("asks which pages first and opens nothing, leaving Cancel and Save alone", as
   expect(onClose).not.toHaveBeenCalled();
 });
 
+it("says the links open together while the lab is on, and keeps its words for one link", async () => {
+  const label = () => document.querySelector<HTMLButtonElement>("button .i-link, button svg")?.closest("form, [role=dialog]")?.textContent ?? "";
+  await show({ ...withNotes(LINKS), linksTogether: true, openLinks: vi.fn<OpenLinks>(async () => done()) });
+  expect(label()).toMatch(/Open \d links together/);
+  await show({ ...withNotes("See https://agenda.example.com/a"), linksTogether: true, openLinks: vi.fn<OpenLinks>(async () => done()) }, "one");
+  expect(label()).toContain("Open 1 link in a new group");
+});
+
 it("says \"this page\" for one link, names every host, and cuts a very long host from the front", async () => {
   await show({ ...withNotes("See https://agenda.example.com/a"), openLinks: vi.fn<OpenLinks>(async () => done()) });
   await pressLinks();
@@ -768,5 +784,16 @@ it("puts the contact picked in Mini's own list after the names typed, and offers
     await act(() => say({ name: "contact.pick.may", args: { on: false } }));
     if (real) Object.defineProperty(window, "parent", real);
     off();
+  }
+});
+
+it("saves with Enter from the date, the times and the link, and leaves People alone", async () => {
+  for (const [field, saves] of [["date", 1], ["start", 1], ["end", 1], ["link", 1], ["people", 0]] as const) {
+    const onSave = vi.fn(async () => {});
+    await show({ mode: "edit", initial: { ...newDraft(new Date(2030, 2, 9, 10).getTime()), title: "Review", people: "Asha", link: "https://example.test/room" }, onSave }, field);
+    const input = root.querySelector<HTMLInputElement>(`input[name="schedule-${field}"]`);
+    if (!input) throw new Error(`Missing ${field}`);
+    await act(() => { input.focus(); input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); });
+    expect(onSave, field).toHaveBeenCalledTimes(saves);
   }
 });

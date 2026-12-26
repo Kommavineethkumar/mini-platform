@@ -827,7 +827,7 @@ fn agent_may(r: &ApprovalRequest, app_id: &str) -> MiniResult<()> {
 /// (two surfaces rewriting one send would each show a send the other changed).
 fn person_may(r: &ApprovalRequest) -> MiniResult<()> {
     if r.routed_to != "user" {
-        return Err(MiniError::forbidden("An admin of your organization decides this request.").with_detail(json!({ "reason": "routed" })));
+        return Err(MiniError::forbidden("An admin of your organisation decides this request.").with_detail(json!({ "reason": "routed" })));
     }
     if is_mini_agent(&r.actor) {
         return Err(MiniError::forbidden("Mini's Agent shows this send on its own card. Swap the address there.").with_detail(json!({ "reason": "agent_card" })));
@@ -989,10 +989,11 @@ fn rebuild_card(state: &HostState, r: &mut ApprovalRequest, ctx: &Context, app: 
     let agent_id = crate::card::of(r).and_then(|c| c.agent_id);
     let own = crate::card::own_of(state, ctx);
     let asker = crate::app_words::asker(state, &r.actor);
+    let private = r.detail.get("private").and_then(|v| mini_contract::card::PrivateNote::parse(v).ok());
     if let Some(m) = r.detail.as_object_mut() {
         m.remove("card");
     }
-    crate::card::attach(r, &crate::card::CardInputs { app: Some(app), def: Some(def), asker: Some(&asker), stain: Some(stain), own: Some(&own), agent_id, known: None });
+    crate::card::attach(r, &crate::card::CardInputs { app: Some(app), def: Some(def), asker: Some(&asker), stain: Some(stain), private: private.as_ref(), own: Some(&own), agent_id, known: None });
 }
 
 /// `actions.invoke/unswap` `{ request }` (TRUST-HOST.md, Stain): Undo on the Agent's card for the swaps the person made on a
@@ -1298,13 +1299,19 @@ pub fn created(state: &HostState, line_id: &str, action: &str, r: &ApprovalReque
         r.app_id.as_deref(),
         "trust.created",
         Some(action),
-        format!("Always allowed: {}", r.summary),
+        format!("Permission given: {}", r.summary),
         "ok",
         json!({ "line": line_id, "createdFrom": { "requestId": r.id, "via": via } }),
         None,
         None,
     );
     state.emit(Event::new("trust.changed", json!({ "line": line_id })));
+}
+
+/// The action of the request a grant was made from, while both are still known.
+pub(crate) fn action_of_grant(state: &HostState, grant_id: &str) -> Option<String> {
+    let from: RuleOrigin = serde_json::from_value(state.store.kv_get(FROM_NS, &format!("grant:{grant_id}")).ok()??).ok()?;
+    state.store.request_get(&from.request_id?).ok()??.action
 }
 
 /// A rule reached its end: delete it, keep a tombstone and log `trust.expired`. Nothing is logged if another caller
@@ -1475,7 +1482,7 @@ pub(crate) fn revoke_when(state: &HostState, line_id: &str, when: crate::harness
         "rule" => {
             let rule = state.store.rule_get(id)?.ok_or_else(|| MiniError::not_found("No such line."))?;
             if rule.source != "local" {
-                return Err(MiniError::forbidden("This line comes from your organization and cannot be struck here."));
+                return Err(MiniError::forbidden("This line comes from your organisation and cannot be struck here."));
             }
             let mut line = line_from_rule(state, &rule, now);
             line.leash = crate::leash::meta_for(state, &rule, &line, now);
@@ -1506,6 +1513,7 @@ pub(crate) fn revoke_when(state: &HostState, line_id: &str, when: crate::harness
             line.revoked_at = Some(now);
             state.store.kv_set(REVOKED_NS, &line.id, &json!({ "line": line, "grant": grant, "revokedAt": now, "until": now + TOMBSTONE_MS }))?;
             state.store.grant_delete(id)?;
+            crate::apps::access_taken(state, &grant.app_id, &grant.capability)?;
             line
         }
         _ => {
@@ -1919,7 +1927,7 @@ fn plan_renew(state: &HostState, line_id: &str, b: &RenewBody, now: i64) -> Mini
         }
     };
     if rule.source != "local" {
-        return Err(MiniError::forbidden("This line comes from your organization and cannot be renewed here."));
+        return Err(MiniError::forbidden("This line comes from your organisation and cannot be renewed here."));
     }
     if rule.decision != RuleDecision::Allow || !matches!(rule.actor_kind.as_str(), "agent" | "external") {
         return Err(renew_refusal(ErrorCode::InvalidInput, "Only a yes for the agent or for external agents can be renewed.", "not_renewable"));
@@ -2333,7 +2341,7 @@ mod tests {
             .app_upsert(&mini_contract::InstalledApp {
                 id: "dev.test.notes".into(),
                 version: "1.0.0".into(),
-                manifest,
+                manifest: manifest.into(),
                 scope: mini_contract::Scope { kind: mini_contract::ScopeKind::User, id: None },
                 enabled: true,
                 required: false,

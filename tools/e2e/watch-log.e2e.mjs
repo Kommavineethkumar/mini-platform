@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { appendFileSync, existsSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { check, done, setup, snap } from "./lib.mjs";
+import { browserMenuRow, check, done, setup, snap } from "./lib.mjs";
 
 const t = await setup();
 const COLUMNS = ["Time", "Value", "Page"], PAGE = "https://fx.example/usd-inr";
@@ -91,5 +91,32 @@ try {
     await snap(page, "watch-log-notes");
     await page.close();
   });
+
+  await check("a table in a workspace without a folder asks for one, and the log starts by itself when it is made", async () => {
+    const api = async (method, path, body) => { const r = await fetch(`${t.host.url}/api/v1${path}`, { method, headers: { Authorization: `Bearer ${t.host.shellToken}`, "content-type": "application/json" }, body: JSON.stringify(body) }); assert.ok(r.ok, `${path} ${r.status}`); return r.json().catch(() => null); };
+    const ws = await api("POST", "/local/workspaces", { name: "Money" });
+    await api("PUT", "/contexts/active", { workspace: ws.id });
+    const { page, frame } = await t.open("dev.mini.browser", { shell: "Browser", w: 1240, h: 760, fresh: true });
+    await run("browser.watch.create.v1", { url: PAGE, title: "Dollar to rupee", check: false });
+    // In Mini's own window the page's menu is in the band at the top, not in the Browser's view.
+    await page.getByRole("button", { name: "More", exact: true }).first().click();
+    await (await browserMenuRow(page, "Watched pages")).click();
+    await frame.locator(".wp-row").getByRole("button", { name: /^More for/ }).click();
+    await frame.getByRole("menuitem", { name: "Keep a log…" }).click();
+    const dialog = frame.getByRole("dialog", { name: "Dollar to rupee" });
+    await dialog.getByRole("button", { name: "Start a log" }).click();
+    await frame.getByRole("menuitem", { name: /New table/ }).click();
+    await dialog.getByText("This workspace has no folder to save in yet.").waitFor();
+    await snap(page, "watch-log-no-folder");
+    await dialog.getByRole("button", { name: "Set up a folder" }).click();
+    await page.getByRole("button", { name: "Make a folder for me" }).waitFor();
+    await snap(page, "watch-log-folder-sheet");
+    await page.getByRole("button", { name: "Make a folder for me" }).click();
+    await dialog.getByText(/Dollar to rupee\.csv/).waitFor({ timeout: 20000 });
+    await snap(page, "watch-log-folder-made");
+    assert.deepEqual((await run("tables.files.v1", {})).files.map((f) => f.name), ["Dollar to rupee.csv"]);
+    await page.close();
+  });
 } finally { await t.close(); }
-done(t.errors);
+// The shell asks for things that are not there yet (a picture, an app's setting), as in browser-watch.e2e.mjs.
+done(t.errors.filter((e) => !/status of 404/.test(e)));

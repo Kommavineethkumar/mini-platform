@@ -43,13 +43,20 @@ describe("a run", () => {
     expect(p.waits).toEqual([]);
     expect(recipeOffers(r.run)).toEqual([expect.objectContaining({ title: "My week in one note", when: "Every Friday at 17:00", params })]);
   });
-  it("has the two lookups from the start when there are many tools, and none of what saves or runs", async () => {
+  it("has the search from the start when there are many tools, the offer once a recipe is found, and none of what saves or runs", async () => {
     const many: ActionInfo[] = Array.from({ length: PROGRESSIVE_TOOL_THRESHOLD + 5 }, (_, i) => action(`notes.a${i}.v1`));
     const p = new FakePlatform({ actions: [...many, FIND, OFFER, CREATE], script, invoke });
     await runTurn(p, { text: ask, options: opts() });
-    const names = (p.requests[0]?.tools ?? []).map((t) => t.name);
-    expect(names).toEqual(expect.arrayContaining(["recipes__find__v1", "recipes__offer__v1"]));
-    expect(names).not.toContain("recipes__routine__create__v1");
+    const [first, second] = p.requests.map((r) => (r.tools ?? []).map((t) => t.name));
+    expect(first).toContain("recipes__find__v1");
+    expect(first).not.toContain("recipes__offer__v1");
+    expect(second).toContain("recipes__offer__v1");
+    // How an offer is made comes with the recipe that was found.
+    expect(p.requests[0]!.system).not.toContain("press Save there");
+    expect(JSON.stringify(p.requests[1]!.messages)).toContain("press Save there");
+    expect(p.requests[2]!.system).toBe(p.requests[0]!.system);
+    for (const r of p.requests) expect((r.tools ?? []).map((t) => t.name)).not.toContain("recipes__routine__create__v1");
+    expect(p.invocations.map((x) => x.action)).toEqual(["recipes.find.v1", "recipes.offer.v1"]);
   });
 });
 

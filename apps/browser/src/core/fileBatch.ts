@@ -100,7 +100,7 @@ export const WHY_LINE: Record<FailWhy, string> = {
   page: "The site showed a page instead of the file. You may need to sign in there again",
   shown: "The site only opens this file. In a private tab, open it and save it from there",
   gone: "The page changed before this file was reached",
-  blocked: "Your organization doesn't allow this download",
+  blocked: "Your organisation doesn't allow this download",
   failed: "The download stopped before it was complete",
 };
 

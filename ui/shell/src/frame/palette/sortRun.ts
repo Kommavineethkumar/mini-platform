@@ -5,6 +5,7 @@
 // Nothing is lost on the way: a part an app refuses is kept in Notes with the reason, and one that is moved is put in its new
 // place only after it was taken out of the old one, or put back when the new one refuses. What goes to Notes is one note for the
 // whole message, and each part of it can still be moved out by itself.
+import * as MINI from "@mini/types/appIds";
 import type { ActionInfo, InvokeResponse } from "@mini/types";
 import { signal, type Signal } from "@preact/signals";
 import { api, explain } from "../../api/client";
@@ -266,7 +267,7 @@ export function startSort(parts: readonly SortPart[], deps: SortDeps): SortSessi
 /** Reminders and the like have no page of their own to show one on. */
 const openOf = (appId: string, out: Record<string, unknown>): SortRow["open"] => {
   const params = madeParams(appId, out);
-  return appId === "dev.mini.platform" ? undefined : { appId, ...(params ? { params } : {}) };
+  return appId === MINI.platform ? undefined : { appId, ...(params ? { params } : {}) };
 };
 
 /** What the app itself says of it, where that is more than Mini knew: the amount in the app's currency and the day it counted. */

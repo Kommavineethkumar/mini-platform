@@ -2,7 +2,7 @@
   "schema": "mini.app/v1",
   "id": "dev.mini.keepintouch",
   "name": "Keep in touch",
-  "version": "0.9.0",
+  "version": "0.11.0",
   "publisher": {
     "id": "mini",
     "name": "Mini"
@@ -239,7 +239,7 @@
     {
       "id": "keepintouch.people.search.v1",
       "title": "Find people",
-      "description": "Finds people the person keeps in touch with by name, circle, how they know them, or a word in their notes, gift ideas and promises. With no query it lists everyone by name. Use this to find who the person means, or “who is moving in March?”. Phone numbers, email addresses and street addresses are left out; to get them for one person, use keepintouch.person.get.v1 with contact: true.",
+      "description": "Finds people the person keeps in touch with by name, circle, how they know them, or a word in their notes, gift ideas, promises and what was said in a talk. With no query it lists everyone by name. Use this to find who the person means, or “who is moving in March?”. Phone numbers, email addresses and street addresses are left out; to get them for one person, use keepintouch.person.get.v1 with contact: true.",
       "input": {
         "type": "object",
         "properties": {
@@ -985,6 +985,7 @@
       "output": {
         "type": "object",
         "properties": {
+          "already": {"type": "boolean", "description": "It was there already, so nothing was added. undo is null then."},
           "person": {
             "type": "object",
             "properties": {
@@ -1050,7 +1051,7 @@
             ]
           },
           "undo": {
-            "type": "object",
+            "type": ["object", "null"],
             "description": "How to take this change back: one of this app's own actions and its input, with what it does in a line.",
             "properties": {
               "action": {
@@ -1113,6 +1114,7 @@
       "output": {
         "type": "object",
         "properties": {
+          "already": {"type": "boolean", "description": "It was there already, so nothing was added. undo is null then."},
           "person": {
             "type": "object",
             "properties": {
@@ -1178,7 +1180,7 @@
             ]
           },
           "undo": {
-            "type": "object",
+            "type": ["object", "null"],
             "description": "How to take this change back: one of this app's own actions and its input, with what it does in a line.",
             "properties": {
               "action": {
@@ -1809,6 +1811,7 @@
       "output": {
         "type": "object",
         "properties": {
+          "already": {"type": "boolean", "description": "It was there already, so nothing was added. undo is null then."},
           "person": {
             "type": "object",
             "properties": {
@@ -1874,7 +1877,7 @@
             ]
           },
           "undo": {
-            "type": "object",
+            "type": ["object", "null"],
             "description": "How to take this change back: one of this app's own actions and its input, with what it does in a line.",
             "properties": {
               "action": {
@@ -2305,6 +2308,10 @@
           "change": {
             "type": "string",
             "description": "The change's id"
+          },
+          "again": {
+            "type": "boolean",
+            "description": "Make the change again after it was taken back. Only as the undo of that take-back gives it"
           }
         },
         "required": [
@@ -2378,6 +2385,26 @@
               "name",
               "talkedToday"
             ]
+          },
+          "undo": {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ],
+            "description": "How to take this back: run this action with this input"
           }
         },
         "required": [
@@ -3337,9 +3364,160 @@
       "handler": "worker"
     },
     {
+      "id": "keepintouch.reminder.set.v1",
+      "title": "Turn the morning reminder for birthdays and promises on or off",
+      "description": "Turns Keep in touch's own morning reminder on or off, and sets its time. It says, without names, when a birthday, another date or a promise is near, and on Mondays, if they want, how many people to say hello to. Use this when the person asks to be told each morning about birthdays or people to talk to. For one reminder at a time they name, use platform.reminder.set.v1. Works only while Mini is open.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "on": {
+            "type": "boolean",
+            "title": "On",
+            "description": "True turns the reminder on, false turns it off."
+          },
+          "time": {
+            "type": "string",
+            "title": "Time",
+            "description": "When, on a 24-hour clock (HH:MM), like 09:00. Left out, it stays as it was; 09:00 at first."
+          },
+          "mondays": {
+            "type": "boolean",
+            "title": "Also on Mondays",
+            "description": "True: on Mondays it also says how many people they have not talked to in a while. Left out, this stays as it was."
+          }
+        },
+        "required": [
+          "on"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "on": {
+            "type": "boolean"
+          },
+          "time": {
+            "type": "string",
+            "description": "HH:MM, on a 24-hour clock"
+          },
+          "mondays": {
+            "type": "boolean"
+          },
+          "message": {
+            "type": "string"
+          },
+          "undo": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "How to take this change back: one of this app's own actions and its input, with what it does in a line.",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ]
+          }
+        },
+        "required": [
+          "on",
+          "time",
+          "message"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "ui",
+      "view": "main",
+      "preview": {
+        "kind": "text",
+        "template": "Turns Keep in touch's morning reminder on or off, or changes its time"
+      }
+    },
+    {
+      "id": "keepintouch.linked.items.v1",
+      "title": "Name people for a link",
+      "description": "For links between items of different apps: what the people with these keys are called and when they last talked, or whom a few words find. Never a note, a gift idea, a promise or how to reach someone. Only Mini's own linking asks this. To find out more, use keepintouch.person.get.v1.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "keys": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "type": "string",
+              "maxLength": 120
+            },
+            "description": "The items to name, by their keys. One that is gone, or that the caller may not see, is left out of the answer."
+          },
+          "query": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "In place of keys: words of the item's name."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 20,
+            "description": "With query: the most to answer. 8 when left out."
+          },
+          "unattended": {
+            "type": "boolean",
+            "description": "Filled in by the Agent for a run that nobody is in. Leave it out."
+          }
+        },
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "kind": {
+                  "type": "string"
+                },
+                "detail": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "key",
+                "title",
+                "kind"
+              ]
+            }
+          }
+        },
+        "required": [
+          "items"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
       "id": "keepintouch.remind.v1",
-      "title": "Send the morning reminder",
-      "description": "Scheduled once a day while the person has the morning reminder on: tells them, without names, that a birthday or another date is today or tomorrow and, on Mondays if they want it, how many people to say hello to. Only Keep in touch itself can run it.",
+      "title": "For Mini's own timer: send the morning reminder",
+      "description": "For Mini's own timer: runs once a day while the person has the morning reminder on. Tells the person, without names, that a birthday or another date is today or tomorrow and, on Mondays if they want it, how many people to say hello to. Only Keep in touch itself can run it. To remind the person each morning, use keepintouch.reminder.set.v1.",
       "input": {
         "type": "object",
         "properties": {}
@@ -3378,8 +3556,8 @@
     },
     {
       "id": "keepintouch.launcher.find.v1",
-      "title": "Find a person in the launcher",
-      "description": "People as a screen of Mini's launcher. To find someone, use keepintouch.people.search.v1. Phone numbers and email addresses are only on it for the person themselves.",
+      "title": "Find a person in the command bar",
+      "description": "People as a screen of Mini's command bar. To find someone, use keepintouch.people.search.v1. Phone numbers and email addresses are only on it for the person themselves.",
       "input": {
         "type": "object",
         "properties": {
@@ -3561,6 +3739,10 @@
     }
   ],
   "provides": [
+    {
+      "id": "linked.items",
+      "version": "1.0.0"
+    },
     {
       "id": "dates.items",
       "version": "1.0.0"

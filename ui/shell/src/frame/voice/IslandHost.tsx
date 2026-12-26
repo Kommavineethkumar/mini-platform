@@ -13,7 +13,7 @@ import { frameById, post, tapFrameMessages, waitReady } from "../bridge";
 import { micActive, micBridge } from "../micRuntime";
 import { api } from "../../api/client";
 import { appById, apps, hooks, islandEntries, paletteOpen, sidebarMode, sidebarWidth, toast, winH, winW } from "../../state/store";
-import { ISLAND_ID, VOICE_ID, VOICE_ISLAND_ID, takeoverApp, voiceCommandApp, voiceSessionApp, type TakeoverMode } from "../../state/island";
+import { ISLAND_ID, VOICE_ID, VOICE_ISLAND_ID, takeoverApp, voiceCommandApp, voiceSessionApp } from "../../state/island";
 import { occlude, postDesktop, whenOcclusionReady } from "../../state/occlusion";
 import { activityNow, activityState, buildPresented, routeAct } from "../../state/islandActivities";
 import { audienceContext } from "../../state/audience";
@@ -23,11 +23,12 @@ import { presenter, wireIsland } from "../../state/islandWire";
 import { criticallyDamped, sampleCurve } from "./curve";
 import { barClip, clipPath, dockRect, geometry, LIQUID_FLOAT, stageClip, type Geometry } from "./geometry";
 import { ModeController, type Box, type ModeEnv, type PlayHandle } from "./modeController";
-import { isDown, isUp, nativeAccelerator, readShortcut, shortcutLabel } from "./shortcut";
-import { dock, firstTimeHere, globalShortcut, ISLAND_ITEM_ID, markRegistered, NO_SYSTEM_KEYS_TOLD, pillW, SESSION_ITEM_ID, shortcut, takeover, watchShortcut } from "./hostState";
+import { isDown, isUp, readShortcut, shortcutLabel } from "./shortcut";
+import { dock, firstTimeHere, globalShortcut, ISLAND_ITEM_ID, markRegistered, NO_SYSTEM_KEYS_TOLD, pillW, refusedWords, SESSION_ITEM_ID, shortcut, takeover, watchShortcut } from "./hostState";
 import { pressVoice, releaseVoice, startVoice, voiceAvailable, voiceCommand, voiceFrame } from "./start";
 import { routeEnv } from "./routeEnv";
 import { VoiceRim } from "./VoiceRim";
+import { voiceFramesDue } from "./afterPage";
 import { fullScreen } from "../../state/fullScreen";
 import { windowChromePlatform } from "../../state/windowOps";
 import { CAPTION_W } from "../../state/windowState";
@@ -136,6 +137,8 @@ export function IslandHost() {
   const wrapRef = useRef<HTMLDivElement>(null);
   const appKey = `${app ? `${app.id}@${app.version}` : ""}|${voice ? `${voice.id}@${voice.version}` : ""}`;
 
+  const due = voiceFramesDue.value;
+
   useEffect(() => {
     wireIsland();
     void checkMigration();
@@ -205,7 +208,7 @@ export function IslandHost() {
       } else if (msg.type === "hello" && fromHost) {
         // A (re)loaded app does not know where things stand: tell it as soon as it has its `init`.
         resetTideGuard();
-        void waitReady(host!, 8000).then((ok) => { if (ok) { ctrl.sync(); lastSig = ""; pushState(); } });
+        void waitReady(host, 8000).then((ok) => { if (ok) { ctrl.sync(); lastSig = ""; pushState(); } });
       } else if (msg.type === "island.start") {
         startVoice("home");
       } else if (msg.type === "island.dock" && fromHost) {
@@ -327,7 +330,8 @@ export function IslandHost() {
         // A desktop without system-wide shortcuts (GNOME before 48, many Wayland desktops) refuses the usual key at every start. Nobody
         // chose anything then, and the key works inside Mini: Settings › Voice says so, and no notice does.
         if (failed === lastGood && !globalShortcut.value.supported) return true;
-        toast(`${shortcutLabel(failed)} could not be used${x.reason ? `: ${x.reason}` : ""}. Keeping ${shortcutLabel(lastGood)}.`, { icon: "warn" });
+        const said = refusedWords(failed, lastGood, x.reason, shortcutLabel);
+        if (said) toast(said, { icon: "warn" });
         if (failed !== lastGood) {
           shortcut.value = lastGood;
           const owner = settingsOwner();
@@ -360,7 +364,7 @@ export function IslandHost() {
       ctrl.reset();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [appKey]);
+  }, [appKey, due]); // `due`: the island's box is placed here, and before that there is no box to place
 
   // The presenter's link: the shell keeps the Island app's `bar` view mounted for as long as it is installed and enabled.
   const mic = micActive.value;
@@ -373,7 +377,7 @@ export function IslandHost() {
   return (
     <>
       <VoiceRim />
-      {voice && (
+      {due && voice && (
         // Voice's session view holds the microphone and the voice session. It is a real, shown frame (a hidden one may not use the
         // microphone) of one pixel, invisible and out of the tab order; the person sees the island, not this.
         <div class="vi-session" aria-hidden="true" {...({ inert: true } as object)}>
@@ -381,7 +385,7 @@ export function IslandHost() {
         </div>
       )}
       {card && <div class="vi-scrim" data-testid="island-scrim" aria-hidden="true" onClick={() => { const c = frameById(ISLAND_ITEM_ID); if (c?.ready) post(c, { type: "command", name: "island.collapse", args: {} }); }} />}
-      {app && (
+      {due && app && (
         <div ref={wrapRef} class="vi-host" data-box="none" data-mode={takeover.value} role="region" aria-label={app.id === ISLAND_ID ? "Island" : "Voice"} aria-hidden={tailed || (takeover.value === "rest" && !(presenter.value === "app" && dock.value.w > 0 && app.id === ISLAND_ID)) ? "true" : undefined}
           {...(tailed ? { inert: true } : {})}>
           <AppFrame item={{ id: ISLAND_ITEM_ID, appId: app.id, viewId: "bar", slot: "pane" }} app={app} slotOverride="topbar-island" />

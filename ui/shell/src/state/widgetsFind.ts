@@ -1,5 +1,6 @@
 // Finding a widget in the Widget Gallery: what a person can do inside it, in a few words, and the plain words people search with.
 // Read from the widget's own `preview` (static sample data), so nothing here runs an app. No signals, no DOM (widgetsFind.test.ts).
+import * as MINI from "@mini/types/appIds";
 import type { WidgetData } from "@mini/types";
 import type { GalleryWidget } from "./widgetsModel";
 
@@ -39,55 +40,61 @@ export function inPlace(d: WidgetData | null | undefined): string[] {
 /** The card's line: "Tick off, add a task". Empty when the widget only shows. */
 export const inPlaceLine = (d: WidgetData | null | undefined): string => inPlace(d).map((s, i) => (i ? lower(s) : s)).join(", ");
 
-/** Whether the widget has a button or a box: the gallery's "With buttons" filter. */
+/** Whether the widget has a button or a box: the gallery's "Do things in the widget" filter. */
 export const actsInPlace = (w: Pick<GalleryWidget, "preview">): boolean => inPlace(w.preview).length > 0;
 
 /** Words people use for a widget that its title, app and description do not say. By widget key. */
 const WORDS: Record<string, string> = {
-  "dev.mini.agent/runs": "ai assistant chat question progress working",
-  "dev.mini.agent/needs-you": "ai assistant approve permission answer question waiting",
-  "dev.mini.agent/bots": "ai assistant helpers",
-  "dev.mini.belongings/coming": "receipts purchases lent borrowed things home",
-  "dev.mini.bills/upcoming": "money payments due rent",
-  "dev.mini.browser/tabs": "web websites internet",
-  "dev.mini.browser/recent": "web websites internet history",
-  "dev.mini.builder/drafts": "make create app ideas",
-  "dev.mini.canvas/boards": "whiteboard drawing sketch",
-  "dev.mini.capital/next-hour": "time plan day hours intention",
-  "dev.mini.capital/weekly-leverage": "time hours week progress",
-  "dev.mini.checkin/latest": "team standup status update",
-  "dev.mini.chores/due": "cleaning house home tasks family",
-  "dev.mini.cookbook/tonight": "food meal cooking recipe shopping groceries",
-  "dev.mini.dashboard/activity": "history log",
-  "dev.mini.editor/project": "code coding programming git",
-  "dev.mini.editor/recent": "code coding programming",
-  "dev.mini.files/recent-files": "documents folders",
-  "dev.mini.files/checkpoints": "backup history versions documents",
-  "dev.mini.flashcards/due": "study learn memory language exam",
-  "dev.mini.focus/active": "timer pomodoro concentrate countdown stopwatch",
-  "dev.mini.habits/today": "routine daily streak water exercise",
-  "dev.mini.keepintouch/coming": "friends family people contacts anniversary",
-  "dev.mini.moldable/recent": "notebook",
-  "dev.mini.notes/recent": "write capture jot",
-  "dev.mini.notes/todos": "todo to-do task checklist list",
-  "dev.mini.portal/approvals": "requests permission team",
-  "dev.mini.portal/organisation": "company organization people team",
-  "dev.mini.reader/continue": "book pdf read document",
-  "dev.mini.recipes/next-routines": "automation scheduled automatic jobs",
-  "dev.mini.schedule/next": "calendar meeting appointment event agenda today call",
-  "dev.mini.sharedcosts/balances": "money split owe friends bill",
-  "dev.mini.spending/month": "money budget expenses",
-  "dev.mini.sysmon/summary": "cpu performance speed computer battery disk",
-  "dev.mini.sysmon/groups": "cpu performance speed computer",
-  "dev.mini.teamboard/due-soon": "todo to-do deadline work team",
-  "dev.mini.teamboard/my-open": "todo to-do checklist work",
-  "dev.mini.terminal/sessions": "code coding command shell",
-  "dev.mini.trips/next": "travel holiday vacation packing flight",
-  "dev.mini.vault/status": "password security lock",
-  "dev.mini.voice/messages": "talk speak audio",
-  "dev.mini.voice/recent": "talk speak dictation history",
-  "dev.mini.voice/status": "talk speak microphone dictation",
+  [`${MINI.agent}/runs`]: "ai assistant chat question progress working",
+  [`${MINI.agent}/needs-you`]: "ai assistant approve permission answer question waiting",
+  [`${MINI.agent}/bots`]: "ai assistant helpers",
+  [`${MINI.belongings}/coming`]: "receipts purchases lent borrowed things home",
+  [`${MINI.bills}/upcoming`]: "money payments due rent",
+  [`${MINI.browser}/tabs`]: "web websites internet",
+  [`${MINI.browser}/recent`]: "web websites internet history",
+  [`${MINI.builder}/drafts`]: "make create app ideas",
+  [`${MINI.canvas}/boards`]: "whiteboard drawing sketch",
+  [`${MINI.capital}/next-hour`]: "time plan day hours intention",
+  [`${MINI.capital}/weekly-leverage`]: "time hours week progress",
+  [`${MINI.checkin}/latest`]: "team standup status update",
+  [`${MINI.chores}/due`]: "cleaning house home tasks family",
+  [`${MINI.cookbook}/shopping`]: "food groceries supermarket",
+  [`${MINI.cookbook}/tonight`]: "food meal cooking recipe shopping groceries",
+  [`${MINI.dashboard}/activity`]: "history log",
+  [`${MINI.editor}/project`]: "code coding programming git",
+  [`${MINI.editor}/recent`]: "code coding programming",
+  [`${MINI.files}/recent-files`]: "documents folders",
+  [`${MINI.files}/checkpoints`]: "backup history versions documents",
+  [`${MINI.flashcards}/due`]: "study learn memory language exam",
+  [`${MINI.focus}/active`]: "timer pomodoro concentrate countdown stopwatch",
+  [`${MINI.habits}/today`]: "routine daily streak water exercise",
+  [`${MINI.keepintouch}/coming`]: "friends family people contacts anniversary",
+  [`${MINI.moldable}/recent`]: "notebook",
+  [`${MINI.notes}/recent`]: "write capture jot",
+  [`${MINI.notes}/todos`]: "todo to-do task checklist list",
+  [`${MINI.platform}/reminders`]: "alarm remember todo to-do later birthday",
+  [`${MINI.platform}/timers`]: "countdown stopwatch alarm clock cooking egg tea",
+  [`${MINI.portal}/approvals`]: "requests permission team",
+  [`${MINI.portal}/organisation`]: "company organization people team",
+  [`${MINI.reader}/continue`]: "book pdf read document",
+  [`${MINI.recipes}/next-routines`]: "automation scheduled automatic jobs",
+  [`${MINI.schedule}/next`]: "calendar meeting appointment event agenda today call",
+  [`${MINI.sharedcosts}/balances`]: "money split owe friends bill",
+  [`${MINI.spending}/month`]: "money budget expenses",
+  [`${MINI.sysmon}/summary`]: "cpu performance speed computer battery disk",
+  [`${MINI.sysmon}/groups`]: "cpu performance speed computer",
+  [`${MINI.teamboard}/due-soon`]: "todo to-do deadline work team",
+  [`${MINI.teamboard}/my-open`]: "todo to-do checklist work",
+  [`${MINI.terminal}/sessions`]: "code coding command shell",
+  [`${MINI.trips}/next`]: "travel holiday vacation packing flight",
+  [`${MINI.vault}/status`]: "password security lock",
+  [`${MINI.voice}/messages`]: "talk speak audio",
+  [`${MINI.voice}/recent`]: "talk speak dictation history",
+  [`${MINI.voice}/status`]: "talk speak microphone dictation",
 };
+
+/** The plain words for one widget, by its key. */
+export const plainWordsFor = (key: string): string => WORDS[key] ?? "";
 
 /** Words that say nothing about which widget is meant ("my tasks", "a timer for work"). */
 const FILLER = new Set(["a", "an", "the", "my", "for", "of", "to", "and", "with", "widget", "widgets"]);

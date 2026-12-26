@@ -28,7 +28,7 @@ export function BranchLine({ work, aside }: { work: BranchFiles; aside: SetAside
     <Banner class="ed-ext" layout="bleed" role="status" icon="branch" action={offer.reopen.length ? <>
       <Button size="sm" disabled={work.busy} onClick={() => void work.reopen()}>Reopen</Button>
       <Button size="sm" kind="ghost" onClick={work.notNow}>Not now</Button>
-    </> : <Button size="sm" kind="ghost" onClick={work.notNow}>OK</Button>}>
+    </> : <Button size="sm" kind="ghost" onClick={work.notNow}>Dismiss</Button>}>
       {[ask, ...more].join(" ")}
       {failed && <> The last run that failed here: <button type="button" class="ed-branch-run" title={`${failed.command}\nPuts it at the prompt in Terminal, for you to start`} onClick={() => void putAtPrompt(failed.command, failed.folder)}>{cut(failed.command)}</button></>}
     </Banner>

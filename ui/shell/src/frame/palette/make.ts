@@ -1,6 +1,8 @@
 // "New…": typing "new" lists what can be made here, in one place and in plain words, and "new note Groceries" makes it at once.
 // Each row is what an installed app or Mini itself already offers. Pure: what was typed and what is here, in; rows, out.
 // makeRun.ts makes the thing in the window that has the workspace; Palette.tsx shows the forms.
+import * as MINI from "@mini/types/appIds";
+import { headOf } from "../../state/headOf";
 import type { ActionInfo } from "@mini/types";
 import type { QuickAdd } from "../../state/quickAdd";
 import { titleMatch, type PaletteItem } from "../../state/rank";
@@ -16,7 +18,7 @@ export const MAKE_SHOWN = 7;
 const PREFIX = "make:";
 export const MAKE_MORE_ID = "make-more";
 
-export const NOTES = "dev.mini.notes", AGENT = "dev.mini.agent", TERMINAL = "dev.mini.terminal", BROWSER = "dev.mini.browser", FILES = "dev.mini.files", CANVAS = "dev.mini.canvas", BOARD = "dev.mini.teamboard", SCHEDULE = "dev.mini.schedule", CREATIVE = "dev.mini.creative";
+export const NOTES = MINI.notes, AGENT = MINI.agent, TERMINAL = MINI.terminal, BROWSER = MINI.browser, FILES = MINI.files, CANVAS = MINI.canvas, BOARD = MINI.teamboard, SCHEDULE = MINI.schedule, CREATIVE = MINI.creative;
 export const NOTE_CREATE = "notes.create.v1", FILE_CREATE = "files.create.v1", FOLDER_CREATE = "files.folder.create.v1";
 
 /** The kinds of session Creative has (apps/creative/src/model.ts `KINDS`), and the longest title it takes. */
@@ -43,6 +45,8 @@ export interface MakeHere {
   row: (id: string) => PaletteItem | undefined;
   /** The workspace in front has a folder, where files go. */
   folder: boolean;
+  /** An empty note can be begun here unless this is false: Notes shows a place the person may only look at. A named one is saved as their own. */
+  newNote?: boolean;
   /** This window can make a workspace. */
   workspace: boolean;
   /** How often each action was used lately, by row id. */
@@ -62,7 +66,7 @@ interface Maker {
   twins: readonly string[];
 }
 
-const clip = (s: string, max = 48): string => (s.length > max ? `${s.slice(0, max - 1).trimEnd()}…` : s);
+const clip = (s: string, max = 48): string => (s.length > max ? `${headOf(s, max - 1).trimEnd()}…` : s);
 const make = (id: string, title: string, sub: string, icon: string, data: MakeRow): PaletteItem => ({ id: `${PREFIX}${id}`, kind: "view", title, sub, icon, data: { make: data } });
 const inApp = (name: string): string => `In ${name}`;
 const has = (here: MakeHere, id: string): boolean => here.actions.some((a) => a.id === id);
@@ -107,18 +111,18 @@ const session = (id: string, words: readonly string[], title: string, kind?: Ses
 /** In the order people reach for them, before Mini has counted anything. */
 const MAKERS: readonly Maker[] = [
   { words: ["note"], named: true, twins: ["action:notes.new.v1", "action:notes.create.v1"],
-    item: (name, h) => { const app = h.app(NOTES); return app && (!name || has(h, NOTE_CREATE)) ? make("note", name ? `New note: ${clip(name)}` : "New note", inApp(app), "note", { make: "note", ...(name ? { name } : {}) }) : null; } },
-  { words: ["board task", "task", "to-do", "todo"], named: true, twins: ["action:teamboard.task.create.v1", "launch:dev.mini.teamboard/add"],
+    item: (name, h) => { const app = h.app(NOTES); return app && (name ? has(h, NOTE_CREATE) : h.newNote !== false) ? make("note", name ? `New note: ${clip(name)}` : "New note", inApp(app), "note", { make: "note", ...(name ? { name } : {}) }) : null; } },
+  { words: ["board task", "task", "to-do", "todo"], named: true, twins: ["action:teamboard.task.create.v1", `launch:${MINI.teamboard}/add`],
     // A task that is named has all it needs: it is the sentence row's own, without the form.
     item: (name, h) => {
       const it = h.app(BOARD) ? withForm({ kind: "task", title: name, due: null, notes: [] }, "New board task", "task", h) : null;
       return it && name ? { ...it, data: { ...(it.data as QuickRow), ask: false } } : it;
     } },
-  { words: ["event", "calendar event", "meeting"], named: true, twins: ["action:schedule.event.create.v1", "launch:dev.mini.schedule/add"],
+  { words: ["event", "calendar event", "meeting"], named: true, twins: ["action:schedule.event.create.v1", `launch:${MINI.schedule}/add`],
     item: (name, h) => { const start = new Date(h.now).setMinutes(60, 0, 0); return h.app(SCHEDULE) ? withForm({ kind: "event", title: name, start, end: start + 3_600_000, needsTime: true, said: true, place: "", link: "", notes: [] }, "New event", "event", h) : null; } },
   { words: ["chat", "agent chat"], named: true, twins: ["action:agent.chat.new.v1"],
     item: (name, h) => { const app = h.app(AGENT); return app ? make("chat", name ? `New chat: ${clip(name)}` : "New chat", name ? `Asks the ${app}` : `With the ${app}`, "agent", { make: "chat", ...(name ? { name } : {}) }) : null; } },
-  { words: ["terminal", "terminal session"], twins: ["action:terminal.start.v1", "launch:dev.mini.terminal/new"],
+  { words: ["terminal", "terminal session"], twins: ["action:terminal.start.v1", `launch:${MINI.terminal}/new`],
     item: (_n, h) => { const app = h.app(TERMINAL); return app ? make("terminal", "New terminal", "In this workspace's folder", "term", { make: "terminal" }) : null; } },
   { words: ["browser tab", "tab"], named: true, twins: ["action:browser.tab.new.v1"],
     item: (name, h) => {
@@ -187,7 +191,7 @@ export function makeItems(typed: string, here: MakeHere, quick: readonly string[
       .sort((a, b) => b.n - a.n || b.used - a.used || a.i - b.i).flatMap((x) => of(x.m, ""));
   }
   const items = found.map((x) => x.item).filter((i) => !quick.includes(quickOf(i)?.quick.kind ?? ""));
-  const twins = new Set([...found.flatMap((x) => x.m.twins), ...items.map((i) => i.id), ...(named ? ["verb:note", "verb:task", "typed:launch:dev.mini.notes/jot", "typed:launch:dev.mini.teamboard/add"] : [])]);
+  const twins = new Set([...found.flatMap((x) => x.m.twins), ...items.map((i) => i.id), ...(named ? ["verb:note", "verb:task", `typed:launch:${MINI.notes}/jot`, `typed:launch:${MINI.teamboard}/add`] : [])]);
   if (all || items.length <= MAKE_SHOWN + 1) return { items, named, twins };
   const left = items.slice(MAKE_SHOWN).map((i) => i.title.replace(/^New\s+/, "").replace(/…$/, "").toLowerCase());
   const said = `${left.slice(0, 3).join(", ")}${left.length > 3 ? ` and ${left.length - 3} more` : ""}`;

@@ -13,8 +13,9 @@ import { forgetHanded } from "./awayHanded";
 import { bareId, changeEntry, entryOf, eventIn, indexOf, loadIndex, markRead, offIndex, orgPath, wroteIn } from "./itemDiscussions";
 import type { Actor, Decision, DiscussedItem, DiscussionChange } from "./itemDiscussionsLogic";
 import { HANDOVER_SUBJECT, NO_WORDS, handoverBody, lineOf, wireBody, withLinks, type Looked, type PickedLink } from "./itemThreadLogic";
-import { itemDid, sharedRef } from "./sharedItems";
+import { itemDid, itemMoment, sharedRef } from "./sharedItems";
 import { eventTaps } from "./store";
+import { addWaiting, dropWaiting, isAway, leaveWaiting, outOfReach, sendWaiting, waitingAt } from "./waitingComments";
 
 export interface Thread {
   ref: string;
@@ -22,6 +23,10 @@ export interface Thread {
   /** `outside`: there is a discussion, and this person cannot read it until someone mentions them. */
   status: "loading" | "ready" | "failed" | "outside";
   error?: string;
+  /** The Portal was out of reach when this was asked for: the messages are as they were last seen here, or not known when there are none. */
+  away?: true;
+  /** It is being read again: what is on screen, and what is being written there, stays. */
+  reading?: true;
   /** The Portal's channel, or null while nobody has written. */
   conversation: string | null;
   canWrite: boolean;
@@ -43,10 +48,33 @@ const call = <T>(scope: CollabScope, method: string, path: string, body?: unknow
 export const nameFor = (names: Names, address: string): string | undefined => (names as Record<string, string | undefined>)[address];
 const isReadOnly = (e: unknown): boolean => e instanceof HostError && e.status === 403 && (e.detail as { code?: unknown } | undefined)?.code === "read_only";
 
+/** The discussions looked at last, by whom, to read again without a connection. In memory only: gone with the window. */
+const held = new Map<string, Thread>();
+const HELD_MAX = 30, HELD_MESSAGES = 200;
+function hold(t: Thread): void {
+  if (t.status !== "ready" || t.away) return;
+  held.delete(t.ref);
+  if (!t.conversation) return;
+  const messages = t.messages.slice(-HELD_MESSAGES);
+  held.set(t.ref, { ...t, messages, more: t.more || messages.length < t.messages.length, error: undefined });
+  if (held.size > HELD_MAX) for (const [ref] of held) { held.delete(ref); break; }
+}
+/** The Portal cannot be asked now: what this person last saw of it, or only the place to write. */
+function showHeld(ref: string, error?: string): void {
+  patch(ref, (t) => {
+    if (t.messages.length) return { status: "ready", away: true, reading: undefined, error };
+    const was = held.get(ref);
+    return was && was.item.scope.self?.id === t.item.scope.self?.id ? { ...was, item: t.item, away: true, reading: undefined, error } : { status: "ready", away: true, reading: undefined, error };
+  });
+}
+
 /** Change the open thread, if it is still the one asked about. */
 function patch(ref: string, change: Partial<Thread> | ((t: Thread) => Partial<Thread>)): void {
   const t = thread.peek();
-  if (t?.ref === ref) thread.value = { ...t, ...(typeof change === "function" ? change(t) : change) };
+  if (t?.ref !== ref) return;
+  const next = { ...t, ...(typeof change === "function" ? change(t) : change) };
+  thread.value = next;
+  hold(next);
 }
 
 const scopeRef = (scope: CollabScope) => ({ kind: scope.kind, id: bareId(scope.kind === "project" ? scope.projectId : scope.workspaceId) });
@@ -94,8 +122,10 @@ const healFrom = (item: DiscussedItem, last: Message, names: Names): DiscussionC
 /** Show an item's discussion. What another item's thread was doing no longer counts. */
 export async function openThread(item: DiscussedItem): Promise<void> {
   const ref = refOf(item), before = thread.peek();
-  // The same item again (a retry, a reconnect) keeps its messages on screen while it reads.
-  thread.value = before?.ref === ref && before.conversation ? { ...before, item } : { ref, item, status: "loading", conversation: null, canWrite: item.scope.capabilities.canWrite, names: {}, messages: [], more: false, looked: {} };
+  // The same item again (a retry, a reconnect, a teammate's first comment) keeps its messages on screen while it reads, and the form beside them.
+  thread.value = before?.ref === ref && (before.conversation || before.status === "ready") ? { ...before, item, reading: true } : { ref, item, status: "loading", conversation: null, canWrite: item.scope.capabilities.canWrite, names: {}, messages: [], more: false, looked: {} };
+  // Known to be out of reach: nobody waits for a call to fail. It is read when the account is back (`followThread`).
+  if (outOfReach(item.scope)) { showHeld(ref); return; }
   try {
     if (untracked(() => indexOf(item.scope))?.status !== "ready") await loadIndex(item.scope);
     const entry = untracked(() => entryOf(item)), off = untracked(() => offIndex(item)), known = !!entry || off !== undefined, may = item.scope.capabilities.canWrite;
@@ -104,7 +134,7 @@ export async function openThread(item: DiscussedItem): Promise<void> {
       try { found = await join(item); } catch (e) { if (!isReadOnly(e)) throw e; canWrite = false; }
     }
     found ??= await mineFor(item);
-    if (!found) { patch(ref, { status: known && !canWrite ? "outside" : "ready", canWrite, conversation: null, error: undefined }); return; }
+    if (!found) { patch(ref, { status: known && !canWrite ? "outside" : "ready", canWrite, conversation: null, messages: [], error: undefined, away: undefined, reading: undefined }); held.delete(ref); return; }
     const c = found;
     const page = await history(item.scope, c.id, `limit=${PAGE}`);
     patch(ref, (t) => {
@@ -112,7 +142,7 @@ export async function openThread(item: DiscussedItem): Promise<void> {
       // Read again after a long gap, the newest page may not reach what was held: only the page then, with the rest above it.
       const joined = !page.length || !t.messages.length || oldestSeq(page) <= latestSeq(t.messages) + 1;
       const list = joined ? messages : page;
-      return { status: "ready", error: undefined, conversation: c.id, canWrite, names: { ...t.names, ...c.names }, messages: list, more: oldestSeq(list) > 1 && list.length > 0,
+      return { status: "ready", error: undefined, away: undefined, reading: undefined, conversation: c.id, canWrite, names: { ...t.names, ...c.names }, messages: list, more: oldestSeq(list) > 1 && list.length > 0,
         // What could not be read before is asked for again.
         looked: Object.fromEntries(Object.entries(t.looked).filter(([, m]) => m !== "unread")) };
     });
@@ -126,7 +156,10 @@ export async function openThread(item: DiscussedItem): Promise<void> {
       await changeEntry(item, c.id, healFrom(item, last, c.names ?? {})).catch(() => {});
     }
   } catch (e) {
-    patch(ref, (t) => ({ status: t.messages.length ? "ready" : "failed", error: explain(e) }));
+    if (noWayOut(e)) { showHeld(ref, explain(e)); return; }
+    // Refused: what was held of it is not for them any more.
+    patch(ref, (t) => ({ status: t.messages.length ? "ready" : "failed", error: explain(e), reading: undefined }));
+    held.delete(ref);
   }
 }
 
@@ -218,9 +251,16 @@ export function followThread(): () => void {
   // A teammate wrote the first message while this person looked at an empty one.
   const stop = effect(() => {
     const t = thread.value;
-    if (t?.status === "ready" && !t.conversation && entryOf(t.item)) untracked(() => void openThread(t.item));
+    if (t?.status === "ready" && !t.away && !t.reading && !t.conversation && entryOf(t.item)) untracked(() => void openThread(t.item));
   });
-  return () => { stop(); eventTaps.delete(onThreadEvent); document.removeEventListener("visibilitychange", seen); thread.value = null; };
+  // The account is back: read what could not be read. The feed's own "resync" does not come when nothing was missed.
+  let was: boolean | undefined;
+  const back = effect(() => {
+    const t = thread.value, off = t ? isAway(t.item.scope) : undefined;
+    if (was && off === false && t?.away) untracked(() => void openThread(t.item));
+    was = off;
+  });
+  return () => { stop(); back(); eventTaps.delete(onThreadEvent); document.removeEventListener("visibilitychange", seen); thread.value = null; };
 }
 
 // ---------------------------------------------------------------- drafts, for as long as the window lives
@@ -236,7 +276,7 @@ const TOO_LONG = "That is too long for one comment. Split it in two.";
 const newId = (): string => `itm-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
 
 /** Send one message, in a channel made for it when there is none yet, and note it in the index. */
-async function say(t: Thread, body: string, clientId: string, then: (m: Message, by: Actor) => DiscussionChange, subject?: string): Promise<{ message: Message; noted: string | null }> {
+async function say(t: Thread, body: string, clientId: string, then: (m: Message, by: Actor) => DiscussionChange, subject?: string, via?: string): Promise<{ message: Message; noted: string | null }> {
   if (utf8Bytes(body) > MESSAGE_LIMITS.bodyBytes) throw new Error(TOO_LONG);
   const { item, ref } = t, by = meIn(item.scope);
   const open = thread.peek();
@@ -247,7 +287,7 @@ async function say(t: Thread, body: string, clientId: string, then: (m: Message,
     id = c.id;
     patch(ref, (now) => ({ conversation: c.id, names: { ...now.names, ...c.names } }));
   }
-  const r = await call<{ message?: unknown }>(item.scope, "POST", `conversations/${enc(id)}/messages`, { body, clientId, ...(subject ? { subject } : {}) });
+  const r = await call<{ message?: unknown }>(item.scope, "POST", `conversations/${enc(id)}/messages`, { body, clientId, ...(subject ? { subject } : {}), ...(via ? { via } : {}) });
   const message = parseMessage(r?.message);
   if (!message) throw new Error("The Portal did not answer properly.");
   patch(ref, (now) => ({ messages: withMessages(now, [message]) }));
@@ -259,16 +299,29 @@ async function say(t: Thread, body: string, clientId: string, then: (m: Message,
   try { await changeEntry(item, id, then(message, by)); return { message, noted: null }; } catch (e) { return { message, noted: explain(e) }; }
 }
 
-/** What became of something said. `warning`: it went, and there is something the person should still know. */
-export type Said = { ok: true; warning?: string } | { ok: false; message: string };
+/** What became of something said. `warning`: it went, and there is something the person should still know. `later`: it could not get out. */
+export type Said = { ok: true; warning?: string; later?: true } | { ok: false; message: string; later?: true };
+/** No connection, or no answer in time: the same message can go again. */
+const noWayOut = (e: unknown): boolean => e instanceof TypeError || (e instanceof HostError && (e.code === "upstream_error" || e.code === "timeout"));
+const notSaid = (e: unknown): Said => ({ ok: false, message: isReadOnly(e) ? "You can read this discussion but not write in it." : explain(e), ...(noWayOut(e) ? { later: true } : {}) });
 
-/** Send what is in the composer; when it did not go, the draft is the caller's to keep. */
+/** Send what is in the composer. Without a connection it waits and goes by itself (waitingComments.ts); a refused one stays the draft. */
 export async function sendComment(t: Thread, d: Draft): Promise<Said> {
   const body = wireBody(withLinks(d.text, d.items), d.picked);
   if (!body) return { ok: true };
+  if (utf8Bytes(body) > MESSAGE_LIMITS.bodyBytes) return { ok: false, message: TOO_LONG };
   const clientId = d.sent?.body === body ? d.sent.clientId : newId();
+  // After the ones that wait here already, so that they come in the order they were written.
+  const behind = untracked(() => waitingAt(t.ref)).some((w) => !w.why), wait = behind || outOfReach(t.item.scope);
+  const kept = addWaiting(t.item, { id: clientId, body, text: d.text, picked: d.picked, ...(d.items ? { items: d.items } : {}) }, !wait);
+  if (kept && wait) { drafts.delete(t.ref); if (behind) void sendWaiting(); return { ok: true, later: true }; }
   keepDraft(t.ref, { ...d, sent: { body, clientId } });
-  return sendWords(t, d.picked, body, clientId, () => drafts.delete(t.ref));
+  const r = await sendWords(t, d.picked, body, clientId, () => { drafts.delete(t.ref); dropWaiting(clientId); });
+  if (r.ok || !kept) return r;
+  if (!r.later) { dropWaiting(clientId); return r; }
+  drafts.delete(t.ref);
+  leaveWaiting(clientId);
+  return { ok: true, later: true };
 }
 
 /** Send a comment's body, or a question's. `gone`: it is on the Portal, whatever else is to be said of it. */
@@ -281,16 +334,25 @@ export async function sendWords(t: Thread, picked: readonly Person[], body: stri
     if (noted && !known) return { ok: true, warning: `Your comment is sent, but teammates will not see this discussion listed. ${noted}` };
     const missed = message.mentions.length ? await notReached(t, message.mentions, picked) : [];
     return missed.length ? { ok: true, warning: cannotOpen(missed, t.item.scope) } : { ok: true };
-  } catch (e) { return { ok: false, message: isReadOnly(e) ? "You can read this discussion but not write in it." : explain(e) }; }
+  } catch (e) { return notSaid(e); }
+}
+
+/** Send a comment that waited, whether or not its item's sheet is open. */
+export async function sendKept(item: DiscussedItem, picked: readonly Person[], body: string, clientId: string): Promise<Said> {
+  try {
+    const open = thread.peek(), here = open?.ref === refOf(item) && open.status === "ready" && open.conversation;
+    return await sendWords(here ? { ...open, item } : quietThread(item, await join(item)), picked, body, clientId, () => {});
+  } catch (e) { return notSaid(e); }
 }
 
 /** An item's thread while its sheet need not be open: only what sending needs. */
 const quietThread = (item: DiscussedItem, c: MailItem): Thread => ({ ref: refOf(item), item, status: "ready", conversation: c.id, canWrite: true, names: c.names ?? {}, messages: [], more: false, looked: {} });
 
-/** Write one line in an item's discussion while its sheet need not be open. The same `clientId` is the same message. Null when it went, else why not. */
-export async function answerThread(item: DiscussedItem, text: string, clientId: string): Promise<string | null> {
+/** Write one line in an item's discussion while its sheet need not be open. The same `clientId` is the same message. `via`: who wrote it
+ *  for this person, when they did not themselves. Null when it went, else why not. */
+export async function answerThread(item: DiscussedItem, text: string, clientId: string, via?: string): Promise<string | null> {
   try {
-    await say(quietThread(item, await join(item)), text, clientId, (m, by) => ({ kind: "said", seq: m.seq, at: m.at, by }));
+    await say(quietThread(item, await join(item)), text, clientId, (m, by) => ({ kind: "said", seq: m.seq, at: m.at, by }), undefined, via);
     return null;
   } catch (e) { return isReadOnly(e) ? "You can read this discussion but not write in it." : explain(e); }
 }
@@ -302,8 +364,24 @@ export async function mark(t: Thread, kind: "resolve" | "reopen" | "done"): Prom
   catch (e) { return explain(e); }
   // Settled by this person themselves: no news when they are back.
   if (kind !== "reopen") forgetHanded(t.item);
-  if (kind === "resolve") itemDid(t.item, DID_ITS_DISCUSSION);
+  if (kind === "resolve") { itemDid(t.item, DID_ITS_DISCUSSION); itemMoment(t.item, { m: "settled" }); }
   return null;
+}
+
+/** The index does not have the item when whoever wrote last lost their connection right after. */
+async function listed(t: Thread, conversation: string): Promise<void> {
+  const last = t.messages.at(-1);
+  if (last && !untracked(() => entryOf(t.item))) await changeEntry(t.item, conversation, healFrom(t.item, last, t.names));
+}
+
+/** Say at a message which task was made from it, for everyone and for good. Whether that worked. */
+export async function noteTask(t: Thread, message: string, task: string): Promise<boolean> {
+  if (!t.conversation) return false;
+  try {
+    await listed(t, t.conversation);
+    await changeEntry(t.item, t.conversation, { kind: "task", task: { id: message, task, by: meIn(t.item.scope), at: Date.now() } });
+    return true;
+  } catch { return false; }
 }
 
 /** Put a message among what was decided about the item, or put one back as it was. `text`: its line, when that is not all of the message. `instead`: the id of the decision it takes the place of. Null when done, else why not. */
@@ -311,10 +389,10 @@ export async function decide(t: Thread, what: Message | Decision, nameOf: (addre
   if (!t.conversation) return null;
   const decision = "body" in what ? { id: what.id, seq: what.seq, text: text ?? (lineOf(what, nameOf) || NO_WORDS), by: meIn(t.item.scope), at: Date.now() } : what;
   try {
-    // The index does not have the item when whoever wrote last lost their connection right after.
-    const last = t.messages.at(-1);
-    if (last && !untracked(() => entryOf(t.item))) await changeEntry(t.item, t.conversation, healFrom(t.item, last, t.names));
+    await listed(t, t.conversation);
     await changeEntry(t.item, t.conversation, { kind: "decide", decision, ...(instead ? { instead } : {}) });
+    // One put back as it was is not decided anew.
+    if ("body" in what) itemMoment(t.item, { m: "decided", text: decision.text });
     return null;
   } catch (e) { return isReadOnly(e) ? "You can read this discussion but not change it." : explain(e); }
 }
@@ -327,13 +405,13 @@ export async function undecide(t: Thread, id: string, back?: Decision): Promise<
 }
 
 /** Hand the item to someone: a message in the discussion that mentions them, and "With Priya, from Sara" for everyone. */
-export async function handOver(t: Thread, to: Actor, note: string, clientId: string): Promise<Said> {
+export async function handOver(t: Thread, to: Actor, note: string, clientId: string, via?: string): Promise<Said> {
   if (!userAddress(to.id)) return { ok: false, message: "That person cannot be reached from here." };
   try {
-    const { noted } = await say(t, handoverBody(to.id, note), clientId, (m, by) => ({ kind: "hand", seq: m.seq, at: m.at, by, to }), HANDOVER_SUBJECT);
+    const { noted } = await say(t, handoverBody(to.id, note), clientId, (m, by) => ({ kind: "hand", seq: m.seq, at: m.at, by, to }), HANDOVER_SUBJECT, via);
     itemDid(t.item, didHandOver(to.name));
     if (noted) return { ok: true, warning: `${to.name} was told, but Mini could not show the item as with them. ${noted}` };
-    if (!(await notReached(t, [`user:${to.id}`], [])).length) return { ok: true };
+    if (!(await notReached(t, [`user:${to.id}`], [])).length) { if (!via) itemMoment(t.item, { m: "handed", to }); return { ok: true }; }
     // Nobody is told an item is with someone who cannot open it.
     const id = onScreen(t).conversation;
     if (id) await changeEntry(t.item, id, { kind: "done" }).catch(() => {});
@@ -341,8 +419,8 @@ export async function handOver(t: Thread, to: Actor, note: string, clientId: str
   } catch (e) { return { ok: false, message: isReadOnly(e) ? "You can look here but not hand things over." : explain(e) }; }
 }
 /** The same while its sheet need not be open, as before somebody is away. The same `clientId` is the same message. */
-export async function handQuietly(item: DiscussedItem, to: Actor, note: string, clientId: string): Promise<Said> {
-  try { return await handOver(quietThread(item, await join(item)), to, note, clientId); }
+export async function handQuietly(item: DiscussedItem, to: Actor, note: string, clientId: string, via?: string): Promise<Said> {
+  try { return await handOver(quietThread(item, await join(item)), to, note, clientId, via); }
   catch (e) { return { ok: false, message: isReadOnly(e) ? "You can look here but not hand things over." : explain(e) }; }
 }
 /**
@@ -371,3 +449,4 @@ async function notReached(of: Thread, who: readonly Address[], picked: readonly 
     return who.filter((a) => c && a.startsWith("user:") && !c.members.includes(a)).map((a) => picked.find((p) => p.address === a)?.name ?? nameFor(t.names, a) ?? "Someone");
   } catch { return []; }
 }
+export function resetThreadForTests(): void { thread.value = null; held.clear(); }

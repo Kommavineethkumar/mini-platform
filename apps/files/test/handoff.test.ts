@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import { handOffPdf, type SendResult } from "../src/core";
+import { WORKSPACE } from "../src/policy";
 
-const path = "${workspace}/books/a.pdf";
+const path = `${WORKSPACE}/books/a.pdf`;
 const sender = (...answers: (SendResult | null)[]) => vi.fn(async (_req: { intent: string; data: Record<string, unknown> }) => answers.shift() ?? null);
 
 describe("Open in Reader hand-off", () => {
@@ -16,7 +17,7 @@ describe("Open in Reader hand-off", () => {
     const send = sender({ ok: false, handler: null, status: "none" }, { ok: true, handler: "dev.mini.reader", status: "opened" });
     expect(await handOffPdf(send, path)).toBe("opened");
     expect(send.mock.calls.map((c) => c[0].intent)).toEqual(["open.file", "open.pdf"]);
-    expect(send.mock.calls[1]![0].data).toEqual({ path });
+    expect(send.mock.calls[1][0].data).toEqual({ path });
   });
 
   it("does not ask twice when the person cancelled the chooser", async () => {

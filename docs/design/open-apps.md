@@ -31,6 +31,8 @@ The Browser layout did show tabs, chats and pinned items, each kind in its own s
 
 **Long lists scroll in their own box.** With sixty tabs under Browser, the apps below it were a long scroll away. The items of an app now give up room first and scroll by themselves, down to four rows, so the rows of the other open apps stay in view.
 
+**Closing many at once is one press.** The heading has a menu (its ⋯ under the pointer, a right press, or the menu key): "Close the 3 apps not on screen" closes every app nobody is looking at, with one Undo. One at work, with something new or with unsaved changes stays. A single app is closed from its own row, by its ×, a middle press or Delete.
+
 **Many open apps above a list are icons.** Rows are the clearer way to show a few apps, but five of them and "More" took a third of a 820 px window, and a dozen open apps left three rows of tabs. So above a list an app has a row while the rows take about a fifth of the window's height (three in a low window, four at 820 px, at most five). With more apps open they all stand side by side as icons, six to a line, in the same order: a dozen take two lines, and the list keeps nine rows where it had three. An icon has what a row has: a press, a drag, the marks for working and waiting, its name and what it shows as a tip, and in its menu (right click or the menu key) the plus of its row and Close. A middle press closes it too. The button on the heading shows the names again, five before "More" (three in a low window), and that choice is kept on this device.
 
 **The list follows the app you switch to.** When another app comes forward and its row or items are out of sight, the list scrolls to them, no further than it must (`frame/sidebar/useFrontReveal.ts`). An app with more rows than fit starts at its name, unless the item in use is further down.
@@ -78,6 +80,9 @@ A row's items come from the app (`shell.sidebar`, CONTRACT § 3.4). These apps l
 **Long lists fold.** Past the newest five, an app's items wait behind "More", under an open app and in every layout's own list, whether the app is open or not. The one on screen, and one that works or waits for the person, always shows. In the layouts that go by time (Day, To do and the Tabs view) that counts for each app, so forty Builder apps do not bury the rest of the day.
 
 **What the person pinned stays in sight.** A row its app says is pinned (it offers `unpin`: a note, a file, a board, a PDF, a chat) carries a pin and folds after the others, however long ago it was used: up to five of them show, with at least the two newest others. Before, a pinned note went behind "More" as soon as five others were newer.
+
+**Other rows come before an app's tabs.** The Browser lists tabs, and above them the watched pages that changed and are not open
+([page-updates.md](page-updates.md)): at most three rows, and none while nothing is new. Below a long list of tabs they would not be seen.
 
 **The way to the rest comes last.** A list can end with a row that opens all of it in the app ("All notes"): no time, no words beside its name and no actions (CONTRACT § 3.4). It stands after "More", is not counted among the items and has nothing to snooze. The layouts that go by time leave it out.
 

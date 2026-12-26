@@ -47,6 +47,36 @@ it("ticks nothing by itself, adds only what the person ticked, and one Undo take
   expect(lab.toast).toHaveBeenCalledWith("Added 2 events", "Undo");
 });
 
+it("is a list to read until a date is ticked, and only then has the fields to change it", async () => {
+  await start();
+  await send(TALKS);
+  expect(document.querySelectorAll(".sv-row .inp")).toHaveLength(0);
+  expect(rows()[0]?.textContent).toMatch(/^On iceMon, Jan 11, 2027, 6:00/);
+  expect(rows()[3]?.textContent).toContain("Thu, Jan 28, 2027 to Sat, Jan 30, 2027, 3 days");
+  const box = rows()[0]?.querySelector<HTMLInputElement>("input[type=checkbox]");
+  box?.focus();
+  await tick(0);
+  expect([...document.querySelectorAll<HTMLInputElement>(".sv-row .inp")].map((i) => i.value)).toEqual(["On ice", "2027-01-11", "18:00"]);
+  // The box is the same one, so the keyboard stays on it.
+  expect(document.activeElement).toBe(box);
+});
+
+it("closed by Escape or a press beside it, the list of the same page comes back as it was left; after Cancel it does not", async () => {
+  await start();
+  await send(TALKS);
+  await tick(1);
+  const shut = () => act(async () => { (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+  const ticks = () => rows().map((r) => r.querySelector<HTMLInputElement>("input[type=checkbox]")?.checked);
+  await shut();
+  expect(dialog()).toBeNull();
+  await send(TALKS);
+  expect(ticks()).toEqual([false, true, false, false]);
+  expect(made()).toEqual([]);
+  await press("Cancel");
+  await send(TALKS);
+  expect(ticks()).toEqual([false, false, false, false]);
+});
+
 it("ticks all at once, but not what is on the schedule already", async () => {
   lab.shared.rows = [row("a", { title: "On ice", start: on(11, 18), end: on(11, 19) })];
   await start();

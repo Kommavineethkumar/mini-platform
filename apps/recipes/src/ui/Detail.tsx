@@ -25,6 +25,7 @@ import { BoardUpdateDraft } from "./BoardUpdateDraft";
 import { MayDo } from "./MayDo";
 import { ThenLines, WhenLines } from "./After";
 import { EarlierRuns } from "./EarlierRuns";
+import { FixHere, type Fixing, FixingField } from "./FixIt";
 import { useHeld } from "./drafts";
 import { useLastAnswers, workspaceNow } from "./LastAnswers";
 import { LastListLine, RunListEntry, RunListFooter, RunListPanel, useRunList } from "./RunList";
@@ -69,39 +70,45 @@ export function InputsForm({ recipe, values, onChange, onComposition, names, own
   const draft = useRef(values);
   draft.current = values;
   if (!recipe.inputs.length) return <div class="rc-sub">This recipe needs no inputs.</div>;
+  const fieldOf = (i: RecipeInput) => {
+    if (own?.[i.name]) return <Fragment key={i.name}>{own[i.name]}</Fragment>;
+    const set = (v: string) => { draft.current = { ...draft.current, [i.name]: v }; onChange(draft.current); };
+    const label = `${i.label}${i.required ? "" : " (optional)"}`;
+    const error = wrong?.name === i.name ? wrong.says : undefined;
+    // The label says "(optional)" already.
+    const example = i.placeholder === "Optional" ? undefined : i.placeholder;
+    if (i.type === "choice") return <Select key={i.name} label={label} value={values[i.name] ?? ""} invalid={!!error} hint={error && <span class="rc-wrong" role="alert">{error}</span>} options={[...(i.required ? [] : [{ value: "", label: "—" }]), ...(i.options ?? []).map((o) => ({ value: o, label: DAY_LABEL[o] ?? o }))]} onChange={set} />;
+    if (i.type === "note") return <NoteField key={i.name} error={error} label={label} value={values[i.name] ?? ""} required={i.required} onChange={set} names={names} />;
+    if (i.type === "folder") return <FolderField key={i.name} error={error} label={label} value={values[i.name] ?? ""} required={i.required} onChange={set} />;
+    if (i.type === "task" || i.type === "event") {
+      const Pick = i.type === "task" ? TaskField : EventField;
+      return <Pick key={i.name} error={error} label={label} value={values[i.name] ?? ""} required={i.required} onChange={set} names={names} />;
+    }
+    if (i.type === "text" && values[i.name]?.includes("\n")) tall.current.add(i.name);
+    const field = i.multiline || tall.current.has(i.name) ? (
+      <div class="rc-lines" onCompositionStart={onComposition && (() => onComposition(i.name, true))}
+        onCompositionEnd={onComposition && ((e) => { if (e.target instanceof HTMLTextAreaElement) set(e.target.value); onComposition(i.name, false); })}>
+        <TextArea label={label} value={values[i.name] ?? ""} onInput={set} rows={5} mono={i.type === "path"} placeholder={example ?? (i.type === "url" ? "https://example.com" : undefined)} required={i.required} error={error} hint={i.type === "text" ? undefined : "One on each line."} />
+      </div>
+    ) : (
+      <Field label={label} value={values[i.name] ?? ""} onInput={set} error={error} onEnter={onEnter}
+        onCompositionStart={onComposition && (() => onComposition(i.name, true))}
+        onCompositionEnd={onComposition && (value => { set(value); onComposition(i.name, false); })}
+        placeholder={example ?? (i.type === "url" ? "https://…" : "")}
+        type={i.type === "url" ? "url" : i.type === "day" ? "date" : "text"} mono={i.type === "path"} icon={i.type === "url" ? "link" : i.type === "path" ? "file" : undefined}
+        hint={i.type === "path" ? "A path inside the workspace; ${workspace} is its folder." : undefined} />
+    );
+    return after && i.type === "text" ? <div key={i.name} class="ta-in" data-input={i.name}>{field}{after(i)}</div> : <Fragment key={i.name}>{field}</Fragment>;
+  };
   return (
     <>
-      {recipe.inputs.map((i) => {
-        if (own?.[i.name]) return <Fragment key={i.name}>{own[i.name]}</Fragment>;
-        const set = (v: string) => { draft.current = { ...draft.current, [i.name]: v }; onChange(draft.current); };
-        const label = `${i.label}${i.required ? "" : " (optional)"}`;
-        const error = wrong?.name === i.name ? wrong.says : undefined;
-        if (i.type === "choice") return <Select key={i.name} label={label} value={values[i.name] ?? ""} invalid={!!error} hint={error && <span class="rc-wrong" role="alert">{error}</span>} options={[...(i.required ? [] : [{ value: "", label: "—" }]), ...(i.options ?? []).map((o) => ({ value: o, label: o }))]} onChange={set} />;
-        if (i.type === "note") return <NoteField key={i.name} error={error} label={label} value={values[i.name] ?? ""} required={i.required} onChange={set} names={names} />;
-        if (i.type === "folder") return <FolderField key={i.name} error={error} label={label} value={values[i.name] ?? ""} required={i.required} onChange={set} />;
-        if (i.type === "task" || i.type === "event") {
-          const Pick = i.type === "task" ? TaskField : EventField;
-          return <Pick key={i.name} error={error} label={label} value={values[i.name] ?? ""} required={i.required} onChange={set} names={names} />;
-        }
-        if (i.type === "text" && values[i.name]?.includes("\n")) tall.current.add(i.name);
-        const field = i.multiline || tall.current.has(i.name) ? (
-          <div class="rc-lines" onCompositionStart={onComposition && (() => onComposition(i.name, true))}
-            onCompositionEnd={onComposition && ((e) => { if (e.target instanceof HTMLTextAreaElement) set(e.target.value); onComposition(i.name, false); })}>
-            <TextArea label={label} value={values[i.name] ?? ""} onInput={set} rows={5} mono={i.type === "path"} placeholder={i.placeholder ?? (i.type === "url" ? "https://example.com" : undefined)} required={i.required} error={error} hint={i.type === "text" ? undefined : "One on each line."} />
-          </div>
-        ) : (
-          <Field label={label} value={values[i.name] ?? ""} onInput={set} error={error} onEnter={onEnter}
-            onCompositionStart={onComposition && (() => onComposition(i.name, true))}
-            onCompositionEnd={onComposition && (value => { set(value); onComposition(i.name, false); })}
-            placeholder={i.placeholder ?? (i.type === "url" ? "https://…" : "")}
-            type={i.type === "url" ? "url" : i.type === "day" ? "date" : "text"} mono={i.type === "path"} icon={i.type === "url" ? "link" : i.type === "path" ? "file" : undefined}
-            hint={i.type === "path" ? "A path inside the workspace; ${workspace} is its folder." : undefined} />
-        );
-        return after && i.type === "text" ? <div key={i.name} class="ta-in" data-input={i.name}>{field}{after(i)}</div> : <Fragment key={i.name}>{field}</Fragment>;
-      })}
+      {recipe.inputs.map((i) => <FixHere key={i.name} input={i} value={values[i.name] ?? ""} onChange={(v) => { draft.current = { ...draft.current, [i.name]: v }; onChange(draft.current); }}>{fieldOf(i)}</FixHere>)}
     </>
   );
 }
+
+/** The two days a ready-made recipe asks for by the word its action takes. */
+const DAY_LABEL: Record<string, string> = { today: "Today", yesterday: "Yesterday" };
 
 /** The answers that are the person's own. */
 const withoutTeam = (values: Record<string, string>, theirs: readonly string[]) => Object.fromEntries(Object.entries(values).filter(([name]) => !theirs.includes(name)));
@@ -171,6 +178,8 @@ export function Detail({ recipe, note, presetInputs, picked: handed, onOther, na
   }, []);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<RunOutput | null>(null);
+  /** The input the last run stopped at, once the person asked to change it (FixIt.tsx). */
+  const [fixing, setFixing] = useState<Fixing | null>(null);
   // A run that stopped to ask (RunQuestion.tsx): the one just run, or, when the sheet opens, one that still waits.
   const waited = useWaitingRun(recipe.id, routines, `${place} ${result?.status}`);
   const [answering, setAnswering] = useState(false);
@@ -238,7 +247,7 @@ export function Detail({ recipe, note, presetInputs, picked: handed, onOther, na
   const run = async (confirmed?: number[], token?: symbol, from?: string) => {
     const pending = activeReview.current, next = from ?? pending?.next, before = result;
     if (!visible.current || currentRecipe.current !== recipe || composing.current.size > 0 || running.current || practice.running || (confirmed ? !pending || token !== pending.token : pending !== null)) return;
-    setError(null); setResult(null); retireBoardUpdate();
+    setError(null); setResult(null); setFixing(null); retireBoardUpdate();
     const attempt = boardAttempt.current;
     const reviewed = draft.current;
     const background = backgroundChoice.current;
@@ -358,11 +367,11 @@ export function Detail({ recipe, note, presetInputs, picked: handed, onOther, na
   const does = <>
     <StepsPreview recipe={recipe} />
     <Leaves recipe={recipe} actions={actions} />
-    <div class="rc-sub rc-mode"><span title={`${MODE_INFO[recipe.mode].label} mode`}>{recipe.mode === "full" && <Icon name="shield" size={12} />}{MODE_WORDS[recipe.mode]}</span>{catalogue === "pending" ? " Checking the action list…" : catalogue === "unavailable" ? " Couldn’t check the action list." :
+    <div class="rc-sub rc-mode"><span title={MODE_INFO[recipe.mode].label}>{recipe.mode === "full" && <Icon name="shield" size={12} />}{MODE_WORDS[recipe.mode]}</span>{catalogue === "pending" ? " Checking the action list…" : catalogue === "unavailable" ? " Couldn’t check the action list." :
       installed.size === 0 ? " No actions are listed here." : ""}</div>
     <MayDo recipe={recipe} actions={actions} values={values} />
     {onOwn && recipe.builtin && <div class="rc-own"><Button size="sm" icon="edit" title="Opens a copy you can change. This one stays as it is" disabled={busy !== null || review !== null} onClick={() => { retireBoardUpdate(); onOwn(); }}>Make it my own</Button></div>}
-    {byHand && <div class="rc-sub rc-mode">Press Run when you want to check the page. Checking it by itself, at set times, is still being tried out: turn on “Check a web page by itself” in Settings › Labs.</div>}
+    {byHand && <div class="rc-sub rc-mode">Press Run when you want to check the page. Checking it by itself, at set times, is still being tried out: turn on “Check a web page by itself” in Settings › Advanced › Labs.</div>}
   </>;
   const tiles = <AppTiles recipe={recipe} installed={installed} catalogue={catalogue} size={20} />;
   const close = () => { if (visible.current) { visible.current = false; closeReview(); onClose(); } };
@@ -371,7 +380,7 @@ export function Detail({ recipe, note, presetInputs, picked: handed, onOther, na
     else composing.current.delete(name);
     setInputComposing(composing.current.size > 0);
   };
-  return (<>
+  return (<FixingField.Provider value={fixing}>
     <Sheet title={recipe.title} sub={recipe.description} width={460} start={!recipe.inputs.length && routines.length ? "footer" : undefined} onClose={() => { if (!list.keepOpen()) close(); }} label={`Recipe ${recipe.title}`}
       footer={list.on ? <RunListFooter list={list} disabled={inputComposing || missing.length > 0} /> : footer}>
       {note && !result && <div class="rc-step-refs" role="alert">{note}</div>}
@@ -387,7 +396,7 @@ export function Detail({ recipe, note, presetInputs, picked: handed, onOther, na
                 {/* One app: the row says it all, so its name is not on three lines. */}
                 {catalogue === "checked" && getApps.length === 1 ? <span class="say">{needs}</span> : <span class="grow">{info.name}</span>}
                 {/* While Run is off for want of it, this is the next step. */}
-                <Button size="sm" kind={a === missing[0] ? "primary" : ""} icon="download" onClick={() => openLibrary(info.name)}>Get {info.name}</Button>
+                <Button size="sm" kind={a === missing[0] ? "primary" : ""} icon="download" onClick={() => openLibrary(a)}>Get {info.name}</Button>
               </div>
             );
           })}
@@ -450,7 +459,7 @@ export function Detail({ recipe, note, presetInputs, picked: handed, onOther, na
       {!list.on && (error || result) && (
         <section ref={outcome} class="rc-outcome" tabIndex={-1} aria-label={result ? "What the run gave" : "What went wrong"}>
           {error && <div class="rc-err" role="alert">{error}</div>}
-          {result && (result.status === "waiting" ? <RunQuestion key={`${result.id} ${result.waiting?.step}`} run={result} onTyped={setAnswering} onRun={setResult} /> : <RunResult run={result} actions={actions} onUndone={onRunsChanged} share={share(result)} next={rest > 0 && <RunNext n={rest} disabled={busy !== null || review !== null || inputComposing} onRun={() => void run(undefined, undefined, result.id)} />}
+          {result && (result.status === "waiting" ? <RunQuestion key={`${result.id} ${result.waiting?.step}`} run={result} onTyped={setAnswering} onRun={setResult} /> : <RunResult run={result} actions={actions} onUndone={onRunsChanged} share={share(result)} fix={{ recipe, inputs: values, installed, edit: (input, was) => setFixing({ input, was, at: Date.now() }) }} next={rest > 0 && <RunNext n={rest} disabled={busy !== null || review !== null || inputComposing} onRun={() => void run(undefined, undefined, result.id)} />}
             after={(r) => <KeepOne key={r.id} run={r} routines={routines} actions={actions} onKept={() => { setTidied((n) => n + 1); return onRunsChanged?.(); }} />} />)}
         </section>
       )}
@@ -461,5 +470,5 @@ export function Detail({ recipe, note, presetInputs, picked: handed, onOther, na
     {file.dialog}
     {sharing.dialog}
     {asking.dialog}
-  </>);
+  </FixingField.Provider>);
 }

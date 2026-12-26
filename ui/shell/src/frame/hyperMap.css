@@ -2,10 +2,12 @@
    frames, below dialogs' own popups; it never takes the pointer. */
 .hyper-map { position: fixed; inset: 0; z-index: 85; pointer-events: none; } /* style-ok: above panes, below dialogs (overlay stack) */
 .hyper-map .hm-region {
-  position: fixed; box-sizing: border-box; display: flex; align-items: center; align-items: safe center; justify-content: center; padding: var(--sp-2); /* safe: labels that need more rows than the top bar has go down from its top, not off the window */
+  position: fixed; box-sizing: border-box; display: flex; align-items: center; justify-content: center; padding: var(--sp-2);
   border-radius: var(--r-xl); box-shadow: inset 0 0 0 2px var(--sys-accent); /* style-ok: the region's edge, drawn inside it; a marker in the accent, not a keyboard focus ring */ background: color-mix(in srgb, var(--sys-accent) 7%, transparent);
   animation: mini-fade var(--dur-base) var(--ease);
 }
+/* safe: labels that need more rows than the top bar has go down from its top, not off the window. */
+@supports (align-items: safe center) { .hyper-map .hm-region { align-items: safe center; } }
 /* Over the panes' own tint: their labels may reach into a pane. */
 .hyper-map .hm-region:is([data-region="band"], [data-region="window"]) { z-index: 1; /* style-ok: over the pane regions of this map only */ }
 /* The whole window's labels stand at its foot: in the middle they lay over the labels of the panes. */

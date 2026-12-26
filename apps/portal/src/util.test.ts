@@ -86,13 +86,13 @@ describe("whenOptions", () => {
     const now = new Date(2026, 10, 4, 10, 15).getTime(); // a Wednesday
     const o = whenOptions(now);
     expect(o.map((x) => x.value)).toEqual(["now", "1h", "tomorrow", "friday", "custom"]);
-    expect(o[0]!.at).toBe(now);
-    expect(o[1]!.at).toBe(now + 3_600_000);
-    const t = new Date(o[2]!.at!);
+    expect(o[0].at).toBe(now);
+    expect(o[1].at).toBe(now + 3_600_000);
+    const t = new Date(o[2].at!);
     expect([t.getDay(), t.getHours(), t.getMinutes()]).toEqual([4, 18, 0]);
-    const f = new Date(o[3]!.at!);
+    const f = new Date(o[3].at!);
     expect([f.getDay(), f.getHours(), f.getDate()]).toEqual([5, 18, 6]);
-    expect(o[4]!.at).toBeUndefined();
+    expect(o[4].at).toBeUndefined();
   });
   it("skips a duplicate Friday when tomorrow is Friday, and rolls to next week after 18:00 on Friday", () => {
     const thu = new Date(2026, 10, 5, 9, 0).getTime();

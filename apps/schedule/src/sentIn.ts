@@ -224,7 +224,7 @@ export function sentDraft(s: Sent, o: { base: Draft; now: number; weekStart: Wee
   const page = s.url && s.url !== link && !notes.includes(s.url) ? s.url : "";
   notes = page ? [cutWell(notes, LIMITS.notes - page.length - 2), page].filter(Boolean).join("\n\n").slice(0, LIMITS.notes) : cutWell(notes, LIMITS.notes);
   const when: When = s.when ?? (found ? { ...found.typed, last: found.typed.start === null ? found.last ?? found.typed.day : null } : { day: null, start: null, length: null, last: null });
-  const typed: Typed = { title, day: when.day, dayNamed: when.day !== null, start: when.start, length: when.length, ends: false, people: [], repeat: "none", every: 1, until: "", notes: [] };
+  const typed: Typed = { title, day: when.day, dayNamed: when.day !== null, start: when.start, opens: s.when ? undefined : found?.typed.opens, length: when.length, ends: false, people: [], repeat: "none", every: 1, until: "", notes: [] };
   return {
     draft: { ...typedDraft(o.base, typed), lastDay: when.last === null ? undefined : dayKey(when.last), notes, link, ...(s.origin ? { from: s.origin } : {}) },
     said: found ? whenSaid(found, o.now) : "",

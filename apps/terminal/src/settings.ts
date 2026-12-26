@@ -1,5 +1,6 @@
 // Terminal settings: defaults per platform, validation of what the host stored, and the font stack.
-// Pure (no DOM), so it is unit-tested; `mini.settings` feeds `readSettings`.
+// Pure but for the page's text size, so it is unit-tested; `mini.settings` feeds `readSettings`.
+import { textScaleNow } from "@mini/kit/src/textScale";
 import { SCHEME_IDS, type SchemeId } from "./theme";
 
 export type OsKind = "mac" | "win" | "linux";
@@ -42,6 +43,8 @@ export interface TermSettings {
   labsOpenErrors: boolean;
   /** Labs: What to do after a command fails. A line at the foot of the pane: the errors it named, Ask the Agent, Run again. */
   labsAfterFail: boolean;
+  /** Labs: What came in after a pull. The same line after a pull, a merge or a change of branch: what came in, and what is left to do. */
+  labsAfterPull: boolean;
   /** Labs: Open what just started. A running command that prints a web address on this computer gets a button that opens it. */
   labsLocalSite: boolean;
   /** Labs: Only the lines that match. A command's output is read through a filter, without running it again. */
@@ -56,6 +59,8 @@ export interface TermSettings {
   labsNoteSteps: boolean;
   /** Labs: Say what you want done, and what went wrong (sayit/). A command from plain words, and plain words for a failure; put at the prompt, never run. */
   labsSayIt: boolean;
+  /** Labs, Sessions by what they are doing (atwork/). */
+  labsAtWork: boolean;
   /** Labs: Time left, and a time to run it later (runtime/). */
   labsRunTime: boolean;
   /** Labs: A card for the last command (runcard/). The status pill opens what the run left behind and what to do with it. */
@@ -105,6 +110,7 @@ export const DEFAULTS: TermSettings = {
   labsStickyCommand: false,
   labsOpenErrors: false,
   labsAfterFail: false,
+  labsAfterPull: false,
   labsLocalSite: false,
   labsOutputFilter: false,
   labsCoverSecrets: false,
@@ -112,6 +118,7 @@ export const DEFAULTS: TermSettings = {
   labsScripts: false,
   labsNoteSteps: false,
   labsSayIt: false,
+  labsAtWork: false,
   labsRunTime: false,
   labsRunCard: false,
   labsRepeat: false,
@@ -217,10 +224,12 @@ export function readSettings(raw: Record<string, unknown> | undefined | null): T
     labsCoverSecrets: typeof r.labsCoverSecrets === "boolean" ? r.labsCoverSecrets : DEFAULTS.labsCoverSecrets,
     labsOpenErrors: typeof r.labsOpenErrors === "boolean" ? r.labsOpenErrors : DEFAULTS.labsOpenErrors,
     labsAfterFail: typeof r.labsAfterFail === "boolean" ? r.labsAfterFail : DEFAULTS.labsAfterFail,
+    labsAfterPull: typeof r.labsAfterPull === "boolean" ? r.labsAfterPull : DEFAULTS.labsAfterPull,
     labsSetups: typeof r.labsSetups === "boolean" ? r.labsSetups : DEFAULTS.labsSetups,
     labsScripts: typeof r.labsScripts === "boolean" ? r.labsScripts : DEFAULTS.labsScripts,
     labsNoteSteps: typeof r.labsNoteSteps === "boolean" ? r.labsNoteSteps : DEFAULTS.labsNoteSteps,
     labsSayIt: typeof r.labsSayIt === "boolean" ? r.labsSayIt : DEFAULTS.labsSayIt,
+    labsAtWork: typeof r.labsAtWork === "boolean" ? r.labsAtWork : DEFAULTS.labsAtWork,
     labsRunTime: typeof r.labsRunTime === "boolean" ? r.labsRunTime : DEFAULTS.labsRunTime,
     labsRunCard: typeof r.labsRunCard === "boolean" ? r.labsRunCard : DEFAULTS.labsRunCard,
     labsRepeat: typeof r.labsRepeat === "boolean" ? r.labsRepeat : DEFAULTS.labsRepeat,
@@ -238,7 +247,8 @@ export function xtermOptions(s: TermSettings, os: OsKind) {
   return {
     screenReaderMode: s.screenReader,
     fontFamily: fontStack(s.fontFamily, os),
-    fontSize: s.fontSize,
+    // The size the person set, larger or smaller with Mini's own text.
+    fontSize: clampFont(s.fontSize * textScaleNow()),
     lineHeight: LINE_HEIGHT,
     letterSpacing: 0,
     fontWeight: "400" as const,

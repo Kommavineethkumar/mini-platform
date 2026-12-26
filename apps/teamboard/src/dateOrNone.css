@@ -2,3 +2,5 @@
 .date-none { position: relative; min-width: 0; }
 .date-none[data-none] .inp::-webkit-datetime-edit { opacity: 0; }
 .date-none-words { position: absolute; inset-block: 0; inset-inline-start: var(--sp-25); display: flex; align-items: center; color: var(--muted); pointer-events: none; }
+/* The kit writes "Day" in an empty date where Mini runs in WebKit. Here the words are "No date", and not one over the other. */
+.date-none .inp.mini-datetime[data-empty][type="date"]::before { content: none; }

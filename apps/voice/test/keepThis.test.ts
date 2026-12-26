@@ -53,7 +53,7 @@ describe("the way back", () => {
     expect(readListen(keepRequest("task", "Vents are hot.", what, "Vents", 1, NOW).data.back && (keepRequest("task", "Vents are hot.", what, "Vents", 1, NOW).data.back as { params: unknown }).params)?.source).toEqual(place);
   });
   it("takes every kind of place that Mini has, and each opens somewhere", () => {
-    const all: { [K in SourceRef["kind"]]: SourceRef } = { page: { kind: "page", url: "https://a.example/" }, document: { kind: "document", path: "a.pdf", page: 2 }, file: { kind: "file", path: "talks/a.txt" }, note: { kind: "note", id: "n1" }, chat: { kind: "chat", id: "c1" } };
+    const all: { [K in SourceRef["kind"]]: SourceRef } = { page: { kind: "page", url: "https://a.example/" }, document: { kind: "document", path: "a.pdf", page: 2 }, file: { kind: "file", path: "talks/a.txt" }, note: { kind: "note", id: "n1" }, chat: { kind: "chat", id: "c1" }, task: { kind: "task", id: "t1" }, event: { kind: "event", id: "e1", day: "2026-12-24" }, board: { kind: "board", id: "b1" }, session: { kind: "session", id: "s1" }, app: { kind: "app", id: "a1" } };
     for (const place of Object.values(all)) { expect(readListen({ listen: { id: "abcd1", at: 0, source: place } })?.source).toEqual(place); expect(parseSource(place)).toEqual(place); expect(sourceView(place).app).toMatch(/^dev\.mini\./); }
   });
   it("is nothing, or has no source, when it is not one", () => {

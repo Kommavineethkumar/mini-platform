@@ -195,7 +195,7 @@ function stubMini(skills: (SkillInfo & { body: string })[]) {
       }
       return {};
     },
-    capStream: async function* (_c: string, _o: string, req: any) {
+    capStream: async function* (_c: string, _o: string, req: unknown) {
       requests.push(structuredClone(req));
       yield { type: "text", text: "Done." };
       yield { type: "done", stopReason: "end_turn", usage: { inputTokens: 1, outputTokens: 1 } };

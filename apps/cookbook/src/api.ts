@@ -17,7 +17,7 @@ export async function copyText(text: string): Promise<boolean> {
 }
 
 /** What a change answers with: what was done, and the way back. */
-export interface Done { message: string; undo?: Undo | (() => Promise<unknown>) }
+export interface Done { message: string; undo?: Undo | null | (() => Promise<unknown>) }
 /** A shopping list the page can draw and change: the person's own, or the one of the team in front. */
 export interface ShopList {
   list: ListOut;

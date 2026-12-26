@@ -1,11 +1,14 @@
 // Prices and stock for the page watcher: "when it costs ₹1,000 or less", "when the price drops", "when it’s back in stock". The words
 // become a rule here, a reading becomes a price and a stock by the shop reader (../../shop/core/read.ts, docs/design/shop-prices.md),
 // and what is kept of them is a short list of the days the price moved. No model, and nothing here buys anything. Pure.
-import { currencyOf, isCurrency, moneyText } from "../../core/compareValues";
+import { priceWords } from "../../core/amountWords";
+import { currencyOf, isCurrency } from "../../core/compareValues";
 import { readShop, type Choice, type Pick, type ShopReading } from "../../shop/core/read";
 import { buyable, isSize, type StockState } from "../../shop/core/stock";
 import { clean, cut } from "./page";
 import type { Amount, PriceNews, PricePoint, ProblemCode, Reading, Rule, ShopState } from "./types";
+
+export { priceWords };
 
 export type PriceRule = Extract<Rule, { kind: "price" }>;
 export type StockRule = Extract<Rule, { kind: "stock" }>;
@@ -15,7 +18,7 @@ export const isShopRule = (r: Rule): r is ShopRule => r.kind === "price" || r.ki
 // ------------------------------------------------------------------ the words
 
 const SIGN = String.raw`(?:[a-z]{1,2})?\$|[€£¥₹₩₺₽₪฿₫₴₦]|rs\.?|[a-z]{3}(?![a-z])|kr\.?|zł|kč|rupees?|dollars?|euros?|pounds?`;
-const AMOUNT = String.raw`(?<s1>${SIGN})?\s*(?<n>\d[\d.,]*)\s*(?<x>k|lakhs?|lacs?|crores?)?(?:\s*(?<s2>${SIGN}))?`;
+const AMOUNT = String.raw`(?<s1>${SIGN})?\s*(?<n>\d[\d.,]*)\s*(?<x>k|thousand|lakhs?|lacs?|l|crores?|cr)?(?:\s*(?:and\s+)?(?<n2>\d{1,2}(?:\.\d{1,2})?)\s*(?<x2>k|thousand|lakhs?|lacs?|l))?(?![a-z])(?:\s*(?<s2>${SIGN}))?`;
 const THING = String.raw`(?:(?:the|its|this|that)\s+)?(?:price|cost|item|product|it|this)(?:\s+(?:here|on\s+(?:it|this\s+page|the\s+page)|of\s+(?:it|this)))?`;
 const GOES = String.raw`(?:(?:is|gets?|goes?|falls?|drops?|comes?|costs?|sells?|down|to|now|for|at|reaches|hits)\s+)`;
 const re = (s: string) => new RegExp(`^${s}$`, "iu");
@@ -44,15 +47,18 @@ export function typedNumber(raw: string): number | null {
   const n = Number(`${(dec < 0 ? s : s.slice(0, dec)).replace(/[.,]/g, "")}${dec < 0 ? "" : `.${tail}`}`);
   return Number.isFinite(n) && n > 0 && n < 1e12 ? n : null;
 }
-const TIMES: Record<string, number> = { k: 1e3, l: 1e5, c: 1e7 };
+const TIMES: Record<string, number> = { k: 1e3, t: 1e3, l: 1e5, c: 1e7 };
 const WORD: Record<string, string> = { r: "INR", d: "$", e: "EUR", p: "GBP" };
 function moneyOf(g: Record<string, string | undefined>): { n: number; u?: string } | null {
   const n = typedNumber(g.n ?? ""), sign = (g.s1 ?? g.s2 ?? "").toLowerCase();
   if (n === null) return null;
-  const by = TIMES[(g.x ?? "").slice(0, 1).toLowerCase()] ?? 1;
-  if (!sign) return { n: n * by };
+  const times = (x = "") => TIMES[x.slice(0, 1).toLowerCase()] ?? 1, by = times(g.x), more = g.n2 ? Number(g.n2) * times(g.x2) : 0;
+  // "1 crore 20 lakh" is one amount; "20 lakh 1 crore" is none.
+  if (more >= by && more > 0) return null;
+  const all = Math.round((n * by + more) * 100) / 100;
+  if (!sign) return { n: all };
   const u = /^(?:rupee|dollar|euro|pound)/.test(sign) ? WORD[sign[0] ?? ""] ?? "" : /^[a-z]{3}$/.test(sign) ? (isCurrency(sign.toUpperCase()) ? sign.toUpperCase() : "") : signOf(sign);
-  return u ? { n: n * by, u } : null;
+  return u ? { n: all, u } : null;
 }
 /** The currency of a sign, or the sign itself where many countries share it. */
 function signOf(sign: string): string {
@@ -61,8 +67,8 @@ function signOf(sign: string): string {
   return u.includes(" ") ? sign.replace(/\.$/, "") : u;
 }
 
-/** A price or a stock to wait for, in the words after "when". Null: something else is asked for. */
-export function shopRuleOf(said: string): ShopRule | null {
+/** A price or a stock to wait for, in the words after "when". Null: something else is asked for. `sells`: an amount is money, also without a word for it. */
+export function shopRuleOf(said: string, sells = false): ShopRule | null {
   const core = said.replace(/\s+/g, " ").replace(/\b(it|this|that)['’]s\b/gi, "$1 is").trim();
   if (MOVES.test(core)) return { kind: "price", any: true };
   for (const s of STOCK) {
@@ -74,7 +80,7 @@ export function shopRuleOf(said: string): ShopRule | null {
     if (/\bsize\b/i.test(core) || isSize(size)) return { kind: "stock", size: cut(size, 40) };
     return null;
   }
-  if (!ABOUT_MONEY.test(core)) return null;
+  if (!sells && !ABOUT_MONEY.test(core)) return null;
   for (const p of [UNDER, OR_LESS, AT]) {
     const g = p.exec(core)?.groups, m = g ? moneyOf(g) : null;
     if (m) return { kind: "price", below: m.n, ...(m.u ? { u: m.u } : {}) };
@@ -91,15 +97,6 @@ export function readShopRule(r: Record<string, unknown>): ShopRule | null {
   if (r.any === true) return { kind: "price", any: true };
   if (typeof r.below === "number" && r.below > 0) return { kind: "price", below: r.below, ...(typeof r.u === "string" && r.u ? { u: r.u.slice(0, 8) } : {}) };
   return { kind: "price", ...(typeof r.by === "number" && r.by > 0 && r.by < 100 ? { by: r.by } : {}) };
-}
-
-/** An amount as people write it: "₹1,00,000", "$24.99", "₹299 a month". A sign that no page explained stays that sign. */
-export function priceWords(m: { n: number; u?: string; per?: string }): string {
-  const u = m.u ?? "", per = m.per ? ` a ${m.per}` : "";
-  if (u === "INR") { try { return `${new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", minimumFractionDigits: Number.isInteger(m.n) ? 0 : 2, maximumFractionDigits: 2 }).format(m.n)}${per}`; } catch { /* below */ } }
-  if (/^[A-Z]{3}$/.test(u)) return `${moneyText(m.n, u)}${per}`;
-  const n = m.n.toLocaleString(undefined, { minimumFractionDigits: Number.isInteger(m.n) ? 0 : 2, maximumFractionDigits: 2 }), sign = u.split(" ")[0] ?? "";
-  return `${/^[a-z]/i.test(sign) && !sign.endsWith("$") ? `${n} ${sign}` : `${sign}${n}`}${per}`;
 }
 
 /** What the watch waits for, as a name: "₹1,000 or less", "Back in stock in size M". */

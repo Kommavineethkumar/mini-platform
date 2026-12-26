@@ -7,7 +7,9 @@
 // set, or something that happened to them) is followed: a recipe's own step, an agent or another app that runs one starts nothing.
 import { type Recipe, type RecipeInput, type Routine, type RunRecord, allowed, isHeartbeat, runFailed } from "./core";
 import { type AfterRef, waitsFor } from "./chainWords";
-import { FINISHED, type KnownEvent, isOutside, knownEvent } from "./events";
+import { FINISHED, type KnownEvent, RECORD, isOutside, knownEvent } from "./events";
+import { readRecordStart, recordEvent } from "./recordStart";
+import { aimsProblem } from "./pageWords";
 import { madeOf, rootOf } from "./runHints";
 
 export { type AfterRef, afterWords, waitsFor } from "./chainWords";
@@ -18,7 +20,7 @@ export const MAX_IN_A_ROW = 5;
 /** What was run, for finding what follows it. */
 export interface First { recipeId?: string; routineId?: string }
 
-type Row = Pick<Routine, "id" | "label" | "recipeId" | "triggerOnEvent"> & Partial<Pick<Routine, "after" | "kind" | "note" | "enabled">>;
+type Row = Pick<Routine, "id" | "label" | "recipeId" | "triggerOnEvent"> & Partial<Pick<Routine, "after" | "record" | "kind" | "note" | "enabled">>;
 
 const text = (v: unknown): string => (typeof v === "string" ? v.trim() : "");
 /** What was asked for, checked: exactly one of a recipe and a routine. */
@@ -54,7 +56,7 @@ export const stayWords = (run: Pick<RunRecord, "started">): string => (!run.star
  * Why this routine can't be saved beside the others, or null. `may`: whether what a routine runs may use an action. Paused ones
  * count too: they can be turned on again.
  */
-export function chainProblem(r: Row, others: readonly Row[], may: (r: Row, action: string) => boolean): string | null {
+export function chainProblem(r: Row, others: readonly Row[], may: May): string | null {
   const all = [...others.filter((o) => o.id !== r.id && canBeFirst(o)), r];
   const next = (x: Row) => followersOf(all, { recipeId: x.recipeId, routineId: x.id });
   const a = waitsFor(r);
@@ -86,9 +88,10 @@ export function chainProblem(r: Row, others: readonly Row[], may: (r: Row, actio
  * thing happen that yet another waits for (events.ts `causes`), and so on back to it. A trip that ended adds a bill, a bill that
  * is due adds a trip. The app that such a thing happens in can't tell who made it, so what a recipe may do is what counts.
  */
-export function causedCircle(r: Row, others: readonly Row[], may: (r: Row, action: string) => boolean): string | null {
+export function causedCircle(r: Row, others: readonly Row[], may: May): string | null {
   const all = [...others.filter((o) => o.id !== r.id && canBeFirst(o)), r];
-  const makes = (x: Row, y: Row): KnownEvent | undefined => { const e = knownEvent(y.triggerOnEvent); return e?.causes?.some((c) => may(x, c)) ? e : undefined; };
+  const waitedFor = (y: Row): KnownEvent | undefined => { const start = y.triggerOnEvent === RECORD ? readRecordStart(y.record) : null; return start ? recordEvent(start) : knownEvent(y.triggerOnEvent); };
+  const makes = (x: Row, y: Row): KnownEvent | undefined => { const e = waitedFor(y); return e?.causes?.some((c) => may(x, c, e.byAgent)) ? e : undefined; };
   /** Each routine this one could start, with the first step on the way there that is made this way, in words. */
   const seen = new Map<string, string>();
   for (let at: { x: Row; how: string }[] = [{ x: r, how: "" }]; at.length;) {
@@ -107,10 +110,12 @@ export function causedCircle(r: Row, others: readonly Row[], may: (r: Row, actio
   return null;
 }
 
+/** May what this routine runs use the action? `byAgent`: only an agent part of it counts. */
+export type May = (r: Row, action: string, byAgent?: boolean) => boolean;
 /** `may` for `chainProblem`, from the recipes there are. */
-export function mayOf(recipes: readonly Recipe[]): (r: Row, action: string) => boolean {
+export function mayOf(recipes: readonly Recipe[]): May {
   const byId = new Map(recipes.map((x) => [x.id, x]));
-  return (r, action) => allowed(byId.get(r.recipeId)?.actions ?? [], action);
+  return (r, action, byAgent) => { const x = byId.get(r.recipeId); return !!x && !(byAgent && !x.prompt.trim()) && allowed(x.actions, action); };
 }
 
 // ---------------------------------------------------------------- what the first one hands on
@@ -129,18 +134,18 @@ export function givesOf(r: Pick<Recipe, "inputs" | "steps">): string[] {
 
 const COMMAND = /^(platform\.(command\.\w+|project\.run)|moldable\.eval|terminal\.(run|start|input|task\.run))\b/;
 /** The first of these inputs that goes into a command, straight or by way of a step before it: somebody else's words would be run there. */
-export function runAsCommand(r: Pick<Recipe, "inputs" | "steps">, names: readonly string[]): RecipeInput | undefined {
-  for (const i of r.inputs) {
-    if (!names.includes(i.name)) continue;
-    const from = [new RegExp(`\\{\\{\\s*(inputs\\.)?${i.name}\\b`)];
-    for (const [n, s] of r.steps.entries()) {
-      const uses = JSON.stringify([s.input ?? {}, s.each ?? ""]);
-      if (!from.some((x) => x.test(uses))) continue;
-      if (COMMAND.test(s.action)) return i;
-      from.push(new RegExp(`\\bsteps\\.${n}\\b`), ...(s.each ? [/\{\{\s*item\b/] : []));
-    }
+export const runAsCommand = (r: Pick<Recipe, "inputs" | "steps">, names: readonly string[]): RecipeInput | undefined =>
+  r.inputs.find((i) => names.includes(i.name) && getsToCommand(r.steps, new RegExp(`\\{\\{\\s*(inputs\\.)?${i.name}\\b`)));
+/** Does what this names get into a command, straight or by way of what a step before it gave? */
+function getsToCommand(steps: Recipe["steps"], what: RegExp): boolean {
+  const from = [what];
+  for (const [n, s] of steps.entries()) {
+    const uses = JSON.stringify([s.input ?? {}, s.each ?? ""]);
+    if (!from.some((x) => x.test(uses))) continue;
+    if (COMMAND.test(s.action)) return true;
+    from.push(new RegExp(`\\bsteps\\.${n}\\b`), ...(s.each ? [/\{\{\s*item\b/] : []));
   }
-  return undefined;
+  return false;
 }
 /**
  * Why an answer can't come from another recipe's run, or null: what that one found may be a web page's words or a file's name.
@@ -155,8 +160,8 @@ export function intoCommand(r: Pick<Recipe, "inputs" | "steps">, fill: Readonly<
 export function commandProblem(event: string | undefined, r: Pick<Recipe, "inputs" | "steps">, fill: Readonly<Record<string, string>>): string | null {
   if (event === FINISHED) return intoCommand(r, fill);
   if (!isOutside(event)) return null;
-  const straight = r.steps.some((s) => COMMAND.test(s.action) && /\{\{\s*event\b/.test(JSON.stringify([s.input ?? {}, s.each ?? ""])));
-  return straight ? "This recipe puts what a web page says into a command, so a page can’t start it. Take that out of the command, or pick something else to wait for." : intoCommand(r, fill, "a web page");
+  const [what, who] = event === RECORD ? ["what a record says", "a record of an app you made"] : ["what a web page says", "a web page"];
+  return getsToCommand(r.steps, /\{\{\s*event\b/) ? `This recipe puts ${what} into a command, so ${event === RECORD ? who : "a page"} can’t start it. Take that out of the command, or pick something else to wait for.` : intoCommand(r, fill, who) ?? aimsProblem(event, r, fill);
 }
 
 export const RESULT_MAX = 4000;

@@ -58,11 +58,14 @@ export async function settleThings(things: readonly Thing[], o: { shared: boolea
   if (!read && o.shared) return { why: "Board can't be read now, so nothing was added. Try again in a moment." };
   const out = things.flatMap((t): Thing[] => {
     const now = t.kind === "task" ? read?.tasks.get(t.id) : undefined;
-    if (t.kind !== "task" || !read?.whole || now) return [now?.title ? { ...t, title: oneTitle(now.title) } : t];
+    if (t.kind !== "task" || now) return [now?.title ? { ...t, title: oneTitle(now.title) } : t];
+    // Also one that a long Board's list left out: its name may be from a project that not everyone here can see.
     if (o.shared) return [];
+    if (!read?.whole) return [t];
     // A person's own Board has no other project: it was deleted, and its card says so.
     return o.team ? [{ kind: "item", app: BOARD_APP, id: `task:${t.id}`, shared: true, title: t.title, ...(t.place ? { place: t.place } : {}) }] : [t];
   });
+  if (!out.length && !read?.whole) return { why: "Board has more tasks than Canvas can look through, so it could not tell that this one is from here. Nothing was added." };
   return out.length ? { things: out } : { why: `Only tasks from this board's own ${THINGS.task.appName} can go on a board other people can open.` };
 }
 

@@ -5,6 +5,8 @@
 import { askState, type AskState } from "./asks";
 import type { ShapeTask, Standing } from "./boardTasks";
 import type { Author, ThreadId, ThreadView } from "./feedback";
+import { shownWords, type ShownState } from "./frameStands";
+import { ideaSession, workshopName, type Lead } from "./voteLeads";
 import type { ShapeId } from "./model";
 import { ownSession, type Stored } from "./workshop";
 
@@ -21,7 +23,11 @@ export interface MadeTask { task: string; title: string; from: { is: "shape"; sh
 
 export function madeTasks(links: ReadonlyMap<ShapeId, ShapeTask>, has: (id: ShapeId) => boolean, workshop: readonly Stored<unknown>[]): MadeTask[] {
   const out = new Map<string, MadeTask>();
-  for (const l of links.values()) if (l.state === "made") out.set(l.task, { task: l.task, title: l.title, from: { is: "shape", shape: has(l.shape) ? l.shape : null } });
+  for (const l of links.values()) {
+    if (l.state !== "made") continue;
+    const idea = ideaSession(l.shape);
+    out.set(l.task, { task: l.task, title: l.title, from: idea ? { is: "workshop", name: workshopName(workshop, idea), was: "" } : { is: "shape", shape: has(l.shape) ? l.shape : null } });
+  }
   for (const e of workshop) {
     const s = ownSession(e);
     if (s?.stage !== "published" || s.publication?.state !== "published") continue;
@@ -43,7 +49,9 @@ export function taskRows(made: readonly MadeTask[], stand: (task: string) => Sta
 /** `closed`: the thread was resolved, and the one who was asked had not answered in it. */
 export type QuestionState = AskState | "closed";
 export interface Question {
-  thread: ThreadId; text: string; to: Author; state: QuestionState;
+  thread: ThreadId; text: string; to: Author; by: Author; state: QuestionState;
+  /** When it was asked last, and when the one asked said they are on it. */
+  at: number; on?: number;
   /** What they answered, or who closed it. */
   answer?: string; closedBy?: Author;
   /** The frame it was asked about is gone; the comment is still there. */
@@ -69,7 +77,7 @@ export function questionsOf(views: readonly ThreadView[]): Question[] {
     const since = v.replies.filter((r, i) => r.value.author.id === ask.to.id && (at >= 0 ? i > at : ask.after === undefined || r.value.created >= ask.at));
     const answer = state === "answered" ? since.at(-1)?.value.text : undefined;
     out.push({
-      thread: v.id, text: asked((at >= 0 ? v.replies[at]?.value.text : undefined) ?? v.value.text, ask.to), to: ask.to, orphan: v.orphan,
+      thread: v.id, text: asked((at >= 0 ? v.replies[at]?.value.text : undefined) ?? v.value.text, ask.to), to: ask.to, by: ask.by, orphan: v.orphan, at: ask.at, ...(ask.on === undefined ? {} : { on: ask.on }),
       state: done && state !== "answered" ? "closed" : state, ...(answer ? { answer: cut(oneLine(answer), WORDS_MAX) } : {}), ...(done && state !== "answered" ? { closedBy: done.by } : {}),
     });
   }
@@ -97,11 +105,16 @@ function waitsFor(waiting: readonly Question[], me: string | null): string {
   return `${n} questions wait for an answer: ${all.map((p) => `${p.n} for ${p.name}`).join(", ")}.`;
 }
 
-/** "3 of 5 tasks done. 1 question waits for Ben." A deleted task is not counted, and one whose place is not known is never called open. */
-export function countWords(tasks: readonly TaskRow[], questions: readonly Question[], me: string | null): string {
+export const ALL_DONE = "Everything that came of this board is done.";
+/**
+ * "3 of 5 tasks done. 1 question waits for Ben." A deleted task is not counted, and one whose place is not known is never called open.
+ * `whole`: nothing is missing from the list and no workshop is still to be decided, so that it may say that everything is done.
+ */
+export function countWords(tasks: readonly TaskRow[], questions: readonly Question[], me: string | null, whole = true): string {
   const there = tasks.filter((t) => t.standing.is !== "gone"), known = there.filter((t) => t.standing.is === "known"), n = there.length;
   const done = known.filter((t) => t.standing.is === "known" && t.standing.state.done).length;
   const out: string[] = [];
+  if (whole && n && done === n && !questions.some(isWaiting)) return ALL_DONE;
   if (n && !known.length) out.push(`${n} ${n === 1 ? "task" : "tasks"} made here.`);
   else if (n) {
     out.push(n === 1 ? (done ? "The one task is done." : "1 task, not done yet.") : done === n ? `All ${n} tasks done.` : `${done} of ${n} tasks done.`);
@@ -124,14 +137,24 @@ function taskWords(t: TaskRow): string {
 /** A line that ends its sentence, before more is said after it. */
 const ended = (s: string): string => (/[.?!…]$/.test(s) ? s : `${s}.`);
 
+/** Agreed, and as it was when that was said. Anything else is still open. */
+export const isAgreed = (f: Pick<ShownState, "state" | "changed">): boolean => f.state === "agreed" && !f.changed;
+/** "1 of 2 frames agreed" */
+export const framesWords = (frames: readonly ShownState[]): string => `${frames.filter(isAgreed).length} of ${frames.length} ${frames.length === 1 ? "frame" : "frames"} agreed`;
+export const votesWords = (n: number): string => `${n} ${n === 1 ? "vote" : "votes"}`;
+
 /** The list as words a person can change before they go anywhere. Names, never "you", and no task that was deleted. */
-export function outcomesText(board: string, tasks: readonly TaskRow[], questions: readonly Question[]): string {
+export function outcomesText(board: string, tasks: readonly TaskRow[], questions: readonly Question[], more: { frames?: readonly ShownState[]; leads?: readonly Lead[]; whole?: boolean } = {}): string {
+  const frames = more.frames ?? [], open = frames.filter((f) => !isAgreed(f));
   const there = tasks.filter((t) => t.standing.is !== "gone"), waiting = questions.filter(isWaiting), over = questions.filter((q) => !isWaiting(q));
   const part = (name: string, lines: readonly string[]) => (lines.length ? [["", name, ...lines.map((l) => `- ${l}`)].join("\n")] : []);
   return [
-    `What came of the canvas ${oneLine(board)}`, countWords(there, questions, null),
+    `What came of the canvas ${oneLine(board)}`, countWords(there, questions, null, more.whole) || (frames.length ? `${framesWords(frames)}.` : ""),
     ...part("Tasks", there.map((t) => { const w = taskWords(t); return w ? `${ended(t.title)} ${ended(w)}` : t.title; })),
     ...part("Waiting for an answer", waiting.map((q) => `${ended(q.text)} ${ended(questionWords(q, null))}`)),
+    ...part("Nothing came of these yet", (more.leads ?? []).map((l) => `${ended(l.title)} ${votesWords(l.votes)}.`)),
+    ...part("Agreed frames", frames.filter(isAgreed).map((f) => oneLine(f.name))),
+    ...part("Frames still open", open.map((f) => `${ended(oneLine(f.name))} ${shownWords(f)}.`)),
     ...part("Answered", over.map((q) => `${ended(q.text)} ${ended(questionWords(q, null))}`)),
   ].filter((l, i) => l || i > 1).join("\n");
 }

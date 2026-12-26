@@ -584,7 +584,7 @@ async fn cli_and_mcp_reach_sealed_content_only_after_an_approval() {
     assert_eq!((s, r["status"].as_str()), (202, Some("pending")), "{r}");
     // MCP: the in-process gateway acts for external agents
     let ext = Actor::External { agent_id: "ag1".into(), name: "Some agent".into() };
-    let resp = t.host().gateway().invoke(ext.clone(), InvokeRequest { action: "chats.read.v1".into(), input: json!({}), task: None, context: None, wait_ms: 0, stain: None, claim: None, idempotency_key: None, attended: false }).await.unwrap();
+    let resp = t.host().gateway().invoke(ext.clone(), InvokeRequest { action: "chats.read.v1".into(), input: json!({}), task: None, context: None, wait_ms: 0, stain: None, private: None, claim: None, idempotency_key: None, attended: false }).await.unwrap();
     let rid = match resp {
         InvokeResponse::Pending { request, .. } => request,
         other => panic!("expected pending, got {other:?}"),

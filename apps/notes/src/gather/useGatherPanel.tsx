@@ -3,21 +3,20 @@
 // saving, History and Undo see nothing unusual. The caret stays where it is while the list has the keyboard; Escape goes back
 // to it. Nothing is asked of any app until it is opened.
 import type { ComponentChildren } from "preact";
-import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { mini, type SourceRef } from "@mini/sdk";
 import { Button, IconButton, Portal, Sheet } from "@mini/kit";
 import type { NoteView } from "../core";
 import { reveal } from "../insert/QuickInsert";
 import { applyEdit } from "../insert/textEdit";
 import { lineStart, showSpot } from "../placeView";
-import { citesOf } from "../sources/parse";
+import { booksOf, citesOf } from "../sources/parse";
 import type { Mode, Ref, Sel } from "../ui/types";
 import { gathersEdit } from "./edit";
 import { GatherList } from "./GatherList";
 import { flat, ownView, usedIn, type Gathered } from "./model";
+import { useRoom } from "./useRoom";
 
-/** The column stands beside the text from this width of the editor on; two texts side by side need more. */
-export const GATHER_FROM = { one: 600, split: 960 };
 export const GATHER_KEYS = "Mod+Shift+9";
 const TITLE = "Your sources";
 
@@ -35,14 +34,15 @@ export interface GatherPanelProps {
   onOpen: (source: SourceRef) => void;
   /** Ask the Agent about these rows (askset/ask.ts). Answers whether it opened. */
   onAsk: (rows: readonly Gathered[]) => Promise<boolean>;
+  /** It opens: another panel in the same place goes. */
+  onStart?: () => void;
 }
-export interface GatherPanel { /** Absent where nothing can be added. */ start?: () => void; column: ComponentChildren; sheet: ComponentChildren }
+export interface GatherPanel { /** Absent where nothing can be added. */ start?: () => void; stop: () => void; column: ComponentChildren; sheet: ComponentChildren }
 
-export function useGatherPanel({ sel, notes, draft, text, mode, setMode, editor, taRef, previewRef, composition, fixed, shared, onOpen, onAsk }: GatherPanelProps): GatherPanel {
+export function useGatherPanel({ sel, notes, draft, text, mode, setMode, editor, taRef, previewRef, composition, fixed, shared, onOpen, onAsk, onStart }: GatherPanelProps): GatherPanel {
   const key = sel.kind === "note" ? sel.id : sel.kind;
   const offered = (sel.kind === "note" || sel.kind === "new") && !fixed;
   const [open, setOpen] = useState<{ key: string; basis: string; times: number } | null>(null);
-  const [width, setWidth] = useState(0);
   const [said, setSaid] = useState("");
   const field = useRef<HTMLDivElement>(null);
   const added = useRef(false), busy = useRef(false);
@@ -68,29 +68,22 @@ export function useGatherPanel({ sel, notes, draft, text, mode, setMode, editor,
     return () => ta.removeEventListener("focus", here);
   }, [key, mode, taRef]);
 
-  useLayoutEffect(() => {
-    const el = editor.current;
-    if (!shown || !el) return;
-    setWidth(el.clientWidth);
-    const seen = new ResizeObserver(() => setWidth(el.clientWidth));
-    seen.observe(el);
-    return () => seen.disconnect();
-  }, [shown, editor]);
-  const column = shown && width >= (mode === "split" ? GATHER_FROM.split : GATHER_FROM.one);
+  const { column, ready } = useRoom(editor, shown, mode);
 
   const start = () => {
     // It is written into, so the text has to be there.
     if (mode === "preview") setMode("write");
     setSaid(""); added.current = false;
+    onStart?.();
     setOpen((o) => (o && o.key === live.current.key ? { ...o, times: o.times + 1 } : { key, basis: draft, times: 0 }));
   };
   // Asked for again while it is open: the keyboard goes back to the search, ready to type.
   const times = shown ? open?.times : undefined;
   useEffect(() => {
-    if (times === undefined || !width) return;
+    if (times === undefined || !ready) return;
     const t = setTimeout(() => { const i = field.current?.querySelector("input"); i?.focus({ preventScroll: true }); i?.select(); }, 0);
     return () => clearTimeout(t);
-  }, [times, width > 0]);
+  }, [times, ready]);
   const begin = useRef(start); begin.current = start;
   useEffect(() => {
     if (!offered) return;
@@ -110,7 +103,7 @@ export function useGatherPanel({ sel, notes, draft, text, mode, setMode, editor,
   /** Where the note holds it already. */
   const showIt = (now: string, g: Gathered) => {
     const cites = citesOf(now), words = flat(g.words).toLowerCase();
-    const q = words ? cites.flatMap((c) => c.quotes).find((x) => flat(x.text).toLowerCase().includes(words)) : undefined;
+    const q = words ? [...cites, ...booksOf(now)].flatMap((c) => c.quotes).find((x) => flat(x.text).toLowerCase().includes(words)) : undefined;
     const line = q?.from ?? cites.find((c) => c.place.kind === g.place?.kind && ("url" in c.place && g.place && "url" in g.place ? c.place.url === g.place.url : "path" in c.place && g.place && "path" in g.place && c.place.path === g.place.path))?.line;
     if (line === undefined) return;
     if (!column) setOpen(null);
@@ -175,7 +168,7 @@ export function useGatherPanel({ sel, notes, draft, text, mode, setMode, editor,
     <GatherList key={open.key === "new" ? "new" : key} notes={notes} openId={sel.kind === "note" ? sel.id : null} basis={open.basis} text={text} shared={shared} onAdd={add} onOpen={openIt} onAsk={ask} field={field} />
   );
   return {
-    start: offered ? start : undefined,
+    start: offered ? start : undefined, stop: () => setOpen(null),
     column: column && (
       <aside class="gather" aria-label={TITLE} data-mini-region="editor/sources" data-mini-region-label={TITLE} onKeyDown={onKeys}>
         <div class="gather-head"><h2>{TITLE}</h2><IconButton icon="x" label="Close your sources" onClick={close} /></div>
@@ -183,7 +176,7 @@ export function useGatherPanel({ sel, notes, draft, text, mode, setMode, editor,
         <p class="gather-said" role="status">{said}</p>
       </aside>
     ),
-    sheet: shown && width > 0 && !column && (
+    sheet: shown && ready && !column && (
       <Portal>
         <Sheet title={TITLE} width={420} scrim onClose={close} footer={<><span class="gather-said" role="status">{said}</span><Button kind="primary" onClick={close}>Done</Button></>}>
           {/* biome-ignore lint/a11y/noStaticElementInteractions: Undo from any control in it */}

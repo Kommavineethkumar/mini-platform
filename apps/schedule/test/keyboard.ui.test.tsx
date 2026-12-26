@@ -11,7 +11,7 @@ import { newDraft } from "../src/form";
 import { useKeepFocus } from "../src/keepFocus";
 import { MonthGrid } from "../src/MonthGrid";
 import { River, type RiverProps } from "../src/RiverView";
-import { WeekGrid } from "../src/WeekGrid";
+import { HOUR_PX, WeekGrid } from "../src/WeekGrid";
 import { addDays, atMinute, dayKey, monthWeeks, weekDays, type Occurrence, type ScheduleEvent } from "../src/model";
 
 const monday = +new Date(2026, 11, 7);
@@ -73,6 +73,25 @@ it("keeps focus on an event moved to another day, or past its neighbour, with Al
   press("ArrowLeft", { altKey: true });
   for (let i = 0; i < 3; i++) press("ArrowUp", { altKey: true });
   expect(at()).toBe("b");
+});
+
+it("scrolls the hours after an event that Alt and an arrow move or stretch out of sight", async () => {
+  await act(() => render(<Page start={[occ("a", d(0), 9)]} />, root));
+  const box = need(root.querySelector<HTMLElement>(".grid-scroll"));
+  Object.defineProperty(box, "clientHeight", { value: 4 * HOUR_PX, configurable: true });
+  act(() => need(root.querySelector<HTMLElement>('[data-event="a"]')).focus());
+  const inSight = (from: number, to: number) => box.scrollTop <= from * HOUR_PX && box.scrollTop + box.clientHeight >= to * HOUR_PX;
+  act(() => { box.scrollTop = 6 * HOUR_PX; });
+  for (let i = 0; i < 8; i++) press("ArrowDown", { altKey: true });
+  expect(inSight(11, 12)).toBe(true);
+  for (let i = 0; i < 4; i++) press("ArrowDown", { altKey: true, shiftKey: true });
+  expect(inSight(12, 13)).toBe(true);
+  for (let i = 0; i < 24; i++) press("ArrowUp", { altKey: true });
+  expect(inSight(5, 7)).toBe(true);
+  // One still in sight moves alone.
+  const there = box.scrollTop;
+  press("ArrowDown", { altKey: true });
+  expect(box.scrollTop).toBe(there);
 });
 
 it("says the keys that move an event on the event, and in a line that shows only while the keyboard is on it", async () => {
@@ -198,7 +217,8 @@ it("goes on to the task in the list after Plan here, Undo and Done on the river"
   const props: RiverProps = { day: d(2), entries: [], tasks: [{ ...task, id: "t1", title: "Other" }, task], tasksNote: null, now, hour12: false, cannotPlan: null, onlyMe: true, planned: null,
     onOpen: none, onOpenTask: none, onPlan: vi.fn(), onUndo: none, onDismissPlanned: none };
   await act(() => render(<River {...props} />, root));
-  const pick = () => need(root.querySelector<HTMLElement>('[data-task="t2"]'));
+  const pick = () => need(root.querySelector<HTMLElement>('[data-task="t2"]')), said = root.querySelector('.river-view > [role="status"]');
+  expect(said?.textContent).toBe("");
   act(() => pick().click());
   const here = need(root.querySelector<HTMLElement>(".river-plan-here"));
   act(() => here.focus());
@@ -206,6 +226,8 @@ it("goes on to the task in the list after Plan here, Undo and Done on the river"
   expect(props.onPlan).toHaveBeenCalledOnce();
   expect(document.activeElement).toBe(pick());
   await act(() => render(<River {...props} planned={{ title: "Write notes", when: "13:00", taskId: "t2" }} />, root));
+  // In the line that was there before, so it is heard.
+  expect(said?.isConnected && said.textContent).toBe("Planned “Write notes” 13:00, only on this device.");
   for (const name of ["Undo", "Done"]) {
     const b = need([...root.querySelectorAll("button")].find((x) => x.textContent === name));
     act(() => b.focus());

@@ -9,7 +9,7 @@ import type { ComponentChild, RefObject } from "preact";
 import { memo } from "preact/compat";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Dialog, Empty, formatShortcut, Icon, IconButton, Kbd, Spinner, arrive, personActed, useExit, useListMotion, useMakesRoom, Waiting } from "@mini/kit";
-import { copyText } from "../clipboard";
+import { copyText } from "@mini/kit/src/copyText";
 import { DiffView } from "../DiffView";
 import { fileIcon } from "../fileIcon";
 import { FileName } from "../fileName";
@@ -34,8 +34,13 @@ import { StoppedBox } from "./StoppedBox";
 import { SetAsideList } from "../setaside/SetAsideList";
 import type { SetAside } from "../setaside/useSetAside";
 import { suggestMessage } from "./suggest";
+import { withTask } from "./trailer";
+import { CommitTaskLine, TaskAfterCommit, useHand } from "../tasks/CommitTask";
+import type { TaskDesk } from "../tasks/desk";
+import type { TaskRef } from "../tasks/model";
 import { plainTrouble, type Trouble } from "./trouble";
 import { useLeftovers } from "./useLeftovers";
+import { ChangedTestsLine, type ChangedTestsProps } from "../neartests/ChangedTestsLine";
 import { useCommitState, type ViewMemory } from "./useCommit";
 import "./commit.css";
 
@@ -48,6 +53,8 @@ const NONE_LOOKED: ReadonlyMap<string, Looked> = new Map();
 interface Props {
   /** Changes since your last commit, when that is on too: what was looked at, and the way into the review. */
   git?: GitChanges;
+  /** The task in hand (Labs, ../tasks), which a commit says it is for. */
+  desk?: TaskDesk | null;
   host: CommitHost;
   /** What was set aside, and setting more aside. */
   aside?: SetAside;
@@ -57,6 +64,8 @@ interface Props {
   unsaved: readonly string[];
   /** The Editor's folder was taken back on Mini's map. */
   taken: boolean;
+  /** The tests for what changed, with Run and fix on. */
+  tests?: ChangedTestsProps;
   /** Which files the output of a check names, and walking through them. */
   places: PlacesLook;
   onOpen(path: string, line: number): void;
@@ -104,7 +113,8 @@ const Row = memo(function Row({ c, id, here, on, fixed, note, unsaved, looked, o
 });
 
 /** The message and the button. It holds what is typed itself, so the list is not drawn again with every key. */
-function Maker({ host, s, chosen, unsaved, box, go: press, broke, memory, onOpen, onOut, onDone }: { memory: ViewMemory; onOpen(path: string, line: number): void; /** Leave these out of the commit. */ onOut(changes: readonly Change[]): void; /** Where the box says what is wrong with the message, when a check said so. */ broke?: string; host: CommitHost; s: CommitState; chosen: readonly Change[]; unsaved: readonly string[]; box: RefObject<HTMLTextAreaElement>; go: { current: () => void }; onDone(): void }) {
+function Maker({ desk, host, s, chosen, unsaved, box, go: press, broke, memory, onOpen, onOut, onDone }: { desk?: TaskDesk | null; memory: ViewMemory; onOpen(path: string, line: number): void; /** Leave these out of the commit. */ onOut(changes: readonly Change[]): void; /** Where the box says what is wrong with the message, when a check said so. */ broke?: string; host: CommitHost; s: CommitState; chosen: readonly Change[]; unsaved: readonly string[]; box: RefObject<HTMLTextAreaElement>; go: { current: () => void }; /** `task`: the one the commit names. */ onDone(task: TaskRef | null): void }) {
+  const task = useHand(desk), [out, setOut] = useState(memory.without), named = task && out !== task.id ? task : null;
   const [text, setText] = useState(host.message());
   const [ask, setAsk] = useState(false);
   const id = useId(), left = useLeftovers(host, s, chosen, memory);
@@ -119,7 +129,7 @@ function Maker({ host, s, chosen, unsaved, box, go: press, broke, memory, onOpen
     if (left.asking) left.again(); else make();
   };
   const make = () => {
-    void host.commit(chosen.map((c) => c.path), text, left.check).then((made) => { if (made) { left.done(); onDone(); } });
+    void host.commit(chosen.map((c) => c.path), named ? withTask(text, named.title) : text, left.check).then((made) => { if (made) { left.done(); memory.without = undefined; setOut(undefined); onDone(named); } });
   };
   press.current = go; // the shortcut works from the whole view
   const hint = ask && !text.trim() ? "Write what changed and why, in a line or two." : held && s.changes.length ? held
@@ -132,6 +142,7 @@ function Maker({ host, s, chosen, unsaved, box, go: press, broke, memory, onOpen
       <AgentMessage host={host} s={s} chosen={chosen} unsaved={late} text={text} onText={setText} box={box} />
       {hint && <p id={id} class={`gc-hint${ask && !text.trim() ? " need" : ""}`} role="status">{hint}</p>}
       {left.asking ? <LeftoverAsk left={left} onOpen={onOpen} onStay={() => { left.cancel(); box.current?.focus(); }} onAnyway={() => { left.anyway(); make(); }} /> : <><LeftoverLine left={left} onOpen={onOpen} onOut={(paths) => onOut(chosen.filter((c) => paths.includes(c.path)))} />
+      {task && <CommitTaskLine task={task} out={!named} onOut={(yes) => { memory.without = yes ? task.id : undefined; setOut(memory.without); }} />}
       <div class="gc-go">
         <Button kind="primary" disabled={!!s.busy || !!held || nothing} onClick={go}>
           {s.busy === "saving" || s.busy === "committing" ? <><Spinner label="" color="currentColor" /> {s.busy === "saving" ? "Saving…" : "Committing…"}</> : <>{buttonWord(chosen.length, late.length, s.doing)}<Kbd silent>{formatShortcut("Mod+Enter")}</Kbd></>}
@@ -157,13 +168,15 @@ function Send({ host, s }: { host: CommitHost; s: CommitState }) {
 
 const undoLine = (k: PutBack): string => { const name = basename(k.path); return k.kind === "new" ? `You deleted ${name}.` : k.kind === "deleted" ? `You brought back ${name}.` : `You put ${name} back as it was.`; };
 
-export function ChangesView({ git, aside, host, memory, unsaved, taken, places, onOpen, onSave, onLibrary, onClose }: Props) {
+export function ChangesView({ git, aside, desk, host, memory, unsaved, taken, tests, places, onOpen, onSave, onLibrary, onClose }: Props) {
   const s = useCommitState(host), dir = useRepoDir();
   const [ticks, paintTicks] = useState(memory.ticks);
   const [at, paintAt] = useState<string | null>(memory.at);
   const [wide, setWide] = useState(true);
   /** In a narrow pane: the change shows, in the list's place. */
   const [reading, setReading] = useState(() => { const file = !!memory.read; memory.read = false; return file; });
+  /** The task the last commit from here named. */
+  const [made, setMade] = useState<TaskRef | null>(null);
   const [confirm, setConfirm] = useState<{ c: Change; undoable: boolean } | null>(null);
   const root = useRef<HTMLElement>(null), list = useRef<HTMLDivElement>(null), body = useRef<HTMLElement>(null), box = useRef<HTMLTextAreaElement>(null), go = useRef<() => void>(() => {});
   const id = useId();
@@ -372,13 +385,15 @@ export function ChangesView({ git, aside, host, memory, unsaved, taken, places, 
               ) : <Middle><Empty icon="check" title="Nothing to commit" sub={s.head ? "Every file reads as it did at your last commit." : "This folder has no files to commit yet."} /></Middle>}
               {s.stagedOnly.length > 0 && <p class="gc-line">{s.stagedOnly.length === 1 ? basename(s.stagedOnly[0] ?? "") : filesWord(s.stagedOnly.length)} {s.stagedOnly.length === 1 ? "has" : "have"} a staged version that is not on disk. It stays staged, and out of a commit from here.</p>}
               {unseen.length > 0 && <p class="gc-line"><span>{unseen.length === 1 ? `${basename(unseen[0] ?? "")} has edits that are not saved, so they are` : `${filesWord(unseen.length)} have edits that are not saved, so they are`} not in this list.</span> <Button size="sm" onClick={() => { for (const p of unseen) onSave(p); }}>{unseen.length === 1 ? "Save it" : "Save them"}</Button></p>}
+              {tests && s.counted && <ChangedTestsLine {...tests} changes={changes} busy={!!s.busy} />}
               {aside && <SetAsideList aside={aside} busy={!!s.busy} />}
               <div ref={foot} class="gc-foot">
                 <div role="status" aria-atomic="false" class="gc-said">{kept && <div class="gc-send"><span>{undoLine(kept)}</span><Button size="sm" disabled={!!s.busy} onClick={() => void host.undo(kept.id)}>Undo</Button></div>}
-                  {answer && <div class={`gc-answer${answer.tone === "note" ? " warn" : ""}`}><p>{answer.tone === "done" && <Icon name="check" size={12} />}<span>{answer.text}</span></p>{output || answer.stopped ? <StoppedBox id={`${id}-stop`} output={output ?? ""} stopped={answer.stopped} here={named} changes={s.changes} ticks={ticks} doing={doing} onGo={(k) => { if (named) places.take(named, "the check", k); }} onAdd={(c) => tick(c, true)} /> : answer.trouble && <Told trouble={answer.trouble} />}</div>}</div>
+                  {answer && <div class={`gc-answer${answer.tone === "note" ? " warn" : ""}`}><p>{answer.tone === "done" && <Icon name="check" size={12} />}<span>{answer.text}</span></p>{output || answer.stopped ? <StoppedBox id={`${id}-stop`} output={output ?? ""} stopped={answer.stopped} here={named} changes={s.changes} ticks={ticks} doing={doing} onGo={(k) => { if (named) places.take(named, "the check", k); }} onAdd={(c) => tick(c, true)} /> : answer.trouble && <Told trouble={answer.trouble} />}</div>}
+                  {desk && made && <TaskAfterCommit key={made.id} desk={desk} task={made} />}</div>
                 <Send host={host} s={s} />
                 <DescribeBranch s={s} quiet={chosen.length > 0} />
-                {(changes.length > 0 || doing === "merge") && <Maker host={host} s={s} chosen={chosen} unsaved={unsaved} box={box} go={go} broke={wrong} memory={memory} onOpen={onOpen} onOut={(c) => tick(c, false)} onDone={() => { paintTicks((t) => { const next = forgetTicks(t, chosen); memory.ticks = next; return next; }); list.current?.focus({ preventScroll: true }); }} />}
+                {(changes.length > 0 || doing === "merge") && <Maker desk={desk} host={host} s={s} chosen={chosen} unsaved={unsaved} box={box} go={go} broke={wrong} memory={memory} onOpen={onOpen} onOut={(c) => tick(c, false)} onDone={(task) => { setMade(task && { ...task }); paintTicks((t) => { const next = forgetTicks(t, chosen); memory.ticks = next; return next; }); list.current?.focus({ preventScroll: true }); }} />}
               </div>
             </div>
           )}

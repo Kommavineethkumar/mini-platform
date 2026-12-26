@@ -28,7 +28,7 @@ async function markPost(ctx: Ctx, from: StoredPage["from"], id: string, saved: b
   });
 }
 
-export interface PutInput { url: string; title: string; site?: string; byline?: string; blocks: Block[]; picturesFound?: number; fromPost?: { siteId: string; id: string }; auto?: boolean }
+export interface PutInput { url: string; title: string; site?: string; byline?: string; blocks: Block[]; picturesFound?: number; fromPost?: { siteId: string; id: string }; auto?: boolean; /** Kept for a note (core/copies.ts). */ cited?: boolean }
 
 export async function putPage(ctx: Ctx, input: PutInput): Promise<{ page: StoredPage; replaced: boolean }> {
   const address = absolute(input.url);
@@ -47,7 +47,7 @@ export async function putPage(ctx: Ctx, input: PutInput): Promise<{ page: Stored
     id, url, title: line(input.title, LIMITS.title) || siteOf(url), site: line(input.site, 120) || siteOf(url), ...(byline ? { byline } : {}),
     excerpt: line(prose || text, LIMITS.summary), savedAt: Date.now(), words: countWords(text), bytes: jsonBytes(body), pictures: 0,
     picturesFound: Math.max(want.length, typeof found === "number" && Number.isInteger(found) && found >= 0 ? Math.min(found, 10_000) : 0),
-    ...(want.length ? { pending: true, want } : {}), ...(from ? { from } : {}), ...(plays ? { plays } : {}), ...(input.auto === true ? { auto: true } : {}),
+    ...(want.length ? { pending: true, want } : {}), ...(from ? { from } : {}), ...(plays ? { plays } : {}), ...(input.auto === true ? { auto: true } : {}), ...(input.cited === true ? { cited: true } : {}),
   };
   await willChange(ctx, `p:${id}`);
   // The old copy goes, and so does one removed earlier: its pictures belong to other blocks.
@@ -60,8 +60,9 @@ export async function putPage(ctx: Ctx, input: PutInput): Promise<{ page: Stored
     // How far a person has read is theirs, whatever the page has become.
     const keep = cur ? { ...(cur.progress !== undefined ? { progress: cur.progress } : {}), ...(cur.openedAt !== undefined ? { openedAt: cur.openedAt } : {}), ...(cur.finishedAt !== undefined ? { finishedAt: cur.finishedAt } : {}), ...(cur.from && !from ? { from: cur.from } : {}), ...(cur.plays && !plays ? { plays: cur.plays } : {}) } : {};
     // A page the person saved stays theirs when Articles gets a newer copy of it by itself.
-    const { auto, ...rest } = made;
-    return { ...rest, ...keep, ...(auto && (!cur || cur.auto) ? { auto } : {}) };
+    const { auto, cited, ...rest } = made;
+    // One they put aside to read stays that when a note gets a newer copy of it.
+    return { ...rest, ...keep, ...(auto && (!cur || cur.auto) ? { auto } : {}), ...(cited && (!cur || cur.auto || cur.cited) ? { cited } : {}) };
   });
   await markPost(ctx, from, id, true);
   return { page: page ?? made, replaced };

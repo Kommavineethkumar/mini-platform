@@ -84,7 +84,7 @@ function Page({ feed, ctx, client, way, me, onPosted, backs, first, kept, setKep
       {undo && !written && <p><span role="status">Put together again.</span> <LinkButton onClick={() => { put({ ...undo, from: made }); setUndo(null); }}>Undo</LinkButton></p>}
       {notes.map(n => <p key={n} class="muted lab-small">{n}</p>)}
       {canPost ? <div class="sum-post">
-        <Select<Health> label="Health" value={health} disabled={posting} onChange={v => setKept(k => ({ ...k, health: { ...k.health, [sum.start]: v } }))} options={HEALTHS.map(value => ({ value, label: healthLabel(value) }))} />
+        <Select<Health> label="How is it going?" value={health} disabled={posting} onChange={v => setKept(k => ({ ...k, health: { ...k.health, [sum.start]: v } }))} options={HEALTHS.map(value => ({ value, label: healthLabel(value) }))} />
         <p class="muted lab-small">When you post it, everyone in <bdi>{way.place}</bdi> can read it among the check-ins, with your name.</p>
       </div> : <p class="muted lab-small">Your access to this project is view only, so you can copy this but not post it.</p>}
       <ErrorNote error={problem} />

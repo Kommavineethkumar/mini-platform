@@ -3,6 +3,7 @@
 // reader of compiler and test output (`ui/kit/src/problems.ts`), so both apps read them the same way.
 import { isSecretLine } from "../../../terminal/src/history";
 import { findProblems, type ProblemKind, shownPath, stripAnsi, worthReading } from "@mini/kit/src/problems";
+import { maskedText } from "@mini/kit/src/secretCover";
 import type { CommandKind, ProjectCommand } from "../../../terminal/src/projectCommands";
 import { changesBetween } from "../changes/model";
 import { type CodeSelection, fenced, lineRange, locationOf } from "../ask";
@@ -10,7 +11,9 @@ import { relCandidates } from "../paths";
 import type { Problem } from "../problems/list";
 
 /** A command to run: one the project offers, a line the person typed (`typed`), or one test or group of tests (`test`, plan.ts). */
-export interface Runnable { name: string; command: string; folder: string; kind: CommandKind | "typed" | "test"; does?: string }
+export interface Runnable { name: string; command: string; folder: string; kind: CommandKind | "typed" | "test"; does?: string; /** What it covers, in a few words beside its name. */ count?: string }
+/** The name of the runs of ../neartests: the tests for the files changed since the last commit. */
+export const CHANGED_RUN = "Tests for what you changed";
 /** The same one for the same command in the same folder. */
 export const runKey = (r: Pick<Runnable, "command" | "folder">): string => `${r.folder}\n${r.command}`;
 export const sameRun = (a: Runnable | null | undefined, b: Runnable | null | undefined): boolean => !!a && !!b && a.command === b.command && a.folder === b.folder;
@@ -275,6 +278,11 @@ export function aroundError(path: string, lines: readonly string[], line: number
 /** What the command said, as an attachment of its own: words from a program, never an instruction. */
 export function saidBy(command: string, e: RunError, line: number): { title: string; text: string } {
   return { title: `What ${short(command, 60)} said`, text: `${locationOf({ path: e.path, startLine: line, endLine: line })}\n${fenced(e.message)}` };
+}
+/** What failed, for a question about the whole run: the command, the errors it named or the end of what it printed. What looks like a secret is covered. */
+export function failedNow(command: string, exit: number | null, found: Found | null, tail: readonly string[]): { title: string; text: string } {
+  const errors = (found?.files ?? []).flatMap((f) => f.errors.map((e) => `${f.path}:${e.line}${e.col ? `:${e.col}` : ""}: ${e.message}`)).slice(0, 40);
+  return { title: short(command, 60), text: maskedText([`Command: ${command}`, ...(exit === null ? [] : [`Exit code: ${exit}`]), "", ...(errors.length ? ["Errors it named:", ...errors] : ["The end of what it printed:", ...tail])].join("\n")) };
 }
 export const fixInstruction = (command: string, path: string, line: number): string =>
   `Fix the error that \`${short(command, 120).replace(/`/g, "'")}\` reports at ${lineRange(line, line)} of \`${path}\`. Say what was wrong, then make the smallest change that corrects it and leave the rest as it is.`;

@@ -19,6 +19,8 @@ export const BACKGROUND_LIMITS = {
   loadMs: 30_000,
   /** After the load event, a page gets this long to draw itself before it is read and closed. */
   settleMs: 3_000,
+  /** The same for a page that is still bare or says "Loading": what was asked for is not there yet. */
+  bareMs: 12_000,
   /** From closing one page to opening the next. The engine holds on to a closed page's memory for up to half a minute. */
   restMs: 15_000,
   /** Data one load may bring. */
@@ -53,6 +55,8 @@ export interface Conditions {
   cpuUsedPct?: number;
   /** "Pause background work" is on, or the organization does not allow it. */
   paused?: boolean;
+  /** False when the computer has no way out to any site. */
+  online?: boolean;
 }
 
 export interface Load {
@@ -69,7 +73,7 @@ export interface Ledger {
   open: Load[];
 }
 
-export type Hold = "paused" | "saving" | "memory" | "open" | "data" | "busy";
+export type Hold = "paused" | "offline" | "saving" | "memory" | "open" | "data" | "busy";
 export type Verdict = { go: true; loadMs: number; loadBytes: number } | { go: false; why: Hold; retryAt: number };
 
 export interface Ask {
@@ -112,6 +116,7 @@ export function admit(ledger: Ledger, ask: Ask, now: number, c: Conditions = {})
   const hold = (why: Hold, ms: number): Verdict => ({ go: false, why, retryAt: now + ms });
   if (!ask.byPerson) {
     if (c.paused) return hold("paused", L.everyMs);
+    if (c.online === false) return hold("offline", L.slotMs);
     if (c.power === "saving") return hold("saving", L.everyMs);
   }
   const free = num(c.availableMemoryBytes);

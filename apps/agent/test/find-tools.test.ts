@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { estimateTokens } from "../src/core/compact";
 import { activateActions, findTools, foundWords } from "../src/core/find-tools";
-import { actionNamespace, buildTools, initialActiveTools } from "../src/core/tools";
+import { actionNamespace, buildTools, initialActiveTools, letGoOfTools } from "../src/core/tools";
 import { realActions } from "./harness-eval/cost-eval";
 
 /** What a person or a model would say, and the actions that do it: any one of them is right. */
@@ -14,7 +14,6 @@ const ASKED: [string, string[]][] = [
   ["take a screenshot", ["browser.screenshot.v1"]],
   ["close tabs", ["browser.tabs.close.v1"]],
   ["find a page I visited last week", ["browser.history.search.v1"]],
-  ["translate this page", ["browser.page.translate.v1"]],
   ["bookmark this page", ["browser.bookmark.add.v1"]],
   ["create a note", ["notes.create.v1"]],
   ["find a note about the garden", ["notes.search.v1"]],
@@ -31,6 +30,8 @@ const ASKED: [string, string[]][] = [
   ["search for a file by name", ["files.search.v1"]],
   ["read all the documents in a folder", ["files.folder.read.v1"]],
   ["read the PDF and Word files in my Invoices folder", ["files.folder.read.v1"]],
+  ["make a table", ["tables.make.v1"]],
+  ["put the facts into a new table", ["tables.make.v1"]],
   ["read a file", ["files.read.v1", "editor.read.v1"]],
   ["write a file", ["files.write.v1", "editor.write.v1"]],
   ["move a file to another folder", ["files.move.v1"]],
@@ -69,6 +70,16 @@ const ASKED: [string, string[]][] = [
   ["save a login", ["vault.login.save.v1"]],
   ["when did I last clean the filters", ["chores.last.v1"]],
   ["lend something to a friend", ["belongings.lend.v1"]],
+  ["turn on dark mode", ["platform.settings.set.v1"]],
+  ["switch Mini to the light theme", ["platform.settings.set.v1"]],
+  ["do not disturb for an hour", ["platform.settings.set.v1"]],
+  ["make everything more compact", ["platform.settings.set.v1"]],
+  ["put off a shared chore", ["chores.team.change.v1"]],
+  ["pass my turn on a chore to Ben", ["chores.team.change.v1"]],
+  ["add the pizza to our shared group", ["sharedcosts.team.cost.add.v1"]],
+  ["Ben paid me back in the shared group", ["sharedcosts.team.payment.add.v1"]],
+  ["press ctrl C in the terminal", ["terminal.input.v1"]],
+  ["start the dev server and keep it running", ["terminal.task.run.v1"]],
 ];
 
 /** Written after the ranking was settled, and not used to change it. */
@@ -153,6 +164,14 @@ describe("find_tools", () => {
     expect(ids("I am allergic to peanuts, leave them out")).toContain("cookbook.avoid.change.v1");
   });
 
+  it("keeps what takes a change back out of the way until that is asked for, and brings one tool for its name", () => {
+    const top = (q: string) => findTools(offered, q).map((a) => a.id);
+    expect(top("add a line to a note").filter((id) => /\.(undo|restore)\./.test(id))).toEqual([]);
+    expect(top("undo what was added to a note")).toContain("notes.append.undo.v1");
+    expect(top("restore a deleted note").some((id) => /^notes\..*restore/.test(id))).toBe(true);
+    expect(top("notes.append.v1")).toEqual(["notes.append.v1"]);
+    expect(top("notes__append__v1")).toEqual(["notes.append.v1"]);
+  });
   it("loads only what it found, and says what the model has already", () => {
     const allTools = buildTools(all, { mode: "ask" });
     const { tools, activeActionIds } = initialActiveTools(offered, allTools, [], true);
@@ -164,6 +183,15 @@ describe("find_tools", () => {
     expect(foundWords(found, [], allTools)).toContain("You already have notes__create__v1");
   });
 
+  it("lets go of what only a summarized part of the chat had loaded, as the next message would", () => {
+    const every = buildTools(all, { mode: "ask" }), name = (id: string) => every.nameOf.get(id) ?? "", ACTS = ["bills.add.v1", "spending.add.v1"], [bills, spending] = ACTS;
+    const history = ACTS.map((id) => ({ role: "user" as const, content: [{ type: "tool_result" as const, toolUseId: id, content: "ok", tools: [name(id)] }] }));
+    const { tools, activeActionIds } = initialActiveTools(offered, every, history, true), before = tools.specs.length, spaces = new Set(["bills"]);
+    expect(letGoOfTools(offered, every, tools, activeActionIds, spaces, history)).toBe(false);
+    expect(letGoOfTools(offered, every, tools, activeActionIds, spaces, history.slice(1))).toBe(true);
+    expect([tools.specs.length, tools.byName.has(name(bills ?? "")), tools.byName.has(name(spending ?? "")), activeActionIds.has(bills ?? ""), spaces.size]).toEqual([before - 1, false, true, false, 0]);
+    expect(tools).toEqual(initialActiveTools(offered, every, history.slice(1), true).tools);
+  });
   it("finds nothing for words that match nothing, and says what to try", () => {
     expect(findTools(offered, "the of and")).toEqual([]);
     expect(foundWords([], [], map)).toMatch(/other words.*activate_tools/);

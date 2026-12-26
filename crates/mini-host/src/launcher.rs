@@ -8,7 +8,7 @@
 use crate::apps;
 use crate::state::S;
 use mini_contract::launcher::{launcher_hidden, launcher_line_ok};
-use mini_contract::{Actor, CapCall, CapOutput, Event, InstalledApp, MiniError, MiniResult};
+use mini_contract::{app_ids, Actor, CapCall, CapOutput, Event, InstalledApp, MiniError, MiniResult};
 use serde::Serialize;
 use serde_json::{json, Map, Value};
 use std::collections::{BTreeMap, HashSet};
@@ -223,7 +223,7 @@ fn change(mut s: Settings, c: &Value) -> Result<Settings, String> {
     let what = c["do"].as_str().unwrap_or_default();
     let row = c["row"].as_str().unwrap_or_default().to_string();
     if matches!(what, "alias" | "hide" | "show" | "pin" | "unpin") && !row_ok(&row) {
-        return Err("row must be a launcher row id such as app:dev.mini.notes".into());
+        return Err(format!("row must be a launcher row id such as app:{}", app_ids::NOTES));
     }
     let drop = |l: &mut Vec<String>, row: &str| l.retain(|x| x != row);
     match what {
@@ -304,7 +304,7 @@ pub fn validate(v: &Value, stored: Option<&Value>) -> MiniResult<()> {
     if v.is_null() {
         return Ok(());
     }
-    let Some(given) = v.as_object() else { return Err(MiniError::invalid("The launcher setting must be an object.")) };
+    let Some(given) = v.as_object() else { return Err(MiniError::invalid("The command bar setting must be an object.")) };
     let before = stored.map(read).unwrap_or_default();
     for (i, c) in v["commands"].as_array().into_iter().flatten().enumerate() {
         if let Some(problem) = own_problem(c) {
@@ -321,7 +321,7 @@ pub fn validate(v: &Value, stored: Option<&Value>) -> MiniResult<()> {
         whole[k] = x.clone();
     }
     match whole.as_object().into_iter().flatten().find(|(k, x)| kept.get(k) != Some(x)) {
-        Some((k, _)) => Err(MiniError::invalid(format!("The launcher setting has something in {k} that it cannot keep."))),
+        Some((k, _)) => Err(MiniError::invalid(format!("The command bar setting has something in {k} that it cannot keep."))),
         None => Ok(()),
     }
 }
@@ -400,7 +400,7 @@ fn update(state: &S, call: &CapCall, made_by: Option<Value>) -> MiniResult<Setti
         let mut c = c.clone();
         // It would send an app what the person types (CONTRACT § 2 "Launcher search"), so it takes their own press.
         if c["do"] == "show" && c["row"].as_str().is_some_and(is_things_row) {
-            return Err(MiniError::forbidden(format!("Change {}: only the person can have an app looked in as they type. They choose it in the launcher.", i + 1)));
+            return Err(MiniError::forbidden(format!("Change {}: only the person can have an app looked in as they type. They choose it in the command bar.", i + 1)));
         }
         if let Some(own) = c.get_mut("command").and_then(Value::as_object_mut) {
             own.remove("madeBy");
@@ -421,7 +421,7 @@ fn open(state: &S, call: &CapCall, relay_session: Option<&str>) -> MiniResult<Va
     let mut show = json!({ "by": call.actor });
     if let Some(row) = call.args.get("row").filter(|v| !v.is_null()) {
         if !row.as_str().is_some_and(row_ok) {
-            return Err(MiniError::invalid("row must be a launcher row id such as app:dev.mini.notes."));
+            return Err(MiniError::invalid(format!("row must be a launcher row id such as app:{}.", app_ids::NOTES)));
         }
         show["row"] = row.clone();
     }

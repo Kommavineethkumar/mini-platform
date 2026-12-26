@@ -70,7 +70,7 @@ export function oneRecipeWidget({ recipe, asked, runs, marks, stopping }: OneRec
     ...base, subtitle: end?.short ?? "Not run yet",
     items: [{ ...row, title: first || recipe.description.slice(0, 200) || "Ready to run", ...(first && recipe.description ? { subtitle: recipe.description.slice(0, 200) } : {}) }, ...(last && end ? [{ id: last.id, title: end.text, subtitle: "Last run", time: last.at, icon: end.icon, ...(end.tint ? { tint: end.tint } : {}), private: true, open: open(recipe.id) }] : [])],
     // It says itself how it went, on the row below, so the button says nothing more.
-    ...(first ? { footer: { text: "Open it to run", open: open(recipe.id) } } : { actions: [{ id: "recipes.run.v1", label: "Run", icon: "play", input: { id: recipe.id } }] }),
+    ...(first ? { footer: { text: "Open it to run", open: open(recipe.id) } } : { actions: [{ id: "recipes.run.v1", label: "Run", icon: "play", input: { id: recipe.id, since: now } }] }),
     glance: { text: end?.short ?? "Not run yet", icon: end?.icon ?? "wand", ...(end?.tint ? { tint: end.tint } : {}) },
   };
 }

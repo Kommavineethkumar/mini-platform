@@ -311,3 +311,18 @@ it.each([
     root.remove();
   }
 });
+
+it("names the template on each button, and says in words which one is in use", async () => {
+  const templates = [{ id: "a", name: "Launch", columns: [], fields: [], builtin: true }, { id: "b", name: "Bugs", columns: [], fields: [], builtin: true }];
+  const board = { workspaceId: "ws", projectId: "prj", project: { id: "prj", name: "Board" }, template: "b" };
+  const can = { write: true, columns: true, delete: false, levels: { project: true, workspace: true, org: false } };
+  const root = document.body.appendChild(document.createElement("div"));
+  try {
+    await act(() => render(<TemplatePicker api={{ templates: async () => templates } as never} board={board as never} can={can} onApplied={() => {}} />, root));
+    await vi.waitFor(() => expect(root.querySelectorAll(".tpl")).toHaveLength(2));
+    expect([...root.querySelectorAll(".tpl button")].map(b => b.getAttribute("aria-label"))).toEqual(["Use this template Launch", "Use this template Bugs, in use now"]);
+  } finally {
+    await act(() => render(null, root));
+    root.remove();
+  }
+});

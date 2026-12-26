@@ -65,7 +65,7 @@ function DropNote({ row, onClose, onDrop }: { row: TeamSiteRow; onClose(): void;
   return (
     <Dialog alert title="Remove this note for everyone?" width={380} onClose={onClose}
       footer={<><Button onClick={onClose}>Keep it</Button><Button kind="danger" onClick={onDrop}>Remove</Button></>}>
-      <p>{`${row.by.name || "A teammate"} wrote it about ${siteName(row.site)}. Teammates who open the site won’t see it any more.`}</p>
+      <p data-tells>{`${row.by.name || "A teammate"} wrote it about ${siteName(row.site)}. Teammates who open the site won’t see it any more.`}</p>
     </Dialog>
   );
 }

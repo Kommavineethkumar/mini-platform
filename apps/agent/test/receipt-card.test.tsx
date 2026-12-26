@@ -20,7 +20,8 @@ function stub() {
     cap: async () => { throw Object.assign(new Error("none"), { code: "not_found" }); },
     capStream: async function* () { yield { type: "done", stopReason: "end_turn", usage: { inputTokens: 1, outputTokens: 1 } }; },
     actions: { list: async () => [] }, activity: { list: async () => [] },
-    ui: { setTitle() {}, island() {}, toast() {}, openView() {} },
+    ui: { setTitle() {}, island() {}, toast() {}, openView: (v: unknown) => void opened.push(v) },
+    shared: { show() {}, linkable() {}, onOpen: () => () => undefined, openItem: (v: unknown) => { opened.push(v); return true; } },
     invoke: async (action: string, input: Record<string, unknown>, opts?: Record<string, unknown>) => { sent.push({ action, input, opts }); return { status: "ok", output: answer(action) }; },
     async updateSettings() { return {}; },
   };
@@ -38,7 +39,8 @@ const review = (o: Partial<ReceiptReview> = {}): ReceiptReview => ({
 
 let root: HTMLElement;
 const controllers: Controller[] = [];
-beforeEach(() => { sent = []; answer = (a) => ({ entry: { id: "e1", category: "Home" }, undo: { action: a.replace("add", "delete"), input: { id: "x" } } }); root = document.createElement("div"); document.body.append(root); });
+let opened: unknown[] = [];
+beforeEach(() => { sent = []; opened = []; answer = (a) => ({ entry: { id: "e1", category: "Home" }, undo: { action: a.replace("add", "delete"), input: { id: "x" } } }); root = document.createElement("div"); document.body.append(root); });
 afterEach(async () => { await act(() => render(null, root)); root.remove(); for (const c of controllers.splice(0)) c.dispose(); });
 const settle = () => act(async () => { for (let i = 0; i < 20; i++) await Promise.resolve(); await new Promise((r) => setTimeout(r, 0)); });
 async function draw(r: ReceiptReview) {
@@ -84,7 +86,7 @@ describe("a receipt's card", () => {
     const adds = sent.filter((s) => s.action === "spending.add.v1");
     expect(adds).toMatchObject([{ input: { what: "Bookcase", amount: 250.5, date: "2026-12-12", category: "Home", currency: "EUR" } }]);
     // No task: the host takes it for the person's press, not for the agent's work.
-    expect(adds[0]!.opts?.task).toBeUndefined();
+    expect(adds[0].opts?.task).toBeUndefined();
     expect(sent.some((s) => s.action.startsWith("belongings"))).toBe(false);
     expect(root.textContent).toMatch(/Saved 1 entry\./);
     await press("Undo");
@@ -108,6 +110,31 @@ describe("a receipt's card", () => {
     expect(root.textContent).toMatch(/You saved this receipt on/);
     expect(root.textContent).toMatch(/Already in Spending: Tea, .*2026/);
     expect(button("Save").disabled).toBe(true);
+  });
+
+  it("opens the thing it saved, and the app when there are several or the app gave no id", async () => {
+    answer = (a) => (a.startsWith("belongings") ? { thing: { id: "b1" } } : { entry: { id: "e1", category: "Home" } });
+    await draw(review());
+    await press("Save 2 entries");
+    await press("Open Belongings");
+    await press("Open Spending");
+    expect(opened).toEqual([{ app: "dev.mini.belongings", key: "mine:b1" }, { app: "dev.mini.spending", key: "mine:e1" }]);
+    answer = () => ({});
+    await draw(review());
+    await press("Save 2 entries");
+    opened = [];
+    await press("Open Belongings");
+    expect(opened).toHaveLength(1);
+    expect(opened[0]).toMatchObject({ app: "dev.mini.belongings", view: "main" });
+  });
+
+  it("says the day it was saved by the person's own clock", async () => {
+    const zone = process.env.TZ;
+    process.env.TZ = "America/New_York";
+    try {
+      await draw(review({ savedBefore: Date.parse("2026-12-25T02:00:00Z"), rows: [{ id: "cost", app: "spending", on: false, fields: { what: "Tea", amount: 4, date: "2026-12-12" }, there: "Tea, 2026-12-12" }] }));
+      expect(root.textContent).toMatch(/You saved this receipt on [^.]*24[^.]*\./);
+    } finally { if (zone === undefined) delete process.env.TZ; else process.env.TZ = zone; }
   });
 
   it("shows why a row was not saved and keeps the others", async () => {

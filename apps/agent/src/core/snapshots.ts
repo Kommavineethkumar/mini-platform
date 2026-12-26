@@ -191,6 +191,15 @@ export class SnapshotRecorder {
     }
   }
 
+  /** These were put back by the run itself, so there is nothing left of them to go back from. */
+  async forget(gone: readonly FileSnapshot[]): Promise<void> {
+    const left = this.list.filter((f) => !gone.includes(f));
+    if (left.length === this.list.length) return;
+    this.list.splice(0, this.list.length, ...left);
+    this.onChange?.();
+    await deleteRefs(this.store, gone.flatMap(snapshotRefs));
+  }
+
   /** Every out-of-band key this recorder wrote. */
   refs(): string[] {
     return this.list.flatMap(snapshotRefs);
@@ -256,8 +265,8 @@ export async function netSnapshotDiffs(store: KvStore, files: readonly FileSnaps
   }
   const result: import("./types").StepDiff[] = [];
   for (const [path, group] of groups) {
-    const first = group[0]!;
-    const last = group[group.length - 1]!;
+    const first = group[0];
+    const last = group[group.length - 1];
     let unreadable = false;
     const missed = () => { unreadable = true; };
     const beforeText = first.existed ? await snapshotBefore(store, first, missed) : "";

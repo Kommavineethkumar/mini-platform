@@ -6,9 +6,7 @@
 // code. On a shared page all of this was written by someone else's device, so a question that does not hold together says what is wrong
 // and gives scripts nothing. Pure.
 import type { Snippet } from "./notebook";
-import type { Expr, Pattern, Stmt } from "./lang/ast";
-import { BLOCKED } from "./lang/interp";
-import { parse } from "./lang/parse";
+import { BLOCKED, parse, type Expr, type Pattern, type Stmt } from "@mini/moldscript";
 import { cleanLine, secretLine } from "./teamPages";
 import { sourceMark } from "./teamViews";
 
@@ -59,7 +57,7 @@ export function answerFrom(q: Question, typed: string): { answer: Answer | undef
 export const said = (a: Answer): string => (typeof a === "number" ? a.toLocaleString(undefined, { maximumFractionDigits: 20 }) : `“${a}”`);
 
 // ---- as a snippet
-export function questionSource({ ask, name, kind, choices }: Pick<Question, "ask" | "name" | "kind" | "choices">): string {
+export function questionSource({ ask, name, kind, choices }: Asks): string {
   return [OPEN, `ask: ${line(ask, ASK_MOST)}`, `name: ${name}`, `kind: ${kind}`, ...choices.map((c) => `choice: ${line(c, ANSWER_MOST)}`), CLOSE].join("\n");
 }
 
@@ -83,6 +81,30 @@ export function withAnswer(source: string, answer: Answer | undefined): string {
   const lines = source.trim().split("\n").filter((l) => !l.startsWith("answer:"));
   if (answer !== undefined) lines.splice(-1, 0, `answer: ${answer}`);
   return lines.join("\n");
+}
+
+/** What the page asks: everything of a question but its answer. */
+export type Asks = Pick<Question, "ask" | "name" | "kind" | "choices">;
+
+/** The same snippet asking `next`. The answer stays while it still counts, and so does every line this Moldable does not know. */
+export function withQuestion(source: string, next: Asks): string {
+  const words = answerWords(readQuestion(source));
+  const rest = source.trim().split("\n").slice(1, -1).filter((l) => !/^(?:ask|name|kind|choice|answer):/.test(l));
+  return [...questionSource(next).split("\n").slice(0, -1), ...rest, ...(words !== undefined && read(next, words) !== null ? [`answer: ${words}`] : []), CLOSE].join("\n");
+}
+/** What stands there as the answer, also when it does not count as one. */
+export const answerWords = (q: Question | null): string | undefined => (q?.answer === undefined ? q?.wrong : String(q.answer));
+
+/** What is asked, in a sentence. */
+export const asksSaid = ({ ask, name, kind, choices }: Asks): string =>
+  `“${ask}”, ${kind === "choice" ? `one of ${choices.map((c) => `“${c}”`).join(", ")}` : kind === "number" ? "a number" : "a short text"}, called “${name}” in scripts`;
+
+/** A snippet before and after, as a person reads them. What a question asks for is in both when that is what changed. */
+export function readableBoth(before: string, now: string): [string, string] {
+  const all = [before, now].map(readQuestion), [a, b] = all.map((q) => q && asksSaid({ ...q, ask: "" }));
+  if (!a || !b || a === b) return [readable(before), readable(now)];
+  const [was, is] = all.map((q) => q && [...(q.kind === "choice" ? q.choices.map((c) => `Choice: ${c}`) : [q.kind === "number" ? "A number" : "A short text"]), `Name in scripts: ${q.name}`].join("\n"));
+  return [`${readable(before)}\n${was}`, `${readable(now)}\n${is}`];
 }
 
 /** A snippet as a person reads it. */
@@ -162,6 +184,12 @@ export function takenOn(snippets: readonly Snippet[], name: string): string {
   return madeOn(snippets, name);
 }
 const madeOn = (snippets: readonly Snippet[], name: string): string => (snippets.some((s) => s.kind !== "text" && namesOf(s.source).made.has(name)) ? `A script here makes its own “${name}”.` : "");
+
+/** How many snippets read the answer of this question by its name, where scripts are given it. */
+export const readersOf = (snippets: readonly Snippet[], { questions, problems }: Asked, id: string): number => {
+  const name = problems.has(id) ? undefined : questions.get(id)?.name;
+  return name ? snippets.filter((s) => s.kind !== "text" && namesOf(s.source).reads.has(name)).length : 0;
+};
 
 /** The questions of a page. An answer goes to scripts only where its name can mean nothing else on the page. */
 export function askedOn(snippets: readonly Snippet[], knows: (name: string) => boolean): Asked {

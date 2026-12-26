@@ -137,7 +137,8 @@ describe("many watches together", () => {
     const queue = Array.from({ length: 200 }, (_, i) => ({ id: `w${i}`, dueAt: NOW }));
     const end = new Date(2026, 11, 25).getTime();
     for (;;) {
-      const next = queue.sort((a, b) => a.dueAt - b.dueAt)[0]!;
+      const next = queue.sort((a, b) => a.dueAt - b.dueAt)[0];
+      if (!next) break;
       now = Math.max(now, next.dueAt);
       if (now >= end) break;
       const v = admit(l, next, now, calm);

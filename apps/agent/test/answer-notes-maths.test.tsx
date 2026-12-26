@@ -41,11 +41,16 @@ describe("simple maths", () => {
   });
 });
 
+const block = (text: string) => show(text).querySelector(".md-math-block");
+/** The line as it is copied: without the words that are only read out. */
+const written = (el: Element) => { const copy = el.cloneNode(true) as Element; for (const x of copy.querySelectorAll(".sr-only")) x.remove(); return copy.textContent; };
+/** The line as it is read out: without what is hidden from a screen reader. */
+const readOut = (el: Element) => { const copy = el.cloneNode(true) as Element; for (const x of copy.querySelectorAll("[aria-hidden]")) x.remove(); return copy.textContent; };
+
 describe("maths an answer often holds", () => {
-  const block = (text: string) => show(text).querySelector(".md-math-block");
   it("draws a formula with a root, a sum and a bar over a letter", () => {
     const el = block("$$\\sigma = \\sqrt{\\frac{1}{n}\\sum_{i=1}^{n}(x_i-\\bar{x})^2}$$");
-    expect(el?.textContent).toBe("σ = √(1/n\u2009∑i=1n(xi − x\u0304)2)");
+    expect(el && written(el)).toBe("σ = √(1/n\u2009∑i=1n(xi − x\u0304)2)");
   });
   it.each([
     ["$\\hat{y} = \\vec{a} \\cdot \\overline{AB}$", "ŷ = a\u20d7·AB"],
@@ -64,22 +69,63 @@ describe("maths an answer often holds", () => {
   });
   it("sets a matrix in rows and columns between its brackets", () => {
     const el = block("$$\nA = \\begin{bmatrix} 1 & 2 \\\\ 3 & 4 \\end{bmatrix}\n$$")!;
-    expect([...el.querySelectorAll(".md-math-cells > span")].map((x) => x.textContent!.trim())).toEqual(["1", "2", "3", "4"]);
+    expect([...el.querySelectorAll(".md-math-cells > span")].map((x) => x.textContent.trim())).toEqual(["1", "2", "3", "4"]);
     expect(el.querySelectorAll(".md-math-side svg")).toHaveLength(2);
-    expect(el.textContent!.replace(/\s+/g, " ")).toBe("A = [1 2 3 4]");
+    expect(el.textContent.replace(/\s+/g, " ")).toBe("A = [1 2 3 4]");
   });
   it("sets cases beside one brace, and lines up lines at their sign, with or without marks around them", () => {
     const cases = block("$$|x| = \\begin{cases} x & \\text{if } x \\ge 0 \\\\ -x & \\text{otherwise} \\end{cases}$$")!;
     expect(cases.querySelectorAll(".md-math-side")).toHaveLength(1);
     expect(cases.querySelectorAll(".md-math-cells > span")).toHaveLength(4);
     for (const text of ["\\begin{align*}\nx &= 1 + 2 \\\\\n  &= 3\n\\end{align*}", "$$\\begin{aligned} x &= 1 + 2 \\\\ &= 3 \\end{aligned}$$"]) {
-      expect([...block(text)!.querySelectorAll(".md-math-cells > span")].map((x) => x.textContent!.trim())).toEqual(["x", "= 1 + 2", "", "= 3"]);
+      expect([...block(text)!.querySelectorAll(".md-math-cells > span")].map((x) => x.textContent.trim())).toEqual(["x", "= 1 + 2", "", "= 3"]);
     }
   });
   it("shows the source while its end has not come", () => {
     const el = show("\\begin{align}\nx &= 1");
     expect(el.querySelector(".md-math-block")).toBeNull();
     expect(el.textContent).toContain("\\begin{align}");
+  });
+});
+
+describe("fractions", () => {
+  const line = (text: string) => { const el = block(text); if (!el) throw new Error(`No maths in ${text}`); return el; };
+  const parts = (el: Element) => [...el.querySelectorAll(".md-math-frac")].map((f) => [f.firstElementChild, f.lastElementChild].map((x) => x && readOut(x)));
+  it("stand one part over the other on a line of their own, copy as a/b and read as a over b", () => {
+    const el = line("$$x = \\frac{a+b}{2}$$");
+    expect(parts(el)).toEqual([["a + b", "2"]]);
+    expect(written(el)).toBe("x = (a + b)/2");
+    expect(readOut(el)).toBe("x = a + b over 2");
+  });
+  it("stay a/b in a sentence, in raised text and inside another fraction", () => {
+    expect(show("So $\\frac{a}{b}$ of it").querySelector(".md-math-frac")).toBeNull();
+    expect(show("So $\\dfrac{a}{b}$ of it").textContent).toBe("So a/b of it");
+    expect(line("$$e^{\\frac{1}{2}}$$").querySelector(".md-math-frac")).toBeNull();
+    const nested = line("$$\\frac{\\frac{1}{2}}{x}$$");
+    expect(nested.querySelectorAll(".md-math-frac")).toHaveLength(1);
+    expect(written(nested)).toBe("(1/2)/x");
+  });
+  it("stand in the lines of an align and in cases", () => {
+    expect(line("\\begin{align}\ny &= \\frac{1}{2} \\\\\nz &= \\frac{3}{4}\n\\end{align}").querySelectorAll(".md-math-frac")).toHaveLength(2);
+  });
+  it("get brackets and a root as tall as they are", () => {
+    const el = line("$$\\left( \\frac{a}{b} \\right)^2 + \\sqrt{\\frac{c}{d}}$$");
+    expect(el.querySelectorAll(".md-math-tall")).toHaveLength(2);
+    expect(el.querySelectorAll(".md-math-tall.root")).toHaveLength(1);
+    expect(written(el)).toBe("(a/b)2 + √(c/d)");
+  });
+  it.each([
+    ["$$\\left( a + b \\right)^2$$", "(a + b)2"],
+    ["$$\\left. \\frac{a}{b} \\right|_0$$", "a/b|0"],
+    ["$$\\left\\{ \\frac{a}{b} \\right\\}$$", "{a/b}"],
+    ["$$\\left\\langle \\frac{a}{b} \\right\\rangle$$", "⟨a/b⟩"],
+    ["$$\\left( \\left( \\frac{a}{b} \\right) + 1 \\right)$$", "((a/b) + 1)"],
+    ["$$\\sqrt[3]{\\frac{a}{b}}$$", "3√(a/b)"],
+    ["$$\\frac{1}{2}mv^2$$", "1/2\u2009mv2"],
+  ])("writes %s as it is copied", (text, said) => { expect(written(line(text))).toBe(said); });
+  it("show the source when a bracket or a part is missing", () => {
+    expect(block("$$\\frac{a}$$")).toBeNull();
+    expect(block("$$\\left( \\frac{a}{b}$$")?.querySelectorAll(".md-math-frac")).toHaveLength(1);
   });
 });
 

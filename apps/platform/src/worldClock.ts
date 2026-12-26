@@ -13,10 +13,17 @@ export function readCities(kept: unknown): City[] {
   return kept.flatMap((c: Partial<City> | null) => (c && typeof c.zone === "string" && c.zone && typeof c.label === "string" && c.label ? [{ zone: c.zone, label: c.label }] : [])).slice(0, MAX_CITIES);
 }
 
+/** What to store in place of `kept`. A city in it that cannot be read stays; a list that cannot be is never written over. */
+export function citiesOver(kept: unknown, cities: readonly City[]): unknown[] {
+  if (kept === undefined || kept === null) return [...cities];
+  if (!Array.isArray(kept)) throw coded("conflict", "The cities of your World clock could not be read. Nothing was changed, and what was kept is still there. An update of Mini, or a backup, may bring them back.");
+  return [...cities, ...kept.filter((c) => c !== null && !readCities([c]).length)];
+}
+
 /** What was typed, as a city. "Time in Tokyo" and "Tokyo, Japan" are Tokyo too. */
 export function cityOf(typed: string): City {
   const line = typed.replace(/\s+/g, " ").trim().replace(/^(?:the )?time in /i, "");
-  const z = resolveZone(line) ?? resolveZone(line.split(",")[0]!);
+  const z = resolveZone(line) ?? resolveZone(line.split(",")[0]);
   const zone = z && canonicalZone(z.zone);
   if (!z || !zone) throw coded("invalid_input", `Mini does not know the time in “${[...line].slice(0, 40).join("")}”. Try a bigger city nearby, or a time zone such as Europe/Paris.`);
   return { zone, label: z.label };
@@ -35,7 +42,22 @@ export function withCity(all: readonly City[], city: City, place?: number, named
   return out;
 }
 
-export const withoutCity = (all: readonly City[], zone: string, label?: string): City[] => all.filter((c) => !(c.zone === zone && (label === undefined || c.label === label)));
+/** Kept under the zone's one name, so Asia/Kolkata and Asia/Calcutta take off the same city. */
+export function withoutCity(all: readonly City[], zone: string, label?: string): City[] {
+  const names = [zone, canonicalZone(zone)];
+  return all.filter((c) => !(names.includes(c.zone) && (label === undefined || c.label === label)));
+}
+
+/** How to take one change of the list back. Null when nothing changed, nothing at all when more than one city went. */
+export function clockBack(was: readonly City[], now: readonly City[]): { action: string; input: Record<string, unknown>; title: string } | null | undefined {
+  const same = (a: readonly City[], b: readonly City[]) => a.length === b.length && a.every((c, i) => c.zone === b[i]?.zone && c.label === b[i]?.label);
+  if (same(was, now)) return null;
+  const without = (all: readonly City[], c: City) => all.filter((x) => x.zone !== c.zone || x.label !== c.label);
+  const added = now.find((c) => without(was, c).length === was.length);
+  if (added) return { action: REMOVE, input: { ...added }, title: `Take ${added.label} off the World clock` };
+  const at = was.findIndex((c) => same(without(was, c), without(now, c))), city = was[at];
+  return city && { action: ADD, input: { city: city.zone, label: city.label, at }, title: `Put ${city.label} back ${now.length < was.length ? "on the World clock" : "where it was"}` };
+}
 
 /** "4:12 PM" there now, for a Mini that does not draw the clock itself. */
 function timeIn(zone: string, now: number): string {

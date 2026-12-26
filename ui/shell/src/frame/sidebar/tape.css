@@ -32,8 +32,8 @@
 
 /* The time ribbon: a hairline for today's hours, a tick on each hour, a mark where each moment starts, a dot for now. */
 .tp-ribbon { display: block; width: calc(100% - var(--sp-4)); margin: var(--sp-05) var(--sp-2); padding: var(--sp-15) 0; border: 0; border-radius: var(--r-sm); background: transparent; }
-.tp-ribbon:hover .tp-hair, .tp-ribbon:focus-visible .tp-hair { background: var(--sb-label3); }
 .tp-hair { position: relative; display: block; height: 1px; background: var(--sb-sep); transition: background-color var(--dur-fast) var(--ease); }
+.tp-ribbon:hover .tp-hair, .tp-ribbon:focus-visible .tp-hair { background: var(--sb-label3); }
 .tp-hour { position: absolute; top: -2px; width: 1px; height: 5px; background: var(--sb-sep); }
 /* Under the ribbon only: the marks of Talk and point (frame/talkPoint.css) have the same class, and were drawn off their place in the ribbon's colour. */
 .tp-ribbon .tp-mark { position: absolute; top: -4px; width: 2px; height: 9px; translate: -50% 0; border-radius: var(--r-pill); background: var(--sb-accent); }
@@ -46,3 +46,4 @@
 .tp-when { position: sticky; top: var(--sp-1); display: flex; justify-content: center; height: 0; overflow: visible; pointer-events: none; }
 .tp-when b { padding: var(--sp-05) var(--sp-2); border-radius: var(--r-pill); background: var(--sb-label); color: var(--side, Canvas); font-size: var(--fs-micro); font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; box-shadow: var(--shadow-sm, none); }
 @media (forced-colors: active) { .tp-when b { background: Canvas; color: CanvasText; outline: 1px solid CanvasText; } }
+@media (forced-colors: active) { .tp-frame[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -2px; } }

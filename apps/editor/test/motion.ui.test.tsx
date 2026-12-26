@@ -3,10 +3,12 @@
 // a moment later, and a folder that is read again by itself moves nothing. The same for a comment that is opened, or resolved.
 import { render } from "preact";
 import { act } from "preact/test-utils";
+import { useRef } from "preact/hooks";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CommentsPanel } from "../src/comments/Comments";
 import type { Desk, Here, Snap } from "../src/comments/desk";
 import { Tree, type DirState } from "../src/Tree";
+import { useSavedTick } from "../src/motion";
 
 const name = (node: HTMLElement) => node.className || node.querySelector<HTMLElement>("[data-path]")?.dataset.path || "?";
 let el: HTMLDivElement;
@@ -69,7 +71,7 @@ describe("comments on a line", () => {
   const desk = { snap: () => snap, subscribe: (fn: () => void) => { tell = fn; return () => {}; }, draft: () => "", taskOf: () => null, toggle: (id: string) => next({ active: snap.active === id ? null : id }) } as unknown as Desk;
   const which = () => played.map((c) => c.replace("ed-cm-", ""));
   beforeEach(() => {
-    snap = { team: "Studio", loading: false, error: null, offline: false, shut: false, canWrite: false, front: "plan.txt", here: [here("one", 1), here("two", 2), here("three", 3)], others: [], away: null, open: true, tab: "open", active: null, compose: null, busy: false, readers: [], near: false, full: false, clearable: 0, forMe: 0, people: [], board: false, unsent: [], said: "", asked: 0, focus: null, elsewhere: 0 };
+    snap = { team: "Studio", loading: false, error: null, offline: false, shut: false, canWrite: false, front: "plan.txt", here: [here("one", 1), here("two", 2), here("three", 3)], others: [], away: null, open: true, tab: "open", active: null, compose: null, busy: false, readers: [], near: false, full: false, clearable: 0, forMe: 0, people: [], board: false, unsent: [], left: [], said: "", asked: 0, focus: null, elsewhere: 0 };
     act(() => render(<CommentsPanel desk={desk} compact={false} looks={null} />, el));
     played = [];
   });
@@ -90,5 +92,25 @@ describe("comments on a line", () => {
     next({ here: snap.here.slice(1) });
     vi.restoreAllMocks();
     expect(played).toEqual([]);
+  });
+});
+
+describe("the tick beside Saved", () => {
+  function Bar({ saves }: { saves: number }) {
+    const app = useRef<HTMLDivElement>(null);
+    useSavedTick(app, saves);
+    return <div ref={app}><div class="status"><span class="sb saved"><svg /></span></div></div>;
+  }
+  const ticks: number[] = [];
+  beforeEach(() => { ticks.length = 0; (SVGElement.prototype as unknown as { animate: unknown }).animate = () => { ticks.push(1); return {}; }; });
+  afterEach(() => { delete (SVGElement.prototype as unknown as { animate?: unknown }).animate; });
+  it("pops once for each save the person asked for, and not when the file opens", () => {
+    act(() => render(<Bar saves={0} />, el));
+    expect(ticks).toHaveLength(0);
+    act(() => render(<Bar saves={1} />, el));
+    act(() => render(<Bar saves={1} />, el));
+    expect(ticks).toHaveLength(1);
+    act(() => render(<Bar saves={2} />, el));
+    expect(ticks).toHaveLength(2);
   });
 });

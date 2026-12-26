@@ -98,6 +98,7 @@ ol.bsx-list { counter-reset: none; }
 .bsx-home { display: flex; align-items: center; gap: var(--sp-2); width: 100%; min-height: max(30px, var(--hit-sm, 24px)); padding: 3px var(--sp-15); border: 0; border-radius: var(--c-row-r, var(--r-md)); background: transparent; color: var(--ink2); font: inherit; text-align: left; cursor: pointer; }
 .bsx-home:hover { background: var(--c-row-hov-c, var(--hover)); color: var(--ink); }
 .bsx-home[aria-pressed="true"] { background: var(--agent-wash); color: var(--agent-ink); }
+@media (forced-colors: active) { .bsx-home[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -2px; } }
 .bsx-home:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 
 /* The tone presets sit in a card that can be narrower than the five segments (the kit's segmented control never shrinks): fill the card, tighten the padding, and scroll rather than spill if even that is too wide. */

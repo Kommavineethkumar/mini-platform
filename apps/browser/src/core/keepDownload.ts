@@ -1,4 +1,4 @@
-// A finished download into the person's work (Labs, `labsDownloads`): the pure half. A press puts a copy in the workspace's folder
+// A finished download into the person's work (`labsDownloads`): the pure half. A press puts a copy in the workspace's folder
 // (`host.webview` `keepDownload`, CONTRACT § 3.1.1) and opens it in the app for it. This file decides which app that is, which folder
 // is offered, and what is said. The live half is src/keepDownload.ts.
 import type { ProjectHere } from "@mini/kit";
@@ -97,7 +97,7 @@ export const canKeep = (d: Download, workspace: string | undefined): boolean =>
   d.state === "completed" && !d.blocked && !d.private && !!d.path && (!!d.keepId || (!!d.kept && d.kept.workspace === workspace));
 
 const REASON: Record<string, string> = {
-  no_workspace_folder: "This workspace has no folder on this computer. Choose one in Settings, under Workspaces.",
+  no_workspace_folder: "This workspace has no folder on this computer. Choose one in Settings › Accounts › Workspaces.",
   not_known: "Mini doesn’t know this download any more, as it is from before Mini was started again. The file is still where it was saved.",
   workspace_changed: "You switched to another workspace, so no copy was made.",
   source_gone: "The file is not where it was saved any more. Download it again.",
@@ -108,7 +108,7 @@ const REASON: Record<string, string> = {
   hidden_folder: "Files are not kept in hidden folders. Choose another one.",
   bad_folder: "Choose a folder inside the workspace’s folder.",
   name_taken: "Too many files there have that name. Choose another folder.",
-  policy: "Your organization doesn’t allow downloads in the Browser.",
+  policy: "Your organisation doesn’t allow downloads in the Browser.",
 };
 /** The host's word for why there is no copy, or "". */
 export function reasonOf(e: unknown): string {

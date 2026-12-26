@@ -2,9 +2,10 @@
 // what to start in it, and its things as a card per app. What is on the cards is state/homeProject.ts, and what
 // changed in it since the person was last here is state/homeVisit.ts; frame/Home.tsx puts these between the question and the apps. A
 // row does what the project's row in the sidebar does, and what is started here goes in it.
-import { useState } from "preact/hooks";
+import { useRef, useState } from "preact/hooks";
 import { AppIcon, Button, ago } from "@mini/kit";
 import { api } from "../api/client";
+import { useMoreRows } from "../pages/common/hooks";
 import { heldTitle, heldWhen, projectCards, type ProjectCard } from "../state/homeProject";
 import { visit } from "../state/homeProjectsNewsStore";
 import { newsCount, newsOf } from "../state/homeVisit";
@@ -13,11 +14,11 @@ import { insideWords, itemKey, type Held, type Project } from "../state/projects
 import { expectMade, leaveProject, openKept } from "../state/projectsStore";
 import { appName, entries, now } from "../state/sidebar";
 import type { SbEntry } from "../state/sidebarModel";
-import { appById } from "../state/store";
+import { appById, failToast } from "../state/store";
 import { HomeSection, menuProps, type OnMenu } from "./HomeSection";
-import { runMake } from "./palette/makeRun";
 import { sidebarCommand, sidebarCreate } from "./sidebar/commands";
 import { canAskAboutProject, startChat } from "./sidebar/projectAsk";
+import { mayMake } from "../state/teamWrites";
 import { ProjectTile } from "./sidebar/Projects";
 import { canStartTerminal, startTerminal } from "./sidebar/projectSetup";
 import { EntryIcon } from "./sidebar/rows";
@@ -42,7 +43,7 @@ export function ProjectHello({ p }: { p: Project }) {
 export function ProjectStart({ p }: { p: Project }) {
   const has = (id: string) => !!appById.value.get(id)?.enabled;
   const env = p.env?.folder && canStartTerminal(p.env) ? p.env : null;
-  const chat = canAskAboutProject(), note = !env && has(NOTES_APP), tab = has(BROWSER_APP);
+  const chat = canAskAboutProject(), note = !env && has(NOTES_APP) && mayMake(NOTES_APP), tab = has(BROWSER_APP);
   if (!chat && !env && !note && !tab) return null;
   return (
     // biome-ignore lint/a11y/useSemanticElements: a row of buttons, not a form; a fieldset brings a form's box and disabled semantics
@@ -50,8 +51,9 @@ export function ProjectStart({ p }: { p: Project }) {
       {chat && <Button size="sm" title="A chat with this project attached" onClick={() => startChat(p)}>New chat</Button>}
       {env && <Button size="sm" title={`A terminal in ${env.folder}`} onClick={() => void startTerminal(p, env)}>New terminal</Button>}
       {note && <Button size="sm" onClick={() => { expectMade(p.id, NOTES_APP); void sidebarCreate(NOTES_APP); }}>New note</Button>}
-      {/* The Browser lists no "New" of its own for the sidebar, so its tab is made as the command bar makes one. */}
-      {tab && <Button size="sm" onClick={() => { expectMade(p.id, BROWSER_APP); void runMake({ make: "tab" }); }}>New tab</Button>}
+      {/* The Browser lists no "New" of its own for the sidebar, so its tab is made as the command bar makes one,
+          with the command bar's code loaded on the press as its own rows do. */}
+      {tab && <Button size="sm" onClick={() => { expectMade(p.id, BROWSER_APP); void import("./palette/makeRun").then((m) => m.runMake({ make: "tab" }), failToast); }}>New tab</Button>}
     </div>
   );
 }
@@ -76,6 +78,8 @@ function Thing({ p, h, onMenu }: { p: Project; h: Held; onMenu: OnMenu }) {
 
 function Card({ p, card, onMenu }: { p: Project; card: ProjectCard; onMenu: OnMenu }) {
   const [all, setAll] = useState(false);
+  const list = useRef<HTMLUListElement>(null);
+  useMoreRows(list, all, card.shown);
   const n = card.held.length, more = n - card.shown, news = newsCount(visit.value, card.held);
   return (
     <li class="home-card" data-app={card.appId} data-wide={card.wide ? "" : undefined} style={{ "--app": card.color, "--share": `${Math.round(card.share * 100)}%` }}>
@@ -84,7 +88,7 @@ function Card({ p, card, onMenu }: { p: Project; card: ProjectCard; onMenu: OnMe
         <h4 class="home-card-name">{card.name}</h4>
         <span class="home-card-n">{n}<span class="sr-only">{n === 1 ? " thing" : " things"}</span>{news && ` · ${news}`}</span>
       </div>
-      <ul class="home-card-rows">{(all ? card.held : card.held.slice(0, card.shown)).map((h) => <Thing key={itemKey(h.item)} p={p} h={h} onMenu={onMenu} />)}</ul>
+      <ul ref={list} class="home-card-rows">{(all ? card.held : card.held.slice(0, card.shown)).map((h) => <Thing key={itemKey(h.item)} p={p} h={h} onMenu={onMenu} />)}</ul>
       {more > 0 && <Button size="sm" kind="ghost" class="home-card-more" expanded={all} onClick={() => setAll(!all)}>{all ? "Show fewer" : `Show ${more} more`}</Button>}
     </li>
   );

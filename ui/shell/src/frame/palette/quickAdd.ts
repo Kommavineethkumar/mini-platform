@@ -1,6 +1,8 @@
 // The launcher's "Add" rows: what `state/quickAdd.ts` read in the typed sentence, as rows that make it on Return. Each row says
 // in full what was understood, and only an app that is installed gets one. Pure: the palette runs the row through its own `verb`
 // path (an action that shares or deletes asks first), and `quickAddMade.ts` says afterwards what was made.
+import * as MINI from "@mini/types/appIds";
+import { headOf } from "../../state/headOf";
 import type { ActionInfo } from "@mini/types";
 import { daysSaid, repeatSaid as saidOfRepeat } from "@mini/types/reminderDays";
 import { readByTime, readingAt } from "../../state/byTime";
@@ -71,7 +73,12 @@ export function lengthSaid(minutes: number): string {
   return [h ? `${h} hour${h === 1 ? "" : "s"}` : "", m ? `${m} minute${m === 1 ? "" : "s"}` : ""].filter(Boolean).join(" ");
 }
 const low = (s: string): string => s.replace(/^(Today|Tomorrow|Every)\b/, (w) => w.toLowerCase());
-const clip = (s: string, max: number): string => (s.length > max ? `${s.slice(0, max - 1).trimEnd()}…` : s);
+/** A day and a time inside a sentence: "today at 5:00 PM", "tomorrow, Fri 25 Dec, at 1:00 PM", "Thu 14 Jan at 9:00 AM". */
+function whenSaid(t: number, now: number): string {
+  const day = daySaid(t, now);
+  return `${low(day)}${day.includes(",") ? "," : ""} at ${timeSaid(t)}`;
+}
+const clip = (s: string, max: number): string => (s.length > max ? `${headOf(s, max - 1).trimEnd()}…` : s);
 
 const UNIT: Record<string, string> = { m: "minute", h: "hour", d: "day" };
 function repeatSaid(r: QuickReminder, now: number): string {
@@ -99,7 +106,7 @@ function eventRow(q: QuickEvent, a: ActionInfo, now: number): PaletteItem {
     action: a, quick: q, ask: q.needsTime, label: "Add it", lines: q.notes,
     input: { title: q.title.slice(0, 120), date: dateValue(q.start), time: timeValue(q.start), minutes, ...(q.place ? { notes: `Where: ${q.place}` } : {}), ...(q.link ? { link: q.link } : {}) },
     parts: [{ label: "What", value: q.title }, { label: "When", value: when }, { label: "How long", value: lengthSaid(minutes) }, ...(q.place ? [{ label: "Where", value: q.place }] : []), ...(q.link ? [{ label: "Link", value: q.link }] : [])],
-    made: `Added “${clip(q.title, 60)}” to your calendar: ${low(day)}, ${timeSaid(q.start)}.`,
+    made: `Added “${clip(q.title, 60)}” to your calendar for ${whenSaid(q.start, now)}.`,
   }, q.notes);
 }
 
@@ -112,7 +119,7 @@ function reminderRow(q: QuickReminder, find: Find, now: number): PaletteItem | n
     // Unnamed, its words are for the end ("5-minute timer is up"), so the row says only how long it is.
     const named = !TIMER_UP.test(q.title);
     return row("reminder", `Start a timer: ${named ? `${clip(q.title, 48)} · ` : ""}${long}`, "clock", {
-      ...base, label: "Start it", action: own, input: { text: q.title, at: new Date(q.at).toISOString() }, made: `Timer started: ${named ? `${clip(q.title, 60)}, ` : ""}${long}.`,
+      ...base, label: "Start it", action: own, input: { text: q.title, at: new Date(q.at).toISOString(), ...(takes(own, "timer") ? { timer: q.minutes } : {}) }, made: `Timer started: ${named ? `${clip(q.title, 60)}, ` : ""}${long}.`,
       parts: [...(named ? [{ label: "What", value: q.title }] : []), { label: "How long", value: long }, { label: "Until", value: when }],
       lines: [...q.notes, "Counts down in the top bar. Mini tells you when it is up, while it is open."],
     }, [q.notes[0] ?? "Counts down in the top bar"]);
@@ -123,7 +130,7 @@ function reminderRow(q: QuickReminder, find: Find, now: number): PaletteItem | n
       : "repeats" in q.repeat ? { text: q.title, at: new Date(q.at).toISOString(), ...q.repeat, timeZone: new Intl.DateTimeFormat().resolvedOptions().timeZone }
       : { text: q.title, daily: q.repeat.daily, ...(q.repeat.days ? { days: q.repeat.days } : {}), tzOffsetMinutes: -new Date(now).getTimezoneOffset() };
     return row("reminder", `Remind me: ${clip(q.title, 48)} · ${when}`, "bell", {
-      ...base, action: own, input, made: `Mini will remind you ${low(when)}: ${clip(q.title, 60)}`,
+      ...base, action: own, input, made: `Mini will remind you ${q.repeat ? low(when) : `${/^To/.test(when) ? "" : "on "}${whenSaid(q.at, now)}`}: “${clip(q.title, 60)}”.`,
       lines: [...q.notes, "Mini shows the reminder while it is open."],
     }, [q.notes[0] ?? "Mini shows it while it is open"]);
   }
@@ -133,7 +140,7 @@ function reminderRow(q: QuickReminder, find: Find, now: number): PaletteItem | n
   if (!event) return null;
   return row("reminder", `Add a reminder to your calendar: ${clip(q.title, 40)} · ${when}`, "bell", {
     ...base, action: event, input: { title: q.title.slice(0, 120), date: dateValue(q.at), time: timeValue(q.at), minutes: REMINDER_EVENT_MINUTES },
-    made: `Added “${clip(q.title, 60)}” to your calendar: ${low(when)}.`,
+    made: `Added “${clip(q.title, 60)}” to your calendar for ${whenSaid(q.at, now)}.`,
     lines: [...q.notes, `Adds a ${REMINDER_EVENT_MINUTES} minute event. ${event.appName || "Schedule"} tells you just before it starts, if its reminders are on.`],
   }, q.notes);
 }
@@ -154,7 +161,7 @@ export function quickRow(q: QuickAdd, find: Find, now: number): PaletteItem | nu
       made: `Added “${clip(q.title, 60)}” to the board${who ? ` for ${who.name}` : ""}${due ? `, due ${low(due)}` : ""}.`,
     }, q.notes);
   }
-  const long = `${q.minutes} minutes`;
+  const long = lengthSaid(q.minutes);
   return row("focus", `Start a focus block: ${q.title ? `${clip(q.title, 48)} · ` : ""}${long}`, "clock", {
     action: a, quick: q, ask: false, label: "Start it", lines: [...q.notes, "Starts now."],
     input: { ...(q.title ? { title: q.title } : {}), minutes: q.minutes },
@@ -192,7 +199,7 @@ const LEADING: ReadonlySet<string> = new Set(["calc", "quicklink"]);
  */
 export function placeQuickAdd(groups: PaletteGroup[], items: PaletteItem[], typed: string, keep = 0): PaletteGroup[] {
   if (!items.length) return groups;
-  const rest = items.some((i) => i.id.startsWith(`${PREFIX}task`)) ? groups.map((g) => ({ ...g, items: g.items.filter((i) => i.id !== "verb:task" && i.id !== "typed:launch:dev.mini.teamboard/add") })).filter((g) => g.items.length) : groups;
+  const rest = items.some((i) => i.id.startsWith(`${PREFIX}task`)) ? groups.map((g) => ({ ...g, items: g.items.filter((i) => i.id !== "verb:task" && i.id !== `typed:launch:${MINI.teamboard}/add`) })).filter((g) => g.items.length) : groups;
   let at = Math.min(keep, rest.length);
   rest.forEach((g, i) => {
     if (i < keep) return;

@@ -2,7 +2,7 @@
 // send one direct message; too large for a message, it offers the layout as a file instead. Team: pick the workspace or project
 // (only those the person manages), suggested or fixed, and the parts. The Portal enforces both again.
 import { useEffect, useRef, useState } from "preact/hooks";
-import { Banner, useFocusScope, useOverlayHold, Checkbox, Radio } from "@mini/kit";
+import { Banner, useFocusScope, useOverlayHold, Checkbox, Radio, useLeaving } from "@mini/kit";
 import "./shareLayout.css";
 import { PART_LABEL, fits, partsOf, pickParts, type PartName } from "@mini/types/layoutBundle";
 import { findPeople, layoutFile, manageable, publishTeam, shareDialog, shareTo, sharingBusy, type Mode, type Person, type TeamTarget } from "../state/sharedLayouts";
@@ -55,6 +55,7 @@ function Dialog() {
     return () => { live = false; clearTimeout(t); };
   }, [q, d.mode]);
   // An aria-modal dialog keeps Tab and Shift+Tab inside it (its own Escape handler closes it, so the scope only traps).
+  const modal = useLeaving<HTMLDivElement>();
   useFocusScope(box, { trap: true, autofocus: false });
   useEffect(() => { box.current?.querySelector<HTMLElement>("input")?.focus(); }, []);
 
@@ -78,8 +79,8 @@ function Dialog() {
   const asFile = () => { const f = layoutFile(picked); downloadText(f.name, f.text); toast(`Saved ${f.name}. Send it any way you like; they open it from the layout picker.`, { icon: "check" }); close(); };
 
   return (
-    <div class="sl-modal" data-mle-ui="" onPointerDown={(e) => { if (e.target === e.currentTarget) close(); }} onKeyDown={(e) => { if (e.key === "Escape") close(); }}>
-      <div ref={box} class="sl-dialog" role="dialog" aria-modal="true" aria-labelledby="sl-t">
+    <div ref={modal} class="sl-modal" data-mle-ui="" onPointerDown={(e) => { if (e.target === e.currentTarget) close(); }}>
+      <div ref={box} class="sl-dialog" role="dialog" onKeyDown={(e) => { if (e.key === "Escape") close(); }} aria-modal="true" aria-labelledby="sl-t">
         <h2 id="sl-t">{d.mode === "person" ? `Share “${b.name}”` : `Make “${b.name}” a team layout`}</h2>
         <div class="sl-sub">{d.mode === "person"
           ? "They get a copy in their layout picker under “Shared with me”. Nothing of theirs changes until they apply it. Content is never included: no files, tabs or conversations."

@@ -135,7 +135,6 @@ it("leaves focus in the list when unsaved edits come back with the file it moves
 });
 
 it("lets Tab reach a Markdown page and its text, so the arrow keys can scroll them", async () => {
-  sdk.settings = { labsPreviews: true };
   await mount({ "a.md": "# One\n\nWords" });
   await opened("a.md");
   await vi.waitFor(() => expect(root.querySelector<HTMLElement>(".pv-scroll")?.tabIndex).toBe(0));
@@ -157,6 +156,18 @@ it("starts an edit in the text and returns to Edit when it is cancelled or saved
   await vi.waitFor(() => expect(disk.fake.files.get("a.md")?.content).toBe("changed"));
   await settle();
   expect(focused()).toBe(button("Edit"));
+});
+
+it("saves an edit with Ctrl+S, or ⌘S on a Mac", async () => {
+  await mount({ "a.md": "a" });
+  await opened("a.md");
+  await press(button("Edit"));
+  const text = focused() as HTMLTextAreaElement;
+  await act(async () => { text.value = "changed"; text.dispatchEvent(new Event("input", { bubbles: true })); });
+  const key = new KeyboardEvent("keydown", { key: "s", ctrlKey: true, bubbles: true, cancelable: true });
+  await act(async () => { text.dispatchEvent(key); });
+  expect(key.defaultPrevented).toBe(true);
+  await vi.waitFor(() => expect(disk.fake.files.get("a.md")?.content).toBe("changed"));
 });
 
 it("goes back to the list after the open file moves to Trash", async () => {
@@ -203,8 +214,8 @@ it("moves to the next item in Trash after Put back, and to the list when it was 
 });
 
 it("lets Tab reach the text and tables it previews, so the arrow keys can scroll them", async () => {
-  await mount({ "a.md": "a", "b.csv": "x,y\n1,2" });
-  await opened("a.md");
+  await mount({ "a.txt": "a", "b.csv": "x,y\n1,2" });
+  await opened("a.txt");
   expect(root.querySelector<HTMLElement>(".text-preview")?.tabIndex).toBe(0);
   await press(button("Edit"));
   expect(root.querySelector(".text-preview")?.hasAttribute("tabindex")).toBe(false);
@@ -248,4 +259,9 @@ it("renames with F2 and moves to Trash with Delete from the list, and leaves bot
   need(root.querySelector<HTMLInputElement>(".search-row input"), "filter").focus();
   await key("Delete");
   expect(list().querySelectorAll('[role="option"]')).toHaveLength(rows);
+});
+
+it("lists numbered files in the order a person counts", async () => {
+  await mount({ "photo 10.md": "x", "photo 2.md": "x", "photo 1.md": "x", "Week 10/a.md": "x", "Week 9/a.md": "x" });
+  expect([...list().querySelectorAll<HTMLElement>('[role="option"]')].map((row) => row.getAttribute("title"))).toEqual(["Week 9", "Week 10", "photo 1.md", "photo 2.md", "photo 10.md"]);
 });

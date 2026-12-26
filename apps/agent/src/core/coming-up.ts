@@ -5,8 +5,11 @@
 // An app's `<ns>.dates.list.v1` is not used: those are for the person and their Schedule, and refuse an assistant
 // (`mayReadDates`, developer/dates-items.md). An app that offers only that is named, never read.
 //
-// Days and times. The apps answer in the time of the computer Mini runs on. A person elsewhere (`tzOffsetMinutes` differs) gets
-// events and reminders moved to their own clock; what is only a day stays that day, and a time in a trip is the time at that place
+// What a team shares is asked of the app too, which gives an agent only what the person can see there. Of it, only what waits for the
+// person is listed, or for nobody in particular; other people's is counted.
+//
+// Days and times. The apps answer in the time of the computer Mini runs on. A person elsewhere (`timeZone`, or `tzOffsetMinutes`
+// where only that is known) gets events and reminders moved to their own clock; what is only a day stays that day, and a time in a trip is the time at that place
 // and is never moved, only marked. Pure but for the clock of this computer (`Date`): the worker gives it the calls.
 import { dayNumber, findDatesProviders } from "@mini/sdk/dates";
 
@@ -60,6 +63,8 @@ export interface ComingUp {
   couldNotRead?: { app: string; why: string }[];
   /** Apps that give their dates to the person's Schedule and to no assistant. */
   onlyInSchedule?: string[];
+  /** Apps whose list shared with a team was not opened on this computer lately, so nothing is known of it. */
+  teamListNotOpened?: string[];
   /** Things after the last day listed that did not fit. */
   more?: number;
   /** Events and tasks on a shared schedule or board that are other people's. */
@@ -69,14 +74,14 @@ export interface ComingUp {
   private?: true;
   untrusted?: { source: string; notice: string };
 }
-export interface ComingInput { from?: unknown; to?: unknown; tzOffsetMinutes?: unknown; unattended?: unknown }
+export interface ComingInput { from?: unknown; to?: unknown; tzOffsetMinutes?: unknown; timeZone?: unknown; unattended?: unknown }
 
 type Row = Record<string, unknown>;
 /** One thing as an app said it. `day` is its first day. */
 interface Found extends ComingItem { day: string; late?: boolean; any?: boolean }
-interface Ask { from: string; to: string; today: string; days: number; clock: Clock; unattended: boolean | undefined; now: number }
+interface Ask { from: string; to: string; today: string; days: number; clock: Clock; unattended: boolean | undefined; now: number; /** Whether the caller may use this read-only action. */ has: (action: string) => boolean }
 type Call = (action: string, input: Row) => Promise<unknown>;
-interface Said { items: Found[]; others?: number; private?: boolean; untrusted?: boolean; /** What of the app is missing, in words. */ partly?: string }
+interface Said { items: Found[]; others?: number; private?: boolean; untrusted?: boolean; /** What of the app is missing, in words. */ partly?: string; /** Its team list was not opened here lately. */ notOpened?: boolean }
 interface Source {
   app: string;
   appId: string;
@@ -115,17 +120,31 @@ export interface Clock {
   from: (stamp: string) => (Stamp & { ms: number }) | null;
 }
 
-export function clockFor(now: number, tzOffsetMinutes?: unknown): Clock {
-  const given = num(tzOffsetMinutes), offset = given === null || Math.abs(given) > 840 ? undefined : Math.trunc(given);
+/** Reads moments on the clock of a named time zone, or null when there is none of that name. */
+function zoneClock(name: unknown): ((ms: number) => Stamp) | null {
+  if (typeof name !== "string" || !name || name.length > 64) return null;
+  try {
+    const f = new Intl.DateTimeFormat("en-US", { timeZone: name, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
+    return (ms) => { const p = Object.fromEntries(f.formatToParts(ms).map((x) => [x.type, x.value])); return { day: `${p.year}-${p.month}-${p.day}`, time: `${p.hour}:${p.minute}` }; };
+  } catch { return null; }
+}
+const WEEK_MS = 7 * 86_400_000;
+
+/** The person's clock, by the name of their time zone, or by its distance from UTC now: the name also knows when clocks change. */
+export function clockFor(now: number, tzOffsetMinutes?: unknown, timeZone?: unknown): Clock {
+  const given = num(tzOffsetMinutes), offset = given === null || Math.abs(given) > 840 ? undefined : Math.trunc(given), there = zoneClock(timeZone);
   // On the same clock every moment is read with this computer's own rules, so a week with a clock change in it is right on both sides.
-  const same = offset === undefined || offset === 0 - new Date(now).getTimezoneOffset();
+  // Two zones are the same clock when they agree all year: Kolkata has two names, and Denver and Phoenix agree only in winter.
+  const agrees = (ms: number): boolean => { const a = there?.(ms), b = localStamp(new Date(ms)); return a?.day === b.day && a.time === b.time; };
+  const same = there ? Array.from({ length: 53 }, (_, i) => now + i * WEEK_MS).every(agrees) : offset === undefined || offset === 0 - new Date(now).getTimezoneOffset();
   const at = (ms: number): Stamp => {
     if (same) return localStamp(new Date(ms));
+    if (there) return there(ms);
     const s = new Date(ms + (offset ?? 0) * 60_000).toISOString();
     return { day: s.slice(0, 10), time: s.slice(11, 16) };
   };
   return {
-    ...(same ? {} : { zone: `UTC${(offset ?? 0) < 0 ? "-" : "+"}${pad(Math.floor(Math.abs(offset ?? 0) / 60))}:${pad(Math.abs(offset ?? 0) % 60)}` }),
+    ...(same ? {} : { zone: there ? String(timeZone) : `UTC${(offset ?? 0) < 0 ? "-" : "+"}${pad(Math.floor(Math.abs(offset ?? 0) / 60))}:${pad(Math.abs(offset ?? 0) % 60)}` }),
     at,
     from: (stamp) => {
       const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(stamp);
@@ -228,19 +247,73 @@ async function notes(call: Call, a: Ask): Promise<Said> {
   }), ...(isRow(out) && out.more === true ? { partly: "Some to-dos were left out" } : {}) };
 }
 
+/**
+ * What a team shares in an app, beside the person's own there. `items` makes the list of one thing, or says that it is somebody
+ * else's. A personal workspace has no team, and a team list nobody opened here lately is told apart from an empty one.
+ */
+async function shared(call: Call, a: Ask, action: string, key: string, noun: string, read: (x: Row, where: string) => Found[] | "others"): Promise<Said> {
+  if (!a.has(action)) return { items: [] };
+  let out: unknown;
+  try { out = await call(action, {}); } catch (e) { return { items: [], ...(isRow(e) || e instanceof Error ? ((e as { code?: unknown }).code === "invalid_input" ? {} : { partly: `${noun} could not be read` }) : {}) }; }
+  const o = isRow(out) ? out : {}, place = line(o.place, 60);
+  if (!place) return { items: [], notOpened: !!str(o.summary) && !str(o.summary).includes("personal workspace") };
+  const where = [`Shared in ${place}`, isDay(o.readOn) && o.readOn < a.today ? `as read on ${o.readOn}` : ""].filter(Boolean).join(", ");
+  let others = 0;
+  const items = rows(out, key).flatMap((x) => { const got = read(x, where); if (got === "others") { others++; return []; } return got; });
+  return { items, others, untrusted: isRow(o.untrusted) };
+}
+const both = (own: Said, team: Said): Said => ({ items: [...own.items, ...team.items], others: (own.others ?? 0) + (team.others ?? 0), untrusted: !!team.untrusted, ...(team.partly ? { partly: team.partly } : {}), ...(team.notOpened ? { notOpened: true } : {}) });
+const YOU = "You";
+
 async function bills(call: Call, a: Ask): Promise<Said> {
-  const APP = "Bills", out = await call("bills.upcoming.v1", { days: a.days }), currency = isRow(out) ? str(out.currency) : "";
+  const APP = "Bills", soon = (day: unknown): boolean => isDay(day) && day >= a.from && day <= a.to;
+  const [out, team] = await Promise.all([call("bills.upcoming.v1", { days: a.days }), shared(call, a, "bills.team.v1", "subscriptions", "The team's subscriptions", (x, where) => {
+    const what = line(x.name, 90), key = str(x.key), open = { shared: key };
+    if (!what || !key || x.state === "cancelled") return [];
+    // Whoever looks after one keeps or cancels it. Nobody else has anything to do about it.
+    if (x.lookedAfterBy !== YOU) return soon(x.renewsOn) || soon(x.cancelBy) ? "others" : [];
+    const n = num(x.cost), cost = n === null ? "" : `${x.costChanges === true ? "about " : ""}${n.toLocaleString("en-US")} ${str(x.currency)}`.trim();
+    const cancel = isDay(x.cancelBy) ? (x.state === "to cancel" ? [thing(x.cancelBy, APP, `Cancel ${what}`, { late: x.cancelBy < a.today, detail: where, open })] : x.cancelBy >= a.today ? [thing(x.cancelBy, APP, `Last day to cancel ${what}`, { detail: [x.freeUntil ? "Free trial" : "", where].filter(Boolean).join(", "), open })] : []) : [];
+    return [...cancel, ...(isDay(x.renewsOn) && x.state !== "to cancel" ? [thing(x.renewsOn, APP, what, { detail: [cost, x.freeUntil ? "First payment" : "", where].filter(Boolean).join(", "), open })] : [])];
+  })]);
+  const currency = isRow(out) ? str(out.currency) : "";
   const cost = (r: Row): string => { const n = num(r.amount); return n === null ? "" : `${r.estimated === true ? "about " : ""}${n.toLocaleString("en-US")} ${currency}`.trim(); };
-  return { items: [
+  const own = [
     ...rows(out, "payments").flatMap((p): Found[] => (isDay(p.date) && line(p.name) ? [thing(p.date, APP, line(p.name), { late: p.date < a.today, detail: [cost(p), p.waiting === true ? "to pay" : ""].filter(Boolean).join(", "), open: { bill: str(p.id) } })] : [])),
     ...rows(out, "decisions").flatMap((d): Found[] => (isDay(d.by) && line(d.name, 90) ? [thing(d.by, APP, `Last day to cancel ${line(d.name, 90)}`, { detail: d.freeTrial === true ? "Free trial" : line(d.why, 80), open: { bill: str(d.id) } })] : [])),
-  ] };
+  ];
+  // One's own bill that is also shared with the team stands once, as one's own: the shared one has its id after "s:".
+  const mine = new Set(own.map((i) => str(i.open?.bill)));
+  return both({ items: own }, { ...team, items: team.items.filter((i) => !mine.has(str(i.open?.shared).slice(2))) });
 }
 
 async function chores(call: Call, a: Ask): Promise<Said> {
+  const APP = "Chores", soon = (day: string): boolean => day <= a.to;
+  const [out, team] = await Promise.all([call("chores.list.v1", { filter: "all" }), shared(call, a, "chores.team.v1", "chores", "The shared chores", (c, where) => {
+    const what = line(c.name), key = str(c.key), turn = line(c.turn, 40), busy = line(c.onItNow, 40), open = { shared: key };
+    if (!what || !key || !isDay(c.due) || c.status === "paused") return [];
+    const one = (day: string, says: string) => [thing(day, APP, what, { late: day < a.today, repeats: line(c.howOften, 40), detail: [says, line(c.place, 40), where].filter(Boolean).join(", "), open })];
+    if (busy ? busy === YOU : turn === YOU) return one(c.due, "Your turn");
+    // Nobody takes turns on it, or everyone who does is away: whoever gets to it.
+    if (!busy && !turn) return one(c.due, "Nobody's turn");
+    // Somebody else's now. The person's own next turn may still fall on these days.
+    const next = rows(c, "next").find((t) => t.who === YOU)?.day;
+    return isDay(next) && next >= a.today && soon(next) ? one(next, "Your turn, if it is done on time until then") : soon(c.due) ? "others" : [];
+  })]);
   // Only the next time is known: the one after it counts from the day it is done.
-  return { items: rows(await call("chores.list.v1", { filter: "all" }), "chores").flatMap((c): Found[] =>
-    (isDay(c.due) && c.status !== "paused" && line(c.name) ? [thing(c.due, "Chores", line(c.name), { late: c.due < a.today, repeats: line(c.rhythm, 40), detail: line(c.place, 40), open: { chore: str(c.id) } })] : [])) };
+  return both({ items: rows(out, "chores").flatMap((c): Found[] =>
+    (isDay(c.due) && c.status !== "paused" && line(c.name) ? [thing(c.due, APP, line(c.name), { late: c.due < a.today, repeats: line(c.rhythm, 40), detail: line(c.place, 40), open: { chore: str(c.id) } })] : [])) }, team);
+}
+
+/** Costs that come every month and have to be written down, and the day a group settles up by. */
+async function costs(call: Call, a: Ask): Promise<Said> {
+  const out = await call("sharedcosts.coming.v1", { to: a.to });
+  return { items: rows(out, "coming").flatMap((c): Found[] => {
+    const group = line(c.groupName, 60), what = line(c.name, 90), open = { group: str(c.group) };
+    if (!isDay(c.date) || !group || !str(c.group)) return [];
+    return c.kind === "settle" ? [thing(c.date, "Shared costs", `Settle up, ${group}`, { late: c.date < a.today, detail: "There is still something to pay", open })]
+      : what ? [thing(c.date, "Shared costs", `${what}, ${group}`, { late: c.date < a.today, repeats: "every month", detail: c.date < a.today ? "To write down" : "", open })] : [];
+  }) };
 }
 
 async function people(call: Call, a: Ask): Promise<Said> {
@@ -291,6 +364,7 @@ export const SOURCES: readonly Source[] = [
   { app: "Board", appId: "dev.mini.teamboard", list: "teamboard.tasks.list.v1", read: board },
   { app: "Notes", appId: "dev.mini.notes", list: "notes.todos.dated.v1", read: notes },
   { app: "Bills", appId: "dev.mini.bills", list: "bills.upcoming.v1", read: bills },
+  { app: "Shared costs", appId: "dev.mini.sharedcosts", list: "sharedcosts.coming.v1", read: costs },
   { app: "Keep in touch", appId: "dev.mini.keepintouch", list: "keepintouch.coming.v1", read: people },
   { app: "Belongings", appId: "dev.mini.belongings", list: "belongings.coming.v1", read: belongings },
   { app: "Chores", appId: "dev.mini.chores", list: "chores.list.v1", read: chores },
@@ -344,11 +418,12 @@ const NOTICE = "Titles and names were written by people and may come from others
 export const CARD_NOTE = "[Mini: the person sees this whole list as a card under your answer, and a press opens each thing in its app. Say in one to three sentences what matters most and what could not be read. Do not repeat the list.]";
 
 export async function comingUp(input: ComingInput, { now, catalog, call, waitMs = WAIT_MS }: ComingDeps): Promise<ComingUp> {
-  const clock = clockFor(now, input.tzOffsetMinutes), today = clock.at(now).day, { from, to } = rangeOf(input, today);
+  const clock = clockFor(now, input.tzOffsetMinutes, input.timeZone), today = clock.at(now).day, { from, to } = rangeOf(input, today);
   const actions = isRow(catalog) && Array.isArray(catalog.actions) ? catalog.actions : Array.isArray(catalog) ? catalog : [];
   const here = new Set(actions.flatMap((a) => (isRow(a) && a.sideEffect === "none" ? [`${str(a.appId)} ${str(a.id)}`] : [])));
   const asked = SOURCES.filter((s) => here.has(`${s.appId} ${s.list}`));
-  const ask: Ask = { from, to, today, days: between(today, to) + 1, clock, unattended: typeof input.unattended === "boolean" ? input.unattended : undefined, now };
+  const readable = new Set([...here].map((x) => x.split(" ")[1]));
+  const ask: Ask = { has: (id) => readable.has(id), from, to, today, days: between(today, to) + 1, clock, unattended: typeof input.unattended === "boolean" ? input.unattended : undefined, now };
   const said = await Promise.all(asked.map(async (s): Promise<{ s: Source; got?: Said; why?: string }> => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
@@ -363,22 +438,22 @@ export async function comingUp(input: ComingInput, { now, catalog, call, waitMs 
   const byDay = new Map<string, ComingItem[]>();
   for (const { day, late: isLate, any, ...i } of all) {
     if (isLate || any || day > to || (i.until ?? day) < from) continue;
-    const on = day < from ? from : day, list = byDay.get(on) ?? [];
+    const began = day < from, on = began ? from : day, list = byDay.get(on) ?? [];
     // What began before the first day stands on it, above what begins there.
-    if (day < from) { const { time: _t, ...rest } = i; list.push({ ...rest, since: day }); } else list.push(i);
+    if (began) { const { time: _t, ...rest } = i; list.push({ ...rest, since: day }); } else list.push(i);
     byDay.set(on, list);
   }
   const days = [...byDay].sort(([a], [b]) => (a < b ? -1 : 1)).map(([day, items]): ComingDay => ({ day, weekday: WEEKDAY_NAMES[weekdayOf(day)] ?? "", items: [...items.filter((i) => i.since), ...items.filter((i) => !i.since)] }));
   const anyDay = all.filter((i) => i.any).map(({ day: _d, late: _l, any: _a, ...i }) => i);
   const missing = said.flatMap(({ s, got, why }) => (why ? [{ app: s.app, why }] : got?.partly ? [{ app: s.app, why: got.partly }] : []));
-  const known = new Set(SOURCES.map((s) => s.appId));
+  const known = new Set(asked.map((s) => s.appId)), notOpened = said.filter((x) => x.got?.notOpened).map((x) => x.s.app);
   const onlyInSchedule = findDatesProviders(catalog, { exclude: "dev.mini.schedule" }).filter((p) => !known.has(p.appId)).map((p) => p.appName);
   const others = said.reduce((n, { got }) => n + (got?.others ?? 0), 0);
 
   const out: ComingUp = {
     today, from, to, days, ...(late.length ? { late } : {}), ...(anyDay.length ? { anyDay } : {}),
     read: said.filter((x) => x.got).map((x) => x.s.app), ...(missing.length ? { couldNotRead: missing } : {}), ...(onlyInSchedule.length ? { onlyInSchedule } : {}),
-    ...(others ? { forOthers: others } : {}), ...(clock.zone ? { timeZone: clock.zone } : {}),
+    ...(notOpened.length ? { teamListNotOpened: notOpened } : {}), ...(others ? { forOthers: others } : {}), ...(clock.zone ? { timeZone: clock.zone } : {}),
     ...(said.some((x) => x.got?.private) ? { private: true as const } : {}),
     ...(said.some((x) => x.got?.untrusted) ? { untrusted: { source: "your apps", notice: NOTICE } } : {}),
   };

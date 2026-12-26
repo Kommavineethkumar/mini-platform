@@ -178,3 +178,32 @@ it("a folder that is not there yet is made on the spot, and why not is said", as
   expect(document.querySelector('[aria-label="What this routine does"]')?.textContent).toContain("arrives in Bank files");
   expect(nameOf(document.activeElement as Element)).toBe("Change");
 });
+
+it("the search on the Recipes tab finds them by what starts them, after the recipes, and opens the same sheet", async () => {
+  vi.spyOn(mini, "view", "get").mockReturnValue({ id: "main", instance: "test", slot: "full-page", params: {} });
+  data.recipes = BUILTIN;
+  await show();
+  const look = async (q: string) => { const f = document.querySelector<HTMLInputElement>(".rc-search input"); if (!f) throw new Error("no search"); await act(() => { f.value = q; f.dispatchEvent(new Event("input", { bubbles: true })); }); await settle(); };
+  const found = () => cards().map((c) => c.querySelector(".pk-t")?.textContent);
+  expect(document.querySelector(".st-found")).toBeNull();
+  await look("arrive");
+  expect(found()).toEqual(STARTS.filter((s) => s.when.on === "file").map((s) => s.title));
+  expect(document.querySelector(".mini-empty")).toBeNull();
+  await look("download"); expect(found()[0]).toBe(start("downloads").title);
+  await look("meeting"); expect(found().slice(0, 2)).toEqual([start("meeting-note").title, start("meeting-brief").title]);
+  expect(document.querySelectorAll(".rc-card").length).toBeGreaterThan(0);
+  await look("table"); expect(found()).toEqual([]);
+  await look("transcript arrives");
+  await act(() => { document.querySelector(".rc-search input")?.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); }); await settle();
+  expect(dialog()?.textContent).toContain(start("transcript").recipe.description);
+});
+
+it("with the lab off the search finds none of them", async () => {
+  settings = {};
+  vi.spyOn(mini, "view", "get").mockReturnValue({ id: "main", instance: "test", slot: "full-page", params: {} });
+  data.recipes = BUILTIN;
+  await show();
+  const f = document.querySelector<HTMLInputElement>(".rc-search input") as HTMLInputElement;
+  await act(() => { f.value = "arrive"; f.dispatchEvent(new Event("input", { bubbles: true })); }); await settle();
+  expect(cards()).toEqual([]);
+});

@@ -8,6 +8,8 @@ import { discussable } from "../frame/discussionCommands";
 import { openTeam, teamScope } from "./aboutStore";
 import { canGoAway, openAway } from "./coverStore";
 import { openGoals } from "./goalsStore";
+import { openRules } from "./teamRulesOpen";
+import { openPolls } from "./pollsStore";
 import { activeTeamScope, openDiscussion, openDiscussionList } from "./itemDiscussions";
 import { labSetId } from "./labSets";
 import { openPeopleHere } from "./peopleHere";
@@ -26,21 +28,23 @@ export const canDoSheet = signal<CollabScope | null>(null);
 export const closeCanDo = (): void => { canDoSheet.value = null; };
 export function openCanDo(scope = sharedPlace.peek()): void { if (scope) canDoSheet.value = scope; }
 
-/** The jobs that work here, in the order a week goes. */
+/** The jobs that work here, in the order a week goes. Somebody who may only look is told what they can read, not what they could write. */
 export const teamJobs = computed<JobGroup[]>(() => {
   const scope = sharedPlace.value;
   if (!scope) return [];
-  const front = discussable(focused.value?.id), self = !!scope.self;
+  const front = discussable(focused.value?.id), self = !!scope.self, may = scope.capabilities.canWrite;
   const groups: { title: string; jobs: (Job | false)[] }[] = [
     { title: "Work together", jobs: [
-      front ? { id: "talk", title: `Talk about “${front.title}”`, sub: "Its comments open beside it. Type @ and a name to tell somebody", icon: "chat", open: () => openDiscussion(front) }
-        : { id: "talk", title: "Find what your team talks about", sub: "Every item with comments. Open one of them to answer", icon: "chat", open: openDiscussionList },
+      front ? { id: "talk", title: `Talk about “${front.title}”`, sub: may ? "Its comments open beside it. Type @ and a name to tell somebody" : "Its comments open beside it, to read", icon: "chat", open: () => openDiscussion(front) }
+        : { id: "talk", title: "Find what your team talks about", sub: "Every item with comments, open questions and decisions", icon: "chat", open: openDiscussionList },
       { id: "here", title: "See who is here now", sub: "Go to what a teammate has open, or follow along", icon: "users", open: openPeopleHere },
       { id: "keep", title: "Open what your team works from", sub: "The team shelf holds the things your team keeps for each other", icon: "bookmark", open: () => openShelf(scope) },
+      self && { id: "rules", title: may ? "Let the next step happen by itself" : "See what happens here by itself", sub: may ? "Team rules: when a task is finished, tell somebody or add the next one" : "The team rules, and what they did lately", icon: "zap", open: () => openRules(scope) },
+      self && { id: "poll", title: may ? "Ask everyone a question" : "See what everyone was asked", sub: may ? "A poll on Home that takes one press to answer" : "The polls here, and what your team picked", icon: "chat", open: () => openPolls(scope) },
     ] },
     { title: "Keep up", jobs: [
       { id: "changed", title: "See what changed", sub: "What your teammates did here, in every app", icon: "history", open: () => openActivity(scope) },
-      self && { id: "goals", title: "See what you are working toward", sub: "The goals here, and how far each one is", icon: "flag", open: () => openGoals(scope) },
+      self && { id: "goals", title: "See what you are working toward", sub: "The goals here, how far each one is, and how the week went", icon: "flag", open: () => openGoals(scope) },
       canGoAway.value && { id: "away", title: "Say you are going away", sub: "Until when, and who covers for you", icon: "cal", open: openAway },
     ] },
     { title: "Know your team", jobs: [

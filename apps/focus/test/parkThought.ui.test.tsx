@@ -42,6 +42,19 @@ it("off: no field, no list, nothing read and no app asked", async () => {
 describe("while a block runs", () => {
   beforeEach(async () => { host.state.settings = { [LAB]: true }; await running(); });
 
+  it("a thought a newer Focus parked stays when another is put aside, and a list that cannot be read is not written over", async () => {
+    const newer = { id: "z", at: 1, words: [{ say: "Ask Priya" }] };
+    host.store().set(KEY, [newer]);
+    await mount();
+    await park("Call the bank");
+    expect(host.store().get(KEY)).toEqual([newer, expect.objectContaining({ text: "Call the bank" })]);
+    const whole = { v: 2, thoughts: [newer] };
+    host.store().set(KEY, whole);
+    await park("Water the plants");
+    expect(host.store().get(KEY)).toEqual(whole);
+    expect(root.textContent).toContain("could not be read, so nothing was changed");
+  });
+
   it("puts a line aside on Enter, clears, says Parked once and shows only a count", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     await mount();
@@ -158,6 +171,17 @@ describe("once no block runs", () => {
     expect(root.querySelectorAll(".parked li")[3]?.contains(document.activeElement)).toBe(true);
   });
 
+  it("offers a note and no task to somebody who may only look at the team's Board", async () => {
+    seed("Call the bank");
+    host.state.actions.set(TASK, () => ({})).set(NOTE, () => ({}));
+    Object.assign(host.mini, { collab: { scope: () => undefined, onScope: () => () => {}, teamScope: () => ({ capabilities: { canWrite: false } }) } });
+    try {
+      await mount();
+      expect(buttons().map((b) => b.textContent?.trim())).not.toContain("Make it a task");
+      expect(button("Keep as a note")).toBeTruthy();
+    } finally { delete (host.mini as { collab?: object }).collab; }
+  });
+
   it("makes exactly one task however often it is pressed, then takes the line off", async () => {
     seed("Call the bank", "Buy milk");
     host.state.actions.set(TASK, () => ({}));
@@ -172,7 +196,7 @@ describe("once no block runs", () => {
     await act(async () => answer({ status: "ok", output: {} })); await flush();
     expect(rows()).toEqual(["Buy milk"]);
     expect(kept()).toEqual(["Buy milk"]);
-    expect(line()).toBe("“Call the bank” is on the Team board.");
+    expect(line()).toBe("“Call the bank” is in Board.");
     expect(document.activeElement).toBe(button("Make it a task"));
   });
 
@@ -243,7 +267,7 @@ describe("once no block runs", () => {
     expect(root.querySelector(".parked .error")?.textContent).toBe("The task was not made: Priority is required.");
     await act(async () => host.setContext({ ...host.state.context, project: "p2" })); await flush();
     await press("Make it a task");
-    expect(line()).toBe("“Call the bank” is on the Team board.");
+    expect(line()).toBe("“Call the bank” is in Board.");
     expect(rows()).toEqual([]);
   });
 

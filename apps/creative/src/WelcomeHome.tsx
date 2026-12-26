@@ -21,8 +21,8 @@ export function useWelcomeLab(): boolean {
 const DATE: Intl.DateTimeFormatOptions = { weekday: "long", day: "numeric", month: "long" };
 
 /** The greeting: the date, "Morning, Asha.", one sentence on what is going on, and the faces of who else is in Creative. */
-export function WelcomeHero({ now, name, selfId, list, here, personal }: {
-  now: number; name?: string; selfId?: string; list: SessionList; here: CollabPeerLike[]; personal: boolean;
+export function WelcomeHero({ now, name, selfId, list, here, personal, canStart }: {
+  now: number; name?: string; selfId?: string; list: SessionList; here: CollabPeerLike[]; personal: boolean; canStart: boolean;
 }) {
   const hour = new Date(now).getHours();
   const part = dayPart(hour);
@@ -32,7 +32,7 @@ export function WelcomeHero({ now, name, selfId, list, here, personal }: {
       <div class="welcome-words">
         <p class="welcome-date"><Icon name={part === "night" || part === "dusk" ? "moon" : "sun"} size={12} />{dateText(now, DATE)}</p>
         <h2 class="welcome-hello">{greeting(hour, name)}</h2>
-        <p class="welcome-line" aria-live="polite">{headline(list, now, names, personal, selfId)}</p>
+        <p class="welcome-line" aria-live="polite">{headline(list, now, names, personal, selfId, canStart)}</p>
         {here.length > 0 && (
           <div class="welcome-here">
             <PeopleHere peers={here} max={5} />

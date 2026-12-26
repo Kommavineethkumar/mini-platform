@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MATES_MAX, MATES_STATUS, MATES_TEXT_MAX, hereSays, matesCommand, matesItem, parseMatesDigest, parseMatesWire, type Mate, type MatesDigest, type MatesWire } from "../src/mates";
 import { normalizeSnapshot } from "../src/model";
 import type { RemoteCommandResult } from "../src/protocol";
+import { Kept, KeptWords } from "../src/ui/kept";
 import { Mates } from "../src/ui/Mates";
 
 const ben: Mate = { id: "m-1", name: "Ben", line: "Launch plan in Canvas", here: true }, priya: Mate = { id: "m-2", name: "Priya", line: "Back on Monday" }, cy: Mate = { id: "m-3", name: "Cy", line: "" };
@@ -90,6 +91,24 @@ describe("the card", () => {
     await press("Cy");
     expect(root.querySelector("textarea")?.value).toBe("Hi");
   });
+  it("keeps the words while another tab is on show, and lets go of them once when they went meanwhile", async () => {
+    const kept = new KeptWords(), team = (over: Partial<MatesDigest> = {}) => digest({ read: "all", ...over });
+    const on = (d: MatesDigest) => act(async () => { render(<Kept.Provider value={kept}><Mates digest={d} online send={send} newId={() => `c${++n}`} /></Kept.Provider>, root); });
+    const away = () => act(async () => { render(null, root); });
+    await on(team()); await press("Write to someone");
+    // The answer to the look comes while the card is away: it is no answer to what is being written.
+    await press("Ben"); await type("Can you look at"); await away();
+    const looked = { cmd: "c1", ok: true, say: "" };
+    await on(team({ last: looked }));
+    expect(root.querySelector("textarea")?.value).toBe("Can you look at");
+    await type("Can you look at the plan?"); await press("Send"); await away();
+    const went = { cmd: "c2", ok: true, say: "Sent to Ben." };
+    await on(team({ last: went }));
+    expect([root.querySelector("textarea"), said()]).toEqual([null, "Sent to Ben."]);
+    await press("Write to someone"); await on(team({ last: { cmd: "c3", ok: true, say: "" } })); await press("Ben"); await type("One more"); await away();
+    await on(team({ last: { cmd: "c3", ok: true, say: "" } }));
+    expect(root.querySelector("textarea")?.value).toBe("One more");
+  });
   it("reads the people again each time it is opened, with those it knows on screen", async () => {
     await show(digest({ people: [ben, priya, cy], read: "all" }));
     await press("Write to someone");
@@ -120,7 +139,7 @@ describe("the card", () => {
     answer = { ok: false, status: "denied", error: { code: "forbidden", message: "x" } } as RemoteCommandResult;
     await show(digest());
     await press("Write to someone");
-    expect(said()).toContain("Pair it again with full access");
+    expect(said()).toContain("Connect it again with full access");
     await press("Ben");
     const esc = () => act(async () => { root.querySelector("section")?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
     await esc();
@@ -169,6 +188,28 @@ describe("the card", () => {
     expect(parseMatesWire(sent[1])).toEqual(sent[1]);
     await show(digest({ read: "all", last: { cmd: "c2", ok: true, say: "Launch plan is open on your computer." } }));
     expect([root.querySelector("textarea"), said()]).toEqual([null, "Launch plan is open on your computer."]);
+  });
+  it("has the computer follow one who is here, says so on the card, and stops", async () => {
+    const all = digest({ read: "all" });
+    await show(all);
+    await press("Write to someone");
+    await show({ ...all, last: { cmd: "c1", ok: true, say: "" } });
+    await press("Priya");
+    expect(button("Follow Priya on your computer")).toBeUndefined();
+    await press("Back");
+    await press("Ben");
+    await press("Follow Ben on your computer");
+    expect(sent[1]).toEqual({ mates: 1, place: "p-1", cmd: "c2", press: "follow", to: "m-1" });
+    expect([parseMatesWire(sent[1]), parseMatesWire({ ...sent[1], to: "a b" })]).toEqual([sent[1], null]);
+    const led = digest({ read: "all", follows: "m-1", last: { cmd: "c2", ok: true, say: "Ben is in Launch plan in Canvas." } });
+    expect([parseMatesDigest(led), parseMatesDigest({ ...led, follows: "m-9" })?.follows]).toEqual([led, undefined]);
+    await show(led);
+    expect(root.querySelector("#mt-led")?.textContent).toBe("Your computer follows Ben.");
+    await press("Stop following");
+    expect(sent[2]).toEqual({ mates: 1, place: "p-1", cmd: "c3", press: "stop" });
+    expect(parseMatesWire(sent[2])).toEqual(sent[2]);
+    await show({ ...led, follows: undefined, last: { cmd: "c3", ok: true, say: "Your computer no longer follows Ben." } });
+    expect([root.querySelector("#mt-led"), said()]).toEqual([null, "Your computer no longer follows Ben."]);
   });
   it("cannot be opened while the computer is away", async () => {
     await show(digest(), false);

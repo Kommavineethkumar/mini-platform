@@ -63,18 +63,18 @@ describe("attachRenderer", () => {
     const r = attachRenderer(h.term, "auto", h.deps, { retries: 2, retryDelayMs: 100 });
     const seen: string[] = [];
     r.onChange((k, why) => seen.push(`${k}:${why}`));
-    h.addons[0]!.loss();
+    h.addons[0].loss();
     expect(r.kind).toBe("dom");
     expect(r.reason).toBe("context-lost");
-    expect(h.addons[0]!.disposed).toBe(1);
+    expect(h.addons[0].disposed).toBe(1);
     expect(h.timers).toHaveLength(1);
     h.timers.shift()!.fn(); // the retry
     expect(r.kind).toBe("webgl");
     expect(h.addons).toHaveLength(2);
-    h.addons[1]!.loss();
+    h.addons[1].loss();
     h.timers.shift()!.fn();
     expect(r.kind).toBe("webgl");
-    h.addons[2]!.loss();
+    h.addons[2].loss();
     expect(h.timers).toHaveLength(0); // out of retries: stays on DOM
     expect(r.kind).toBe("dom");
     expect(seen[0]).toBe("dom:context-lost");
@@ -83,8 +83,8 @@ describe("attachRenderer", () => {
   it("the retry delay grows and a pending retry is cancelled on dispose", () => {
     const h = harness();
     const r = attachRenderer(h.term, "auto", h.deps, { retries: 3, retryDelayMs: 100 });
-    h.addons[0]!.loss();
-    expect(h.timers[0]!.ms).toBe(100);
+    h.addons[0].loss();
+    expect(h.timers[0].ms).toBe(100);
     r.dispose();
     expect(h.timers).toHaveLength(0);
   });
@@ -92,7 +92,7 @@ describe("attachRenderer", () => {
     const h = harness();
     const r = attachRenderer(h.term, "auto", h.deps);
     r.suspend();
-    expect(h.addons[0]!.disposed).toBe(1);
+    expect(h.addons[0].disposed).toBe(1);
     expect(r.kind).toBe("dom");
     r.suspend(); // idempotent
     expect(h.addons).toHaveLength(1);
@@ -111,7 +111,7 @@ describe("attachRenderer", () => {
   it("a context lost while suspended does not schedule a retry", () => {
     const h = harness();
     const r = attachRenderer(h.term, "auto", h.deps);
-    const a = h.addons[0]!;
+    const a = h.addons[0];
     r.suspend();
     a.loss(); // handler already disposed: nothing happens
     expect(h.timers).toHaveLength(0);
@@ -131,7 +131,7 @@ describe("attachRenderer", () => {
     const h = harness();
     const r = attachRenderer(h.term, "auto", h.deps);
     r.refresh();
-    expect(h.addons[0]!.atlas).toBe(1);
+    expect(h.addons[0].atlas).toBe(1);
     const spy = vi.fn();
     attachRenderer(h.term, "dom", h.deps).refresh();
     expect(spy).not.toHaveBeenCalled();

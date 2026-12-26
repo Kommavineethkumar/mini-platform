@@ -39,7 +39,6 @@ const input = (name: string) => {
 };
 const fill = async (name: string, value: string) => { await act(() => { const i = input(name); i.value = value; i.dispatchEvent(new Event("input", { bubbles: true })); }); };
 const key = async (el: Element, k: string) => { await act(() => { el.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); }); };
-const setNavigator = (k: "clipboard" | "onLine", value: unknown) => Object.defineProperty(navigator, k, { configurable: true, value });
 
 function mockHost() {
   vi.spyOn(api, "contexts").mockResolvedValue({ local: [{ id: "local:ws_1", name: "My Workspace" }], accounts: [], active: { workspace: "local:ws_1" } } as never);

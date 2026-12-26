@@ -18,6 +18,13 @@ export interface AskedRun extends AgentRunRef { names: ReadonlyMap<string, strin
 /** The line under the file's facts: what came of a press. `seeing`: with the comparison in place of the file's own. */
 type Said = { path: string; is: "back" | "again" | "changed" | "waiting" | "no"; made?: true; say?: string } | { path: string; is: "seeing"; seen: string; rows: DiffRow[] };
 
+/** What the buttons and the line under them say; for how a file was when a command passed they are others (../since/usePutToPassed.ts). */
+export interface PutBackWords { put: string; putTip: string; remove: string; removeTip: string; back(name: string): string; changed(name: string): string }
+const AGENT_WORDS: PutBackWords = {
+  put: "Put back to before the Agent", putTip: "This file as it was before this run of the Agent, with the edits you had made by then",
+  remove: "Remove this new file", removeTip: "The Agent made this file. It goes to the Trash",
+  back: (name) => `${name} is as it was before the Agent.`, changed: (name) => `${name} was changed after the Agent finished, so it was left as it is.`,
+};
 const SILENT = "The Agent did not answer. Open the chat and try again.";
 
 /** `stamp`: changes when the file on disk may have. `unsaved`: it is open with edits that are not saved. `changed`: something was written. */
@@ -73,7 +80,7 @@ export function usePutBack({ run, file, stamp, unsaved, changed }: { run?: Asked
   const mine = now && now.path === path ? now.is : undefined;
 
   return {
-    said, busy,
+    said, busy, words: AGENT_WORDS,
     /** The press is offered: the run changed this file, and it is not as it was before it. */
     offer: mine && (mine.is === "there" || mine.is === "changed") && said?.is !== "seeing" && !(said?.path === path && said?.is === "changed") ? mine : undefined,
     /** The comparison with how it was, in place of the file's own. */
@@ -107,8 +114,8 @@ export type PutBack = ReturnType<typeof usePutBack>;
 export function PutBackButton({ to }: { to: PutBack }) {
   if (!to.offer) return null;
   return to.offer.made
-    ? <Button size="sm" kind="ghost" icon="undo" disabled={to.busy} title="The Agent made this file. It goes to the Trash" onClick={to.back}>Remove this new file</Button>
-    : <Button size="sm" kind="ghost" icon="undo" disabled={to.busy} title="This file as it was before this run of the Agent, with the edits you had made by then" onClick={to.back}>Put back to before the Agent</Button>;
+    ? <Button size="sm" kind="ghost" icon="undo" disabled={to.busy} title={to.words.removeTip} onClick={to.back}>{to.words.remove}</Button>
+    : <Button size="sm" kind="ghost" icon="undo" disabled={to.busy} title={to.words.putTip} onClick={to.back}>{to.words.put}</Button>;
 }
 
 /** What came of it, and what can be done next. The keyboard follows to the button that is there now. */
@@ -117,11 +124,11 @@ export function PutBackLine({ to, secret }: { to: PutBack; /** It may hold passw
   useEffect(() => { if (is) box.current?.querySelector("button")?.focus({ preventScroll: true }); }, [is, on]);
   if (!said) return null;
   const name = basename(said.path);
-  const words = said.is === "back" ? (said.made ? `${name} is in the Trash.` : `${name} is as it was before the Agent.`)
+  const words = said.is === "back" ? (said.made ? `${name} is in the Trash.` : to.words.back(name))
     : said.is === "again" ? `Undone. ${name} is as it was before you put it back.`
     : said.is === "waiting" ? `Mini asks you first. ${name} changes once you allow it.`
     : said.is === "seeing" ? `If you put ${name} back, these lines change. Undo brings them back.`
-    : said.is === "changed" ? said.say ?? `${name} was changed after the Agent finished, so it was left as it is.`
+    : said.is === "changed" ? said.say ?? to.words.changed(name)
     : said.say ? `${name}: ${said.say}` : `${name} can't be put back from here.`;
   return (
     <div ref={box} class="rv-note rv-back">

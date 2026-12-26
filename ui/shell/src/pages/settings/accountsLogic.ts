@@ -4,10 +4,36 @@ import { PERSONAL_ACCOUNT_ID } from "@mini/types/workspace";
 
 export interface InviteParts { portalUrl?: string; token: string }
 
-/** Accept a bare token, an https invite link (?token=...), or a mini:// link (?portal=...&token=...). */
+/** Accept a bare token, an https invite link (?token=...), a mini:// link (?portal=...&token=...), or the whole message one came in. */
 export function parseInvite(input: string): InviteParts | undefined {
   const s = input.trim();
   if (!s) return undefined;
+  return /\s/.test(s) ? parseMessage(s)?.invite : parseOne(s);
+}
+
+/** What typed or pasted text puts in the form: of a whole message only the invite stays in the field, so it can be read, and the
+    portal's address goes in its own. */
+export function inviteFields(text: string): { invite: string; portal?: string } {
+  const portal = parseInvite(text)?.portalUrl, word = /\s/.test(text.trim()) ? parseMessage(text.trim())?.word : undefined;
+  return { invite: word ?? text, ...(portal ? { portal } : {}) };
+}
+
+/** The first link in a message that is an invite. Without one, a code (a long word with letters and digits, which no plain word is)
+    and the address written beside it. */
+function parseMessage(s: string): { word: string; invite: InviteParts } | undefined {
+  const words = s.split(/\s+/).map((w) => w.replace(/^[<("'“‘[]+|[>)"'”’\].,;:!?]+$/g, "")).filter(Boolean);
+  const links = words.filter((w) => /^[a-z][a-z0-9+.-]*:\/\//i.test(w));
+  for (const w of links) {
+    const found = parseOne(w);
+    // A link to a place on some page (`#pricing`) reads as one too.
+    if (found && /^[A-Za-z0-9_\-.~]+$/.test(found.token)) return { word: w, invite: found };
+  }
+  const codes = [...new Set(words.filter((w) => /^[A-Za-z0-9_-]{32,}$/.test(w) && /\d/.test(w) && /[A-Za-z]/.test(w)))];
+  const portalUrl = links.map((w) => (/^https?:/i.test(w) ? normalisePortalUrl(w) : undefined)).find(Boolean);
+  return codes.length === 1 ? { word: codes[0], invite: { ...(portalUrl ? { portalUrl } : {}), token: codes[0] } } : undefined;
+}
+
+function parseOne(s: string): InviteParts | undefined {
   if (/^[A-Za-z0-9_\-.~]{16,}$/.test(s) && !s.includes("://")) return { token: s };
   try {
     const u = new URL(s);
@@ -59,7 +85,7 @@ export function joinFrom(params: Record<string, unknown> | undefined): { mode: "
 export function validateConnect(f: ConnectForm): Partial<Record<keyof ConnectForm, string>> {
   const e: Partial<Record<keyof ConnectForm, string>> = {};
   const inv = f.mode === "invite" ? parseInvite(f.invite) : undefined;
-  if (f.mode === "invite" && !inv) e.invite = "Paste the invite link or token you were sent.";
+  if (f.mode === "invite" && !inv) e.invite = "Paste the invite link or code you were sent.";
   const portal = normalisePortalUrl(f.portal);
   if (!portal && !inv?.portalUrl) e.portal = "Enter the portal address, like acme.mini.host.";
   if (((f.mode === "create" && f.setupCode?.trim()) || f.mode === "recover") && portal?.startsWith("http://")) {
@@ -107,7 +133,7 @@ export function accountStatus(status: string): { label: string; kind: "ok" | "wa
     case "pending_approval": return { label: "Waiting for approval", kind: "warn", hint: "An administrator of this organisation has to approve this computer before you see its workspaces, policy and apps. You are signed in; this page updates when they do." };
     case "signed_out": return { label: "Signed out", kind: "warn", hint: "Sign in again to keep using this organisation's workspaces." };
     case "offline": return { label: "Offline", kind: "warn" };
-    default: return { label: status ? status[0]!.toUpperCase() + status.slice(1).replace(/_/g, " ") : "Unknown", kind: "warn" };
+    default: return { label: status ? status[0].toUpperCase() + status.slice(1).replace(/_/g, " ") : "Unknown", kind: "warn" };
   }
 }
 

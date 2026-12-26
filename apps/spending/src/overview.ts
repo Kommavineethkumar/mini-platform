@@ -3,7 +3,7 @@
 // counted as nothing to pay.
 import type { WorkerCtx } from "@mini/sdk/worker";
 import type { Entry } from "./book";
-import { currencyOf } from "./currencies";
+import { currencyOf } from "@mini/types/currencies";
 import { addDays, addMonths, dayOf, daysInMonth, monthName, monthOf } from "./days";
 import { entriesWord } from "./importPlan";
 import { type Cash, plainMoney, toDecimal } from "./money";

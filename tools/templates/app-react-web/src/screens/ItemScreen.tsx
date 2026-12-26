@@ -25,7 +25,7 @@ export function ItemScreen({ id }: { id: string }) {
         <label>Note <textarea className="inp" rows={5} value={draft.note} onChange={(e) => setDraft({ ...draft, note: e.target.value })} /></label>
         {error && <p role="alert" className="error">{error}</p>}
         <div className="bar">
-          <button className="btn primary">Save</button>
+          <button type="submit" className="btn primary">Save</button>
           <button type="button" className="btn" onClick={() => act(() => db.write(`Delete ${item.name}`, (t) => t.items.remove(id)))}>Delete</button>
         </div>
       </form>

@@ -3,27 +3,29 @@
 import { tellRoutines } from "@mini/sdk/routineEvents";
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import { type DatesInput, type DatesList, datesInRange, datesRefused, mayReadDates, parseDatesInput } from "@mini/sdk/dates";
+import { linkedItems, mineKey, whoAsksLinked, type LinkedItem } from "@mini/sdk/linked";
 import type { LauncherAnswer, WidgetData } from "@mini/types";
 import {
-  answerPrice, type Bill, type BillInput, BILLS_MAX, cancelBill, changeBill, choosePrice, findByName, hasPrice, keepBill, nameTaken, newBill, type PaidInput, payBill, paymentsIn, type PriceInput, problem, readBill, resumeBill, readInTime, seenPage, toPay,
+  answerPrice, type Bill, type BillInput, BILLS_MAX, cancelBill, changeBill, choosePrice, findByName, hasPrice, keepBill, nameTaken, newBill, type PaidInput, payBill, paymentsIn, type PriceInput, problem, readBill, resumeBill, readInTime, seenPage, asStored, toPay, toStore, unreadable,
 } from "./core";
-import { currencyOf, guessCurrency, isCurrency } from "./currencies";
+import { currencyOf, guessCurrency, isCurrency } from "@mini/types/currencies";
 import { addDays, compareDays, dateText, daysBetween, isDay, localDay, whenText } from "./days";
 import { type FileActions, fileActions } from "./fileActions";
 import { paymentsText } from "./forNote";
 import { findScreen, upcomingScreen, upcomingWidget } from "./glances";
 import { billDates } from "./forSchedule";
-import { type Cash, plainMoney, toDecimal } from "./money";
+import { type Cash, plainMoney, toDecimal } from "@mini/sdk/money";
 import { swap, TRIES, values } from "./kv";
-import { add, averageText, type BillOut, billOut, type BillPage, billPage, type CurrencyOut, currencyOut, type Decision, type MonthOut, type Overview, overview, paymentsWord, priceChanges, reminderText, type Say, toComeText, year } from "./outlook";
+import { add, averageText, type BillOut, billOut, type BillPage, billPage, capital, type CurrencyOut, currencyOut, type Decision, type MonthOut, nextText, type Overview, overview, paymentsWord, priceChanges, reminderText, type Say, toComeText, year } from "./outlook";
 import { lookAtPages, pageChanged } from "./pageWatch";
 import { paymentsBetween, type PaymentsOut, rangeProblem } from "./payments";
 import type { Look } from "./pricePage";
 import { APP, remind } from "./remind";
 import { questionsFor } from "./asking";
-import { readCopies, readHere } from "./teamCopy";
-import { type TeamCopy, teamList, type TeamSubs } from "./teamGlance";
+import { readCopies, readHere } from "@mini/sdk/teamCopy";
+import { type TeamCopy, teamLinks, teamList, type TeamSubs } from "./teamGlance";
 import { entryProblem, ROOM, type Value, waiting } from "./teamSubs";
+import { readWas, stepFor, turned, withStep } from "./steps";
 import { follow, putThere, readSpent, SPENT, type SpendingState, stateOf, takeAway, takeOut, writeDue, written } from "./spending";
 
 /** How to take a change back: one of these actions with its input (CONTRACT, "Undo from the bar"). The view's toast runs it too. */
@@ -51,12 +53,13 @@ export type Actions = FileActions & {
   "bills.price.changed.v1": { input: { event: Record<string, unknown> }; output: { ours: boolean } };
   "bills.resume.v1": { input: Which; output: Changed };
   "bills.delete.v1": { input: Which; output: { id: string; name: string; message: string; spending?: string; undo: Undo } };
-  "bills.restore.v1": { input: { id: string; change?: number }; output: { id: string; name: string; message: string; spending?: string } };
-  "bills.currency.set.v1": { input: { currency: string }; output: { currency: CurrencyOut } };
+  "bills.restore.v1": { input: { id: string; change?: number; again?: boolean }; output: { id: string; name: string; message: string; spending?: string; undo: Undo } };
+  "bills.currency.set.v1": { input: { currency: string }; output: { currency: CurrencyOut; undo: Undo | null } };
   "bills.spending.state.v1": { input: { id?: string }; output: SpendingState };
   "bills.spending.set.v1": { input: Which & { dates?: string[]; there?: boolean }; output: { id: string; dates: string[]; message: string; undo?: Undo } };
   "bills.spending.write.v1": { input: Record<string, never>; output: { written: number; message: string; more: boolean } };
   "bills.dates.list.v1": { input: DatesInput; output: DatesList };
+  "bills.linked.items.v1": { input: { keys?: string[]; query?: string; limit?: number }; output: { items: LinkedItem[] } };
   "bills.remind.v1": { input: Record<string, never>; output: { sent: boolean } };
   "bills.launcher.upcoming.v1": { input: Record<string, never>; output: LauncherAnswer };
   "bills.team.v1": { input: Record<string, never>; output: TeamSubs };
@@ -65,13 +68,11 @@ export type Actions = FileActions & {
 };
 
 const BOOK = "book", KEY = "bill:";
-/** What a bill was before its last change, so that change can be taken back. */
+/** What a bill was before its last changes (steps.ts). */
 const WAS = "was:";
 const GONE_DAYS = 30;
 const DAYS_USUAL = 30;
 const DAYS_MAX = 366;
-/** `after` is the number of the change; no bill: it was added then. */
-interface Was { v: 1; after: number; on: string; bill: unknown }
 
 const today = () => localDay(Date.now());
 const newId = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
@@ -80,7 +81,8 @@ const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object
 
 // ---------------------------------------------------------------- storage
 
-interface Book { cash: Cash; decided: boolean }
+/** `lost`: something is kept and cannot be read, so the currency is only a guess. */
+interface Book { cash: Cash; decided: boolean; lost: boolean }
 /** The worker's `Intl` speaks English only, so without a kept currency its time zone is the best hint it has. */
 function firstGuess(): string {
   try { return guessCurrency([], new Intl.DateTimeFormat().resolvedOptions().timeZone); } catch { return guessCurrency([], undefined); }
@@ -88,8 +90,10 @@ function firstGuess(): string {
 function readBook(v: unknown): Book {
   const kept = isObj(v) && isCurrency(v.currency) ? v.currency : undefined, code = kept ?? firstGuess(), own = currencyOf(code).digits;
   const scale = kept && isObj(v) && typeof v.scale === "number" && Number.isInteger(v.scale) && v.scale > own && v.scale <= 3 ? v.scale : own;
-  return { cash: { code, scale }, decided: !!kept };
+  return { cash: { code, scale }, decided: !!kept, lost: !kept && v !== undefined && v !== null };
 }
+/** A guess is good enough to show amounts, never to write them. */
+function sure<B extends Book>(b: B): B { if (b.lost) throw unreadable("The currency of your bills"); return b; }
 const writeBook = (cash: Cash) => ({ v: 1, currency: cash.code, scale: cash.scale });
 
 async function readAll(ctx: WorkerCtx): Promise<Book & { bills: Bill[] }> {
@@ -107,13 +111,12 @@ async function idOf(ctx: WorkerCtx, i: Which | undefined): Promise<string> {
 async function change(ctx: WorkerCtx, id: string, make: (b: Bill, cash: Cash, day: string) => Bill | null): Promise<{ before: Bill; after: Bill; cash: Cash; undo: (title: string) => Undo }> {
   const key = KEY + id, day = today();
   for (let i = 0; i < TRIES; i++) {
-    const seen = await values(ctx, [BOOK, key]), { cash } = readBook(seen[BOOK]), before = readBill(seen[key], cash);
+    const seen = await values(ctx, [BOOK, key, WAS + id]), { cash } = sure(readBook(seen[BOOK])), before = readBill(seen[key], cash), was = readWas(seen[WAS + id]);
     if (!before) throw notThere();
     const made = make(before, cash, day);
     if (!made) return { before, after: before, cash, undo: undoOf(id, before.rev) };
-    const after = { ...made, rev: before.rev + 1 };
-    const was: Was = { v: 1, after: after.rev, on: day, bill: before };
-    if (await swap(ctx, seen, [key], { [key]: after, [WAS + id]: was })) return { before, after, cash, undo: undoOf(id, after.rev) };
+    const after = { ...made, rev: Math.max(before.rev, was.top) + 1 };
+    if (await swap(ctx, seen, [key, WAS + id], { [key]: toStore(seen[key], before, after), [WAS + id]: withStep(was, { after: after.rev, bill: asStored(seen[key], before) }, day) })) return { before, after, cash, undo: undoOf(id, after.rev) };
   }
   throw elsewhere();
 }
@@ -127,9 +130,9 @@ async function noteLook(ctx: WorkerCtx, url: string, look: Look): Promise<{ agai
     for (let i = 0; i < TRIES; i++) {
       const seen = await values(ctx, [BOOK, key]), { cash } = readBook(seen[BOOK]), b = readBill(seen[key], cash);
       // Unlinked, or linked to another page, while this one was read.
-      if (b?.page?.url !== url) break;
+      if (b?.page?.url !== url || readBook(seen[BOOK]).lost) break;
       const next = seenPage(b, look, cash, day);
-      if (!(await swap(ctx, seen, [key], { [key]: next }))) continue;
+      if (!(await swap(ctx, seen, [key], { [key]: toStore(seen[key], b, next) }))) continue;
       if (next.page?.now && !next.page.now.sure) again = true;
       if (next.page?.now?.sure && next.page.now.amount !== (b.page.now?.sure ? b.page.now.amount : undefined)) news.push(id);
       break;
@@ -137,7 +140,7 @@ async function noteLook(ctx: WorkerCtx, url: string, look: Look): Promise<{ agai
   }
   return { again, news };
 }
-const undoOf = (id: string, rev: number) => (title: string): Undo => ({ action: "bills.restore.v1", input: { id, change: rev }, title });
+const undoOf = (id: string, rev: number, again = false) => (title: string): Undo => ({ action: "bills.restore.v1", input: { id, change: rev, ...(again ? { again } : {}) }, title });
 
 // ---------------------------------------------------------------- words
 
@@ -194,11 +197,11 @@ export default defineWorker<Actions>({
   },
 
   async "bills.add.v1"(input, ctx) {
-    const day = today(), { bills, cash, decided } = await readAll(ctx);
+    const day = today(), { bills, cash, decided } = sure(await readAll(ctx));
     const b = newBill(newId(), input ?? {}, cash, day), had = nameTaken(bills, b.name);
     if (had) throw taken(had, b.name);
     if (bills.length >= BILLS_MAX) throw problem(`Bills holds at most ${BILLS_MAX}. Delete some you no longer need first.`, "conflict");
-    const was: Was = { v: 1, after: b.rev, on: day, bill: null };
+    const was = withStep(readWas(undefined), { after: b.rev, bill: null }, day);
     await swap(ctx, {}, [], { [KEY + b.id]: b, [WAS + b.id]: was, ...(decided ? {} : { [BOOK]: writeBook(cash) }) });
     const bill = billOut(b, cash, day);
     // For a recipe the person set to run for each new bill: its name and day, never what it costs.
@@ -288,14 +291,14 @@ export default defineWorker<Actions>({
     const left = (await written(ctx, id)).length ? { spending: "What is in Spending stays there." } : {};
     for (let i = 0; i < TRIES; i++) {
       const [seen, old, kept] = await Promise.all([
-        values(ctx, [BOOK, key]), ctx.cap<{ entries: { key: string; value: unknown }[] }>("storage.kv", "getPrefix", { prefix: WAS, limit: 2000 }), ctx.cap<{ keys: string[] }>("storage.kv", "list", { prefix: KEY }),
+        values(ctx, [BOOK, key, WAS + id]), ctx.cap<{ entries: { key: string; value: unknown }[] }>("storage.kv", "getPrefix", { prefix: WAS, limit: 2000 }), ctx.cap<{ keys: string[] }>("storage.kv", "list", { prefix: KEY }),
       ]);
       const b = readBill(seen[key], readBook(seen[BOOK]).cash);
       if (!b) throw notThere();
-      const was: Was = { v: 1, after: b.rev + 1, on: day, bill: b };
-      // What was deleted long ago can go for good now.
-      const stale = old.entries.filter((e) => e.key !== WAS + id && !kept.keys.includes(KEY + e.key.slice(WAS.length)) && !(isObj(e.value) && isDay(e.value.on) && daysBetween(e.value.on, day) <= GONE_DAYS)).map((e) => e.key);
-      if (await swap(ctx, seen, [key], { [WAS + id]: was }, [key, ...stale.slice(0, 100).flatMap((k) => [k, SPENT + k.slice(WAS.length)])])) return { id, name: b.name, ...left, message: said(`Deleted ${b.name}.`, left), undo: undoOf(id, was.after)(`Bring back “${b.name}”`) };
+      const had = readWas(seen[WAS + id]), rev = Math.max(b.rev, had.top) + 1;
+      // What was deleted long ago can go for good now. One that does not say when cannot be read, and stays.
+      const stale = old.entries.filter((e) => e.key !== WAS + id && !kept.keys.includes(KEY + e.key.slice(WAS.length)) && isObj(e.value) && isDay(e.value.on) && daysBetween(e.value.on, day) > GONE_DAYS).map((e) => e.key);
+      if (await swap(ctx, seen, [key, WAS + id], { [WAS + id]: withStep(had, { after: rev, bill: asStored(seen[key], b), gone: true }, day) }, [key, ...stale.slice(0, 100).flatMap((k) => [k, SPENT + k.slice(WAS.length)])])) return { id, name: b.name, ...left, message: said(`Deleted ${b.name}.`, left), undo: undoOf(id, rev)(`Bring back “${b.name}”`) };
     }
     throw elsewhere();
   },
@@ -303,29 +306,33 @@ export default defineWorker<Actions>({
   async "bills.restore.v1"(input, ctx) {
     const id = input?.id;
     if (typeof id !== "string" || !id) throw problem("Say which bill, by its id.");
-    const key = KEY + id, seen = await values(ctx, [BOOK, key, WAS + id]), { cash } = readBook(seen[BOOK]), was = seen[WAS + id], now = readBill(seen[key], cash);
-    if (!isObj(was) || typeof was.after !== "number") throw problem("There is no change left to take back for this bill.", "not_found");
-    if ((input.change !== undefined && input.change !== was.after) || (now && now.rev !== was.after)) throw problem("This bill was changed again since. Open it to put it right.", "conflict");
-    const before = readBill(was.bill, cash);
-    const there = before ? [] : await written(ctx, id), done = before ? await swap(ctx, seen, [key, WAS + id], { [key]: { ...before, rev: was.after + 1 } }, [WAS + id]) : await swap(ctx, seen, [key, WAS + id], {}, [key, WAS + id, SPENT + id]);
-    if (!done) throw elsewhere();
-    const name = before?.name ?? now?.name ?? "The bill", gone = await takeAway(ctx, id, there), more = before ? await followed(ctx, before, cash) : gone ? { spending: gone } : {};
-    return { id, name, ...more, message: said(before ? `${name} is as it was before.` : `${name} is removed again.`, more) };
+    const again = input.again === true, key = KEY + id, seen = await values(ctx, [BOOK, key, WAS + id]), { cash } = sure(readBook(seen[BOOK])), was = readWas(seen[WAS + id]), now = readBill(seen[key], cash);
+    const step = stepFor(was, input.change, again, now);
+    if (step === "none") throw problem(again ? "There is no change left to make again for this bill." : "There is no change left to take back for this bill.", "not_found");
+    if (step === "changed") throw problem("This bill was changed again since. Open it to put it right.", "conflict");
+    const kept = again ? step.now : step.bill, next = readBill(kept, cash);
+    // Taking back that it was added takes its entries out of Spending too. Deleting it again leaves them, as deleting it did.
+    const wasAdded = !next && !again, there = wasAdded ? await written(ctx, id) : [];
+    const entries = { [WAS + id]: turned(was, step, now && asStored(seen[key], now), today()), ...(next ? { [key]: asStored(kept, next) } : {}) };
+    if (!(await swap(ctx, seen, [key, WAS + id], entries, [...(next ? [] : [key]), ...(wasAdded ? [SPENT + id] : [])]))) throw elsewhere();
+    const name = next?.name ?? now?.name ?? "The bill", gone = wasAdded ? await takeAway(ctx, id, there) : undefined, more = next ? await followed(ctx, next, cash) : gone ? { spending: gone } : {};
+    const undo = undoOf(id, step.after, !again)(again ? `Put “${name}” back as it was` : step.gone ? `Delete “${name}” again` : next ? `Change “${name}” again` : `Add “${name}” again`);
+    return { id, name, ...more, message: said(next ? (again ? `${name} is changed again.` : `${name} is as it was before.`) : `${name} is removed again.`, more), undo };
   },
 
   async "bills.currency.set.v1"(input, ctx) {
     const code = typeof input?.currency === "string" ? input.currency.trim().toUpperCase() : "";
     if (!isCurrency(code)) throw problem("currency must be a three-letter code in use today, like INR, EUR or USD.");
     for (let i = 0; i < TRIES; i++) {
-      const seen = await values(ctx, [BOOK]), { cash, decided } = readBook(seen[BOOK]), own = currencyOf(code).digits;
+      const seen = await values(ctx, [BOOK]), { cash, decided } = sure(readBook(seen[BOOK])), own = currencyOf(code).digits;
       // Amounts keep the decimals they have, so nothing is rounded on the way to another currency and back.
       const next = { code, scale: decided ? Math.max(own, cash.scale) : own };
-      if (await swap(ctx, seen, [BOOK], { [BOOK]: writeBook(next) })) return { currency: currencyOut(next, true) };
+      if (await swap(ctx, seen, [BOOK], { [BOOK]: writeBook(next) })) return { currency: currencyOut(next, true), undo: cash.code === code ? null : { action: "bills.currency.set.v1", input: { currency: cash.code }, title: `Back to ${currencyOf(cash.code).name}` } };
     }
     throw elsewhere();
   },
 
-  ...fileActions({ readAll, values, swap, writeBook, newId, book: BOOK, bill: KEY }),
+  ...fileActions({ readAll, toChange: async (ctx) => sure(await readAll(ctx)), values, swap, writeBook, newId, book: BOOK, bill: KEY }),
   async "bills.spending.state.v1"(input, ctx) {
     return stateOf(ctx, readBook((await values(ctx, [BOOK]))[BOOK]).cash, typeof input?.id === "string" && input.id ? input.id : undefined);
   },
@@ -356,11 +363,19 @@ export default defineWorker<Actions>({
     return { icon: "refresh", dates: datesInRange(billDates((await readAll(ctx)).bills, range, day), range) };
   },
 
+  // By name and day, never an amount: the list it is shown in may be on a shared screen.
+  async "bills.linked.items.v1"(input, ctx) {
+    whoAsksLinked(ctx.actor, ctx.task);
+    const day = today(), [{ bills, cash, decided }, team] = await Promise.all([readAll(ctx), besides(ctx, day)]);
+    const own = overview(bills, cash, decided, day).bills.map((b) => ({ key: mineKey(b.id), title: b.name, kind: "Bill", detail: b.group === "over" ? capital(b.when) : nextText(b) }));
+    return linkedItems(input, [...own, ...(team ? teamLinks(team, day) : [])]);
+  },
+
   async "bills.remind.v1"(_input, ctx) {
     const sent = await remind(ctx, async (day) => {
       // What the team's list says must not keep the person from hearing about their own bills.
       const [{ bills, cash, decided }, teams] = await Promise.all([readAll(ctx), readCopies<Value>(ctx, ROOM, entryProblem, day).catch(() => [])]);
-      return reminderText(overview(bills, cash, decided, day), teams.flatMap((t) => waiting(t.entries, t.me, day)), teams.reduce((n, t) => n + questionsFor(t.entries, { id: t.me, looks: t.looks }, day), 0));
+      return reminderText(overview(bills, cash, decided, day), teams.flatMap((t) => waiting(t.entries, t.me, day)), teams.reduce((n, t) => n + questionsFor(t.entries, { id: t.me, looks: t.looks === true }, day), 0));
     });
     // The payments that go into Spending by themselves go now too. What fails here is tried again when Bills is opened.
     const { bills, cash } = await readAll(ctx);

@@ -8,6 +8,7 @@ import { teamPages, teamPlace } from "../teamPages";
 import { addTeamPassage, teamPassageAsk } from "../teamPassages";
 import { useFocusBack } from "./focusFell";
 import { OfferNotes } from "./TeamPageDialog";
+import { PageAddress, Scrolls } from "./Scrolls";
 import "./TeamPages.css";
 
 export function TeamPassageDialog() {
@@ -36,18 +37,18 @@ function Ask({ offer, quote, cut }: NonNullable<typeof teamPassageAsk.value>) {
     if (sorry) { setBusy(false); setError(sorry); } else teamPassageAsk.value = null;
   };
   return (
-    <Dialog title="Point this out to the team" sub={`Everyone in ${teamPlace.value.name} sees this.`} width={420} onClose={close}
+    <Dialog title="Point this out to the team" sub={`Everyone in ${teamPlace.value.name} sees this.`} width={420} typed={[say]} onClose={close}
       footer={<><Button disabled={busy} onClick={close}>Cancel</Button><Button kind="primary" disabled={busy} onClick={() => void share()}>Point out</Button></>}>
       {/* biome-ignore lint/a11y/noStaticElementInteractions: a shortcut for Point out; the button itself is in the footer */}
       <div ref={body} class="tp-ask" onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && !e.isComposing) { e.preventDefault(); void share(); } }}>
         <div>
-          <blockquote class="tp-quote" dir="auto">{quote}</blockquote>
+          <Scrolls as="blockquote" class="tp-quote" label="The words you point out" of={quote}>{quote}</Scrolls>
           {cut && <p class="tp-small muted">Only the first part of what you selected fits.</p>}
         </div>
         <TextArea label="What to notice" value={say} onInput={setSay} rows={2} maxLength={SAY_MAX} disabled={busy} hint="Optional. Teammates see it with these words when they open the page." />
         <div class="tp-small">
           <b dir="auto">{listed ? teamPageName(listed) : teamPageName(offer)}</b>
-          <div class="tp-url muted" title={offer.url}><span class="sr-only">Address: </span>{offer.url}</div>
+          <PageAddress url={offer.url} />
           {!listed && <p class="muted">This page goes on the team reading list with it.</p>}
         </div>
         {!listed && <OfferNotes offer={offer} />}

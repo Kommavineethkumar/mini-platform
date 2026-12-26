@@ -67,7 +67,8 @@ const LISTS = ["notes", "gifts", "promises", "talks"] as const;
 type Entry = Note | Gift | Promised | Talk;
 /** One field, or one entry of a list, as it was and as it became. Kept with the person, so an old phone number is never in an answer. */
 type Step = { field: (typeof FIELDS)[number]; was?: unknown; now?: unknown } | { list: (typeof LISTS)[number]; id: string; at: number; was?: Entry; now?: Entry };
-export interface Change { id: string; steps: Step[] }
+/** `undone`: it was taken back, and `steps` are what that did, so it can be made again. */
+export interface Change { id: string; steps: Step[]; undone?: true }
 
 /** As JSON with its keys in order: what comes back from storage may have them in another. */
 const plain = (v: unknown): string | undefined => JSON.stringify(v, (_k, x) => (isObj(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : 1))) : x));
@@ -102,11 +103,39 @@ export function takeBack(p: Person, steps: readonly Step[]): Person {
   return next;
 }
 
+/** The change a take-back names, or with `again` the one that was taken back. */
+function changeFor(changes: readonly Change[], id: string, again: boolean): Change {
+  const c = changes.find((x) => x.id === id);
+  if (c?.undone && !again) throw problem("That change was taken back already.", "conflict");
+  if (!c || !!c.undone !== again) throw problem(again ? "That change can no longer be made again." : "That change is too long ago to take back.", "not_found");
+  return c;
+}
+
 // ---------------------------------------------------------------- the host
 
 type Values = Record<string, unknown>;
 const getMany = async (ctx: WorkerCtx, keys: string[]): Promise<Values> => (keys.length ? (await ctx.cap<{ values: Values }>("storage.kv", "getMany", { keys })).values : {});
 const keysAt = async (ctx: WorkerCtx, prefix: string): Promise<string[]> => (await ctx.cap<{ keys: string[] }>("storage.kv", "list", { prefix })).keys;
+/** `now` as it is written over `kept`, which was read as `was`: what did not change stays as it stands there, whether or not it can be read. */
+function over(kept: Values, was: object, now: object): Values {
+  const before = was as Values, out: Values = { ...now };
+  for (const [k, v] of Object.entries(kept)) if (v !== undefined && v !== null && eq(before[k], out[k])) out[k] = v;
+  return out;
+}
+function peopleOver(kept: unknown, now: readonly Card[]): unknown[] {
+  const raw = inShard(kept), at = new Map(raw.flatMap((c) => { const was = readCard(c); return was ? [[was.id, { raw: c as Values, was }] as const] : []; }));
+  return [...now.map((c) => { const k = at.get(c.id); return k ? over(k.raw, k.was, c) : c; }), ...raw.filter((c) => !readCard(c))];
+}
+function pageOver(kept: Values, name: string, next: Values): Values {
+  const was: Values = { ...readPage(kept) }, now: Values = { ...readPage(next) }, out: Values = { ...next, ...(kept.changes === undefined ? {} : { changes: next.changes }) };
+  for (const [k, v] of Object.entries(kept)) {
+    if (v === undefined || v === null || k === "changes" || k === "v") continue;
+    if (eq(was[k], now[k])) out[k] = v;
+    else if (Array.isArray(v)) out[k] = [...(now[k] as unknown[]), ...v.filter((x) => !((readPage({ [k]: [x] }) as Values)[k] as unknown[] | undefined)?.length)];
+    else if ((LISTS as readonly string[]).includes(k)) throw unreadable(`What you wrote about ${name}`, "it");
+  }
+  return Object.fromEntries(Object.entries(out).filter(([, v]) => v !== undefined));
+}
 /** Writes and removals that happen together, or not at all when something they were made from has changed. */
 async function commit(ctx: WorkerCtx, before: Values, entries: Values, deleteKeys: string[] = []): Promise<boolean> {
   const checks = Object.fromEntries(Object.entries(before).map(([k, value]) => [k, value === undefined ? { present: false } : { present: true, value }]));
@@ -120,7 +149,7 @@ async function trying<T>(work: () => Promise<T | null>): Promise<T> {
 /** Ids end in the part their card is in. */
 export const newId = (n = 0): string => `${Date.now().toString(36)}${n.toString(36).padStart(2, "0")}${Math.random().toString(36).slice(2, 6).padEnd(4, "0")}${Math.floor(Math.random() * 16).toString(16)}`;
 const partOf = (id: string): string => { const c = id.slice(-1); return CARDS + (/[0-9a-f]/.test(c) ? c : "0"); };
-const shard = (people: readonly Card[]) => ({ v: 1, people });
+const shard = (people: readonly unknown[]) => ({ v: 1, people });
 
 const allCards = async (ctx: WorkerCtx): Promise<unknown[]> => (await ctx.cap<{ entries: { value: unknown }[] }>("storage.kv", "getPrefix", { prefix: CARDS, limit: 16 })).entries.flatMap((e) => inShard(e.value));
 export const readCards = async (ctx: WorkerCtx): Promise<Card[]> => (await allCards(ctx)).flatMap((c) => readCard(c) ?? []);
@@ -139,26 +168,44 @@ export async function readPages(ctx: WorkerCtx, ids: readonly string[]): Promise
   }
   return out;
 }
+const unreadable = (what: string, it: "it" | "them") => problem(`${what} could not be read. Nothing was changed, and what was kept is still there. An update of Keep in touch, or a backup, may bring ${it} back.`, "conflict");
+/** What is about to be written over must have been read: what was not is left as it is, and the person is told. */
+function whole(v: unknown, list: "people" | "notes", what: string): unknown {
+  if (v === undefined || v === null || (isObj(v) && Array.isArray(v[list]))) return v;
+  throw unreadable(what, list === "people" ? "them" : "it");
+}
+const shardToChange = (v: unknown): Card[] => readShard(whole(v, "people", "Some of your people"));
+const pageToChange = (v: unknown, name: string): Page => readPage(whole(v, "notes", `What you wrote about ${name}`));
 const notThere = () => problem("That person is not here any more.", "not_found");
 
 async function open(ctx: WorkerCtx, id: string) {
   const part = partOf(id), page = PAGE + id, values = await getMany(ctx, [part, page]);
-  const cards = readShard(values[part]), card = cards.find((c) => c.id === id);
+  const cards = shardToChange(values[part]), card = cards.find((c) => c.id === id);
   if (!card) throw notThere();
-  return { before: { [part]: values[part], [page]: values[page] }, part, page, cards, card, was: readPage(values[page]) };
+  return { before: { [part]: values[part], [page]: values[page] }, part, page, cards, card, was: pageToChange(values[page], card.name) };
 }
 export async function readPerson(ctx: WorkerCtx, id: string): Promise<Person> { const { card, was } = await open(ctx, id); return personOf(card, was); }
 
 /** Changes one person as they are now, and keeps how to take it back. `change` is absent when nothing changed. */
-export function changePerson(ctx: WorkerCtx, id: string, make: (p: Person, changes: readonly Change[]) => Person): Promise<{ person: Person; change?: string }> {
+export function changePerson(ctx: WorkerCtx, id: string, make: (p: Person) => Person): Promise<{ person: Person; change?: string }> {
   return trying(async () => {
     const { before, part, page, cards, card, was } = await open(ctx, id);
-    const person = personOf(card, was), next = make(person, was.changes), steps = stepsBetween(person, next);
+    const person = personOf(card, was), next = make(person), steps = stepsBetween(person, next);
     if (!steps.length) return { person };
     const change = newId(), nextCard = cardOf(next);
     const changes = [...was.changes, { id: change, steps }].slice(-CHANGES_MAX);
-    const ok = await commit(ctx, before, { [part]: shard(cards.map((c) => (c.id === id ? nextCard : c))), [page]: pageOf(next, changes) });
+    const ok = await commit(ctx, before, { [part]: shard(peopleOver(before[part], cards.map((c) => (c.id === id ? nextCard : c)))), [page]: isObj(before[page]) ? pageOver(before[page], card.name, pageOf(next, changes)) : pageOf(next, changes) });
     return ok ? { person: next, change } : null;
+  });
+}
+/** Takes one of the last changes back, or with `again` makes one again. It stays under its own id, turned round, so it can go either way. */
+export function turnChange(ctx: WorkerCtx, id: string, change: string, again: boolean): Promise<Person> {
+  return trying(async () => {
+    const { before, part, page, cards, card, was } = await open(ctx, id);
+    const person = personOf(card, was), c = changeFor(was.changes, change, again), next = takeBack(person, c.steps), nextCard = cardOf(next);
+    const turned: Change = { id: c.id, steps: stepsBetween(person, next), ...(again ? {} : { undone: true }) }, left = pageOf(next, was.changes.map((x) => (x === c ? turned : x)));
+    const ok = await commit(ctx, before, { [part]: shard(peopleOver(before[part], cards.map((x) => (x.id === id ? nextCard : x)))), [page]: isObj(before[page]) ? pageOver(before[page], card.name, left) : left });
+    return ok ? next : null;
   });
 }
 const pageOf = (p: Person, changes: Change[] = []) => ({ v: 1, ...(p.phone ? { phone: p.phone } : {}), ...(p.email ? { email: p.email } : {}), ...(p.address ? { address: p.address } : {}), notes: p.notes, gifts: p.gifts, ...(p.promises.length ? { promises: p.promises } : {}), talks: p.talks, ...(changes.length ? { changes } : {}) });
@@ -166,9 +213,9 @@ const pageOf = (p: Person, changes: Change[] = []) => ({ v: 1, ...(p.phone ? { p
 /** The parts these people's cards are in, as they are now. */
 async function parts(ctx: WorkerCtx, ids: readonly string[]) {
   const keys = [...new Set(ids.map(partOf))], values = await getMany(ctx, keys);
-  return { before: Object.fromEntries(keys.map((k) => [k, values[k]])) as Values, cards: new Map(keys.map((k) => [k, readShard(values[k])])) };
+  return { before: Object.fromEntries(keys.map((k) => [k, values[k]])) as Values, cards: new Map(keys.map((k) => [k, shardToChange(values[k])])) };
 }
-const written = (cards: ReadonlyMap<string, Card[]>): Values => Object.fromEntries([...cards].map(([k, people]) => [k, shard(people)]));
+const written = (before: Values, cards: ReadonlyMap<string, Card[]>): Values => Object.fromEntries([...cards].map(([k, people]) => [k, shard(peopleOver(before[k], people))]));
 function put(cards: Map<string, Card[]>, p: Person): void { const k = partOf(p.id); cards.set(k, [...(cards.get(k) ?? []), cardOf(p)]); }
 
 /** Runs of a list that fit one step, by how many and by how long they are as text. */
@@ -183,14 +230,15 @@ function steps<T>(all: readonly T[], most: number, chars: number, size: (x: T) =
 }
 const lengthOf = (v: unknown): number => JSON.stringify(v)?.length ?? 0;
 
-/** `bin` is where someone who comes back was kept. */
-export async function addPeople(ctx: WorkerCtx, people: readonly { person: Person; bin?: string }[]): Promise<void> {
+/** `bin` is where someone who comes back was kept, and `kept` how: they come back as they were stored, with how to take back what was changed before they went. */
+export async function addPeople(ctx: WorkerCtx, people: readonly { person: Person; bin?: string; kept?: { card: unknown; page: unknown } }[]): Promise<void> {
   for (const some of steps(people, STEP, STEP_CHARS, (p) => lengthOf(p.person))) {
     await trying(async () => {
       const { before, cards } = await parts(ctx, some.map((p) => p.person.id));
       for (const { person } of some) put(cards, person);
-      const pages = Object.fromEntries(some.map(({ person }) => [PAGE + person.id, pageOf(person)]));
-      return (await commit(ctx, before, { ...written(cards), ...pages }, some.flatMap((p) => p.bin ?? []))) ? true : null;
+      const pages = Object.fromEntries(some.map(({ person, kept }) => [PAGE + person.id, kept?.page ?? pageOf(person)])), entries = written(before, cards);
+      for (const { person, kept } of some) if (isObj(kept?.card)) { const at = partOf(person.id), { people: there } = entries[at] as { people: unknown[] }; entries[at] = shard(there.map((c) => (isObj(c) && c.id === person.id ? kept.card : c))); }
+      return (await commit(ctx, before, { ...entries, ...pages }, some.flatMap((p) => p.bin ?? []))) ? true : null;
     });
   }
 }
@@ -214,10 +262,11 @@ export async function deletePeople(ctx: WorkerCtx, ids: readonly string[], today
     out.push(...await trying(async () => {
       const { before, cards } = await parts(ctx, some), pageKeys = some.map((id) => PAGE + id), pages = await getMany(ctx, pageKeys);
       const leaving = [...cards.values()].flat().filter((c) => some.includes(c.id));
+      const raw = new Map(Object.values(before).flatMap(inShard).map((c) => [isObj(c) ? c.id : undefined, c]));
       if (!leaving.length) return [];
       for (const [k, people] of cards) cards.set(k, people.filter((c) => !some.includes(c.id)));
-      const bin = Object.fromEntries(leaving.map((c) => [`${GONE}${today}:${c.id}`, { v: 1, card: c, page: pages[PAGE + c.id] ?? null }]));
-      return (await commit(ctx, { ...before, ...Object.fromEntries(pageKeys.map((k) => [k, pages[k]])) }, { ...written(cards), ...bin }, leaving.map((c) => PAGE + c.id))) ? leaving : null;
+      const bin = Object.fromEntries(leaving.map((c) => [`${GONE}${today}:${c.id}`, { v: 1, card: raw.get(c.id) ?? c, page: pages[PAGE + c.id] ?? null }]));
+      return (await commit(ctx, { ...before, ...Object.fromEntries(pageKeys.map((k) => [k, pages[k]])) }, { ...written(before, cards), ...bin }, leaving.map((c) => PAGE + c.id))) ? leaving : null;
     }));
   }
   if (!out.length) throw notThere();
@@ -227,11 +276,12 @@ export async function deletePeople(ctx: WorkerCtx, ids: readonly string[], today
   return out;
 }
 
-async function readBin(ctx: WorkerCtx, bin: readonly Bin[]): Promise<{ at: Bin; person: Person }[]> {
-  const out: { at: Bin; person: Person }[] = [];
+interface Binned { at: Bin; person: Person; kept: { card: unknown; page: unknown } }
+async function readBin(ctx: WorkerCtx, bin: readonly Bin[]): Promise<Binned[]> {
+  const out: Binned[] = [];
   for (let i = 0; i < bin.length; i += STEP) {
     const some = bin.slice(i, i + STEP), values = await getMany(ctx, some.map((b) => b.key));
-    for (const at of some) { const v = values[at.key], card = isObj(v) ? readCard(v.card) : null; if (card && isObj(v)) out.push({ at, person: personOf(card, readPage(v.page)) }); }
+    for (const at of some) { const v = values[at.key], card = isObj(v) ? readCard(v.card) : null; if (card && isObj(v)) out.push({ at, person: personOf(card, readPage(v.page)), kept: { card: v.card, page: v.page } }); }
   }
   return out;
 }
@@ -243,6 +293,6 @@ export async function restorePeople(ctx: WorkerCtx, ids: readonly string[], toda
   const found = await readBin(ctx, fresh(await inBin(ctx), today).filter((b) => ids.includes(b.id)));
   if (!found.length) throw problem("That person can no longer be brought back.", "not_found");
   full((await readCards(ctx)).length, found.length);
-  await addPeople(ctx, found.map((f) => ({ person: f.person, bin: f.at.key })));
+  await addPeople(ctx, found.map((f) => ({ person: f.person, bin: f.at.key, kept: f.kept })));
   return found.map((f) => f.person);
 }

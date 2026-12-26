@@ -11,7 +11,7 @@
 .ss-fine { margin: 0; display: flex; gap: var(--sp-15); align-items: flex-start; font-size: var(--fs-sm); color: var(--muted); }
 
 .ss-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-3); }
-.ss-season { display: flex; flex-direction: column; gap: var(--sp-3); padding: var(--sp-35) var(--sp-4); border-radius: var(--r-xl); background: var(--raised); box-shadow: var(--card-shadow), inset 0 0 0 1px var(--hair); }
+.ss-season { display: flex; flex-direction: column; gap: var(--sp-3); padding: var(--sp-35) var(--sp-4); border-radius: var(--r-xl); background: var(--raised); box-shadow: var(--card-shadow); }
 .ss-season[data-on] { box-shadow: var(--card-shadow), inset 0 0 0 1px var(--accent); }
 .ss-head { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
 .ss-name { margin: 0; font-size: var(--fs-title); font-weight: var(--fw-semibold); letter-spacing: var(--track-title); line-height: var(--lh-tight); overflow-wrap: anywhere; }

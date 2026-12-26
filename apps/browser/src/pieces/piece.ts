@@ -1,6 +1,7 @@
 // Live pieces (Labs, core setting `labs.pieces`, off by default; docs/design/live-pieces.md): a working part of one web page, used in
 // a window of its own, in the sidebar or on another site's page. This is the pure half: what is kept, which pages stay out, and how
 // a piece fits its place.
+import { oddRows } from "../core/unread";
 import { onNeverList, siteOf } from "../core/lookAgain";
 import { type PartMark, MARK_ATTRS } from "../core/siteCards";
 import { isWebUrl } from "../core/url";
@@ -60,6 +61,10 @@ export function piecesOf(v: unknown): KeptPiece[] {
   return out;
 }
 
+/** `next` as it is stored: with the rows of the stored value that cannot be read behind it, so that no change takes them away. */
+export const piecesOver = (raw: unknown, next: KeptPiece[]): KeptPiece[] =>
+  [...next, ...oddRows(raw, (row) => !!pieceOf(row) && !!placeOf((row as { place?: unknown }).place), "The kept pieces") as KeptPiece[]];
+
 // ---------------------------------------------------------------- which pages
 
 /** The mail and health pages among the ones Mini never keeps (core/lookAgain.ts): those may be a piece, but only the person sees it. */
@@ -76,7 +81,7 @@ export function mayBePiece(url: string): boolean {
 /** Mail and health may be a window or in the sidebar, but not on top of another site's page. */
 export const mayGoOnPage = (url: string): boolean => isWebUrl(url) && !onNeverList(url);
 
-const plain = (url: string) => url.split("#")[0]!;
+const plain = (url: string) => url.replace(/#.*$/s, "");
 /** The pieces that sit on a page. Never on a page of the never-list: a bank's page stays the bank's. */
 export function piecesOn(list: readonly KeptPiece[], url: string): KeptPiece[] {
   const site = siteOf(url);

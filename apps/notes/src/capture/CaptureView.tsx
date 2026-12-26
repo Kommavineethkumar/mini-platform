@@ -30,6 +30,7 @@ export function modeWords(c: Capture, m: CaptureMode): { label: string; sub: str
   if (c.picture && !c.selection && !c.pageText) return { label: "Picture", sub: c.url ? "With the page's title and address" : "As a note of its own" };
   if (m === "bookmark") return { label: "Bookmark", sub: c.picture && c.url ? "The picture, title and address" : c.url ? "The title and address only" : "The title, file and page only" };
   // "The part you chose" only beside the whole of it (an Agent answer); alone, the text may be a selection, a region or a page.
+  if (c.code) return { label: "Code", sub: c.code.source.to === c.code.source.line ? "The line as it reads now" : "The lines as they read now" };
   if (m === "clip") return { label: "Clip", sub: c.quoted ? "The passages, as quotes" : c.pageText ? "The part you chose, as a quote" : "The text, as a quote" };
   if (c.url) return { label: "Whole page", sub: c.pageCut ? `The first ${count(c.pageText.length)} of the page` : "The text of the page" };
   return c.kind === "transcript" ? { label: "Transcript", sub: "What was said, as text" } : { label: "All of it", sub: "The whole text, as it was sent" };
@@ -40,6 +41,7 @@ export function sourceWords(c: Capture): string {
   // Only the Browser has private tabs to speak of.
   if (c.url) return `The page address and title are kept as the source.${fromBrowser(c) ? " Private tabs cannot be saved." : ""}`;
   if (c.doc) return `The file's path${c.doc.web ? ", page and web address" : " and page"} are kept as the source.`;
+  if (c.code) return "The file's path and line numbers are kept with it, so the note can say when the code has changed.";
   if (c.cites) return "A link back to where this came from is kept with a new note.";
   if (c.title || appLabel(c)) return "Where it came from is kept as the source.";
   return "";
@@ -232,10 +234,13 @@ function Sheet({ capture, ended, busy, handoff, setHeading }: {
   const needsMore = line !== "" || place !== "mine" || existing;
   const showPicture = useLabSwitch("labsPictures");
   const pictureBox = capture.picture && <CapturedPicture picture={capture.picture} show={showPicture} />;
-  const textBox = preview.text && asText
+  const textBox = capture.code
+    // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrollable text block must be focusable so a keyboard user can scroll it
+    ? <pre class="capture-preview capture-code" tabIndex={0}><code>{preview.text}</code>{preview.cut && <span class="muted capture-count">{count(preview.length)}</span>}</pre>
+    : preview.text && asText
     ? <><div class="notes capture-preview capture-text"><Markdown text={preview.text} readOnly /></div>{preview.cut && <span class="muted capture-count">{count(preview.length)}</span>}</>
     : preview.text
-    ? <blockquote class="capture-preview">{preview.text}{preview.cut && <span class="muted capture-count">{count(preview.length)}</span>}</blockquote>
+    ? <blockquote class="capture-preview" dir="auto">{preview.text}{preview.cut && <span class="muted capture-count">{count(preview.length)}</span>}</blockquote>
     : <div class="capture-preview capture-bookmark"><span>{capture.title || hostOf(capture.url)}</span><span class="muted capture-url">{capture.url ?? (capture.doc ? docWhere(capture.doc) : "")}</span></div>;
   // Under a picture the title and address would only say again what is over it.
   const previewBox = <>{pictureBox}{(!pictureBox || preview.text) && textBox}</>;
@@ -280,14 +285,29 @@ function Sheet({ capture, ended, busy, handoff, setHeading }: {
   };
 
   saveRef.current = save;
+  // Cancel goes with its own press. Where the pane stays, the way back is the one thing left to press.
+  const cancelled = useRef(phase);
+  useEffect(() => {
+    if (phase === "cancelled" && cancelled.current !== phase) openRef.current?.querySelector<HTMLElement>("button")?.focus();
+    cancelled.current = phase;
+  }, [phase]);
+
+  const { offer } = handoff;
+  const wentTo = phase === "saved" && saved ? (saved.opens !== undefined ? "This is in your notes already" : saved.result.appended ? `Added to “${saved.result.title}”` : "Saved to Notes") : "";
+  const offered = !offer ? "" : line || inComposition.current
+    ? "A new preview is ready. Switching will discard your unsaved line."
+    : "A new preview is ready. Keep editing this capture or switch to the new preview.";
+  // First on every page of the sheet, so it is there before its words are: a line that comes with them is not read out.
+  const spoken = <span key="spoken" class="sr-only" role="status">{wentTo || (phase === "cancelled" ? "Nothing was saved" : offered || notice)}</span>;
 
   if (phase === "saved" && saved) {
     const r = saved.result;
     const canOpen = saved.opens ?? opensHere(saved.place), before = saved.opens !== undefined;
     return (
       <div class="capture mini-root">
-        <div class="capture-done" role="status" ref={openRef}>
-          <div class="capture-done-head"><Icon name="check" size={16} color="var(--ok)" /><span>{before ? "This is in your notes already" : r.appended ? `Added to “${r.title}”` : "Saved to Notes"}</span></div>
+        {spoken}
+        <div class="capture-done" ref={openRef}>
+          <div class="capture-done-head"><Icon name="check" size={16} color="var(--ok)" /><span>{wentTo}</span></div>
           {before ? capture.title && <div class="muted capture-sm">{capture.title}</div> : !r.appended && <div class="muted capture-sm">{r.title}</div>}
           {!canOpen && <div class="muted capture-sm">Kept in your own notes on this device. Notes shows the team's notes here, so it is not in that list.</div>}
           {error && <Problem text={error} />}
@@ -305,7 +325,8 @@ function Sheet({ capture, ended, busy, handoff, setHeading }: {
   if (phase === "cancelled") {
     return (
       <div class="capture mini-root">
-        <div class="capture-done" role="status">
+        {spoken}
+        <div class="capture-done" ref={openRef}>
           <div class="capture-done-head"><span>Nothing was saved</span></div>
           <div class="muted capture-sm">You can close this pane.</div>
           <div class="capture-actions"><Button onClick={() => { void setEnded(key, null); handoff.typed(line !== ""); setPhase("form"); }}>Back to the capture</Button></div>
@@ -315,21 +336,19 @@ function Sheet({ capture, ended, busy, handoff, setHeading }: {
   }
 
   const saving = phase === "saving";
-  const offer = handoff.offer;
   return (
     <div class="capture mini-root" ref={rootRef}>
+      {spoken}
       <header class="capture-head">
         <h1 ref={capture.title ? undefined : setHeading} tabIndex={capture.title ? undefined : -1}>Save to Notes</h1>
         {from && <div class="muted capture-sm capture-from">{back && capture.fromApp
           ? <LinkButton size="inline" tone="muted" underline="always" onClick={() => { mini.ui.openView({ app: capture.fromApp ?? "", view: back.view, params: back.params }); }}>{from}</LinkButton> : from}</div>}
-        {capture.title && <h2 ref={setHeading} class="capture-title" tabIndex={-1}>{capture.title}</h2>}
+        {capture.title && <h2 ref={setHeading} class="capture-title" dir="auto" tabIndex={-1}>{capture.title}</h2>}
       </header>
 
-      {notice && <div class="capture-notice" role="status">{notice}</div>}
+      {notice && <div class="capture-notice">{notice}</div>}
       {offer && <section key={offer.key} class="capture-group" aria-label="New capture waiting">
-        <p class="capture-notice capture-fine" role="status">{line || inComposition.current
-          ? "A new preview is ready. Switching will discard your unsaved line."
-          : "A new preview is ready. Keep editing this capture or switch to the new preview."}</p>
+        <p class="capture-notice capture-fine">{offered}</p>
         <div class="capture-actions">
           <Button kind="primary" disabled={saving} onClick={e => {
             const button = e.currentTarget;
@@ -421,6 +440,7 @@ export function NotePicker({ store, value, onPick, disabled }: { store: Pick<Cap
   const [query, setQuery] = useState("");
   const [rows, setRows] = useState<Target[] | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
   const list = useRef<HTMLFieldSetElement>(null);
 
   // Read again once the choice is cleared (after a save that found the note changed), so the newer version is listed.
@@ -435,7 +455,9 @@ export function NotePicker({ store, value, onPick, disabled }: { store: Pick<Cap
       );
     }, q ? 120 : 0);
     return () => { live = false; clearTimeout(t); };
-  }, [query, store, stale]);
+  }, [query, store, stale, attempt]);
+  // The button goes with the message, so the keyboard waits in the search field, above the rows that come.
+  const again = () => { box.current?.querySelector<HTMLElement>("input.inp")?.focus(); setFailed(null); setRows(null); setAttempt((n) => n + 1); };
 
   // The arrows move from the search field into the rows and through them; Home and End go to the ends once in the rows.
   const box = useRef<HTMLDivElement>(null);
@@ -459,9 +481,10 @@ export function NotePicker({ store, value, onPick, disabled }: { store: Pick<Cap
   return (
     <div class="capture-picker" ref={box}>
       <Field ariaLabel="Search notes" placeholder="Search notes" icon="search" value={query} onInput={setQuery} disabled={disabled} />
+      <span class="sr-only" role="status">{!query.trim() || !rows || failed ? "" : rows.length ? `${rows.length} ${rows.length === 1 ? "note" : "notes"} found` : "No note matches that."}</span>
       <fieldset class="capture-rows" ref={list} aria-label={query.trim() ? "Matching notes" : "Recent notes"}>
         {rows === null ? <div class="muted capture-sm capture-empty">Loading notes</div>
-          : failed ? <Problem text={failed} />
+          : failed ? <><Problem text={failed} /><Button size="sm" icon="refresh" disabled={disabled} onClick={again}>Try again</Button></>
           : rows.length === 0 ? <div class="muted capture-sm capture-empty">{query.trim() ? "No note matches that." : "No notes yet. Save this as a new note."}</div>
           : rows.map((n) => <ListRow key={n.id} size="sm" title={n.title} meta={ago(n.updatedAt)} selected={value?.id === n.id} disabled={disabled} onClick={() => onPick(n)} />)}
       </fieldset>

@@ -10,9 +10,11 @@ import { addToSteps, missedHere, openMissing, putMissingAway } from "../state/st
 import { teamPlace } from "../state/homeTeamStore";
 import { newHere } from "../state/newHereStore";
 import { placeName, starterAppHere } from "../state/starters";
-import { connection, eventTaps } from "../state/store";
+import { connection } from "../state/store";
 import { focusFrontView } from "./focusReturn";
 import { keepHomeFocus } from "./NextThingCard";
+import { useHomeTaps } from "./useHomeTaps";
+import { useHomeCard } from "./homeMoves";
 import "./newHere.css";
 import "./nextThing.css";
 import "./firstSteps.css";
@@ -20,14 +22,15 @@ import "./firstSteps.css";
 /** `quiet`: what the team wrote is held back, because Mini is locked or the person is presenting. */
 export function FirstStepsCard({ quiet }: { quiet: boolean }) {
   const place = teamPlace(), online = connection.value === "online", greeted = newHere.value?.scope.key, read = stepsRead.value, it = mySteps.value;
+  useHomeTaps(place, stepsChanged);
   useEffect(() => { void lookSteps(); }, [place, online]);
   useEffect(() => { welcomeSteps(); }, [greeted, read]);
-  useEffect(() => { eventTaps.add(stepsChanged); return () => { eventTaps.delete(stepsChanged); }; }, []);
+  useHomeCard("steps", it?.scope.key, quiet);
   if (quiet) return null;
   if (!it) return <Missed />;
   const { scope, list: { steps, by }, done, n } = it, all = n === steps.length, tells = tellsTeam(scope) && by.id !== scope.self?.id;
   return (
-    <section class="new-here first-steps" aria-labelledby="first-steps-title">
+    <section class="new-here first-steps" data-home-card="steps" aria-labelledby="first-steps-title">
       <div class="first-steps-head">
         <h2 class="new-here-title" id="first-steps-title">{all ? `You have done the first steps in ${placeName(scope)}` : `First steps in ${placeName(scope)}`}</h2>
         <span class="first-steps-count" role="status">{doneWords(n, steps.length)}</span>
@@ -54,10 +57,11 @@ export function FirstStepsCard({ quiet }: { quiet: boolean }) {
 /** On the Home of whoever wrote the list: somebody new had to look for something it does not say. The next one need not. */
 function Missed() {
   const it = missedHere.value;
+  useHomeCard("missed", it?.all[0]?.id);
   if (!it) return null;
   const { scope, all } = it, m = all[0];
   return (
-    <section class="next-thing steps-missed" aria-labelledby="steps-missed-title" aria-describedby="steps-missed-because">
+    <section class="next-thing steps-missed" data-home-card="missed" aria-labelledby="steps-missed-title" aria-describedby="steps-missed-because">
       <h2 class="next-thing-title" id="steps-missed-title">{missedTitle(all)}</h2>
       <p class="next-thing-because" id="steps-missed-because">“{m.text}”{all.length > 1 && `, and ${all.length - 1} more`}</p>
       <div class="next-thing-acts">

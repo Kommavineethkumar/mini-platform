@@ -1,5 +1,6 @@
 import { Button, Dialog, Icon, TextArea, ToastStack, type StackToast } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
+import { problemWords } from "../core/app/problemWords";
 import type { SmokeResult } from "../core/app/smoke";
 import { keepAsk, type Loss } from "../core/app/keeps";
 import { MAX_NEWS } from "../core/app/news";
@@ -26,6 +27,8 @@ export interface ShareButtonProps {
   /** Write this in the chat box. Nothing is sent. */
   onAsk?: (ask: string) => void;
   hex?: () => string;
+  /** Filled in with what a press on Share does, for the other places that offer it (the Publish panel). */
+  go?: { current: (() => void) | null };
 }
 
 const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -76,7 +79,7 @@ export function ShareButton(p: ShareButtonProps) {
         if (ctl.signal.aborted) return;
         const problem = r.problems.find((x) => x.severity !== "warn")?.message ?? (r.run.passed ? null : "The app did not start.");
         if (problem) {
-          setToast({ id: "share", kind: "warn", icon: "warn", text: "Fix a problem before you share it.", sub: problem, actions: [{ label: "Try to fix it", run: () => { setToast(null); p.onFix(`Fix this: ${problem}`); } }] });
+          setToast({ id: "share", kind: "warn", icon: "warn", text: "Fix a problem before you share it.", sub: problemWords({ message: problem }), actions: [{ label: "Try to fix it", run: () => { setToast(null); p.onFix(`Fix this: ${problem}`); } }] });
           return;
         }
       }
@@ -93,6 +96,8 @@ export function ShareButton(p: ShareButtonProps) {
       if (run.current === ctl && !ctl.signal.aborted) setWorking(false);
     }
   };
+
+  if (p.go) p.go.current = () => { if (!p.busy) void start(); };
 
   return (
     <>

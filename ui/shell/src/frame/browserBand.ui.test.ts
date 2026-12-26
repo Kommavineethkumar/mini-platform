@@ -226,14 +226,14 @@ it("narrows in steps: Forward leaves first, then the band lets go below 720 px",
   expect(q(".bb-left")).toBeNull(); // the app keeps its own bar
 });
 
-it("More lists what did not fit or was placed in the menu, the app's own menu, and Customize", () => {
+it("More lists what did not fit or was placed in the menu, the app's own menu, and Customise", () => {
   show({ mode: 1, items: [web] });
   publish("b1");
   act(() => must(q<HTMLButtonElement>('[data-testid="band-more"]')).click());
   const menu = must(document.querySelector('[role="menu"][aria-label="More"]'));
   expect(menu.textContent).toContain("Reader mode");
   expect(menu.textContent).toContain("New tab");
-  expect(menu.textContent).toContain("Customize toolbar…");
+  expect(menu.textContent).toContain("Customise toolbar…");
   act(() => must([...menu.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => must(b.textContent).includes("Reader mode"))).click());
   expect(must(calls("toolbar.item").at(-1)).args.id).toBe("reader");
 });
@@ -244,9 +244,11 @@ it("a lone Browser's own pane controls (pop out, view options) live in More, so 
   expect(q(".topband .tb-view")).toBeNull();
   act(() => must(q<HTMLButtonElement>('[data-testid="band-more"]')).click());
   const menu = must(document.querySelector('[role="menu"][aria-label="More"]'));
-  expect(menu.textContent).toContain("Open in new window");
+  // Its rows are in the View options menu, so More does not list two of them a second time.
+  for (const own of ["Open in new window", "Open beside"]) expect(menu.textContent).not.toContain(own);
   act(() => must([...menu.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((b) => must(b.textContent).includes("View options"))).click());
   expect(must(document.querySelector('[role="menu"][aria-label="View options"]')).textContent).toContain("Close view");
+  for (const own of ["Open in new window", "Open beside"]) expect(must(document.querySelector('[role="menu"][aria-label="View options"]')).textContent).toContain(own);
 });
 
 it("with several panes each pane keeps its own header, so More does not repeat the view controls", () => {
@@ -1772,6 +1774,16 @@ describe("address gestures", () => {
       const e = rightClick(must(q(".bb-text")));
       expect(e.defaultPrevented).toBe(true);
       expect(labels()).toEqual(["Paste and go", "Copy link"]);
+    });
+
+    it("opens with Shift+F10, which a Mac turns into no right-click", async () => {
+      publish("b1");
+      await key(must(q(".bb-text")), { key: "F10", shiftKey: true });
+      expect(labels()).toEqual(["Paste and go", "Copy link"]);
+      await act(async () => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+      await key(openField(), { key: "F10", shiftKey: true });
+      expect(labels()).toEqual(["Paste and go", "Copy link"]);
+      expect(q('[data-testid="band-address"]')).not.toBeNull();
     });
 
     it("has only Paste and go on a page that is not on the web", () => {

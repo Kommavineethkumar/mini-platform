@@ -14,9 +14,13 @@ Open Excel (.xlsx) and CSV files from your workspace as tables and ask them some
 | [See what a table holds](#see-what-a-table-holds) | For Mini's Agent only, when the person asks it about a CSV or Excel file: the sheets, the columns with their kinds, how far numbers and dates run and values that come up often, how many rows there are, and questions worth asking. | Reads |
 | [Answer from a table](#answer-from-a-table) | For Mini's Agent only, when the person asks it about a CSV or Excel file: counts, adds up, averages, compares or picks rows, and answers the figures, the sentence the question was understood as (say) and up to 10 of the rows behind them. | Reads |
 | [Tables a log can go into](#tables-a-log-can-go-into) | The names of the CSV tables in the workspace, newest first, for the list a person chooses a log's table from. | Reads |
+| [How a page's table stands](#how-a-pages-table-stands) | When a table that follows a web page was last brought up to date, and why it is paused if it is. | Reads |
 | [Remove a table from the recent list](#remove-a-table-from-the-recent-list) | Takes a file off the list of tables opened lately. | Changes |
 | [Add rows to a log](#add-rows-to-a-log) | Adds rows at the end of a CSV table of the workspace, for a log the person set up. | Changes |
 | [Make a table for a log](#make-a-table-for-a-log) | Makes an empty CSV table with these columns in the workspace folder, for a log the person set up. | Changes |
+| [Make a table that follows a web page](#make-a-table-that-follows-a-web-page) | Makes a CSV table with a web page's table in it, in the workspace folder, that can be brought up to date from the page later, for a page the person set up. | Changes |
+| [Bring a page's table up to date](#bring-a-pages-table-up-to-date) | Puts what changed in a web page's table into the CSV file that follows it, for a page the person set up. | Changes |
+| [Stop following a page](#stop-following-a-page) | A table that follows a web page stays as it is from now on. | Changes |
 
 **You can hand things to it** without naming the app, with `mini.intents.send` ([how](../integrating.md#intents-send-to)): `open.file` (Open in Tables) and `open.table` (Open in Tables).
 
@@ -200,6 +204,31 @@ It takes nothing.
 | Field | Type | What it is |
 | --- | --- | --- |
 | `files` | list of objects |  |
+| `why` | string | noFolder: the workspace has no folder, so there are none. |
+
+## How a page's table stands
+
+`tables.page.state.v1`
+
+When a table that follows a web page was last brought up to date, and why it is paused if it is. Nothing that is in the file is answered. Agents cannot use it.
+
+**Changes nothing. Nobody is asked.**
+
+```js
+const out = await ctx.invoke("tables.page.state.v1", { id: "<its id>" });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `id` (needed) | string | The caller's own name for the link. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `link` | any | path, at, changedAt, said, key and held {why, words, wait, anyway}, or null. |
 
 ## Remove a table from the recent list
 
@@ -278,4 +307,112 @@ const out = await ctx.invoke("tables.create.v1", { name: "Trip", columns: [ "…
 | Field | Type | What it is |
 | --- | --- | --- |
 | `path` | string | Where the table is, or nothing when it could not be made. |
+| `why` | string | Why it could not be made, as one word. noFolder: the workspace has no folder yet. |
 | `words` | string |  |
+
+## Make a table that follows a web page
+
+`tables.page.start.v1`
+
+Makes a CSV table with a web page's table in it, in the workspace folder, that can be brought up to date from the page later, for a page the person set up. A name that is taken is never written over. Agents cannot use it.
+
+**Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
+
+```js
+const out = await ctx.invoke("tables.page.start.v1", { id: "<its id>", url: "https://example.com", title: "Call the plumber", name: "Trip", when: "…", table: { columns: [ "…" ], rows: [] } });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `id` (needed) | string | The caller's own name for the link. |
+| `url` (needed) | string | The page's address. |
+| `title` (needed) | string | What the page is called. |
+| `name` (needed) | string | What the table is called on the page, and the file after it. |
+| `when` (needed) | string | When the page was read, like 2026-12-24 16:58, on the person's clock. |
+| `table` (needed) | object | The page's table: columns (names), rows (lists of cells, in the order of columns), header (false when the page gave the columns no names) and part (true when the page had more rows than are here) |
+| `table.columns` | list of strings | At most 60. |
+| `table.header` | boolean |  |
+| `table.rows` | list of list of stringss | At most 2000. |
+| `table.part` | boolean |  |
+| `take` | list of integers | Which of its columns, by place. All when left out. |
+| `expectedWorkspace` | string | Reject the write if the active workspace has changed. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `path` | string | Where the table is, or nothing when it could not be made. |
+| `key` | list of strings | The columns that tell its rows apart. |
+| `why` | string |  |
+| `words` | string |  |
+
+## Bring a page's table up to date
+
+`tables.page.update.v1`
+
+Puts what changed in a web page's table into the CSV file that follows it, for a page the person set up. Cells the person changed, their own columns and their own rows stay. When the page is not laid out as before nothing is written and the answer says why. Agents cannot use it.
+
+**Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
+
+```js
+const out = await ctx.invoke("tables.page.update.v1", { id: "<its id>" });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `id` (needed) | string | The caller's own name for the link. |
+| `when` | string | When the page was read, like 2026-12-24 16:58, on the person's clock. |
+| `table` | object | The page's table: columns (names), rows (lists of cells, in the order of columns), header (false when the page gave the columns no names) and part (true when the page had more rows than are here) |
+| `table.columns` | list of strings | At most 60. |
+| `table.header` | boolean |  |
+| `table.rows` | list of list of stringss | At most 2000. |
+| `table.part` | boolean |  |
+| `anyway` | boolean | The person saw why it was paused and wants the page as it is now. |
+| `expectedWorkspace` | string | Reject the write if the active workspace has changed. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `path` | string |  |
+| `at` | string |  |
+| `changed` | number | Rows with cells the page changed. |
+| `added` | number |  |
+| `gone` | number | Rows no longer on the page. They stay in the file. |
+| `back` | number |  |
+| `kept` | number | Cells the page changed that stay as the person wrote them. |
+| `why` | string | Why the file is not up to date, as one word. |
+| `words` | string | The same in a sentence for the person. |
+| `wait` | boolean | true when it goes on by itself. |
+| `anyway` | boolean | true when the person can say that the page is right as it is now. |
+| `since` | string |  |
+
+## Stop following a page
+
+`tables.page.stop.v1`
+
+A table that follows a web page stays as it is from now on. Its file is not changed. Agents cannot use it.
+
+**Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
+
+```js
+const out = await ctx.invoke("tables.page.stop.v1", { id: "<its id>" });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `id` (needed) | string | The caller's own name for the link. |
+| `back` | boolean | Follow the page again: undo of this action. |
+| `expectedWorkspace` | string | Reject the write if the active workspace has changed. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `done` | boolean |  |

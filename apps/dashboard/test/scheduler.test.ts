@@ -62,6 +62,15 @@ describe("Scheduler", () => {
     await flush(); s.pause(); await c.advance(5_000); s.resume(); await flush();
     expect(a).toHaveBeenCalledTimes(1);
   });
+  it("asks again on coming back for what Mini keeps, however long its period", async () => {
+    const task = loader(), web = loader(); s.add("task", 300, task, true); s.add("web", 300, web);
+    await flush(); s.pause(); await c.advance(20_000); s.resume(); await flush();
+    expect(task).toHaveBeenCalledTimes(2);
+    // Mini may have been reading it at that moment and given the old answer, so once more a moment later.
+    await c.advance(2_000); expect(task).toHaveBeenCalledTimes(3);
+    await c.advance(60_000); expect(task).toHaveBeenCalledTimes(3);
+    expect(web).toHaveBeenCalledTimes(1);
+  });
   it("a widget added while paused waits for resume", async () => {
     s.pause(); const a = loader(); s.add("a", 60, a);
     await flush(); expect(a).not.toHaveBeenCalled();

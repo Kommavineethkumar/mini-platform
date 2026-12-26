@@ -144,7 +144,7 @@ export function makeGlass(deps: GlassDeps): MiniGlass {
     let next = 1;
     const autoId = (el: Element) => {
       let id = ids.get(el);
-      if (!id) ids.set(el, (id = `g${next++}`));
+      if (!id) { id = `g${next++}`; ids.set(el, id); }
       return id;
     };
 

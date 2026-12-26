@@ -83,7 +83,7 @@ describe("a post that gives orders", () => {
 
 describe("when no line can be written", () => {
   it.each([
-    ["not_found", "no model provider is set up yet; add one in Settings → Models", "none"], ["upstream_error", "provider `x` has no models configured; pass `model`", "none"],
+    ["not_found", "no model provider is set up yet; add one in Settings › Agent › Models", "none"], ["upstream_error", "provider `x` has no models configured; pass `model`", "none"],
     ["capability_not_granted", "", "refused"], ["denied_by_rule", "", "refused"], ["rate_limited", "", "limit"], ["upstream_error", "the provider answered 429: rate limit", "limit"],
     ["upstream_error", "could not reach the openai provider `x`: dns", "offline"],
   ])("says why: %s %s", async (code, message, stop) => {

@@ -2,6 +2,7 @@
 // bounds are worked out from their boxes as drawn, in canvas coordinates. So a moved, resized or turned shape carries
 // its connectors with no write, and a connector whose shape is gone (deleted by a teammate, or not here yet) resolves
 // to nothing: it is not drawn and cannot be hit, and comes back when the shape does.
+import { codeWay, viaOf } from "./codemap/way";
 import type { Label } from "@mini/boardkit";
 import {
   SIDES, attached, isBox, isPlaceholderBox, type BoxShape, type Connector, type Doc, type End, type ParentId, type Rect, type Route, type ShapeId, type Side, type Tree,
@@ -213,7 +214,8 @@ export function arrowhead(points: Pt[], end: "from" | "to", size = ARROW): [Pt, 
 export function connectorPath(c: Connector, boxAt: BoxAt, space: Mat = IDENTITY): ConnectorPath | null {
   const ends = resolveEnds(c, boxAt, space);
   if (!ends) return null;
-  const points = routeBetween(ends.from, ends.to, c.route);
+  const via = viaOf(c.via), way = via && ends.from.side && codeWay(ends.from.p, ends.to.p, ends.from.side !== "top", via, space);
+  const points = way || routeBetween(ends.from, ends.to, c.route);
   if (points.length < 2 || points.some((p) => !Number.isFinite(p.x) || !Number.isFinite(p.y))) return null;
   const xs = points.map((p) => p.x), ys = points.map((p) => p.y), x0 = Math.min(...xs), y0 = Math.min(...ys);
   // Index the full label. Its visible tail can be on screen even when every segment of the connector is offscreen.

@@ -33,7 +33,7 @@ describe("for a Board task", () => {
     const { out, sent } = await run("task-note", { task: "tsk_1" }, { "teamboard.task.get.v1": TASK, "notes.create.v1": NOTE });
     expect(out.status).toBe("ok");
     expect(sent["teamboard.task.get.v1"]).toEqual({ id: "tsk_1" });
-    expect(sent["notes.create.v1"]?.text).toMatch(/^Launch letter\n\n## What it is about\n\nNew things\.\n\n## To do\n\n- \[x\] Draft\n\n## Notes\n\nStarted on \d{4}-\d\d-\d\d\.$/);
+    expect(sent["notes.create.v1"]?.text).toMatch(/^Launch letter\n\n## What it is about\n\nNew things\.\n\n## To do\n\n- \[x\] Draft\n\n## Notes\n\nStarted on \d{1,2} [A-Z][a-z]+ \d{4}\.$/);
     // A task with no notes has no empty part.
     expect((await run("task-note", { task: "tsk_1" }, { "teamboard.task.get.v1": { ...TASK, about: "", checklist: "- [ ] Launch letter" }, "notes.create.v1": NOTE })).sent["notes.create.v1"]?.text).toMatch(/^Launch letter\n\n## To do\n\n- \[ \] Launch letter/);
   });
@@ -55,11 +55,11 @@ describe("for a Board task", () => {
 });
 
 describe("for a Schedule event", () => {
-  const found = { "notes.search.v1": { notes: [{ id: "n_2", title: "Mocks" }, { id: "n_3", title: "Get ready: Design review" }] }, "notes.todos.open.v1": { todos: [{ text: "Print them", noteTitle: "Mocks", noteId: "n_2" }], count: 1, text: "" } };
+  const found = { "notes.search.v1": { notes: [{ id: "n_2", title: "Mocks" }, { id: "n_3", title: "Get ready: Design review" }] }, "notes.todos.open.v1": { todos: [{ text: "Print them", said: "Print them", noteTitle: "Mocks", noteId: "n_2" }], count: 1, text: "" } };
   it("get ready: one page with the notes that mention it and what is open, without itself", async () => {
     const { out, sent } = await run("meeting-ready", { event: "e1@2026-12-24" }, { "schedule.event.get.v1": EVENT, ...found, "notes.append.v1": NOTE });
     expect(out.status).toBe("ok");
-    expect(sent["notes.append.v1"]).toEqual({ title: "Get ready: Design review", heading: "2026-12-24", at: "top", replace: true, text: "When: Thu 24 Dec, 10:00 to 10:45\nWho: Sam\n\n## Notes that mention it\n\n- [[Mocks]]\n\n## Still open\n\n- Print them (in Mocks)" });
+    expect(sent["notes.append.v1"]).toEqual({ title: "Get ready: Design review", heading: "Thu 24 Dec", at: "top", replace: true, text: "When: Thu 24 Dec, 10:00 to 10:45\nWho: Sam\n\n### Notes that mention it\n\n- [[Mocks]]\n\n### Still open\n\n- Print them (in Mocks)" });
     const bare = await run("meeting-ready", { event: "e1" }, { "schedule.event.get.v1": EVENT, "notes.search.v1": { notes: [] }, "notes.todos.open.v1": { todos: [], count: 0, text: "" }, "notes.append.v1": NOTE });
     expect(bare.sent["notes.append.v1"]?.text).toBe(EVENT.text);
   });

@@ -4,10 +4,10 @@
 import { Button, DateField, Dialog, Icon } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import type { ComponentChildren } from "preact";
-import { useMemo, useState } from "preact/hooks";
-import { type Recipe, type Routine, deviceTzOffset, deviceZone } from "../core";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { type Recipe, type Routine, deviceTzOffset, deviceZone, formatWhen, midLine } from "../core";
 import { type Clock, SKIP_MAX_DAYS, dateUntil, dayField, runAt } from "../skip";
-import { type Cover, coverable, coveringWith, dayWords } from "../teamCover";
+import { type Cover, coverWord, coverable, coveringWith, dayWords, quiet } from "../teamCover";
 import { type TeamRecipe, standing } from "../teamRecipes";
 import { type TeamRunner, inside } from "../teamRuns";
 import { type RoutineRow, api } from "./api";
@@ -16,13 +16,44 @@ import type { Team } from "./useTeam";
 
 export const coverOf = (team: Team, item: string, person: string): Cover | undefined => team.covers.find((c) => c.item === item && c.person === person);
 const untilDay = (c: Pick<Cover, "day">): string => `until ${dayWords(c.day)}`;
+const atWords = (t: number): string => midLine(formatWhen(t, deviceTzOffset(t), Date.now(), deviceZone()));
+/** What is wrong with a cover that is on, as far as its own Mini says. */
+const troubleWords = (c: Cover): string => (c.word?.trouble === "fails" ? "The last run did not go as it should." : c.word?.trouble === "paused" ? "It is paused for now, so it does not run." : "");
+/** Does the one who is covered for have reason to look? Their own runs are skipped, and the cover may not run. */
+export const atRisk = (c: Cover): boolean => c.mine && c.skips && (!c.who || !!c.word?.trouble || quiet(c));
+
+/**
+ * Tells how this person's covers stand, as the sheet said before each yes: from the computer the routine is on, once that differs
+ * from what the team has. `saying`: the ask that a yes is being said to, whose routine is not there yet.
+ */
+export function useCoverWords(team: Team | null, routines: readonly RoutineRow[] | null, saying: { current: string | null }): void {
+  const tried = useRef(new Map<string, number>());
+  const covers = team?.covers;
+  useEffect(() => {
+    if (!team || !routines || team.offline || !team.canWrite || team.phase !== "open") return;
+    let live = true;
+    void (async () => {
+      const mine = team.covers.filter((c) => c.who?.mine && c.word?.tells && c.id !== saying.current);
+      const deleted = mine.some((c) => !routines.some((r) => r.cover?.ask === c.id)) ? await api.keptCovers() : [];
+      for (const c of mine) {
+        const word = live ? coverWord(c, routines, deleted) : null, what = `${team.id} ${c.id} ${word?.on} ${word?.trouble}`;
+        // One that was refused is not sent over and over.
+        if (!word || c.id === saying.current || Date.now() - (tried.current.get(what) ?? 0) < 60_000) continue;
+        tried.current.set(what, Date.now());
+        const told = await team.tellCover(c, word).then(() => true, () => false); // else the next time something changes here
+        if (told && !word.on) mini.ui.toast(`${c.by} sees that your cover stopped`);
+      }
+    })().catch(() => undefined);
+    return () => { live = false; };
+  }, [team?.id, team?.phase, team?.offline, team?.canWrite, covers, routines]);
+}
 
 /** Who runs it now: the line teammates read, whoever they are. */
 export function RunsNow({ r, c }: { r: Pick<TeamRunner, "by" | "when">; c?: Cover }) {
   const runs = <><bdi>{r.by}</bdi> runs this {inside(r.when)}.</>;
   if (!c) return runs;
   const who = c.who && (c.who.mine ? "You" : <bdi>{c.who.by}</bdi>), verb = c.who?.mine ? "run" : "runs";
-  if (who && c.skips) return <>{who} {verb} this {inside(r.when)} {untilDay(c)}, for <bdi>{r.by}</bdi>.</>;
+  if (who && c.skips) return <>{who} {verb} this {inside(r.when)} {untilDay(c)}, for <bdi>{r.by}</bdi>.{!c.who?.mine && troubleWords(c) && ` ${troubleWords(c)}`}</>;
   if (who) return <>{runs} {who} {c.who?.mine ? "cover" : "covers"} {untilDay(c)}. Both run it until <bdi>{r.by}</bdi> skips theirs.</>;
   return <>{c.skips ? <>Nobody runs this now. <bdi>{r.by}</bdi> ran it {inside(r.when)}, and asks</> : <>{runs} They ask</>} for cover {untilDay(c)}.</>;
 }
@@ -60,17 +91,23 @@ export function useCovering({ team, recipes, routines, onChanged, onYes }: { tea
     const r = coverable(item, recipes, team.links, rows)?.routine, skipped = r ? (r.skipUntil ?? 0) >= c.until : c.skips, by = c.who && <bdi>{c.who.by}</bdi>;
     const back = () => void own(item, undefined, () => team.stopCover(c), c.who ? `You run ${title(item)} again. ${c.who.by} sees that, and turns theirs off` : `You run ${title(item)} again`);
     const again = can && press("Run mine again", back, { quiet: !!c.who, of });
+    const trouble = troubleWords(c) || (quiet(c) && c.word ? `No word of it has come since ${atWords(c.word.heard)}, so nobody can tell whether it still runs.` : "");
+    if (by && skipped && trouble) return { key: c.id, say: <>{by} covers for you {what !== "this" && `with ${what} `}{untilDay(c)}. {trouble}</>, acts: r ? can && press("Run mine again", back, { of }) : null };
     if (by && skipped) return { key: c.id, say: <>{by} covers for you {what !== "this" && `with ${what} `}{untilDay(c)}. Yours goes on by itself that day.</>, acts: r ? again : null };
     if (by) return { key: c.id, say: <>{by} covers for you {what !== "this" && `with ${what} `}{untilDay(c)}. {r?.held ? "All your routines are paused now. Once they are back on yours runs too, until you skip it." : `Yours still runs too, so it runs twice until you skip it${r ? "" : " on the computer it is on"}.`}</>,
       acts: can && r && press(`Skip mine ${untilDay(c)}`, () => void own(item, Math.max(c.until, r.skipUntil ?? 0), () => team.skipsOwn(c), `Skipping your runs of ${title(item)} ${untilDay(c)}`), { of }) };
+    const s = c.stopped, over = s && <><bdi>{s.by}</bdi>’s cover {s.at === undefined ? "had stopped by" : "stopped"} {atWords(s.at ?? s.heard)}{s.trouble === "fails" && ", after a run that did not go as it should"}. </>;
+    if (skipped && over) return { key: c.id, say: <>{over}Your own runs of {what} are skipped {untilDay(c)}, so nobody runs it now. The team still sees that you ask for cover.</>, acts: r ? again : null };
     if (skipped) return { key: c.id, say: <>Nobody covers for you now, and your own runs of {what} are skipped {untilDay(c)}.</>, acts: r ? again : null };
-    return { key: c.id, say: <>You asked for cover {untilDay(c)}. {r?.held ? "All your routines are paused now, so yours does not run either." : "Yours goes on until somebody says yes and you skip it."}</>, acts: can && press("Stop asking", () => void trying(() => team.stopCover(c)), { quiet: true, of }) };
+    return { key: c.id, say: <>{over}{over ? "You still ask" : "You asked"} for cover {untilDay(c)}. {r?.held ? "All your routines are paused now, so yours does not run either." : "Yours goes on until somebody says yes and you skip it."}</>, acts: can && press("Stop asking", () => void trying(() => team.stopCover(c)), { quiet: true, of }) };
   };
 
+  /** Their routine went off, which the team was told, and is on again while nobody else covers. */
+  const again = (r: Routine, of?: string) => { const c = team.covers.find((x) => x.id === r.cover?.ask && !x.who && x.stopped?.mine); return can && c && press("Cover again", () => void trying(() => team.coverFor(c)), { of }); };
   /** What still runs here for somebody who is back, or for whom somebody else covers. */
   const leftOn = (item: TeamRecipe, what = "this", of?: string): Row[] => rows.filter((r) => r.cover?.item === item.key && coveringWith([r], r.cover.ask) && !team.covers.some((c) => c.who?.mine && c.id === r.cover?.ask)).map((r) => ({
-    key: r.id, say: <>You no longer cover for <bdi>{r.cover?.name}</bdi>, but your routine still runs {what} until {dayWords(r.cover?.day ?? "")}.</>,
-    acts: <Button size="sm" label={of && `Turn mine off: ${of}`} disabled={busy} onClick={() => void trying(async () => { await off(r); void onChanged(); })}>Turn mine off</Button>,
+    key: r.id, say: <>You no longer cover for <bdi>{r.cover?.name}</bdi>, but your routine still runs {what} until {dayWords(r.cover?.day ?? "")}.{again(r) && " Cover again, and the team sees whether it runs."}</>,
+    acts: <>{again(r, of)}<Button size="sm" kind={again(r) ? "ghost" : undefined} label={of && `Turn mine off: ${of}`} disabled={busy} onClick={() => void trying(async () => { await off(r); void onChanged(); })}>Turn mine off</Button></>,
   }));
 
   /** The yes that this person gave, when nothing here does it. */
@@ -101,14 +138,14 @@ export function useCovering({ team, recipes, routines, onChanged, onYes }: { tea
     offers: (item: TeamRecipe): string[] => (team.covers.some((c) => c.mine && c.item === item.key) ? [] : team.offers.filter((o) => o.item === item.key && team.runners.some((r) => r.mine && r.item === o.item && r.person === o.to)).map((o) => o.by)),
     /** Under Routines: only what is not as both agreed, on the computer it is about. */
     wrong: (item: TeamRecipe): Row[] => {
-      const name = item.opened.recipe.title, c = team.covers.find((x) => x.mine && x.item === item.key), r = c && coverable(item, recipes, team.links, rows)?.routine, row = r && (c.who ? (r.skipUntil ?? 0) < c.until : (r.skipUntil ?? 0) >= c.until) ? mine(item, title(item), name) : null;
+      const name = item.opened.recipe.title, c = team.covers.find((x) => x.mine && x.item === item.key), r = c && coverable(item, recipes, team.links, rows)?.routine, row = r && (c.who ? (r.skipUntil ?? 0) < c.until || atRisk(c) : (r.skipUntil ?? 0) >= c.until) ? mine(item, title(item), name) : null;
       return [...(row ? [row] : []), ...leftOn(item, title(item), name), ...team.covers.filter((x) => x.item === item.key && waits(x)).map((x) => ({ key: x.id, say: <>You cover for <bdi>{x.by}</bdi> with {title(item)} {untilDay(x)}. It does not run while all your routines are paused.</>, acts: stop(item, x, name) })),
         ...team.covers.filter((x) => x.item === item.key && unkept(x) && rows.some((y) => y.cover?.ask === x.id)).map((x) => ({ key: x.id, say: notHere(x, title(item)), acts: stop(item, x, name) }))];
     },
     dialog: asked?.team === team.id && (asked.kind === "ask" ? <AskCover team={team} item={asked.item} when={asked.when} mine={coverable(asked.item, recipes, team.links, rows)} onDone={() => setAsked(null)} />
       : asked.kind === "offer" ? <OfferCover team={team} item={asked.item} to={asked.to} name={asked.name} onDone={() => setAsked(null)} />
       : <StopCovering team={team} cover={team.covers.find((c) => c.id === asked.cover.id) ?? asked.cover} title={title(asked.item)} onDone={() => setAsked(null)}
-          stop={async (c) => { await team.stopCovering(c); const r = coveringWith(rows, c.id); if (r) await off(r); void onChanged(); }} />),
+          stop={async (c) => { await team.tellCover(c, { on: false, at: Date.now() }); const r = coveringWith(rows, c.id); if (r) await off(r); void onChanged(); }} />),
   };
 }
 
@@ -174,7 +211,7 @@ function StopCovering({ team, cover: c, title, stop, onDone }: { team: Team; cov
   const cancel = () => { if (!busy) onDone(); };
   return (
     <Dialog title={`Stop covering for ${c.by}?`} label="Stop covering" width={420} onClose={cancel}
-      sub={c.skips ? `${c.by} skips their own runs of ${title} ${untilDay(c)}. Nobody runs it then, unless another teammate says yes or ${c.by} takes it up again.` : `Your routine for ${title} is turned off. ${c.by}’s own goes on.`}
+      sub={`${c.by} sees that you stopped, and when. ${c.skips ? `${c.by} skips their own runs of ${title} ${untilDay(c)}. Nobody runs it then, unless another teammate says yes or ${c.by} takes it up again.` : `Your routine for ${title} is turned off. ${c.by}’s own goes on.`}`}
       footer={<><Button onClick={cancel} disabled={busy}>Keep covering</Button><Button kind="danger" onClick={() => void go()} disabled={busy || team.offline}>{busy ? "Stopping…" : "Stop covering"}</Button></>}>
       <Offline team={team} />
       {error}

@@ -66,7 +66,7 @@ Never two: the entry `k.<thread>` is taken first, only if it is free (`ifSeq`), 
 
 Everyone then sees "Task made" on the comment. The row is offered only to people who can write, when the Board app is installed here.
 
-**Opening the task.** An app needs the `shell.views` permission to open another app, and the Editor does not ask for it. While that is so, the comment has "Copy link to task", for Mini's search or a message. The button reads the Editor's own manifest, so it becomes "Open" by itself if that permission is ever added.
+**Opening the task.** The Editor may open another app (`shell.views`, since "Work on a task"), so the comment has "Open", which shows the task on the Board. Without the permission it has "Copy link to task", which leads there from Mini's search.
 
 ### A link to a comment
 
@@ -86,12 +86,13 @@ Everyone then sees "Task made" on the comment. The row is offered only to people
 
 ### What a person sees
 
-- **Asking.** In Diff, or in More: **Ask teammates to look…**. From More the Editor goes to Diff first, so what is shared is on screen behind the dialog. The dialog says that teammates get the file's name and path, how many changed lines, and up to three lines around each. With more than one changed part, each can be left out, and teammates are told how many were. A part with a line that looks like a password or a key says so. Then "What to look at" (optional) and who should look; nobody chosen means everyone there. Nothing is sent before **Share**.
+- **Asking.** In Diff, or in More: **Ask teammates to look…**. From More the Editor goes to Diff first, so what is shared is on screen behind the dialog. The dialog says that teammates get the file's name and path, how many changed lines, and up to three lines around each. With more than one changed part, each can be left out, and teammates are told how many were. When the file is read again behind the dialog, a part that was left out stays out, and one that was not there before starts left out, with a line that says so. A part with a line that looks like a password or a key says so. Then "What to look at" (optional) and who should look; nobody chosen means everyone there. Nothing is sent before **Share**.
 - **Getting it.** Comments has **Changes to look at** at its top, those that wait for this person first, with "For you" when they were named. The count is also on Comments in More. Nobody gets a message.
 - **Looking.** A change opens over the editor's column, in the Diff view's look: the old and the new lines side by side when there is room, one column when not. Long lines break. A press on a line's number, or the arrow keys and Enter, writes a comment on that line. **Looks good** and **Needs changes…** (with a line of words) are at the bottom.
-- **The one who asked** sees who said what as it arrives, can share the next version from the same file, and can close it. A next version replaces the lines. Answers to an earlier one stay, marked "for version 1", and count as not given yet. Comments on earlier lines stay with the line they quote. One person has one open change for each file, so asking again about it is the next version.
-- **Closing** takes the lines away for everyone, after a question. The answers and comments stay for 30 days. The person can delete it at once.
-- **Only looking** (viewers, guests): all of it is shown, with no way to answer or comment, and one sentence says so. **Offline**: what was last seen stays, and nothing can be sent. A change sent in the moment the connection went says "Not sent yet".
+- **The one who asked** sees who said what as it arrives, can share the next version from the same file, and can close it. A next version replaces the lines. Answers to an earlier one stay, marked "for version 1", and count as not given yet. Comments on earlier lines stay with the line they quote. A next version is compared with the last commit or the last checkpoint once the edits of the one before are saved; edits that the comparison misses are named in the dialog. One person has one open change for each file, so asking again about it is the next version.
+- **Words that were not sent** when a next version came, or when the change was closed, stand at the top under "Not sent" with the version they were about, to copy or put away. They are kept for the session, on this device.
+- **Closing** takes the lines away for everyone, after a question. The answers and comments stay for 30 days, and with a comment the line it quotes (up to 200 characters); the question and the note say so. The person can delete all of it at once, open or closed.
+- **Only looking** (viewers, guests): all of it is shown, with no way to answer or comment, and one sentence says so. **Offline**: what was last seen stays, and nothing can be sent. A link to a change that is not among it opens when the connection is back. A change sent in the moment the connection went says "Not sent yet".
 - **A teammate with an older Mini** sees nothing of this: their Editor does not open this shared space. A link to a change tells them that the file is not in their copy.
 
 Nobody's file is ever changed by any of this.

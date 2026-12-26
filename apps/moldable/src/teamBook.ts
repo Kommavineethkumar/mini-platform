@@ -8,7 +8,7 @@ import { mergeText, type CollabOp, type CollabRoom, type MiniCollab } from "@min
 import { COLLAB_LIMITS, type CollabEntry, type CollabPeer } from "@mini/types";
 import type { Page, SnippetKind } from "./core/notebook";
 import type { PartNow } from "./core/pageSeen";
-import { readQuestion } from "./core/questions";
+import { asksSaid, readQuestion } from "./core/questions";
 import {
   ENTRY_MOST, PARTS_MOST, TITLE_MOST, byTitle, calledBy, cleanLine, cleanText, entriesOf, entryBytes, entryProblem, newPartId, newTeamId, pageKey, pagesOf, partKey, readKey,
   type PartEntry, type TeamEntry, type TeamPage,
@@ -35,6 +35,7 @@ const deletedNote = (who: string): string => `${who} deleted this snippet while 
 const notPutBack = (who: string): string => `${who} changed this snippet again, so nothing was put back.`;
 const PUT_BACK = "put a snippet back";
 const notAnswered = (who: string, mine: string): string => `${who} answered this first, so your answer${mine && `, “${mine}”,`} was not kept.`;
+const notChanged = (who: string): string => `${who} changed or answered this question first, so your change was not saved.`;
 const codeOf = (e: unknown): string => String((e as { collabCode?: unknown } | null)?.collabCode ?? "");
 
 /** Why a change was not taken, for the screen. */
@@ -54,6 +55,8 @@ export interface Around {
   workspace?: string;
   /** Hears what this person did, once the team has it. */
   did?: Did;
+  /** Hears the key of a page of theirs that this person took back. */
+  gone?: (page: string) => void;
 }
 
 /** The shared pages of the team this app is open in. Rejects when the room cannot be opened. */
@@ -88,8 +91,8 @@ export class TeamBook {
   /** The pages as this person last saw them. */
   readonly seen: SeenStore | undefined;
   private edits = new Edits((page, words) => this.did(page, words));
-  /** Snippets on their way to other words, put there whole (`swap`). `waits`: on this device, for a connection. `refused`: what to say when a teammate was first. */
-  private swapping = new Map<string, { waits: boolean; refused(who: string): string }>();
+  /** Snippets on their way to other words, put there whole (`swap`). `waits`: on this device, for a connection. `refused` and `gone`: what to say when a teammate was first. */
+  private swapping = new Map<string, { waits: boolean; refused(who: string): string; gone: string }>();
 
   constructor(private room: Room, private around: Around = {}) {
     const { scope } = room;
@@ -218,10 +221,25 @@ export class TeamBook {
 
   /** Answers the question a snippet holds: `source` is the snippet with the answer in it, `over` what the person saw. Answers why it was not taken. */
   async answer(page: string, part: string, source: string, over: string): Promise<string | null> {
-    const { self } = this.room.scope, mine = readQuestion(source)?.answer;
-    const problem = await this.swap(page, part, source, over, { refused: (who) => notAnswered(who, String(mine ?? "")), gone: "This question was deleted meanwhile, so your answer was not saved." }, self && { id: self.id, name: cleanLine(self.name, 60).trim() });
+    const mine = readQuestion(source)?.answer;
+    const problem = await this.swap(page, part, source, over, { refused: (who) => notAnswered(who, String(mine ?? "")), gone: "This question was deleted meanwhile, so your answer was not saved." }, this.signed);
     if (!problem) this.did(page, "answered a question");
     return problem;
+  }
+
+  /** Changes what a question asks: `source` is the snippet as it should read, `over` what the person saw. Answers why it was not taken. */
+  async change(page: string, part: string, source: string, over: string): Promise<string | null> {
+    const mine = readQuestion(source);
+    const problem = await this.swap(page, part, source, over, {
+      refused: notChanged, gone: "This question was deleted meanwhile, so your change was not saved.", had: mine ? ` You had written ${asksSaid(mine)}.` : "",
+    }, this.signed);
+    if (!problem) this.did(page, "changed a question");
+    return problem;
+  }
+  /** Who this person is, kept beside what they answer or ask. */
+  private get signed(): { id: string; name: string } | undefined {
+    const { self } = this.room.scope;
+    return self && { id: self.id, name: cleanLine(self.name, 60).trim() };
   }
 
   /** Who wrote a snippet last, and when. `by` is absent for this person. */
@@ -235,7 +253,8 @@ export class TeamBook {
     return who && typeof who.name === "string" && who.id === e?.by && who.id !== this.me ? calledBy(who.name) : this.nameOf(e?.by);
   }
 
-  private async swap(page: string, part: string, words: string, over: string, say: { refused(who: string): string; gone: string }, who?: { id: string; name: string }): Promise<string | null> {
+  /** `had`: the person's words, said as well when it waited for a connection and they are on no screen any more. */
+  private async swap(page: string, part: string, words: string, over: string, say: { refused(who: string): string; gone: string; had?: string }, who?: { id: string; name: string }): Promise<string | null> {
     const key = partKey(page, part);
     await this.send(key);
     const now = this.room.get(key), unsent = this.drafts.get(key);
@@ -243,7 +262,7 @@ export class TeamBook {
     if (!now || !("kind" in now.value)) return say.gone;
     if (wordsOf(now.value) !== over) return say.refused(this.writerOf(now));
     this.notes.delete(part);
-    const going = { waits: false, refused: say.refused };
+    const { had = "" } = say, going = { waits: false, refused: (by: string) => say.refused(by) + had, gone: say.gone + had };
     this.swapping.set(key, going);
     // Without the words it was typed on: the room takes it only over the very entry that is here, and joins nothing.
     try { await this.room.update(key, { ...withWords(now.value, words), ...(who && { who }) } as TeamEntry); }
@@ -279,12 +298,14 @@ export class TeamBook {
   /** Take a page away for everyone. The page's own entry goes first, so nobody sees it empty out. */
   async removePage(page: string): Promise<void> {
     this.removing.add(page);
+    const mine = this.room.get(pageKey(page))?.by === this.me;
     const ids = [pageKey(page), ...this.room.entries().map((e) => e.id).filter((k) => readKey(k)?.part && readKey(k)?.page === page)];
     for (const id of ids) this.drop(id);
     const ops: CollabOp<TeamEntry, string[]>[] = ids.map((id) => ({ op: "del", id }));
     if (this.room.arrangement()[page]) ops.push({ op: "arr", key: page, value: null });
     try { await this.room.batch(ops); }
     catch (e) { this.removing.delete(page); throw new Error(said(e)); }
+    if (mine) this.around.gone?.(page);
   }
 
   /** Send what waits, now. False when some of it was not taken. */
@@ -453,8 +474,12 @@ export class TeamBook {
     const swap = this.swapping.get(key);
     if (swap) {
       this.swapping.delete(key);
-      // Refused after it waited for a connection: `swap` answered long ago, so it is said beside the snippet. Earlier words are in what changed, and an answer is in the note.
-      if (swap.waits && at.part) { this.keptWords.set(key, wordsOf(mine)); this.notes.set(at.part, swap.refused(this.writerOf(theirs))); this.tell(); }
+      // Refused after it waited for a connection: `swap` answered long ago, so it is said beside the snippet, or on the page when that is gone. Earlier words are in what changed, and an answer is in the note.
+      if (swap.waits && at.part) {
+        this.keptWords.set(key, wordsOf(mine));
+        if (theirs.value) this.notes.set(at.part, swap.refused(this.writerOf(theirs))); else this.notes.set(at.page, swap.gone);
+        this.tell();
+      }
       return;
     }
     const d = this.drop(key), from = d?.base ?? mine;

@@ -4,7 +4,7 @@ import { checkManifest } from "@mini/sdk/vite";
 import type { WorkerCtx } from "@mini/sdk/worker";
 import type { WidgetData } from "@mini/types";
 import { launcherActionAllowed, launcherCommandsOf, launcherSearchOf, type LauncherItem } from "@mini/types/launcher";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import manifest from "../manifest.json";
 import { NEW_DAYS } from "../src/core/cadence";
 import { KEYS, LIMITS } from "../src/core/types";
@@ -24,7 +24,7 @@ describe("the manifest", () => {
     expect(manifest.capabilities[1]).toMatchObject({ hosts: ["*"], publicOnly: true });
   });
   it("is honest about what an action does", () => {
-    for (const id of ["articles.site.find.v1", "articles.site.follow.v1", "articles.refresh.v1", "articles.page.fetch.v1", "articles.picture.fetch.v1", "articles.line.write.v1"]) expect(sideOf(id), id).toBe("external");
+    for (const id of ["articles.site.find.v1", "articles.site.follow.v1", "articles.refresh.v1", "articles.page.fetch.v1", "articles.picture.fetch.v1", "articles.line.write.v1", "articles.copies.keep.v1", "articles.copies.check.v1"]) expect(sideOf(id), id).toBe("external");
     for (const id of ["articles.site.unfollow.v1", "articles.saved.remove.v1", "articles.highlight.remove.v1"]) expect(sideOf(id), id).toBe("destructive");
     // Undo runs its action from Mini's bar, which never offers one that reaches out of Mini.
     for (const id of ["articles.site.restore.v1", "articles.saved.restore.v1", "articles.highlight.restore.v1"]) expect(sideOf(id), id).toBe("local");
@@ -36,7 +36,7 @@ describe("the manifest", () => {
       const post = (await f.worker["articles.posts.list.v1"]({ scope: "new" }, f.ctx)).posts[0];
       const saved = (await f.worker["articles.saved.put.v1"]({ url: "https://a.example/", title: "x", blocks: [{ t: "p", spans: [{ text: "x" }] }] }, f.ctx)).page;
       const before = JSON.stringify([...f.store]), asked = f.asked.length;
-      await run[a.id]?.({ scope: "new", items: [{ siteId: site.id, id: post?.id }], siteId: site.id, id: a.id.includes("saved") ? saved.id : post?.id }, f.ctx);
+      await run[a.id]?.({ keys: [`mine:${saved.id}`], pages: [{ url: "https://a.example/", quotes: ["x"] }], scope: "new", items: [{ siteId: site.id, id: post?.id }], siteId: site.id, id: a.id.includes("saved") ? saved.id : post?.id }, f.ctx);
       expect([a.id, JSON.stringify([...f.store]) === before, f.asked.length]).toEqual([a.id, true, asked]);
     }
   });
@@ -129,6 +129,9 @@ describe("in Mini's launcher", () => {
     expect(JSON.stringify([manifest.launcher.commands.map((c) => [c.title, c.subtitle]), manifest.widgets, manifest.description, manifest.capabilities, manifest.intents])).not.toMatch(/\b(?:RSS|feeds?|atom|OPML|unread|cache)\b/i);
   });
   it("shows new posts by site, each of which opens", async () => {
+    // At noon: how often a site posts is counted by calendar day, and soon after midnight its last day has hardly begun.
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.UTC(2026, 11, 24, 12) });
+    onTestFinished(() => { vi.useRealTimers(); });
     const f = await setUp();
     const s = checked(await f.worker["articles.launcher.new.v1"]({}, f.ctx));
     expect(s.sections?.map((x) => x.title)).toEqual(["slow · About twice a month", "middle · About twice a week", "busy · About 20 a day"]);

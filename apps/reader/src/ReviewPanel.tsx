@@ -13,6 +13,7 @@ import type { FollowPerson } from "./live/useFollowPerson";
 import type { LiveReview } from "./live/useLiveReview";
 import { didReview, type Discussion, discussWords } from "./live/useSharedReview";
 import { lazyPanel } from "./lazyPanel";
+import { useSidePanel } from "./motion";
 import { type LineDraft, lineUnsent } from "./looks/line";
 import type { ReviewMarks } from "./reviewMarks/useReviewMarks";
 import type { WorkApi } from "./reviewwork/seam";
@@ -57,7 +58,7 @@ export interface ReviewPanelProps {
   selection: () => string;
   onOpen: (ref: ReviewRef) => void;
   /** Local return for the already-open draft and verified PDF; other review opens use onOpen. */
-  onDraftPage?: (ref: ReviewRef, hash: string) => boolean | void;
+  onDraftPage?: (ref: ReviewRef, hash: string) => unknown;
   earlierRevisions?: EarlierRevisions;
   /** A local cue only for the already-confirmed review and exact page opened by a note link. */
   linkedNote?: { ref: ReviewRef; current(): boolean };
@@ -90,6 +91,8 @@ type OpenDraft = Draft & { savedId?: string };
 type DraftClose = { opening: string; edit: number };
 const MAX_OPEN_DRAFTS = 8;
 const MAX_REPLY_DRAFTS = 16;
+/** How long "Comment added." stays: the comment itself is in the list by then. */
+const ADDED_MS = 6000;
 type ReplyDrafts = {
   compositionIn: (container: Element | null) => boolean;
   getReply: (id: string) => string;
@@ -266,7 +269,9 @@ function ReviewPane(p: ReviewPanelProps) {
   const [actionError, setActionError] = useState<{ key: string; message: string }>();
   const visibleError = actionError?.key === key ? actionError.message : error;
   const [busy, setBusy] = useState(false);
-  const [receiptNote, setReceiptNote] = useState<{ key: string; message: string }>();
+  /** `passing`: it only says that all went well, and goes by itself. */
+  const [receiptNote, setReceiptNote] = useState<{ key: string; message: string; passing?: boolean }>();
+  useEffect(() => { if (!receiptNote?.passing) return; const t = setTimeout(() => setReceiptNote(undefined), ADDED_MS); return () => clearTimeout(t); }, [receiptNote]);
   const confirmedCommentChecks = useRef(new Set<string>());
   const submitting = useRef(false);
   const keepingLocalDraft = useRef(false);
@@ -618,7 +623,7 @@ function ReviewPane(p: ReviewPanelProps) {
     confirmedCommentChecks.current.add(id);
     live?.written();
     if (current()) {
-      setReceiptNote({ key, message: checked ? "Your organisation confirmed this comment. Nothing was sent again." : "Comment added." });
+      setReceiptNote(checked ? { key, message: "Your organisation confirmed this comment. Nothing was sent again." } : { key, message: "Comment added.", passing: true });
       didReview("commented on it");
     }
     await clearConfirmedComment(id);
@@ -765,9 +770,11 @@ function ReviewPane(p: ReviewPanelProps) {
     first?.closest("li")?.querySelector<HTMLElement>(".note-go")?.focus({ preventScroll: true });
   };
 
+  const panel = useRef<HTMLElement>(null);
+  useSidePanel(panel);
   return (
     <>
-    <aside class="side review" aria-label="Review" data-mini-region="review" data-mini-region-label="Review panel"
+    <aside ref={panel} class="side review" aria-label="Review" data-mini-region="review" data-mini-region-label="Review panel"
       onCompositionStart={e => { composing.current = e.target; historyComposition.current = e.target; }}
       onCompositionEnd={e => {
         if (composing.current === e.target) composing.current = null;

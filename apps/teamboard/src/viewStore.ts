@@ -1,6 +1,7 @@
 import { mini } from "@mini/sdk";
 import { followSaves } from "./digest";
 import { noSwap, personalKey, type KvStore } from "./personal";
+import { savedHere } from "./savedElsewhere";
 import { boardSeen } from "./viewDigest";
 
 /** The view's `storage.kv`, guarded by the workspace the board was opened in: a write never lands in another one. */
@@ -19,5 +20,5 @@ export function viewStore(workspace: string): KvStore {
     },
     swapMany: async (key, expected, entries, deleteKeys) =>
       (await mini.cap<{ swapped?: unknown }>("storage.kv", "compareExchangeMany", { checks: { [key]: wrap(expected) }, entries, deleteKeys, expectedWorkspace: workspace }))?.swapped === true,
-  }, workspace, () => boardSeen(workspace));
+  }, workspace, () => { savedHere(workspace); boardSeen(workspace); });
 }

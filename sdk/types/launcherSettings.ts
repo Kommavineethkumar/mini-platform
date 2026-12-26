@@ -5,6 +5,7 @@
 // A row is named by its id in the launcher: `launch:<app>/<command>`, `action:<action id>`, `app:<app id>`,
 // `view:<app id>/<view id>`, `page:<page id>`, `command:<command id>` or `own:<id>` for a person's own command.
 
+import * as MINI from "./appIds.ts";
 import { launcherLineOk } from "./launcher";
 
 export const LAUNCHER_ALIAS_MAX = 20;
@@ -150,7 +151,7 @@ export function readLauncherSettings(v: unknown): LauncherSettings {
 
 /** `s` after one change, or the sentence that says why not. */
 export function changeLauncher(s: LauncherSettings, c: LauncherChange): LauncherSettings | string {
-  if ("row" in c && !launcherRowOk(c.row)) return "row must be a launcher row id such as app:dev.mini.notes";
+  if ("row" in c && !launcherRowOk(c.row)) return `row must be a launcher row id such as app:${MINI.notes}`;
   const without = (l: string[], row: string) => l.filter((x) => x !== row);
   switch (c.do) {
     case "alias": {

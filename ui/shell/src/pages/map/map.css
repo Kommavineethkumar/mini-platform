@@ -2,6 +2,7 @@
 .map { flex: 1; min-height: 0; display: flex; container-type: inline-size; }
 .map-board { flex: 1; min-width: 0; overflow: auto; }
 /* The words on the board stand on its ground, so the dots do not run through the letters. */
+.map-picture, .map-picture * { box-sizing: border-box; }
 .map-board h2.cap, .map-board .mini-pagehead-title > * { width: fit-content; max-width: 100%; background: var(--ground); box-shadow: 0 0 0 var(--sp-1) var(--ground); }
 .map-frames { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr)); gap: var(--sp-4); align-items: start; }
 .map-frame, .map-new { border: 0; color: var(--ink); font: inherit; text-align: start; cursor: default; }
@@ -14,7 +15,6 @@
 @media (hover: none) { .map-more { opacity: 1; } }
 .map-frame:hover { background: linear-gradient(var(--hover), var(--hover)), var(--raised); } /* on its own face, so the dots behind do not show through */
 .map-frame[aria-current="true"] { box-shadow: 0 0 0 1.5px var(--accent); } /* style-ok: the open one keeps a ring, not a lift */
-.map-picture, .map-picture * { box-sizing: border-box; }
 .map-picture { position: relative; display: block; aspect-ratio: 16 / 9; border-radius: var(--r-md); background: var(--fill); }
 .map-picture > .map-empty { position: absolute; inset: 0; display: grid; place-items: center; font-size: var(--fs-sm); }
 /* Each view's box keeps a hairline of the ground around it, as panes do on the real screen. */
@@ -35,3 +35,4 @@
 .map-views li { display: flex; align-items: center; gap: var(--sp-2); min-height: 32px; }
 .map-views .name { flex: 1; }
 @container (max-width: 720px) { .map-side { display: none; } }
+@media (forced-colors: active) { .map-frame { border: 1px solid ButtonBorder; } .map-frame[aria-current="true"] { outline: 2px solid Highlight; outline-offset: -2px; } }

@@ -14,6 +14,7 @@ Write down who paid what in a group, and see who owes whom with the fewest payme
 | [Explain a balance](#explain-a-balance) | How one person's balance came about: every cost and payment that changed it, oldest first. | Reads |
 | [Write a summary to share](#write-a-summary-to-share) | Plain text that says who pays whom, for the person to paste into a chat. | Reads |
 | [Export a group](#export-a-group) | A group's costs and payments as the text of a CSV file, with a column for each person. | Reads |
+| [See what is coming up](#see-what-is-coming-up) | The costs that come every month and when each comes next, and the day a group agreed to settle up by while somebody still owes something. | Reads |
 | [Check a file of shared costs before importing](#check-a-file-of-shared-costs-before-importing) | Says what importing the CSV export of a Splitwise group, or a file Shared costs saved, would add, what is already here and what is left out and why. | Reads |
 | [See the last import](#see-the-last-import) | The last file that was imported and can still be taken back, or null. | Reads |
 | [Add a cost](#add-a-cost) | Writes down something that was paid for a group. | Changes |
@@ -402,6 +403,37 @@ const out = await ctx.invoke("sharedcosts.export.v1", {});
 | `name` | string | A file name. |
 | `csv` | string |  |
 | `rows` | integer |  |
+
+## See what is coming up
+
+`sharedcosts.coming.v1`
+
+The costs that come every month and when each comes next, and the day a group agreed to settle up by while somebody still owes something. In a group shared with a team, only what the person has a part in. A date that is over is one that still waits: the cost was not added yet, or nobody settled up. Use this when the person asks what is coming up or which cost they still have to add. It writes nothing down.
+
+**Changes nothing. Nobody is asked.**
+
+```js
+const out = await ctx.invoke("sharedcosts.coming.v1", {});
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `to` | string | The last day, YYYY-MM-DD. 31 days from today when left out. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `today` | string |  |
+| `coming` | list of objects | The earliest first. |
+| `coming[].kind` | "monthly", "settle" |  |
+| `coming[].id` | string |  |
+| `coming[].name` | string | What the cost is for. |
+| `coming[].group` | string | The group's id. |
+| `coming[].groupName` | string |  |
+| `coming[].date` | string | YYYY-MM-DD. |
 
 ## Check a file of shared costs before importing
 
@@ -1504,6 +1536,7 @@ const out = await ctx.invoke("sharedcosts.group.update.v1", { group: "…" });
 | `currency` | string |  |
 | `archived` | boolean |  |
 | `intoSpending` | boolean | True: write the person's own share of each cost into the Spending app, for costs from today on. False stops it. |
+| `spendFrom` | string | For an undo, with intoSpending true: the day, YYYY-MM-DD, that it had started on. |
 | `trip` | string | The id of the trip in the Trips app that these costs are for. Empty takes the link away. At most 64 characters. |
 | `settleBy` | string | A day, YYYY-MM-DD, that everyone settles up by. Whoever still owes then sees it in their Schedule. Empty takes it away. |
 | `budget` | string or number | What the group wants to spend in all, in its currency. 0 takes it away. |

@@ -1,9 +1,10 @@
 // "Open now" (openNow.ts) in this window: what is open here and in Mini's other windows, going to it, and what else can be done
 // with it. What an app keeps private is listed by the app's name alone: a private tab, an item in the Vault, a view whose own
 // sidebar row is marked private.
+import * as MINI from "@mini/types/appIds";
 import { takesBack } from "../../state/launcherUndo";
 import { computed, effect, signal } from "@preact/signals";
-import { activeContext, appById, attachHere, closeViewGlided, closeView, focused, focusedId, focusView, isRuntimeWindow, itemTitle, layout, openView, peerWindows, replaceLayout, tearOff, titles, toast } from "../../state/store";
+import { activeContext, activeWorkspaceId, appById, attachHere, closeViewGlided, closeView, focused, focusedId, focusView, isRuntimeWindow, itemTitle, layout, openView, peerWindows, replaceLayout, tearOff, titles, toast } from "../../state/store";
 import { closeParked, discarding, parked, parkedTitle } from "../../state/frames";
 import { CORE, columnSlots, columns, type ViewItem } from "../../state/layout";
 import { frontLayout } from "../../state/glide";
@@ -26,7 +27,7 @@ import type { Place } from "../picker/Place";
 import { sidebarCommand } from "../sidebar/commands";
 import { openName, openOf, saysMore, type OpenView } from "./openNow";
 
-const VAULT_APP = "dev.mini.vault";
+const VAULT_APP = MINI.vault;
 /** What the Browser calls a view that is on a private tab. */
 const PRIVATE_TITLE = "Private tab";
 
@@ -49,6 +50,9 @@ function titleFor(id: string, appId: string, app: string, ...said: (string | und
   return saysMore(app, ...said);
 }
 
+/** What `titleFor` answered, and whether it is the line under the app's own name (openNow.ts `line`). */
+const titled = (title: string, under: string | undefined): Pick<OpenView, "title" | "line"> => ({ title, ...(title && title === under?.trim() ? { line: true } : {}) });
+
 const PLACE = ["on the left", "in the middle", "on the right"] as const;
 /** The key of the team's item a view shows, for one of the workspace or project on screen. */
 const sharedKey = (id: string): { shared?: string } => { const v = sharedViews.value.get(id); return v && v.scope.key === activeTeamScope.value?.key ? { shared: v.key } : {}; };
@@ -65,7 +69,7 @@ export const openViews = computed<OpenView[]>(() => {
     const where = i.id === here?.id ? "You are here" : i.slot === "dock" ? "At the bottom" : i.slot === "sidebar-panel" ? "In the side panel"
       : k < 0 ? behind : shown.length > 1 ? `On screen, ${l.mode === 2 && k === 1 ? PLACE[2] : PLACE[k]}` : "On screen";
     out.push({
-      at: "view", id: i.id, appId: i.appId, viewId: i.viewId, app: t.app, title: titleFor(i.id, i.appId, t.app, t.title, titles.value[i.id]?.subtitle), where,
+      at: "view", id: i.id, appId: i.appId, viewId: i.viewId, app: t.app, ...titled(titleFor(i.id, i.appId, t.app, t.title, titles.value[i.id]?.subtitle), titles.value[i.id]?.subtitle), where,
       used: used.get(i.id) ?? at.get(i.appId) ?? 0, front: i.id === here?.id, row: viewRows.value.get(i.id), ...sharedKey(i.id), ...(i.appId === CORE ? { icon: t.icon } : {}),
     });
   }
@@ -74,7 +78,7 @@ export const openViews = computed<OpenView[]>(() => {
     if (!app || discarding.value.has(p.item.id) || (p.context && !sameContext(p.context, ctx)) || !appById.value.get(p.item.appId)?.enabled) continue;
     const said = parkedTitle(p.item.id), named = itemTitle(p.item).title;
     out.push({
-      at: "hidden", id: p.item.id, appId: p.item.appId, viewId: p.item.viewId, app, title: titleFor(p.item.id, p.item.appId, app, said?.title, said?.subtitle, named), where: behind,
+      at: "hidden", id: p.item.id, appId: p.item.appId, viewId: p.item.viewId, app, ...titled(titleFor(p.item.id, p.item.appId, app, said?.title, said?.subtitle, named), said?.subtitle), where: behind,
       used: used.get(p.item.id) ?? p.lastActive, row: viewRows.value.get(p.item.id), ...sharedKey(p.item.id),
     });
   }
@@ -140,9 +144,13 @@ function close(v: OpenView): void {
   const it = layout.peek().items.find((i) => i.id === v.id);
   if (!it) { gone(); return; }
   closeViewGlided(v.id);
+  const ws = activeWorkspaceId.peek();
   // The Browser's own params can hand a live tab over: never replayed.
   const params = it.appId === BROWSER_APP ? undefined : it.params;
-  toast(`Closed ${openName(v)}.`, { icon: "check", private: true, action: "Undo", undo: true, onAction: takesBack(`Closed ${openName(v)}.`, () => { openView({ appId: it.appId, viewId: it.viewId, slot: it.slot, ...(it.slot === "pane" ? { placement: "beside" as const } : {}), ...(params !== undefined ? { params } : {}) }); }) });
+  toast(`Closed ${openName(v)}.`, { icon: "check", private: true, action: "Undo", undo: true, onAction: takesBack(`Closed ${openName(v)}.`, () => {
+    if (activeWorkspaceId.peek() !== ws) { toast("That can no longer be undone from here.", { icon: "warn" }); return false; }
+    openView({ appId: it.appId, viewId: it.viewId, slot: it.slot, ...(it.slot === "pane" ? { placement: "beside" as const } : {}), ...(params !== undefined ? { params } : {}) });
+  }) });
 }
 
 /** The others of this window: its panes, the one at the bottom and what runs hidden. The side panel is part of the window. */

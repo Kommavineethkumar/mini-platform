@@ -16,7 +16,7 @@ import { apps, boot, readSetting } from "../../state/store";
 import { sharedPlace } from "../../state/teamSize";
 import { offerFor, recentUpdates, refreshUpdates, startUpdate, updatingApps } from "../../state/updates";
 import { humanError } from "../common/errors";
-import { useLoad } from "../common/hooks";
+import { useLoad, useSettleBelow } from "../common/hooks";
 import { AppIcon } from "../common/ui";
 import type { PageProps } from "../common/shell";
 import { saveSetting } from "./core";
@@ -49,7 +49,7 @@ const setGroupOpen = (place: string, open: boolean) => {
 const { parts, apps: appGroups } = labGroups();
 
 /** Several switches turned by one press; `end` hears which were saved and which were not. */
-type Batch = { left: number; done: Lab[]; failed: Lab[]; end: (done: readonly Lab[], failed: readonly Lab[]) => void };
+type Batch = { left: number; done: Lab[]; failed: Lab[]; touched: Lab[]; end: (done: readonly Lab[], failed: readonly Lab[]) => void };
 
 /** What a page hears about a switch it asked for. */
 type Asker = { saved: (lab: Lab, on: boolean) => void };
@@ -68,9 +68,88 @@ const old = (lab: Lab, is: boolean) => { staleLabs.value = { ...staleLabs.peek()
  */
 const waiting = new Map<Lab, { on: boolean | null; asker: Asker; batch?: Batch }>();
 const saving = signal(false);
-/** The Labs pages on screen: each reads its switches again after a save, whichever visit asked for it. */
-const pages = new Set<() => Promise<void>>();
-const readAgain = () => Promise.all([...pages].map((read) => read()));
+/** Labs currently displaying an unconfirmed optimistic flip: kept out of sticky `wasOn` until the host confirms. */
+const optimistic = new Set<LabId>();
+
+type LabPageHandle = {
+  reload: () => Promise<void>;
+  patch: (fn: (prev: Read) => Read) => boolean;
+  installed: () => ReadonlySet<string> | null;
+};
+/** The Labs pages on screen: each updates its switches after a save, whichever visit asked for it. */
+const pages = new Set<LabPageHandle>();
+const readAgain = () => Promise.all([...pages].map((p) => p.reload()));
+
+function applyOptimistic(lab: Lab, to: boolean | null): void {
+  optimistic.add(lab.id);
+  for (const child of LABS) if (child.comesWith === lab.id) optimistic.add(child.id);
+  for (const p of pages) {
+    p.patch((prev) => {
+      const nextOn: Switches = { ...prev.on };
+      const nextOwn = new Set(prev.own);
+      const val = to === null
+        ? (lab.comesWith ? prev.on[lab.comesWith] === true : lab.defaultOn === true)
+        : to;
+      nextOn[lab.id] = val;
+      if (lab.comesWith) {
+        if (to === null) nextOwn.delete(lab.id);
+        else nextOwn.add(lab.id);
+      }
+      for (const child of LABS) {
+        if (child.comesWith === lab.id && !nextOwn.has(child.id)) {
+          nextOn[child.id] = val;
+        }
+      }
+      return { ...prev, on: nextOn, own: nextOwn };
+    });
+  }
+}
+
+function clearOptimistic(labs: readonly Lab[]): void {
+  for (const lab of labs) {
+    optimistic.delete(lab.id);
+    for (const child of LABS) if (child.comesWith === lab.id) optimistic.delete(child.id);
+  }
+}
+
+/** Re-read ONLY the setting owner(s) touched by `touched` (core and/or 1..k specific apps) instead of all 26 apps. */
+async function readTargets(touched: readonly Lab[]): Promise<void> {
+  if (!pages.size) return;
+  const needCore = touched.some((l) => l.switch.kind === "core");
+  const appIds = [...new Set(touched.flatMap((l) => (l.switch.kind === "app" ? [l.switch.app] : [])))];
+  const [core, ...perApp] = await Promise.all([
+    needCore ? api.coreSettings().catch(() => null) : Promise.resolve(null),
+    ...appIds.map((id) => api.settings(id).catch(() => null)),
+  ]);
+  const byApp = new Map(appIds.map((id, i) => [id, perApp[i] ?? null]));
+  const fallbacks: Promise<void>[] = [];
+  for (const p of pages) {
+    const inst = p.installed();
+    const patched = p.patch((prev) => {
+      const nextOn: Switches = { ...prev.on };
+      const nextOwn = new Set(prev.own);
+      for (const l of LABS) {
+        if (l.switch.kind === "core") {
+          if (!needCore || !core) continue;
+          nextOn[l.id] = labOn(readSetting<unknown>(core, l.switch.key, undefined), l.defaultOn === true);
+        } else if (byApp.has(l.switch.app)) {
+          if (labNeeds(l, inst)) { nextOn[l.id] = false; nextOwn.delete(l.id); continue; }
+          const s = byApp.get(l.switch.app);
+          if (!s) continue;
+          nextOn[l.id] = appLabOn(l, s);
+          if (l.comesWith) {
+            if (typeof s[l.switch.key] === "boolean") nextOwn.add(l.id);
+            else nextOwn.delete(l.id);
+          }
+        }
+      }
+      const nextAll = needCore && core ? readAllOn(readSetting<unknown>(core, LABS_ALL_KEY, null)) : prev.all;
+      return { on: nextOn, own: nextOwn, all: nextAll };
+    });
+    if (!patched) fallbacks.push(p.reload());
+  }
+  if (fallbacks.length) await Promise.all(fallbacks);
+}
 
 /** Save what is waiting, one switch at a time. One pass runs at once; a press meanwhile joins it. */
 async function saveWaiting(): Promise<void> {
@@ -79,12 +158,13 @@ async function saveWaiting(): Promise<void> {
   try {
     for (const [lab, { on, asker, batch }] of waiting) {
       said(lab, undefined);
+      batch?.touched.push(lab);
       try {
         // A different save may have held the queue while this app was removed or disabled.
-        if (lab.switch.kind === "app" && labNeeds(lab, availableApps())) continue;
+        if (lab.switch.kind === "app" && labNeeds(lab, availableApps())) { clearOptimistic([lab]); continue; }
         await setLab(lab, on, saveSetting);
         if (batch) batch.done.push(lab);
-        else { await readAgain(); asker.saved(lab, on === true); }
+        else { clearOptimistic([lab]); await readTargets([lab]); asker.saved(lab, on === true); }
         old(lab, false);
       } catch (e) {
         batch?.failed.push(lab);
@@ -93,10 +173,10 @@ async function saveWaiting(): Promise<void> {
           old(lab, true);
           void refreshUpdates();
         } else said(lab, `${on === null ? `${lab.name} could not be put back.` : `${lab.name} is still ${on ? "off" : "on"}.`} ${humanError(e)}`);
-        if (!batch) await readAgain();
+        if (!batch) { await readTargets([lab]); clearOptimistic([lab]); }
       } finally {
         waiting.delete(lab);
-        if (batch && --batch.left === 0) { await readAgain(); batch.end(batch.done, batch.failed); }
+        if (batch && --batch.left === 0) { await readTargets(batch.touched); clearOptimistic(batch.touched); batch.end(batch.done, batch.failed); }
       }
     }
   } finally { saving.value = false; }
@@ -188,11 +268,27 @@ export function Labs(props: PageProps) {
   const now = load.data?.on;
   const read = useRef(load.reload);
   read.current = load.reload;
+  const dataRef = useRef(load.data);
+  dataRef.current = load.data;
+  const setRef = useRef(load.set);
+  setRef.current = load.set;
+  const installedRef = useRef(installed);
+  installedRef.current = installed;
   useEffect(() => {
-    const again = () => read.current();
-    pages.add(again);
+    const handle: LabPageHandle = {
+      reload: () => read.current(),
+      patch: (fn) => {
+        if (!dataRef.current) return false;
+        const next = fn(dataRef.current);
+        dataRef.current = next;
+        setRef.current(next);
+        return true;
+      },
+      installed: () => installedRef.current,
+    };
+    pages.add(handle);
     // What was said on the rows was for this visit.
-    return () => { pages.delete(again); failedLabs.value = {}; staleLabs.value = {}; };
+    return () => { pages.delete(handle); failedLabs.value = {}; staleLabs.value = {}; };
   }, []);
   const failed = failedLabs.value, stale = staleLabs.value;
   const wasOn = useRef<Set<LabId>>(new Set());
@@ -223,7 +319,7 @@ export function Labs(props: PageProps) {
         label: "Undo",
         run: () => void saveTogether(new Map(done.map((l) => [l, was.get(l) ?? null])), before).then(({ failed: stuck }) => {
           if (to) { wasOn.current = new Set(); setSeen((n) => n + 1); }
-          props.toast(stuck.length ? `${one(stuck.length)} could not be changed back. Look in Settings › Labs.` : "Your switches are as you had them.");
+          props.toast(stuck.length ? `${one(stuck.length)} could not be changed back. Look in Settings › Advanced › Labs.` : "Your switches are as you had them.");
         }).catch((e) => props.toast(`Nothing was changed back. ${humanError(e)}`)),
       } : undefined);
     } catch (e) { props.toast(`Nothing was changed. ${humanError(e)}`); }
@@ -231,6 +327,7 @@ export function Labs(props: PageProps) {
 
   const flip = async (lab: Lab, on: boolean) => {
     if (waiting.has(lab)) return;
+    applyOptimistic(lab, on);
     waiting.set(lab, { on, asker });
     await saveWaiting();
   };
@@ -238,8 +335,12 @@ export function Labs(props: PageProps) {
   /** Turn several switches at once: read again and said once, at the end. */
   const flipAll = (labs: readonly Lab[], to: (lab: Lab) => boolean | null, end: Batch["end"]) => {
     const free = labs.filter((l) => !waiting.has(l));
-    const batch: Batch = { left: free.length, done: [], failed: [], end };
-    for (const l of free) waiting.set(l, { on: to(l), asker, batch });
+    const batch: Batch = { left: free.length, done: [], failed: [], touched: [], end };
+    for (const l of free) {
+      const target = to(l);
+      applyOptimistic(l, target);
+      waiting.set(l, { on: target, asker, batch });
+    }
     void saveWaiting();
     return free.length > 0;
   };
@@ -259,7 +360,7 @@ export function Labs(props: PageProps) {
       const now = off ? "off" : `back to how ${done.length === 1 ? "it" : "they"} came`;
       props.toast([`${done.length === 1 ? done[0]?.name : `${done.length} switches`} ${done.length === 1 ? "is" : "are"} ${now}.`, not].filter(Boolean).join(" "),
         { label: "Undo", run: () => flipAll(done, (l) => was.get(l.id) === true, (undone, stuck) => {
-          if (stuck.length) props.toast(`${switches(stuck.length)} could not be changed back. Look in Settings › Labs.`);
+          if (stuck.length) props.toast(`${switches(stuck.length)} could not be changed back. Look in Settings › Advanced › Labs.`);
           else if (undone.length) props.toast("Your switches are as you had them.");
         }) });
     }));
@@ -370,6 +471,8 @@ export function Labs(props: PageProps) {
   // Labs that came with a newer Mini than the last visit, worked out once a visit.
   const [fresh] = useState(() => newLabs(LABS.map((l) => l.id)));
   const [onlyNew, setOnlyNew] = useState(false);
+  // Turned on and New bring other cards under the find field. Typing in it moves nothing.
+  useSettleBelow(bar, `${!!onlyOn}|${onlyNew}`);
   const moved = LABS.filter((l) => now?.[l.id] !== undefined && !labNeeds(l, installed) && (!l.comesWith || load.data?.own.has(l.id)) && isOn(l) !== labCameOn(l));
 
   // The ones the person turned on. Turn all off leaves what Mini came with alone.
@@ -383,7 +486,7 @@ export function Labs(props: PageProps) {
 
   // What is turned on, in sight as the page opens: the ones the person turned on first, then those Mini came with. One turned off
   // here stays for the visit, so a slip can be put right.
-  for (const l of LABS) if (isOn(l)) wasOn.current.add(l.id);
+  for (const l of LABS) if (isOn(l) && !optimistic.has(l.id)) wasOn.current.add(l.id);
   const trying = new Set(tryFirst.map((l) => l.id));
   const turnedOn = LABS.filter((l) => wasOn.current.has(l.id) && !trying.has(l.id)).sort((a, b) => Number(labCameOn(a)) - Number(labCameOn(b)));
 
@@ -415,7 +518,7 @@ export function Labs(props: PageProps) {
   // A set shows under the find field when its name is typed, over the switches that match.
   const sets = setsFor(!!sharedPlace.value);
   const setsFound = sets.filter((s) => findsSet(s, q));
-  const setsHere = (list: readonly LabSetInfo[]) => list.length > 0 && <SettingGroup id="labs-sets" title="Sets" sub="Switches that work together, turned on at once.">{list.map(labSet)}</SettingGroup>;
+  const setsHere = (list: readonly LabSetInfo[]) => list.length > 0 && <SettingGroup id="labs-sets" title="Sets" sub="Switches that work together, turned on at once. Press a name to see them.">{list.map(labSet)}</SettingGroup>;
 
   const finding = !!q.trim() || !!onlyOn || onlyNew;
   const found = finding ? findLabs([...parts, ...appGroups], q, (l) => (!onlyOn || onlyOn.has(l.id) || isOn(l)) && (!onlyNew || fresh.has(l.id))) : [];

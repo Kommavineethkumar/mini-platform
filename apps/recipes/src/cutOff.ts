@@ -10,7 +10,7 @@ import { EVENT_KEY, type SentEvent, isFresh } from "./eventStart";
 import { changeKv } from "./kvChange";
 import { type RunningMark, isLive } from "./sidebar";
 
-export const CUT_OFF = "Mini closed before this finished. What it did until then stays as it is.";
+export const CUT_OFF = "Mini closed or the time for one run was up before this finished. What it did until then stays as it is.";
 export const NOT_STARTED = "Mini closed before this could start, so it did not run.";
 
 /** Is a mark's run over without having said so? A little time is left for keeping its record. */
@@ -31,7 +31,7 @@ export async function keepCutOff(ctx: WorkerCtx, marks: readonly RunningMark[], 
     if (typeof m?.runId !== "string" || !m.runId) continue;
     if (typeof m.recipeId === "string" && (!m.routineId || known(m.routineId))) {
       await keep(ctx, m.routineId ? KEY.history + m.routineId : KEY.recent, {
-        id: m.runId, recipeId: m.recipeId, ...(m.routineId ? { routineId: m.routineId } : {}), at: m.at, durationMs: 0, via: m.via ?? "manual", status: "error", summary: CUT_OFF, error: CUT_OFF, steps: [],
+        id: m.runId, recipeId: m.recipeId, ...(m.routineId ? { routineId: m.routineId } : {}), at: m.at, durationMs: 0, via: m.via ?? "manual", status: "error", summary: CUT_OFF, error: CUT_OFF, fail: { cause: "slow" }, steps: [],
       });
     }
     await ctx.cap("storage.kv", "delete", { key: KEY.running + m.runId });

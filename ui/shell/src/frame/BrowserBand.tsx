@@ -6,7 +6,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { createPortal } from "preact/compat";
 import type { ComponentChildren, RefObject } from "preact";
-import { Button, Checkbox, Chip, Dialog, Icon, IconButton, Kbd, ListRow, MenuGroup, MenuItem, MenuSep, Popover, Segmented, formatShortcut, listStep, useMenuGroups, useTooltip } from "@mini/kit";
+import { Button, Checkbox, Chip, Dialog, Icon, IconButton, Kbd, ListRow, MenuGroup, MenuItem, MenuSep, Popover, Portal, Segmented, bump, formatShortcut, listStep, useListMotion, useMenuGroups, useTooltip } from "@mini/kit";
 import { PILL_ICON_ONLY, TAB_SEARCH_PREFIX, fitBand, parseSuggestions, type Fit, type Placement, type ToolbarItem, type ToolbarMenuEntry, type ToolbarSuggestion } from "@mini/types/toolbar";
 import { addressPalette, setAddressPalette, addressRequest, bandView, classicSinglePane, horizontalTabApps, placedFor, hasToolbarItemChoices, moveToolbarItem, multipane, pasteIntoBar, placeToolbarItem, resetToolbarItems, setMultipane, toolbarAppName, toolbarCall, type BandView } from "../state/toolbar";
 import { entries } from "../state/sidebar";
@@ -16,13 +16,13 @@ import { onNativeFocus, onNativePagePress } from "../state/menusCore";
 import { frameById } from "./bridge";
 import { focusItsFrame } from "./focusReturn";
 import { PaneMenu } from "./ViewActions";
-import { popOut, openBeside } from "../state/store";
 import type { ViewItem } from "../state/layout";
 import { sidebarCommand } from "./sidebar/commands";
 import { sidebarGlidingIn, sidebarGlidingOut, sidebarSliding } from "./sidebarSlide";
-import { MENU_BUDGET, MORE_LABEL, folds, useMoreFold } from "./menuFold";
+import { MENU_BUDGET, MORE_LABEL, folds, useMoreFold, useMoreRoom } from "./menuFold";
 import "./browserBand.css";
 import { focusFrontView } from "./focusReturn";
+import { bandPressed } from "./pageBack";
 
 // ---------------------------------------------------------------- room
 
@@ -155,7 +155,7 @@ function anchorFor(el: Element | null | undefined, itemId: string) {
 /** Presses that put a field in the Browser's own frame to write in: the keyboard goes along, or the first words would be lost here. */
 const WRITES_NEXT: ReadonlySet<string> = new Set(["videoNotes", "menu:videoNotes"]);
 const press = (view: BandView, id: string, el?: Element | null) => {
-  void toolbarCall(view.itemId, "toolbar.item", { id, anchor: anchorFor(el, view.itemId) });
+  void toolbarCall(view.itemId, "toolbar.item", { id, anchor: anchorFor(el, view.itemId), byKey: bandPressed(el) });
   if (WRITES_NEXT.has(id)) focusFrontView();
 };
 
@@ -248,7 +248,8 @@ export function BandLeft({ view, fit, hidden, variant = "filled", part = "all", 
             </button>
           )}
           <button type="button" class="bb-text" aria-label={`Address: ${label}${showLock ? ", not secure" : ""}${s.title && !blank ? `, ${s.title}` : ""}. Search or type an address`} aria-expanded={open} title={[s.url, ...unsaid].filter(Boolean).join(" · ") || undefined} onClick={() => setOpen(true)}
-            onContextMenu={(e) => { e.preventDefault(); setMenu({ ...menuAt(e), key: viewTabKey }); }}>
+            onContextMenu={(e) => { e.preventDefault(); setMenu({ ...menuAt(e), key: viewTabKey }); }}
+            onKeyDown={(e) => { if (isMenuKey(e)) { e.preventDefault(); setMenu({ ...menuUnder(e), key: viewTabKey }); } }}>
             {showIndicator && <span class="bb-ic" aria-hidden="true">{indicator}</span>}
             {!iconOnly && <span class={`bb-t${blank ? " ph" : ""}`}>{label}</span>}
             {title && <><span class="bb-rule" aria-hidden="true" /><span class="bb-title">{title}</span></>}
@@ -392,10 +393,14 @@ function addressGeometry(pill: HTMLElement | null, pane?: HTMLElement | null, op
 
 /** Where a context menu opens: at the pointer, or at the element's bottom-left when it came from the keyboard (the Menu key, Shift+F10). */
 function menuAt(e: MouseEvent): { x: number; y: number } {
-  if (e.clientX !== 0 || e.clientY !== 0) return { x: e.clientX, y: e.clientY };
+  return e.clientX !== 0 || e.clientY !== 0 ? { x: e.clientX, y: e.clientY } : menuUnder(e);
+}
+function menuUnder(e: Event): { x: number; y: number } {
   const r = (e.currentTarget as Element).getBoundingClientRect();
   return { x: r.left, y: r.bottom };
 }
+/** A Mac sends no contextmenu for Shift+F10 and has no Menu key, so the address menu was out of reach there: the keys are read here. */
+const isMenuKey = (e: KeyboardEvent) => (e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey)) && !e.altKey && !e.ctrlKey && !e.metaKey;
 
 /** The address bar's small menu: Paste and go, and Copy link while the bar shows the page's own address on a web page. */
 function AddressMenu({ view, at, copy, onClose, onPick }: { view: BandView; at: { x: number; y: number }; copy: boolean; onClose: () => void; onPick?: () => void }) {
@@ -580,6 +585,7 @@ function AddressPanel({ view, pill, openWidth, selectRequest, onClose }: { view:
       e.stopPropagation();
       return;
     }
+    if (!fromOtherControl && isMenuKey(e)) { e.preventDefault(); setMenu(menuUnder(e)); return; }
     const active = suggestedFor.current === currentText.current ? rows : [];
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       if (!active.length || e.shiftKey || e.altKey || e.ctrlKey || e.metaKey) return;
@@ -695,12 +701,21 @@ const BOOKMARK_ITEM = "bookmark";
 function ItemButton({ view, it }: { view: BandView; it: ToolbarItem }) {
   const { anchor, tip } = useTooltip({ label: it.title, shortcut: it.shortcut, disabled: it.disabled });
   if (!it.shortcut) delete anchor["aria-describedby"];
+  // The star fills once the page a press was for is saved (the Browser asks for a name first), and pops then. A page that was saved
+  // before simply has its star.
+  const icon = useRef<HTMLSpanElement>(null), asked = useRef<string | null>(null), was = useRef(it.active);
+  const { url } = view.state;
+  useLayoutEffect(() => {
+    if (it.active && !was.current && asked.current === url && icon.current) bump(icon.current);
+    was.current = it.active;
+    asked.current = null;
+  }, [it.active]);
   return (
     <span class="bb-it">
       <button type="button" class={`ib bb-btn${it.text ? " chip" : ""}${it.active ? " on" : ""}${it.hollow ? " hollow" : ""}`} aria-label={it.title} aria-pressed={it.active ? "true" : undefined} {...anchor} disabled={it.disabled} data-item={it.id}
         data-rest={it.id === BOOKMARK_ITEM && !it.active ? "hover" : undefined}
-        onClick={(e) => press(view, it.id, e.currentTarget as Element)}>
-        <Icon name={it.icon} size={it.text ? 12 : 18} />
+        onClick={(e) => { asked.current = it.id === BOOKMARK_ITEM ? url : null; press(view, it.id, e.currentTarget as Element); }}>
+        <span ref={icon} class="bb-ii"><Icon name={it.icon} size={it.text ? 12 : 18} /></span>
         {it.text && <span class="num">{it.text}</span>}
       </button>
       {tip}
@@ -731,6 +746,7 @@ function TabChipMenu({ view, at, onClose }: { view: BandView; at: { x: number; y
   const [all, reveal] = useMoreFold();
   const mark = useLandAfterMore(all);
   const folded = !all && folds(TAB_ROWS, rows.length - TAB_ROWS);
+  const room = useMoreRoom(!folded);
   const tab = (e: (typeof rows)[number]) => (
     <div key={e.id} class="bb-tab">
       <MenuItem icon={e.state?.agent ? "agent" : "globe"} check={!!e.state?.active} sub={e.subtitle} onClick={() => { onClose(); void sidebarCommand(e, "activate"); }}>{e.title}</MenuItem>
@@ -740,7 +756,7 @@ function TabChipMenu({ view, at, onClose }: { view: BandView; at: { x: number; y
     <Popover x={at.x} y={at.y} width={300} label="Tabs" onClose={onClose}>
       <div class="bb-tabs">
         {rows.slice(0, TAB_ROWS).map(tab)}
-        {folded ? <MenuItem icon="more" onClick={reveal}>{MORE_LABEL}</MenuItem> : <><span ref={mark} hidden />{rows.slice(TAB_ROWS).map(tab)}</>}
+        <div ref={room} class="menu-more" role="none">{folded ? <MenuItem icon="more" onClick={reveal}>{MORE_LABEL}</MenuItem> : <><span ref={mark} hidden />{rows.slice(TAB_ROWS).map(tab)}</>}</div>
       </div>
       <MenuSep />
       <MenuItem icon="plus" shortcut={formatShortcut("Mod+T")} onClick={() => { onClose(); press(view, "menu:newTab"); }}>New tab</MenuItem>
@@ -866,6 +882,7 @@ export function BandRight({ view, fit, hidden, pane }: { view: BandView; fit: Ba
   const [all, reveal] = useMoreFold(!!at);
   const mark = useLandAfterMore(all);
   const groups = useMenuGroups(view.appId);
+  const moreRoom = useMoreRoom(all);
   if (!placed) return null;
   const chosen = new Set(placed.all.filter((it) => it.placement === "band" && it.default !== "band").map((it) => it.id));
   const { shown, moved } = capPageItems(fit?.shown ?? placed.band, chosen);
@@ -891,7 +908,7 @@ export function BandRight({ view, fit, hidden, pane }: { view: BandView; fit: Ba
   // What stands in sight: a group is one row until it is opened.
   const pieces = menuPieces(menu), inSight = (p: Piece) => "group" in p || isRow(p.row);
   const menuRows = pieces.filter(inSight).length;
-  const tail = rare.length + 1 + (pane ? 3 : 0); // the rare items, Customize toolbar…, and a lone pane's own three rows
+  const tail = rare.length + 1 + Number(!!pane); // the rare items, Customize toolbar…, and a lone pane's View options…
   const room = Math.min(menuRows, Math.max(0, MENU_BUDGET - 1 - lead));
   const fits = !folds(lead + room, menuRows - room + tail);
   // Where More… cuts the app's menu: after its first `room` rows (a heading or separator just before the cut goes with the rest).
@@ -920,7 +937,7 @@ export function BandRight({ view, fit, hidden, pane }: { view: BandView; fit: Ba
         {tip}
       </div>
       {at && (
-        <Popover x={at.x} y={at.y} width={260} label="More" onClose={close}>
+        <Popover x={at.x} y={at.y} width={284} label="More" onClose={close}>
           {forwardInMenu && <MenuItem icon="right" onClick={() => { close(); press(view, "forward"); }}>Forward</MenuItem>}
           {reloadInMenu && <MenuItem icon={s.loading ? "x" : "refresh"} onClick={() => { close(); press(view, s.loading ? "stop" : "reload"); }}>{s.loading ? "Stop loading" : "Reload"}</MenuItem>}
           {page.length > 0 && <div class="sec-title bb-sec">This page</div>}
@@ -929,6 +946,7 @@ export function BandRight({ view, fit, hidden, pane }: { view: BandView; fit: Ba
           {items.map(itemRow)}
           {lead > 0 && head.length > 0 && <MenuSep />}
           {draw(head)}
+          <div ref={moreRoom} class="menu-more" role="none">
           {!fits && !folded && <span ref={mark} hidden />}
           {!folded && rare.map(itemRow)}
           {rest.length > 0 && rare.length > 0 && <MenuSep />}
@@ -936,21 +954,17 @@ export function BandRight({ view, fit, hidden, pane }: { view: BandView; fit: Ba
           {folded ? <MenuItem icon="more" onClick={reveal}>{MORE_LABEL}</MenuItem> : (
             <>
               <MenuSep />
-              <MenuItem icon="gear" onClick={() => { close(); setCustomize(true); }}>Customize toolbar…</MenuItem>
-              {pane && (
-                <>
-                  <MenuSep />
-                  <MenuItem icon="popout" onClick={() => { close(); popOut({ appId: pane.appId, viewId: pane.viewId, params: pane.params }); }}>Open in new window</MenuItem>
-                  <MenuItem icon="beside" onClick={() => { close(); openBeside(pane.id); }}>Open beside</MenuItem>
-                  <MenuItem icon="sliders" onClick={() => { const at0 = at; close(); setViewMenu({ x: at0?.x ?? 8, y: at0?.y ?? 52 }); }}>View options…</MenuItem>
-                </>
-              )}
+              <MenuItem icon="gear" onClick={() => { close(); setCustomize(true); }}>Customise toolbar…</MenuItem>
+              {/* Open in new window and Open beside are in that menu: here too, they were two rows for one thing. */}
+              {pane && <MenuItem icon="sliders" onClick={() => { const at0 = at; close(); setViewMenu({ x: at0?.x ?? 8, y: at0?.y ?? 52 }); }}>View options…</MenuItem>}
             </>
           )}
+          </div>
         </Popover>
       )}
       {viewMenu && pane && <PaneMenu item={pane} x={viewMenu.x} y={viewMenu.y} onClose={() => setViewMenu(null)} />}
-      {customize && <Customize view={view} fit={fit} onClose={() => setCustomize(false)} />}
+      {/* Over the whole window: drawn in the bar, the line between two panes lay across it and took its presses. */}
+      {customize && <Portal><Customize view={view} fit={fit} onClose={() => setCustomize(false)} /></Portal>}
     </>
   );
 }
@@ -965,12 +979,15 @@ function Customize({ view, fit, onClose }: { view: BandView; fit: Fit | null; on
   const all = placed?.all ?? [];
   const wanted = placed?.band.length ?? 0;
   const fits = fit ? fit.shown.length : wanted;
+  // An item moved up or down is seen to change places with the one it passed.
+  const list = useRef<HTMLUListElement>(null);
+  useListMotion(list, all.map((it) => it.id));
   return (
-    <Dialog title="Customize toolbar" sub={`Choose where each ${name} item goes: in the top bar, in the More menu, or nowhere. ${wanted > fits ? `${fits} of ${wanted} fit at this width; the rest wait in the menu.` : "Items that don't fit at a narrow width wait in the menu."}`} width={520} onClose={onClose}
+    <Dialog title="Customise toolbar" sub={`Choose where each ${name} item goes: in the top bar, in the More menu, or nowhere. ${wanted > fits ? `${fits} of ${wanted} fit at this width; the rest wait in the menu.` : "Items that don't fit at a narrow width wait in the menu."}`} width={520} onClose={onClose}
       footer={<><Button kind="ghost" disabled={!hasToolbarItemChoices(appId)} onClick={() => void resetToolbarItems(appId)}>Reset to default</Button><span style={{ flex: 1 }} /><Button kind="primary" onClick={onClose}>Done</Button></>}>
-      <ul class="bb-cust" aria-label="Items">
+      <ul ref={list} class="bb-cust" aria-label="Items">
         {all.map((it, i) => (
-          <li key={it.id} class="bb-cust-row">
+          <li key={it.id} data-flip-key={it.id} class="bb-cust-row">
             <Icon name={it.icon} size={15} />
             <span class="t">{it.name ?? it.title}{it.live === false && <span class="sub">Shown only when it is in use</span>}</span>
             <Segmented label={`${it.name ?? it.title} placement`} items={PLACE_ITEMS} value={it.placement} onChange={(p) => void placeToolbarItem(appId, it.id, p)} />

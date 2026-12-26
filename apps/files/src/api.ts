@@ -18,7 +18,7 @@ export const api = {
     includeHidden || platformKind() !== "windows" || !Array.isArray(r?.entries) ? r : { ...r, entries: r.entries.filter((e) => !isSystemClutter(e?.name ?? "", "windows")) }),
   search: (query: string, path = "") => files.call("files.search.v1", { query, path, maxDepth: 5, byteBudget: 1_000_000, folders: true }),
   read: (path: string, options?: { trackRecent?: boolean }) => files.call("files.read.v1", { path, ...options }),
-  write: (path: string, content: string, expectedRevision: string) => did(files.call("files.write.v1", { path, content, expectedRevision }), () => ({ did: "wrote", path })),
+  write: (path: string, content: string, expectedRevision: string, checkpoint = true) => did(files.call("files.write.v1", { path, content, expectedRevision, ...(checkpoint ? {} : { checkpoint }) }), () => ({ did: "wrote", path })),
   create: (path: string, content = "") => did(files.call("files.create.v1", { path, content }), () => ({ did: "wrote", path })),
   createFolder: (path: string) => did(files.call("files.folder.create.v1", { path }), () => ({ did: "wrote", path })),
   rename: (path: string, name: string) => did(files.call("files.rename.v1", { path, name }), (out) => ({ did: "moved", from: path, to: out.path })),

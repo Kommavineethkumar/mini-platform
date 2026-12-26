@@ -113,9 +113,9 @@ it("writes in a channel only under its own title, and never where somebody outsi
 it("says which one is meant when two conversations have the same title", async () => {
   const { p, general } = talks();
   const other = Object.assign(p.channel("General", ["u_asha", "u_ben"]), { scope: { kind: "org", id: "o1" } });
-  await expect(send(p, { conversation: other.id, to: "General", text: "Hi" })).rejects.toThrow(/called “General · everyone in the organization”/);
+  await expect(send(p, { conversation: other.id, to: "General", text: "Hi" })).rejects.toThrow(/called “General · everyone in the organisation”/);
   await expect(send(p, { conversation: general.id, to: "General", text: "Hi" })).rejects.toThrow(/called “General · Launch”/);
-  await expect(send(p, { conversation: other.id, to: "General · Launch", text: "Hi" })).rejects.toThrow(/everyone in the organization/);
+  await expect(send(p, { conversation: other.id, to: "General · Launch", text: "Hi" })).rejects.toThrow(/everyone in the organisation/);
   expect(p.sent).toEqual([]);
   expect(await send(p, { conversation: general.id, to: "general · launch", text: "Hi" })).toMatchObject({ sent: true, seq: 2 });
 });

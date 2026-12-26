@@ -60,7 +60,7 @@ export const readTold = (stored: unknown): number => { const { v, told } = rec(s
 /** "Jan 9", with the year when it is another one. */
 export function dayWords(due: string, now: Date): string {
   const at = new Date(`${due}T12:00`);
-  return Number.isNaN(at.getTime()) ? "" : new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", ...(at.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }) }).format(at);
+  return Number.isNaN(at.getTime()) ? "" : new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", ...(at.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }) }).format(at);
 }
 
 // ------------------------------------------------------------------ going over it together

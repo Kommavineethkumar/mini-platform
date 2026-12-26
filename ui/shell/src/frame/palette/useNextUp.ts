@@ -5,11 +5,9 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { ActionInfo, Context } from "@mini/types";
 import { api } from "../../api/client";
-import { lockedNow, presenting, shieldFromGlance } from "../../state/audience";
-import { audienceSettings } from "../../state/audienceModel";
+import { lockedNow } from "../../state/audience";
 import { EVENTS_LIST } from "../../state/crossSources";
 import { dayKey, readEvents, type Thing } from "../../state/dayGlance";
-import { screenShared } from "../../state/glanceSafeStore";
 import { isPast, nextUpOn, pickNextUp, reloadNextUp, type NextUp } from "../../state/nextUp";
 import { addDays, startOfDay } from "../../state/quickAdd";
 import type { PaletteItem } from "../../state/rank";
@@ -30,6 +28,8 @@ const ASK_AFTER_MS = 60;
 const FRESH_MS = 20_000, KEPT_MS = 10 * 60_000;
 const TICK_MS = 5_000;
 
+/** Schedule answers for a project apart from its workspace. */
+const placeOf = (workspace: string, context?: Context): string => `${workspace} ${context?.project ?? ""}`;
 let kept: { ws: string; at: number; things: Thing[] } | null = null;
 const keptFor = (ws: string, now: number) => (kept && kept.ws === ws && now - kept.at < KEPT_MS && now >= kept.at ? kept : null);
 /** Tests only. */
@@ -37,38 +37,30 @@ export const forgetNextUp = (): void => { kept = null; };
 
 export interface NextUpOptions {
   /** Nothing typed, everything looked in, unlocked. */
-  on: boolean; standalone: boolean; actions: readonly ActionInfo[]; workspace: string; context?: Context; opening: number;
+  on: boolean; /** Somebody else may see the screen (othersLook.ts). */ hide: boolean; actions: readonly ActionInfo[]; workspace: string; context?: Context; opening: number;
   /** The row selected now. */
   selected: () => string | null;
 }
 
-export function useNextUp({ on, standalone, actions, workspace, context, opening, selected }: NextUpOptions): { place: (groups: PaletteGroup[]) => PaletteGroup[] } {
-  // The floating launcher hears no change of the switch or of Presenting, so it reads both as it is shown, and waits for the answer.
-  const [seen, setSeen] = useState<{ opening: number; hide: boolean } | null>(null);
+export function useNextUp({ on, hide, actions, workspace, context, opening, selected }: NextUpOptions): { place: (groups: PaletteGroup[]) => PaletteGroup[] } {
+  // The floating launcher hears no change of the switch, so it reads it as it is shown.
   useMemo(reloadNextUp, [opening]);
-  useEffect(() => {
-    if (!standalone) return;
-    let live = true;
-    api.coreSettings().then((s) => { if (live) setSeen({ opening, hide: audienceSettings(s).presenting }); }).catch(() => {});
-    return () => { live = false; };
-  }, [standalone, opening]);
-  const hidden = lockedNow.value || presenting.value || shieldFromGlance.value || screenShared.value || (standalone && (seen?.opening !== opening || seen.hide));
-  const show = nextUpOn.value && !hidden, went = wentOff.value;
+  const show = nextUpOn.value && !lockedNow.value && !hide, went = wentOff.value;
   const appId = actions.find((a) => a.id === EVENTS_LIST && a.sideEffect === "none")?.appId;
 
   const [now, setNow] = useState(Date.now);
   const [answer, setAnswer] = useState(0);
-  const key = `${workspace} ${opening}`;
+  const place = placeOf(workspace, context), key = `${place} ${opening}`;
   useEffect(() => { if (lockedNow.value) kept = null; }, [lockedNow.value]);
   useEffect(() => {
-    if (!on || !show || !appId || Date.now() - (keptFor(workspace, Date.now())?.at ?? 0) < FRESH_MS) return;
+    if (!on || !show || !appId || Date.now() - (keptFor(place, Date.now())?.at ?? 0) < FRESH_MS) return;
     let live = true;
     const t = setTimeout(() => {
       const at = Date.now(), today = startOfDay(at);
       api.invoke({ action: EVENTS_LIST, input: { from: dayKey(today), to: dayKey(addDays(today, 1)), limit: 100 }, ...(context ? { context } : {}) }).then((r) => {
         if (!live || r.status !== "ok") return;
         const things = readEvents(r.output, appId, today, at).things.map((x) => (x.hit && context ? { ...x, hit: { ...x.hit, workspace } } : x));
-        kept = { ws: workspace, at, things };
+        kept = { ws: place, at, things };
         setAnswer((n) => n + 1);
       }).catch(() => { /* no row, as on most days */ });
     }, ASK_AFTER_MS);
@@ -76,7 +68,7 @@ export function useNextUp({ on, standalone, actions, workspace, context, opening
   }, [on, show, appId, key]);
 
   // What was picked stays for this opening, and where: only its words move with the clock.
-  const pick = useMemo((): NextUp | null => { const t = Date.now(); return on && show ? pickNextUp(keptFor(workspace, t)?.things ?? [], went, t) : null; }, [on, show, went, key, answer]);
+  const pick = useMemo((): NextUp | null => { const t = Date.now(); return on && show ? pickNextUp(keptFor(place, t)?.things ?? [], went, t) : null; }, [on, show, went, key, answer]);
   const stood = useRef<{ key: string; after: string | null; had: boolean }>({ key: "", after: null, had: false });
   if (stood.current.key !== key) stood.current = { key, after: null, had: !!pick };
   // Late: under the group of the row that is selected as it comes.

@@ -178,12 +178,12 @@ it("asks about unsaved edits before their file is put back, and says they are no
   await press(buttonIn(sheet(), "Put back 2 items")); await settle();
   expect(sheet()).toBeNull();
   expect(text("Trip/plan.md")).toBe("one\nTWO\n");
-  await press(buttonIn(modal("Discard unsaved changes?"), "Keep editing")); await settle();
+  await press(buttonIn(modal("Save your changes?"), "Keep editing")); await settle();
   expect(text("Trip/plan.md")).toBe("one\nTWO\n");
   expect(root.querySelector("textarea")?.value).toContain("mine");
   await open();
   await press(buttonIn(sheet(), "Put back 2 items")); await settle();
-  await press(buttonIn(modal("Discard unsaved changes?"), "Discard changes")); await settle(); await settle();
+  await press(buttonIn(modal("Save your changes?"), "Discard changes")); await settle(); await settle();
   expect(text("Trip/plan.md")).toBe("one\ntwo\n");
   // The open file shows what is on disk now.
   expect(root.querySelector(".preview-content")?.textContent).toContain("two");

@@ -6,6 +6,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { App } from "../src/App";
+import { WORKSPACE } from "../src/policy";
 
 const fx = vi.hoisted(() => ({
   listeners: new Map<string, Set<(data: never) => void>>(), params: {} as Record<string, unknown>, opened: [] as unknown[],
@@ -19,7 +20,7 @@ vi.mock("@mini/sdk", () => ({
     handle: () => () => {}, ui: { setTitle: () => {}, toast: () => {}, openView: (v: unknown) => { fx.opened.push(v); } }, intents: { initial: () => null },
     typed: () => ({ call: async (id: string) => (id === "reader.library.list.v1" ? { documents: fx.library } : id === "reader.prefs.get.v1" ? { prefs: { view: "page" } } : {}) }),
     fs: {
-      list: async (p: string) => { fx.listed.push(p); return p === "${workspace}" ? [{ name: "lease.pdf", kind: "file", size: 4, mtime: 1 }] : []; },
+      list: async (p: string) => { fx.listed.push(p); return p === WORKSPACE ? [{ name: "lease.pdf", kind: "file", size: 4, mtime: 1 }] : []; },
       stat: async () => ({ kind: "file", size: 4, mtime: 1 }), read: async () => Buffer.from("%PDF").toString("base64"),
     },
     kv: { get: async () => undefined, set: async () => {} },

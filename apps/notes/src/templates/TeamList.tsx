@@ -47,7 +47,7 @@ export function TeamList({ team, busy, did, run, say, naming, setNaming, stop, f
                       <Button size="sm" kind="primary" disabled={fixed || taken || !naming.name.trim()} onClick={rename}>Rename</Button>
                     </div>
                   ) : <>
-                    <span class="tpl-name"><b title={t.name}>{t.name}</b><span title={blanks}>Shared by {sharer(t, team.me)}{blanks && ` · ${blanks}`}</span></span>
+                    <span class="tpl-name"><b title={t.name}>{t.name}</b><span title={`Shared by ${sharer(t, team.me)}${blanks && ` · To fill in: ${blanks}`}`}>Shared by {sharer(t, team.me)}{blanks && ` · To fill in: ${blanks}`}</span></span>
                     <Button size="sm" label={`Copy ${t.name} to your own templates`} title="Copy to your own templates" disabled={busy} onClick={() => copy(t)}>Copy</Button>
                     {team.canWrite && <IconButton icon="edit" label={`Rename ${t.name}`} disabled={fixed} onClick={() => { setNaming({ id: t.id, was: t.name, name: t.name }); focus(".tpl-rename input"); }} />}
                     {team.canWrite && <IconButton icon="trash" label={`Remove ${t.name} for everyone`} disabled={fixed} onClick={() => remove(t)} />}

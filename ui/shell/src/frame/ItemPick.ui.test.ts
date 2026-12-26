@@ -98,8 +98,12 @@ it("is searched and worked with the keyboard, and answers null when it is closed
   expect(box()?.getAttribute("aria-activedescendant")).toBe(rows()[1]?.id);
   key("Enter");
   expect(h.sent).toEqual([{ to: "n", type: "shared.picked", re: "a1", item: { link: link("b"), title: "Launch budget", app: "Canvas" } }]);
-  h.sent = []; await ask(from, "a2"); type("zz"); key("Enter");
-  expect(document.querySelector('[role="status"]')?.textContent).toBe("No item has that name.");
+  h.sent = []; await ask(from, "a2");
+  expect(document.querySelector('[role="status"]')?.textContent).toBe("");
+  type("zz"); key("Enter");
+  expect(document.querySelector(".cp-said")?.textContent).toBe("No item has that name.");
+  // Said once the typing has stopped, by a line that was there before it had words: one that comes with them is often not read.
+  await vi.waitFor(() => expect(document.querySelector('[role="status"]')?.textContent).toBe("No item has that name."), { timeout: 2000 });
   expect(h.sent).toEqual([]);
   key("Escape");
   expect(h.sent).toEqual([{ to: "n", type: "shared.picked", re: "a2", item: null }]);

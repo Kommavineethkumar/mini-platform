@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { Store, type Kv } from "../src/store";
+import { READ_AGAIN_MS, Store, type Kv } from "../src/store";
 import { DOC_KEY } from "../src/core/doc";
 import { INBOX_KEY, INBOX_PREFIX, queueSpec } from "../src/core/inbox";
 import type { HostApi } from "../src/client";
@@ -19,7 +19,7 @@ function fakeHost(over: Partial<HostApi> = {}, decls: WidgetDecl[] = []): HostAp
     async widgets() { return { decls, source: "widgets" }; },
     async actions() { return []; },
     async invokeRead(action) { calls.push(action); return { kind: "metric", value: 7, title: action }; },
-    async invokePerson(action) { calls.push("person:" + action); return {}; },
+    async invokePerson(action) { calls.push(`person:${action}`); return {}; },
     async activity() { return []; },
     async requests() { return { ok: false, reason: "forbidden", message: "no" }; },
     async summary() { return { count: 0, apps: [], sessions: null, source: "actions" }; },
@@ -33,7 +33,52 @@ function fakeHost(over: Partial<HostApi> = {}, decls: WidgetDecl[] = []): HostAp
 }
 
 const tick = () => new Promise((r) => setTimeout(r, 0));
-const manual = () => { const timers: { fn: () => void; at: number }[] = []; let t = 1_000_000; return { now: () => t, setTimer: (fn: () => void, ms: number) => { const h = { fn, at: t + ms }; timers.push(h); return h; }, clearTimer: (h: unknown) => { const i = timers.indexOf(h as never); if (i >= 0) timers.splice(i, 1); }, timers }; };
+const manual = () => { const timers: { fn: () => void; at: number }[] = []; const t = 1_000_000; return { now: () => t, setTimer: (fn: () => void, ms: number) => { const h = { fn, at: t + ms }; timers.push(h); return h; }, clearTimer: (h: unknown) => { const i = timers.indexOf(h as never); if (i >= 0) timers.splice(i, 1); }, timers }; };
+
+describe("a stored dashboard that cannot be read", () => {
+  for (const [what, there] of [["a newer shape", { v: 2, boards: [{ widgets: ["mine"] }] }], ["cut short", '{"v":1,"items":[{"id"']] as const) it(`is not written over by the usual one, nor by a change to that (${what}), until the person resets it`, async () => {
+    const kv = memoryKv({ [DOC_KEY]: there, [`${INBOX_PREFIX}w_1`]: { ...queueSpec([], { title: "Sales", kind: "metric" } as never).entry, id: "w_1" } });
+    const s = new Store({ host: fakeHost(), kv, saveDelayMs: 60_000, clock: manual() });
+    await s.load(); await s.flush();
+    expect(kv.data.get(DOC_KEY)).toEqual(there);
+    expect(s.doc.value?.items.length).toBeGreaterThan(0);
+    expect(s.toastText.value).toContain("could not be read");
+    s.rename(s.doc.value?.items[0]?.id ?? "", "Renamed"); await s.flush();
+    expect(kv.data.get(DOC_KEY)).toEqual(there);
+    expect(kv.data.has(`${INBOX_PREFIX}w_1`)).toBe(true);
+    s.resetToDefault(); await s.flush();
+    expect(kv.data.get(DOC_KEY)).toMatchObject({ v: 1 });
+    s.dispose();
+  });
+});
+
+describe("a tile this Dashboard does not know", () => {
+  const own = (id: string) => ({ id, ref: { t: "app", app: "a", widget: "w" }, size: "m" });
+  const newer = { id: "map", ref: { t: "canvas", board: "trip" }, size: "l", title: "My map" };
+  const chart = { id: "c1", ref: { t: "custom", id: "c_1" }, size: "m" }, recipe = { title: "Sales by week", source: { action: "x.v1" }, template: "gauge", dial: { max: 90 } };
+  const stored = { v: 1, items: [newer, own("one"), chart, own("two")], customs: { c_1: recipe }, edited: true, seeded: [] };
+  it("stays in what is stored when the others are moved, taken off, undone or begun again", async () => {
+    const kv = memoryKv({ [DOC_KEY]: stored }), s = new Store({ host: fakeHost({}, [decl("a", "w", "W")]), kv, saveDelayMs: 60_000, clock: manual() });
+    const there = () => kv.data.get(DOC_KEY) as { items: { id: string }[]; customs: Record<string, unknown> };
+    await s.load();
+    expect(s.doc.value?.items.map((i) => i.id)).toEqual(["one", "two"]);
+    s.remove("one"); await s.flush();
+    expect(there().items).toEqual([expect.objectContaining({ id: "two" }), newer, chart]);
+    expect(there().customs).toEqual({ c_1: recipe });
+    s.resetToDefault(); await s.flush();
+    expect(there().items.slice(-2)).toEqual([newer, chart]);
+    s.dispose();
+  });
+  it("stays also when another view added it while this one was open", async () => {
+    const kv = memoryKv({ [DOC_KEY]: { ...stored, items: [own("one"), own("two")], customs: {} } }), s = new Store({ host: fakeHost({}, [decl("a", "w", "W")]), kv, saveDelayMs: 60_000, clock: manual() });
+    await s.load();
+    kv.data.set(DOC_KEY, { ...stored, items: [own("one"), own("two"), newer], customs: {} });
+    await s.adopt();
+    s.remove("one"); await s.flush();
+    expect((kv.data.get(DOC_KEY) as { items: unknown[] }).items).toEqual([expect.objectContaining({ id: "two" }), newer]);
+    s.dispose();
+  });
+});
 
 describe("Store", () => {
   it("does not write an in-flight save into a newly active workspace", async () => {
@@ -318,6 +363,24 @@ describe("Store", () => {
     expect(await s.runAction(inst.id, { id: "notes.done.v1", input: { id: 1 }, label: "Done" })).toBe(true);
     expect(host.calls).toContain("person:notes.done.v1");
     s.dispose();
+  });
+
+  it("a press reads the tile once more a moment later, since Mini may first answer with the old list", async () => {
+    // Mini as it is: what was read just before is what a second look within the second gets.
+    let list = "Buy milk", mini = "Buy milk", quick = false;
+    const host = fakeHost({ async invokeRead() { if (!quick) mini = list; return { kind: "list", items: [{ id: "1", title: mini }] }; }, async invokePerson() { list = "Water the plants"; quick = true; return {}; } }, [decl("dev.mini.notes", "pinned", "Pinned notes")]);
+    const clock = manual(), s = new Store({ host, kv: memoryKv(), saveDelayMs: 0, clock });
+    await s.load(); await tick(); await tick();
+    const id = s.doc.value?.items.find((i) => i.ref.t === "app")?.id ?? "", shown = () => JSON.stringify(s.state(id).value.data);
+    await s.runAction(id, { id: "notes.create.v1", label: "Add" }); await tick(); await tick();
+    expect(shown()).toContain("Buy milk");
+    quick = false;
+    const later = clock.timers.filter((t) => t.at === clock.now() + READ_AGAIN_MS);
+    expect(later).toHaveLength(1);
+    clock.clearTimer(later[0]); later[0]?.fn(); await tick(); await tick();
+    expect(shown()).toContain("Water the plants");
+    s.dispose();
+    expect(clock.timers).toHaveLength(0);
   });
 
   it("offers Undo when the action answers with one of the same app, and only then", async () => {

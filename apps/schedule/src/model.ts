@@ -416,7 +416,17 @@ export function dayNear(e: ScheduleEvent, at: number, within: number): string | 
 export function shiftSeries(series: ScheduleEvent, from: Span, to: Span): ScheduleEvent {
   if ((series.repeat ?? "none") === "none") return { ...series, start: to.start, end: to.end };
   const dayShift = ignoresDayChange(series) ? 0 : daysBetween(from.start, to.start);
-  const day = addDays(startOfDay(series.start), dayShift);
+  let day = addDays(startOfDay(series.start), dayShift);
+  // Months differ in length, so the same number of days on from the first time can miss the day this one went to: moved from the
+  // 29th, where a series on the 31st stands in a short month, to the 28th, it is on the 28th.
+  if (series.repeat === "monthly" || series.repeat === "yearly") {
+    const k = indexOfDay(series, startOfDay(from.start)), went = new Date(startOfDay(to.start)), was = new Date(from.start), first = new Date(series.start);
+    if (k !== null && nthDay({ ...series, start: day }, k) !== went.getTime()) {
+      const months = (went.getFullYear() - was.getFullYear()) * 12 + went.getMonth() - was.getMonth();
+      const there = new Date(first.getFullYear(), first.getMonth() + months, went.getDate());
+      if (there.getDate() === went.getDate()) day = there.getTime();
+    }
+  }
   const start = atMinute(day, minuteOfDay(series.start) + minuteOfDay(to.start) - minuteOfDay(from.start));
   const end = atMinute(addDays(day, daysBetween(to.start, to.end)), minuteOfDay(to.end));
   const shifted = (key: string) => dayKey(addDays(dayFromKey(key) ?? startOfDay(series.start), dayShift));

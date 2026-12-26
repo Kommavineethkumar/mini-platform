@@ -22,6 +22,9 @@ interface Ready extends Rows { board: BoardNow; /** What a decision's task gets 
 const once = (go: () => void) => (e: MouseEvent) => { if (e.detail < 2) go(); };
 const STOP_AFTER_MS = 500;
 
+/** As wide as its words need at the text size the person chose, and never past the row. */
+const wide = (px: number) => `min(100%, calc(${px}px * var(--text-scale, 1)))`;
+
 export interface BoardSheetProps {
   noteId: string; text: string; createdAt?: number | undefined; updatedAt?: number | undefined; at: Context | undefined; personal: boolean; me: string | null; readOnly: boolean; deps: BoardDeps;
   /** The place the sheet was opened in is still the one shown. */
@@ -65,7 +68,7 @@ export function BoardSheet(p: BoardSheetProps) {
       const sent = await settleOpen(p.deps, p.noteId, before, now_.tasks);
       if (!mine()) return;
       seen.current = new Set(sent.map((s) => s.key));
-      const next = rowsOf(now.current.text, now_, sent, { me: p.me, today });
+      const next = rowsOf(now.current.text, now_, sent, { me: p.me, today, made: p.createdAt ? dayOf(new Date(p.createdAt)) : undefined });
       const day = decidedDay(now.current.text, { id: p.noteId, createdAt: p.createdAt, updatedAt: p.updatedAt }, meetings, today);
       setReady((was) => ({ ...next, board: now_, decided: decidedWords(day, p.personal ? from : null, today), rows: keepEdits(was?.rows, next.rows) }));
       // What was added here stays where it was pressed; the rest is as Board and the note say now.
@@ -213,11 +216,11 @@ function Offer({ row: r, went, people, me, busy, dated, onDate, edit, onOpen }: 
         <input class="inp" aria-label="Task title" title={r.title.length > 50 ? r.title : undefined} value={r.title} maxLength={TITLE_MAX} readOnly={busy} aria-invalid={r.on && !r.title.trim() ? true : undefined}
           onInput={(e) => { const title = e.currentTarget.value; edit((x) => ({ ...x, title })); }} />
         {r.on && !r.decision && <div class="nb-parts">
-          {people.length > 0 && <Select ariaLabel={`Who “${r.title}” is for`} width={190} value={r.who ?? ""} disabled={busy}
+          {people.length > 0 && <Select ariaLabel={`Who “${r.title}” is for`} width={wide(190)} value={r.who ?? ""} disabled={busy}
             options={[{ value: "", label: "No one yet" }, ...people.map((q) => ({ value: q.id, label: q.id === me ? `${q.name} (you)` : q.name }))]}
             onChange={(v) => edit((x) => ({ ...x, who: v || null, title: titleWith(x.read, x.title, x.who, v || null) }))} />}
           {!people.length && r.who && <span class="nb-hint">For you</span>}
-          {dated ? <DateField ariaLabel={`Due date of “${r.title}”`} width={170} value={r.due ?? ""} disabled={busy} onInput={(v) => edit((x) => ({ ...x, due: /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null }))} />
+          {dated ? <DateField ariaLabel={`Due date of “${r.title}”`} width={wide(170)} value={r.due ?? ""} disabled={busy} onInput={(v) => edit((x) => ({ ...x, due: /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null }))} />
             : <Button size="sm" kind="ghost" icon="cal" disabled={busy} onClick={() => { onDate(); setTimeout(() => box.current?.querySelector<HTMLElement>('input[type="date"]')?.focus(), 0); }}>Add a date</Button>}
         </div>}
         {went?.is === "failed" ? <p class="nb-hint nb-why" role="alert">Not added. {went.why}</p>

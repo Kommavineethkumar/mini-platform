@@ -17,7 +17,7 @@ const count = (n: number, one: string): string => `${n.toLocaleString("en-US")} 
 /** Why the file was not saved, for a person. */
 function failure(e: unknown): string {
   const code = (e as { code?: unknown } | null)?.code, said = String((e as { message?: unknown } | null)?.message ?? "");
-  if (/no folder/i.test(said)) return "This workspace has no folder yet. Set one in Settings › Workspaces, or copy the table instead.";
+  if (/no folder/i.test(said)) return "This workspace has no folder yet. Set one in Settings › Accounts › Workspaces, or copy the table instead.";
   if (code === "capability_not_granted" || code === "capability_not_declared") return "Terminal may not save files here. You can allow it on Terminal's page in the Library, or copy the table instead.";
   if (code === "request_denied" || code === "denied_by_rule") return "The file was not saved, because the request was declined.";
   return "Couldn't save the file. Try again, or copy the table instead.";

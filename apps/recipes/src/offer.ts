@@ -5,8 +5,10 @@
 import { type Recipe, type RoutineCreateInput, type ScheduleForm, allowed, hasSchedule, resolveInputs, scheduleDays, scheduleFromArgs, validateSchedule } from "./core";
 import { CALENDAR_KINDS, isCalendarKind } from "./calendar";
 import { PAGE_EVENT, fillFor, isAppEvent, knownEvent, startsItself, suggestedFill } from "./events";
+import type { RecordStart } from "./recordStart";
 import type { AfterRef } from "./chainWords";
 import { type WatchRef, readWatch } from "./pageChange";
+import { tickedIn, unticked } from "./pageWords";
 import { promiseOf } from "./gallery";
 import { scheduleWords, startWords } from "./routineWords";
 
@@ -33,7 +35,9 @@ export function whenArgs(f: ScheduleForm): OfferWhen {
 }
 
 /** What the new-routine sheet starts with, before the person changes or saves it. */
-export interface RoutineStart { label?: string; schedule?: ScheduleForm; event?: string; eventInputs?: Record<string, string>; /** With a page change: which of the pages the person watches. */ watch?: WatchRef; /** The recipe to run after, from "Then do…" here; never from a link. */ after?: AfterRef; /** Open the routine that does this already, if there is one (onlyOne.ts). */ onlyOne?: true }
+export interface RoutineStart {
+  /** What it waits for in an app the person made. Only Recipes itself fills this in (madeIdeas.ts), never a link. */
+  record?: RecordStart; label?: string; schedule?: ScheduleForm; event?: string; eventInputs?: Record<string, string>; /** With a page change: which of the pages the person watches. */ watch?: WatchRef; /** The recipe to run after, from "Then do…" here; never from a link. */ after?: AfterRef; /** Open the routine that does this already, if there is one (onlyOne.ts). */ onlyOne?: true }
 
 const KINDS: readonly ScheduleForm["kind"][] = ["minutes", "hours", "daily", "weekdays", "days", "cron", ...CALENDAR_KINDS];
 function scheduleOf(v: unknown): ScheduleForm | undefined {
@@ -50,7 +54,8 @@ export function readRoutineStart(raw: unknown): RoutineStart | undefined {
   const o = rec(raw), label = line(o.label, LABEL_MAX), schedule = scheduleOf(o.schedule);
   const event = typeof o.event === "string" && isAppEvent(o.event) ? o.event : undefined;
   const watch = event === PAGE_EVENT ? readWatch(o.watch) : undefined;
-  const fill = Object.fromEntries(Object.entries(rec(o.eventInputs)).filter((e): e is [string, string] => typeof e[1] === "string"));
+  // Whether a recipe may use what a page says is ticked in the sheet: a link cannot do that for the person.
+  const fill = unticked(event, Object.fromEntries(Object.entries(rec(o.eventInputs)).filter((e): e is [string, string] => typeof e[1] === "string")));
   return { ...(label ? { label } : {}), ...(schedule ? { schedule } : {}), ...(event ? { event, eventInputs: fill } : {}), ...(watch ? { watch } : {}), ...(o.onlyOne === true ? { onlyOne: true } : {}) };
 }
 
@@ -91,7 +96,8 @@ export function offerRecipe(recipe: Recipe, input: OfferInput): OfferOutput {
   const args = input as unknown as Record<string, unknown>;
   if (event && hasSchedule(args)) throw new Error("Give a schedule or triggerOnEvent, not both. The person can add the other one themselves.");
   const schedule = hasSchedule(args) ? scheduleFromArgs(args) : undefined;
-  const eventInputs = event ? { ...suggestedFill(event, recipe.inputs, readInputs(input.inputs) ?? {}), ...fillFor(event, recipe.inputs, input.eventInputs) } : {};
+  const eventInputs = event ? { ...suggestedFill(event, recipe.inputs, readInputs(input.inputs) ?? {}), ...unticked(event, fillFor(event, recipe.inputs, input.eventInputs)) } : {};
+  for (const name of Object.keys(tickedIn(event, fillFor(event, recipe.inputs, input.eventInputs)))) leftOut.push(`${line(name, 40)}: only the person can let a recipe use what a web page says. They tick it in the sheet that opens.`);
 
   const given = readInputs(input.inputs) ?? {}, inputs: Record<string, string> = {};
   for (const name of Object.keys(given)) if (!recipe.inputs.some((i) => i.name === name)) leftOut.push(`${line(name, 40)}: this recipe does not ask for it.`);

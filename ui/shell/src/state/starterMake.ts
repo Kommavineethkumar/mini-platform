@@ -128,7 +128,7 @@ export async function makeStarter(scope: CollabScope, set: Pick<StarterSet, "id"
   }
   // The first note is where the work starts: on the shelf for everyone. A full shelf stops nothing.
   const first = made.rooms.find((r) => r.kind === "note");
-  if (first && (await keepQuietly(scope, { appId: ROOMS.note.app, viewId: "main", key: first.id, title: first.title }))) made.shelf = first.id;
+  if (first && (await keepQuietly(scope, { appId: ROOMS.note.app, viewId: "main", key: first.id, title: first.title })) === "put") made.shelf = first.id;
   rememberMade(made);
   settle(made.place || null);
   return made;
@@ -214,7 +214,7 @@ export async function takeBack(scope: CollabScope, made: Made): Promise<TakenBac
   // A link stays only between two things that both stay.
   const notesKept = made.rooms.some((r) => r.kind === "note" && kept.has(r.id));
   await drop("link", made.rooms.filter((r) => r.kind === "link" && seqNow(r) !== null && !(kept.has(r.task ?? "") && (r.to === "note" ? notesKept : kept.has("board")))));
-  if (made.shelf && !kept.has(made.shelf)) await dropQuietly(scope, { appId: ROOMS.note.app, key: made.shelf });
+  if (made.shelf && !kept.has(made.shelf)) await dropQuietly(scope, { appId: ROOMS.note.app, key: made.shelf }).catch(() => false);
   // Somebody who has ticked a step is walking the list, so it stays.
   const walked = core.some((e) => e.seq > (made.lists?.find((l) => l.id === LIST_ID)?.seq ?? 0) && e.id === doneId(e.by) && !!parseDone(e)?.done.length);
   for (const l of made.lists ?? []) {

@@ -1018,7 +1018,7 @@ async fn start(
 ) -> MiniResult<Value> {
     let id = service_id(args)?;
     if svcs.state.get().and_then(Weak::upgrade).is_some_and(|st| crate::background::paused(&st)) {
-        return Err(MiniError::new(ErrorCode::Conflict, "Background work is paused. Resume it from Mini's icon menu or in Settings > General > Background, then start the service.").with_detail(json!({ "reason": "background_paused" })));
+        return Err(MiniError::new(ErrorCode::Conflict, "Background work is paused. Resume it from Mini's icon menu or in Settings › General › Background, then start the service.").with_detail(json!({ "reason": "background_paused" })));
     }
     let command = args.get("command").and_then(Value::as_str).ok_or_else(|| MiniError::invalid("`command` is required"))?;
     let allowed = allowlist(constraints);

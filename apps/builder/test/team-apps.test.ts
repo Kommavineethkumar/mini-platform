@@ -1,5 +1,6 @@
 // Apps shown to the team while they are being made: what goes into the rooms, what is taken from them, and whose word counts for what.
 import { describe, expect, it, vi } from "vitest";
+import { faceOf } from "../src/core/appIcon";
 import type { AppHeader } from "../src/core/app/format";
 import { commit, snapshotSha, undo, withApp } from "../src/core/app/history";
 import { draftOf } from "../src/core/blueprints";
@@ -66,6 +67,14 @@ describe("apps shown to the team", () => {
     expect(ben.list()).toHaveLength(1); expect(ben.list()[0].number).toBe(4);
     expect(team.of("team-app-0f0f-aa").size).toBe(1);
     expect((await ben.page(ben.list()[0])).html).toContain("<h1>New</h1>");
+  });
+  it("keeps a person's own name beside You, for their picture", async () => {
+    const { asha, ben } = await two();
+    await asha.show(app());
+    await ben.say(ben.list()[0], "Bigger title");
+    const key = ben.list()[0].key;
+    expect([asha.list()[0].by, asha.list()[0].face, ben.list()[0].by, ben.list()[0].face]).toEqual(["You", "Asha", "Asha", undefined]);
+    expect([ben.comments(key)[0].by, ben.comments(key)[0].face, asha.comments(key)[0].by, asha.comments(key)[0].face]).toEqual(["You", "Ben", "Ben", undefined]);
   });
   it("says what is new in a version, as the maker wrote it, and drops it with the next one", async () => {
     const { asha, ben } = await two();
@@ -222,6 +231,17 @@ describe("a version suggested for a teammate's app", () => {
     await t.ben.show({ projectId: "ben-1", name: "Habits", about: "", number: 2, question: whatChanged(changed.app), page: { header: HEADER, html: HTML("<h1>Better</h1>") }, of: baseOf(changed) });
     return { ...t, from, changed };
   }
+  it("a copy has the maker's icon, and its colour goes along when the person gives the app another", async () => {
+    const coloured = (hex: string) => ({ header: { ...HEADER, icon: "bell" }, html: HTML("<h1>Habits</h1>").replace("</head>", `<style>:root{--accent:${hex}}</style></head>`) });
+    const from = { name: "Habits", key: "k", number: 1, version: "v", by: "Asha", mine: false, about: "" };
+    const plain = await teamCopy({ ...draftOf("focus"), projectId: "ben-1" }, { ...from, mark: { glyph: "bell", colour: "#0d7c74" } }, coloured("#0d7c74"));
+    expect(faceOf(plain)).toMatchObject({ glyph: "bell", colour: "#0d7c74" });
+    const violet = withApp(plain, await commit(plain.app, { ...coloured("#6d5efc"), ask: "Violet", status: "done" }));
+    expect(faceOf(violet).colour).toBe("#6d5efc");
+    // What the maker chose for the icon alone is not in the page, so the copy keeps that.
+    const chosen = await teamCopy({ ...draftOf("focus"), projectId: "ben-1" }, { ...from, mark: { glyph: "star", colour: "#112233" } }, coloured("#0d7c74"));
+    expect(faceOf(chosen)).toMatchObject({ glyph: "star", colour: "#112233" });
+  });
   it("knows where a copy came from, also after it was stored, and whom it can be suggested to", async () => {
     const { ben, asha, from, changed } = await suggested();
     expect(changed.fromTeam).toEqual({ app: from.key, number: 3, version: from.version });
@@ -311,5 +331,8 @@ describe("a version suggested for a teammate's app", () => {
     expect(whatChanged(a)).toBe(""); expect(whatChanged(undefined)).toBe("");
     for (const ask of ["x".repeat(150), "Bigger title.", "Blue\nbuttons"]) a = await commit(a, { html: HTML(ask), ask, status: "done" });
     expect(whatChanged(a)).toBe("Bigger title; Blue buttons");
+    // What Builder worded itself reads as what is in the app now, also to somebody else.
+    for (const ask of ["Change “Done” to “Finished”", "Add what Ben changed to my version.", "Change the colour to blue"]) a = await commit(a, { html: HTML(ask), ask, status: "done" });
+    expect(whatChanged(a)).toBe("Bigger title; Blue buttons; “Done” is now “Finished”; What Ben changed; Change the colour to blue");
   });
 });

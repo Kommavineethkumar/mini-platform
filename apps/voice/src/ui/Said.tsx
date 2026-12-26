@@ -6,10 +6,10 @@ import { ANSWER_MOST, type Answer } from "../core/teamHandoff";
 import { MESSAGE_MOST, MESSAGES_KEEP, shortOf, TO_MOST, type TeamMessage } from "../core/teamSay";
 import { Answers, count, FEW, LATER, problem, Removed, StatusLine, TakeAway, WAITING, Written } from "./Handoffs";
 import { Group } from "./DebriefParts";
-import { useKeepFocus } from "./keepFocus";
+import { useKeepFocus } from "@mini/kit/src/keepFocus";
 import { ListenButton, ListenNotes, notesWithNews } from "./Listening";
 import { SpeakBox } from "./SpeakBox";
-import { tell } from "./tell";
+import { tell, tookBack } from "./tell";
 import { HandOver, useHandOver, WhoFor } from "./WhoFor";
 import type { SaidView } from "./useSaid";
 
@@ -155,7 +155,7 @@ export function MessagePage({ v, at, message: m, hand, overDraft, onBack }: { v:
           <p class="sub">{m.forMe ? "For you, and everyone here can read it" : m.to ? <>For <bdi>{m.to}</bdi>, and everyone here can read it</> : "For everyone"} · {m.waiting ? WAITING : <span class="num" title={new Date(m.at).toLocaleString()}>{ago(m.at)}</span>}</p>
         </header>
         <p class="ho-text say-words" dir="auto">{m.text}</p>
-        {handOver && <div class="ho-acts"><HandOver names={[m.to]} onClick={handOver} /><span class="sub">They get a notification.</span></div>}
+        {handOver && <div class="ho-acts"><HandOver names={[m.to]} onClick={handOver} /></div>}
         {v.listen.can && <div class="ho-acts"><ListenButton listen={v.listen} id={m.key} name={nameOf(m)} /></div>}
         <ListenNotes listen={v.listen} />
         {(m.answers.length > 0 || v.canWrite) && (
@@ -175,7 +175,7 @@ export function MessagePage({ v, at, message: m, hand, overDraft, onBack }: { v:
         )}
         {m.mine && v.canWrite && <div class="ho-foot" data-flip-key="foot"><Button kind="ghost" onClick={() => setTaking(true)}>Take back</Button></div>}
       </article>
-      {taking && <TakeAway title="Take your message back?" keep="Keep it" go="Take it back" onClose={() => setTaking(false)} run={() => team.takeBack(m.key)} onDone={() => onBack(team.status() === "offline" ? "Your message is taken back when you are back online." : "You took your message back.")}>It goes away for everyone in {team.name}, with its answers.</TakeAway>}
+      {taking && <TakeAway title="Take your message back?" keep="Keep it" go="Take it back" onClose={() => setTaking(false)} run={async () => { await team.takeBack(m.key); tookBack(m.key); }} onDone={() => onBack(team.status() === "offline" ? "Your message is taken back when you are back online." : "You took your message back.")}>It goes away for everyone in {team.name}, with its answers.</TakeAway>}
     </div>
   );
 }

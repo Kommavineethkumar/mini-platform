@@ -41,7 +41,7 @@ describe("the cards on the desk", () => {
     const loose = deskCards(rooms, null, screen);
     expect(loose.map((c) => [c.id, c.onScreen, c.screen])).toEqual([[SCREEN_ID, true, true], ["rm_write", false, false], ["rm_run", false, false]]);
     // A current id that no longer names a room counts as Loose.
-    expect(deskCards(rooms, "rm_gone", screen)[0]!.screen).toBe(true);
+    expect(deskCards(rooms, "rm_gone", screen)[0].screen).toBe(true);
   });
 
   it("says each card and pane in words", () => {

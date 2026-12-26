@@ -53,6 +53,9 @@ const part = (i = 0) => must(must(kim.page(id)).snippets[i], "a snippet");
 const kimAnswers = async (a: Answer | undefined) => { const s = part(); const said = await kim.answer(id, s.id, withAnswer(s.source, a), s.source); await settle(); return said; };
 const kept = () => readQuestion(part().source)?.answer;
 
+const change = async () => { await click(must(must(current).qa(".sf-snip")[0]).querySelector<HTMLElement>('button[aria-label="More"]')); await settle(); await click(menuItem("Change the question…")); await settle(); };
+const pick = async (want: string) => { await click(must([...must(dialog()).querySelectorAll<HTMLElement>('[role="radio"]')].find((r) => r.textContent === want))); await settle(); };
+
 describe("a question on a shared page", () => {
   it("is asked in a dialog that sends nothing before the press, and refuses a name that means something here", async () => {
     const ui = await open();
@@ -217,6 +220,129 @@ describe("a question on a shared page", () => {
     await press("Run page");
     expect(result()).toContain("14");
     expect(kept()).toBe(1500);
+  });
+
+  it("is changed in the same dialog, which says what that does to the answer and to scripts, and undone", async () => {
+    await kimAnswers(1500);
+    const ui = await open(), was = part().source;
+    await change();
+    const d = must(dialog()), inputs = () => [...d.querySelectorAll<HTMLInputElement>("input")];
+    expect(d.textContent).toContain("Change the question");
+    expect(inputs().map((x) => x.value)).toEqual(["Budget for May", "budget"]);
+    expect(button("Save the question", d)?.disabled).toBe(true);
+    // Its own name is no other question's, and the name does not follow the words any more.
+    await type(inputs()[0], "Budget for June");
+    expect(inputs()[1]?.value).toBe("budget");
+    expect(d.textContent).not.toMatch(/Saving (takes|does)/);
+    await type(inputs()[1], "june");
+    expect(d.textContent).toContain("1 snippet on this page reads the answer as budget. Saving does not change it, so write june there afterwards.");
+    await pick("One of a few"); await type(d.querySelector("textarea"), "Low\nHigh");
+    expect(d.textContent).toContain("The answer there now, 1,500, does not fit this question any more. Saving takes it off.");
+    expect(part().source).toBe(was);
+    await press("Save the question", d);
+    expect(dialog()).toBeNull();
+    expect(part().source).toBe("```moldscript question\nask: Budget for June\nname: june\nkind: choice\nchoice: Low\nchoice: High\n```");
+    expect(must(kim.page(id)).snippets[1]?.source).toBe("budget * 2");
+    expect(ui.q(".sf-snip")?.contains(document.activeElement)).toBe(true);
+    expect(items.did).toHaveBeenCalledWith("changed a question", { key: id, title: "Plan" });
+    expect(kim.last(id, part().id)).toMatchObject({ by: "Sam" });
+    expect(ui.host.textContent).toContain("Changed the question.");
+    await press("Undo");
+    expect(part().source).toBe(was);
+  });
+
+  it("keeps an answer that still fits, and lines it does not know", async () => {
+    const at = must(pages.live()[partKey(id, part().id)]);
+    pages.plant(partKey(id, part().id), { ...at, source: withAnswer(BUDGET.replace("kind: number", "kind: number\nunit: EUR"), 5) });
+    await open(); await change();
+    await pick("A short text");
+    expect(dialog()?.textContent).not.toContain("Saving takes it off");
+    await press("Save the question");
+    expect(part().source).toContain("kind: text\nunit: EUR\nanswer: 5\n```");
+    expect(kept()).toBe("5");
+  });
+
+  it("tells the second of two who changed it, who keeps their words and may save them over what is there now", async () => {
+    await open(); await change();
+    await type(dialog()?.querySelector("input"), "Budget for June");
+    await kimAnswers(1500);
+    await press("Save the question");
+    expect(readQuestion(part().source)).toMatchObject({ ask: "Budget for May", answer: 1500 });
+    expect(dialog()?.textContent).toContain("Kim changed or answered this question first, so your change was not saved. It is now “Budget for May”, a number, called “budget” in scripts, and the answer is 1,500.");
+    expect(dialog()?.querySelector("input")?.value).toBe("Budget for June");
+    // Kim changes it as well: what Sam did not touch follows, so that saving does not take it away.
+    const s = part();
+    expect(await kim.change(id, s.id, s.source.replace("kind: number", "kind: text").replace("May", "April"), s.source)).toBeNull(); await settle();
+    await press("Save the question");
+    expect(dialog()?.textContent).toContain("It is now “Budget for April”, a short text");
+    await press("Save the question");
+    expect(dialog()).toBeNull();
+    expect(readQuestion(part().source)).toMatchObject({ ask: "Budget for June", kind: "text", answer: "1500" });
+  });
+
+  it("lets one of two through at the same moment", async () => {
+    await open(); await change();
+    await type(dialog()?.querySelector("input"), "Sam’s words");
+    const s = part(), hers = kim.change(id, s.id, s.source.replace("Budget for May", "Kim’s words"), s.source);
+    await click(button("Save the question"));
+    expect(await hers).toBeNull(); await settle();
+    expect(readQuestion(part().source)?.ask).toBe("Kim’s words");
+    expect(dialog()?.textContent).toContain("Kim changed or answered this question first");
+    expect(dialog()?.querySelector("input")?.value).toBe("Sam’s words");
+  });
+
+  it("says so when it was deleted while the dialog was open, or the team does not take it", async () => {
+    await open(); await change();
+    await type(dialog()?.querySelector("input"), "Budget for June");
+    pages.refuse(true); await press("Save the question");
+    expect(dialog()?.textContent).toContain("Not saved.");
+    pages.refuse(false);
+    kim.removePart(id, part().id); await settle();
+    await press("Save the question");
+    expect(dialog()?.textContent).toContain("This question was deleted meanwhile, so your change was not saved.");
+    expect(dialog()?.querySelector("input")?.value).toBe("Budget for June");
+    expect(must(kim.page(id)).snippets).toHaveLength(1);
+    await type(dialog()?.querySelector("input"), "Is it ghp_abcdefghijklmnopqrstuvwxyz0123456789");
+    await press("Save the question");
+    expect(dialog()?.textContent).toContain("Something here looks like a secret, so it was not saved.");
+  });
+
+  it("waits for a connection, and gives the words back when a teammate was first", async () => {
+    const ui = await open();
+    pages.offline("sam"); await settle();
+    await change(); await type(dialog()?.querySelector("input"), "Budget for June");
+    expect(dialog()?.textContent).toContain("You are offline.");
+    await press("Save the question");
+    expect(ui.host.textContent).toContain("Your change is kept on this device. Your team gets it when you are online again.");
+    await kimAnswers(30);
+    pages.online("sam"); await settle();
+    expect(readQuestion(part().source)).toMatchObject({ ask: "Budget for May", answer: 30 });
+    expect(must(ui.qa(".sf-snip")[0]).textContent).toContain("Kim changed or answered this question first, so your change was not saved. You had written “Budget for June”, a number, called “budget” in scripts.");
+    expect([...ui.store.data.keys()].filter((k) => k.startsWith("page:"))).toHaveLength(1);
+  });
+
+  it("says so when a teammate deleted it while the change waited for a connection", async () => {
+    const ui = await open();
+    pages.offline("sam"); await settle();
+    await change(); await type(dialog()?.querySelector("input"), "Budget for June"); await press("Save the question");
+    kim.removePart(id, part().id); await settle();
+    pages.online("sam"); await settle();
+    expect(must(kim.page(id)).snippets).toHaveLength(1);
+    expect(ui.host.textContent).toContain("This question was deleted meanwhile, so your change was not saved. You had written “Budget for June”, a number, called “budget” in scripts.");
+  });
+
+  it("is not changed by a person who may only look, and is in one's own copy", async () => {
+    let ui = await open("viewer");
+    expect(must(ui.qa(".sf-snip")[0]).querySelector('button[aria-label="More"]')).toBeNull();
+    ui.unmount();
+    ui = await open();
+    await click(ui.q('.sf-toolbar button[aria-label="More"]')); await click(menuItem("Keep my own copy")); await settle();
+    await change();
+    expect(dialog()?.textContent).not.toContain("Everyone in");
+    await type(dialog()?.querySelector("input"), "My budget"); await press("Save the question");
+    expect(dialog()).toBeNull();
+    expect(ask().textContent).toContain("My budget");
+    expect(readQuestion(part().source)?.ask).toBe("Budget for May");
   });
 
   it("marks a pin and a told run that were made with an older answer", async () => {

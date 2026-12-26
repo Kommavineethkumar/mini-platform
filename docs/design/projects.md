@@ -179,6 +179,85 @@ offers the same list as "In Trip" while a PDF is open. It goes by book as they s
 "Save all to Notes" opens Notes with one note, "Trip: what I marked", by PDF with the page and the way back at each passage, and "Copy
 all" copies it. Both act only on a press. Notes makes a new note each time: the Reader does not know which note came from it before.
 
+## Its files and terminals
+
+A Labs switch of its own on top of Projects (`labs.projectdesk`, "A project keeps its files and terminals"), off by default. Going into a
+project also changes which tabs the Editor and Terminal show; leaving brings the others back. Nothing is closed or stopped by it. The shell
+tells each of the two apps the workspace's projects, which one the person is in, and only that app's own ids in each
+(`frame/projectDeskFrames.ts`, `@mini/kit` `projectDesk.ts`). The project's name at the front of the tabs (`projectChip.tsx`) lists the
+others with what is open there, and goes to the one picked.
+
+### In the Editor
+
+Each project has its own row of tabs, and so has everything outside projects. Going in or out changes which one shows: the same files in
+the same order, the same one in front, at the line it was left, with unsaved edits and Undo. Nothing is closed and nothing asks. A file
+open in two of them is one text. A project never opened here starts with the open files that are in it. Unsaved files that are put aside
+still count when Mini asks whether the Editor may be let go, are saved by "Save automatically", and follow a rename. The project's name
+stands in front of the tabs and leads to the others; a tab whose file is in another project carries that project's tile. With the switch
+off, or the project deleted, its unsaved files come to the ones outside projects. "Files for each branch"
+looks at the files outside projects only. Which files were open is kept on this device beside the
+workspace's own list, one entry a project (`apps/editor/src/desk/`, `session.ts`).
+
+A file is in the project it was put in by hand, else in the one whose folder holds it. Quick open lists the project's files first among
+equally good matches and says the project of every file from another one; Mod+Alt+Enter, or "Open in Shop" on the row, goes to that project
+with the file in front there. Find in files, its Replace and Find a name start in the project (its folder, and its files put there by hand)
+and have one choice beside it, "Everywhere", kept for each project while the Editor is open (`desk/finding.ts`).
+
+A file in one project's folder that is at the same path in another's says "Also in Trip" in the status bar. A press, the row in More, or
+Trip among the Diff view's choices compares the two, and "Bring over" puts the other's lines into the file in front as one edit with Undo;
+the other file is only read, and only then. A file that is in no other project can be copied to one, never over a file that is there, and
+not when its name says that it may hold passwords or keys (`desk/twins.ts`, `useTwins.ts`).
+
+The file list on the left is the project's: its folder is the top level, under the project's name and tile. "Show all" in its head shows the
+whole workspace and "Only Shop" goes back, kept for each project while the Editor is open and not tied to the choice in Find in files. Every
+project, and everything outside, has a list that comes back as it was left. A file outside the folder opens without changing the list; "Show all"
+then brings it into sight. A folder that is not there is said in the list, and nothing is made (`desk/treeHome.ts`, `useTreeHome.ts`).
+
+"Compare how projects are set up" in More shows the well-known setup files (`package.json`, `tsconfig.json`, lint, formatting, CI; the list is
+in `desk/setupNames.ts`, and `.env` and `.npmrc` are never in it) with a column a project: Same, Differs, Missing or Only here, held against the
+project the person is in or the one whose name is pressed. A row of JSON settings opens to what differs, by key; "Differs" goes to the comparison
+above, and what a project lacks can be copied there, one file or several after they are listed, never over one that is there. A project without
+any setup offers it on its empty screen (`desk/setup.ts`, `useSetup.ts`, `setupFiles.ts`, `SetupGrid.tsx`).
+
+### In Terminal
+
+* **What shows.** The project's tabs with their splits, and the one that was in front there. A tab is in a project because it was opened
+  there or kept there from its menu, or because one of its sessions was put there by hand in the sidebar; then it shows there as well.
+  Next tab, a tab by its number, reordering, the stopped shells in More, Reopen closed tab and the Sessions list keep to what shows.
+* **What a new tab gets.** It is of the project and starts in its folder, unless something else says where: a split, a profile with a folder, a
+  request that names one. A folder that can't be opened is said once, and the terminal starts in the usual one. An agent that starts a
+  terminal without a folder gets the workspace's, as it was told, in a tab of the project.
+* **What is elsewhere.** After the tabs, "3 elsewhere, 1 running" says what the hidden ones do: what waits for the person first, then what
+  failed, then what runs. Its menu lists them by project, and a pick goes there with that tab in front. So does a press on a session in
+  Mini's sidebar or in an alert. An agent's call never moves the person.
+* **Outside projects** every tab shows, and one of a project has its colour as a small tile and "In Shop" in its name.
+* **None yet.** A project without a terminal says so, and starts none by itself.
+* **What is kept.** One list of tabs, always whole. A tab carries its project's id, and each project's front tab is beside the list, so an
+  older version reads it as before. A deleted project's tabs show with the others and are its own again after Undo.
+* **Past commands.** Command history knows where each line ran last: the project, the folder, when, and whether it failed. In a project its
+  own come first, under "In Shop", then "Everywhere else". Enter inserts one as always, and "Open where it ran" (⌘↵ or Ctrl+Enter) opens a
+  tab in its project and folder with it at the prompt, not run. These facts stand beside the list of lines and are stored only when that
+  is, under a key of their own (`history-places/v1`); a line that looks like a secret has none, and a folder goes nowhere else.
+* **Whose folder.** A shell can go into another project's folder than its tab's. Then "In Trip's folder" stands beside how the last command
+  ended, and in the tab's name and tooltip. A folder in the workspace folder is told by asking the host once, a full one by its path, and
+  one in `~` once a terminal was started in such a folder. When it is not certain, nothing is said.
+
+* **One command in several.** "Run in several projects…", in More and in Command history, asks for the command and the projects that have a
+  folder, and runs it in each: four at a time, every one in a tab of its own project that opens behind what is in front. One list says how
+  it went, from the exit code the shell reports; a shell that reports none stays at "Running". A press on a row goes there, and once the
+  list is closed after the end, terminals close by themselves when the command worked, is one known to leave nothing running, and nobody
+  had opened them. Only the person can start it.
+
+* **The same in Mini's sidebar.** The sidebar lists each running session among the things of the project its tab is of, as Terminal says it,
+  writes nothing down and offers it to no other project; taking it out there takes its whole tab out here, and Undo puts it back.
+* **Its variables.** A new tab, a split and "New session" in a project have them as the sidebar's "New terminal" does: the shell types the
+  line, Terminal only knows that there are some, and what is typed meanwhile comes after it. Without a prompt in time they are left out,
+  which is said once; a terminal with a folder or profile of its own, or one an app or agent asked for, has none.
+
+Code: `apps/terminal/src/desk/` (`model.ts` holds the rules, `useDesk.tsx` draws; `sessions.ts` says which session is of which project, `vars.ts`
+and `firstLine.ts` are the variables, with `frame/projectSessionFrames.ts` and `state/projectSessions.ts` in the shell; `ran.ts` and
+`past.ts` are the past commands, `where.ts` the folders; `everywhere.ts`, `useEverywhere.tsx` and `RunEverywhere.tsx` run one command in several).
+
 ## From inside an app
 
 A thing goes into a project from where the person sees it, not only from the sidebar. "Add to project…" is in Files (a row's menu, the More of

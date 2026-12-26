@@ -7,12 +7,13 @@
 import { Button, Checkbox, Empty, ErrorNote, Field, Sheet, Spinner, useFieldId, useListMotion } from "@mini/kit";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { offSkills, waitingSkills } from "../core/skillChoices";
-import { editOrigin, sourceLabel, usable } from "../core/skills";
+import { OWN_SKILLS_SOURCE, editOrigin, sourceLabel, usable } from "../core/skills";
 import { runbookWords } from "../core/skillSteps";
 import type { Controller, UiState } from "./controller";
-import { dragHasFiles } from "./images";
+import { SKILL_ADD_WORDS } from "./controllerSkillAdd";
+import { dragHasFiles, fileNotHanded } from "./images";
 import { firstControl, keepFocus } from "./keyFocus";
-import { OffSkills, RemoveQuestion, SkillMore, SkillReader, WaitingSkills } from "./SkillKeep";
+import { OffSkills, RemoveQuestion, SkillMore, SkillReader, WaitingSkills, skillWords } from "./SkillKeep";
 import { SKILL_ACCEPT, takeSkillDrop } from "./skillDrop";
 import type { PackedSkill } from "../core/skillPackage";
 import type { SkillAddState, SkillEditState } from "./uiState";
@@ -21,6 +22,7 @@ import type { SkillAddState, SkillEditState } from "./uiState";
 const FIRST_ROWS = 8;
 const TITLE_CUT = 40;
 
+/** A skill's name as words: "draft-reply" reads "Draft reply". What is typed after "/" stands beside it. */
 const oneLine = (s: string, n: number) => s.replace(/\s+/g, " ").trim().slice(0, n);
 const cut = (s: string, n: number) => (s.length > n ? `${s.slice(0, n)}…` : s);
 
@@ -186,12 +188,15 @@ export function SkillsSheet({ c, s }: { c: Controller; s: UiState }) {
     if (!el) return;
     let depth = 0;
     const enter = (e: DragEvent) => { if (dragHasFiles(e.dataTransfer)) { e.preventDefault(); depth++; setOver(true); } };
-    const move = (e: DragEvent) => { if (dragHasFiles(e.dataTransfer)) { e.preventDefault(); if (e.dataTransfer) e.dataTransfer.dropEffect = "copy"; } };
+    // While it is dragged, a file that will not be handed over looks like a link, so either may be let go here. A text box takes a drop by itself.
+    const maybe = (e: DragEvent) => c.state.skillsSheet.canEdit === true && Array.from(e.dataTransfer?.types ?? []).includes("text/uri-list") && !(e.target instanceof Element && e.target.closest("input, textarea"));
+    const move = (e: DragEvent) => { if (dragHasFiles(e.dataTransfer) || maybe(e)) { e.preventDefault(); if (e.dataTransfer) e.dataTransfer.dropEffect = "copy"; } };
     const leave = () => { depth = Math.max(0, depth - 1); if (!depth) setOver(false); };
     const drop = (e: DragEvent) => {
       depth = 0;
       setOver(false);
-      if (!dragHasFiles(e.dataTransfer)) return;
+      if (fileNotHanded(e.dataTransfer)) { e.preventDefault(); c.set({ skillsSheet: { ...c.state.skillsSheet, error: SKILL_ADD_WORDS.notHanded } }); return; }
+      if (!dragHasFiles(e.dataTransfer)) { if (maybe(e)) e.preventDefault(); return; }
       e.preventDefault();
       void c.addSkillFile(takeSkillDrop(e.dataTransfer));
     };
@@ -235,6 +240,8 @@ export function SkillsSheet({ c, s }: { c: Controller; s: UiState }) {
     else if (now.read) c.skillKeep.close();
     else c.closeSkills();
   };
+  // An app by its own name, where the list of actions knows it.
+  const appNamed = (source: string) => (source.startsWith("app:") ? s.actions?.find((a) => a.appId === source.slice(4))?.appName : undefined);
   const busy = !!sheet.trying || sheet.edit?.phase === "saving" || sheet.reset?.phase === "working" || sheet.add?.phase === "saving" || sheet.remove?.phase === "working" || !!sheet.read?.working;
   const footer = sheet.canEdit && !sheet.add ? (
     <>
@@ -248,7 +255,7 @@ export function SkillsSheet({ c, s }: { c: Controller; s: UiState }) {
     </>
   ) : undefined;
   return (
-    <Sheet title="Skills" sub="Pick one to try. It starts a new chat." width={520} onClose={close} label="Agent skills" footer={footer}>
+    <Sheet title="Skills" sub={skills.length || !waiting.length ? "Pick one to try. It starts a new chat." : "Read one and turn it on, then it is ready to try."} width={520} onClose={close} label="Agent skills" footer={footer}>
       <div ref={area} hidden />
       {over && <div class="muted" role="status" style={{ fontSize: "var(--fs-sm)" }}>Drop a skill file, its folder or a package, to read it before you add it.</div>}
       {sheet.page && (
@@ -265,6 +272,7 @@ export function SkillsSheet({ c, s }: { c: Controller; s: UiState }) {
       <WaitingSkills c={c} skills={waiting} read={sheet.read} busy={busy} />
       {waiting.length > 0 && skills.length > 0 && <div class="skill-head">Ready to use</div>}
       {skills.length > FIRST_ROWS && <Field label="Filter skills" value={filter} onInput={(v: string) => setFilter(v)} placeholder="Type a name or a word" />}
+      <span class="visually-hidden" role="status">{q ? `${found.length} skill${found.length === 1 ? "" : "s"} found` : ""}</span>
       {sheet.loading && !skills.length ? (
         <div style={{ display: "flex", justifyContent: "center", padding: "var(--sp-6)" }}><Spinner size={16} /></div>
       ) : !skills.length && !waiting.length && !off.length ? (
@@ -281,9 +289,9 @@ export function SkillsSheet({ c, s }: { c: Controller; s: UiState }) {
               <li key={k.id} data-flip-key={k.id}>
                 <div class="skill-row">
                   <div style={{ flex: 1, minWidth: 0 }}>
-                    <div class="skill-name">/{k.name}</div>
+                    <div><span class="skill-name">{skillWords(k.name)}</span> <span class="muted skill-cmd">/{k.name}</span></div>
                     {k.description && <div class="muted skill-says">{oneLine(k.description, 200)}</div>}
-                    <div class="muted skill-from">From {sourceLabel(k.source, k.scope)}</div>
+                    {k.source !== OWN_SKILLS_SOURCE && <div class="muted skill-from">From {appNamed(k.source) ?? sourceLabel(k.source, k.scope)}</div>}
                   </div>
                   <Button size="sm" label={`Try /${k.name}`} disabled={busy} onClick={() => void c.trySkill(k.name)}>{sheet.trying === k.name ? "Trying…" : "Try"}</Button>
                   {!editing && !resetting && <SkillMore c={c} skill={k} {...(origin ? { origin } : {})} disabled={busy} />}

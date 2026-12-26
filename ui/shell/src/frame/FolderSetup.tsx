@@ -14,7 +14,8 @@ export function FolderSetup() {
   const ask = folderSetup.value;
   const [place, setPlace] = useState<string | null>();
   const act = useAction();
-  useEffect(() => { let live = true; void folderPlace().then((p) => { if (live) setPlace(p); }); return () => { live = false; }; }, []);
+  const of = ask?.id;
+  useEffect(() => { let live = true; setPlace(undefined); if (of) void folderPlace(of).then((p) => { if (live) setPlace(p); }); return () => { live = false; }; }, [of]);
   if (!ask) return null;
   const { id, name, then } = ask;
   const close = () => { if (!act.busy) folderSetup.value = null; };

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Message } from "@mini/types";
 import {
-  OPEN_MS, ROOM_KEEP, ROOM_MAX, answerIn, answerWords, askId, askValue, askedElsewhere, closeChoices, closesWords, decidedLine, endChoices, endedOf, goneOps, myPicks, namesOf, openQuestionWords, outcomeWords, parsePickSlot, parseQuestion, pickId, pickValue, pressed,
+  OPEN_MS, ROOM_KEEP, ROOM_MAX, SHUT_MS, answerIn, answerWords, askId, askValue, askedElsewhere, closeChoices, closesWords, decidedLine, endChoices, endedOf, goneOps, myPicks, namesOf, openQuestionWords, outcomeWords, parsePickSlot, parseQuestion, pickId, pickValue, pressed,
   questionBody, questionLine, readyQuestion, resultWords, tallyOf, tidyOps, waiting, winnerOf, withMine, type Question, type Slot,
 } from "./itemQuestionLogic";
 import { lineOf, shownDecisions } from "./itemThreadLogic";
@@ -222,7 +222,9 @@ describe("tidying", () => {
     const of = (n: number, closed: boolean) => { const m = message(colour, { id: `m${n}` }); return [...Array.from({ length: 50 }, (_, i) => picked(`u${i}`, [0], { m })), asked("priya", closed ? 50 : undefined, m)]; };
     const all = [of(0, false), of(1, true), of(2, true), of(3, true), ...[4, 5, 6, 7].map((n) => of(n, false))].flat();
     expect(all.length).toBeGreaterThan(ROOM_MAX);
-    const out = tidyOps(all, AT + 1);
+    // One closed a moment ago stays, for whoever has yet to read what came of it.
+    expect(tidyOps(all, AT + 1)).toEqual([]);
+    const out = tidyOps(all, AT + SHUT_MS);
     expect(all.length - out.length).toBeLessThanOrEqual(ROOM_KEEP);
     expect([...new Set(out.map((o) => o.id.split(":")[1]))]).toEqual(["m1", "m2"]);
     expect(out[50].id).toBe("ask:m1");

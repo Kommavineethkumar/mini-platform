@@ -8,7 +8,7 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { mini } from "@mini/sdk";
 import { Avatar, Button, Dialog, Field, Icon, motionLevel, Radio, Segmented } from "@mini/kit";
-import { KIND_ICON, KIND_LABEL, KINDS, LANES, LIMITS, oneLine, type Board, type Card, type Entry, type Kind, type Person, type RemixFrom, type SessionInfo } from "./model";
+import { KIND_ICON, KIND_LABEL, KINDS, LANES, LIMITS, oneLine, remixedFrom, type Board, type Card, type Entry, type Kind, type Person, type RemixFrom, type SessionInfo } from "./model";
 import {
   CARRY_TEXT,
   cardCount,
@@ -92,7 +92,7 @@ export function RemixLine({ source, board, votesShown, loaded, hooks }: { source
     return () => clearTimeout(t);
   }, [fresh]);
 
-  const from = info?.from;
+  const from = remixedFrom(info);
   return (
     <div class={from || remixes > 0 || fresh ? "remix-line" : "remix-line remix-plain"}>
       {from && (

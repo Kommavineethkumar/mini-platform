@@ -14,7 +14,7 @@ const seeAll = { text: "See all team pages", open: list };
 export function teamWidget(copy: TeamCopy | "none" | null, now: number) {
   const empty = (text: string, glance: string, more: { updatedAt?: number; footer?: { text: string; open: { app: string; view: string; params?: Record<string, unknown> } } } = {}) =>
     ({ kind: "empty" as const, title: "Team pages", updatedAt: now, empty: { text }, glance: { text: glance, icon: "users" }, ...more });
-  if (copy === "none") return empty("A personal workspace has no team. In a team’s workspace, the pages it shares show up here.", "No team");
+  if (copy === "none") return empty("Pages a team shares show up here, in a team’s workspace.", "No team");
   if (!copy) return empty("Open the Browser here once to see what the team shares.", "Not opened yet", { footer: { text: "Open the Browser", open: list } });
   const rows = teamRows(copy.entries as CollabEntry<TeamEntry>[], copy.me), unread = neededFirst(rows.filter(isNew), now);
   if (!unread.length) {

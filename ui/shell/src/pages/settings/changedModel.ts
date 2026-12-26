@@ -154,7 +154,7 @@ const HYPER_CAPS: Known = { id: "hyper-caps", section: "shortcuts", row: "hyper-
 const NOTHING = "none";
 const stepText = oneOf(STEP_CHOICES);
 /** An action by its name; one that is gone now (its app was removed) is still a change that can be put back. */
-const actionText = (facts: AppFacts, cmd: string) => facts.actions?.get(cmd) ?? (cmd.startsWith("row:") ? "Something in the launcher" : "An action that is not here now");
+const actionText = (facts: AppFacts, cmd: string) => facts.actions?.get(cmd) ?? (cmd.startsWith("row:") ? "Something in the command bar" : "An action that is not here now");
 const gestureRows = (facts: AppFacts): Known[] => [
   ...SWIPES.map((g): Known => ({ id: `gesture-${g.id}`, section: "shortcuts", row: `gesture-${g.id}`, title: g.title, text: stepText,
     value: () => swipeOf(gesturePrefs.value, g.id) ?? NOTHING, dflt: () => GESTURE_DEFAULTS.swipes[g.id] ?? NOTHING,
@@ -197,4 +197,4 @@ export async function putSetting(id: string, v: Value, facts: AppFacts): Promise
   return !!known && (await known.set(v)) !== false;
 }
 
-export const NOT_LISTED = "Not in this list: theme packs, Labs, models, rules and permissions, the lock, the vault, notifications for one app, anything your organisation set, and what other apps keep in their own settings. Change those on their own pages.";
+export const NOT_LISTED = "Not in this list: where you are, theme packs, Labs, models, rules and permissions, the lock, the vault, notifications for one app, anything your organisation set, and what other apps keep in their own settings. Change those on their own pages.";

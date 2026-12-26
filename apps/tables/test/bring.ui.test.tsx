@@ -41,6 +41,32 @@ beforeEach(async () => {
 afterEach(async () => { act(() => render(null, root)); for (const p of everyPlace()) p.desk.flush(); root.remove(); document.getElementById("mini-overlay-root")?.replaceChildren(); await wait(1); });
 
 describe("adding columns from another table", () => {
+  it("finds the other table with the keyboard: Escape empties the box and keeps the dialog, Enter takes the first one found", async () => {
+    for (let i = 0; i < 9; i++) host.put(`more/list-${i}.csv`, ORDERS);
+    await open("Orders.csv"); await press("More"); await press("Add columns from another table…"); await until(".bring .start-find input");
+    const box = () => document.querySelector<HTMLInputElement>(".bring .start-find input") as HTMLInputElement;
+    const type = async (text: string) => { await act(async () => { box().focus(); box().value = text; box().dispatchEvent(new Event("input", { bubbles: true })); }); };
+    const key = async (k: string) => { await act(async () => { box().dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); }); await wait(); };
+    await type("custom");
+    expect(all(".bring .files-open")).toHaveLength(1);
+    await key("Escape");
+    expect([box().value, all(".bring .files-open").length > 1]).toEqual(["", true]);
+    await type("custom"); await key("Enter"); await until(".mini-dialog .tb-say");
+    expect(say()).toBe("Match Customer no with Number in Customers.xlsx");
+  });
+
+  it("starts the keyboard in the box, also when the files come after the ones opened lately", async () => {
+    for (let i = 0; i < 9; i++) host.put(`more/list-${i}.csv`, ORDERS);
+    await open("lists/June.csv"); await open("Orders.csv");
+    const slow = everyPlace().map(({ disk }) => { const list = disk.list.bind(disk); return vi.spyOn(disk, "list").mockImplementation(async (folder) => { await new Promise((r) => setTimeout(r, 60)); return list(folder); }); });
+    await press("More"); await press("Add columns from another table…"); await until(".bring .files-open");
+    expect(document.querySelector(".bring .start-find")).toBeNull();
+    expect(document.activeElement).toBe(document.querySelector(".bring .files-open"));
+    await until(".bring .start-find input"); await wait();
+    expect(document.activeElement).toBe(document.querySelector(".bring .start-find input"));
+    for (const x of slow) x.mockRestore();
+  });
+
   it("says how the rows were matched and what they will look like, and adds what is ticked", async () => {
     await start("Orders.csv", "Add columns from another table…", "Customers.xlsx");
     expect(say()).toBe("Match Customer no with Number in Customers.xlsx");

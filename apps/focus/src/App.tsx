@@ -8,9 +8,11 @@ import { BlockPlanAhead, BlockPlanList, BlockPlanStart, useBlockPlan, useMinute 
 import { BlockTitle } from "./BlockTitle";
 import { CancelledBlock } from "./CancelledBlock";
 import { Durations } from "./Durations";
+import { lengthSaid } from "./lengthSaid";
 import { NONE_KEPT, type Offer } from "./teamFree";
 import { minutesUntil, withoutOwnTime } from "./untilPlanned";
 import { WeekBars, weekBars, type FocusDay } from "./WeekBars";
+import { FixedLine, FixEndButton, FixEndForm, useFixEnd, WentOn } from "./FixEnd";
 import { FocusTasks, here, useTaskLink } from "./FocusTasksView";
 import { handedTask } from "./focusTasks";
 import { FromLine, RecentFrom } from "./FromLine";
@@ -132,6 +134,12 @@ function Dial(props: { fraction: number; time: string; caption: string; state: "
   </div>;
 }
 
+/** During an interruption: when the block would end if the person went on now. It moves with the clock. */
+function EndsIfResumed({ seconds }: { seconds: number }) {
+  const now = useMinute(true);
+  return <p class="ends">Resume now to end at {timeOfDay(Math.max(now, Date.now()) + seconds * 1000)}</p>;
+}
+
 function TimerDial(props: {
   paused: boolean;
   deadline: number | undefined;
@@ -181,6 +189,7 @@ function TimerDial(props: {
     <span id="focus-left" hidden>{props.paused ? `Paused, ${leftInWords(seconds).toLowerCase()}` : leftInWords(seconds)}</span>
     <div class={quiet === "ring" ? "ends-row ends-below" : "ends-row"}>
       {!props.paused && props.deadline !== undefined && <p class={quiet === "ring" && coarse ? "ends ends-off" : "ends"}>Ends at {timeOfDay(props.deadline)}</p>}
+      {props.paused && <EndsIfResumed seconds={props.remainingSeconds} />}
       {props.more}
     </div>
     {props.timer && <FaceChoice timer={props.timer} />}
@@ -228,7 +237,11 @@ function BreakDial(props: { until: number; minutes: number; onEnd: () => void })
   return <Dial state="idle" fraction={seconds / (props.minutes * 60)} time={clock(seconds)} caption="Break" />;
 }
 
-const presetLengthOk = (minutes: string) => { const n = Number(minutes); return Number.isInteger(n) && n >= 15 && n <= 180; };
+/** The name of a length that was given none. */
+const nameOf = (minutes: number): string => `${minutes} min block`;
+/** The list with one more: in its place where the lengths go from short to long, else at the end. */
+const withLength = (list: readonly Preset[], p: Preset): Preset[] => { const next = [...list, p]; return list.every((x, i) => !i || (list[i - 1]?.minutes ?? 0) <= x.minutes) ? next.sort((a, b) => a.minutes - b.minutes) : next; };
+const presetLengthOk = (minutes: string) => { const n = Number(minutes); return Number.isInteger(n) && n >= BLOCK_MIN && n <= BLOCK_MAX; };
 
 /** `until`: the block ends when the time planned for a task does, for as long as `title` is still the intention. Choosing a length drops it. */
 type SetupDraft = { title: string; presetTitle: string; presetMinutes: string; chosen?: Preset; /** A length typed for the next block alone, in place of the chosen preset. */ once?: number | undefined; until?: { at: number; title: string } | undefined; /** What another app sent it from, and the hand-off that brought it. */ from?: Origin | undefined; sent?: string | undefined };
@@ -358,15 +371,17 @@ export function App() {
         draftWorkspace !== workspace.current || draftWorkspace !== mini.context?.workspace) return;
     const submittedName = presetNameInput.current?.value ?? presetTitle;
     const submittedMinutes = presetMinutesInput.current?.value ?? presetMinutes;
-    const name = submittedName.trim();
     const minutes = Number(submittedMinutes);
-    if (!name || !presetLengthOk(submittedMinutes)) {
-      setPresetError("Enter a name and 15–180 minutes.");
+    if (!presetLengthOk(submittedMinutes)) {
+      setPresetError(`Choose ${BLOCK_MIN} to ${BLOCK_MAX} minutes.`);
+      presetMinutesInput.current?.focus();
       return;
     }
+    // A name is for those who want one.
+    const name = submittedName.trim() || nameOf(minutes);
     const choiceAtSave = presetChoiceRevision.current;
     const added = { title: name, minutes };
-    const next = [...presets, added];
+    const next = withLength(presets, added);
     savePresetFlight.current = version;
     setSavingPresetAt(version);
     try {
@@ -392,6 +407,11 @@ export function App() {
       if (alive.current && version === generation.current) setSavingPresetAt(undefined);
     }
   }
+  /** The length typed for this block, offered with the others from now on. */
+  const keepLength = (minutes: number) => {
+    const added = { title: nameOf(minutes), minutes };
+    void changePresets(withLength(presets, added), `${minutes} minutes is one of your lengths now.`).then((kept) => { if (kept && alive.current && currentDrafts.current.get(draftWorkspace)?.once === minutes) { presetChoiceRevision.current++; updateDraft({ chosen: added, once: undefined }); card.current?.querySelector<HTMLElement>(".cta")?.focus(); } });
+  };
   /** A length taken off or put back in the list under the preset fields. True once it is saved. */
   async function changePresets(next: Preset[], said: string): Promise<boolean> {
     const version = generation.current, at = workspace.current;
@@ -483,8 +503,9 @@ export function App() {
       if (event.appId !== "dev.mini.focus" || event.workspace !== workspace.current || typeof event.key !== "string") return;
       // The host sends events to a parked frame too. Nothing is read for one nobody sees: showing the app asks for everything again (the visibility handlers below).
       if (mini.visible === false) return;
-      if (event.key === "focus.session" || event.key === "focus.break" || event.key === "focus.from" || event.key.startsWith("focus.count.")) request({ status: true });
-      else if (event.key === "focus.digests") request({ digests: true });
+      if (event.key === "focus.session" || event.key === "focus.break" || event.key === "focus.from") request({ status: true });
+      // Today's number is counted from the same record.
+      else if (event.key === "focus.digests") request({ status: true, digests: true });
       else if (event.key === "focus.presets") request({ presets: true });
     });
     const offHello = mini.on("hello", () => request());
@@ -541,8 +562,16 @@ export function App() {
   useEffect(() => { setAddingBlock(false); }, [state?.session?.startedAt, plan.planning]);
   /** The intention, changed by the person: typed, "Again", a task or a next step. */
   const intend = (patch: Partial<SetupDraft> & { title: string }) => { nextStep.edited(); updateDraft(patch); if (from) forget(); };
-  /** The words were changed by hand: still the same thing, until there are none left. */
-  const retitle = (title: string) => { if (title.trim()) { nextStep.edited(); updateDraft({ title }); } else intend({ title }); };
+  /** The words were changed by hand: still the same thing, until there are none left. A length said at their end is the length chosen. */
+  const retitle = (title: string) => {
+    if (!title.trim()) { intend({ title }); return; }
+    const said = lengthSaid(title)?.minutes, before = lengthSaid(currentDrafts.current.get(draftWorkspace)?.title ?? "")?.minutes, match = said === undefined ? undefined : presets.find(p => p.minutes === said);
+    nextStep.edited();
+    if (said !== undefined && said !== before) presetChoiceRevision.current++;
+    updateDraft({ title, ...(said === undefined || said === before ? {} : { until: undefined, ...(match ? { chosen: match, once: undefined } : { once: said }) }) });
+  };
+  /** The title of the block: the words without a length that is the block's own. Another one chosen since stays part of the words. */
+  const titleFor = (words: string, minutes: number | undefined): string => { const said = lengthSaid(words); return said && said.minutes === minutes ? said.title : words.trim(); };
   /** "Focus for an hour" (`startWith: "hour"`): an hour is set and the caret waits in the intention. Nothing starts, and a block
    *  that runs or words already written are left as they are. */
   const [forHour, setForHour] = useState(false), [hourAsked, setHourAsked] = useState(false);
@@ -608,6 +637,8 @@ export function App() {
   const heading = focusTitle(state);
   const paused = state?.status === "paused", active = state?.status === "active" || paused;
   const nowNotes = useNowNotes(teamHere, inFocus, notes, active);
+  /** When a finished block really ended (FixEnd.tsx), and the recent block whose end is being changed. */
+  const fixEnd = useFixEnd(draftWorkspace, state?.session?.startedAt, setAnnouncement, minutesShort, () => refreshDigests.current()), [fixing, setFixing] = useState("");
   // Starting or ending a block swaps the whole card, and a button is off while its request runs: both take focus away. It
   // goes to the card that came (the running timer, where Space pauses; else Start), or back to the button that was off.
   const card = useRef<HTMLElement>(null);
@@ -647,10 +678,13 @@ export function App() {
   };
   const startBreak = (min: number) => { setBreakLength(min); setBreakUntil(Date.now() + min * 60_000); setAnnouncement(`Break started: ${min} minutes.`); tellBreak("start", { minutes: min }); };
   const endBreak = (announce: string) => { setBreakUntil(undefined); setAnnouncement(announce); tellBreak("end", {}); };
-  const preferred = presets.findIndex(p => p.minutes === 25);
+  // Nothing chosen yet: the length the last two blocks were set to, where it is a saved one, so whoever works in fifties need not
+  // choose that every day. One block alone may have been a teammate's or a plan's.
+  const usual = recent.length > 1 && recent[0]?.plannedMin === recent[1]?.plannedMin ? recent[0]?.plannedMin : undefined;
+  const usualAt = presets.findIndex(p => p.minutes === usual), preferred = usualAt >= 0 ? usualAt : presets.findIndex(p => p.minutes === 25);
   const indexFor = (choice?: Preset) => {
     const selected = choice ? presets.findIndex(p => p.title === choice.title && p.minutes === choice.minutes) : -1;
-    return selected >= 0 ? selected : preferred >= 0 ? preferred : 0;
+    return selected >= 0 ? selected : Math.max(preferred, 0);
   };
   const lengthOf = (d: SetupDraft): Preset | undefined => (d.once === undefined ? presets[indexFor(d.chosen)] : { title: "", minutes: d.once });
   const index = once === undefined ? indexFor(chosen) : -1;
@@ -685,7 +719,7 @@ export function App() {
     if (!other && minutesPlanned !== null && left === null) { updateDraft({ until: undefined }); return; }
     const block = other ?? (left !== null ? { title: "", minutes: left } : lengthOf(current));
     const task = taskLink.fromPick(current.title.trim());
-    startFor({ title: current.title.trim() || block?.title || "", minutes: block?.minutes ?? 25, ...(task ? { task } : {}), ...(current.from ? { from: current.from } : {}) },
+    startFor({ title: (task ? current.title.trim() : titleFor(current.title, block?.minutes)) || block?.title || "", minutes: block?.minutes ?? 25, ...(task ? { task } : {}), ...(current.from ? { from: current.from } : {}) },
       answer => {
         settleSent(current.sent); updateDraft({ sent: undefined });
         const at = (answer as { session?: { startedAt?: unknown } } | null)?.session?.startedAt;
@@ -731,7 +765,7 @@ export function App() {
     const current = currentDrafts.current.get(draftWorkspace) ?? emptySetup;
     const selectedPreset = lengthOf(current);
     const task = taskLink.fromPick(current.title.trim());
-    const name = current.title.trim() || selectedPreset?.title || "";
+    const name = (task ? current.title.trim() : titleFor(current.title, selectedPreset?.minutes)) || selectedPreset?.title || "";
     void plan.add({ title: name, minutes: selectedPreset?.minutes ?? 25, ...(task ? { task: { taskId: task.taskId, place: task.place } } : {}) }).then(kept => {
       if (!kept && !currentDrafts.current.get(draftWorkspace)?.title) updateDraft({ title: current.title });
     });
@@ -769,6 +803,19 @@ export function App() {
       if (alive.current && generation.current === version) setControllingAt(undefined);
     });
   };
+  // "Press Space to pause" holds wherever in Focus the last press was, as long as no control has the keyboard.
+  const spaceTo = useRef<(() => void) | null>(null);
+  spaceTo.current = active ? () => controlTimer(paused ? "resume" : "pause") : null;
+  useEffect(() => {
+    const on = (e: KeyboardEvent) => {
+      if (e.code !== "Space" || e.defaultPrevented || e.repeat || e.isComposing || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || !spaceTo.current) return;
+      if (document.activeElement && document.activeElement !== document.body || (e.target !== document.body && e.target !== document.documentElement)) return;
+      e.preventDefault();
+      spaceTo.current();
+    };
+    window.addEventListener("keydown", on);
+    return () => window.removeEventListener("keydown", on);
+  }, []);
   const isCut = !!cut && cut.after === state?.session?.endsAt;
   /** End the running block sooner, before an event. The end it had is kept for the way back. */
   const endAt = (at: number) => {
@@ -903,6 +950,8 @@ export function App() {
         {breaks.includes(BREAK_MIN) && <button type="button" class="sec-btn" onClick={() => startBreak(BREAK_MIN)} disabled={starting}><Icon name="clock" size={14} />Take a {BREAK_MIN} min break</button>}
         {breaks.includes(LONG_BREAK_MIN) && <button type="button" class="sec-btn quiet" aria-label={`Take a ${LONG_BREAK_MIN} min break`} title="A longer break, for after a few blocks" onClick={() => startBreak(LONG_BREAK_MIN)} disabled={starting}>{LONG_BREAK_MIN} min</button>}
       </div>}
+    {completed && digestRead && draftWorkspace && <WentOn key={`went ${draftWorkspace}`} list={recent} workspace={draftWorkspace} fix={fixEnd} say={minutesShort} timeOf={timeOfDay} rests={breakUntil !== undefined} quiet={inEvent || planning} disabled={starting} onOther={setFixing} onDone={() => card.current?.querySelector<HTMLElement>(".cta")?.focus()} />}
+    <FixedLine fix={fixEnd} say={minutesShort} at="timer" />
     {/* A Capital hour has its own way back above this list. */}
     {breath && blockFrom && !from && !(linkedHourId && blockFrom.app === "dev.mini.capital") && <FromLine origin={blockFrom} beside="" onProblem={setError} />}
     {completed && noteId && draftWorkspace && <LineToNote key={`${draftWorkspace} ${state.session?.startedAt}`} noteId={noteId} workspace={draftWorkspace} />}
@@ -929,7 +978,7 @@ export function App() {
   // The bars say the week's total themselves, so the line above them leaves it out.
   // The opened goal draws the week itself.
   const showWeek = !active && !hoursLab && !(goalLab && goal.open) && weekBars(week).length > 0;
-  const hasStats = today > 0 || dayStats.streak > 1, hasRecent = recent.length > 0 || problem === "history";
+  const hasStats = today > 0 || dayStats.streak > 1, hasRecent = recent.length > 0 || problem === "history" || (!active && !!fixEnd.last && fixEnd.at === "list");
   // Notes from others wait until no block of the person's own runs, here or on another computer. Until the timer is read, that is unknown.
   const notesDue = !!state && !active && !!inFocus && !inFocus.elsewhere, notesShown = notesDue ? notes?.got.length ?? 0 : 0;
   const promisesShown = !!state && showsPromises(promises, active);
@@ -1007,6 +1056,7 @@ export function App() {
       {planning
         ? composing && !plan.full && <button type="button" class={plan.canStart ? "sec-btn" : "btn primary cta"} onClick={addToPlan} disabled={starting}><Icon name="plus" size={14} />Add to plan</button>
         : <button type="button" class="btn primary cta" onClick={() => start()} disabled={starting || timerUnavailable}><Icon name="play" size={14} />{starting ? "Starting focus…" : minutesPlanned !== null && until ? `Focus until ${timeOfDay(until.at)}` : breath ? `Start another ${minutes}m` : `Start ${minutes}m focus`}</button>}
+      {composing && once !== undefined && minutesPlanned === null && presetStatus === "loaded" && !presets.some(p => p.minutes === once) && <button type="button" class="sec-btn quiet keep-length" title="Offers this length with the others from now on" disabled={starting || savingPreset} onClick={() => keepLength(once)}><Icon name="plus" size={12} />Keep {once}m with the lengths</button>}
       <CancelledBlock key={`${draftWorkspace} ${state?.session?.startedAt}`} session={state?.session} disabled={controlling || starting || timerUnavailable} onBringBack={was => controlTimer("restore", { status: was })} />
       {/* One place speaks for the schedule: what was planned for now, with the next event in it, or that event alone. */}
       {now.event && planned.settled && <NextEventLine events={events} minutes={dialMinutes} soon={breakTime} disabled={starting || timerUnavailable} {...untilNext} />}
@@ -1023,8 +1073,9 @@ export function App() {
       {goalAt === "under" && goalView}
       {composing && <details class="custom" open={customOpen} onToggle={e => setCustomOpen((e.currentTarget as HTMLDetailsElement).open)}>
         <summary><Icon name="plus" size={12} />Add or remove a length</summary>
-        <div class="custom-row">
-          <label>Name<input ref={presetNameInput} aria-invalid={!!presetError && !presetTitle.trim()} aria-describedby={presetError ? "preset-error" : undefined} value={presetTitle} readOnly={savingPreset}
+        {/* biome-ignore lint/a11y/noStaticElementInteractions: Enter in either field saves the length, as in any form */}
+        <div class="custom-row" onKeyDown={e => { if (e.key === "Enter" && !e.repeat && !e.isComposing && e.keyCode !== 229 && e.target instanceof HTMLInputElement) { e.preventDefault(); void savePreset(); } }}>
+          <label>Name (optional)<input ref={presetNameInput} value={presetTitle} readOnly={savingPreset}
             onInput={e => { setPresetError(""); updateDraft({ presetTitle: e.currentTarget.value }); }}
             onCompositionStart={() => {
               if (draftWorkspace === workspace.current && draftWorkspace === mini.context?.workspace) composingPresetAt.current = generation.current;
@@ -1035,7 +1086,7 @@ export function App() {
               updateDraft({ presetTitle: e.currentTarget.value });
             }}
             placeholder="e.g. Writing" /></label>
-          <label class="mins">Minutes<input ref={presetMinutesInput} aria-invalid={!!presetError && !presetLengthOk(presetMinutes)} aria-describedby={presetError ? "preset-error" : undefined} type="number" min="15" max="180" value={presetMinutes} readOnly={savingPreset} onInput={e => { setPresetError(""); updateDraft({ presetMinutes: e.currentTarget.value }); }} /></label>
+          <label class="mins">Minutes<input ref={presetMinutesInput} aria-invalid={!!presetError && !presetLengthOk(presetMinutes)} aria-describedby={presetError ? "preset-error" : undefined} type="number" min={BLOCK_MIN} max={BLOCK_MAX} value={presetMinutes} readOnly={savingPreset} onInput={e => { setPresetError(""); updateDraft({ presetMinutes: e.currentTarget.value }); }} /></label>
           <button type="button" class="sec-btn" disabled={savingPreset || presetStatus !== "loaded"} onClick={() => void savePreset()}>{slowSave ? "Saving preset…" : "Save"}</button>
         </div>
         {slowPresets && <p role="status">Checking focus presets…</p>}
@@ -1074,11 +1125,14 @@ export function App() {
           {checkingDigest ? "Checking…" : "Try again"}
         </button>
       </div>}
+      {!active && <FixedLine fix={fixEnd} say={minutesShort} at="list" />}
       {/* biome-ignore lint/a11y/noRedundantRoles: WebKit takes the list role off a list drawn without bullets. */}
       {recent.length > 0 && <ul ref={blocks} role="list" aria-labelledby="recent-h">
         {recent.map(d => <li key={d.id} data-flip-key={d.id}>
           <span class="recent-b"><strong>{d.title || "Focus block"}</strong><span class="recent-m">{d.focusedMin ? minutesShort(d.focusedMin) : "Under a minute"}{d.category ? ` · ${d.category}` : ""} · <time dateTime={d.completedAt} title={new Date(d.completedAt).toLocaleString()}>{whenShort(d.completedAt)}</time></span>{/* Said over the list while it is the block that just ended. */}{!(completed && d.id === state.session?.startedAt) && <RecentFrom from={d.from} onProblem={setError} />}</span>
-          {!active && d.title && <Chip size="sm" icon="play" class="again" disabled={starting} label={`Set up ${d.title} again`} onClick={() => setUpAgain(d)}>Again</Chip>}</li>)}
+          {!active && <FixEndButton d={d} open={fixing === d.id} onOpen={() => setFixing(fixing === d.id ? "" : d.id)} />}
+          {!active && d.title && <Chip size="sm" icon="play" class="again" disabled={starting} label={`Set up ${d.title} again`} onClick={() => setUpAgain(d)}>Again</Chip>}
+          {!active && fixing === d.id && <FixEndForm d={d} list={recent} fix={fixEnd} say={minutesShort} timeOf={timeOfDay} onClose={() => { setFixing(""); requestAnimationFrame(() => (blocks.current?.querySelector<HTMLElement>(`[data-flip-key="${d.id}"] .mini-ib`) ?? document.querySelector<HTMLElement>(".recent .fixed-end button"))?.focus()); }} />}</li>)}
       </ul>}
       {recent.length > 0 && <TimeByTask workspace={draftWorkspace} changed={recent.map(d => d.id).join()} say={minutesShort} />}
     </section>}

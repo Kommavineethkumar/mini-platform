@@ -75,11 +75,11 @@ describe("related notes", () => {
     expect(box().value).toBe(made);
     expect([box().selectionStart, box().selectionEnd]).toEqual([4, 6]);
     expect(lines()).toEqual([["Linked to Lisbon trip", "Undo"]]);
-    await vi.waitFor(() => expect(apiMocks.update).toHaveBeenLastCalledWith("n_tiles", { text: made }, "local:ws_1"), { timeout: 2_000 });
+    await vi.waitFor(() => expect(apiMocks.update).toHaveBeenLastCalledWith("n_tiles", { text: made }, "local:ws_1", expect.any(Number)), { timeout: 2_000 });
     await press("Undo");
     expect(box().value).toBe(TILES);
     expect(lines()[0]?.[2]).toBe("Link");
-    await vi.waitFor(() => expect(apiMocks.update).toHaveBeenLastCalledWith("n_tiles", { text: TILES }, "local:ws_1"), { timeout: 2_000 });
+    await vi.waitFor(() => expect(apiMocks.update).toHaveBeenLastCalledWith("n_tiles", { text: TILES }, "local:ws_1", expect.any(Number)), { timeout: 2_000 });
   });
 
   it("Undo is gone once something else is typed, so it takes back nothing but the link", async () => {
@@ -98,7 +98,7 @@ describe("related notes", () => {
     expect(host.querySelector(".preview")?.textContent).toContain("ship.Lisbon trip");
     await press("Undo"); await later(50);
     expect(host.querySelector(".preview")?.textContent).not.toContain("Lisbon trip");
-    await vi.waitFor(() => expect(apiMocks.update).toHaveBeenLastCalledWith("n_tiles", { text: TILES }, "local:ws_1"), { timeout: 2_000 });
+    await vi.waitFor(() => expect(apiMocks.update).toHaveBeenLastCalledWith("n_tiles", { text: TILES }, "local:ws_1", expect.any(Number)), { timeout: 2_000 });
   });
 
   it("a flip while the note is open keeps the text and the caret, both ways", async () => {

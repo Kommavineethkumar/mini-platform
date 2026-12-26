@@ -18,7 +18,8 @@ import { boundsOfAll } from "./fit";
 import { addSeen, APP_ID, HANDOFF_SEEN_KEY, handoffId, readSeen } from "./handoff";
 import { layAskId, openedWith, readLayAsk, type LayAsk } from "./layAsk";
 import { layFinder } from "./layList";
-import { LayOut, type HereAt } from "./LayOut";
+import type { HereAt, LayOutProps } from "./LayOut";
+import { lateView } from "./late";
 import { layPlan, planEmpty, planSize } from "./layPlan";
 import type { Laying } from "./laySource";
 import { layBlocked, layCount } from "./layWords";
@@ -28,6 +29,8 @@ import type { Layout } from "./spatial";
 import { tableWay } from "./tableLink";
 
 const WAYS = { note: noteWay, table: tableWay } as const;
+
+const LayOut = lateView("Laying out a note or table", () => import("./LayOut").then((m) => m.LayOut), (p: LayOutProps) => p.onClose());
 
 export interface LayOutHost {
   /** The Labs switch. */

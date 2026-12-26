@@ -219,7 +219,7 @@ mini.net.fetch("https://api.open-meteo.com/v1/forecast").then((r) => r.text()).t
     await mount({ smoke, installed: async () => accepted });
     await addToMini();
     await until(() => sent.length === 1, "the first package");
-    expect(page$()).toContain("Sent to Mini's install review.");
+    expect(page$()).toContain("Adding Tally to your Mini.");
     accepted = sent.map((s) => s.manifest);
     await act(async () => { publishButton()?.click(); });
     await until(() => page$().includes("This version is in your Mini"), "the panel to say so");
@@ -252,11 +252,11 @@ mini.net.fetch("https://api.open-meteo.com/v1/forecast").then((r) => r.text()).t
     await mount({ openView, installed: async () => listed });
     await addToMini();
     await until(() => sent.length === 1, "the package");
-    expect(page$()).toContain("Sent to Mini's install review.");
+    expect(page$()).toContain("Adding Tally to your Mini.");
     const m = sent[0]?.manifest;
     listed = [{ id: m?.id ?? "", version: m?.version ?? "" }];
     await act(async () => { await new Promise((r) => setTimeout(r, POLL_MS + 50)); });
-    await until(() => !page$().includes("Sent to Mini's install review."), "the message to go");
+    await until(() => !page$().includes("Adding Tally to your Mini."), "the message to go");
     await act(async () => { publishButton()?.click(); });
     expect(panel()?.textContent).toContain("This version is in your Mini");
     // The version on screen is the one installed, so opening it is the main thing to do.

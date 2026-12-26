@@ -5,6 +5,7 @@
 // refused, whatever it names. The whole change is checked before anything is written, against the schedule as it is at that moment, and
 // it is one change with one Undo on the screen.
 import { localStamp } from "./agentEvents";
+import type { WayBack } from "./askedChange";
 import { projectIn } from "./about";
 import { NAMED_MOST, aboutOf, isPlanBlock, minuteIn } from "./dayPlan";
 import { write, type BlockRoom, type Change, type Written } from "./fitWrites";
@@ -18,7 +19,7 @@ export const DAY_SAVE_ACTION = "schedule.day.save.v1";
 
 export interface SavedBlock { id: string; task?: string; title: string; date: string; start: string; end: string }
 /** `saved: false` always has why in `message`, in plain words. */
-export interface SaveAnswer { saved: boolean; message: string; blocks?: SavedBlock[]; removed?: number; /** No card will appear before a block starts: the reminders setting is off. */ reminders?: "off" }
+export interface SaveAnswer { saved: boolean; message: string; blocks?: SavedBlock[]; removed?: number; /** No card will appear before a block starts: the reminders setting is off. */ reminders?: "off"; undo?: WayBack }
 
 const NO_ROOM = "Your Only me events are not available right now, so nothing was saved.";
 const AGAIN = "Nothing was saved. Work out the plan again.";

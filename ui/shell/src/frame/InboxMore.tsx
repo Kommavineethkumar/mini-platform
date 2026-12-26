@@ -15,6 +15,7 @@ import { contexts } from "../state/store";
 
 /** The row whose choices are open: one at a time, and forgotten when the inbox closes. */
 const choosing = signal<string | null>(null);
+export const moreOpenAt = (): string | null => choosing.value;
 export const closeMore = (): void => { choosing.value = null; };
 export const toggleMore = (key: string): void => { choosing.value = choosing.peek() === key ? null : key; };
 

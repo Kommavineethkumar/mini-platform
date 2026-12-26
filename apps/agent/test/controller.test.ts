@@ -12,12 +12,12 @@ import { Controller } from "../src/ui/controller";
 import { LEASE_MS, UNSENT_KEY, UnsentStore, type UnsentContent } from "../src/ui/unsent";
 
 function stub(opts: { models?: boolean } = {}, kv = new Map<string, unknown>()) {
-  const listeners = new Map<string, Set<(v: any) => void>>();
+  const listeners = new Map<string, Set<(v: unknown) => void>>();
   const requests: CompleteRequest[] = [];
   const mini = {
     context: { workspace: "local:w" },
     settings: {},
-    on(ev: string, cb: (v: any) => void) {
+    on(ev: string, cb: (v: unknown) => void) {
       if (!listeners.has(ev)) listeners.set(ev, new Set());
       listeners.get(ev)!.add(cb);
       return () => listeners.get(ev)!.delete(cb);
@@ -1342,7 +1342,7 @@ describe("reviewed bot journal hazards", () => {
     const { c, id, release, started, journal, userTexts, requests } = await heldBot();
     await c.send("first"); await started;
     await c.send("queued");
-    const q = c.state.session.queue[0]!;
+    const q = c.state.session.queue[0];
     const cancelling = c.removeQueued(q.id);
     // Out of this view's queue at once; the run before it holds the claim, so the journal still has it meanwhile.
     expect(c.state.session.queue.some((item) => item.id === q.id)).toBe(false);
@@ -1361,7 +1361,7 @@ describe("reviewed bot journal hazards", () => {
   it("a cancel of a message its run already admitted reports an unknown outcome and keeps its journal entry", async () => {
     const { c, release, started, journal } = await heldBot();
     await c.send("first"); await started;
-    const running = (await journal())[0]!;
+    const running = (await journal())[0];
     try {
       expect(await c.removeQueued(running.id)).toBe("unknown");
       expect(c.state.queueCancel?.state).toBe("unknown");
@@ -1375,7 +1375,7 @@ describe("reviewed bot journal hazards", () => {
   it("another view's cancel of a message this view's run admitted reports unknown, from the durable mark", async () => {
     const { c, mini, id, release, started, journal } = await heldBot();
     await c.send("first"); await started;
-    const running = (await journal())[0]!;
+    const running = (await journal())[0];
     expect(running.admitted).toMatch(/^run_/);
     const other = new Controller(mini as never, c.init);
     await other.load({ conversationId: id });
@@ -1405,12 +1405,12 @@ describe("reviewed bot journal hazards", () => {
     // The failed run kept the bot's claim and its message stays marked as handed to it.
     const lock = await mini.kv.get(`conv-lock:${id}`);
     expect(lock).toBeTruthy();
-    expect(c.state.failedSend).toMatchObject({ id: entry!.id, admitted: entry!.admitted });
+    expect(c.state.failedSend).toMatchObject({ id: entry.id, admitted: entry.admitted });
     const other = new Controller(mini as never, c.init);
     try {
       await other.load({ conversationId: id });
       await other.open(id);
-      expect(other.state.failedSend).toMatchObject({ id: entry!.id, admitted: entry!.admitted });
+      expect(other.state.failedSend).toMatchObject({ id: entry.id, admitted: entry.admitted });
       // Restoring as if it were unsent is refused: it may have gone, actions included.
       await other.restoreFailedSend("");
       expect(other.state.error).toContain("may have been sent");
@@ -1420,8 +1420,8 @@ describe("reviewed bot journal hazards", () => {
       expect(other.state.error).toContain("active or interrupted");
       expect(other.state.prefill).toBeUndefined();
       // A cancel from another view never calls it cancelled, and keeps its entry.
-      expect(await other.cancelBotQueued(id, entry!.id)).toBe("unknown");
-      expect(await journal()).toMatchObject([{ id: entry!.id, admitted: entry!.admitted }]);
+      expect(await other.cancelBotQueued(id, entry.id)).toBe("unknown");
+      expect(await journal()).toMatchObject([{ id: entry.id, admitted: entry.admitted }]);
       const calls = requests.length;
       // Once the hold is released after a check, the person's explicit answer settles it, without a run.
       expect(await other.recoverBot(id, lock)).toBe(true);
@@ -1466,7 +1466,7 @@ describe("reviewed bot journal hazards", () => {
 
   describe("settling the shown unsent message across awaits", () => {
     /** Hold the next take of bot `id`'s claim until `release`: the controller is parked inside its await there. */
-    const gateLock = (mini: { cap: (...a: any[]) => Promise<any> }, id: string) => {
+    const gateLock = (mini: { cap: (...a: any[]) => Promise<unknown> }, id: string) => {
       const cap = mini.cap;
       let open!: () => void;
       let hit!: () => void;
@@ -1610,7 +1610,7 @@ describe("reviewed bot journal hazards", () => {
   it("a cancel that takes the claim right after the run let it go (before its view cleaned up) never says cancelled", async () => {
     const { c, mini, id, release, started, journal } = await heldBot();
     await c.send("first"); await started;
-    const running = (await journal())[0]!;
+    const running = (await journal())[0];
     const other = new Controller(mini as never, c.init);
     await other.load({ conversationId: id });
     const cap = mini.cap;
@@ -1634,7 +1634,7 @@ describe("reviewed bot journal hazards", () => {
     const { c, mini, id, release, started, journal, userTexts } = await heldBot();
     await c.send("first"); await started;
     await c.send("queued");
-    const q = c.state.session.queue[0]!;
+    const q = c.state.session.queue[0];
     const cap = mini.cap;
     let lost = false;
     mini.cap = (async (service: string, op: string, arg?: any) => {
@@ -2775,8 +2775,8 @@ describe("sends are reserved in storage before they go out, and kept unsent mess
     const kept = recs(data).filter((r) => r.text === "Plan the launch");
     expect(kept).toHaveLength(1);
     expect(kept[0]).toMatchObject({ kind: "sending", fromConv: id });
-    expect(kept[0]!.dispatch).toBeTruthy();
-    expect(kept[0]!.owner).toBeUndefined();
+    expect(kept[0].dispatch).toBeTruthy();
+    expect(kept[0].owner).toBeUndefined();
     expect(recs(data).some((r) => r.kind === "failed")).toBe(false);
     expect(c.state.session.error).toContain("saved in the chat");
     expect(c.state.error ?? "").not.toContain("was not created");
@@ -2784,7 +2784,7 @@ describe("sends are reserved in storage before they go out, and kept unsent mess
     expect(await c.draftOf(undefined)).toBe("");
     // Offered for that chat as possibly sent: restoring it takes the person's word that it was not.
     expect(c.state.recovered.map((r) => [r.kind, r.text, r.fromConv])).toEqual([["sending", "Plan the launch", id]]);
-    await c.restoreRecovered(kept[0]!.id);
+    await c.restoreRecovered(kept[0].id);
     expect(c.state.error).toContain("may have sent it");
     // Nothing is left to replay: the chat takes the next message.
     c.set({ error: undefined });
@@ -3330,7 +3330,7 @@ describe("Sending before the model list arrives", () => {
   it("still says so when the list arrives empty", async () => {
     const { c, requests, done } = await make({ models: false });
     await c.send("hello");
-    expect(c.state.error).toBe("Add a model in Settings › Models first.");
+    expect(c.state.error).toBe("Add a model in Settings › Agent › Models first.");
     expect(requests).toHaveLength(0);
     await done();
   });

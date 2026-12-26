@@ -47,6 +47,8 @@ describe("providers", () => {
     expect(hitsFromTasks({ board, tasks: [{ id: "T", title: "x", column: "To do", columnId: "a", due: "" }] }, "x", "t")[0]?.facts)
       .toEqual({ column: "a", due: null, columns: board.columns, reviewed: "b", readOnly: true });
     expect(hitsFromTasks(OUT["teamboard.tasks.list.v1"], "roadmap", "t")[0]).not.toHaveProperty("facts");
+    // The cards a new board starts with are not the person's own.
+    expect(hitsFromTasks({ board, tasks: [{ id: "S", title: "Hand a task to the Agent", columnId: "a", starter: true }] }, "agent", "t")).toEqual([]);
     expect(hitsFromNotes({ notes: [{ id: "n", title: "x", pinned: true }] }, "x", "n")[0]?.facts).toEqual({ pinned: true });
     expect(hitsFromBookmarks({ bookmarks: [{ id: "1", title: "x", url: "https://a.dev", private: true }, { id: "2", title: "x", url: "https://b.dev" }] }, "x", "b").map((h) => h.facts)).toEqual([{ private: true }, undefined]);
     // A recipe with a part for the agent, a box to fill or a step that asks first is opened, not run.
@@ -215,4 +217,11 @@ it("says a note's words on one line without the signs they are written with", ()
   expect(unmarked("## What we need\n- [x] Venue\n- [ ] Flyers\n\nThe **total** is 4").replace(/\s+/g, " ")).toBe("What we need Venue Flyers The total is 4");
   expect(unmarked("Plan ## What we need - [x] Venue - [ ] Flyers")).toBe("Plan What we need Venue Flyers");
   expect(unmarked("London - Paris, 2 * 3 and # 4 > 1")).toBe("London - Paris, 2 * 3 and # 4 > 1");
+});
+
+it("lists a bot once, though the Agent's search of its chats finds its chat by the same name", async () => {
+  const actions = [act("agent.bots.list.v1", "dev.mini.agent"), act("agent.conversations.search.v1", "dev.mini.agent")];
+  const out: Record<string, unknown> = { "agent.bots.list.v1": { bots: [{ id: "b1", title: "Roadmap bot" }] }, "agent.conversations.search.v1": { conversations: [{ id: "b1", title: "Roadmap bot", bot: true }, { id: "c1", title: "Roadmap talk" }, { id: "b2", title: "Digest", bot: true, preview: "the roadmap bot said" }] } };
+  const hits = await crossSearch("roadmap", actions, async (r) => ({ status: "ok", output: out[r.action], invocation: "i" }));
+  expect(hits.map((h) => `${h.kind} ${h.ref}`)).toEqual(["chat c1", "chat b2", "bot b1"]);
 });

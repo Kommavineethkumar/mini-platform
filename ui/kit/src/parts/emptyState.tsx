@@ -25,7 +25,7 @@
 // there is one again, so it never falls to <body>.
 //
 // CSS in parts/emptyState.css (.mini-empty-panel*), imported here like widgets.tsx imports widgets.css.
-import { ComponentChildren, Fragment, JSX } from "preact";
+import { type ComponentChildren, Fragment, type JSX } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Icon, Spinner, useFieldId } from "../components";
 import type { IconName, IconOf } from "../icons";
@@ -92,6 +92,7 @@ export function EmptyPanel<N extends string>(p: EmptyPanelProps<N>) {
     const t = titleEl.current;
     if (!holdsFocus || !t || box.current?.contains(document.activeElement)) return;
     t.tabIndex = -1;
+    t.addEventListener("blur", () => t.removeAttribute("tabindex"), { once: true });
     t.focus();
   });
   useEffect(() => {
@@ -138,8 +139,7 @@ export function EmptyPanel<N extends string>(p: EmptyPanelProps<N>) {
     >
       {art}
       <div class="mini-empty-panel-text" ref={textEl}>
-        <div class="mini-empty-panel-title" id={`${id}-t`} ref={titleEl} role={p.level ? "heading" : undefined} aria-level={p.level}
-          onBlur={(e) => e.currentTarget.removeAttribute("tabindex")}>{p.title}</div>
+        <div class="mini-empty-panel-title" id={`${id}-t`} ref={titleEl} role={p.level ? "heading" : undefined} aria-level={p.level}>{p.title}</div>
         {p.body && <div class="mini-empty-panel-body">{p.body}</div>}
       </div>
       {live && <span key={live} class="sr-only mini-empty-panel-live" role={live}>{said.role === live ? said.text : ""}</span>}

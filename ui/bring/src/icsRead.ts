@@ -78,6 +78,9 @@ const two = (n: number): string => String(n).padStart(2, "0");
 const DAY_MS = 86_400_000;
 const shift = (day: string, n: number): string => new Date(Date.parse(`${day}T00:00:00Z`) + n * DAY_MS).toISOString().slice(0, 10);
 
+/** An instant as this device's own clock shows it. */
+const momentHere = (at: Date): IcsMoment => ({ day: `${at.getFullYear()}-${two(at.getMonth() + 1)}-${two(at.getDate())}`, time: `${two(at.getHours())}:${two(at.getMinutes())}`, utc: true });
+
 function moment(value: string): IcsMoment | null {
   const m = /^(\d{4})(\d\d)(\d\d)(?:T(\d\d)(\d\d)(\d\d)?(Z)?)?$/i.exec(value.trim());
   if (!m) return null;
@@ -89,8 +92,7 @@ function moment(value: string): IcsMoment | null {
   const h = Number(m[4]), mi = Number(m[5]);
   if (h > 23 || mi > 59) return null;
   if (!m[7]) return { day, time: `${two(h)}:${two(mi)}` };
-  const at = new Date(Date.UTC(y, mo - 1, d, h, mi));
-  return { day: `${at.getFullYear()}-${two(at.getMonth() + 1)}-${two(at.getDate())}`, time: `${two(at.getHours())}:${two(at.getMinutes())}`, utc: true };
+  return momentHere(new Date(Date.UTC(y, mo - 1, d, h, mi)));
 }
 
 /** "PT2H30M", "P3D", "P1W" in minutes. */
@@ -103,8 +105,10 @@ function minutes(value: string): number | null {
 
 function after(start: IcsMoment, mins: number): IcsMoment {
   if (!start.time) return { day: shift(start.day, Math.max(0, Math.ceil(mins / 1440) - 1)) };
+  // A time that was written as UTC is a moment on this device's clock, which can change its hour before the end.
+  if (start.utc) return momentHere(new Date(Date.parse(`${start.day}T${start.time}:00`) + mins * 60_000));
   const at = new Date(Date.parse(`${start.day}T${start.time}:00Z`) + mins * 60_000).toISOString();
-  return { day: at.slice(0, 10), time: at.slice(11, 16), ...(start.utc ? { utc: true as const } : {}) };
+  return { day: at.slice(0, 10), time: at.slice(11, 16) };
 }
 
 /** Whether a text is a calendar file at all. */

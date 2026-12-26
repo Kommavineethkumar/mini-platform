@@ -2,7 +2,7 @@
 // Save to Files as the person meets it (useSaveToFiles.tsx, SaveToFiles.tsx): the first save, the file brought up to date in its place,
 // up to date, changed or gone in Files, no Files, slides, the keyboard, and a board that can only be viewed. Files is played by a few
 // lines that keep a disk and refuse as it does.
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import type * as Sdk from "@mini/sdk";
@@ -22,6 +22,10 @@ import type { Shape, ShapeId } from "../src/model";
 import type { Palette } from "../src/render";
 import { Layout } from "../src/spatial";
 import { useSaveToFiles, type SaveToFiles } from "../src/useSaveToFiles";
+import { loadEvery } from "../src/late";
+
+// What is fetched when it is first used is here already; its coming has a test of its own (late.ui.test.tsx).
+beforeAll(loadEvery, 60_000);
 
 /** Where the host puts the workspace folder. */
 const WORKSPACE = "$" + "{workspace}";

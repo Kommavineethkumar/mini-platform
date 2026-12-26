@@ -5,6 +5,7 @@ import { deriveCaps } from "./app/permissions";
 import { PREVIEW_ASK_MESSAGE, PREVIEW_ASK_WAIT_MS, PREVIEW_FETCH_MESSAGE, PREVIEW_SAMPLE_NOTE, type PreviewReachConfig, previewReach, SMOKE_ASK_MESSAGE, SMOKE_FETCH_MESSAGE } from "./app/reach";
 import { jobPageScripts } from "./app/jobs";
 import { readSamples } from "./app/samples";
+import { webIdOk, webSamples } from "./app/webData";
 import { lockPage } from "./app/lockPage";
 import { bootRealUse } from "./app/realPreview";
 import { toolPageScripts } from "./app/tools";
@@ -180,6 +181,9 @@ export interface AppPreviewOptions {
   spots?: boolean;
   /** A teammate's app that is tried together: its records are the ones that everyone who tries it adds to, by way of Builder (teamTry.ts). */
   together?: { id: string; name: string };
+  /** Tell Builder what the app holds each time it saves, once the person has pressed or typed something in it, so a changed app opens with
+   *  what they put in while trying it (ui/usePreview.ts). Not for an app that is tried together, whose records are everyone's. */
+  tried?: boolean;
   /** Watch it work (Labs `labsWatchWork`): add the script that shows where a change is landing while it is written (watchWork.ts). */
   watch?: boolean;
   /** Point at the part (Trail, Labs `labsTrail`): add the overlay that outlines the part a note is about (pointAt.ts). */
@@ -209,11 +213,20 @@ export interface AppPreviewOptions {
 const SHOT_SETTLE_MS = 350;
 const SHOT_WAIT_MS = 120;
 
+/** The most of what was put in while trying an app that Builder carries over to the next version, as JSON. */
+const TRIED_CHARS = 900_000;
+
 /** How long an app that is tried together waits for the records before it starts without. */
 const TOGETHER_WAIT_MS = 4000;
 
 /** What the preview reports (as an `app-error`) when it stops showing an app's dialogs. */
 export const DIALOG_LOOP_MESSAGE = "The app kept opening dialogs without a click in between, so the preview stopped showing them.";
+
+/** The sample answers the page brings, and rows for each website's data it reads (app/webData.ts). */
+function previewSamples(page: string) {
+  const { samples } = readSamples(page);
+  return [...samples.filter((s) => !webIdOk(s.of)), ...webSamples(page, samples, new Date())];
+}
 
 /**
  * The preview document of an html app: the app's own page (sanitised again, which changes nothing on a clean source) with the
@@ -226,7 +239,7 @@ export function buildAppDoc(html: string, o: AppPreviewOptions, channel = ""): s
   const real = Boolean(o.real) && !o.smoke;
   const derived = deriveCaps(page, [], []);
   const notify = derived.caps.includes("notify");
-  const config = { theme: o.theme === "dark" ? "dark" : "light", channel, kv: o.kv ?? {}, notify, use: usesActions(page), uses: calledUses(page), loop: DIALOG_LOOP_MESSAGE };
+  const config = { theme: o.theme === "dark" ? "dark" : "light", channel, kv: o.kv ?? {}, notify, use: usesActions(page), uses: calledUses(page), loop: DIALOG_LOOP_MESSAGE, tried: o.tried && !o.together && !o.smoke && !real ? TRIED_CHARS : 0 };
   // The internet and the AI model (app/reach.ts): never the real thing here. The smoke run is offline and the same every time.
   const reachConfig: PreviewReachConfig = {
     channel,
@@ -236,7 +249,7 @@ export function buildAppDoc(html: string, o: AppPreviewOptions, channel = ""): s
     away: o.smoke ? { fetch: SMOKE_FETCH_MESSAGE, ask: SMOKE_ASK_MESSAGE } : { fetch: PREVIEW_FETCH_MESSAGE, ask: PREVIEW_ASK_MESSAGE },
     waitMs: PREVIEW_ASK_WAIT_MS,
     // The smoke run's Started fresh pass (the dark one, smoke.ts `themeOf`) goes without: an app must cope when a site is away.
-    samples: o.smoke && o.theme === "dark" ? [] : readSamples(page).samples,
+    samples: o.smoke && o.theme === "dark" ? [] : previewSamples(page),
     sampleNote: o.smoke || (o.noted && !derived.sites.length) ? "" : PREVIEW_SAMPLE_NOTE,
   };
   const samples = `(${inScript(previewReach.toString())})(window, ${asJson(reachConfig)})`;
@@ -292,10 +305,23 @@ const lines = (text: string) => text.split("\n").length - 1;
  * Serialised into an html app's preview after the runtime: storage, theme, and a guard against dialogs in a loop. Returns the
  * in-frame store, for `AppPreviewOptions.smoke`.
  */
-function bootAppPreview(win: Window & { __mb?: unknown }, cfg: { theme: "light" | "dark"; channel: string; kv: Record<string, unknown>; notify: boolean; use?: boolean; uses: string[]; loop: string }, reach?: unknown, share?: unknown) {
-  const mb = win.__mb as { kv(host: unknown, opts: { notify: boolean; reach?: unknown; use?: boolean; uses: string[] }): unknown; memory(seed: Record<string, unknown>, sampleUse?: unknown): object };
+function bootAppPreview(win: Window & { __mb?: unknown }, cfg: { theme: "light" | "dark"; channel: string; kv: Record<string, unknown>; notify: boolean; use?: boolean; uses: string[]; loop: string; tried?: number }, reach?: unknown, share?: unknown) {
+  const mb = win.__mb as { kv(host: unknown, opts: { notify: boolean; reach?: unknown; use?: boolean; uses: string[] }): unknown; memory(seed: Record<string, unknown>, sampleUse?: unknown): { cap(capability: string, op: string, args: Record<string, unknown>): Promise<unknown>; dump(): Record<string, unknown> } };
   const store = mb.memory(cfg.kv, (reach as { sampleUse?: unknown } | undefined)?.sampleUse);
-  mb.kv(share ? { ...store, share } : store, { notify: cfg.notify, reach, use: cfg.use, uses: cfg.uses });
+  // What the app holds, after each save that follows a press or a key of the person's. What it fills itself with as it starts is not
+  // told: the next version does that again, in its own way.
+  let theirs = false;
+  const tell = () => {
+    const all = JSON.stringify({ type: "tried", kv: store.dump() });
+    try { win.parent.postMessage({ miniPreview: 1, channel: cfg.channel, payload: all.length > (cfg.tried ?? 0) ? '{"type":"tried"}' : all }, "*"); } catch { /* detached */ }
+  };
+  const host = !cfg.tried ? store : { ...store, cap: async (capability: string, op: string, args: Record<string, unknown>) => {
+    const answer = await store.cap(capability, op, args);
+    if (theirs && capability === "storage.kv" && (op === "setMany" || op === "deleteMany")) tell();
+    return answer;
+  } };
+  if (cfg.tried) for (const press of ["pointerdown", "keydown"]) win.addEventListener(press, () => { theirs = true; }, true);
+  mb.kv(share ? { ...host, share } : host, { notify: cfg.notify, reach, use: cfg.use, uses: cfg.uses });
   // Builder is the only one this page listens to: a copy of the app in another frame (the one with the person's own data, app/realPreview.ts)
   // cannot hand it anything. The page's messages to itself are its own business.
   win.addEventListener("message", (e) => { if (e.source && e.source !== win.parent && e.source !== win) e.stopImmediatePropagation(); }, true);

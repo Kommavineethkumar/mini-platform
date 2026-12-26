@@ -4,7 +4,7 @@
 // Who sent it comes from Mini, never from the input: only a call whose actor is an Agent run carries a link, and its app is
 // the actor's app, which the host stamps. The tab keeps it with its run (`Tab.run.foundBy`) and publishes it as a `found`
 // link, ids only, never for or from a private tab. A later run of another chat that drives the same tab names that chat.
-import { kinSourceOf, type KinLink } from "@mini/types";
+import { kinSourceOf, type KinLink } from "@mini/types/sidebar";
 import type { Tab } from "./types";
 
 /** The chat a tab came from: the Agent app and that chat's own sidebar row id. */

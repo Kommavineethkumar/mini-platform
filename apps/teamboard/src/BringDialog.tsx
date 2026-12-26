@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { BusyButton, Button, Checkbox, Dialog, Disclosure, ErrorNote, LinkButton, Segmented, Select } from "@mini/kit";
 import { useGiven } from "@mini/bring/brought";
 import { BringFiles, type BroughtFile } from "@mini/bring/drop";
+import { TABLE_ACCEPT } from "@mini/bring/sheet";
 import { refusalWords } from "@mini/bring/text";
 import type { Brought, TableRole, TableRoles } from "./bringBasket";
 import { importInto, planOnBoard, takeBack } from "./bringBoard";
@@ -55,7 +56,7 @@ const HOW: readonly (readonly [string, string])[] = [
   ["Jira", "Search for the issues, then export them as CSV."],
   ["Linear", "In Settings, choose Import and export, then Export CSV."],
   ["Google Tasks", "On Google Takeout, export only Tasks, then choose the ZIP file here."],
-  ["A spreadsheet", "Save or download the sheet as CSV."],
+  ["A spreadsheet", "Choose the .xlsx file, or save the sheet as CSV."],
 ];
 
 /** "12 go to To do, 3 to Doing and 20 to Done." */
@@ -207,7 +208,7 @@ export function BringDialog(p: BringDialogProps) {
           <ul class="brg-left">{refused.map((r) => <li key={r.title}><span>{r.title}</span> <span class="muted">{r.why}</span></li>)}</ul>
         </Disclosure>}
         {back ? <p>{`Take back the ${tasksWord(back.count)} from ${back.from}? They are deleted for everyone on this board. A task that was changed or commented on since stays.`}</p> : <>
-        <BringFiles label="File with tasks" accept=".json,.csv,.tsv,.txt,.zip,application/json,text/csv,text/plain,application/zip" disabled={busy} buttonLabel={file ? "Choose another file" : "Choose file"} fileNames={file ? [file.name] : []}
+        <BringFiles label="File with tasks" accept={`.json,.zip,application/json,application/zip,${TABLE_ACCEPT}`} disabled={busy} buttonLabel={file ? "Choose another file" : "Choose file"} fileNames={file ? [file.name] : []}
           hint={file ? undefined : "A board from Trello, or a CSV from Asana, Todoist, Jira, Linear or a spreadsheet. The file is read on this device."} onFiles={(f) => void choose(f[0]?.file)} />
         {!file && <Disclosure title="How to get the file from another tool">
           <dl class="brg-how">{HOW.map(([tool, how]) => <div key={tool}><dt>{tool}</dt><dd>{how}</dd></div>)}</dl>
@@ -223,7 +224,7 @@ export function BringDialog(p: BringDialogProps) {
             </tbody></table>}
             {knownWords(plan.known) && <p>{knownWords(plan.known)}</p>}
             {otherWords(b, plan.add).map((w) => <p key={w} class="brg-small">{w}</p>)}
-            {!personal && adds > 0 && <p class="brg-small">Everyone on this board sees them. {p.data.can.delete ? "You can take them back afterwards." : "You cannot delete tasks here, so only someone who manages this board could take them back."}
+            {!personal && adds > 0 && <p class="brg-small" data-tells>Everyone on this board sees them. {p.data.can.delete ? "You can take them back afterwards." : "You cannot delete tasks here, so only someone who manages this board could take them back."}
               {plan.left.some((l) => l.reason === "later") && ` A team’s board takes ${TEAM_MAX} at a time.`}</p>}
           </div>
           {b.unclearDate && <div class="brg-choice">

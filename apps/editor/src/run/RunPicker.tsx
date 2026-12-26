@@ -7,12 +7,14 @@ import { useEffect, useId, useMemo, useRef, useState } from "preact/hooks";
 import { EmptyPanel, formatShortcut, Icon, Kbd, useExit, useFocusScope } from "@mini/kit";
 import { useGiveBack } from "../keyboard";
 import type { Desk } from "./desk";
-import { filterRuns, pickList, type Runnable, sameRun, typedRun } from "./model";
+import { CHANGED_RUN, filterRuns, pickList, type Runnable, sameRun, typedRun } from "./model";
 import type { NoTerminal, Run } from "./useRun";
 
+/** How long the list waits for the tests of what changed (../neartests). */
+const CHANGED_WAIT_MS = 600;
 type Loaded = { list: Runnable[]; here: Runnable | null; last: Runnable | null; none: NoTerminal | null; error?: string };
 
-export function RunPicker({ run, desk, held, onLibrary }: { run: Run; desk: Desk | null; held?: string; onLibrary(): void }) {
+export function RunPicker({ run, desk, held, onLibrary, changed = async () => [] }: { run: Run; desk: Desk | null; held?: string; onLibrary(): void; /** The tests for the files changed since the last commit. */ changed?(): Promise<Runnable[]> }) {
   const [q, setQ] = useState(""), [i, setI] = useState(0), [got, setGot] = useState<Loaded | null>(null);
   const root = useRef<HTMLDivElement>(null), input = useRef<HTMLInputElement>(null), list = useRef<HTMLDivElement>(null), composing = useRef(false), done = useRef(false);
   const id = useId();
@@ -24,9 +26,16 @@ export function RunPicker({ run, desk, held, onLibrary }: { run: Run; desk: Desk
     if (!desk || held) return;
     let up = true;
     void (async () => {
-      const [here, before, offered, none] = await Promise.all([run.at ?? run.here().catch(() => null), desk.before(), desk.project().catch(() => null), run.noTerminal().catch(() => null)]);
-      const list = pickList(offered ?? [], before);
-      if (up) setGot({ list: here ? [here, ...list.filter((r) => !sameRun(r, here))] : list, here, last: before[0] ?? null, none, ...(offered ? {} : { error: "This project's files could not be read." }) });
+      // The tests for what changed take a look at git and at the tests: they stand near the top when that is quick, else at the end, so
+      // that no row moves under the person's hand.
+      const mine = changed().catch(() => []);
+      const [here, before, offered, none, soon] = await Promise.all([run.at ?? run.here().catch(() => null), desk.before(), desk.project().catch(() => null), run.noTerminal().catch(() => null), Promise.race([mine, new Promise<null>((r) => { setTimeout(r, CHANGED_WAIT_MS, null); })])]);
+      // Of what ran for older changes only the last one is still worth a row.
+      const all = pickList(offered ?? [], before.filter((r, n) => !n || r.kind !== "test" || r.name !== CHANGED_RUN));
+      const list = here ? [here, ...all.filter((r) => !sameRun(r, here))] : all;
+      const add = (to: Runnable[], rows: readonly Runnable[], at: number) => { const rest = to.filter((r) => !rows.some((c) => sameRun(c, r))), up = to.slice(0, at).length - rest.slice(0, at).length; return [...rest.slice(0, at - up), ...rows, ...rest.slice(at - up)]; };
+      if (up && soon === null) void mine.then((rows) => { if (up && rows.length) setGot((g) => g && { ...g, list: add(g.list, rows, g.list.length) }); });
+      if (up) setGot({ list: add(list, soon ?? [], 1), here, last: before[0] ?? null, none, ...(offered ? {} : { error: "This project's files could not be read." }) });
     })();
     return () => { up = false; };
   }, [desk, held]);
@@ -66,11 +75,13 @@ export function RunPicker({ run, desk, held, onLibrary }: { run: Run; desk: Desk
           {rows.map((r, n) => {
             const typed = r.kind === "typed" && r.command === q.trim(), again = !typed && sameRun(r, got?.last), first = !typed && sameRun(r, got?.here);
             return (
-              <div key={`${r.folder}\n${r.command}`} class={`res run-res${first ? " whole" : ""}`} role="option" id={`${id}-${n}`} aria-selected={n === at} title={r.does ? `${r.command}\n${r.does}` : r.command} onMouseMove={() => setI(n)} onClick={() => pick(r)}>
+              <div key={`${r.folder}\n${r.command}`} class={`res run-res${first || r.count ? " whole" : ""}`} role="option" id={`${id}-${n}`} aria-selected={n === at} title={r.does ? `${r.command}\n${r.does}` : r.command} onMouseMove={() => setI(n)} onClick={() => pick(r)}>
                 <span class="n">{typed ? "Run what you typed" : r.name}</span>
                 {r.folder && <span class="w">{r.folder}</span>}
+                {r.count && <span class="w">{r.count}</span>}
                 {(again || (first && !run.at)) && <span class="w last">{first && !run.at ? "At the cursor" : "Last run"}</span>}
-                <span class="c">{r.command}{r.does && r.does !== r.command && <span class="does">{r.does}</span>}</span>
+                <span class="c">{r.command}{r.does && r.does !== r.command && !r.count && <span class="does">{r.does}</span>}</span>
+                {r.count && r.does && <span class="w note">{r.does}</span>}
               </div>
             );
           })}

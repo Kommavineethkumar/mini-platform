@@ -4,7 +4,7 @@ import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, KV, Pill, Section, TextArea, ago } from "@mini/kit";
 import * as api from "../portal";
 import { toPortalError } from "../host";
-import { Async, EmptyState, Note, Page, PageHead, run, useBusy, useResource } from "../kitx";
+import { Async, EmptyState, Failed, Note, Page, PageHead, run, useBusy, useResource } from "../kitx";
 import { useSession } from "../session";
 import { bare } from "../util";
 
@@ -105,7 +105,7 @@ function Record({ account, org, id, onBack }: { account: string; org: string; id
             </Section>
             {mustReview && !d.needsSync && (
               <>
-                <p role="alert">Your action was not recorded because the evidence changed. Review the current evidence before signing off or deciding.</p>
+                <Failed error="Your action was not recorded because the evidence changed. Review the current evidence before signing off or deciding." />
                 <Button disabled={busy || res.loading} onClick={() => void reviewLatest()}>Review updated evidence</Button>
               </>
             )}

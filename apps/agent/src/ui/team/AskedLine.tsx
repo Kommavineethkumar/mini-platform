@@ -30,9 +30,9 @@ export function AskedLine({ c, scope, text, held, onSee }: { c: Controller; scop
     ends.current = stop;
     setBusy(true);
     try {
-      const copy = await host.read(chat, stop.signal);
+      const [copy, checks] = await Promise.all([host.read(chat, stop.signal), host.checked(chat, stop.signal)]);
       if (stop.signal.aborted) return;
-      await c.continueShared(chat, copy);
+      await c.continueShared(chat, copy, undefined, checks);
       back();
     } catch (e) {
       if (!stop.signal.aborted) try { c.mini.ui.toast(shareWords(e)); } catch { /* outside the shell */ }

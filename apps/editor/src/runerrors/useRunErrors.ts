@@ -6,7 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks"
 import type { Text } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 import { mini } from "@mini/sdk";
-import { LAST_RUN_AGAIN, LAST_RUN_LINK, LAST_RUN_RANGE, type LastRun, parseLastRun, parseLastRunAnswer } from "@mini/sdk/last-run";
+import { LAST_RUN_AGAIN, LAST_RUN_DISMISS, LAST_RUN_LINK, LAST_RUN_RANGE, type LastRun, parseLastRun, parseLastRunAnswer } from "@mini/sdk/last-run";
 import type { LinkConsumer } from "@mini/sdk/link";
 import type { FolderStat } from "@mini/kit/src/workspacePath";
 import { loadedEditorCore } from "../editorCoreLazy";
@@ -57,6 +57,8 @@ export interface RunErrors {
   step(dir: 1 | -1): boolean;
   goTo(i: number): void;
   again(): Promise<void>;
+  /** The person has seen what the running server printed. */
+  dismiss(): void;
   ask(): Promise<void>;
 }
 
@@ -138,7 +140,7 @@ export function useRunErrors(d: RunErrorsDeps): RunErrors {
     for (const { e, i } of mine) {
       const line = before === null || !sure ? e.line : lineNow(before, after, e.line);
       if (!sure || !disk || e.line > disk.lines || line > doc.lines || disk.line(e.line).text !== doc.line(line).text) { changed.push(i); continue; }
-      marks.push({ i, file: e.file, ...(counted(known.errors, i) ? {} : { pass: true }), line, ...(e.column ? { column: e.column } : {}), words: e.words, warning: e.warning });
+      marks.push({ i, file: e.file, ...(counted(known.errors, i) ? {} : { pass: true }), line, ...(e.column ? { column: e.column } : {}), words: e.words, warning: e.warning, ...(run.server ? { server: true } : {}) });
     }
     core.showRunErrors(v, { id: run.id, marks }, calls);
     drop(run.id, changed);
@@ -219,6 +221,12 @@ export function useRunErrors(d: RunErrorsDeps): RunErrors {
       if (!a.ok) mini.ui.toast(a.say);
     } catch { mini.ui.toastError("Terminal did not answer. Run the command there."); }
   }, []);
+  const dismiss = useCallback(() => {
+    const run = now.current.known?.run;
+    if (!run) return;
+    setKnown(null); // gone here at once, and in Terminal, which tells them again only when they are new
+    void link.current?.call(LAST_RUN_DISMISS, { id: run.id }).catch(() => { /* Terminal is gone, and its errors with it */ });
+  }, []);
   const ask = useCallback(async () => {
     const { known, d } = now.current;
     if (!known) return;
@@ -240,5 +248,5 @@ export function useRunErrors(d: RunErrorsDeps): RunErrors {
   }, [shownRun?.id, passed]);
 
   const stepNow = useCallback((dir: 1 | -1) => step.current(dir), []);
-  return { on, shown: on && !!shownRun && over !== shownRun.id, run: known?.run ?? null, errors: known?.errors ?? [], gone: gone.run === known?.run.id ? gone.which : NONE, said, canRun: up && !known?.run.watching, step: stepNow, goTo, again, ask };
+  return { on, shown: on && !!shownRun && over !== shownRun.id, run: known?.run ?? null, errors: known?.errors ?? [], gone: gone.run === known?.run.id ? gone.which : NONE, said, canRun: up && !known?.run.watching, step: stepNow, goTo, again, dismiss, ask };
 }

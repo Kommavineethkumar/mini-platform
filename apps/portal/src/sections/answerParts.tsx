@@ -4,7 +4,8 @@ import type { ComponentChildren, RefObject } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Button, Field, Icon, markActed } from "@mini/kit";
 import { useArrive, Reveal } from "../moves";
-import { keepPlace, type Kept, type Me } from "../answerHere";
+import { keepPlace, mayWriteTasks, type Kept, type Me } from "../answerHere";
+import { boardAt } from "../fromMessage";
 import { setAnswer, type Answer } from "@mini/briefs/answer-store";
 import type { Session } from "../session";
 import { bare } from "../util";
@@ -15,6 +16,11 @@ export interface Slots { lines?: ComponentChildren; actions?: ComponentChildren;
 export type Draw = (slots: Slots) => ComponentChildren;
 
 export const meOf = (s: Session): Me => ({ role: s.role, isOperator: s.isOperator, workspaces: s.org.workspaces });
+/** May this person write in a place picked from a list (`workspace:ws1`, `project:p1`)? A viewer or a guest there may only look. */
+export function mayWriteTo(s: Session, place: string): boolean {
+  const at = boardAt(place, s.org.workspaces);
+  return !!at && mayWriteTasks(meOf(s), at.workspace, at.project ?? null);
+}
 /** One answer of this person in this organisation. */
 export const answerKey = (s: Session, about: string) => JSON.stringify([s.account, bare(s.org.id), s.me.user.id, about]);
 

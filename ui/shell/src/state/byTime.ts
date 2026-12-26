@@ -7,6 +7,7 @@
 //
 // A weekday, a date and a month go through quick add's own reader (`dayAlone`), asked from a while back, so that it answers with
 // the last one instead of the next. Days are local midnights stepped by date, so a clock change moves nothing. English only.
+import { homeWeek } from "@mini/types/region";
 import { readGlance } from "./dayGlance";
 import { addDays, atMinute, dateOrder, dayAlone, startOfDay, type Reading } from "./quickAdd";
 
@@ -25,7 +26,7 @@ export interface ByTime {
   span: TimeSpan | null;
   /** Tasks only: still open, past their day, this person's own. */
   open?: true; late?: true; mine?: true;
-  /** No kind was said, so it may as well be a title: shown only when something is found. */
+  /** No kind was said, or only a year beside it, so it may as well be a title: shown only when something is found. */
   quiet?: true;
 }
 export interface ByTimeReading extends Reading {
@@ -36,12 +37,7 @@ export interface ByTimeReading extends Reading {
 }
 
 /** The first day of the week where the person is, as the Schedule has it. Monday when the device does not say. */
-export function weekStartOf(locale?: string): number {
-  try {
-    const l = new Intl.Locale(locale ?? navigator.language) as Intl.Locale & { weekInfo?: { firstDay?: number }; getWeekInfo?: () => { firstDay?: number } };
-    return ((l.getWeekInfo?.() ?? l.weekInfo)?.firstDay ?? 1) % 7;
-  } catch { return 1; }
-}
+export const weekStartOf = (locale?: string): number => homeWeek(locale).first % 7;
 
 let kept: Omit<ByTimeReading, "now"> | null = null;
 /** How this person writes dates and starts a week, worked out once. */
@@ -60,6 +56,8 @@ const RANGE = new RegExp(`^(last|past|next)\\s+(?:(${N})\\s+)?(hour|day|week|mon
 const AGO = new RegExp(`^(${N})\\s+(day|week|month)s?\\s+ago$`);
 
 const monthStart = (t: number, n = 0): number => { const d = new Date(t); return new Date(d.getFullYear(), d.getMonth() + n, 1).getTime(); };
+/** The same day `n` months on; the last day of a month that has no such day. */
+const monthsFrom = (t: number, n: number): number => { const d = new Date(t), last = new Date(d.getFullYear(), d.getMonth() + n + 1, 0); return Math.min(last.getTime(), new Date(last.getFullYear(), last.getMonth(), d.getDate()).getTime()); };
 const partOf = (day: number, part: string, text: string): TimeSpan => { const [a, b] = PART[part] ?? [0, 24]; return { from: atMinute(day, a * 60), to: atMinute(day, b * 60), said: { prep: "", text } }; };
 
 /** The stretch of time these words name, or null. `r.now` is in it, before it or after it: the caller knows which it can use. */
@@ -102,7 +100,7 @@ export function spanOf(words: string, r: ByTimeReading): TimeSpan | null {
     // "The past week" is seven days up to now; "last week" is the one on the calendar, read above.
     const text = said || way !== "last" ? `the ${way === "next" ? "next" : "last"} ${n === 1 ? (unit === "week" ? "7 days" : unit) : `${n} ${unit}s`}` : `the last ${unit}`;
     if (unit === "hour") return span(r.now - n * HOUR, r.now + 1, text, "in");
-    const sign = way === "next" ? 1 : -1, shift = (k: number): number => { const d = new Date(today); return unit === "month" || unit === "year" ? new Date(d.getFullYear() + (unit === "year" ? k : 0), d.getMonth() + (unit === "month" ? k : 0), d.getDate()).getTime() : addDays(today, unit === "week" ? 7 * k : k); };
+    const sign = way === "next" ? 1 : -1, shift = (k: number): number => (unit === "month" || unit === "year" ? monthsFrom(today, unit === "year" ? 12 * k : k) : addDays(today, unit === "week" ? 7 * k : k));
     // "The last 7 days" hold today and the six before it.
     return sign > 0 ? span(today, addDays(shift(n), 1), text, "in") : span(addDays(shift(-n), 1), addDays(today, 1), text, "in");
   }
@@ -298,7 +296,9 @@ function readParts(line: string, r: ByTimeReading): ByTime | null {
     // "files march" and "notes may" are names; "tasks friday" and "files edited monday" are not.
     if (thing && !link && !front && ALONE.test(words) && !thing.what && thing.kind !== "task" && thing.kind !== "event" && thing.kind !== "session") continue;
     if (thing && !page) {
-      const f = fitted(thing, span, link, words, r);
+      let f = fitted(thing, span, link, words, r);
+      // "Meeting notes 2025" is as likely what one is called: what has the name comes first.
+      if (f && !link && !front && /^\d{4}$/.test(words)) f = { ...f, quiet: true };
       if (f) return by && f.span && f.what === "due" && f.span.from > r.now ? { ...f, span: { from: startOfDay(r.now), to: f.span.to, said: f.span.said } } : f;
     } else if (!thing && !front && !quiet && rest.length > 2 && (LOOKS_BACK.test(words) || (link === "from" && span.to <= r.now)) && !OTHER.test(rest) && !/^(?:what|which)\b/.test(rest) && rest.split(" ").length <= 3 && /\p{L}{2}/u.test(rest)) {
       quiet = { kind: "any", what: "", words: rest.replace(/^(?:my|the)\s+/, ""), span, quiet: true };

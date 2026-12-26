@@ -346,7 +346,7 @@ export function Days({ b, names, me }: { b: BriefThread; names: Names; me: Addre
 
 export interface BriefItemsProps {
   b: BriefThread; items: readonly ChatMessage[]; conv: Conversation | null; title: string; me: Address; names: Names;
-  failed: Record<string, string>; canAnswer: boolean; onDm: (a: Address) => void;
+  failed: Record<string, string>; canAnswer: boolean; onDm?: (a: Address) => void;
   onAnswer: (m: Message, line: Line, words: string) => Promise<boolean>;
   /** What an app adds under a message of its own kind (Portal's shared things); nothing for most. */
   extra?: (m: Message) => ComponentChildren;
@@ -521,7 +521,7 @@ function LineActs({ b, m, names, me, keep, bots, canAnswer, could }: { could?: R
 
 /** The words of a message, line by line, with a way to answer each open question and the answers each line has. */
 function Noted({ b, m, margin, keep, bots, could, names, me, canAnswer, onDm, onAnswer }: {
-  b: BriefThread; m: Message; margin?: boolean; keep?: Keeper; bots?: BotLines; could?: ReadonlyMap<string, CouldKind>; names: Names; me: Address; canAnswer: boolean; onDm: (a: Address) => void; onAnswer: BriefItemsProps["onAnswer"];
+  b: BriefThread; m: Message; margin?: boolean; keep?: Keeper; bots?: BotLines; could?: ReadonlyMap<string, CouldKind>; names: Names; me: Address; canAnswer: boolean; onDm?: (a: Address) => void; onAnswer: BriefItemsProps["onAnswer"];
 }) {
   const lines = useMemo(() => linesOf(m.body), [m.body]);
   const box = useRef<HTMLDivElement>(null);
@@ -618,7 +618,7 @@ function useBeside(box: RefObject<HTMLDivElement>, on: boolean, deps: unknown[])
 
 /** The talk about one line: the answers it has, and a box for one more. */
 function Note({ b, m, line, answers, names, me, canAnswer, onDm, onAnswer }: {
-  b: BriefThread; m: Message; line: Line; answers?: readonly Answer[]; names: Names; me: Address; canAnswer: boolean; onDm: (a: Address) => void; onAnswer: BriefItemsProps["onAnswer"];
+  b: BriefThread; m: Message; line: Line; answers?: readonly Answer[]; names: Names; me: Address; canAnswer: boolean; onDm?: (a: Address) => void; onAnswer: BriefItemsProps["onAnswer"];
 }) {
   const key = lineKey(m.id, line);
   const words = previewText(line.text, names, 200);

@@ -4,6 +4,7 @@
 //
 // An event only the person can see is closed to the Agent unless they let Chat read those (agentEvents.ts). Then its title stays here
 // too, and the press says what to turn on.
+import { actionsHere } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { useEffect, useState } from "preact/hooks";
 import { chatReadsPrivate } from "./agentEvents";
@@ -33,7 +34,7 @@ export function useAgentOn(event: (Omit<AgentEventAsk, "over"> & { isPrivate: bo
   useEffect(() => {
     if (!wanted) return;
     let live = true;
-    void Promise.resolve().then(() => mini.cap<{ actions?: { id?: string }[] }>("actions.invoke", "list", {}))
+    void Promise.resolve().then(() => actionsHere<{ actions?: { id?: string }[] }>(mini))
       .then((r) => { if (live) setHere(!!r?.actions?.some((a) => a.id === ASK)); }).catch(() => {});
     return () => { live = false; };
   }, [wanted]);

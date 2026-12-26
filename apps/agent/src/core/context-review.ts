@@ -118,6 +118,8 @@ export interface RunSources {
   memoryPages?: readonly ScopedPage[];
   skills?: readonly { name: string; body: string }[];
   unverifiedSkills?: readonly string[];
+  /** The person's own rules (person-rules.ts). Taking one out keeps its words from the model; what Mini checks by itself still holds. */
+  rules?: readonly { id: string; text: string }[];
 }
 
 const encoder = new TextEncoder();
@@ -159,6 +161,7 @@ export async function contextItems(src: RunSources): Promise<ContextItem[]> {
   attachments.forEach((a, i) => { raw.push({ kind: "attachment", local: attachmentKey(a, i), label: attachmentDisplayName(attachments, i), reason: "Attached to this message", body: attachmentBody(a), sent: `${a.text}\n${a.excerpt ?? ""}`, size: attachmentSize(a) }); });
   for (const x of src.pinned ?? []) raw.push({ kind: "pinned", local: x.id, label: x.label, reason: "Pinned to this chat", body: x.content, sent: x.content });
   for (const f of projectInstructionBodies(src.project)) raw.push({ kind: "instruction", local: f.path, label: f.path, reason: f.path === GUIDE_NAME ? "Guidelines your team wrote and you turned on" : "Instruction file of this project", body: f.body, sent: f.body });
+  for (const r of src.rules ?? []) raw.push({ kind: "instruction", local: `your-rule/${r.id}`, label: r.text.slice(0, 80), reason: "Your rule, for every chat", body: r.text, sent: r.text });
   for (const m of src.memoryCore ?? []) raw.push({ kind: "memory", local: m.id, label: m.text.slice(0, 80), reason: "Saved note always shown in this scope", body: m.text, sent: m.text });
   for (const m of src.memoryRecalled ?? []) raw.push({ kind: "memory", local: m.id, label: m.text.slice(0, 80), reason: "Saved note recalled as relevant to this message", body: m.text, sent: m.text });
   for (const m of src.memoryProfile ?? []) raw.push({ kind: "memory", local: m.id, label: m.text.slice(0, 80), reason: "Saved note in the memory summary", body: m.text, sent: m.text });
@@ -256,7 +259,7 @@ export function blockedMessage(consumed: ConsumedContext): string {
   const p = consumed.blocked?.problems ?? [];
   const what = (r: ContextProblem) => ({ changed: "changed", missing: "is no longer available", denied: "can no longer be read", scope_changed: "", destination_changed: "" })[r];
   if (p.some((x) => x.reason === "scope_changed")) return "The chat moved to another workspace or project after the context was reviewed. Review it again before running.";
-  if (p.some((x) => x.reason === "destination_changed")) return "The model or provider changed after the context was reviewed. Review it again before running.";
+  if (p.some((x) => x.reason === "destination_changed")) return "The model or AI service changed after the context was reviewed. Review it again before running.";
   const lines = p.map((x) => `${x.label ?? x.id.split(":").slice(2).join(":")} ${what(x.reason)}`);
   return `Context changed since it was reviewed, so the run did not start: ${lines.join("; ")}. Review it again, or remove those items.`;
 }
@@ -272,6 +275,10 @@ export function sendableAttachments(list: readonly ContextAttachment[] | undefin
 
 export function sendablePinned(list: readonly PinnedContextItem[] | undefined, scope: ContextScope, allowed: ReadonlySet<string>): PinnedContextItem[] {
   return (list ?? []).filter((x) => allowed.has(contextItemId("pinned", scope, x.id))).map((x) => ({ ...x, content: redactSecrets(x.content).text }));
+}
+
+export function sendableRules<R extends { id: string; text: string }>(list: readonly R[], scope: ContextScope, allowed: ReadonlySet<string>): R[] {
+  return list.filter((r) => allowed.has(contextItemId("instruction", scope, `your-rule/${r.id}`))).map((r) => ({ ...r, text: redactSecrets(r.text).text }));
 }
 
 /** The instruction files the person kept, as a fresh info object (the chat's cached copy is left as it is). */
@@ -352,14 +359,16 @@ export interface MemorySelection {
   items: MemoryItem[];
   hits: { item: MemoryItem; score: number }[];
   pages: ScopedPage[];
+  /** Minutes east of UTC where the person is, for the days the blocks show. */
+  tz?: number;
 }
 
 export const NO_MEMORY: MemorySelection = { core: NONE, recalled: NONE, coreItems: [], recalledItems: [], profileItems: [], profilePages: [], usedIds: [], items: [], hits: [], pages: [] };
 
-export async function selectMemory(memory: Pick<MemoryEngine, "select">, ctx: MemoryContext, text: string, cfg: MemoryConfig, canWrite: boolean): Promise<MemorySelection> {
+export async function selectMemory(memory: Pick<MemoryEngine, "select"> & { tz?: number }, ctx: MemoryContext, text: string, cfg: MemoryConfig, canWrite: boolean): Promise<MemorySelection> {
   // One read of the notes for the list, the recall and the one-pagers: each shard is a round trip to the host.
   const { items, hits, pages } = await memory.select(text, ctx, { limit: cfg.retrievalK * 3, pages: cfg.onePagerTokens > 0 });
-  return memoryBlocks(items, hits, cfg, canWrite, pages);
+  return memoryBlocks(items, hits, cfg, canWrite, pages, undefined, memory.tz);
 }
 
 /** The memory blocks rebuilt from the notes a review kept (redacted), so no note the person did not see can slip in. */
@@ -373,7 +382,7 @@ export function reviewedMemory(sel: MemorySelection, scope: ContextScope, allowe
   const pages = sel.profilePages
     .filter((x) => allowed.has(contextItemId("memory", scope, pageLocalId(x))) && pageValid(x.page, sel.items) && !Object.keys(x.page.basis).some((id) => leftOut.has(id)))
     .map((x) => ({ ...x, page: { ...x.page, text: redactSecrets(x.page.text).text } }));
-  return memoryBlocks(sel.items.filter(keep).map(clean), sel.hits.filter((h) => keep(h.item)).map((h) => ({ ...h, item: clean(h.item) })), cfg, canWrite, pages, () => true);
+  return memoryBlocks(sel.items.filter(keep).map(clean), sel.hits.filter((h) => keep(h.item)).map((h) => ({ ...h, item: clean(h.item) })), cfg, canWrite, pages, () => true, sel.tz);
 }
 
 /**
@@ -381,11 +390,11 @@ export function reviewedMemory(sel: MemorySelection, scope: ContextScope, allowe
  * core block in the same text, so it sits in the stable part of the prompt; a note it lists is not recalled a second time.
  * `pageOk` is for a reviewed run, whose pages were already checked against the full set of notes.
  */
-export function memoryBlocks(items: MemoryItem[], hits: { item: MemoryItem; score: number }[], cfg: MemoryConfig, canWrite: boolean, pages: ScopedPage[] = [], pageOk?: (p: Page) => boolean): MemorySelection {
+export function memoryBlocks(items: MemoryItem[], hits: { item: MemoryItem; score: number }[], cfg: MemoryConfig, canWrite: boolean, pages: ScopedPage[] = [], pageOk?: (p: Page) => boolean, tz?: number): MemorySelection {
   const list = coreBlock(items, cfg, canWrite);
-  const profile = pageBlock(pages, items, cfg, new Set(list.ids), pageOk);
+  const profile = pageBlock(pages, items, cfg, new Set(list.ids), pageOk, tz);
   const core: Injected = profile.text ? { ...list, text: [list.text, profile.text].filter(Boolean).join("\n\n"), tokens: list.tokens + profile.tokens, omitted: list.omitted + profile.omitted } : list;
-  const recalled = retrievedBlock(hits, cfg, new Set([...list.ids, ...profile.ids]));
+  const recalled = retrievedBlock(hits, cfg, new Set([...list.ids, ...profile.ids]), tz);
   const pick = (ids: string[], from: MemoryItem[]) => ids.map((id) => from.find((x) => x.id === id)).filter((x): x is MemoryItem => !!x);
   const listed = new Set(profile.ids);
   const matched = hits.slice(0, cfg.retrievalK).map((h) => h.item.id).filter((id) => listed.has(id));

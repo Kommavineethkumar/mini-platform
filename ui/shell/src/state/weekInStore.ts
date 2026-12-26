@@ -9,7 +9,7 @@ import { CORE } from "./layout";
 import { parseBoard } from "./newHere";
 import { placePath } from "./starters";
 import { connection } from "./store";
-import { weekFacts, weekKey, weekSince, type WeekIn } from "./weekIn";
+import { didAll, mayTell, weekFacts, weekKey, weekSince, type WeekIn } from "./weekIn";
 
 const placeOf = (s: CollabScope | null): string | null => (s?.self && s.account ? JSON.stringify([s.account, s.self.id, s.key]) : null);
 const found = signal<{ place: string; scope: CollabScope; all: WeekIn[] } | null>(null);
@@ -43,17 +43,18 @@ export async function lookWeek(again = false): Promise<void> {
   askedFor = place; askedAt = Date.now();
   try {
     // Most weeks nobody was new, and then one read is all it takes.
-    const left = (await readHellos(scope)).filter((h) => h.by.id === me);
-    const who = left.length ? weekSince(left, await peopleOf(scope, me), me, Date.now()) : [];
-    const [board, steps] = who.length ? await Promise.all([api.portal<unknown>(scope.account ?? "", "GET", `${placePath(scope)}/board`).then(parseBoard).catch(() => null), readSteps(scope)]) : [null, null];
+    const left = (await readHellos(scope)).filter((h) => mayTell(h, me, Date.now()));
+    const steps = left.length ? await readSteps(scope) : null, did = (id: string) => steps?.progress.find((p) => p.who.id === id), list = steps?.list?.steps ?? [];
+    const who = left.length ? weekSince(left, await peopleOf(scope, me), me, Date.now(), (h) => didAll(h, list, did(h.to))) : [];
+    const board = who.length ? await api.portal<unknown>(scope.account ?? "", "GET", `${placePath(scope)}/board`).then(parseBoard).catch(() => null) : null;
     if (mine !== turn) return;
-    found.value = { place, scope, all: who.map(({ hello, to }) => ({ hello, to, facts: weekFacts(hello, to, board, steps?.list?.steps ?? [], steps?.progress.find((p) => p.who.id === to.userId)) })) };
+    found.value = { place, scope, all: who.map((w) => ({ ...w, facts: weekFacts(w.hello, w.to, board, list, did(w.to.userId), w.early) })) };
   } catch { if (mine === turn) askedAt = 0; }
 }
-/** A hello was left, or a step ticked, while the card is up. */
+/** A hello was left, or a step ticked, which may be the last one. */
 export function weekCame(ev: MiniEvent): void {
   const f = found.peek();
-  if (f?.all.length && ev.type === "portal.collab.ops" && (ev.target as { id?: unknown } | undefined)?.id === `${CORE}/starters` && eventIn(ev, f.scope)) void lookWeek(true);
+  if (f && ev.type === "portal.collab.ops" && (ev.target as { id?: unknown } | undefined)?.id === `${CORE}/starters` && eventIn(ev, f.scope)) void lookWeek(true);
 }
 
 /** For tests: forget everything this window holds. */

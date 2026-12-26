@@ -4,9 +4,9 @@ import { mini } from "@mini/sdk";
 import { useRef, useState } from "preact/hooks";
 import { moveRows } from "./ChoreList";
 import { menuAt, type MenuAt } from "./ChoreMenu";
-import { capital, dateText, fullDate } from "./days";
+import { capital, dateBeside, dateText, fullDate } from "./days";
 import { useSettled } from "./motion";
-import { useRowStops } from "./rowStops";
+import { useRowStops } from "@mini/kit/src/rowStops";
 import { doneWhen, helping, mayThank, namesText, onItFor, pausedText, turnText, type SharedChore, type SharedDone } from "./shared";
 import type { Back, Shared } from "./useShared";
 
@@ -31,7 +31,7 @@ export function SharedPage({ c, shared, today, onDone, onDoneOn, onAskHand, onNo
     ["Really done", row.usually ? `Usually ${row.usually}` : ""],
     ["Place", row.place ?? ""],
   ].filter(([, v]) => v);
-  const paused = row.status === "paused", when = paused ? pausedText(c, me.id, today) : capital(row.when);
+  const paused = row.status === "paused", when = paused ? pausedText(c, me.id, today) : capital(row.when), date = paused ? "" : dateBeside(row.due, today, when);
   const iAsk = asks?.by.id === me.id, iHelp = !!helps && mine, word = asks?.note ?? helps?.note;
   const whose = on || asks || helps ? turnText(c, me.id) : !turn || line.length < 2 ? "" : mine ? (passedBy ? `Your turn, passed on by ${passedBy.name}` : "Your turn") : `${turn.name}'s turn${passedBy ? `, passed on by ${passedBy.id === me.id ? "you" : passedBy.name}` : ""}`;
   // For one that is not due for long the menu has it, so the ways to look back stay on the page.
@@ -44,7 +44,7 @@ export function SharedPage({ c, shared, today, onDone, onDoneOn, onAskHand, onNo
   useListMotion(times, shown.map(keyOf));
   return (
     <div ref={page} class="ch-page">
-      <p ref={state} class="ch-state">{when}{whose && <span class="muted"> · {whose}</span>}</p>
+      <p ref={state} class="ch-state">{when}{date && <span class="muted"> · {date}</span>}{whose && <span class="muted"> · {whose}</span>}</p>
       {mayWrite && <div class="ch-acts">
         {paused ? <Button onClick={onResume}>Turn on again</Button> : <Button icon={doneByMe ? "check" : undefined} disabled={doneByMe} onClick={onDone}>{doneByMe ? "Done today" : row.doneToday ? "I did it too" : "Done"}</Button>}
         {/* Whoever just did it is the one who knows what the next person should. */}
@@ -60,7 +60,7 @@ export function SharedPage({ c, shared, today, onDone, onDoneOn, onAskHand, onNo
           : iHelp && <Button size="sm" onClick={() => onTell(`You do not do it after all: ${name}`, () => shared.help(c, false))}>I can’t after all</Button>)}
       </div>}
       {c.notes.length > 0 && <section>
-        <h3 class="ch-group">For next time</h3>
+        <h3 class="ch-group mini-home-label">For next time</h3>
         {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
         <ul class="ch-line" role="list">{c.notes.map((n) => (
           <li key={n.by.id} class="ch-taker"><Avatar name={n.by.name} size={24} /><span class="ch-who">{n.note}<span class="muted">{`${n.by.id === me.id ? "You" : n.by.name}, ${doneWhen(n.day, today)}`}</span></span>
@@ -68,7 +68,7 @@ export function SharedPage({ c, shared, today, onDone, onDoneOn, onAskHand, onNo
         ))}</ul>
       </section>}
       {c.parts.length > 0 && <section>
-        <h3 class="ch-group">Parts</h3>
+        <h3 class="ch-group mini-home-label">Parts</h3>
         {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
         <ul class="ch-parts" role="list">{c.parts.map((p) => { const mineToo = p.by.some((x) => x.id === me.id); return (
           // Done today, all of it is: the boxes stay ticked until the next time begins. What someone else did is theirs to untick.
@@ -76,7 +76,7 @@ export function SharedPage({ c, shared, today, onDone, onDoneOn, onAskHand, onNo
         ); })}</ul>
       </section>}
       <section>
-        <h3 class="ch-group">Taking turns</h3>
+        <h3 class="ch-group mini-home-label">Taking turns</h3>
         {line.length === 0 ? <p class="muted ch-none">Nobody takes turns on this yet. Whoever joins and did it longest ago is next.</p>
           // biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none
           : <ol ref={takers} class="ch-line" role="list">{line.map((p) => { const last = lastBy(p.id), back = c.back.get(p.id); return (
@@ -91,9 +91,9 @@ export function SharedPage({ c, shared, today, onDone, onDoneOn, onAskHand, onNo
         </div>}
       </section>
       <dl class="ch-facts">{facts.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
-      {row.notes && <section><h3 class="ch-group">Notes</h3><p class="ch-notes">{row.notes}</p></section>}
+      {row.notes && <section><h3 class="ch-group mini-home-label">Notes</h3><p class="ch-notes">{row.notes}</p></section>}
       <section ref={times}>
-        <h3 class="ch-group">History</h3>
+        <h3 class="ch-group mini-home-label">History</h3>
         {c.history.length === 0 ? <p class="muted ch-none">No dates yet.</p>
           // biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none
           : <ul class="ch-history" role="list" onKeyDown={moveRows}>{shown.map((h) => <Entry key={keyOf(h)} id={keyOf(h)} h={h} mayChange={mayWrite} me={me.id} onEntry={onEntry}

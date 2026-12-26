@@ -11,6 +11,9 @@ A small code editor for your workspace folder: file tree, tabs, quick open, find
 | [List the files open in the editor](#list-the-files-open-in-the-editor) | The workspace files the Editor has open in this workspace (from its remembered tabs; never draft text), the one in front first. | Reads |
 | [Write a workspace file](#write-a-workspace-file) | Creates or replaces a text file inside the workspace folder. | Changes |
 | [Put a file back as it was before a write](#put-a-file-back-as-it-was-before-a-write) | Puts back the text a file held before you wrote over it, from the copy the Editor keeps on this device for 10 minutes. | Changes |
+| [Change words on a page in its code](#change-words-on-a-page-in-its-code) | Finds the one place in the workspace's files where words that a page shows are written as a whole piece, and writes other words there. | Changes |
+| [Change how part of a page looks in its style sheet](#change-how-part-of-a-page-looks-in-its-style-sheet) | Finds the one rule with this selector in the workspace's style sheets and writes new values for its colours, text size, room and corners. | Changes |
+| [Change the classes of part of a page in its code](#change-the-classes-of-part-of-a-page-in-its-code) | Finds the one place in the workspace's code that has this class list, or these classes on the lines of the element, and puts other classes there. | Changes |
 
 **You can hand things to it** without naming the app, with `mini.intents.send` ([how](../integrating.md#intents-send-to)): `open.file` (Open in Editor), `show.changes` (Show changes), `open.places` (Open the places in a text), `find.text` (Find in files), `commit.message` (Use as commit message), `share.text` (Edit as a draft) and `open.url` (Open in Editor).
 
@@ -167,3 +170,104 @@ const out = await ctx.invoke("editor.write.undo.v1", { id: "<its id>", path: "to
 | `path` | string |  |
 | `bytes` | integer |  |
 | `restored` | boolean |  |
+
+## Change words on a page in its code
+
+`editor.words.change.v1`
+
+Finds the one place in the workspace's files where words that a page shows are written as a whole piece, and writes other words there. Writes nothing when no file has them or it is not sure which one does.
+
+**Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
+
+```js
+const out = await ctx.invoke("editor.words.change.v1", { was: "…", now: "…" });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `was` (needed) | string | The words as the page shows them. At most 2000 characters. |
+| `now` (needed) | string | The words to put there. At most 2000 characters. |
+| `file` | string | The file the page's build names for the part, when it names one. At most 1000 characters. |
+| `line` | integer | The line in that file. At least 1. |
+| `exact` | boolean | Only in that file, on that line. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `state` | "changed", "several", "none" |  |
+| `path` | string |  |
+| `line` | integer |  |
+| `count` | integer |  |
+| `places` | list of objects |  |
+| `places[].path` | string |  |
+| `places[].line` | integer |  |
+
+## Change how part of a page looks in its style sheet
+
+`editor.look.change.v1`
+
+Finds the one rule with this selector in the workspace's style sheets and writes new values for its colours, text size, room and corners. Writes nothing when no sheet has it or several do.
+
+**Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
+
+```js
+const out = await ctx.invoke("editor.look.change.v1", { selector: "…", set: [] });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `selector` (needed) | string | The rule's selector as the page has it. At most 1000 characters. |
+| `media` | list of strings | The conditions of the @media rules round it. At most 5. |
+| `set` (needed) | list of objects | At most 12. |
+| `set[].prop` | "color", "background-color", "font-size", "font-weight", "padding", "border-radius", "gap", "opacity", "text-align" |  |
+| `set[].value` | string or null | Null takes the declaration out. |
+| `file` | string | The style sheet the page names, when it names one. At most 1000 characters. |
+| `exact` | boolean | Only in that file. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `state` | "changed", "several", "none" |  |
+| `path` | string |  |
+| `line` | integer |  |
+| `count` | integer |  |
+| `was` | list of objects |  |
+
+## Change the classes of part of a page in its code
+
+`editor.classes.change.v1`
+
+Finds the one place in the workspace's code that has this class list, or these classes on the lines of the element, and puts other classes there. For looks made with Tailwind and the like. Writes nothing when no file has it or several do.
+
+**Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
+
+```js
+const out = await ctx.invoke("editor.classes.change.v1", { all: "…", swap: [] });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `all` (needed) | string | The element's class list as the page has it. At most 4000 characters. |
+| `swap` (needed) | list of objects | At most 12. |
+| `swap[].from` | string |  |
+| `swap[].to` | string |  |
+| `file` | string | The file the page's build names for the part, when it names one. At most 1000 characters. |
+| `line` | integer | The line in that file. At least 1. |
+| `exact` | boolean | Only in that file, on that line. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `state` | "changed", "several", "none" |  |
+| `path` | string |  |
+| `line` | integer |  |
+| `count` | integer |  |

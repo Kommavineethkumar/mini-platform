@@ -1,8 +1,9 @@
 // "Work on these" on a project's home page: the open Board tasks its notes, canvases and sessions are on, under one thin line that says
 // how much of it is done. What is on it is state/homeWork.ts, the asking state/homeWorkStore.ts; frame/HomeAhead.tsx puts it beside
 // "Coming up". Nothing linked: nothing is drawn.
-import { useState } from "preact/hooks";
+import { useRef, useState } from "preact/hooks";
 import { Button } from "@mini/kit";
+import { useMoreRows } from "../pages/common/hooks";
 import { TEAMBOARD_APP } from "../state/crossSearch";
 import { OPEN_SHOWN, SEGMENTS_MAX, doneWords, type Work } from "../state/homeWork";
 import { HomeSection } from "./HomeSection";
@@ -23,10 +24,12 @@ function Line({ done, total }: Pick<Work, "done" | "total">) {
 export function HomeWork({ work, open }: { work: Work; /** Opens an app in this pane. */ open: (appId: string, params: unknown) => unknown }) {
   const [all, setAll] = useState(false);
   const { rows, done, total } = work, words = doneWords(work), more = rows.length - OPEN_SHOWN;
+  const list = useRef<HTMLUListElement>(null);
+  useMoreRows(list, all, OPEN_SHOWN);
   if (done === total) return <HomeSection title={words} name="work" more={<Line done={done} total={total} />}>{null}</HomeSection>;
   return (
     <HomeSection title="Work on these" name="work" more={<span class="hw-mark"><Line done={done} total={total} />{words}</span>}>
-      <ul class="home-list">
+      <ul ref={list} class="home-list">
         {(all ? rows : rows.slice(0, OPEN_SHOWN)).map((r) => (
           <li key={r.id}>
             {/* Board's board reads `task`; `taskId` is the name the action contract uses (`hitTarget`, crossSearch.ts). */}

@@ -21,7 +21,7 @@
 //              to its new value after a press: roll.tsx).
 //
 // ChipGroup is the row: role="group" with a name, wrapping, with the kit's gap.
-import { ComponentChildren, JSX } from "preact";
+import type { ComponentChildren, JSX } from "preact";
 import { useRef } from "preact/hooks";
 import { Icon } from "../components";
 import { focusPlace, giveBack } from "../focusPlace";

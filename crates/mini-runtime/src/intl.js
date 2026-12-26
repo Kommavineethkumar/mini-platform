@@ -14,7 +14,8 @@
 // Anything else a caller asks for (dateStyle, era, long zone names, compact notation, ...) throws a
 // RangeError naming the option: never a silently different answer. Intl.Segmenter, PluralRules,
 // RelativeTimeFormat and ListFormat are deliberately absent so feature detection stays honest.
-// Any locale other than en-US / en-GB / en formats as en-US and resolvedOptions().locale says "en-US".
+// Any locale other than en-US / en-GB / en formats as en-US and resolvedOptions().locale says "en-US". Where no locale is
+// named, a date still goes in the order of the person's country (see `dayFirst`).
 export default function installIntl(tzBridge, tzDefaultBridge) {
   // The prototype methods, by "Owner.name": the prelude's own functions on the prototypes call these.
   const routes = {};
@@ -59,6 +60,13 @@ export default function installIntl(tzBridge, tzDefaultBridge) {
   }
   const supportedLocalesOf = (locales) => requested(locales).filter((t) => FORMATTED.includes(t));
   const isGB = (locale) => locale === "en-GB";
+
+  // Where a worker names no locale, a date is written in the order used where the person is, as a page's is ("25 Dec 2026", not
+  // "Dec 25, 2026"). The host tells a worker the country at each call (`miniCountry`, see the prelude), so it is asked as the date is
+  // written: a module makes its formatters before the call begins. Only the order follows. Clock times stay as they are, and so does
+  // everything where no country is chosen. The list is MONTH_FIRST of sdk/js/src/days.ts, and sayDate.test.ts there holds the two alike.
+  const MONTH_FIRST = "AF AS AX BI BQ BT CA CF CN GL GU HT IR JP KG KR LK MH MN MP NE NP PA PH PR PY SO TW UM US VI".split(" ");
+  const dayFirst = () => typeof globalThis.miniCountry === "string" && !MONTH_FIRST.includes(globalThis.miniCountry);
 
   // ---- time zones ------------------------------------------------------------------------------
   let hostZoneName;
@@ -166,7 +174,7 @@ export default function installIntl(tzBridge, tzDefaultBridge) {
       if (hour12 !== undefined) hc = hour12 ? "h12" : "h23";
       else hc = hourCycle ?? dflt;
     }
-    return { locale, timeZone, fields, hc, hour12: hc === undefined ? undefined : hc === "h12" || hc === "h11" };
+    return { locale, unnamed: requested(locales).length === 0, timeZone, fields, hc, hour12: hc === undefined ? undefined : hc === "h12" || hc === "h11" };
   }
 
   const US_ZONE = /^(America\/|US\/|Canada\/|Pacific\/Honolulu$|Pacific\/Johnston$|EST|MST|HST|PST8PDT|CST6CDT|MST7MDT|EST5EDT)/;
@@ -188,7 +196,7 @@ export default function installIntl(tzBridge, tzDefaultBridge) {
     const zone = zoneAt(slots.timeZone, ms);
     const c = civil(ms, zone.offset);
     const f = slots.fields;
-    const gb = isGB(slots.locale);
+    const gbClock = isGB(slots.locale), gb = slots.unnamed ? dayFirst() : gbClock;
     const out = [];
     const lit = (value) => out.push({ type: "literal", value });
     const put = (type, value) => out.push({ type, value });
@@ -248,7 +256,7 @@ export default function installIntl(tzBridge, tzDefaultBridge) {
           else if (slots.hc === "h24") h = h === 0 ? 24 : h;
           const twelve = slots.hc === "h12" || slots.hc === "h11";
           // ICU quirk (matches V8): en-GB writes "4:05" for { hour: "numeric", minute: "2-digit" } but "04:05" otherwise.
-          const gbBare = gb && !twelve && f.hour === "numeric" && f.minute && !(f.minute === "numeric" && slots.hc === "h23");
+          const gbBare = gbClock && !twelve && f.hour === "numeric" && f.minute && !(f.minute === "numeric" && slots.hc === "h23");
           put("hour", f.hour === "2-digit" || (!twelve && !gbBare) ? pad2(h) : String(h));
         });
       }
@@ -257,7 +265,7 @@ export default function installIntl(tzBridge, tzDefaultBridge) {
       sep(seq, ":");
       if (f.hour && slots.hour12) {
         lit(NNBSP);
-        put("dayPeriod", c.hour < 12 ? (gb ? "am" : "AM") : gb ? "pm" : "PM");
+        put("dayPeriod", c.hour < 12 ? (gbClock ? "am" : "AM") : gbClock ? "pm" : "PM");
       }
     }
 

@@ -15,7 +15,7 @@ export function TurnOnBackground({ appId }: { appId: string }) {
   const act = useAction();
   const [on, setOn] = useState<string>();
   const offer = turnOnOffer(list.data?.items.find((r) => r.appId === appId));
-  if (on) return <p role="status" data-testid="background-on" style={{ margin: 0, fontSize: "var(--fs-sm)" }}>{on} is on. You can pause it or turn it off in Settings › Background tasks.</p>;
+  if (on) return <p role="status" data-testid="background-on" style={{ margin: 0, fontSize: "var(--fs-sm)" }}>{on} is on. You can pause it or turn it off in Settings › Advanced › Background tasks.</p>;
   if (!offer) return null;
   const turnOn = async () => {
     const row = await act.run(() => api.runningAct(appId, "enable"));

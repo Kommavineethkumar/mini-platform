@@ -34,7 +34,7 @@ async function menu(p: KeptPiece, url: string, at: DOMRect) {
   if (did === "open") openPiecePage(p, p.url);
   else if (did === "edge") put({ ...place, edge: down ? "bottom" : "top" });
   else if (did === "site") put(whole);
-  else if (did === "only") put({ ...whole, url: url.split("#")[0]! });
+  else if (did === "only") put({ ...whole, url: url.replace(/#.*$/s, "") });
   else if (did === "move") pieceMoving.value = p;
   else if (did === "gone") void removePiece(p);
 }
@@ -44,7 +44,7 @@ export function PieceStrip({ url, edge }: { url: string; edge: "top" | "bottom" 
   const list = piecesOn(pieces.value, url).filter((p) => p.place.in === "page" && p.place.edge === edge);
   if (!list.length) return null;
   return (
-    <div class="pc-strip" data-edge={edge} role="region" aria-label="Pieces of other pages">
+    <section class="pc-strip" data-edge={edge} aria-label="Pieces of other pages">
       {list.map((p) => (
         <div class="pc-row" key={p.id}>
           <span class="pc-site" title={p.url}>{siteOf(p.url)}</span>
@@ -54,6 +54,6 @@ export function PieceStrip({ url, edge }: { url: string; edge: "top" | "bottom" 
           <IconButton icon="more" label={`${p.name} options`} haspopup="menu" onClick={(e) => void menu(p, url, (e.currentTarget as HTMLElement).getBoundingClientRect())} />
         </div>
       ))}
-    </div>
+    </section>
   );
 }

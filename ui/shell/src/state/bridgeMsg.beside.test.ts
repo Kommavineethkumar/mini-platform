@@ -29,3 +29,20 @@ describe("beside.note", () => {
     expect(ok({ mini: 1, type: "beside.note", note: { id: "n1", title: "x", body: "secret" } })).toEqual({ type: "beside.note", note: { id: "n1", title: "x" } });
   });
 });
+
+describe("beside.item", () => {
+  it("accepts a thing by its kind, ids and title, or null for none", () => {
+    for (const item of [{ kind: "task", id: "t_1", title: "Call the plumber" }, { kind: "event", id: "e1", day: "2026-12-28", title: "Design review" }, { kind: "document", path: "papers/lease.pdf", title: "Lease" }, { kind: "file", path: "plan.md" }, { kind: "app", id: "p1", title: "Plant diary" }])
+      expect(ok({ mini: 1, type: "beside.item", item })).toEqual({ type: "beside.item", item });
+    expect(ok({ mini: 1, type: "beside.item", item: null })).toEqual({ type: "beside.item", item: null });
+  });
+  it("keeps none of its words, and one bounded line of a title", () => {
+    expect(ok({ mini: 1, type: "beside.item", item: { kind: "task", id: "t_1", title: "  Call\nthe plumber ", quote: "secret", notes: "secret", place: { workspace: "w" } } }))
+      .toEqual({ type: "beside.item", item: { kind: "task", id: "t_1", title: "Call the plumber" } });
+    expect((ok({ mini: 1, type: "beside.item", item: { kind: "task", id: "t_1", title: "x".repeat(900) } }) as { item: { title: string } }).item.title).toHaveLength(120);
+  });
+  it("refuses a page, a note, a chat, a path out of the workspace and what does not read", () => {
+    for (const item of [undefined, "t_1", {}, { kind: "page", url: "https://example.com" }, { kind: "note", id: "n1" }, { kind: "chat", id: "c1" }, { kind: "file", path: "../secret" }, { kind: "event", id: "e1" }, { kind: "task", id: "t\u0000" }])
+      expect(ok({ mini: 1, type: "beside.item", item })).toBeNull();
+  });
+});

@@ -15,7 +15,7 @@ import { activeTeamScope } from "./itemDiscussions";
 import { answerThread } from "./itemThread";
 import { acceptAsk, asksToMe, declineAsk } from "./joinMe";
 import type { Ask } from "./joinMeLogic";
-import { answerInbox, inboxWaiting, saidEntry, type Said } from "./phoneInbox";
+import { answerInbox, inboxWaiting, saidBefore, saidEntry, type Said } from "./phoneInbox";
 import { appById } from "./store";
 import { finishedForMe, seen as finishedSeen } from "./theyFinished";
 import type { Finished } from "./theyFinishedLogic";
@@ -36,6 +36,9 @@ const born = Math.random().toString(36).slice(2, 10);
 const IDS_MAX = 200;
 const ids = new Map<string, string>();
 let made = 0;
+const SAID = "said|";
+/** What a reply was begun under, when more was said in the same place while it was written. */
+const repliesTo = (id: string): Said | undefined => { const what = [...ids].find(([w, was]) => was === id && w.startsWith(SAID))?.[0]; return what ? saidBefore(what.slice(SAID.length)) : undefined; };
 function idFor(what: string): string {
   const was = ids.get(what);
   if (was) return was;
@@ -54,7 +57,7 @@ const waiting = computed<Waiting[]>(() => {
     handed: h,
     entry: { id: idFor(`handed|${handedRef(place, h)}|${h.with.at}`), kind: "handed", who: handedBy(h), title: h.title, app: nameOf(h.app), at: h.with.at, ...(scope?.capabilities.canWrite ? { reply: true as const } : {}) },
   }));
-  const said = inboxWaiting.value.filter((s) => !handedToMe.value.some((h) => s.item === `${h.app}|${h.key}`)).map((s): Waiting => ({ said: s, entry: { id: idFor(`said|${s.view.item.key}`), ...saidEntry(s) } }));
+  const said = inboxWaiting.value.filter((s) => !handedToMe.value.some((h) => s.item === `${h.app}|${h.key}`)).map((s): Waiting => ({ said: s, entry: { id: idFor(SAID + s.view.item.key), ...saidEntry(s) } }));
   const done = finishedForMe.value.map((f): Waiting => ({
     done: f,
     entry: { id: idFor(`done|${place}|${f.entry.id}|${f.at}`), kind: "done", who: `${f.who.name || "A teammate"}${f.via ? ` via ${f.via}` : ""}`, title: f.entry.title, app: nameOf(f.entry.app), at: f.at }
@@ -103,6 +106,12 @@ export async function takeTeamFromPhone(params: unknown): Promise<void> {
   // first any more.
   const it = waiting.peek().find((x) => x.entry.id === w.item);
   const place = placeNow.peek();
+  const under = !it && w.press === "answer" ? repliesTo(w.item) : undefined;
+  if (under) {
+    const said = await answerInbox(under, w);
+    if (said) say(place, { cmd: w.cmd, ...said });
+    return;
+  }
   if (!it) { say(place, { cmd: w.cmd, ok: false, say: "That is no longer waiting." }); return; }
   if ("said" in it) {
     const said = await answerInbox(it.said, w);

@@ -53,7 +53,7 @@
 @media (pointer: coarse) { .creative-offer :is(.offer-task, .offer-there-row) { min-height: 44px; } }
 
 /* What came of the cards, in the recap (taskOutcome.ts). */
-.creative-app .recap-came { margin: 0; font-size: var(--fs-sm); }
+.creative-app :is(.recap-came, .recap-looking) { margin: 0; font-size: var(--fs-sm); overflow-wrap: anywhere; }
 /* What this person sent on (RecapSent.tsx): as quiet as the line above it, each with its way there. */
 .creative-app .recap-sent { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; font-size: var(--fs-sm); color: var(--muted); }
 .creative-app .recap-sent li { display: flex; align-items: center; gap: var(--sp-15); min-width: 0; }

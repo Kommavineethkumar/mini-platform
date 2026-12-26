@@ -16,6 +16,13 @@ const marks = (t: Timeline, zoom = 1, today = "2027-01-14", w = t.count * 176) =
 const texts = (t: Timeline, zoom?: number, today?: string, w?: number) => marks(t, zoom, today, w).words.map((x) => x.text);
 
 describe("the ruler", () => {
+  const here = globalThis as { miniHome?: { country: string } };
+  beforeEach(() => { here.miniHome = { country: "US" }; });
+  afterEach(() => { delete here.miniHome; });
+  it("puts the day first where the person writes it so", () => {
+    here.miniHome = { country: "IN" };
+    expect(texts(days, 0.2, "2030-01-01")).toEqual(["4 Jan", "11 Jan"]);
+  });
   it("names the months above, and each day, week or month under it", () => {
     expect(texts(days)).toEqual(["Mon 4", "Tue 5", "Wed 6", "Thu 7", "Fri 8", "Sat 9", "Sun 10", "Mon 11", "Tue 12", "Wed 13", "Thu 14", "Fri 15", "Sat 16", "Sun 17", "January 2027", "Today"]);
     expect(texts(weeks, 1, "2028-01-01")).toEqual(["Jan 4", "Jan 11", "Jan 18", "Jan 25", "Feb 1", "Feb 8", "Feb 15", "Feb 22", "Mar 1", "Mar 8", "Mar 15", "Mar 22", "Mar 29", "January 2027", "February 2027", "March 2027"]);

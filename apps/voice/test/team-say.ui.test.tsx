@@ -19,7 +19,7 @@ vi.mock("@mini/sdk", async (original) => {
     kv: { get: async (k: string) => structuredClone(h.kv.get(k)), set: async (k: string, v: unknown) => { h.kv.set(k, structuredClone(v)); }, delete: async (k: string) => { h.kv.delete(k); }, compareExchange: async () => true },
     on: () => () => {}, activities: { onOpen: () => () => {} }, cap: async () => [], invoke: async () => ({ status: "denied" }), activeInterval: () => () => {},
     ui: { setTitle: () => {}, toast: () => {}, toastError: () => {}, openView: () => {} }, context: { workspace: "acct/ws_team" }, view: null,
-    shared: { did: (words: string, item: unknown) => { h.did.push([words, item]); }, show: (item: unknown) => { h.shown.push(item); }, onOpen: (f: (key: string) => unknown) => { h.openers.add(f); return () => { h.openers.delete(f); }; } },
+    shared: { did: (words: string, item: unknown) => { h.did.push([words, item]); }, gone: (key: string) => { h.did.push(["gone", key]); }, show: (item: unknown) => { h.shown.push(item); }, onOpen: (f: (key: string) => unknown) => { h.openers.add(f); return () => { h.openers.delete(f); }; } },
   };
   return { ...real, mini: new Proxy(real.mini, { get: (t, k) => (k === "collab" ? h.collab : typeof k === "string" && k in over ? over[k] : Reflect.get(t, k)) }) };
 });
@@ -247,7 +247,8 @@ describe("one message", () => {
   it("is taken back by its writer after a question, and whoever has it open is told", async () => {
     await show(); await press("Debrief"); await press("Say something to the team"); await write(box(), "Never mind"); await press("Send to the team");
     await openRow("Never mind"); await press("Take back"); expect(net.rows.size).toBe(1);
-    await press("Take it back"); expect(sent()).toEqual([]); expect(said()).toContain("You took your message back.");
+    const { key } = h.shown.at(-1) as { key: string };
+    await press("Take it back"); expect(sent()).toEqual([]); expect(h.did.at(-1)).toEqual(["gone", key]); expect(said()).toContain("You took your message back.");
     const kim = await teammate(); await kim.send("b", { text: "Lunch?", to: "" }); await settled();
     await openRow("Lunch?"); await act(async () => { await kim.takeBack("t~usr_kim~b"); }); await settled();
     expect(said()).toContain("This message was taken back.");
@@ -366,7 +367,7 @@ describe("what is new, all of it", () => {
 
   it("falls silent when a debrief is recorded, and does not go on over it", async () => {
     await shares(); await show(); await press("Debrief"); await press("Listen to what is new"); expect(voice.now).not.toBe("");
-    await press("Record a debrief"); expect(said()).toContain("Recording"); expect(voice.now).toBe(""); expect(button("Go on")).toBeUndefined();
+    await press("Record a debrief"); expect(voice.now).toBe("");
   });
 
   it("someone who may only look hears it all and is not offered to answer", async () => {

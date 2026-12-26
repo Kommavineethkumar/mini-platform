@@ -4,6 +4,7 @@
 .door-who { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; }
 .door-who h3 { margin: 0; display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-head); font-weight: var(--fw-semibold); letter-spacing: var(--track-head); line-height: var(--lh-tight); }
 .door-who p { margin: 0; overflow-wrap: anywhere; }
+.door-unknown b { font-weight: var(--fw-medium); }
 .door-who p b { font-weight: var(--fw-semibold); }
 .door-eye { font-size: var(--fs-meta); font-weight: var(--fw-semibold); color: var(--muted); }
 .door-fine { font-size: var(--fs-sm); }
@@ -21,7 +22,6 @@
 .door-list li .muted { font-size: var(--fs-sm); }
 .door-src { font-size: var(--fs-meta); color: var(--muted); }
 .door-unknown { margin: 0; padding-top: var(--sp-15); border-top: var(--bw) dashed var(--hair); font-size: var(--fs-sm); color: var(--muted); }
-.door-unknown b { font-weight: var(--fw-medium); }
 .door-lobby .door-list { gap: var(--sp-2); }
 /* On a phone the door stays a small picture beside who invites you: as wide as the dialog, it filled the screen before any words. */
 @media (max-width: 640px) { .door-lists { grid-template-columns: 1fr; } .door-head { grid-template-columns: 72px minmax(0, 1fr); /* style-ok: the door picture, smaller */ } }

@@ -13,6 +13,7 @@
 // Kept on this device under `mini.savedLayouts.v1`, validated on every read.
 //
 // The functions above the "signals" line are pure (layouts in, layouts out) and unit tested in savedLayouts.test.ts.
+import * as MINI from "@mini/types/appIds";
 import { computed, signal } from "@preact/signals";
 import { cleanBase, cleanDashboardPart, cleanShellPart, type DashboardPart, type LayoutBase, type ShellPart } from "@mini/types/layoutBundle";
 import {
@@ -20,6 +21,7 @@ import {
 } from "./layout";
 import { api } from "../api/client";
 import { restingParams } from "./agentHandoff";
+import { keepDamaged } from "./keepDamaged";
 import { sameLayout } from "./layoutHistory";
 import { noteRestore } from "./restoreFocus";
 import { appliedSummary } from "./resumeModel";
@@ -94,9 +96,9 @@ export function shapeLayout(l: ShellLayout, shape: { mode: Mode; weights: readon
   // Weights onto the visible slots (the ratios only matter among the columns on screen).
   const slots = columnSlots(next, mode);
   const ws = shape.weights.length === mode ? shape.weights : Array.from({ length: mode }, () => 1);
-  const even = ws.every((w) => Math.abs(w - ws[0]!) < 1e-6);
+  const even = ws.every((w) => Math.abs(w - ws[0]) < 1e-6);
   const sizeOf = new Map<string, number | undefined>();
-  slots.forEach((c, k) => { if (c) sizeOf.set(c.id, even ? undefined : round3(ws[k]!)); });
+  slots.forEach((c, k) => { if (c) sizeOf.set(c.id, even ? undefined : round3(ws[k])); });
   next = { ...next, items: next.items.map((i) => (i.slot === "pane" && sizeOf.has(i.id) ? withSize(i, sizeOf.get(i.id)) : i)) };
   if (shape.dock) {
     const d = dockOf(next);
@@ -123,7 +125,7 @@ export function matchArrangement(l: ShellLayout, maxCols: Mode): ArrangementId |
   return null;
 }
 
-const sameWeights = (a: readonly number[], b: readonly number[]) => a.length === b.length && a.every((w, k) => Math.abs(w - b[k]!) < 0.04);
+const sameWeights = (a: readonly number[], b: readonly number[]) => a.length === b.length && a.every((w, k) => Math.abs(w - b[k]) < 0.04);
 const stripCol = (i: ViewItem): ViewItem => { if (i.col === undefined) return i; const { col: _c, ...rest } = i; return rest; };
 const withSize = (i: ViewItem, size: number | undefined): ViewItem => { if (size !== undefined) return { ...i, size }; const { size: _s, ...rest } = i; return rest; };
 function withSpan(l: ShellLayout, span: "first" | "all"): ShellLayout {
@@ -235,7 +237,7 @@ export function bundleLayout(l: ShellLayout, s: SavedLayout, env: BundleEnv): Bu
 
   const slots: (ViewItem | null)[] = Array.from({ length: mode }, () => null);
   const ws = s.weights.length === s.mode ? s.weights : Array.from({ length: s.mode }, () => 1);
-  const even = ws.slice(0, mode).every((w) => Math.abs(w - ws[0]!) < 1e-6);
+  const even = ws.slice(0, mode).every((w) => Math.abs(w - ws[0]) < 1e-6);
   for (const p of [...(s.panes ?? [])].sort((a, b) => a.col - b.col)) {
     if (p.col >= mode || slots[p.col] || !ok(p.appId, p.viewId)) continue;
     const { id, open } = pick(p.appId, p.viewId, "pane");
@@ -291,7 +293,7 @@ export function matchesSaved(l: ShellLayout, s: SavedLayout, maxCols: Mode): boo
 
 // ------------------------------------------------------------------ recipes
 /** The app a recipe's web address opens in. */
-export const BROWSER_APP = "dev.mini.browser";
+export const BROWSER_APP = MINI.browser;
 const MAX_COMMAND = 500;
 
 /** What the person gives when launching a recipe. Only these become a URL to open or a command to offer. */
@@ -373,7 +375,7 @@ export function suggestName(l: ShellLayout, maxCols: Mode, title: (i: ViewItem) 
   if (includeApps && names.length) base = names.slice(0, 3).join(" + ");
   else {
     const ws = slotWeights(l, n);
-    const uneven = ws.some((w) => Math.abs(w - ws[0]!) > 1e-6);
+    const uneven = ws.some((w) => Math.abs(w - ws[0]) > 1e-6);
     base = n === 1 ? (dockOf(l) ? "One + below" : "One view") : `${uneven ? "Focus" : "Split"} ${shapeLabel({ mode: n, weights: ws, dock: dockOf(l) })}`;
   }
   base = cleanName(base) || "Layout";
@@ -485,7 +487,10 @@ export function parseSavedLayouts(raw: unknown): SavedLayout[] {
 // ------------------------------------------------------------------ signals and actions (the shell's side)
 
 const ls = typeof localStorage === "undefined" ? undefined : localStorage;
+/** Layouts that do not read are copied aside before a save goes over them. Throws when there is no room for the copy. */
+const keepUnread = () => keepDamaged(SAVED_LAYOUTS_KEY, (v) => Array.isArray(v) && v.every((s) => parseSavedLayout(s) !== null), "your saved layouts");
 function load(): SavedLayout[] {
+  try { keepUnread(); } catch { /* storage is off, or no room for the copy: `persist` does not write over it */ }
   try { const v = ls?.getItem(SAVED_LAYOUTS_KEY); return v ? parseSavedLayouts(JSON.parse(v)) : []; } catch { return []; }
 }
 
@@ -502,7 +507,27 @@ export const activeArrangement = computed(() => matchArrangement(layout.value, m
 
 function persist(next: SavedLayout[]) {
   savedLayouts.value = next;
-  try { ls?.setItem(SAVED_LAYOUTS_KEY, JSON.stringify(next)); } catch { /* private mode or full: kept for this session */ }
+  try { keepUnread(); ls?.setItem(SAVED_LAYOUTS_KEY, JSON.stringify(next)); } catch { // private mode or full: kept for this session
+    toast("This change to your saved layouts is not saved, because Mini's storage on this device is full.", { icon: "warn" });
+  }
+}
+/** Layouts from a backup (state/deviceLook.ts), added after those here. Answers the ids that were new. */
+export function bringSavedLayouts(raw: unknown): string[] {
+  const here = new Set(savedLayouts.value.map((s) => s.id));
+  const fresh = parseSavedLayouts(raw).filter((s) => !here.has(s.id)).slice(0, Math.max(0, MAX_SAVED_LAYOUTS - here.size));
+  if (fresh.length) persist([...savedLayouts.value, ...fresh]);
+  return fresh.map((s) => s.id);
+}
+/** And out again, when the restore is undone. One that was changed since is told apart by the caller. */
+export function dropSavedLayouts(ids: readonly string[]): void {
+  if (savedLayouts.value.some((s) => ids.includes(s.id))) persist(savedLayouts.value.filter((s) => !ids.includes(s.id)));
+}
+/** Puts layouts from a kept copy (state/keptCopies.ts) after the ones here. Throws, with nothing changed, when they cannot be saved. */
+export function addSavedLayouts(back: readonly SavedLayout[]): void {
+  const next = [...savedLayouts.peek(), ...back];
+  keepUnread();
+  localStorage.setItem(SAVED_LAYOUTS_KEY, JSON.stringify(next));
+  savedLayouts.value = next;
 }
 // Another window of this app saved or pinned a layout: follow it.
 if (typeof window !== "undefined") {
@@ -589,7 +614,7 @@ export function planSavedRecipe(id: string, input: RecipeInput): RecipePlan | nu
 export async function launchRecipe(id: string, input: RecipeInput, confirm: (plan: RecipePlan) => Promise<boolean>): Promise<RecipeLaunch> {
   const s = savedLayouts.value.find((x) => x.id === id);
   const missing: RecipePlan = { recipeId: id, workspace: "", layout: emptyLayout(), apps: [], skipped: [], url: null, command: null, problems: [] };
-  if (!s || s.kind !== "recipe") return { ok: false, plan: { ...missing, problems: [s ? `“${s.name}” is not a recipe.` : "That recipe no longer exists."] } };
+  if (s?.kind !== "recipe") return { ok: false, plan: { ...missing, problems: [s ? `“${s.name}” is not a recipe.` : "That recipe no longer exists."] } };
   const plan = planRecipe(s, input, env());
   if (plan.problems.length) { toast(plan.problems[0], { icon: "warn" }); return { ok: false, plan }; }
   if (!(await confirm(plan))) return { ok: false, plan };
@@ -744,6 +769,6 @@ export const appCount = (s: SavedLayout) => (s.panes?.length ?? 0) + (s.dock?.ap
 /** A one-line hint for a saved layout: "3 apps · 50/50 + Dock" or "Layout · 67/33". */
 export const layoutHint = (s: SavedLayout) => {
   const extra = [s.look ? "sidebar and top bar" : "", s.dashboard ? "Dashboard" : ""].filter(Boolean).join(" and ");
-  if (s.lookOnly) return extra ? `${extra[0]!.toUpperCase()}${extra.slice(1)}` : "Layout";
+  if (s.lookOnly) return extra ? `${extra[0].toUpperCase()}${extra.slice(1)}` : "Layout";
   return `${s.kind === "recipe" ? "Template · " : ""}${s.kind !== "structure" ? `${appCount(s)} app${appCount(s) === 1 ? "" : "s"}` : "Layout"} · ${shapeLabel(s)}${extra ? ` · ${extra}` : ""}`;
 };

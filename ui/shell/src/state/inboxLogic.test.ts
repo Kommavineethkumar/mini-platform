@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { askHowBody, handoverBody, movedBody, stuckBody, takeBackBody, trackBody } from "@mini/briefs/handover";
+import { askHowBody, canHelpBody, handoverBody, movedBody, remindBody, stuckBody, takeBackBody, trackBody } from "@mini/briefs/handover";
 import type { AppNotification, ContextsTree, OrgNotification } from "@mini/types";
 import { applyPresence, arrivalSentence, arrivals, badgeText, flatten, group, inboxLabel, isCanvasChat, isDiscussion, itemKey, markRead, mergeOrg, sameWork, workKey, onlineIn, presenceLabel, hush, pruneBook, targetOf, toItems, unreadCount, view, whenText, PRESENCE_TTL_MS, type PresenceBook } from "./inboxLogic";
 
 const base = { title: "Ship v1", sender: "Asha", workspaceId: "ws_1", projectId: "prj_1" };
-const task = (id: string, createdAt: number, readAt: number | null = null): OrgNotification => ({ ...base, id, createdAt, readAt, body: "hi", kind: "task", taskId: "t_" + id, commentId: "c1" });
+const task = (id: string, createdAt: number, readAt: number | null = null): OrgNotification => ({ ...base, id, createdAt, readAt, body: "hi", kind: "task", taskId: `t_${id}`, commentId: "c1" });
 const msg: OrgNotification = { ...base, id: "m1", createdAt: 5, readAt: null, body: "yo", kind: "message", conversationId: "cv_1", messageId: "ms_1", title: null, projectId: null };
 const items = (...n: OrgNotification[]) => toItems("acc", "org_1", "Acme", n);
 const tree = { local: [], active: { workspace: "x" }, accounts: [{ id: "acc", portalUrl: "", user: { id: "u", email: "", name: "" }, orgs: [{ id: "org_1", name: "Acme", role: "member", workspaces: [{ id: "ws_1", name: "Design", role: "member", projects: [{ id: "prj_1", name: "Launch", role: "member" }] }] }] }] } as ContextsTree;
@@ -63,6 +63,13 @@ describe("inbox rows", () => {
     // Finished since, so nothing is asked any more.
     expect(one(asked("q", 5, "@{u} is Friday fine?"), asked("f", 9, "Finished. @{u}")).in).toBe("new");
   });
+  it("names the agent that handed something over for a teammate, and only for a hand-over", () => {
+    const words = { app: () => undefined, item: () => undefined, me: () => "u", via: () => "Claude" };
+    const one = (body: string) => group(tree, items({ ...task("h", 5), sender: "Ben", taskId: "t_g", title: "Fix it", body } as OrgNotification), 60_000, words)[0].items[0];
+    expect(one("Handed over to @{u}.")).toMatchObject({ who: "Ben", by: "Ben via Claude", what: "handed you" });
+    expect(one("Handed over to @{u}.").label).toContain("Ben via Claude handed you Fix it.");
+    expect(one("@{u} thanks").by).toBe("Ben");
+  });
   it("words what came of a hand-over: they have it, gave it back or finished it", () => {
     const said = (id: string, at: number, body: string, more: object = {}) => ({ ...task(id, at), taskId: "t_g", title: "Fix it", sender: "Ben", body, ...more }) as OrgNotification;
     const mine = { app: () => undefined, item: () => "Launch plan", me: () => "u" };
@@ -108,6 +115,20 @@ describe("inbox rows", () => {
     expect(one(said("a", 5, "Looks good. @{u}"))).toMatchObject({ in: "new", who: "Ben", what: "said “Looks good” to", title: "Fix it", said: undefined });
     expect(one(said("a", 5, "Ready for review. @{u}"), said("b", 9, "Finished. @{u}"))).toMatchObject({ in: "new", what: "finished" });
   });
+  it("words an offer of help and a reminder as sentences, and keeps a reminder with what it reminds of", () => {
+    const said = (id: string, at: number, body: string) => ({ ...task(id, at), taskId: "t_g", title: "Fix it", sender: "Cy", body }) as OrgNotification;
+    const one = (...n: OrgNotification[]) => { const g = group(tree, items(...n), 60_000, { app: () => undefined, item: () => undefined, me: () => "u" }); return { in: g[0].id, ...g[0].items[0] }; };
+    const offer = one(said("a", 5, canHelpBody("u")));
+    expect(offer).toMatchObject({ in: "new", who: "Cy", what: "can help with", title: "Fix it", said: undefined });
+    expect(offer.label).toContain("Cy can help with Fix it. Launch in Design.");
+    for (const [about, what] of [["look", "is still waiting for your look at"], ["answer", "is still waiting for your answer on"], ["decision", "is still waiting for your decision on"]] as const)
+      expect(one(said("a", 5, remindBody("u", about)))).toMatchObject({ in: "yours", who: "Cy", what, title: "Fix it", said: undefined });
+    expect(one(said("a", 5, "Ready for review. @{u}\nThe second page"), said("b", 9, remindBody("u", "look")))).toMatchObject({ in: "yours", count: 2, what: "is still waiting for your look at" });
+    // For somebody else, or with more in it: words like any other, shown whole.
+    for (const body of [canHelpBody("zed"), remindBody("zed", "look")]) expect(one(said("a", 5, body)).what, body).toBe("mentioned you in");
+    expect(one(said("a", 5, "I can help. @{u} but not today"))).toMatchObject({ in: "new", what: "mentioned you in", said: "I can help. @you but not today" });
+    expect(one(said("a", 5, "Still waiting for your look. @{zed} cc @{u}"))).toMatchObject({ in: "new", what: "mentioned you in" });
+  });
   it("says the date of what waits on the reader, and puts what is due today or late first", () => {
     const now = new Date(2026, 11, 24, 12).getTime();
     const due = (id: string, at: number, day?: string, more: object = {}) => ({ ...task(id, at), kind: "task_assigned", assignee: "user:u", taskId: id, title: id, commentId: undefined, ...(day ? { due: day } : {}), ...more }) as unknown as OrgNotification;
@@ -149,9 +170,14 @@ describe("inbox rows", () => {
 describe("actionable queue (Prompt 22)", () => {
   const assigned = (id: string, at: number, readAt: number | null = null): OrgNotification => ({ ...base, id, createdAt: at, readAt, body: "Ship v1", kind: "task_assigned", taskId: "t_ship", assignee: "user:u" });
   const review = (id: string, at: number): OrgNotification => ({ ...base, id, createdAt: at, readAt: null, body: "", kind: "review_requested", taskId: "t_ship" });
-  const mention = (id: string, at: number): OrgNotification => ({ ...base, id, createdAt: at, readAt: null, body: "see this", kind: "task", taskId: "t_ship", commentId: "c_" + id });
-  const canvas = (id: string, at: number): OrgNotification => ({ ...base, id, createdAt: at, readAt: null, body: "@you", kind: "message", conversationId: "cv_room", messageId: "ms_" + id, title: "canvas:room_1", projectId: null });
+  const mention = (id: string, at: number): OrgNotification => ({ ...base, id, createdAt: at, readAt: null, body: "see this", kind: "task", taskId: "t_ship", commentId: `c_${id}` });
+  const canvas = (id: string, at: number): OrgNotification => ({ ...base, id, createdAt: at, readAt: null, body: "@you", kind: "message", conversationId: "cv_room", messageId: `ms_${id}`, title: "canvas:room_1", projectId: null });
 
+  it("says what gave a task on for somebody: they did not choose the reader themselves", () => {
+    const [row] = flatten(group(tree, items({ ...assigned("n1", 1), via: "Team rule" } as OrgNotification), 0)), [own] = flatten(group(tree, items(assigned("n1", 1)), 0));
+    expect([row.who, row.by, own.by]).toEqual(["Asha", "Asha via Team rule", "Asha"]);
+    expect(row.label).toContain("Asha via Team rule assigned you Ship v1.");
+  });
   it("brings an assignment, a review request and a Canvas mention together, one row per piece of work", () => {
     const all = items(assigned("n1", 1), mention("n2", 2), review("n3", 3), canvas("n4", 4), canvas("n5", 5));
     const rows = flatten(group(tree, all, 0));

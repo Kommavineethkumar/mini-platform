@@ -1,7 +1,7 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Button, Card, Field, Pill, Select } from "@mini/kit";
 import * as api from "../portal";
-import { Async, EmptyState, Note, Page, PageHead, run, useBusy, useResource, type Resource } from "../kitx";
+import { Async, EmptyState, Failed, Note, Page, PageHead, run, type Resource, useBusy, useResource } from "../kitx";
 import { useSession } from "../session";
 import { bare, fmtTime } from "../util";
 import { formatUsd } from "../gateway";
@@ -37,9 +37,7 @@ function JointRunsView({ account, person, org, reviewId }: { account: string; pe
         <p>Saved check for work order {proposal.pending.order} · ceiling {money(proposal.pending.ceiling)}.</p>
         <Button disabled={proposal.busy} onClick={() => void proposal.check().then(ok => { if (ok) { setStarting(false); void res.reload(); } })}>Check that the proposal was saved</Button>
       </Card>}
-      {proposal.error && <div role="alert">{proposal.error}{" "}
-        {proposal.canRetryLoad && <Button size="sm" onClick={proposal.retryLoad}>Retry saved proposal check</Button>}
-      </div>}
+      {proposal.error && <Failed error={proposal.error}>{proposal.canRetryLoad && <Button size="sm" onClick={proposal.retryLoad}>Retry saved proposal check</Button>}</Failed>}
       {proposal.receipt && <p role="status">Proposal recorded for {proposal.receipt.workOrder.id} · ceiling {money(proposal.receipt.ceilingMicros)}.</p>}
       {starting && <Propose account={account} roster={wsRes} canSend={proposal.ready && !proposal.pending && !proposal.busy}
         busy={proposal.busy} awaitingReceipt={!!proposal.pending}
@@ -125,9 +123,7 @@ function Propose({ account, roster, canSend, busy, awaitingReceipt, onSubmit, on
   return (
     <Card style={{ display: "flex", flexDirection: "column", gap: "var(--sp-25)" }}>
       {roster.loading && <p role="status">Checking workspaces…</p>}
-      {roster.error && <p role="alert">Couldn’t load workspaces for this proposal.{" "}
-        <Button size="sm" disabled={locked} onClick={() => void retryRoster()}>Retry workspaces</Button>
-      </p>}
+      {roster.error && <Failed error="Couldn’t load workspaces for this proposal."><Button size="sm" disabled={locked} onClick={() => void retryRoster()}>Retry workspaces</Button></Failed>}
       {rosterKnown && !workspaces.length && <p>There are no workspaces to choose for this proposal.</p>}
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))", gap: "var(--sp-35)" }}>
         <Select label="Requesting workspace" disabled={locked || !rosterKnown || !workspaces.length} value={requesting} options={options} onChange={value => {
@@ -145,9 +141,7 @@ function Propose({ account, roster, canSend, busy, awaitingReceipt, onSubmit, on
         <Field label="Expected output tokens" disabled={locked} value={d.outputTokens} onInput={set("outputTokens")} error={err("outputTokens")} />
       </div>
       {requesting && orderRes.loading && <p role="status">Checking accepted work orders…</p>}
-      {requesting && orderRes.error && <div role="alert">Couldn’t verify work orders for this workspace.{" "}
-        <Button size="sm" disabled={locked || orderRes.loading} onClick={() => void retryOrders()}>Retry work orders</Button>
-      </div>}
+      {requesting && orderRes.error && <Failed error="Couldn’t verify work orders for this workspace."><Button size="sm" disabled={locked || orderRes.loading} onClick={() => void retryOrders()}>Retry work orders</Button></Failed>}
       {requesting && !orderRes.loading && !orderRes.error && orderRes.data?.requesting === requesting && !orders.length &&
         <p>No accepted work orders sent by this workspace.</p>}
       {show && (err("requesting") || err("workOrderId") || err("sponsorId")) && <Note icon="warn">{err("requesting") ?? err("workOrderId") ?? err("sponsorId")}</Note>}
@@ -192,17 +186,13 @@ function Run({ account, person, org, r, onChanged }: { account: string; person: 
         <p>Saved approval check for {approval.pending.order} · ceiling {money(approval.pending.ceiling)}.</p>
         <Button disabled={approval.busy} onClick={() => void approval.check().then(ok => { if (ok) onChanged(); })}>Check that the approval was saved</Button>
       </div>}
-      {r.roles.sponsor && approval.error && <div role="alert">{approval.error}{" "}
-        {approval.canRetryLoad && <Button size="sm" onClick={approval.retryLoad}>Retry saved approval check</Button>}
-      </div>}
+      {r.roles.sponsor && approval.error && <Failed error={approval.error}>{approval.canRetryLoad && <Button size="sm" onClick={approval.retryLoad}>Retry saved approval check</Button>}</Failed>}
       {r.roles.sponsor && approval.receipt && <p role="status">Approval recorded for {approval.receipt.reviewed.order} · original reservation {money(approval.receipt.reviewed.ceiling)}.</p>}
       {settlement.pending && <div>
         <p>Saved settlement check for {settlement.pending.order}.</p>
         <Button disabled={settlement.busy} onClick={() => void settlement.check().then(ok => { if (ok) onChanged(); })}>Check that the costs were settled</Button>
       </div>}
-      {settlement.error && <div role="alert">{settlement.error}{" "}
-        {settlement.canRetryLoad && <Button size="sm" onClick={settlement.retryLoad}>Retry saved settlement check</Button>}
-      </div>}
+      {settlement.error && <Failed error={settlement.error}>{settlement.canRetryLoad && <Button size="sm" onClick={settlement.retryLoad}>Retry saved settlement check</Button>}</Failed>}
       {settlement.receipt && <p role="status">
         {settlement.receipt.result.settlementReceipt?.by === person ? "Settlement recorded" : "Another owner recorded settlement"}
         {" for "}{settlement.receipt.reviewed.order} · charged {ledgerMoney(settlement.receipt.result.statement?.chargedMicros)} · released {ledgerMoney(settlement.receipt.result.statement?.releasedMicros)}.

@@ -39,18 +39,18 @@ function tableIn({ tables = [], more = 0, text = "" }: PageInFront): SeedTable |
   const [t] = tables;
   if (!t || tables.length > 1 || more > 0 || !t.header || t.columns.length < 2 || t.rows.length < 2) return null;
   if (letters([...t.columns, ...t.rows.flat()].join("")) < letters(text) * MOSTLY) return null;
-  return { columns: t.columns.map((name, i) => columnOf(t, name, i)), rows: t.rows.slice(0, 5), count: t.total ?? t.rows.length };
+  return { columns: t.columns.map((name, i) => columnOf(t, name, i)), rows: t.rows, count: t.total ?? t.rows.length };
 }
 
 /** The page, as Builder is to have it. A page that says nothing, or could not be read, goes by its title and its site. */
 export function pageSeed(p: PageInFront): AppSeedInput {
   const site = displayHost(p.url), title = (p.title ?? "").trim();
-  const picked = p.selection?.trim(), table = picked ? null : tableIn(p);
+  const picked = p.selection?.trim(), table = picked ? null : tableIn(p), cut = p.tables?.[0]?.cut;
   // The address without the fields that can carry a session, as every other hand-off keeps it. The title is never the raw address.
   const back = sourceUrl(p.url);
   return {
     kind: "page", title: title && title !== p.url ? title : site,
-    ...(table ? { table } : { text: picked || p.text?.trim() || `A page on ${site}.` }),
+    ...(table ? { table, ...(cut?.rows || cut?.cols ? { sheet: { ...table, ...(cut.rows ? { part: true as const } : {}), ...(cut.cols ? { wide: true as const } : {}) } } : {}) } : { text: picked || p.text?.trim() || `A page on ${site}.` }),
     ...(back ? { back: { view: "main", params: { url: back } } } : {}),
   };
 }

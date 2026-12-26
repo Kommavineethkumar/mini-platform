@@ -23,7 +23,7 @@ export function relay() {
   /** What they wrote meanwhile, as the SDK keeps it, sent once they are back. */
   const kept: { user: string; send: () => void }[] = [];
   const net = {
-    entries, log, members,
+    entries, log, members, away,
     /** Says no to every write; 413: the room is full. */
     refuse: false as boolean | 413,
     offline(user: string, on: boolean) { if (on) away.add(user); else away.delete(user);

@@ -11,16 +11,21 @@ Write down what you spend in a few seconds, and see where the month's money goes
 | [Search spending](#search-spending) | Finds entries in all months by their words, note, category or amount, newest first, with how many there are and what they add up to. | Reads |
 | [See categories, limits and currency](#see-categories-limits-and-currency) | Returns the currency, the monthly limits, the categories (hidden ones too) and which months have entries. | Reads |
 | [Export spending as CSV](#export-spending-as-csv) | Returns a month, or everything, as the text of a CSV file with date, description, category, amount, currency and note. | Reads |
-| [Check a CSV file before importing](#check-a-csv-file-before-importing) | Says what importing a CSV file would add, which rows are already here and which are left out and why. | Reads |
+| [Check a file of payments before importing](#check-a-file-of-payments-before-importing) | Says what importing a file from a bank or another money app would add (CSV, OFX, QFX or QIF), which rows are already here and which are left out and why. | Reads |
+| [List kept copies](#list-kept-copies) | Use this when entries or categories are missing after Mini said that some could not be read. | Reads |
+| [Get a kept copy as a file](#get-a-kept-copy-as-a-file) | Use this when a kept copy cannot be read and someone wants to save it themselves: a name for the file and the copy as it was kept. | Reads |
 | [Add spending](#add-spending) | Writes down something the person spent. | Changes |
 | [Change an entry](#change-an-entry) | Changes the fields given and leaves the others. | Changes |
+| [Put entries in other categories](#put-entries-in-other-categories) | Moves several entries at once, each to the category given. | Changes |
 | [Delete an entry](#delete-an-entry) | Deletes one entry. | Changes |
 | [Bring back a deleted entry](#bring-back-a-deleted-entry) | Brings back an entry deleted in the last 7 days, as it was. | Changes |
 | [Set a monthly limit](#set-a-monthly-limit) | Sets how much the person wants to spend in a month at most, for everything or for one category. | Changes |
 | [Change the currency](#change-the-currency) | Changes the currency all amounts are in. | Changes |
 | [Add or change a category](#add-or-change-a-category) | Without category, adds a new one called name. | Changes |
-| [Import a CSV file](#import-a-csv-file) | Adds the entries of a CSV file that Spending made, or a bank file with a date, a description and an amount. | Changes |
+| [Import payments from a file](#import-payments-from-a-file) | Adds the entries of a file: one that Spending made, a bank's CSV, OFX, QFX or QIF file, or what YNAB, Mint, Monarch, Copilot, Quicken and other money apps export. | Changes |
 | [Take back an import](#take-back-an-import) | Removes the entries one import added. | Changes |
+| [Bring back a kept copy](#bring-back-a-kept-copy) | Use this when someone wants back what a kept copy holds. | Changes |
+| [Delete a kept copy](#delete-a-kept-copy) | Use this only when someone asks to delete a kept copy. | Deletes |
 
 ## See a month's spending
 
@@ -272,25 +277,33 @@ const out = await ctx.invoke("spending.export.v1", {});
 | `csv` | string |  |
 | `rows` | integer |  |
 
-## Check a CSV file before importing
+## Check a file of payments before importing
 
 `spending.import.preview.v1`
 
-Says what importing a CSV file would add, which rows are already here and which are left out and why. Changes nothing.
+Says what importing a file from a bank or another money app would add (CSV, OFX, QFX or QIF), which rows are already here and which are left out and why. Use this when the person has such a file, before spending.import.v1. Changes nothing.
 
 **Changes nothing. Nobody is asked.**
 
 ```js
-const out = await ctx.invoke("spending.import.preview.v1", { text: "Call the plumber" });
+const out = await ctx.invoke("spending.import.preview.v1", {});
 ```
 
 **What it takes**
 
 | Field | Type | What it is |
 | --- | --- | --- |
-| `text` (needed) | string | The content of the CSV file. At most 1000000 characters. |
+| `text` | string | The content of one file, as text: CSV, OFX, QFX or QIF. At most 3000000 characters. |
 | `dayFirst` | boolean | For dates like 03/12/2026 that fit both ways: true reads the day first. Left out, the file or the currency decides. |
 | `spentHasMinus` | boolean | For a file with amounts with and without a minus: true when money spent has the minus. Left out, the more common kind is money spent. |
+| `name` | string | The file's name, to show the person. At most 200 characters. |
+| `theirCategories` | boolean | For a file from another money app: false leaves its categories behind, and entries get one of the person's own. Left out, missing ones are made. |
+| `files` | list of objects | Several files at once, in place of text. Files whose days overlap are not added twice. At most 24. |
+| `files[].text` | string | The content of one file, as text: CSV, OFX, QFX or QIF. At most 3000000 characters. |
+| `files[].dayFirst` | boolean | For dates like 03/12/2026 that fit both ways: true reads the day first. Left out, the file or the currency decides. |
+| `files[].spentHasMinus` | boolean | For a file with amounts with and without a minus: true when money spent has the minus. Left out, the more common kind is money spent. |
+| `files[].name` | string | The file's name, to show the person. At most 200 characters. |
+| `files[].theirCategories` | boolean | For a file from another money app: false leaves its categories behind, and entries get one of the person's own. Left out, missing ones are made. |
 
 **What comes back**
 
@@ -305,6 +318,7 @@ const out = await ctx.invoke("spending.import.preview.v1", { text: "Call the plu
 | `leftRows[].line` | integer |  |
 | `leftRows[].reason` | string |  |
 | `leftRows[].text` | string |  |
+| `leftRows[].file` | string |  |
 | `newCategories` | list of strings |  |
 | `sample` | list of objects |  |
 | `sample[].id` | string |  |
@@ -322,6 +336,68 @@ const out = await ctx.invoke("spending.import.preview.v1", { text: "Call the plu
 | `dayExample.date` | string |  |
 | `spentHasMinus` | boolean |  |
 | `signsMixed` | boolean |  |
+| `noRoom` | list of strings |  |
+| `hasTheirCategories` | boolean |  |
+| `files` | list of objects |  |
+| `files[].name` | string |  |
+| `files[].from` | string | The app it came from, like YNAB, when that is known. |
+| `files[].rows` | integer |  |
+| `files[].dayFirst` | boolean |  |
+| `files[].dayExample` | object or null |  |
+| `files[].dayExample.text` | string |  |
+| `files[].dayExample.date` | string |  |
+| `files[].spentHasMinus` | boolean |  |
+| `files[].signsMixed` | boolean |  |
+
+## List kept copies
+
+`spending.copy.list.v1`
+
+Use this when entries or categories are missing after Mini said that some could not be read. The copies Mini kept of them, newest first, with how much in each can come back.
+
+**Changes nothing. Nobody is asked.**
+
+```js
+const out = await ctx.invoke("spending.copy.list.v1", {});
+```
+
+It takes nothing.
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `copies` | list of objects |  |
+| `copies[].id` | string |  |
+| `copies[].what` | string | Like: Entries in December 2026. |
+| `copies[].at` | integer | When it was kept, in unix milliseconds. |
+| `copies[].back` | integer | How many things in it can come back now. |
+| `copies[].says` | string | The same in words, with what cannot be read. |
+
+## Get a kept copy as a file
+
+`spending.copy.file.v1`
+
+Use this when a kept copy cannot be read and someone wants to save it themselves: a name for the file and the copy as it was kept.
+
+**Changes nothing. Nobody is asked.**
+
+```js
+const out = await ctx.invoke("spending.copy.file.v1", { id: "<its id>" });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `id` (needed) | string | From spending.copy.list.v1. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `name` | string |  |
+| `text` | string |  |
 
 ## Add spending
 
@@ -405,6 +481,34 @@ const out = await ctx.invoke("spending.update.v1", { id: "<its id>" });
 | `entry.moneyBack` | boolean |  |
 | `entry.note` | string |  |
 | `entry.addedBy` | string | The app that wrote it for the person, like Bills. |
+| `message` | string |  |
+| `undo` | object or null | How to take this change back: one of Spending's own actions and its input. Null when nothing changed. |
+
+## Put entries in other categories
+
+`spending.categories.set.v1`
+
+Moves several entries at once, each to the category given. Use this when the person wants all entries of a shop in one category, after a bank statement for example. Find the ids with spending.search.v1.
+
+**Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
+
+```js
+const out = await ctx.invoke("spending.categories.set.v1", { entries: [ { id: "<its id>", category: "…" } ] });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `entries` (needed) | list of objects | At most 500. |
+| `entries[].id` | string |  |
+| `entries[].category` | string | A category by its name, like Food. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `changed` | integer | How many went to another category. Those there already are not counted. |
 | `message` | string |  |
 | `undo` | object | How to take this change back: one of Spending's own actions and its input. Mini's bar offers it on the person's press. |
 
@@ -500,6 +604,7 @@ const out = await ctx.invoke("spending.limit.set.v1", { limit: 1 });
 
 | Field | Type | What it is |
 | --- | --- | --- |
+| `undo` | object | How to take this change back: one of this app's own actions and its input, with what it does in a line. |
 | `limit` | number or null |  |
 | `category` | string |  |
 | `message` | string |  |
@@ -526,6 +631,7 @@ const out = await ctx.invoke("spending.currency.set.v1", { currency: "…" });
 
 | Field | Type | What it is |
 | --- | --- | --- |
+| `undo` | object or null | How to take this change back: one of this app's own actions and its input. Null when nothing changed. |
 | `currency` | object |  |
 | `currency.code` | string |  |
 | `currency.name` | string |  |
@@ -556,32 +662,40 @@ const out = await ctx.invoke("spending.category.save.v1", {});
 
 | Field | Type | What it is |
 | --- | --- | --- |
+| `undo` | object or null | How to take this change back: one of this app's own actions and its input. Null when nothing changed. |
 | `category` | object |  |
 | `category.id` | string |  |
 | `category.name` | string |  |
 | `category.hidden` | boolean |  |
 | `category.limit` | number or null |  |
 
-## Import a CSV file
+## Import payments from a file
 
 `spending.import.v1`
 
-Adds the entries of a CSV file that Spending made, or a bank file with a date, a description and an amount. Rows that are already here are not added again. Check it first with spending.import.preview.v1.
+Adds the entries of a file: one that Spending made, a bank's CSV, OFX, QFX or QIF file, or what YNAB, Mint, Monarch, Copilot, Quicken and other money apps export. Rows that are already here are not added again. Use this when the person wants to bring such a file in, after spending.import.preview.v1. For one payment, use spending.add.v1.
 
 **Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
 
 ```js
-const out = await ctx.invoke("spending.import.v1", { text: "Call the plumber" });
+const out = await ctx.invoke("spending.import.v1", {});
 ```
 
 **What it takes**
 
 | Field | Type | What it is |
 | --- | --- | --- |
-| `text` (needed) | string | The content of the CSV file. At most 1000000 characters. |
+| `text` | string | The content of one file, as text: CSV, OFX, QFX or QIF. At most 3000000 characters. |
 | `dayFirst` | boolean | For dates like 03/12/2026 that fit both ways: true reads the day first. Left out, the file or the currency decides. |
 | `spentHasMinus` | boolean | For a file with amounts with and without a minus: true when money spent has the minus. Left out, the more common kind is money spent. |
 | `name` | string | The file's name, to show the person. At most 200 characters. |
+| `theirCategories` | boolean | For a file from another money app: false leaves its categories behind, and entries get one of the person's own. Left out, missing ones are made. |
+| `files` | list of objects | Several files at once, in place of text. Files whose days overlap are not added twice. At most 24. |
+| `files[].text` | string | The content of one file, as text: CSV, OFX, QFX or QIF. At most 3000000 characters. |
+| `files[].dayFirst` | boolean | For dates like 03/12/2026 that fit both ways: true reads the day first. Left out, the file or the currency decides. |
+| `files[].spentHasMinus` | boolean | For a file with amounts with and without a minus: true when money spent has the minus. Left out, the more common kind is money spent. |
+| `files[].name` | string | The file's name, to show the person. At most 200 characters. |
+| `files[].theirCategories` | boolean | For a file from another money app: false leaves its categories behind, and entries get one of the person's own. Left out, missing ones are made. |
 
 **What comes back**
 
@@ -618,4 +732,53 @@ const out = await ctx.invoke("spending.import.undo.v1", { id: "<its id>" });
 | Field | Type | What it is |
 | --- | --- | --- |
 | `removed` | integer |  |
+| `message` | string |  |
+
+## Bring back a kept copy
+
+`spending.copy.restore.v1`
+
+Use this when someone wants back what a kept copy holds. It adds what is not there yet and changes nothing else, and the copy stays. For something the person deleted, use spending.restore.v1.
+
+**Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
+
+```js
+const out = await ctx.invoke("spending.copy.restore.v1", { id: "<its id>" });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `id` (needed) | string | From spending.copy.list.v1. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `added` | integer |  |
+| `message` | string |  |
+
+## Delete a kept copy
+
+`spending.copy.delete.v1`
+
+Use this only when someone asks to delete a kept copy. What Mini could not read in it is then gone for good; entries or categories in the app stay.
+
+**Deletes or overwrites something. The person is not asked when your app calls it, unless they made a rule; an agent asks first. Ask on your own screen before you call it.**
+
+```js
+const out = await ctx.invoke("spending.copy.delete.v1", { id: "<its id>" });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `id` (needed) | string | From spending.copy.list.v1. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
 | `message` | string |  |

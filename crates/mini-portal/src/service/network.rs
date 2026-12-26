@@ -63,9 +63,18 @@ pub fn network(tx: &mut Tx<'_>, user: &User, key: &str) -> MiniResult<Value> {
         places.insert(place, readable.then(|| name.unwrap_or_default()));
     }
 
-    let mut workspace_names: HashMap<String, Option<String>> = HashMap::new();
-    let mut bots_out = Vec::with_capacity(bots.len());
+    // The caller finds the same bots here as in the register; what the others did still counts in the scores of these.
+    let sharing = super::bots::shared(tx, &org)?;
+    let mut listed = HashSet::new();
     for b in &bots {
+        if super::bots::listed_to(tx, b, user, sharing)? {
+            listed.insert(&b.address);
+        }
+    }
+
+    let mut workspace_names: HashMap<String, Option<String>> = HashMap::new();
+    let mut bots_out = Vec::with_capacity(listed.len());
+    for b in bots.iter().filter(|b| listed.contains(&b.address)) {
         let workspace_name = match &b.workspace_id {
             Some(id) => match workspace_names.get(id) {
                 Some(n) => n.clone(),
@@ -79,7 +88,7 @@ pub fn network(tx: &mut Tx<'_>, user: &User, key: &str) -> MiniResult<Value> {
         };
         bots_out.push(bot_json(b, workspace_name, &net, &tasks, &places, now));
     }
-    let links: Vec<Value> = net.links.iter().map(|l| link_json(l, &tasks, &places)).collect();
+    let links: Vec<Value> = net.links.iter().filter(|l| listed.contains(&l.from) && listed.contains(&l.to)).map(|l| link_json(l, &tasks, &places)).collect();
     Ok(json!({
         "generatedAt": now, "canManage": can_manage, "viewerUserId": user.id,
         "people": people, "bots": bots_out, "links": links,

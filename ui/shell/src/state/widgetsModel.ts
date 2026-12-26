@@ -13,6 +13,8 @@ import { actsInPlace, searchScore, searchWords } from "./widgetsFind";
 export const SIDEBAR_WIDGETS_KEY = "sidebar.widgets";
 /** At most this many widgets in the sidebar: it is a small column. */
 export const SIDEBAR_WIDGETS_MAX = 6;
+/** At most this many in a stored list: one whose app is not here keeps its place in it without taking one on screen. */
+export const STORED_WIDGETS_MAX = 24;
 
 export type Availability = "installed" | "disabled" | "catalog";
 
@@ -212,7 +214,7 @@ export function parseSidebarWidgets(v: unknown): SidebarWidget[] {
     const style = storableWidgetStyle(r.style); // a style that is not an object, or is the default, is not kept; anything else is normalized
     if (style && r.style && typeof r.style === "object" && !Array.isArray(r.style)) w.style = style;
     out.push(w);
-    if (out.length >= SIDEBAR_WIDGETS_MAX) break;
+    if (out.length >= STORED_WIDGETS_MAX) break;
   }
   return out;
 }
@@ -226,10 +228,15 @@ function newId(seen: Set<string>): string {
 
 export const serializeSidebarWidgets = (items: SidebarWidget[]) => ({ items: items.map((i) => ({ ...i })) });
 
-/** Add (at the end). The same widget with the same settings is added once. */
-export function addSidebarWidget(list: SidebarWidget[], w: { app: string; widget: string; input?: Record<string, unknown>; size?: "s" | "m"; style?: unknown }, max = SIDEBAR_WIDGETS_MAX): SidebarWidget[] {
+type Here = (w: SidebarWidget) => boolean;
+const everyOne: Here = () => true;
+/** A list has no place left: the ones that are `here` fill it. */
+export const widgetsFull = (list: readonly SidebarWidget[], max: number, here: Here = everyOne): boolean => list.length >= STORED_WIDGETS_MAX || list.filter(here).length >= max;
+
+/** Add (at the end). The same widget with the same settings is added once. One that is not `here` takes no place. */
+export function addSidebarWidget(list: SidebarWidget[], w: { app: string; widget: string; input?: Record<string, unknown>; size?: "s" | "m"; style?: unknown }, max = SIDEBAR_WIDGETS_MAX, here: Here = everyOne): SidebarWidget[] {
   const dupe = list.find((x) => x.app === w.app && x.widget === w.widget && JSON.stringify(x.input ?? {}) === JSON.stringify(w.input ?? {}));
-  if (dupe || list.length >= max) return list;
+  if (dupe || widgetsFull(list, max, here)) return list;
   const { style: raw, ...rest } = w;
   const style = raw === undefined ? undefined : storableWidgetStyle(raw);
   return [...list, { id: newId(new Set(list.map((x) => x.id))), ...rest, ...(style ? { style } : {}) }];
@@ -266,7 +273,7 @@ export function moveSidebarWidget(list: SidebarWidget[], id: string, delta: numb
   if (i < 0 || j < 0 || j >= list.length) return list;
   const next = list.slice();
   const [it] = next.splice(i, 1);
-  next.splice(j, 0, it!);
+  next.splice(j, 0, it);
   return next;
 }
 
@@ -293,8 +300,8 @@ export const TOPBAR_WIDGETS_KEY = "topbar.widgets";
 export const TOPBAR_WIDGETS_MAX = 3;
 
 /** Read `topbar.widgets` leniently (same shape as the sidebar's list, no sizes and no style: a top-bar chip is always `auto`): anything else is dropped. */
-export const parseTopbarWidgets = (v: unknown): SidebarWidget[] => parseSidebarWidgets(v).slice(0, TOPBAR_WIDGETS_MAX).map(({ size: _s, style: _t, ...w }) => w);
-export const addTopbarWidget = (list: SidebarWidget[], w: { app: string; widget: string; input?: Record<string, unknown> }) => addSidebarWidget(list, w, TOPBAR_WIDGETS_MAX);
+export const parseTopbarWidgets = (v: unknown): SidebarWidget[] => parseSidebarWidgets(v).map(({ size: _s, style: _t, ...w }) => w);
+export const addTopbarWidget = (list: SidebarWidget[], w: { app: string; widget: string; input?: Record<string, unknown> }, here?: Here) => addSidebarWidget(list, w, TOPBAR_WIDGETS_MAX, here);
 
 /** One compact widget in the top band: an icon and at most 24 characters. `null` = draw nothing. */
 export interface TopbarChip { icon?: string; text?: string; tint?: string; /** The accessible name: title and text. */ label: string }
@@ -325,7 +332,7 @@ export interface StatusLine {
   tone: "info" | "warn" | "danger";
   text: string;
   /** The button beside it, if any. */
-  action?: "resume" | "retry" | "install" | "enable" | "allow" | "choose";
+  action?: "resume" | "retry" | "install" | "enable" | "allow" | "choose" | "signin";
   actionLabel?: string;
   /** The open card's own words say it already: there only the button is drawn. */
   said?: boolean;
@@ -361,6 +368,8 @@ export function statusLine(s: Pick<WidgetState, "status" | "updatedAt" | "reason
     }
     case "error": {
       const why = plainError(s.error), age = ageOf(s.updatedAt, now);
+      // The Portal's own words when this computer is signed out there: trying again would only say the same.
+      if (/^Sign in again\b/.test(why ?? "")) return { tone: "warn", text: `You are signed out.${age ? ` ${age}.` : ""}`, brief: "signed out", action: "signin", actionLabel: "Sign in" };
       const text = why ? `${why.startsWith("Could not ") ? "" : "Could not refresh: "}${why}${age ? ` ${age}.` : ""}` : age ? `Could not refresh. ${age}.` : "Could not refresh";
       return { tone: "warn", text, brief: briefly(age, "not refreshed"), action: "retry", actionLabel: "Retry" };
     }

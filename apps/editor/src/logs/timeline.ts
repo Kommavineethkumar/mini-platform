@@ -1,4 +1,5 @@
 // How many lines over time, and how many of them were errors and warnings. No imports beyond ./store and ./parse.
+import { sayDate, SHORT_MONTHS } from "@mini/sdk/days";
 import { ERROR, WARNING } from "./parse";
 import type { LogStore } from "./store";
 
@@ -31,9 +32,8 @@ export function timelineOf(store: LogStore, bars: number): Timeline | null {
 }
 
 const two = (n: number): string => String(n).padStart(2, "0");
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const parts = (t: number): Date => new Date(t * 1000);
-export const dayWords = (t: number): string => { const d = parts(t); return `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]}`; };
+export const dayWords = (t: number): string => { const d = parts(t); return sayDate(d.getUTCDate(), SHORT_MONTHS[d.getUTCMonth()] ?? ""); };
 export const clockWords = (t: number, seconds = true): string => { const d = parts(t); return `${two(d.getUTCHours())}:${two(d.getUTCMinutes())}${seconds ? `:${two(d.getUTCSeconds())}` : ""}`; };
 export const sameDay = (a: number, b: number): boolean => Math.floor(a / 86400) === Math.floor(b / 86400);
 /** A moment, with its day when the log covers more than one. */

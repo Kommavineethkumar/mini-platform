@@ -4,6 +4,7 @@
 // The new times are worked out from the schedule as it is at each draw, never kept: a block moved by hand or a meeting that is moved
 // shows in them at once. Only a press of Move writes, and only over the versions that were shown. No action, assistant or other app
 // can press it: a view parameter opens the panel and says nothing about what is in it.
+import { oneRead } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { askedNow } from "./about";
@@ -101,7 +102,7 @@ function useRunning(place: string | null): Running | null {
     let turn = 0;
     const stop = mini.activeInterval(() => {
       const mine = ++turn;
-      mini.call<unknown>(STATUS, {}).then((r) => { if (mine === turn) setRead({ place, running: readRunning(r, Date.now()) }); }, () => { if (mine === turn) setRead(null); });
+      oneRead(mini, STATUS, {}).then((r) => { if (mine === turn) setRead({ place, running: readRunning(r, Date.now()) }); }, () => { if (mine === turn) setRead(null); });
     }, LOOK_MS, { immediate: true, resume: "always" });
     return () => { turn = -1; stop(); };
   }, [place]);
@@ -195,7 +196,7 @@ export function useRestOfDay(a: RestArgs): RestOfDay {
   useEffect(() => {
     if (!asked || a.place === null || !a.ready) return;
     setAsked(false);
-    if (!a.on) a.onCannot("Move the rest of the day is off. Turn it on in Settings › Labs, then try again.");
+    if (!a.on) a.onCannot("Move the rest of the day is off. Turn it on in Settings › Advanced › Labs, then try again.");
     else if (!a.canWrite) a.onCannot("Your Only me events are not open here, so nothing can be moved.");
     else start();
   }, [asked, a.place, a.ready, a.on, a.canWrite]);

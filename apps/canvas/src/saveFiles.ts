@@ -10,7 +10,7 @@
 import { copyOf, type BoardCopy } from "./copies";
 import type { ExportScope } from "./exportScope";
 import { scopeIds } from "./exportScope";
-import { slidesIn } from "./exportSlides";
+import { slidesIn } from "./slides";
 import { attached, descendants, isConnector, isOpaque, type Doc, type ShapeId } from "./model";
 import { cut } from "./handoff";
 import type { Layout } from "./spatial";
@@ -179,7 +179,7 @@ export function filesProblem(e: unknown, notHere = OLD_FILES): { why: string; ch
   const { code, message = "", detail } = (e ?? {}) as { code?: string; message?: unknown; detail?: { reason?: string; detail?: { reason?: string } } }, said = typeof message === "string" ? message : "";
   // Two things are "not found": the action (a Files from before it had it) and the file.
   if (code === "not_found" && /^No installed app provides|is not an action of/.test(said)) return { why: notHere };
-  if ((detail?.reason ?? detail?.detail?.reason) === "no_workspace_folder") return { why: "This workspace has no folder on this computer to save in. Choose one in Settings, under Workspaces." };
+  if ((detail?.reason ?? detail?.detail?.reason) === "no_workspace_folder") return { why: "This workspace has no folder on this computer to save in. Choose one in Settings › Accounts › Workspaces." };
   if (code === "not_found" || code === "conflict") return { why: said || "The file changed. Try again.", changed: true };
   if (code === "denied_by_rule") return { why: "One of your rules blocks this. You can change it in Settings, under Trust." };
   if (code === "request_denied") return { why: "You said no, so nothing was saved." };

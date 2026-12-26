@@ -258,7 +258,8 @@ export function SelectBar({ several: s, board, people, meId, personal, onTalk }:
           {s.result.undo && <Button size="sm" onClick={() => void s.undo()}>Undo</Button>}
           <IconButton icon="x" label="Dismiss" size={12} onClick={s.dismiss} />
         </div>
-        {s.result.notes.length > 0 && <ul class="sel-notes" aria-label="Not changed">{s.result.notes.map((w, i) => <li key={`${i} ${w}`}>{w}</li>)}</ul>}
+        {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling block must take focus so the keyboard can scroll it. */}
+        {s.result.notes.length > 0 && <ul class="sel-notes" aria-label="Not changed" tabIndex={0}>{s.result.notes.map((w, i) => <li key={`${i} ${w}`}>{w}</li>)}</ul>}
       </div>}
       {s.run ? <div class="sel-line">
         <span class="sel-words num">{progressWords(s.run.kind, s.run.at, s.run.total)}</span>

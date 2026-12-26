@@ -115,7 +115,7 @@ describe("adding a watch", () => {
     expect(d.textContent).not.toContain("abc");
     expect(called).toEqual([[TEAM_LOOK_ACTION, { url: "https://s.example/stock?id=7" }]]);
     expect(entries.size).toBe(0);
-    await press("Add", d);
+    await press("Watch page", d);
     expect(watches().map((e) => e.value)).toEqual([{ v: 1, url: "https://s.example/stock?id=7", title: "Stock", every: 60, at: expect.any(Number), by: people.asha }]);
     expect(teamWatches.value[0]?.told).toBe(true);
     expect(dialog()).toBeNull();
@@ -128,7 +128,7 @@ describe("adding a watch", () => {
     const d = await askWatch();
     expect(d.textContent).toMatch(/sign/i);
     expect(d.textContent).not.toContain("You can still add it");
-    expect(button("Add", d).disabled).toBe(true);
+    expect(button("Watch page", d).disabled).toBe(true);
     expect(entries.size).toBe(0);
   });
 
@@ -136,7 +136,7 @@ describe("adding a watch", () => {
     first = { ok: false, problem: "site_error", means: "" };
     await askWatch();
     expect(need(dialog()).textContent).toContain("You can still add it, and Mini tries again.");
-    await press("Add", need(dialog()));
+    await press("Watch page", need(dialog()));
     expect(watches()).toHaveLength(1);
   });
 
@@ -150,7 +150,7 @@ describe("adding a watch", () => {
     const box = need(d.querySelector<HTMLElement>('input[type="checkbox"], [role="checkbox"]'));
     expect((box as HTMLInputElement).checked || box.getAttribute("aria-checked") === "true").toBe(false);
     await act(async () => { box.click(); await wait(10); });
-    await press("Add", d);
+    await press("Watch page", d);
     expect(watches()[0]?.value).toMatchObject({ board: true });
   });
 
@@ -166,7 +166,7 @@ describe("adding a watch", () => {
     await askWatch();
     await type(field("Name"), "Stock of the blue one");
     offline = true;
-    await press("Add", need(dialog()));
+    await press("Watch page", need(dialog()));
     expect(need(dialog()).textContent).toContain("Check your connection");
     expect(field("Name").value).toBe("Stock of the blue one");
   });

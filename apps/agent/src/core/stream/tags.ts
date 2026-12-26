@@ -25,8 +25,8 @@ export function scanLines(text: string): { text: string; code: boolean }[] {
 /** A line with its `code spans` blanked out. */
 export const stripCodeSpans = (line: string): string => line.replace(/(`+)[\s\S]*?\1/g, " ");
 
-/** A tag starts a word: `#plan`, `#work/q3`. Not `# Heading`, not `a#b`, `&#39;` or a link's `#fragment`. */
-const TAG = /(^|[^\w&/#])#([A-Za-z][\w/-]*)/g;
+/** A tag starts a word, in any script: `#plan`, `#work/q3`, `#घर`. Not `# Heading`, not `a#b`, `&#39;` or a link's `#fragment`. */
+const TAG = /(^|[^\w&/#])#(\p{L}[\p{L}\p{M}\p{N}_/-]*)/gu;
 
 /** The `#tags` of an entry, lower-cased, each once, in the order they first appear. Code blocks and code spans are skipped. */
 export function tagsOf(text: string): string[] {

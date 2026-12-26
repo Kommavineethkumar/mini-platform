@@ -8,6 +8,7 @@ import { type RunRecord, KEY, deviceTzOffset, formatWhen, runFailure, stepName }
 import { type EarlierRun, earlierRuns } from "../earlierRuns";
 import { isLong, maskSecrets } from "../readable";
 import { plainWhy } from "../whyFailed";
+import { howItWent } from "../whyStopped";
 import { keptOutput } from "../runDiff";
 import type { ActionInfo, RoutineRow } from "./api";
 import { StatusPill, copyText } from "./parts";
@@ -44,7 +45,7 @@ export function EarlierRuns({ recipeId, routines, ran, actions = [], onUndone, s
               <button type="button" class="er-open" aria-expanded={shown === r.run.id} onClick={() => setPicked(shown === r.run.id ? "" : r.run.id)}>
                 <Icon name={shown === r.run.id ? "down" : "right"} size={12} />
                 <span class="er-when">{formatWhen(r.run.at, tz, now)}{r.routine ? <span class="rc-sub"> {r.routine}</span> : null}</span>
-                <StatusPill status={r.run.status} />
+                <StatusPill status={howItWent(r.run)} />
               </button>
               {shown === r.run.id && <><RunBody r={r} share={share?.(r.run)} />{changedOf(r.run, actions) && <div class="er-body"><RunDid reads={false} run={r.run} actions={actions} onUndone={async () => { if (r.run.routineId) return onUndone?.(); setRecent(await mini.kv.get<unknown>(KEY.recent)); }} /></div>}</>}
             </li>
@@ -61,7 +62,7 @@ function RunBody({ r: { run }, share }: { r: EarlierRun; share?: ComponentChildr
   const gave = text ? [] : run.steps.filter((s) => s.status === "ok" && s.output !== undefined && s.output !== null);
   return (
     <div class="er-body">
-      {failed && <div class="rc-err">{failed.label ? `${failed.label}: ` : ""}{plainWhy(maskSecrets(failed.reason))}</div>}
+      {failed && <div class="rc-err">{failed.say ?? `${failed.label ? `${failed.label}: ` : ""}${plainWhy(maskSecrets(failed.reason))}`}</div>}
       {text && (isLong(text) ? <LongText text={text} /> : <span class="rv-text">{text}</span>)}
       {gave.map((s, i) => {
         const kept = keptOutput(s.output);

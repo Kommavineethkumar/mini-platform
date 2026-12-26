@@ -12,7 +12,7 @@ const days = (log: DoneBlock[], now = NOW) => lastDays(log, now, minutesText);
 
 describe("the last 7 days of focus", () => {
   it("cross a month, today last", () => {
-    expect(days([on(11, 27, 50), on(11, 30, 25), on(11, 30, 25, 16), on(12, 1, 60), on(12, 3, 45), on(11, 26, 500)])).toEqual({ text: "3 h 25 min in 7 days", from: "2026-11-27", bars: [50, 0, 0, 50, 60, 0, 45] });
+    expect(days([on(11, 27, 50), on(11, 30, 25), on(11, 30, 25, 16), on(12, 1, 60), on(12, 3, 45), on(11, 26, 500)])).toEqual({ text: "3 h 25 min in 7 days", from: "2026-11-27", bars: [50, 0, 0, 50, 60, 0, 45], values: ["50 min", "0 min", "0 min", "50 min", "1 h", "0 min", "45 min"] });
   });
   it("say what 7 days usually hold, up to this time of the day, once two weeks before are known", () => {
     const week = [on(12, 1, 60), on(12, 3, 60)];

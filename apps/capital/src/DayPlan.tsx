@@ -19,7 +19,7 @@ export function DayPlan({ rows, setRows, onAdd }: { rows: readonly DayRow[]; set
     if (await onAdd(hours)) focusSoon(() => document.querySelector<HTMLElement>("[data-close-out]") ?? document.getElementById("intention"));
     else setBusy(false);
   };
-  return <section data-flip-key="day-plan" class="day-plan"><h2>Plan my day in one go</h2>
+  return <section data-flip-key="day-plan" class="day-plan"><h2>{date === day ? "Plan my day in one go" : `Plan ${dayInWords(date, day)} in one go`}</h2>
     <p class="quiet">Tick the hours you want and change the words. Nothing is planned until you add them.</p>
     <form onSubmit={e => { e.preventDefault(); void add(); }}>
       <ol aria-label={`${dayWord(date, day)}, as it will be`}>

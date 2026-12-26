@@ -22,7 +22,7 @@ export const UI_SLASH_COMMANDS: readonly SlashCommandSpec[] = [
   { name: "plan", description: "Plan first: investigate read-only and propose a plan to approve", argumentHint: "[what to plan]", category: "mode" },
   { name: "act", description: "Work: carry out the request (or the approved plan)", argumentHint: "[request]", category: "mode" },
   { name: "review", description: "Review read-only and report findings", argumentHint: "[what to review]", category: "mode" },
-  { name: "compact", description: "Summarize earlier messages to free up context", argumentHint: "[focus]", category: "context" },
+  { name: "compact", description: "Summarise earlier messages to free up context", argumentHint: "[focus]", category: "context" },
   { name: "fork", description: "Copy this chat into a new one", argumentHint: "[title]", category: "session" },
   { name: "branch", description: "Start a branch of this chat from here", argumentHint: "[label]", category: "session" },
   { name: "clear", description: "Start a fresh chat", category: "session" },
@@ -94,8 +94,8 @@ export const BUILTIN_TEMPLATES: readonly PromptTemplate[] = [
   builtin(
     "summarize-thread",
     "summarize-thread",
-    "Summarize this conversation: decisions, facts and open items",
-    "Summarize this conversation${1:+ with a focus on $1}. List the decisions made, the important facts (names, ids, links, numbers) and what is still open.",
+    "Summarise this conversation: decisions, facts and open items",
+    "Summarise this conversation${1:+ with a focus on $1}. List the decisions made, the important facts (names, ids, links, numbers) and what is still open.",
     "[focus]",
   ),
   builtin(
@@ -190,7 +190,7 @@ export function savedPrompt(text: string, taken: readonly string[]): Omit<Prompt
 
 // ---------------------------------------------------------------- @ mentions
 
-export type MentionKind = "file" | "skill" | "bot" | "memory" | "doc" | "run" | "tab" | "chat" | "history" | "note";
+export type MentionKind = "file" | "skill" | "bot" | "memory" | "doc" | "run" | "tab" | "chat" | "history" | "note" | "task" | "event" | "app";
 export interface AtMention {
   kind: MentionKind;
   query: string;
@@ -200,12 +200,12 @@ export interface AtMention {
   end: number;
 }
 
-const MENTION_KINDS: readonly MentionKind[] = ["file", "skill", "bot", "memory", "doc", "run", "tab", "chat", "history", "note"];
-const MENTION = /(^|[\s([{,;])@(?:(file|skill|bot|memory|doc|run|tab|chat|history|note):)?(?:"((?:[^"\\]|\\.)*)"?|([^\s@"]*))/g;
+const MENTION_KINDS: readonly MentionKind[] = ["file", "skill", "bot", "memory", "doc", "run", "tab", "chat", "history", "note", "task", "event", "app"];
+const MENTION = /(^|[\s([{,;])@(?:(file|skill|bot|memory|doc|run|tab|chat|history|note|task|event|app):)?(?:"((?:[^"\\]|\\.)*)"?|([^\s@"]*))/g;
 const PATH_LIKE = /[/\\]|^\.{1,2}$|\.[A-Za-z0-9]{1,8}$/;
 
 /**
- * `@` mentions in composer text: `@file:src/a.ts`, `@bot:"Inbox triage"`, `@memory:lisbon`, `@tab:news`, `@chat:trip`, `@history:recipe`, `@note:plan`, or a bare `@name` (a file
+ * `@` mentions in composer text: `@file:src/a.ts`, `@bot:"Inbox triage"`, `@memory:lisbon`, `@tab:news`, `@chat:trip`, `@history:recipe`, `@note:plan`, `@task:plumber`, `@event:standup`, `@app:recipes`, or a bare `@name` (a file
  * when it looks like a path, else a bot). A lone `@` at the end is an empty mention, for autocomplete. Email addresses
  * and `@` inside words are not mentions; trailing punctuation is not part of the query.
  */
