@@ -5,7 +5,7 @@ import type { ComponentChildren } from "preact";
 import { useRef } from "preact/hooks";
 import { useMakesRoom } from "@mini/kit";
 
-/** `shows`: what a press has shown here, "" for nothing yet. */
+/** `shows`: a press has put the longer list here. */
 export function MenuRoom({ shows, children }: { shows: boolean; children: ComponentChildren }) {
   const box = useRef<HTMLDivElement>(null);
   useMakesRoom(box, shows ? "all" : "");
