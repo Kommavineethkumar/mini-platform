@@ -160,7 +160,7 @@ commands.
 **Purpose.** The small heading over a group of rows in an app's side list: "Pinned", "Today", a project's name.
 
 **Props.** `title`, `icon`, `count`, `tone` (`attention`), `open` + `onToggle(open)` (makes it a button that folds the
-group), `mark` (a named mark that something inside a folded group is new), `attrs` (`data-*`, such as `useListMotion`'s key).
+group), `attrs` (`data-*`, such as `useListMotion`'s key).
 
 **Variants.** Plain words, or a fold with a chevron that shows on hover, on focus and while folded. The count shows while
 folded, and always with `tone="attention"`. It stands beside its rows, not around them, so the rows stay in one container.
