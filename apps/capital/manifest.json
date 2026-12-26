@@ -1550,6 +1550,638 @@
       "handler": "worker"
     },
     {
+      "id": "capital.review.week.v1",
+      "title": "Review a week",
+      "description": "Answers one week: hours closed and still open, where the time went, the average value, the week before beside it, and the person's review when there is one. Use this when they ask how a week went or want help to review it. To write the review, use capital.review.save.v1.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string",
+            "description": "The first day of the week, as YYYY-MM-DD, by the person's own week (often a Monday)."
+          },
+          "expectedWorkspace": {
+            "type": "string",
+            "description": "Leave out unless you were given it: the workspace that must still be active, or the action is refused."
+          }
+        },
+        "required": [
+          "from"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string",
+            "description": "YYYY-MM-DD"
+          },
+          "to": {
+            "type": "string",
+            "description": "YYYY-MM-DD"
+          },
+          "closed": {
+            "type": "integer",
+            "description": "Hours closed"
+          },
+          "closedBefore": {
+            "type": "integer",
+            "description": "Hours closed in the week before"
+          },
+          "averageValue": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "1 to 5"
+          },
+          "averageValueBefore": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "withOutput": {
+            "type": "integer"
+          },
+          "interruptions": {
+            "type": "integer"
+          },
+          "categories": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "category": {
+                  "type": "string"
+                },
+                "hours": {
+                  "type": "integer"
+                },
+                "before": {
+                  "type": "integer",
+                  "description": "In the week before"
+                }
+              }
+            }
+          },
+          "done": {
+            "type": "array",
+            "description": "Hours closed",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "date": {
+                  "type": "string"
+                },
+                "intention": {
+                  "type": "string"
+                },
+                "category": {
+                  "type": "string"
+                },
+                "output": {
+                  "type": "string"
+                },
+                "score": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "open": {
+            "type": "array",
+            "description": "Hours still open",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "date": {
+                  "type": "string"
+                },
+                "startTime": {
+                  "type": "string"
+                },
+                "intention": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "review": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "What the person wrote, or null",
+            "properties": {
+              "from": {
+                "type": "string",
+                "description": "The first day of its week, YYYY-MM-DD"
+              },
+              "finished": {
+                "type": "boolean"
+              },
+              "well": {
+                "type": "string",
+                "description": "What went well"
+              },
+              "blocked": {
+                "type": "string",
+                "description": "What got in the way"
+              },
+              "change": {
+                "type": "string",
+                "description": "What the person will change"
+              },
+              "carried": {
+                "type": "array",
+                "description": "Hours left open and where the person sent them",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "title": {
+                      "type": "string"
+                    },
+                    "to": {
+                      "type": "string",
+                      "description": "week (the week after) or backlog"
+                    },
+                    "date": {
+                      "type": "string",
+                      "description": "YYYY-MM-DD"
+                    },
+                    "startTime": {
+                      "type": "string",
+                      "description": "HH:MM"
+                    }
+                  },
+                  "required": [
+                    "title",
+                    "to"
+                  ]
+                }
+              },
+              "finishedAt": {
+                "type": "string"
+              },
+              "updatedAt": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "from",
+              "finished"
+            ]
+          }
+        },
+        "required": [
+          "from",
+          "to",
+          "closed",
+          "open"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "capital.review.list.v1",
+      "title": "List week reviews",
+      "description": "Lists the person's week reviews, the latest first: what went well, what got in the way and what they wanted to change. Use this to read back over several weeks. For one week with its hours, use capital.review.week.v1.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "limit": {
+            "type": "integer",
+            "description": "The most reviews to list; all when left out.",
+            "minimum": 1,
+            "maximum": 1000
+          },
+          "expectedWorkspace": {
+            "type": "string",
+            "description": "Leave out unless you were given it: the workspace that must still be active, or the action is refused."
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "reviews": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "description": "The review as it is now",
+              "properties": {
+                "from": {
+                  "type": "string",
+                  "description": "The first day of its week, YYYY-MM-DD"
+                },
+                "finished": {
+                  "type": "boolean"
+                },
+                "well": {
+                  "type": "string",
+                  "description": "What went well"
+                },
+                "blocked": {
+                  "type": "string",
+                  "description": "What got in the way"
+                },
+                "change": {
+                  "type": "string",
+                  "description": "What the person will change"
+                },
+                "carried": {
+                  "type": "array",
+                  "description": "Hours left open and where the person sent them",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "title": {
+                        "type": "string"
+                      },
+                      "to": {
+                        "type": "string",
+                        "description": "week (the week after) or backlog"
+                      },
+                      "date": {
+                        "type": "string",
+                        "description": "YYYY-MM-DD"
+                      },
+                      "startTime": {
+                        "type": "string",
+                        "description": "HH:MM"
+                      }
+                    },
+                    "required": [
+                      "title",
+                      "to"
+                    ]
+                  }
+                },
+                "finishedAt": {
+                  "type": "string"
+                },
+                "updatedAt": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "from",
+                "finished"
+              ]
+            }
+          },
+          "declined": {
+            "type": "array",
+            "description": "Weeks, by their first day, that the person does not want to be offered a review for",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "reviews"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "capital.review.save.v1",
+      "title": "Write a week review",
+      "description": "Writes in the review of one week: what went well, what got in the way, what to change, or that it is finished. What you leave out stays as it is. Use this when the person gives the words or agrees to yours. It moves no hours: for those use capital.hour.update.v1 or capital.backlog.add.v1.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string",
+            "description": "The first day of the week, as YYYY-MM-DD, by the person's own week (often a Monday)."
+          },
+          "well": {
+            "type": "string",
+            "description": "What went well. Empty text clears it.",
+            "maxLength": 4000
+          },
+          "blocked": {
+            "type": "string",
+            "description": "What got in the way. Empty text clears it.",
+            "maxLength": 4000
+          },
+          "change": {
+            "type": "string",
+            "description": "What the person will change. Empty text clears it.",
+            "maxLength": 4000
+          },
+          "finished": {
+            "type": "boolean",
+            "description": "true when the person is done with the review, false to open it again."
+          },
+          "carried": {
+            "type": "array",
+            "description": "Capital's own page sends where it moved the open hours. Leave out.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "title": {
+                  "type": "string"
+                },
+                "to": {
+                  "type": "string",
+                  "description": "week (the week after) or backlog"
+                },
+                "date": {
+                  "type": "string",
+                  "description": "YYYY-MM-DD"
+                },
+                "startTime": {
+                  "type": "string",
+                  "description": "HH:MM"
+                }
+              },
+              "required": [
+                "title",
+                "to"
+              ]
+            }
+          },
+          "declined": {
+            "type": "boolean",
+            "description": "true when the person does not want to be offered a review of this week."
+          },
+          "expectedWorkspace": {
+            "type": "string",
+            "description": "Leave out unless you were given it: the workspace that must still be active, or the action is refused."
+          }
+        },
+        "required": [
+          "from"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "review": {
+            "type": "object",
+            "description": "The review as it is now",
+            "properties": {
+              "from": {
+                "type": "string",
+                "description": "The first day of its week, YYYY-MM-DD"
+              },
+              "finished": {
+                "type": "boolean"
+              },
+              "well": {
+                "type": "string",
+                "description": "What went well"
+              },
+              "blocked": {
+                "type": "string",
+                "description": "What got in the way"
+              },
+              "change": {
+                "type": "string",
+                "description": "What the person will change"
+              },
+              "carried": {
+                "type": "array",
+                "description": "Hours left open and where the person sent them",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "title": {
+                      "type": "string"
+                    },
+                    "to": {
+                      "type": "string",
+                      "description": "week (the week after) or backlog"
+                    },
+                    "date": {
+                      "type": "string",
+                      "description": "YYYY-MM-DD"
+                    },
+                    "startTime": {
+                      "type": "string",
+                      "description": "HH:MM"
+                    }
+                  },
+                  "required": [
+                    "title",
+                    "to"
+                  ]
+                }
+              },
+              "finishedAt": {
+                "type": "string"
+              },
+              "updatedAt": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "from",
+              "finished"
+            ]
+          },
+          "undo": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "How to take this back. Null or left out when nothing changed",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "required": [
+          "review"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "capital.review.restore.v1",
+      "title": "Put a week review back",
+      "description": "Puts a week review back as an earlier change or delete left it. Refused when it was changed again since.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string",
+            "description": "The first day of the review's week, from an earlier answer's way back."
+          },
+          "was": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "What stood there before, from an earlier answer's way back. Null when there was no review."
+          },
+          "expected": {
+            "type": "object",
+            "description": "What the change left there; refused when it is not so any more."
+          },
+          "expectedWorkspace": {
+            "type": "string",
+            "description": "Leave out unless you were given it: the workspace that must still be active, or the action is refused."
+          }
+        },
+        "required": [
+          "from",
+          "was"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "restored": {
+            "type": "boolean"
+          },
+          "review": {
+            "type": "object",
+            "description": "The review as it is now",
+            "properties": {
+              "from": {
+                "type": "string",
+                "description": "The first day of its week, YYYY-MM-DD"
+              },
+              "finished": {
+                "type": "boolean"
+              },
+              "well": {
+                "type": "string",
+                "description": "What went well"
+              },
+              "blocked": {
+                "type": "string",
+                "description": "What got in the way"
+              },
+              "change": {
+                "type": "string",
+                "description": "What the person will change"
+              },
+              "carried": {
+                "type": "array",
+                "description": "Hours left open and where the person sent them",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "title": {
+                      "type": "string"
+                    },
+                    "to": {
+                      "type": "string",
+                      "description": "week (the week after) or backlog"
+                    },
+                    "date": {
+                      "type": "string",
+                      "description": "YYYY-MM-DD"
+                    },
+                    "startTime": {
+                      "type": "string",
+                      "description": "HH:MM"
+                    }
+                  },
+                  "required": [
+                    "title",
+                    "to"
+                  ]
+                }
+              },
+              "finishedAt": {
+                "type": "string"
+              },
+              "updatedAt": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "from",
+              "finished"
+            ]
+          }
+        },
+        "required": [
+          "restored"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker"
+    },
+    {
+      "id": "capital.review.delete.v1",
+      "title": "Delete a week review",
+      "description": "Deletes what the person wrote about one week; its undo puts it back. The hours of the week stay. Use this when they no longer want the review.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string",
+            "description": "The first day of the week, as YYYY-MM-DD, by the person's own week (often a Monday)."
+          },
+          "expectedWorkspace": {
+            "type": "string",
+            "description": "Leave out unless you were given it: the workspace that must still be active, or the action is refused."
+          }
+        },
+        "required": [
+          "from"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "deleted": {
+            "type": "boolean"
+          },
+          "undo": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "How to take this back. Null or left out when nothing changed",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "required": [
+          "deleted"
+        ]
+      },
+      "preview": {
+        "kind": "text",
+        "template": "Deletes the review of the week from {from}. The hours of that week stay"
+      },
+      "sideEffect": "destructive",
+      "handler": "worker"
+    },
+    {
       "id": "capital.widget.next.v1",
       "title": "Show the next-hour suggestion",
       "description": "Return a private suggestion based on recorded patterns.",
@@ -1600,7 +2232,7 @@
     {
       "id": "capital.backup.export.v1",
       "title": "Export a backup",
-      "description": "Answers all of the person's Capital hours, backlog items and saved Agent tasks as one backup. Use this only when they ask for a backup; to look things up, use the list actions.",
+      "description": "Answers all of the person's Capital hours, backlog items, saved Agent tasks and week reviews as one backup. Use this only when they ask for a backup; to look things up, use the list actions.",
       "input": {
         "type": "object",
         "properties": {
@@ -1636,6 +2268,13 @@
             "items": {
               "type": "object"
             }
+          },
+          "reviews": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            },
+            "description": "Week reviews"
           }
         },
         "required": [
@@ -1691,6 +2330,9 @@
               },
               "tasks": {
                 "type": "integer"
+              },
+              "reviews": {
+                "type": "integer"
               }
             },
             "required": [
@@ -1710,6 +2352,9 @@
                 "type": "integer"
               },
               "tasks": {
+                "type": "integer"
+              },
+              "reviews": {
                 "type": "integer"
               }
             },

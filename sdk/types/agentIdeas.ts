@@ -45,6 +45,8 @@ export const AGENT_IDEAS: readonly AgentIdea[] = [
     prompt: "Prepare me for my next meeting", apps: app("schedule") },
   { id: "triage-tasks", title: "Sort my tasks", sub: "What to do first, and why.", icon: "check", group: "day",
     prompt: "Review open tasks and suggest priorities", apps: app("teamboard") },
+  { id: "review-week", title: "Look back on my week", sub: "What you finished, what is still open, and words for your review.", icon: "chart", group: "day",
+    prompt: "Help me look back on my week in Capital: what I finished, what is still open and what to change", apps: app("capital") },
   { id: "weekly-chore", title: "Put my week in one note every Friday", sub: "It runs by itself each week, until you stop it.", icon: "sync", group: "day",
     prompt: "Every Friday, put my week in one note", apps: app("recipes", "notes") },
 
