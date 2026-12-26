@@ -19,6 +19,9 @@ export function sectionIndexFor(e: KeyboardEvent, count: number): number {
   return i < count ? i : -1;
 }
 
+/** Alt+R opens the week review, by the physical key so Option on a Mac works too. */
+export const isReviewKey = (e: KeyboardEvent): boolean => e.code === "KeyR" && e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey;
+
 export function isSheetKey(e: KeyboardEvent): boolean {
   return e.key === "?" && !e.ctrlKey && !e.metaKey && !e.altKey;
 }
@@ -29,7 +32,9 @@ export const SHORTCUTS: ReadonlyArray<{ keys: string[]; label: string }> = [
   { keys: [mac ? "⌥" : "Alt", "1–5"], label: "Switch section" },
   { keys: ["/"], label: "Search Backlog or History" },
   { keys: [mac ? "⌘" : "Ctrl", "Shift", "K"], label: "Plan an hour" },
-  { keys: ["←", "→"], label: "Earlier or later week, in the week view" },
+  { keys: ["U"], label: "Usual days, on Today" },
+  { keys: [mac ? "⌥" : "Alt", "R"], label: "Review a week" },
+  { keys: ["←", "→"], label: "Earlier or later week, in the week view and a review" },
   { keys: [mac ? "⌘" : "Ctrl", "Z"], label: "Undo the last change" },
   { keys: ["?"], label: "Show these shortcuts" },
   { keys: ["Esc"], label: "Close this sheet" },

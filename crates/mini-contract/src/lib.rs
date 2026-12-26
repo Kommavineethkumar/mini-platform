@@ -1014,6 +1014,7 @@ pub const CAPABILITIES: &[&str] = &[
     "shell.settings",
     "web.pdf",
     "net.listen",
+    "web.data",
 ];
 
 /// What an app does with a capability, in the words a person reads when it is refused: "Habits is not allowed to use reminders
@@ -1055,6 +1056,7 @@ pub fn capability_use(id: &str) -> Option<&'static str> {
         "shell.settings" => "change everyday settings",
         "web.pdf" => "save PDFs from the web",
         "net.listen" => "answer other programs on this computer",
+        "web.data" => "read data from websites",
         topbar_activities::CONSENT_ID => "show top bar alerts",
         _ => return None,
     })

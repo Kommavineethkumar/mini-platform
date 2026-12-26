@@ -124,6 +124,16 @@ Once cards have become tasks, the open recap starts with what came of them, `On 
 
 Under it, quiet lines say what you sent on from the session yourself, each with `Open` for the app it went to: `Follow-up sent to Schedule, for Thu, Dec 31, 10:00 AM`, `Put on a board in Canvas`, `Recap sent to Notes`, and `5 tasks sent to Notes` where the Board is not used. They are for you alone, kept on this device by session (at most 6; the same thing sent to the same app again replaces its line), and hold which app, when and that line, never what was sent. What you then made of it there is that app's to say.
 
+### Make a report
+
+`Make a report…` makes a document of the session to keep or hand on. It is in the recap's `Send or save`, in `What next` at the top once the session has ended, and in the wrap-up (Labs). It opens a preview of the finished report beside what can be chosen, and follows the board while it is open. In a narrow pane `Preview` and `Choices` take turns.
+
+- **What is in it.** The title, kind and day, with a small drawing of the board; an opening; the numbers; then the recap's own parts in the recap's own order (the lane the session leads to, `Actions` with who has each and by when, `Open questions`), the three cards with the most votes, who took part, and `All cards` lane by lane, with labels, answers, links and pictures. What the Labs add comes in where they are on: action items, what was agreed together, choices that were weighed, themes and parked cards. A part with nothing in it is not offered, and each of the others has a box to leave it out.
+- **The opening** starts as two or three plain sentences about what the session came to, and follows the board until the person writes their own. Their words are kept on this device for that session; `Use the suggested opening` lets go of them.
+- **The look.** `Bright`, `Classic`, `Bold` or `Compact` (small, for few pages), in one of six colours. This device remembers the look, the colour and the boxes for the next report.
+- **Taking it away.** `Print or save as PDF` (Ctrl+P, Command+P on a Mac) opens the computer's print window with only the report on the paper. `Save web page` hands one file to the downloads, `<title>.html`, that holds everything, runs no script, fetches nothing, fits a phone and follows a dark screen. `Save table` hands over `<title>.csv` with a row for each card, for a spreadsheet; words that look like a formula stay words. Where no print window can open, the web page is saved instead and a line says so.
+- **What stays private.** The report reads the board as this person may read it, by the recap's rules. While votes are hidden it has no counts, no top cards and no order made from them, and says so. Cards that are face down for this person, or that the host has hidden, are left out; a line says how many are face down. Who voted is never in it. `Who wrote it` is off until the person asks for it, and a card written without a name reads `Anonymous`. Once a board has such a card, or names are off, the people are listed by name alone, without how much each of them wrote. Nothing is sent anywhere, and people who can only look can make one too.
+
 ### What next
 
 `What next` holds the jobs that usually follow a session, in one menu. It is at the recap's foot, which stays in sight while the recap
@@ -329,6 +339,23 @@ Off by default. Turn it on in Settings › Advanced › Labs (`Writing round`) o
 While the round is on, the cards other people write in it wait face down at the foot of their lane, in a small pile of card backs that says how many and from whom (`3 cards face down, from Ben and Asha`), never what they say. Your own cards show as usual, and so do cards written before the round. The lane you are writing in is lit warm, like the one desk lamp left on, and the rest of the board dims a little. A line above the board says `Writing round`, how full it is (`7 cards from 3 people so far`) and the time left as a clock; a thin lamp line drains as the time goes and warms in the last half minute. Screen readers hear the time left in words. Whoever runs the session can press `Finish now`, or `Finish the writing round` in More.
 
 When the time is up, the face-down cards turn over into their lanes one after another, in the order they were written, and the session hears it once: `The round is over. 7 cards from 3 people turned over.` Reduced motion shows them at once. Face down is a courtesy, not a lock: the cards are in the session as always, and anyone with the lab off sees them while the round is on.
+
+### Labs: Hear live sessions calmly
+
+Off by default. Turn it on in Settings › Advanced › Labs (`Hear live sessions calmly`) or in Creative's own settings. A screen reader then hears what other people do in a session as it happens, in short lines that never talk over each other: `Ben added a card to Ideas: Tea`, `A card moved to Shortlist: Coffee`, `Asha voted for your card: Coffee`, `Ben reacted`. Everything the session says goes through one voice:
+
+- **Alerts** (time is up) are said at once, in the assertive live region.
+- **Your own actions** (a vote, a move, a save) are said promptly, one after another, in the polite region.
+- **Other people's news** waits about a second and a half between lines. News of one kind in one place folds into one line while it waits (`Asha and Ben added 2 cards to Ideas`); more than three kinds at once become `5 changes from Asha, Ben and Cy. Recently said lists them.`; the same line is not said twice in a row.
+- **While you type** in a card or a field, other people's news waits until you pause, and then starts `While you wrote: …`, so it never cuts into your own words.
+
+Your own cards, your own votes and the card the keyboard is on are left out of the news (the status line says them as you act). While votes are hidden, new votes are left out too, and the change that shows the votes says nothing.
+
+`Recently said` (Alt+Shift+H, or More › `Recently said`) lists the last 40 lines, newest first, with how long ago and `not read out` for a line that was folded, crowded or filtered. A line about a card that is still on the board has `Go to card`, which takes the keyboard there (its lane first on a narrow window). The same window chooses what to hear from other people: `Everything people do`, `Only what is about me` (votes and moves on your cards) or `Nothing from other people`. Time running out and your own actions are always said. The choice is kept on this device only (local storage).
+
+Other features can speak through the same voice: `say({ text, level, topic, who, where, card })` from `voice.ts` returns `false` when the lab is off, and the caller keeps its own live region as before.
+
+With or without the lab, Creative stops looping animations when the system asks for reduced motion, unless the person chose Full motion in Settings.
 
 The idea comes from vibrant.design's [Letterfield Lamp-Lit Writing](https://vibrant.design/feed/sfggeag-letterfield-lamp-lit-writing) by Anirudh Pareek, a warm writing surface where only the words being written are lit; nothing is copied. Mini takes it from one writer to a group: everyone writes on their own before anyone reads, so the first idea in the room does not pull the others towards it.
 
@@ -947,6 +974,7 @@ Creative's tests hold most of these; keep them when changing it.
 | Where a card came from | `apps/creative/src/cardSource.ts` (reading one, what a team may have, words, opening it, what is kept on this device), `SourceChip.tsx`, `sourceChip.css` |
 | Session commands (Labs) | `apps/creative/src/commands.ts` (what is listed), `CommandBar.tsx`, `commands.css` |
 | Save as file | `apps/creative/src/saveFile.ts` |
+| Make a report | `apps/creative/src/report.ts` (what is in it, the choices, the suggested opening), `reportPaper.ts` (the document and its looks, with colours of its own since a saved file has none of Mini's tokens), `reportTable.ts` (the table), `reportPrint.ts` (the print window), `ReportDialog.tsx`, `report.css`, `Session.tsx` (`reportSource`); checked in the built app by `tools/e2e/creative-report.e2e.mjs` |
 | Add and edit field | `apps/creative/src/CardField.tsx` |
 | Answers on a card | `apps/creative/src/answers.ts` (which cards ask, what is open, words), `answerItems.ts` (what the room holds), `CardAnswers.tsx`, `answers.css` |
 | A task from a card, and where it stands | `apps/creative/src/cardTaskItems.ts` (what the room holds), `cardTasks.ts` (making it once, reading the Board, words), `whoWhen.ts` (who and when a card's words say), `CardTask.tsx` (the chip, the dialog), `cardTask.css` |
@@ -984,6 +1012,7 @@ Creative's tests hold most of these; keep them when changing it.
 | Weigh up a choice (Labs) | `apps/creative/src/decide.ts` (questions, reasons, places, the view, hints and words), `DecideSpace.tsx`, `decide.css`, `model.ts` (`Item`, validation), `Session.tsx` |
 | Game modes (Labs) | `apps/creative/src/games.ts` (the game, pick and build entries, pairings, the bracket, standings and words), `GameStage.tsx`, `games.css`, `model.ts` (`Item`, validation), `Session.tsx` |
 | Playful sessions (Labs) | `apps/creative/src/play.ts` (combos, chorus, waves, notes, moments and their words), `PlayLayer.tsx`, `PlayMore.tsx` (Say and moments), `playSound.ts` (the notes and cues, played through `sound.ts`), `play.css`, `liveExtra.ts` (shares several live extras at once), `liveSignals.tsx`, `Session.tsx` |
+| Hear live sessions calmly (Labs) | `apps/creative/src/voice.ts` (the voice: levels, spacing, folding, typing hold, what to hear, board news), `LiveVoice.tsx` (live regions, `Recently said`, `VoiceLine`, `useBoardVoice`), `voice.css` (also the reduced-motion net), `Session.tsx`, `liveSignals.tsx` |
 | Move cards by holding them (Labs) | `apps/creative/src/holdMove.ts` (targets, paging, scrolling, lean and words), `HoldCarry.tsx` (the touch path and the copy that follows the finger), `holdMove.css`, `LaneSwitch.tsx` (no swipe while a card is carried), `Session.tsx` |
 | Idea maps (Labs) | `apps/creative/src/links.ts` (which links are drawn, the card list, the words and the tidy map layout), `LinksLayer.tsx` (the lines, the knob, the pills), `IdeaMap.tsx` (Tidy as a map), `links.css`, `model.ts` (`Item`, validation, a card's links go with it), `Session.tsx` |
 | Names off (Labs) | `apps/creative/src/namesOff.ts` (the names entry, anonymous cards, signing, which are yours on this device, words), `NamesMask.tsx` (pill, mask, card foot), `namesOff.css`, `model.ts` (`Card.anon`, validation), `round.ts`, `catchUp.ts`, `helper.ts`, `Session.tsx` |

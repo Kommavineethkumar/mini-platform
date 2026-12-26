@@ -70,6 +70,8 @@ vi.mock("./host", async (orig) => {
 const root = document.createElement("div");
 const findText = (t: string) => vi.waitFor(() => expect(root.textContent).toContain(t));
 const click = (label: string) => act(() => { [...root.querySelectorAll<HTMLElement>("button,a")].find((b) => b.textContent === label)?.click(); });
+/** The Portal's answer when a teammate has changed this field since it was read. */
+const refused = (field: string, current: string) => ({ status: 409, code: "conflict", message: "Changed", detail: { reason: "field_conflict", field, current, conflicts: { [field]: current } } });
 function Harness({ edit, workspace }: { edit?: boolean; workspace?: string }) {
   const { boot } = useBoot("acct", "acme", { section: "workspaces", params: workspace ? { workspace } : {} }, () => {});
   if (boot.state !== "ready") return null;
@@ -443,7 +445,7 @@ it.each(["latest", "too long", "cancel"] as const)("honors the %s workspace team
     save.click(); save.click();
   });
   if (action === "latest") expect(state.patchTeam).toHaveBeenCalledExactlyOnceWith({
-    description: "Current team description", leadUserId: "u1",
+    description: "Current team description", leadUserId: "u1", base: { description: "", leadUserId: null },
   });
   else expect(state.patchTeam).not.toHaveBeenCalled();
 });
@@ -491,7 +493,46 @@ it("saves a team description only after composition finishes", async () => {
     text.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
     save.click(); save.click();
   });
-  expect(state.patchTeam).toHaveBeenCalledExactlyOnceWith({ description: "新しいチーム" });
+  expect(state.patchTeam).toHaveBeenCalledExactlyOnceWith({ description: "新しいチーム", base: { description: "" } });
+});
+
+it("keeps a typed team description when a teammate saved one first, shows theirs, and saves on the second press", async () => {
+  state.role = "admin";
+  state.workspaces = [ws("product", "Product", "admin")];
+  state.patchTeam.mockReset().mockImplementationOnce(() => { throw refused("description", "Their words"); });
+  await act(() => render(h(Harness, { edit: true }), root));
+  await findText("Edit team");
+  await click("Edit team");
+  const text = root.querySelector<HTMLTextAreaElement>('[role="dialog"] textarea');
+  if (!text) throw new Error("Missing team description");
+  await act(() => { text.value = "My words"; text.dispatchEvent(new Event("input", { bubbles: true })); });
+  await act(async () => { click("Save team"); });
+  await findText("What this team does: Their words");
+  expect(text.value).toBe("My words");
+  await act(async () => { click("Save team"); });
+  expect(state.patchTeam.mock.calls).toEqual([[{ description: "My words", base: { description: "" } }], [{ description: "My words", base: { description: "Their words" } }]]);
+  state.patchTeam.mockReset();
+});
+
+it("tells a rename that a teammate renamed the workspace first, and saves on the second press", async () => {
+  state.role = "admin";
+  state.workspaces = [ws("product", "Product", "admin")];
+  state.patchTeam.mockReset().mockImplementationOnce(() => { throw refused("name", "Products"); });
+  await act(() => render(h(Harness, { edit: true }), root));
+  await findText("Edit team");
+  await act(() => root.querySelector<HTMLElement>('[aria-label="More for Product"]')?.click());
+  const rename = () => [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((b) => b.textContent?.trim() === "Rename");
+  await vi.waitFor(() => expect(rename()).toBeTruthy());
+  await act(() => rename()?.click());
+  const name = root.querySelector<HTMLInputElement>('[role="dialog"] input');
+  if (!name) throw new Error("Missing workspace name");
+  await act(() => { name.value = "Product team"; name.dispatchEvent(new Event("input", { bubbles: true })); });
+  await act(async () => { click("Save"); });
+  await findText("A teammate renamed it to “Products” first.");
+  expect(name.value).toBe("Product team");
+  await act(async () => { click("Save"); });
+  expect(state.patchTeam.mock.calls.map(([body]) => [body.name, body.base])).toEqual([["Product team", { name: "Product" }], ["Product team", { name: "Products" }]]);
+  state.patchTeam.mockReset();
 });
 
 const buttons = () => [...root.querySelectorAll<HTMLButtonElement>("button")];
