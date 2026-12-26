@@ -4,7 +4,7 @@ import { mini, type VaultItemMeta } from "@mini/sdk";
 import { onBroughtFile } from "@mini/sdk/broughtFile";
 import { render } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
-import { alphabets, countFilterChips, entropy, filterItems, loginName, noMatchTitle, siteUrl, typedSite, generatePassphrase, generatePassword, itemLine, kindIcon, kindLabel, passphraseEntropy, passphraseWorth, siteLabel, strength, visibleFilters, type Filter, type Group, type Item } from "./core";
+import { alphabets, countFilterChips, entropy, filterItems, loginName, noMatchTitle, siteUrl, typedSite, generatePassphrase, generatePassword, itemLine, kindIcon, kindLabel, kindTone, passphraseEntropy, passphraseWorth, siteLabel, strength, visibleFilters, type Filter, type Group, type Item } from "./core";
 import { WAIT_HINT_MS, refusalMessage, lostVault, refusalOf } from "./approval";
 import { SORTS, changedAgo, changedAt, isOldLogin, sortItems, type Sort } from "./age";
 import { changeFromParams, changedSince, isKept, keptFor, saveTarget, savedId, type ChangeParams } from "./changeCore";
@@ -28,6 +28,7 @@ import { missingField, noteForm, noteText, suggestedName, type NoteFormId, type 
 import { KeptByMini } from "./KeptByMini";
 import { splitMinis } from "./minis";
 import { useRoom, useShown } from "./motion";
+import "@mini/kit/src/parts/homeApp.css";
 import "./styles.css";
 
 type VaultState = { status: "connecting" | "unavailable" | "locked"; items: Item[] } | { status: "unlocked"; items: Item[] } | { status: "declined"; items: Item[]; expired: boolean } | { status: "lost"; items: Item[]; why: "missing" | "damaged" };
@@ -1123,7 +1124,7 @@ export function App() {
           <ul class="item-list" role="list" aria-label="Items" ref={listRef}>
             {drawnItems.map((item, index) => <li key={item.id} data-flip-key={item.id} class={`item-row${detail?.id === item.id ? " selected" : ""}`}>
               <button type="button" class="item" aria-current={detail?.id === item.id ? "true" : undefined} tabIndex={index === tabRow ? 0 : -1} onFocus={() => setStop(index)} onKeyDown={onListKey} onClick={() => { setStop(index); if (changeStays()) return; fromTidy.current = undefined; setDetail(item); setSaid(`Showing details of ${item.name}.`); }}>
-                <span class="item-icon"><Icon name={kindIcon(item.kind)} size={16} /></span>
+                <span class="item-icon mini-tone" data-tone={kindTone(item.kind)}><Icon name={kindIcon(item.kind)} size={16} /></span>
                 <span class="item-text">
                   <strong>{item.name}</strong>{(item.site || item.username) && <span class="sr-only">, {item.kind === "login" && `${kindLabel(item.kind)}, `}</span>}
                   {/* The small picture is not enough to tell a note from a login of the same name. */}
@@ -1137,7 +1138,7 @@ export function App() {
               </button>
             </li>)}
             {rows.hasMore && <li aria-hidden="true"><AutoChunkSentinel onReach={rows.loadMore} /></li>}
-          </ul> : (own.length > 0 || (!formOpen && !panel)) && <EmptyPanel size="compact" icon={own.length ? "search" : "lock"}
+          </ul> : (own.length > 0 || (!formOpen && !panel)) && <EmptyPanel size={own.length ? "compact" : undefined} icon={own.length ? "search" : "lock"}
             title={own.length ? noMatchTitle(query, filter === "all" ? "" : filter === "old" ? "Logins unchanged for a year" : filterLabel[filter]) : "Keep your passwords here"}
             body={own.length ? `${own.length} ${own.length === 1 ? "item is" : "items are"} saved. ${query.trim() ? "Clear the search" : "Show all items"} to see them again.` : "Import the ones your browser keeps, or save one by hand. They are sealed on this computer."}
             action={own.length ? { label: query.trim() ? "Clear search" : "Show all items", icon: query.trim() ? "x" : "list", onClick: () => { setQuery(""); setFilter("all"); searchRef.current?.focus(); } } : { label: "Import passwords from a browser", icon: "upload", onClick: () => openPanel("import") }}
@@ -1146,7 +1147,7 @@ export function App() {
           {detail && <section ref={detailBox} class="detail" aria-label={`Item details: ${detail.name}`} onKeyDown={e => { if (e.key === "Escape" && !e.isComposing) showDetail(null); }}>
             <span class="detail-close"><IconButton icon="x" label="Close item details" onClick={() => showDetail(null)} /></span>
             <div class="detail-head">
-              <span class="item-icon lg" aria-hidden="true"><Icon name={kindIcon(detail.kind)} size={16} /></span>
+              <span class="item-icon mini-tone lg" data-tone={kindTone(detail.kind)} aria-hidden="true"><Icon name={kindIcon(detail.kind)} size={16} /></span>
               <div class="detail-title">
                 <h3>{detail.name}</h3>
                 <p>{kindLabel(detail.kind)}{detail.hasTotp && <Chip size="sm" icon="clock">2FA</Chip>}</p>
