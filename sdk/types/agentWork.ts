@@ -11,8 +11,12 @@ const STANDS: readonly WorkStands[] = ["asks", "working", "paused", "done", "sto
 
 /** An open question. The answer goes through Mini, which checks it against the request; a label here decides nothing. */
 export interface WorkAsk { request: string; prompt: string; choices: { id: string; label: string }[]; /** It takes a typed answer. */ words?: true; /** Only the chat can show it: in parts, or a sign-in. */ elsewhere?: true; /** A helper asks. */ by?: string }
-export interface WorkTarget { text: string; word: string; tone: Tone; /** How far from the first reading to the goal, 0 to 1. */ way?: number; line?: string }
+export interface WorkTarget { text: string; word: string; tone: Tone; /** How far from the first reading to the goal, 0 to 1. */ way?: number; line?: string; /** The newest reading with its unit, and the first when there is a later one. */ reads?: string; from?: string }
 export interface WorkSign { label: string; value: string; tone: Tone }
+/** A part of the way of its work (a setup's stations), and how that part stands. */
+export type PartStands = "next" | "now" | "asks" | "held" | "done";
+export interface WorkStage { label: string; state: PartStands }
+const PARTS: readonly PartStands[] = ["next", "now", "asks", "held", "done"];
 /** Something it chose, with what it could have chosen: the person can turn it round. */
 export interface WorkWay { id: string; about?: string; text: string; others: string[] }
 export interface WorkRow {
@@ -33,6 +37,8 @@ export interface WorkRow {
   fill: { id: string; label: string; text: string }[];
   targets: WorkTarget[];
   signs: WorkSign[];
+  /** The parts of its way in order. Empty: it works without a setup. */
+  track: WorkStage[];
   ways: WorkWay[];
   guesses: string[];
   found: string[];
@@ -52,6 +58,8 @@ export interface SetupRow {
   used: number;
   /** What it asks to be filled in, and what it watches, by name. */
   fill: string[]; watches: string[];
+  /** The parts of the way it works. */
+  stages: string[];
   learned: string[];
   /** Changes it proposes that wait for a yes. */
   proposes: number;
@@ -85,9 +93,10 @@ export function readWorkRow(v: unknown): WorkRow | undefined {
     fill: list(v.fill, (x) => { const id = isRecord(x) ? text(x.id, 80) : undefined, label = isRecord(x) ? text(x.label, 80) : undefined; return id && label ? { id, label, text: line((x as Record<string, unknown>).text, L.text) } : undefined; }),
     targets: list(v.targets, (x) => {
       const t = isRecord(x) ? text(x.text) : undefined, word = isRecord(x) ? text(x.word, 40) : undefined, way = isRecord(x) ? x.way : undefined;
-      return t && word ? { text: t, word, tone: tone((x as Record<string, unknown>).tone), ...(typeof way === "number" && way >= 0 && way <= 1 ? { way } : {}), ...opt("line", text((x as Record<string, unknown>).line)) } : undefined;
+      return t && word ? { text: t, word, tone: tone((x as Record<string, unknown>).tone), ...(typeof way === "number" && way >= 0 && way <= 1 ? { way } : {}), ...opt("line", text((x as Record<string, unknown>).line)), ...opt("reads", text((x as Record<string, unknown>).reads, 40)), ...opt("from", text((x as Record<string, unknown>).from, 40)) } : undefined;
     }),
     signs: list(v.signs, (x) => { const label = isRecord(x) ? text(x.label, 80) : undefined, value = isRecord(x) ? text(x.value, 80) : undefined; return label && value ? { label, value, tone: tone((x as Record<string, unknown>).tone) } : undefined; }),
+    track: list(v.track, (x) => { const label = isRecord(x) ? text(x.label, 80) : undefined, state = isRecord(x) ? PARTS.find((p) => p === x.state) : undefined; return label && state ? { label, state } : undefined; }),
     ways: list(v.ways, (x) => { const id = isRecord(x) ? text(x.id, 80) : undefined, t = isRecord(x) ? text(x.text) : undefined; return id && t ? { id, text: t, ...opt("about", text((x as Record<string, unknown>).about)), others: list((x as Record<string, unknown>).others, (o) => text(o), 6) } : undefined; }),
     guesses: list(v.guesses, (x) => text(x)), found: list(v.found, (x) => text(x)),
     ...(v.minutes === null ? { minutes: null } : typeof v.minutes === "number" && v.minutes >= 0 ? { minutes: v.minutes } : {}), ...opt("time", text(v.time, 80)),
@@ -98,7 +107,7 @@ export function readSetupRow(v: unknown): SetupRow | undefined {
   if (!isRecord(v)) return undefined;
   const id = text(v.id, 200), name = text(v.name, 80), app = isRecord(v.from) ? text(v.from.app, 80) : undefined;
   if (!id || !name) return undefined;
-  return { id, name, from: app ? { app } : v.from === "mini" ? "mini" : "you", about: line(v.about, L.text), used: count(v.used), fill: list(v.fill, (x) => text(x, 80)), watches: list(v.watches, (x) => text(x, 80)), learned: list(v.learned, (x) => text(x)), proposes: count(v.proposes) };
+  return { id, name, from: app ? { app } : v.from === "mini" ? "mini" : "you", about: line(v.about, L.text), used: count(v.used), fill: list(v.fill, (x) => text(x, 80)), watches: list(v.watches, (x) => text(x, 80)), stages: list(v.stages, (x) => text(x, 80)), learned: list(v.learned, (x) => text(x)), proposes: count(v.proposes) };
 }
 /** The answer as it came, or null when it is none. */
 export function readOverview(v: unknown): AgentOverview | null {
