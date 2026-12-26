@@ -112,6 +112,7 @@
 .goal-say[data-on] .goal-dot { background: var(--goal); color: var(--on-peer); }
 .goal-say-words { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: var(--lh); font-variant-numeric: tabular-nums; }
 .goal-say-title { font-weight: var(--fw-medium); }
+.goal-say-head:has(.goal-dot) > svg { flex: none; color: var(--muted); }
 .goal-say-do { flex: none; color: var(--muted); font-size: var(--fs-sm); }
 .goal-say-head:hover .goal-say-do { color: var(--ink); }
 .goal-say-body { padding-block: var(--sp-1); }

@@ -35,6 +35,8 @@ export interface Todos {
   rewrite: (change: Rewrite) => Promise<Rewritten>;
   /** Another page takes the editor's place. */
   close: () => void;
+  /** Open the page. Absent while the switch is off. */
+  show?: () => void;
 }
 
 export function useTodos(
@@ -154,7 +156,7 @@ export function useTodos(
   if (!on) return { shown: false, row: null, page: null, tick, rewrite, close: () => {} };
   const where = roomRef.current ? `room:${roomRef.current.scope.key}:${roomRef.current.name}` : `ws:${workspace.current}`;
   return {
-    shown, tick, rewrite, close: () => setOpen(null),
+    shown, tick, rewrite, close: () => setOpen(null), show: () => { if (!shown) void toggle(); },
     row: notes && (
       <div class="todo-way" data-mini-region="note-list/todos" data-mini-region-label="To-dos">
         <button ref={row} type="button" class="rail-row" aria-pressed={shown} onClick={() => void toggle()}>

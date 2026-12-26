@@ -3,9 +3,10 @@
 // A session that went well can become a template: its name, a line on what it is for, the cards worth starting with, and
 // its steps (the ones it ran with, or one step per lane when it had none). They live in one workspace room, "templates",
 // and show on a "Made here" shelf at the top of the gallery, each with who made it. Starting one works exactly as a
-// ready-made template does. Like everything a room holds, a saved template is checked key by key before it is kept.
+// ready-made template does. A session whose lanes people changed keeps them in its template (laneShape.ts). Like everything a room holds, a saved template is checked key by key before it is kept.
 import type { MiniCollab } from "@mini/sdk";
 import { LIMITS_TPL, type Guide, type Step, isStep } from "./guide";
+import { isNamed, isShape, shapeLanes, type ShapeLane } from "./laneShape";
 import { KINDS, LANES, LIMITS, type Card, type Entry, type Kind, type Person } from "./model";
 import { MOMENTS, TEMPLATES, type Moment, type SessionTemplate, type StarterCard, type WarmUp } from "./templates";
 
@@ -19,6 +20,8 @@ export interface SavedTemplate {
   line: string;
   kind: Kind;
   moment: Moment;
+  /** The session's own lanes, in order. Absent for the lanes of its kind, as in every template saved before. */
+  lanes?: ShapeLane[];
   warmup: WarmUp;
   cards: StarterCard[];
   /** The steps after the warm-up. */
@@ -35,7 +38,7 @@ export const SAVED_CARD_TEXT = 200;
 /** How many cards are kept when saving, unless the person picks others. */
 export const SAVED_CARDS_PICKED = 12;
 
-const KEYS = new Set(["t", "name", "line", "kind", "moment", "warmup", "cards", "steps", "by", "at"]);
+const KEYS = new Set(["t", "name", "line", "kind", "moment", "lanes", "warmup", "cards", "steps", "by", "at"]);
 const WARM_KEYS = new Set(["name", "say", "minutes"]);
 const CARD_KEYS = new Set(["lane", "text"]);
 const PERSON_KEYS = new Set(["id", "name"]);
@@ -55,7 +58,8 @@ export function savedProblem(x: unknown): string | null {
   if (!isRecord(w) || !onlyKeys(w, WARM_KEYS) || !isText(w.name, LIMITS_TPL.step) || !isText(w.say, LIMITS_TPL.say) || !isMinutes(w.minutes)) {
     return "The template's warm-up cannot be read.";
   }
-  const lanes = new Set(LANES[x.kind as Kind].map((l) => l.id));
+  if (x.lanes !== undefined && !isShape(x.kind as Kind, x.lanes)) return "The template's lanes cannot be read.";
+  const lanes = new Set(((x.lanes as ShapeLane[] | undefined) ?? LANES[x.kind as Kind]).map((l) => l.id));
   if (!Array.isArray(x.cards) || x.cards.length > LIMITS_TPL.cards
     || !x.cards.every((c) => isRecord(c) && onlyKeys(c, CARD_KEYS) && typeof c.lane === "string" && lanes.has(c.lane) && isText(c.text, SAVED_CARD_TEXT))) {
     return "The template's cards cannot be read.";
@@ -79,7 +83,7 @@ export function madeTemplates(entries: Iterable<Entry<unknown>>): MadeTemplate[]
   for (const e of entries) {
     if (savedProblem(e.value) !== null) continue;
     const v = e.value as SavedTemplate;
-    out.push({ id: e.id, name: v.name, line: v.line, kind: v.kind, moment: v.moment, warmup: v.warmup, cards: v.cards, steps: v.steps, by: v.by, at: v.at });
+    out.push({ id: e.id, name: v.name, line: v.line, kind: v.kind, moment: v.moment, ...(v.lanes ? { lanes: v.lanes } : {}), warmup: v.warmup, cards: v.cards, steps: v.steps, by: v.by, at: v.at });
   }
   return out.sort((a, b) => b.at - a.at || a.id.localeCompare(b.id));
 }
@@ -93,8 +97,8 @@ export function momentOfKind(kind: Kind): Moment {
 export const PLAIN_WARMUP: WarmUp = { name: "Hello round", say: "Say your name and one word for how you are arriving.", minutes: 3 };
 
 /** One step per lane, for a session that ran without steps. */
-export function stepsFromLanes(kind: Kind): Step[] {
-  return LANES[kind].map((l) => ({ name: l.title, minutes: 8, lane: l.id, say: `Everyone adds to ${l.title}. ${l.hint}`.slice(0, LIMITS_TPL.say) }));
+export function stepsFromLanes(kind: Kind, shape?: readonly ShapeLane[]): Step[] {
+  return shapeLanes(kind, shape).map((l) => ({ name: l.title, minutes: 8, lane: l.id, say: `Everyone adds to ${l.title}.${isNamed(l) ? "" : ` ${l.hint}`}`.slice(0, LIMITS_TPL.say) }));
 }
 
 /** A step from a session's guide, cut to what a template keeps. */
@@ -106,8 +110,8 @@ const keepStep = (s: Step, lanes: ReadonlySet<string>): Step => {
 };
 
 /** The warm-up and the steps a session ran with: its guide's first step is the warm-up when marked as one. */
-export function stepsFromGuide(kind: Kind, guide: Pick<Guide, "steps">): { warmup: WarmUp | null; steps: Step[] } {
-  const lanes = new Set(LANES[kind].map((l) => l.id));
+export function stepsFromGuide(kind: Kind, guide: Pick<Guide, "steps">, shape?: readonly ShapeLane[]): { warmup: WarmUp | null; steps: Step[] } {
+  const lanes = new Set(shapeLanes(kind, shape).map((l) => l.id));
   const [first, ...rest] = guide.steps;
   if (first?.warm) {
     return { warmup: { name: first.name, say: first.say ?? PLAIN_WARMUP.say, minutes: first.minutes }, steps: rest.slice(0, LIMITS_TPL.steps - 1).map((s) => keepStep(s, lanes)) };
@@ -122,8 +126,8 @@ export function cardWords(text: string): string {
 }
 
 /** The cards of a session that a template could start with, in board order, each once. */
-export function cardsOfSession(kind: Kind, cards: readonly Pick<Card, "lane" | "text">[]): StarterCard[] {
-  const lanes = LANES[kind].map((l) => l.id);
+export function cardsOfSession(kind: Kind, cards: readonly Pick<Card, "lane" | "text">[], shape?: readonly ShapeLane[]): StarterCard[] {
+  const lanes = shapeLanes(kind, shape).map((l) => l.id);
   const seen = new Set<string>();
   const out: StarterCard[] = [];
   for (const lane of lanes) {
@@ -145,6 +149,7 @@ export interface SaveChoice {
   line: string;
   kind: Kind;
   moment: Moment;
+  lanes?: readonly ShapeLane[];
   warmup: WarmUp;
   steps: readonly Step[];
   cards: readonly StarterCard[];
@@ -161,6 +166,7 @@ export function savedOf(c: SaveChoice, by: Person, now: number): { entry: SavedT
     line: (c.line.trim() || lineFor(c.name)).slice(0, LIMITS_TPL.line),
     kind: c.kind,
     moment: c.moment,
+    ...(c.lanes ? { lanes: c.lanes.map((l) => ({ ...l })) } : {}),
     warmup: { name: c.warmup.name, say: c.warmup.say, minutes: c.warmup.minutes },
     cards: c.cards.slice(0, LIMITS_TPL.cards).map((x) => ({ lane: x.lane, text: cardWords(x.text) })),
     steps: c.steps.slice(0, LIMITS_TPL.steps - 1).map((s) => ({ ...s })),

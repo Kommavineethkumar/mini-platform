@@ -117,6 +117,19 @@ describe("the dialog", () => {
     expect(root.querySelector(".ic-sent")).toBeNull();
     expect(rows().find((r) => r.querySelector(".ic-app")?.textContent === "Home")?.querySelector(".tk-who")?.textContent).toBe("Only you");
   });
+  it("gives a shape its own names only where words may go, and says so", async () => {
+    const ask: TakeAsk = { ...ASK, carries: "shape", withWords: { carry: { v: 1, lanes: ["Wild ideas"] } } };
+    const choose = async (name: string) => { await act(async () => { must(rows().find((r) => r.querySelector(".ic-app")?.textContent === name)).click(); }); await settled(); };
+    await take(frame(SPACE), ask);
+    expect(root.querySelector(".tk-stays")?.textContent).toBe("The names people gave its parts stay in Acme. Anywhere else it has the usual ones.");
+    await choose("Home");
+    await take(frame(SPACE), ask);
+    await choose("P1");
+    await take(frame(HOME), ask);
+    expect(root.querySelector(".tk-stays")).toBeNull();
+    await choose("Design");
+    expect(m.opened.map((o) => (o as { params: unknown }).params)).toEqual([ask.params, ask.withWords, ask.withWords]);
+  });
   it("runs from the keyboard: the list has it, the arrows go round, Return takes the marked place", async () => {
     const out = await take(), list = must(root.querySelector('[role="listbox"]'));
     expect(document.activeElement).toBe(list);

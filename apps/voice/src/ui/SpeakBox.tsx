@@ -6,10 +6,9 @@ import { Button, Pill, TextArea } from "@mini/kit";
 import { path } from "../core/errors";
 import { NO_ENGINE } from "../core/providers";
 import { ListenTimer } from "./LiveBits";
+import { ChangedLine } from "../words/ChangedLine";
+import { joined, shownIn, textOf, type Take } from "../words/take";
 import { useDictation, type Speech } from "./useDictation";
-
-/** What is said, after what is there already. */
-export const joined = (was: string, words: string) => [was.trimEnd(), words].filter(Boolean).join(" ");
 
 export function SpeakBox({ label, value, max, onText, speech, onStart, onBusy, disabled, focus, onLeft, long, first }: { label: string; value: string; max?: number; onText: (t: string) => void; speech: Speech; /** The microphone is about to open. */ onStart: () => void; /** Words are still coming, so what is in the box is not all of it. */ onBusy: (on: boolean) => void; disabled?: boolean; /** Take the keyboard when it appears: the words, or the button to speak. */ focus?: boolean | "speak"; /** As in `useDictation`: the box goes while somebody still speaks into it. */ onLeft?: () => ((words: string) => void) | null; /** For a text of many lines: a bigger box, its line breaks kept, its own example and its own name for the button. */ long?: { placeholder: string; speak: string }; /** Buttons before the one to speak, given whether words are still coming and whether there is nothing here that could write them down. */ first?: (busy: boolean, deaf: boolean) => ComponentChildren }) {
   const root = useRef<HTMLDivElement>(null), now = useRef(value);
@@ -17,7 +16,10 @@ export function SpeakBox({ label, value, max, onText, speech, onStart, onBusy, d
   now.current = value;
   const [sentTo, setSentTo] = useState("");
   useEffect(() => { let live = true; void speech.sentTo?.().then((to) => { if (live) setSentTo(to); }, () => { /* pressing Speak says what is wrong */ }); return () => { live = false; }; }, []);
-  const d = useDictation(speech, (words) => onText(joined(now.current, words)), onLeft);
+  // A text of many lines is a record of what was said, so it has no writing style; a message has the one for messages.
+  const where = long ? "plain" : "messages", [take, setTake] = useState<Take | null>(null);
+  const put = (next: Take) => { setTake(next); onText(textOf(next, where)); };
+  const d = useDictation(speech, (words, made) => { if (made) put({ base: now.current, made }); else onText(joined(now.current, words)); }, onLeft);
   const listening = d.phase === "listening", busy = d.phase !== "off";
   // Without a speech model typing is the way in: the button to speak steps back, and what it needs is said before it is pressed.
   const deaf = !busy && speech.state.engineLabel === NO_ENGINE;
@@ -25,6 +27,7 @@ export function SpeakBox({ label, value, max, onText, speech, onStart, onBusy, d
   return (
     <div ref={root} class="say-box">
       <TextArea ariaLabel={label} rows={long ? 6 : 4} resizable={!!long} value={value} maxLength={max} disabled={disabled} onInput={(t) => onText(long ? t : t.replace(/\n+/g, " "))} placeholder={long?.placeholder ?? "Press Speak and say it, or type it here."} />
+      {take && d.phase === "off" && value === textOf(take, where) && <ChangedLine made={shownIn(take, where)} undone={!!take.exact} onUndo={() => put({ ...take, exact: !take.exact })} />}
       {d.interim && <p class="sub say-interim" dir="auto">{d.interim}</p>}
       <div class="btns">
         {first?.(busy, deaf)}
