@@ -217,7 +217,7 @@ describe("keeping one", () => {
     const p = new FakePlatform({ actions: notes, script: script() });
     const cmp = await made(p);
     expect(keepAnswer({ ...empty(), lastStatus: "running" }, cmp, "p::a")).toEqual({ ok: false, reason: "busy" });
-    expect(keepAnswer(empty(), { ...cmp, sides: [{ ...cmp.sides[0]!, turn: undefined }] }, "p::a")).toEqual({ ok: false, reason: "no_answer" });
+    expect(keepAnswer(empty(), { ...cmp, sides: [{ ...(cmp.sides[0] as AnswerSide), turn: undefined }] }, "p::a")).toEqual({ ok: false, reason: "no_answer" });
   });
 
   it("asks for the changes as an ordinary message", () => {
@@ -232,7 +232,7 @@ describe("around it", () => {
   it("starts from the last set, leaving out what can't be used", () => {
     expect(startingSet(models, providers, ["q::gone", "p::b"], "p::a")).toEqual(["p::b", "p::a"]);
     expect(startingSet(models, providers, [], "x::cc")).toEqual(["p::a", "p::b"]);
-    expect(modelRefusal(models[2]!, providers)).toBe("Turned off by your organization.");
+    expect(modelRefusal(models[2] as ModelInfo, providers)).toBe("Turned off by your organization.");
   });
 
   it("says a price only where it knows one", () => {

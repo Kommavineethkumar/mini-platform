@@ -11,17 +11,16 @@
 .ac-asked { margin: 0; padding: var(--sp-25) var(--sp-3); border-radius: var(--r-xl); background: var(--fill); max-height: 120px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
 .ac-models { border: 0; margin: 0; padding: 0; min-width: 0; }
 .ac-models > legend { padding: 0; margin-bottom: var(--sp-15); }
-.ac-models > legend > .muted { font-weight: var(--fw-regular); margin-inline-start: var(--sp-1); }
 .ac-models > input { width: 100%; margin-bottom: var(--sp-2); }
 .ac-models > ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
-.ac-model { display: flex; align-items: center; gap: var(--sp-25); padding: var(--sp-2) var(--sp-3); border-radius: var(--r-lg); box-shadow: inset 0 0 0 1px var(--hair); cursor: pointer; transition: background .12s, box-shadow .12s; }
+.ac-model { display: flex; align-items: center; gap: var(--sp-25); padding: var(--sp-2) var(--sp-3); border-radius: var(--r-lg); box-shadow: inset 0 0 0 1px var(--hair); cursor: pointer; transition: background var(--dur-base) var(--ease), box-shadow var(--dur-base) var(--ease); }
 .ac-model:hover { background: var(--fill); }
 .ac-model.on { background: var(--agent-wash); box-shadow: inset 0 0 0 1px var(--agent-line); }
 .ac-model.off { cursor: default; background: none; }
-.ac-model.off .ac-model-t { opacity: .62; }
 .ac-model:focus-within { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .ac-model > input { flex: none; margin: 0; width: 16px; height: 16px; accent-color: var(--agent); outline: none; }
 .ac-model-t { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.ac-model.off .ac-model-t { opacity: .62; }
 .ac-model-t > b { font-weight: var(--fw-medium); overflow-wrap: anywhere; }
 .ac-model-t > small { font-size: var(--fs-sm); color: var(--muted); }
 .ac-model-c { flex: none; font-size: var(--fs-sm); color: var(--muted); font-variant-numeric: tabular-nums; }
@@ -39,12 +38,12 @@
 .ac-sides { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }
 .ac-rail { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; gap: var(--sp-3); }
 .ac-rail::-webkit-scrollbar { display: none; }
-.ac-rail > .ac-side { flex: 0 0 100%; scroll-snap-align: start; }
 .ac-sides[data-columns] > .ac-rail { display: grid; grid-template-columns: repeat(var(--ac-n), minmax(0, 1fr)); overflow: visible; }
 .ac-tab { display: inline-flex; align-items: center; gap: var(--sp-15); max-width: 20ch; overflow: hidden; text-overflow: ellipsis; }
 .ac-tab[data-status="running"]::before { content: ""; width: 6px; height: 6px; border-radius: var(--r-round); background: var(--agent); }
 
-.ac-side { display: flex; flex-direction: column; min-width: 0; box-sizing: border-box; border-radius: var(--r-3xl); background: var(--raised, var(--ground)); box-shadow: inset 0 0 0 1px var(--hair); overflow: hidden; animation: ac-in .22s ease-out both; }
+.ac-side { display: flex; flex-direction: column; min-width: 0; box-sizing: border-box; border-radius: var(--r-3xl); background: var(--raised, var(--ground)); box-shadow: inset 0 0 0 1px var(--hair); overflow: hidden; animation: ac-in var(--dur-enter) var(--ease) both; }
+.ac-rail > .ac-side { flex: 0 0 100%; scroll-snap-align: start; }
 .ac-side.here { box-shadow: inset 0 0 0 1px var(--agent-line); }
 .ac-side > header { display: flex; align-items: center; gap: var(--sp-2); min-height: 28px; padding: var(--sp-3) var(--sp-35) 0; }
 .ac-side > header > h3 { flex: 1; min-width: 0; margin: 0; font-size: var(--fs-title); font-weight: var(--fw-semibold); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -75,6 +74,7 @@
 .ac-line { align-self: flex-start; display: inline-flex; align-items: center; gap: var(--sp-15); max-width: 100%; min-height: 28px; padding: 0 var(--sp-2); margin-inline-start: calc(-1 * var(--sp-2)); border: 0; border-radius: var(--r-md); background: none; color: var(--ink2); font: inherit; font-size: var(--fs-sm); cursor: pointer; }
 .ac-line:hover { background: var(--fill); }
 .ac-line > .muted { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ac-models > legend > .muted { font-weight: var(--fw-regular); margin-inline-start: var(--sp-1); }
 .ac-line > svg { flex: none; }
 
 @keyframes ac-in { from { opacity: 0; transform: translateY(4px); } }

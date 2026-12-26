@@ -41,7 +41,7 @@ export interface AnswerCompareHost {
   blocked(chat: string): string | undefined;
   getConversation(id: string): Promise<Conversation | undefined>;
   saveConversation(c: Conversation): Promise<unknown>;
-  editConv(fn: (c: Conversation) => void | false, id: string): Promise<Conversation>;
+  editConv(fn: (c: Conversation) => false | undefined, id: string): Promise<Conversation>;
   getRun(id: string): Promise<Run | undefined>;
   saveRun(run: Run): Promise<void>;
   runOptions(chat?: string): RunOptions;
@@ -228,13 +228,13 @@ export class AnswerCompareActions {
         ...(p.replaces ? { replaces: p.replaces } : last ? { after: last } : {}),
         sides: [...existing, ...p.models.map((model): AnswerSide => ({ model, name: nameOfModel(s.models, model), status: "running", startedAt: now }))],
       };
+      const from = await this.before(chat, compare);
       this.carried.set(compare.id, p.attachments);
       const options = this.h.runOptions(p.chat);
       // The one kept later is the chat's: an earlier unsettled comparison gives way, and stays readable.
       const stored = await editAnswerCompares(this.h.platform.store, chat, (l) => [...l.map((c) => (isOpen(c) && !isRunning(c) ? { ...c, closed: true as const } : c)), compare]);
       this.show(chat, stored.map((c) => (c.id === compare.id ? compare : c)));
       await this.h.platform.store.set(LAST_KEY, p.models).catch(() => undefined);
-      const from = await this.before(chat, compare);
       this.h.set({ answerPick: undefined });
       if (!p.replaces) this.h.clearBox(p.chat, p.text);
       if (!p.chat) { await this.h.refreshChats(); await this.h.open(chat); }
@@ -335,7 +335,7 @@ export class AnswerCompareActions {
       // What this window has still carries the message's pictures; storage may have let them go.
       const c = this.find(chat, id) ?? stored;
       let r: ReturnType<typeof keepAnswer> | undefined;
-      await this.h.editConv((conv) => { r = keepAnswer(conv, c, model); if (!r.ok) return false; }, chat);
+      await this.h.editConv((conv) => { r = keepAnswer(conv, c, model); return r.ok ? undefined : false; }, chat);
       const done = r as ReturnType<typeof keepAnswer> | undefined;
       if (!done?.ok) { this.h.set({ error: KEEP_WORDS[done?.reason ?? "moved"] ?? KEEP_WORDS.moved }); return false; }
       const put = (l: AnswerCompare[]) => l.map((x) => (x.id === id ? done.compare : x));
@@ -393,7 +393,7 @@ export class AnswerCompareActions {
     let mine = false;
     const mark = (at: number | undefined) => (l: AnswerCompare[]) => l.map((c) => (c.id === id ? { ...c, sides: c.sides.map((s) => (s.model === model ? { ...s, didAt: at } : s)) } : c));
     try {
-      const why = this.h.blocked(chat);
+      const why = this.h.getState().conv?.id === chat ? this.h.blocked(chat) : "Open the chat first.";
       if (why) { this.h.set({ error: why }); return; }
       const at = Date.now();
       // Taken in storage first: pressed in two windows at once, it still goes out once.
@@ -404,7 +404,9 @@ export class AnswerCompareActions {
       this.show(chat, list);
       const side = list.find((c) => c.id === id)?.sides.find((s) => s.model === model);
       if (!mine || !side?.would?.length) return;
-      if (await this.h.send(doItNowText(side.would)) !== true) this.show(chat, await editAnswerCompares(this.h.platform.store, chat, mark(undefined)));
+      // Only into the chat it belongs to: the person may have opened another one meanwhile.
+      const sent = this.h.getState().conv?.id === chat && (await this.h.send(doItNowText(side.would)) === true || !!this.h.getState().failedSend); // One that did not go out has its own "send again".
+      if (!sent) this.show(chat, await editAnswerCompares(this.h.platform.store, chat, mark(undefined)));
     } catch (e) {
       this.h.set({ error: say(e) });
     } finally {
