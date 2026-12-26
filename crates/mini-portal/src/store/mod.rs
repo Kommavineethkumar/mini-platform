@@ -6,6 +6,7 @@ pub mod knowledge;
 pub mod check_digest;
 pub mod escalation;
 pub mod workspace_access;
+pub mod profiles;
 pub mod project_access_request;
 pub mod external_review;
 pub mod review_coverage;

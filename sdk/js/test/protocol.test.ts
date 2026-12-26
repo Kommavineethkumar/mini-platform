@@ -3,6 +3,12 @@ import { isEnvelope, parseInit } from "../src/protocol";
 import { INIT, personalScope, teamScope } from "./harness";
 
 describe("message validation", () => {
+  it("hands on the keys a person moved for this app", () => {
+    const moves = [{ from: { key: "C", code: "KeyC", ctrl: false, alt: false, shift: false, meta: false }, to: null, was: "C", now: null }];
+    expect(parseInit({ ...good, appKeys: moves } as never)).toMatchObject({ ok: true, init: { appKeys: moves } });
+    expect(parseInit({ ...good, appKeys: "x" } as never)).not.toHaveProperty("init.appKeys");
+  });
+
   it("accepts only {mini:1,type:string} envelopes", () => {
     expect(isEnvelope({ mini: 1, type: "theme" })).toBe(true);
     expect(isEnvelope({ mini: 1, type: "x", id: "a", re: "b" })).toBe(true);

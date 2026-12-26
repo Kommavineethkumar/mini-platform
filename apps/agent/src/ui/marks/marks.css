@@ -88,4 +88,4 @@ button.mk-tag:hover { background: var(--fill2); color: var(--ink); }
 .mk-sample { display: flex; flex-direction: column; gap: 9px; box-sizing: border-box; width: 220px; padding: var(--sp-5); border-radius: var(--r-xl); background: var(--raised); box-shadow: var(--card-shadow); } /* style-ok: a small drawing */
 .mk-sample i { height: 6px; border-radius: 3px; background: var(--fill2); } /* style-ok: a small drawing */
 .mk-sample i.on { height: 12px; margin-block: -3px; background: var(--mark); } /* style-ok: a small drawing */
-@media (max-width: 520px) { .mk-page { padding: var(--sp-4) var(--sp-35); } .mk-narrow > :first-child { width: 100% !important; } }
+@media (max-width: 520px) { .mk-page { padding: var(--sp-4) var(--sp-35); } .mk-narrow > :first-child { flex: 1 1 100%; } }
