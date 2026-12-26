@@ -12,7 +12,7 @@ import {
   type RepeatState, rhythmText, settled, skipped, stateOfRepeat, type Template, templateFrom, type Unit, UNITS,
 } from "./repeat";
 import { readRepeats, Repeats } from "./repeatStore";
-import { change, type Draft, invoice, read, refuse } from "./store";
+import { change, type Draft, read, refuse } from "./store";
 import type { Undo } from "./worker";
 
 export interface MadeOut { on: string; id: string; number: string; state: State; total: number }

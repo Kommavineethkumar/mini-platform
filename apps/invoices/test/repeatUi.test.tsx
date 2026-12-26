@@ -82,6 +82,7 @@ it("is written in one go, with a button for the month and what the next one says
   expect(page()).toContain("Next: “Lessons in December 2026”");
   await type("Which time they name", "before");
   expect(page()).toContain("Next: “Lessons in November 2026”");
+  expect(page()).toContain("20 Feb 2027 and so on. The first draft is made now.");
   await press("Save and repeat");
   expect(told()).toContain("Made 2026-001 as a draft. The next one is 20 Jan 2027.");
   expect(page()).toContain("Monthly on the 20th");

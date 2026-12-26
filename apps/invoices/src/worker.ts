@@ -307,7 +307,7 @@ export default defineWorker<Actions>({
       const back = await d.undoable(token);
       if (!back) throw refuse("That can no longer be taken back.", "not_found");
       d.spent = token;
-      let renumbered = "";
+      let renumbered = "", made = 0;
       const free = d.book.next === back.next.now;
       for (const { id, was, rev } of back.invoices) {
         const inv = await d.get(id);
@@ -315,6 +315,8 @@ export default defineWorker<Actions>({
         if (!was) {
           if (!inv) continue;
           remove(d, inv);
+          // The date of one that a repeating invoice made by itself stays done, or its draft would be there again at once.
+          if (inv.repeat && !back.repeats) made++;
           if (!d.rows().some((r) => numberKey(r.client) === numberKey(inv.client.name))) d.clients = d.clients.filter((c) => numberKey(c.name) !== numberKey(inv.client.name));
           continue;
         }
@@ -328,7 +330,7 @@ export default defineWorker<Actions>({
       if (back.setup) { const { next, ...setup } = back.setup; Object.assign(d.book, setup); if (free) d.book.next = next; }
       if (back.client && !d.clients.some((c) => c.id === back.client?.id)) d.clients = [...d.clients, back.client];
       d.settleNext();
-      return { message: renumbered || "Undone." };
+      return { message: renumbered || (made ? `Undone. ${made === 1 ? "That date is" : "Those dates are"} not made again.` : "Undone.") };
     });
   },
 

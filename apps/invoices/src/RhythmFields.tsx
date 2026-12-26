@@ -2,7 +2,7 @@
 // repeats is written or changed.
 import { Checkbox, DateField, NumberField, Select } from "@mini/kit";
 import { isDay, shortDay } from "./days";
-import { coming, dateAt, dayIn, EVERY_MAX, from, isLastDay, type Repeat, rhythmText, type Rhythm, type Unit, UNITS } from "./repeat";
+import { coming, dateAt, dayIn, dueNow, EVERY_MAX, from, isLastDay, type Repeat, rhythmText, type Rhythm, type Unit, UNITS } from "./repeat";
 import type { RepeatInput } from "./repeatActions";
 
 export type Ends = "never" | "on" | "after";
@@ -30,9 +30,10 @@ export function wrongIn(t: RhythmText): { at: string; text: string } | null {
 }
 export const endsIn = (t: RhythmText): Pick<RepeatInput, "endOn" | "endAfter"> => (t.ends === "on" ? { endOn: t.endOn } : t.ends === "after" ? { endAfter: t.endAfter } : { endOn: null, endAfter: null });
 
-export function RhythmFields({ value: t, onChange, today, day, firstLabel, wrong, made = 0 }: { value: RhythmText; onChange: (change: Partial<RhythmText>) => void; today: string; /** The day of the month it is counted from, where the date shown is a shorter month's. */ day?: number; firstLabel: string; wrong: { at: string; text: string } | null; /** How many it made already. */ made?: number }) {
+export function RhythmFields({ value: t, onChange, today, day, firstLabel, wrong, made = 0, isNew }: { value: RhythmText; onChange: (change: Partial<RhythmText>) => void; today: string; /** The day of the month it is counted from, where the date shown is a shorter month's. */ day?: number; firstLabel: string; wrong: { at: string; text: string } | null; /** How many it made already. */ made?: number; /** Its drafts up to today are made as it is saved. */ isNew?: boolean }) {
   const err = (at: string): string | undefined => (wrong?.at === at ? wrong.text : undefined), many = (t.every ?? 1) > 1;
   const ok = !wrongIn(t), r = ok ? asRepeat(rhythmOf(t, day), { ...(t.ends === "on" ? { endOn: t.endOn } : {}), ...(t.ends === "after" && t.endAfter ? { endAfter: Math.max(1, t.endAfter - made) } : {}) }) : null, dates = r ? coming(r, 4) : [];
+  const atOnce = r && isNew ? dueNow(r, today).length : 0, soon = atOnce > 1 ? ` The first ${atOnce} drafts are made now.` : atOnce ? " The first draft is made now." : "";
   const list = dates.slice(0, 3).map((d) => shortDay(d, today)).join(", ");
   return (
     <div class="fields rhythm">
@@ -48,7 +49,7 @@ export function RhythmFields({ value: t, onChange, today, day, firstLabel, wrong
         {t.ends === "after" && <NumberField label="How many" unit="invoices" value={t.endAfter} min={Math.max(1, made + 1)} max={999} onInput={(endAfter) => onChange({ endAfter })} error={err("endAfter")} hint={made ? `${made} made so far` : undefined} />}
       </div>
       <NumberField label="Due after" unit="days" value={t.dueDays} min={0} max={365} onInput={(dueDays) => onChange({ dueDays })} error={err("dueDays")} />
-      <p class="plain muted" role="status">{r && <><b>{rhythmText(r)}</b>{`: ${list}${dates.length > 3 ? " and so on" : ""}.`}</>}</p>
+      <p class="plain muted" role="status">{r && <><b>{rhythmText(r)}</b>{`: ${list}${dates.length > 3 ? " and so on" : ""}.${soon}`}</>}</p>
     </div>
   );
 }

@@ -89,7 +89,7 @@ export function RepeatForm({ setup, of, onSaved, onClose }: { setup: SetupOut; /
     if (isNote) put(setNote)(before + piece + after); else if (line) setLine(line.key, { what: (before + piece + after).slice(0, WHAT_MAX) });
     const to = i + piece.length;
     caret.current = { key: isNote ? "note" : line?.key ?? 0, at: to };
-    requestAnimationFrame(() => { const f = isNote ? form.current?.querySelector<HTMLTextAreaElement>(".repeat-note textarea") : form.current?.querySelectorAll<HTMLInputElement>('[name="what"]')[lines.findIndex((l) => l === line)]; f?.focus(); f?.setSelectionRange(to, to); });
+    requestAnimationFrame(() => { const f = isNote ? form.current?.querySelector<HTMLTextAreaElement>(".repeat-note textarea") : form.current?.querySelectorAll<HTMLInputElement>('[name="what"]')[line ? lines.indexOf(line) : 0]; f?.focus(); f?.setSelectionRange(to, to); });
   }
   const wasAt = (key: number | "note") => (e: FocusEvent): void => { const f = e.target as HTMLInputElement; if (key === "note" || f.name === "what") caret.current = { key, at: f.selectionStart ?? f.value.length }; };
 
@@ -168,7 +168,7 @@ export function RepeatForm({ setup, of, onSaved, onClose }: { setup: SetupOut; /
 
         <section>
           <h3>When it comes</h3>
-          <RhythmFields value={t} onChange={(change) => { if (change.first !== undefined) setChosen(true); put(setT)({ ...t, ...change }); }} today={today} day={day} firstLabel={of?.count ? "Next date" : "First date"} wrong={wrong} made={of?.count} />
+          <RhythmFields value={t} onChange={(change) => { if (change.first !== undefined) setChosen(true); put(setT)({ ...t, ...change }); }} today={today} day={day} firstLabel={of?.count ? "Next date" : "First date"} wrong={wrong} made={of?.count} isNew={!of} />
         </section>
 
         <section>

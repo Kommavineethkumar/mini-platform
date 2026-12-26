@@ -103,7 +103,7 @@ describe("making drafts", () => {
     expect(await only()).toMatchObject({ next: "2027-03-01", count: 2, made: [{ on: "2027-02-01" }] });
     day(2027, 3, 1);
     const again = await make();
-    await undo(again);
+    expect(await undo(again)).toEqual({ message: "Undone. That date is not made again." });
     expect((await make()).made).toEqual([]);
   });
   it("leaves one it cannot read as it is, says so and goes on with the others", async () => {

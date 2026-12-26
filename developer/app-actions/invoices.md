@@ -8,21 +8,29 @@ Write an invoice in a minute, print it or save it as a PDF, and see who still ha
 | --- | --- | --- |
 | [List invoices](#list-invoices) | Returns invoices, overdue first, then waiting, drafts and paid ones, and what is still to be paid for each currency. | Reads |
 | [Read an invoice](#read-an-invoice) | Returns one invoice with its lines, sums and payments, and as plain text for an email. | Reads |
+| [List repeating invoices](#list-repeating-invoices) | Returns the invoices that repeat: for whom, how much, how often, the next date, and the invoices each one made. | Reads |
 | [See the details for invoices](#see-the-details-for-invoices) | Returns the person's name, address and how to pay them, the next number, the usual tax and currency, and the clients that are kept. | Reads |
 | [Read a logo](#read-a-logo) | Returns the picture behind the logo of an invoice, for drawing it. | Reads |
 | [Add up a year of invoices](#add-up-a-year-of-invoices) | Returns what was invoiced or paid in a year, before tax, each tax and in all, for each currency by itself. | Reads |
+| [Name invoices for a link](#name-invoices-for-a-link) | For links between items of different apps: what the invoices with these keys are called, or which invoices a few words find. | Reads |
 | [Make a draft invoice](#make-a-draft-invoice) | Writes a new invoice as a draft, with the next number. | Changes |
 | [Change an invoice](#change-an-invoice) | Changes a draft: only what stands in “set”. | Changes |
 | [Mark an invoice as sent](#mark-an-invoice-as-sent) | Notes that the person sent an invoice themselves. | Changes |
 | [Mark an invoice as paid](#mark-an-invoice-as-paid) | Writes down that a client paid an invoice, all of it or part. | Changes |
 | [Remove a payment](#remove-a-payment) | Takes a payment off an invoice again. | Changes |
 | [Copy an invoice](#copy-an-invoice) | Makes a new draft from an invoice, with its own number and today's date. | Changes |
+| [Make or change a repeating invoice](#make-or-change-a-repeating-invoice) | Makes an invoice repeat, or with id changes one for the dates that follow. | Changes |
+| [Make the repeating invoices that are due](#make-the-repeating-invoices-that-are-due) | Makes a draft for each date that has come and was not made yet, never one twice. | Changes |
+| [Pause, resume, skip or end a repeating invoice](#pause-resume-skip-or-end-a-repeating-invoice) | Pauses a repeating invoice, resumes it from its next date without the ones in between, skips its next date, or ends it. | Changes |
 | [Cancel an invoice](#cancel-an-invoice) | Calls off an invoice that was sent. | Changes |
 | [Delete an invoice](#delete-an-invoice) | Deletes an invoice. | Changes |
 | [Take back a change to invoices](#take-back-a-change-to-invoices) | Takes back one of the last changes, by the token its answer gave. | Changes |
 | [Note that an invoice left the app](#note-that-an-invoice-left-the-app) | For the app's own window: notes that a draft was printed or copied, so its number is not given again. | Changes |
 | [Change the details for invoices](#change-the-details-for-invoices) | Saves the person's own details for new invoices. | Changes |
 | [Stop keeping a client](#stop-keeping-a-client) | Takes a client out of the ones that are kept for next time. | Changes |
+| [Delete a repeating invoice](#delete-a-repeating-invoice) | Deletes a repeating invoice, with its dates and what it says. | Deletes |
+
+**You can hand things to it** without naming the app, with `mini.intents.send` ([how](../integrating.md#intents-send-to)): `share.text` (Make an invoice).
 
 ## List invoices
 
@@ -151,10 +159,86 @@ const out = await ctx.invoke("invoices.get.v1", {});
 | `from.taxNumber` | string |  |
 | `from.howToPay` | string |  |
 | `from.logo` | string or null |  |
+| `repeat` | object | The repeating invoice that made it, and for which date. |
+| `repeat.id` | string |  |
+| `repeat.on` | string |  |
 | `corrects` | object |  |
 | `corrects.id` | string |  |
 | `corrects.number` | string |  |
 | `text` | string | The whole invoice as plain text, for an email. |
+
+## List repeating invoices
+
+`invoices.repeat.list.v1`
+
+Returns the invoices that repeat: for whom, how much, how often, the next date, and the invoices each one made. Use this when the person asks what they bill regularly, when the next one comes, or which drafts wait to be checked.
+
+**Changes nothing. Nobody is asked.**
+
+```js
+const out = await ctx.invoke("invoices.repeat.list.v1", {});
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `id` | string | Only this one. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `today` | string |  |
+| `repeats` | list of objects |  |
+| `repeats[].id` | string |  |
+| `repeats[].client` | string |  |
+| `repeats[].state` | "active", "paused", "ended" | paused: makes nothing until it is resumed; ended: no date is left. |
+| `repeats[].when` | string | In words, like “Monthly on the 1st”. |
+| `repeats[].next` | string or null | The next date, YYYY-MM-DD. null when it has ended. |
+| `repeats[].coming` | list of strings | The next few dates. |
+| `repeats[].total` | number | What each one comes to. |
+| `repeats[].currency` | string | ISO 4217 code of every amount beside it. |
+| `repeats[].every` | integer |  |
+| `repeats[].unit` | "week", "month", "quarter", "year" |  |
+| `repeats[].first` | string | The date the others are counted from. |
+| `repeats[].day` | integer | The day of the month its dates fall on. 31 is the last day of each. |
+| `repeats[].missed` | integer | Dates that went by and wait for the person to say what to do. 0 when none do. |
+| `repeats[].endOn` | string or null |  |
+| `repeats[].endAfter` | integer or null |  |
+| `repeats[].ends` | string | When it ends in words, or nothing. |
+| `repeats[].dueDays` | integer | Days to pay in. |
+| `repeats[].period` | "begins", "before" | What {month} and the like are about: the time that begins on the date, or the one before. |
+| `repeats[].says` | list of strings | What the lines say on the next invoice. |
+| `repeats[].clientAddress` | string |  |
+| `repeats[].clientTaxNumber` | string |  |
+| `repeats[].lines` | list of objects |  |
+| `repeats[].lines[].what` | string |  |
+| `repeats[].lines[].quantity` | number |  |
+| `repeats[].lines[].price` | number | Of one. |
+| `repeats[].lines[].amount` | number |  |
+| `repeats[].discount` | number |  |
+| `repeats[].discountPercent` | number or null |  |
+| `repeats[].taxes` | list of objects |  |
+| `repeats[].taxes[].name` | string |  |
+| `repeats[].taxes[].rate` | number | In percent. |
+| `repeats[].taxes[].amount` | number |  |
+| `repeats[].pricesIncludeTax` | boolean |  |
+| `repeats[].note` | string |  |
+| `repeats[].count` | integer | How many it made. |
+| `repeats[].made` | list of objects | The invoices it made that are still here, the newest first. |
+| `repeats[].made[].on` | string | Its date. |
+| `repeats[].made[].id` | string | Of the invoice. |
+| `repeats[].made[].number` | string |  |
+| `repeats[].made[].state` | "draft", "waiting", "partly", "overdue", "paid", "cancelled", "replaced" |  |
+| `repeats[].made[].total` | number |  |
+| `toCheck` | list of objects | Drafts they made that were not sent yet, the oldest first. |
+| `toCheck[].id` | string | Of the invoice. |
+| `toCheck[].number` | string |  |
+| `toCheck[].client` | string |  |
+| `toCheck[].date` | string | YYYY-MM-DD. |
+| `toCheck[].repeat` | string | The id of the repeating invoice it is from. |
+| `unread` | integer | How many could not be read. They are left as they are. |
 
 ## See the details for invoices
 
@@ -272,6 +356,37 @@ const out = await ctx.invoke("invoices.year.v1", {});
 | `file.name` | string |  |
 | `file.text` | string |  |
 
+## Name invoices for a link
+
+`invoices.linked.items.v1`
+
+For links between items of different apps: what the invoices with these keys are called, or which invoices a few words find. Never an amount. Only Mini's own linking asks this. To find out more, use invoices.get.v1.
+
+**Changes nothing. Nobody is asked.**
+
+```js
+const out = await ctx.invoke("invoices.linked.items.v1", {});
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `keys` | list of strings | The items to name, by their keys. One that is gone, or that the caller may not see, is left out of the answer. At most 100. |
+| `query` | string | In place of keys: words of the item's name. At most 200 characters. |
+| `limit` | integer | With query: the most to answer. 8 when left out. 1 to 20. |
+| `unattended` | boolean | Filled in by the Agent for a run that nobody is in. Leave it out. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `items` | list of objects |  |
+| `items[].key` | string |  |
+| `items[].title` | string |  |
+| `items[].kind` | string |  |
+| `items[].detail` | string |  |
+
 ## Make a draft invoice
 
 `invoices.create.v1`
@@ -311,6 +426,7 @@ const out = await ctx.invoke("invoices.create.v1", {});
 
 | Field | Type | What it is |
 | --- | --- | --- |
+| `already` | boolean | It was there already, so nothing was added. undo is null then. |
 | `invoice` | object |  |
 | `invoice.id` | string |  |
 | `invoice.number` | string |  |
@@ -358,13 +474,16 @@ const out = await ctx.invoke("invoices.create.v1", {});
 | `invoice.from.taxNumber` | string |  |
 | `invoice.from.howToPay` | string |  |
 | `invoice.from.logo` | string or null |  |
+| `invoice.repeat` | object | The repeating invoice that made it, and for which date. |
+| `invoice.repeat.id` | string |  |
+| `invoice.repeat.on` | string |  |
 | `invoice.corrects` | object |  |
 | `invoice.corrects.id` | string |  |
 | `invoice.corrects.number` | string |  |
 | `invoice.text` | string | The whole invoice as plain text, for an email. |
 | `message` | string |  |
 | `detail` | string | One more sentence, like what happens to its number. |
-| `undo` | object | How to take this change back: Mini offers it on the person's press. |
+| `undo` | object or null | How to take this change back: Mini offers it on the person's press. |
 
 ## Change an invoice
 
@@ -456,6 +575,9 @@ const out = await ctx.invoke("invoices.update.v1", { set: {} });
 | `invoice.from.taxNumber` | string |  |
 | `invoice.from.howToPay` | string |  |
 | `invoice.from.logo` | string or null |  |
+| `invoice.repeat` | object | The repeating invoice that made it, and for which date. |
+| `invoice.repeat.id` | string |  |
+| `invoice.repeat.on` | string |  |
 | `invoice.corrects` | object |  |
 | `invoice.corrects.id` | string |  |
 | `invoice.corrects.number` | string |  |
@@ -536,6 +658,9 @@ const out = await ctx.invoke("invoices.sent.v1", {});
 | `invoice.from.taxNumber` | string |  |
 | `invoice.from.howToPay` | string |  |
 | `invoice.from.logo` | string or null |  |
+| `invoice.repeat` | object | The repeating invoice that made it, and for which date. |
+| `invoice.repeat.id` | string |  |
+| `invoice.repeat.on` | string |  |
 | `invoice.corrects` | object |  |
 | `invoice.corrects.id` | string |  |
 | `invoice.corrects.number` | string |  |
@@ -616,6 +741,9 @@ const out = await ctx.invoke("invoices.paid.v1", {});
 | `invoice.from.taxNumber` | string |  |
 | `invoice.from.howToPay` | string |  |
 | `invoice.from.logo` | string or null |  |
+| `invoice.repeat` | object | The repeating invoice that made it, and for which date. |
+| `invoice.repeat.id` | string |  |
+| `invoice.repeat.on` | string |  |
 | `invoice.corrects` | object |  |
 | `invoice.corrects.id` | string |  |
 | `invoice.corrects.number` | string |  |
@@ -695,6 +823,9 @@ const out = await ctx.invoke("invoices.payment.remove.v1", { payment: "…" });
 | `invoice.from.taxNumber` | string |  |
 | `invoice.from.howToPay` | string |  |
 | `invoice.from.logo` | string or null |  |
+| `invoice.repeat` | object | The repeating invoice that made it, and for which date. |
+| `invoice.repeat.id` | string |  |
+| `invoice.repeat.on` | string |  |
 | `invoice.corrects` | object |  |
 | `invoice.corrects.id` | string |  |
 | `invoice.corrects.number` | string |  |
@@ -774,6 +905,9 @@ const out = await ctx.invoke("invoices.copy.v1", {});
 | `invoice.from.taxNumber` | string |  |
 | `invoice.from.howToPay` | string |  |
 | `invoice.from.logo` | string or null |  |
+| `invoice.repeat` | object | The repeating invoice that made it, and for which date. |
+| `invoice.repeat.id` | string |  |
+| `invoice.repeat.on` | string |  |
 | `invoice.corrects` | object |  |
 | `invoice.corrects.id` | string |  |
 | `invoice.corrects.number` | string |  |
@@ -781,6 +915,224 @@ const out = await ctx.invoke("invoices.copy.v1", {});
 | `message` | string |  |
 | `detail` | string | One more sentence, like what happens to its number. |
 | `undo` | object | How to take this change back: Mini offers it on the person's press. |
+
+## Make or change a repeating invoice
+
+`invoices.repeat.save.v1`
+
+Makes an invoice repeat, or with id changes one for the dates that follow. Use this for “bill Acorn 500 every month” or, with invoice, “repeat this invoice”. On each date it makes a draft, once Invoices is open; it never sends one. Drafts due by today are made at once. Invoices it made before stay.
+
+**Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
+
+```js
+const out = await ctx.invoke("invoices.repeat.save.v1", {});
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `id` | string | The repeating invoice to change, from invoices.repeat.list.v1. Without it a new one is made. |
+| `invoice` | string | The id or number of an invoice to take the client, lines, taxes and note from. |
+| `every` | integer | Every so many of unit. 1 without it. 1 to 12. |
+| `unit` | "week", "month", "quarter", "year" | month without it. |
+| `first` | string | YYYY-MM-DD: the first date, or when changing one the next date. The others follow from it: the 31st is the last day in shorter months. Without it today, or one step after the invoice. |
+| `lastDay` | boolean | On the last day of every month. The first date has to be one. |
+| `endOn` | string or null | YYYY-MM-DD: no dates after this day. null: it never ends. |
+| `endAfter` | integer or null | Or after so many invoices. |
+| `dueDays` | integer | Days to pay in. The person's usual number without it. 0 to 365. |
+| `client` | string | Who it is for. A client from an earlier invoice brings their address, tax number, currency and taxes along. At most 120 characters. |
+| `clientAddress` | string | Lines separated by line breaks. At most 1000 characters. |
+| `clientTaxNumber` | string | At most 60 characters. |
+| `lines` | list of objects | All the lines, in order, for each invoice. They replace the ones that were there. |
+| `lines[].what` | string | What it is for. {month}, {year}, {quarter} and {dates} are filled in for each invoice: “Rent for {month} {year}”. At most 500 characters. |
+| `lines[].quantity` | number or string | 1 without it, up to 3 decimals. |
+| `lines[].price` | number or string | Of one, 0 or above, in the invoice's currency. |
+| `discountPercent` | number or string or null | Off the lines together, in percent. null takes it away. |
+| `discountAmount` | number or string or null | Or an amount off. |
+| `taxes` | list of objects | None, one or two, each on the total after the discount. Without it, those of the last invoice. Ask the person which apply: never decide it for them. |
+| `taxes[].name` | string | As the person calls it, like VAT, CGST or SGST. At most 40 characters. |
+| `taxes[].rate` | number or string | In percent. |
+| `pricesIncludeTax` | boolean | The prices have the tax in them already. |
+| `note` | string | At most 1000 characters. |
+| `currency` | string | ISO 4217, like EUR. At most 3 characters. |
+| `period` | "begins", "before" | What {month} and the like are about: begins is the time that starts on the date, before is the time that ended then, for work done last month. |
+| `followMonth` | boolean | With invoice: a month it names, like “December 2026”, moves on with each date. true without it. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `repeat` | object |  |
+| `repeat.id` | string |  |
+| `repeat.client` | string |  |
+| `repeat.state` | "active", "paused", "ended" | paused: makes nothing until it is resumed; ended: no date is left. |
+| `repeat.when` | string | In words, like “Monthly on the 1st”. |
+| `repeat.next` | string or null | The next date, YYYY-MM-DD. null when it has ended. |
+| `repeat.coming` | list of strings | The next few dates. |
+| `repeat.total` | number | What each one comes to. |
+| `repeat.currency` | string | ISO 4217 code of every amount beside it. |
+| `repeat.every` | integer |  |
+| `repeat.unit` | "week", "month", "quarter", "year" |  |
+| `repeat.first` | string | The date the others are counted from. |
+| `repeat.day` | integer | The day of the month its dates fall on. 31 is the last day of each. |
+| `repeat.missed` | integer | Dates that went by and wait for the person to say what to do. 0 when none do. |
+| `repeat.endOn` | string or null |  |
+| `repeat.endAfter` | integer or null |  |
+| `repeat.ends` | string | When it ends in words, or nothing. |
+| `repeat.dueDays` | integer | Days to pay in. |
+| `repeat.period` | "begins", "before" | What {month} and the like are about: the time that begins on the date, or the one before. |
+| `repeat.says` | list of strings | What the lines say on the next invoice. |
+| `repeat.clientAddress` | string |  |
+| `repeat.clientTaxNumber` | string |  |
+| `repeat.lines` | list of objects |  |
+| `repeat.lines[].what` | string |  |
+| `repeat.lines[].quantity` | number |  |
+| `repeat.lines[].price` | number | Of one. |
+| `repeat.lines[].amount` | number |  |
+| `repeat.discount` | number |  |
+| `repeat.discountPercent` | number or null |  |
+| `repeat.taxes` | list of objects |  |
+| `repeat.taxes[].name` | string |  |
+| `repeat.taxes[].rate` | number | In percent. |
+| `repeat.taxes[].amount` | number |  |
+| `repeat.pricesIncludeTax` | boolean |  |
+| `repeat.note` | string |  |
+| `repeat.count` | integer | How many it made. |
+| `repeat.made` | list of objects | The invoices it made that are still here, the newest first. |
+| `repeat.made[].on` | string | Its date. |
+| `repeat.made[].id` | string | Of the invoice. |
+| `repeat.made[].number` | string |  |
+| `repeat.made[].state` | "draft", "waiting", "partly", "overdue", "paid", "cancelled", "replaced" |  |
+| `repeat.made[].total` | number |  |
+| `made` | list of objects | Drafts that were due and are made now. |
+| `made[].id` | string | Of the invoice. |
+| `made[].number` | string |  |
+| `made[].client` | string |  |
+| `made[].date` | string | YYYY-MM-DD. |
+| `made[].repeat` | string | The id of the repeating invoice it is from. |
+| `message` | string |  |
+| `detail` | string |  |
+| `already` | boolean | It was there already, so nothing was added. undo is null then. |
+| `undo` | object or null | How to take this change back: Mini offers it on the person's press. |
+
+## Make the repeating invoices that are due
+
+`invoices.repeat.make.v1`
+
+Makes a draft for each date that has come and was not made yet, never one twice. Use this for “are my monthly invoices ready”, or with next to make the next one early. Where many dates went by it makes none and answers them in ask: ask the person, then give missed. It sends nothing.
+
+**Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
+
+```js
+const out = await ctx.invoke("invoices.repeat.make.v1", {});
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `id` | string | From invoices.repeat.list.v1. |
+| `client` | string | Or the client's name, when only one repeats for them. At most 120 characters. |
+| `next` | boolean | Make its next one now, before its date. Needs id or client. |
+| `missed` | "all", "latest", "none" | What to do with many missed dates: make all, only the latest, or none. Needs id or client. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `made` | list of objects |  |
+| `made[].id` | string | Of the invoice. |
+| `made[].number` | string |  |
+| `made[].client` | string |  |
+| `made[].date` | string | YYYY-MM-DD. |
+| `made[].repeat` | string | The id of the repeating invoice it is from. |
+| `ask` | list of objects | Those with many missed dates. Nothing was made for them. |
+| `ask[].id` | string | Of the repeating invoice. |
+| `ask[].client` | string |  |
+| `ask[].count` | integer |  |
+| `ask[].from` | string |  |
+| `ask[].to` | string |  |
+| `message` | string |  |
+| `detail` | string |  |
+| `undo` | object or null | How to take this change back: Mini offers it on the person's press. |
+
+## Pause, resume, skip or end a repeating invoice
+
+`invoices.repeat.step.v1`
+
+Pauses a repeating invoice, resumes it from its next date without the ones in between, skips its next date, or ends it. Use this for “stop billing Acorn for now” or “not in August”. Invoices it made stay. To change its lines, amount or dates, use invoices.repeat.save.v1.
+
+**Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
+
+```js
+const out = await ctx.invoke("invoices.repeat.step.v1", { do: "pause" });
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `id` | string | From invoices.repeat.list.v1. |
+| `client` | string | Or the client's name, when only one repeats for them. At most 120 characters. |
+| `do` (needed) | "pause", "resume", "skip", "end" | resume also brings back one that was ended. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `repeat` | object |  |
+| `repeat.id` | string |  |
+| `repeat.client` | string |  |
+| `repeat.state` | "active", "paused", "ended" | paused: makes nothing until it is resumed; ended: no date is left. |
+| `repeat.when` | string | In words, like “Monthly on the 1st”. |
+| `repeat.next` | string or null | The next date, YYYY-MM-DD. null when it has ended. |
+| `repeat.coming` | list of strings | The next few dates. |
+| `repeat.total` | number | What each one comes to. |
+| `repeat.currency` | string | ISO 4217 code of every amount beside it. |
+| `repeat.every` | integer |  |
+| `repeat.unit` | "week", "month", "quarter", "year" |  |
+| `repeat.first` | string | The date the others are counted from. |
+| `repeat.day` | integer | The day of the month its dates fall on. 31 is the last day of each. |
+| `repeat.missed` | integer | Dates that went by and wait for the person to say what to do. 0 when none do. |
+| `repeat.endOn` | string or null |  |
+| `repeat.endAfter` | integer or null |  |
+| `repeat.ends` | string | When it ends in words, or nothing. |
+| `repeat.dueDays` | integer | Days to pay in. |
+| `repeat.period` | "begins", "before" | What {month} and the like are about: the time that begins on the date, or the one before. |
+| `repeat.says` | list of strings | What the lines say on the next invoice. |
+| `repeat.clientAddress` | string |  |
+| `repeat.clientTaxNumber` | string |  |
+| `repeat.lines` | list of objects |  |
+| `repeat.lines[].what` | string |  |
+| `repeat.lines[].quantity` | number |  |
+| `repeat.lines[].price` | number | Of one. |
+| `repeat.lines[].amount` | number |  |
+| `repeat.discount` | number |  |
+| `repeat.discountPercent` | number or null |  |
+| `repeat.taxes` | list of objects |  |
+| `repeat.taxes[].name` | string |  |
+| `repeat.taxes[].rate` | number | In percent. |
+| `repeat.taxes[].amount` | number |  |
+| `repeat.pricesIncludeTax` | boolean |  |
+| `repeat.note` | string |  |
+| `repeat.count` | integer | How many it made. |
+| `repeat.made` | list of objects | The invoices it made that are still here, the newest first. |
+| `repeat.made[].on` | string | Its date. |
+| `repeat.made[].id` | string | Of the invoice. |
+| `repeat.made[].number` | string |  |
+| `repeat.made[].state` | "draft", "waiting", "partly", "overdue", "paid", "cancelled", "replaced" |  |
+| `repeat.made[].total` | number |  |
+| `made` | list of objects | Drafts that were due and are made now. |
+| `made[].id` | string | Of the invoice. |
+| `made[].number` | string |  |
+| `made[].client` | string |  |
+| `made[].date` | string | YYYY-MM-DD. |
+| `made[].repeat` | string | The id of the repeating invoice it is from. |
+| `message` | string |  |
+| `detail` | string |  |
+| `already` | boolean | It was there already, so nothing was added. undo is null then. |
+| `undo` | object or null | How to take this change back: Mini offers it on the person's press. |
 
 ## Cancel an invoice
 
@@ -852,6 +1204,9 @@ const out = await ctx.invoke("invoices.cancel.v1", {});
 | `invoice.from.taxNumber` | string |  |
 | `invoice.from.howToPay` | string |  |
 | `invoice.from.logo` | string or null |  |
+| `invoice.repeat` | object | The repeating invoice that made it, and for which date. |
+| `invoice.repeat.id` | string |  |
+| `invoice.repeat.on` | string |  |
 | `invoice.corrects` | object |  |
 | `invoice.corrects.id` | string |  |
 | `invoice.corrects.number` | string |  |
@@ -896,14 +1251,15 @@ Takes back one of the last changes, by the token its answer gave. Refused once t
 **Changes something kept in Mini on this computer. The person is not asked when your app calls it; an agent asks first.**
 
 ```js
-const out = await ctx.invoke("invoices.undo.v1", { token: "…" });
+const out = await ctx.invoke("invoices.undo.v1", {});
 ```
 
 **What it takes**
 
 | Field | Type | What it is |
 | --- | --- | --- |
-| `token` (needed) | string |  |
+| `change` | string | Which change, from its answer. |
+| `token` | string |  |
 
 **What comes back**
 
@@ -1024,4 +1380,31 @@ const out = await ctx.invoke("invoices.client.forget.v1", { client: "…" });
 | --- | --- | --- |
 | `message` | string |  |
 | `detail` | string | One more sentence, like what happens to its number. |
+| `undo` | object | How to take this change back: Mini offers it on the person's press. |
+
+## Delete a repeating invoice
+
+`invoices.repeat.delete.v1`
+
+Deletes a repeating invoice, with its dates and what it says. The invoices it made stay. To stop it and keep it in the list, use invoices.repeat.step.v1 with do end.
+
+**Deletes or overwrites something. The person is not asked when your app calls it, unless they made a rule; an agent asks first. Ask on your own screen before you call it.**
+
+```js
+const out = await ctx.invoke("invoices.repeat.delete.v1", {});
+```
+
+**What it takes**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `id` | string | From invoices.repeat.list.v1. |
+| `client` | string | Or the client's name, when only one repeats for them. At most 120 characters. |
+
+**What comes back**
+
+| Field | Type | What it is |
+| --- | --- | --- |
+| `message` | string |  |
+| `detail` | string |  |
 | `undo` | object | How to take this change back: Mini offers it on the person's press. |

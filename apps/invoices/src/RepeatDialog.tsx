@@ -34,7 +34,7 @@ export function RepeatDialog({ of, onSaved, onClose }: { of: InvoiceOut; onSaved
       footer={<><Button onClick={onClose}>Cancel</Button><BusyButton kind="primary" busy={busy} busyLabel="Saving…" onClick={() => void save()}>Repeat invoice</BusyButton></>}>
       <form class="fields" onSubmit={(e) => { e.preventDefault(); void save(); }}>
         <ErrorNote error={error} />
-        <RhythmFields value={t} onChange={put} today={today} day={day} firstLabel="First date" wrong={wrong} />
+        <RhythmFields value={t} onChange={put} today={today} day={day} firstLabel="First date" wrong={wrong} isNew />
         {moved && <Checkbox checked={follow} onChange={setFollow} label="Keep the month in the text up to date" sub={`The next one says “${moved}”.`} />}
         <button type="submit" hidden>Save</button>
       </form>
