@@ -20,8 +20,18 @@ export function DayRow({ today, current, title, said, onPress }: { today: string
 }
 
 /** `children`: what can be done about this day, as buttons. */
-export function DayStrip({ box, before, after, busy = false, open, words, children }: {
+/** The first words of a day, short enough for a tip. */
+const tip = (say: string, to: DayNote | undefined, opening?: (d: DayNote) => string): string | undefined => {
+  if (!to) return undefined;
+  const words = opening?.(to) ?? "";
+  return `${say}: ${dayTitle(to.day)}${words ? `. ${words.length > 90 ? `${words.slice(0, 88).trimEnd()}…` : words}` : ""}`;
+};
+
+/** `lead`: beside the arrows; `start`: the mood and a question, at the end of the line. */
+export function DayStrip({ box, before, after, busy = false, open, words, opening, lead, start, children }: {
   box: Ref<HTMLElement | null>; before: DayNote | undefined; after: DayNote | undefined; busy?: boolean;
+  /** The first words of a day's note, to look at before going there. */
+  opening?: (d: DayNote) => string; lead?: ComponentChildren; start?: ComponentChildren;
   open: (id: string) => Promise<boolean>; words: string; children?: ComponentChildren;
 }) {
   const walk = async (to: DayNote | undefined) => {
@@ -32,11 +42,13 @@ export function DayStrip({ box, before, after, busy = false, open, words, childr
   return (
     <section ref={box} class="day-strip" aria-label="Daily notes" data-mini-region="editor/day" data-mini-region-label="Daily notes">
       <span class="day-arrows">
-        <IconButton icon="left" label="Previous day" title={before ? `Previous day: ${dayTitle(before.day)}` : undefined} disabled={!before || busy} onClick={() => void walk(before)} />
-        <IconButton icon="right" label="Next day" title={after ? `Next day: ${dayTitle(after.day)}` : undefined} disabled={!after || busy} onClick={() => void walk(after)} />
+        <IconButton icon="left" label="Previous day" title={tip("Previous day", before, opening)} disabled={!before || busy} onClick={() => void walk(before)} />
+        <IconButton icon="right" label="Next day" title={tip("Next day", after, opening)} disabled={!after || busy} onClick={() => void walk(after)} />
+        {lead}
       </span>
       <span class="day-words" role="status">{words}</span>
       {children && <span class="day-acts">{children}</span>}
+      {start && <span class="day-start">{start}</span>}
     </section>
   );
 }
