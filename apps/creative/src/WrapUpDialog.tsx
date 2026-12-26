@@ -15,6 +15,7 @@ import {
   REVEAL_ORDER, type Credit, type Fill, type Place, type Steps,
 } from "./wrapUp";
 import { OPEN_QUESTIONS, type StillOpen } from "./recapOrder";
+import { MAKE_A_REPORT } from "./report";
 import "./WrapUp.css";
 
 export const WRAP_UP_TITLE = "The session has ended";
@@ -55,6 +56,8 @@ export interface WrapUpProps {
   onBoard: () => void;
   /** Copies text; true when it got to the clipboard, null when it was overtaken. */
   onCopy: (text: string) => Promise<boolean | null>;
+  /** Make a report… (ReportDialog.tsx), in place of this. */
+  onReport?: () => void;
   onClose: () => void;
 }
 
@@ -75,7 +78,7 @@ export function WrapUp(p: WrapUpProps) {
   }, [p.veiled]);
   return (
     <Dialog title={WRAP_UP_TITLE} sub={span ? `${p.title} · ${span}` : p.title} class="wrapup" width={760} onClose={p.onClose}
-      footer={<Button kind="primary" onClick={p.onClose}>Done</Button>}>
+      footer={<>{p.canSend && p.onReport && <Button icon="doc" onClick={p.onReport}>{MAKE_A_REPORT}</Button>}<Button kind="primary" onClick={p.onClose}>Done</Button></>}>
       <div class="wu">
         <ul class="wu-stats" aria-label="What the session came to">
           {span && <li class="wu-stat" style={n(0, 0)}><span class="wu-stat-v">{span}</span><span class="wu-stat-k">long</span></li>}
