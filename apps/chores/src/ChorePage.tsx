@@ -52,9 +52,9 @@ export function ChorePage({ row, today, version, onDone, onDoneOn, onResume, onM
       </div>
       {!paused && row.due && <AsideTime host={mini} date={{ id: row.id, title: row.name, day: row.due < today ? today : row.due, open: { view: "main", params: { chore: row.id } } }} />}
       <dl class="ch-facts">{facts.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
-      {row.notes && <section><h3 class="ch-group">Notes</h3><p class="ch-notes">{row.notes}</p></section>}
+      {row.notes && <section><h3 class="ch-group mini-home-label">Notes</h3><p class="ch-notes">{row.notes}</p></section>}
       <section ref={times}>
-        <h3 class="ch-group">History</h3>
+        <h3 class="ch-group mini-home-label">History</h3>
         {error ? <EmptyPanel size="compact" kind="error" title="The history could not be read" body={error} action={{ label: "Try again", onClick: () => setTries((n) => n + 1) }} /> : !history ? slow && <Skeleton height={34} />
           : history.length === 0 ? <p class="muted ch-none">No dates yet. Press Done once it is done, or give the day it was last done.</p>
           // biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none

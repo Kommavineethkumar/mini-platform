@@ -66,7 +66,9 @@ const waiting = (c: Channel) => !holds(c) && (!c.available || !c.hasToken);
 
 /** The one sentence for a platform that cannot run here. The host's reason is a phrase with no full stop. */
 export const unavailableText = (reason: string | undefined): string =>
-  reason === "Needs macOS" ? "Works only on a Mac." : `Not available on this computer${reason ? `: ${reason}` : ""}`;
+  reason === "Needs macOS" ? "Works only on a Mac."
+    : reason === "Sign in to a portal first" ? "Join an organisation first, in Settings › Accounts › Accounts and organisations."
+    : `Not available on this computer${reason ? `: ${reason}` : ""}`;
 
 function ChannelCard({ channel, reload, blocked }: { channel: Channel; reload: () => Promise<void>; blocked: boolean }) {
   const act = useAction();

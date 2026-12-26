@@ -198,7 +198,7 @@ export function DeckView({ id, stamp, decks, team, limit, tell, refresh, onBack,
           <p class="sr-only" role="status">{query.trim() && found.length ? `${counted(found.length, "card")} found` : only ? `${counted(found.length, "card")} of ${cards.length}` : saved}</p>
           {found.length === 0 && <EmptyPanel size="compact" announce title="No card has those words" secondary={{ label: "Clear search", onClick: () => { setQuery(""); search.current?.querySelector("input")?.focus(); } }} />}
           {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
-          <ul role="list" class="rows cards" onKeyDown={moveRows} aria-label={`Cards in ${deck.name}`}>
+          <ul role="list" class="rows mini-home-list cards" onKeyDown={moveRows} aria-label={`Cards in ${deck.name}`}>
             {found.slice(0, chunk.shown).map((c) => { const q = asked.of(c), open = isAsked(q); return (
               <li key={c.id} data-flip-key={c.id}>
                 <ListRow size="lg" data-col="open" title={<Words>{c.front}</Words>} sub={<Words>{c.back}</Words>} tip={`${c.front}\n${c.back}`} meta={only === "news" ? newsMeta(news?.of(c), standing?.who(c.shared?.id ?? "")) : open ? "To check" : c.paused ? "Paused" : capital(comesBack(c.plan, now))}

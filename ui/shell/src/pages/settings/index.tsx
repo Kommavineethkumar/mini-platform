@@ -40,7 +40,7 @@ import { Vault } from "./Vault";
 import { Workspaces } from "./Workspaces";
 import { RelayPanel } from "../relay";
 import { ChannelsPanel } from "../channels";
-import { markRange, nearSettings, noSettingFor, searchSettings, stepIndex, type SearchableSection, type SettingsHit } from "./search";
+import { listSettings, markRange, nearSettings, noSettingFor, stepIndex, type SearchableSection, type SettingsHit } from "./search";
 import { useKeepKeyboard } from "./keepKeyboard";
 import { hitName } from "./rowNames";
 import { labRowId } from "./labsGroups";
@@ -126,7 +126,7 @@ function SettingsSearch({ q, setQ, hits, near, none, slash, sections, onPick: op
   const option = (h: SettingsHit) => { const name = hitName(h, labName); return (
     <button type="button" key={optId(h)} id={optId(h)} role="option" aria-selected={h === cur} tabIndex={-1} class="set-hit" onMouseDown={(e) => e.preventDefault()} onClick={() => onPick(h)}>
       {parsePageValue(h.value) ? <PageIcon appId={parsePageValue(h.value)?.appId ?? ""} size={16} /> : <Icon name={h.icon} size={14} />}
-      <span class="tl"><span class="a">{marked(h.label, name ? "" : q)}</span>{name && <span class="b">{marked(name, q)}</span>}</span>
+      <span class="tl"><span class="a">{marked(name ?? h.label, q)}</span>{name && <span class="b">{h.label}</span>}</span>
     </button>
   ); };
   return (
@@ -160,7 +160,7 @@ function SettingsSearch({ q, setQ, hits, near, none, slash, sections, onPick: op
           <EmptyPanel size="compact" icon={null} title={<>No settings match "{q.trim()}".</>} body={`Try a shorter word, or search all of Mini with ${formatShortcut("Mod+K")}.`} />
         </div>
       )}
-      <span class="sr-only" role="status" aria-live="polite" aria-atomic="true">{!q.trim() ? "" : none ? none : near && hits.length ? `Nothing matches exactly. ${hits.length} close ${hits.length === 1 ? "setting" : "settings"}.` : `${hits.length} ${hits.length === 1 ? "section matches" : "sections match"}`}</span>
+      <span class="sr-only" role="status" aria-live="polite" aria-atomic="true">{!q.trim() ? "" : none ? none : near && hits.length ? `Nothing matches exactly. ${hits.length} close ${hits.length === 1 ? "setting" : "settings"}.` : `${hits.length} ${hits.length === 1 ? "setting matches" : "settings match"}`}</span>
     </div>
   );
 }
@@ -305,7 +305,7 @@ export function SettingsPage(props: PageProps) {
     ...pages.map((p) => ({ value: pageValue(p), label: p.surface.title, icon: "grid" })),
   ];
   const missing = noSettingFor(searchable, q);
-  const exact = missing ? missing.hits : searchSettings(searchable, q);
+  const exact = missing ? missing.hits : listSettings(searchable, q);
   // A typing slip or a word a setting does not use: offer the closest ones instead of an empty list.
   const near = !missing && !exact.length && !!q.trim();
   const hits = near ? nearSettings(searchable, q) : exact;

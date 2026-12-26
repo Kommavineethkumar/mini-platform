@@ -4,6 +4,7 @@ import type { ComponentChildren } from "preact";
 import { useState } from "preact/hooks";
 import { Button, Icon } from "@mini/kit";
 import type { Lab } from "../../state/labs";
+import { andList } from "../../state/unsaved";
 import { labSetId, type LabSetInfo } from "../../state/labSets";
 import { Setting } from "./SettingsUi";
 
@@ -59,7 +60,7 @@ export function LabSet({ set, labs, ready, isOn, needs, flip, was, toast, row }:
           <button type="button" class="lab-set-t" aria-expanded={open} aria-controls={open ? listId : undefined} title={open ? "Hide the switches" : "Show the switches"} onClick={() => setOpen(!open)}><Icon name={set.icon} size={16} />{set.name}</button>
           <span class="lab-count num" role="status">{ready ? `${on.length} of ${labs.length} on` : ""}</span>
         </span>}
-        sub={away.length > 0 ? `Some need ${away.join(" and ")}, which ${away.length === 1 ? "is" : "are"} not available here.` : undefined}
+        sub={away.length > 0 ? `Some need ${andList(away)}, which ${away.length === 1 ? "is" : "are"} not available here.` : undefined}
         control={<Button size="sm" label={`${all} in ${set.name}`} busy={!!busy} disabled={!ready || !can.length} onClick={() => turn(to)}>{all}</Button>} />
       {open && <div class="lab-rows" id={listId}>
         {labs.map((l) => row(l))}

@@ -4,7 +4,8 @@ import { saveCsv } from "@mini/bring/save";
 import { mini } from "@mini/sdk";
 import { onBroughtFiles } from "@mini/sdk/broughtFile";
 import { mineKey } from "@mini/sdk/linked";
-import { Button, EmptyPanel, ErrorNote, IconButton, LinkButton, ListRow, MenuItem, MenuSep, Pill, Popover, Select, Skeleton, type StackToast, ToastStack, useKeepFocus } from "@mini/kit";
+import { Button, EmptyPanel, ErrorNote, IconButton, type KindPicture, KindTile, LinkButton, ListRow, MenuItem, MenuSep, pictureOf, Pill, Popover, Select, Skeleton, type StackToast, ToastStack, useKeepFocus } from "@mini/kit";
+import { fileCheckGlyph, fuelGlyph, wrenchGlyph, zapPlugGlyph } from "@mini/kit/src/parts/homeGlyphs";
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { explain, vehicles } from "./api";
@@ -17,6 +18,10 @@ import { toKept } from "./money";
 import { useBook } from "./useBook";
 import { sayMoney } from "./viewMoney";
 import type { Added, Undo } from "./worker";
+
+const FILL: KindPicture = { glyph: fuelGlyph, tone: "orange" }, CHARGE: KindPicture = { glyph: zapPlugGlyph, tone: "green" };
+/** For a paper or a piece of work whose name says nothing the kit knows. */
+const PAPER: KindPicture = { glyph: fileCheckGlyph, tone: "blue" }, WORK: KindPicture = { glyph: wrenchGlyph, tone: "violet" };
 
 const TITLE = "Car and bike";
 const TOAST_MS = 8000;
@@ -35,10 +40,10 @@ function Part<T extends { id: string }>({ title, add, onAdd, rows, draw, childre
   const [every, setEvery] = useState(false), shown = every ? rows : rows.slice(0, FEW);
   return (
     <section class="vh-part">
-      <div class="vh-part-head"><h2>{title}</h2>{onAdd && <Button size="sm" kind="ghost" icon="plus" haspopup="dialog" label={add} onClick={onAdd}>Add</Button>}</div>
+      <div class="vh-part-head"><h2 class="mini-home-label">{title}</h2>{onAdd && <Button size="sm" kind="ghost" icon="plus" haspopup="dialog" label={add} onClick={onAdd}>Add</Button>}</div>
       {children}
       {rows.length > 0 && (
-        <div class="vh-card">
+        <div class="vh-card mini-home-list">
           {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
           <ul role="list">{shown.map((r) => <li key={r.id} data-id={r.id}>{draw(r)}</li>)}</ul>
         </div>
@@ -153,24 +158,24 @@ export function App() {
           ) : <>
             {error && <ErrorNote error={error} />}
             <header class="vh-head">
-              {shown.cars.length > 1 ? <div class="vh-which"><Select ariaLabel="Vehicle" width={220} value={v.id} onChange={setWanted} options={shown.cars.map((c) => ({ value: c.id, label: c.name }))} /></div> : <p class="vh-name">{v.name}</p>}
+              {shown.cars.length > 1 ? <div class="vh-which"><Select ariaLabel="Vehicle" width={220} value={v.id} onChange={setWanted} options={shown.cars.map((c) => ({ value: c.id, label: c.name }))} /></div> : <p class="vh-name mini-home-figure">{v.name}</p>}
               <Button kind="primary" icon="plus" haspopup="dialog" onClick={() => setDialog({ kind: "fill" })}>Add fill-up</Button>
               <IconButton icon="more" label="More" haspopup="menu" onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setMore({ x: Math.max(8, r.right - MORE_WIDTH), y: r.bottom + 4 }); }} />
             </header>
             {figures.length > 0 && <dl class="vh-figures">{figures.map((f) => <div key={f.name}><dt>{f.name}</dt><dd class="num">{f.value}</dd></div>)}</dl>}
             <Part title="Runs out next" add="Add what runs out" onAdd={() => setDialog({ kind: "paper" })} rows={book.papers} draw={(r) => (
-              <ListRow size="lg" wrap title={r.what} sub={r.text} onClick={() => setDialog({ kind: "paper", row: r })} meta={r.state === "later" ? undefined : <Pill kind={r.state === "over" ? "danger" : "warn"}>{r.state === "over" ? "Overdue" : "Soon"}</Pill>} />
+              <ListRow size="lg" wrap lead={<KindTile {...pictureOf(r.what, PAPER)} />} title={r.what} sub={r.text} onClick={() => setDialog({ kind: "paper", row: r })} meta={r.state === "later" ? undefined : <Pill kind={r.state === "over" ? "danger" : "warn"}>{r.state === "over" ? "Overdue" : "Soon"}</Pill>} />
             )}>
               {book.papers.length === 0 && <div class="vh-none"><p class="muted">Which papers have a last day?</p><div class="vh-inline">{PAPER_STARTERS.map((s) => <Button key={s} size="sm" haspopup="dialog" onClick={() => setDialog({ kind: "paper", start: s })}>{s}</Button>)}</div></div>}
             </Part>
             <Part title={v.fuel === "kwh" ? "Charges" : "Fill-ups"} rows={book.fills} draw={(r) => (
-              <ListRow size="lg" wrap onClick={() => setDialog({ kind: "fill", row: r })} title={[amountText(r.amount, v), ...(r.cost === undefined ? [] : [say(r.cost)])].join(" · ")} sub={`${dateText(r.day, today)} · ${distanceText(r.odometer, v)}${r.full ? "" : " · not full"}`}
+              <ListRow size="lg" wrap lead={<KindTile {...(v.fuel === "kwh" ? CHARGE : FILL)} />} onClick={() => setDialog({ kind: "fill", row: r })} title={[amountText(r.amount, v), ...(r.cost === undefined ? [] : [say(r.cost)])].join(" · ")} sub={`${dateText(r.day, today)} · ${distanceText(r.odometer, v)}${r.full ? "" : " · not full"}`}
                 meta={r.economy === undefined ? undefined : <span class="num">{economyText(r.economy, v)}</span>} />
             )}>
               {book.economy === undefined && <p class="muted">{book.fills.length === 0 ? "Next time you fill up, write down what the odometer shows." : "How far it goes shows after two full tanks, with nothing left out between them."}</p>}
             </Part>
             <Part title="Work done" add="Add work done" onAdd={() => setDialog({ kind: "work" })} rows={book.works} draw={(r) => (
-              <ListRow size="lg" wrap onClick={() => setDialog({ kind: "work", row: r })} title={r.what} sub={[dateText(r.day, today), ...(r.odometer === undefined ? [] : [distanceText(r.odometer, v)]), ...(r.note ? [r.note] : [])].join(" · ")} meta={r.cost === undefined ? undefined : <span class="num">{say(r.cost)}</span>} />
+              <ListRow size="lg" wrap lead={<KindTile {...pictureOf(r.what, WORK)} />} onClick={() => setDialog({ kind: "work", row: r })} title={r.what} sub={[dateText(r.day, today), ...(r.odometer === undefined ? [] : [distanceText(r.odometer, v)]), ...(r.note ? [r.note] : [])].join(" · ")} meta={r.cost === undefined ? undefined : <span class="num">{say(r.cost)}</span>} />
             )}>
               {book.works.length === 0 && <p class="muted">A service, new tyres, a battery: when it was, and what it cost.</p>}
             </Part>

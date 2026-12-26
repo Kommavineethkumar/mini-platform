@@ -1,9 +1,10 @@
 // The guests of an organisation, for whoever runs it (docs/design/collaboration-framework.md, "Guests"): each one, every workspace and
 // project they are in, and a way to end each. The Portal keeps the lists; this reads them when it opens and after every change.
-import { useEffect, useState } from "preact/hooks";
-import { Avatar, Button, Dialog, Empty, Field, IconButton, Skeleton } from "@mini/kit";
+import { useEffect, useRef, useState } from "preact/hooks";
+import { Avatar, Button, Dialog, Empty, Field, IconButton, Skeleton, Waiting } from "@mini/kit";
 import type { CollabScope } from "@mini/types";
 import { SaidWhenSettled } from "../pages/common/said";
+import { useMoreRows } from "../pages/common/hooks";
 import { covered, endMeans, findGuests, guestSummary, placeWords, type Guest, type Stay } from "../state/guests";
 import { closeGuests, endStays, guestsSheet, readGuests } from "../state/guestsStore";
 import { askConfirm } from "../state/store";
@@ -35,7 +36,7 @@ function Guests({ scope }: { scope: CollabScope }) {
       {failed ? (
         <Empty icon="warn" title="Mini could not read what every guest can open" sub="Check your connection, then try again." action={<Button onClick={() => setTurn(turn + 1)}>Try again</Button>} />
       ) : !guests ? (
-        <div class="who-sees-wait" role="status" aria-label="Reading what guests can open"><Skeleton width="60%" /><Skeleton /><Skeleton width="80%" /></div>
+        <Waiting class="who-sees-wait" role="status" aria-label="Reading what guests can open"><Skeleton width="60%" /><Skeleton /><Skeleton width="80%" /></Waiting>
       ) : !guests.length ? (
         <Empty icon="users" title={`${org} has no guests`} sub="A guest is somebody from outside whom you let look at a workspace or a project. You invite one in the Portal app." />
       ) : <>
@@ -52,6 +53,8 @@ function Guests({ scope }: { scope: CollabScope }) {
 
 function GuestCard({ g, onEnd }: { g: Guest; onEnd: (ends: Stay[]) => void }) {
   const [all, setAll] = useState(false), n = g.stays.length, shown = all || n <= PLACES + 1 ? g.stays : g.stays.slice(0, PLACES);
+  const list = useRef<HTMLUListElement>(null);
+  useMoreRows(list, all, PLACES);
   return (
     <section class="guest" aria-label={g.name}>
       <div class="guest-head">
@@ -59,7 +62,7 @@ function GuestCard({ g, onEnd }: { g: Guest; onEnd: (ends: Stay[]) => void }) {
         <span class="who-sees-text"><span>{g.name}</span><small>{n ? `In ${n === 1 ? "1 place" : `${n} places`}` : "In no workspace or project"}</small></span>
         {n > 1 && <Button size="sm" kind="ghost" onClick={() => onEnd(g.stays)}>Take out of everything…</Button>}
       </div>
-      {n > 0 && <ul class="guest-places">{shown.map((s) => (
+      {n > 0 && <ul ref={list} class="guest-places">{shown.map((s) => (
         <li key={`${s.place.kind} ${s.place.id}`} data-covered={covered(g, s.place) || undefined}>
           <span class="who-sees-text"><span>{s.place.name}</span><small>{placeWords(g, s.place)}</small></span>
           {/* Taking them out of a project they see through its workspace would end nothing, so it is not offered. */}

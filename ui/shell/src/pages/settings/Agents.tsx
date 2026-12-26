@@ -11,7 +11,7 @@ import { Code, ConfirmDialog, ErrorState, Loading } from "../common/ui";
 import type { PageProps } from "../common/shell";
 import { CORE_TOOLS, MCP_CLIENTS, clientForRow, mcpHelp, type McpClient } from "./mcp";
 import { WEEK_MS, WEEK_READ_LIMIT, agentTools, callsWord, isActive, paneScopes, tokenWords, weekCalls } from "./connectedAgentModel";
-import { CellName, MoreOptions, SectionHead, Setting, SettingGroup } from "./SettingsUi";
+import { CellName, MoreOptions, SectionHead, Setting, SettingGroup, focusSettingSoon } from "./SettingsUi";
 import { PlatformTools } from "./PlatformTools";
 
 const statusPill = (a: ExternalAgent) => (
@@ -44,7 +44,8 @@ export function Agents(props: PageProps) {
             : agents.loading && !agents.data ? <Loading rows={2} />
             : (
               <Table<ExternalAgent> rows={agents.data ?? []} label="Connected agents" onRowClick={(a) => setOpenId(a.id)} selected={(a) => a.id === openId}
-                empty={<SettingsNone icon="link" title="No outside agents connected" sub="Open “Set up another agent” below to connect Claude Code, Codex, Cursor or another assistant." />}
+                empty={<SettingsNone icon="link" title="No outside agents connected" sub="Let Claude Code, Codex, Cursor or another assistant use Mini."
+                  action={<Button onClick={() => focusSettingSoon("connect-agent", document, { focus: true })}>Set up an agent</Button>} />}
                 columns={[
                   { key: "n", title: "Agent", render: (a) => <b style={{ fontWeight: "var(--fw-semibold)" }}>{a.name}</b> },
                   { key: "k", title: "Kind", render: (a) => a.kind },
@@ -60,7 +61,7 @@ export function Agents(props: PageProps) {
 
       {/* Simple first: the copy-and-paste instructions are needed once per agent, so they wait under one disclosure. A search
           hit or a link to one of its rows opens it (focusSetting), and so does arriving with that row named. */}
-      <MoreOptions groups name="connect-more" summary="Set up another agent · Claude Code, Codex, Cursor and others" open={!!clientForRow(row) || row === "connect-agent" || row === "connect-agent-tools"}>
+      <MoreOptions groups name="connect-more" summary={`${agents.data?.length ? "Set up another agent" : "Set up an agent"} · Claude Code, Codex, Cursor and others`} open={!!clientForRow(row) || row === "connect-agent" || row === "connect-agent-tools"}>
       <SettingGroup id="connect-agent" title="Connect an agent" sub="Runs on this computer. Nothing leaves it.">
         <div class="set-client-tabs">
           <Tabs<McpClient> label="Client" value={client} onChange={setClient} items={MCP_CLIENTS} />

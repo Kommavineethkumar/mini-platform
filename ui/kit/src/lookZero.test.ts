@@ -288,6 +288,10 @@ const ADDED_RULES: readonly string[] = [
   // A menu that takes another size: an empty copy draws its ground on the way (menuSize.ts, motion.css).
   ".mini-menu[data-menu-ground]{pointer-events: none;animation: none;z-index: 69;}",
   ".mini-menu[data-ground-lent]{background: none;-webkit-backdrop-filter: none;backdrop-filter: none;box-shadow: none;border-color: transparent;}",
+  // A dialog that takes another size: the same, and its foot rides on the edge (dialogRoom.ts).
+  ".mini-dialog[data-dialog-ground]{pointer-events: none;animation: none !important;z-index: var(--z-dialog-scrim);}",
+  ".mini-dialog[data-ground-lent]{overflow: visible;background: none;-webkit-backdrop-filter: none;backdrop-filter: none;box-shadow: none;border-color: transparent;}",
+  ".mini-dialog[data-ground-lent] > .df{border-radius: 0 0 var(--r-2xl) var(--r-2xl);}",
   // Settling into place (settle.ts, motion.css): the tokens, the two keyframes, the classes and their reduced forms.
   ":root{--dur-settle: 320ms;--ease-settle: cubic-bezier(.22,1,.36,1);--motion-settle: .97;--motion-settle-sm: .985;}",
   ':root[data-motion="reduced"]{--dur-settle: 90ms;}',

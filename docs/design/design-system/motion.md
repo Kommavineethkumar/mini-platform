@@ -1,7 +1,7 @@
 # Motion
 
 How Mini moves, why, and how to add to it. The code is in `ui/kit/src/motion.css`, `exit.ts`, `bump.ts`, `settle.ts`,
-`flip.ts`, `listMotion.ts`, `unfold.ts`, `neighbours.ts`, `stripRoom.ts`, `menuSize.ts`, `acted.ts`, `motion.ts` (kit) and `ui/shell/src/motion.css`, `state/crossfade.ts`, `frame/paneSettle.ts`,
+`flip.ts`, `listMotion.ts`, `unfold.ts`, `dialogRoom.ts`, `neighbours.ts`, `stripRoom.ts`, `menuSize.ts`, `acted.ts`, `motion.ts` (kit) and `ui/shell/src/motion.css`, `state/crossfade.ts`, `frame/paneSettle.ts`,
 `frame/glowOpen.ts` (shell). The tokens are in
 `ui/kit/src/tokens.css` under "motion tokens".
 
@@ -236,6 +236,12 @@ the page while it is empty, `shows` names what the part holds now ("" is nothing
 box holds other things too. It moves as a fold does, and there is nothing to call at the press. Do not write `beforeUnfold` and
 `afterUnfold` in an app for this.
 
+**A dialog that takes another size, or goes on to its next step**: nothing to add (`dialogRoom.ts`, in `Dialog`). After a press the
+dialog has its new size at once; an empty copy draws its ground from the old size to the new, as a menu's does, and its foot rides on
+the edge. When its `title` changed, it is another step: the body starts at its top and settles, the small step, unless what is in
+it arrives by a motion of its own (`Sheet` does this part too). `still` keeps the size changes unseen, for a question whose buttons
+must be pressed where they are drawn (allowing something). Reduced keeps the fade of a new step; off does nothing.
+
 **A strip of tabs that is only as wide as its tabs**: `useStripRoom(strip, count, tabRoom)` before its `useListMotion`, so the tabs that
 come in after one closed are not cut at the strip's edge.
 
@@ -272,6 +278,7 @@ page gets neither the kit tooltip nor a visible system one (its name is still an
 | Menus, popovers | fade and grow from the opening point, `--dur-layout` on `--ease-settle` | fade, `--dur-exit` | origin follows the anchor |
 | A menu whose row gives way to its choices (Controls: Do Not Disturb…, Quiet hour…) | the choices fade in where the row stood | none | the rows under them slide down, and the menu's ground grows with them (`menuSize.ts`) |
 | Dialog and its scrim | fade and grow, `--dur-overlay` on `--ease-settle`; scrim fades with it | fade and shrink to `--motion-pop`; scrim fades | |
+| A dialog that changes while it is open (a part that opens in it, its next step) | the next step settles, the small step | none | its ground and its foot travel to the new size (`dialogRoom.ts`); not where something is asked to be allowed |
 | Sheet and its scrim | slides in from the right (bottom on a phone) | slides back out, `--dur-layout` | |
 | Command palette, launcher | fade and grow, `--dur-overlay` on `--ease-settle` | fade, shrink a little, move up `--motion-shift` | no exit in the palette's own window |
 | Palette results | none | none | text under the cursor must not move while typing |
@@ -307,6 +314,8 @@ page gets neither the kit tooltip nor a visible system one (its name is still an
 | Browser (tabs on top, Bookmarks and its folders, History, Downloads and the shelf, highlights in Reader, permissions you answered, cut sites, notes agents saved) and the island's card | settle in | a copy fades where the row or tab stood | the rest slide (`useListMotion` with `ready`; `useStripRoom` for the tab strip); another folder, filter or order settles the list whole. "Clear browsing data" and "What this means" drop in and push what is under them. When the entry in the island's pill is dismissed the next one settles there. No page waits for any of it, and the address bar never moves |
 | Conversations as briefs (Labs: Board's Inbox, Portal's Messages) | the questions that wait settle in where a conversation done or put away stood, and one that Undo brings back settles in among them; a message just sent, and the mark on a line made a task or an event, settle | none | opening the open questions, the dates or what was agreed slides the messages under them, inside their own frame (`usePushedLog` in `ui/briefs/src/motion.ts`); a message that comes by itself moves nothing |
 | Trips, Belongings, Keep in touch | a trip, a tab and the first thing in an empty app settle; a thing or a person opened beside the list settles in, and so does the next one opened there; a row added settles in; what is read about a person fades in under what was known | a row, a photo and the page beside the list fade where they stood | the rest slide (`useListMotion`): a plan row travels to its other day, what is packed to "Already packed", and the list moves aside for the page beside it, and back. The line that Add opens and "Show more" push what is under them as a fold does (`motion.ts` in each app); packing counts roll. The trips stay on screen for the moment one is read. A person marked "Talked" leaves "Say hello" by itself with the toast, and that moves nothing |
+| Home | what "Show 4 more" brings drops in | a card that was answered ("Got it", "Not now"), a row that was dealt with and what is taken off Home fade where they stood | the page closes up over them, and what is kept on Home travels to its new place (`frame/homeMoves.ts`); only as the answer to a press, and never while titles are held back |
+| What a team has in dialogs: goals, polls, rules, the week, the story so far, guests, who is who | the work under a goal, more lines and what there is to know about somebody drop in; a rule's new step settles in; the other tab settles; the lists fade in where the wait for them stood (`Waiting`) | a rule or a step taken out fades | a goal that is reached and a poll that is closed travel to their other list; the count beside an answer rolls and its tick pops |
 | Library | another tab, a kind chip, a scope or another order settles the panel; the first step of Get settles inside its dialog, forward and back | none | typing in the search moves nothing |
 | Dashboard while editing; Recipes' editor; Check-ins | an added widget fades in; an added input or step, and a check-in just posted, settle in | a widget, an input or a step taken out fades where it stood | widgets glide to their places (`gridctl.ts`); inputs, steps and check-ins slide, and what stands under them follows. "Show all" on a check-in fades in its other lines and slides what they push |
 | Look panel | fade and grow from its button | shrinks back toward it | a bottom sheet under 720 px: leaves downwards |

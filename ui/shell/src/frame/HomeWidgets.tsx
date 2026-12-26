@@ -6,6 +6,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { formatShortcut, Icon, IconButton, MenuItem, MenuSep, Popover, useCountdown, WidgetStateLine } from "@mini/kit";
 import type { WidgetData } from "@mini/types";
 import { WidgetIcon } from "./widgetIcon";
+import { useRowMotion } from "../pages/common/hooks";
 import { homeSize } from "../state/homeWidgets";
 import { moveWidgetOnHome, takeWidgetOff } from "../state/homeWidgetsStore";
 import { appColor } from "../state/projects";
@@ -73,7 +74,7 @@ function Card({ w, index, count, onMove }: { w: SidebarWidget; index: number; co
   };
   const pick = (act: () => void) => () => { setMenu(null); act(); };
   return (
-    <li class="home-card hkw" data-hkw={w.id} data-widget={`${w.app}/${w.widget}`} data-rest-scope="" style={{ "--app": appColor(w.app), "--share": "100%" }}>
+    <li class="home-card hkw" data-hkw={w.id} data-flip-key={w.id} data-widget={`${w.app}/${w.widget}`} data-rest-scope="" style={{ "--app": appColor(w.app), "--share": "100%" }}>
       <div class="home-card-head">
         <WidgetIcon app={w.app} widget={w.widget} size={16} />
         <h4 class="home-card-name">
@@ -112,6 +113,8 @@ function Card({ w, index, count, onMove }: { w: SidebarWidget; index: number; co
 export function HomeWidgets({ list }: { list: readonly SidebarWidget[] }) {
   useOnScreen(list);
   const box = useRef<HTMLUListElement>(null), refocus = useRef<string | null>(null);
+  // Cards change places beside each other, and one taken off fades while the others close up.
+  useRowMotion(box, list.map((w) => w.id));
   // A card that moved has the keyboard again.
   useLayoutEffect(() => {
     const id = refocus.current;

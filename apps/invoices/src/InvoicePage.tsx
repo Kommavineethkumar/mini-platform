@@ -101,9 +101,9 @@ export function InvoicePage({ id, version, onGone, ...on }: PageActs & { id: str
       <PaperView sheet={sheet} logo={logo} />
       {o.payments.length > 0 && (
         <section class="payments">
-          <h3 class="group">Payments</h3>
+          <h3 class="group mini-home-label">Payments</h3>
           {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
-          <ul class="card" role="list">{o.payments.map((p) => {
+          <ul class="card mini-home-list" role="list">{o.payments.map((p) => {
             const sum = w.full(minorOf(p.amount, o.currency), o.currency);
             return <li key={p.id}><span class="grow">{longDay(p.date)}</span><span class="money">{sum}</span>{!over && <IconButton icon="trash" label={`Remove ${sum} of ${longDay(p.date)}`} onClick={() => on.onUnpay(o, p.id)} />}</li>;
           })}</ul>

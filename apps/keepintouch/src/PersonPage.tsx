@@ -65,7 +65,7 @@ function CopyRow({ label, value, onCopied }: { label: string; value: string; onC
   return <div><dt>{label}</dt><dd class="kt-copy"><span>{value.split("\n").map((l, i) => <span key={i}>{l}</span>)}</span><IconButton icon="copy" label={`Copy ${label.toLowerCase()}`} onClick={() => void copy()} /></dd></div>;
 }
 
-const Part = ({ title, fresh, children }: { title: string; /** Asked for just now. */ fresh?: boolean; children: ComponentChildren }) => <section class={fresh ? "mini-settle-sm" : undefined}><h3 class="kt-group">{title}</h3>{children}</section>;
+const Part = ({ title, fresh, children }: { title: string; /** Asked for just now. */ fresh?: boolean; children: ComponentChildren }) => <section class={fresh ? "mini-settle-sm" : undefined}><h3 class="kt-group mini-home-label">{title}</h3>{children}</section>;
 
 interface PersonPageProps {
   row: PersonRow; version: number; today: string;

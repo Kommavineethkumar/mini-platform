@@ -1,5 +1,6 @@
 // The person's exercises, and one of them over time.
-import { Button, Dialog, EmptyPanel, Field, ListRow, Segmented, Skeleton, useListMotion, Waiting } from "@mini/kit";
+import { Button, Dialog, EmptyPanel, Field, KindTile, ListRow, pictureOf, Segmented, Skeleton, useListMotion, Waiting } from "@mini/kit";
+import { WORKOUT } from "./workoutPicture";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { call, type Desk, isGone, messageOf } from "./api";
 import { Chart } from "./Chart";
@@ -26,8 +27,8 @@ export function ExercisesTab({ desk }: { desk: Desk }) {
       {all.length >= SEARCH_FROM && <Field icon="search" ariaLabel="Find an exercise" placeholder="Find an exercise" value={text} onInput={setText} />}
       {shown.length === 0 && <EmptyPanel size="compact" icon="search" announce title={`No exercise of yours fits “${text.trim()}”`} />}
       {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
-      <ul role="list" class="rows" onKeyDown={moveRows}>
-        {shown.map((e) => { const day = days.get(e.id); return <li key={e.id} data-exercise={e.id} data-flip-key={e.id}><ListRow data-col="open" title={<Words>{e.name}</Words>} sub={day ? dayTitle(day, desk.today) : "Not done yet"} onClick={() => desk.openExercise(e.id)} /></li>; })}
+      <ul role="list" class="rows mini-home-list" onKeyDown={moveRows}>
+        {shown.map((e) => { const day = days.get(e.id); return <li key={e.id} data-exercise={e.id} data-flip-key={e.id}><ListRow lead={<KindTile {...pictureOf(e.name, WORKOUT)} />} data-col="open" title={<Words>{e.name}</Words>} sub={day ? dayTitle(day, desk.today) : "Not done yet"} onClick={() => desk.openExercise(e.id)} /></li>; })}
       </ul>
     </div>
   );
@@ -61,7 +62,7 @@ export function ExercisePage({ desk, id, stamp, onBack }: { desk: Desk; id: stri
         <section class="week">
           <h2>Every time</h2>
           {/* biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none */}
-          <ul role="list" class="rows" onKeyDown={moveRows}>
+          <ul role="list" class="rows mini-home-list" onKeyDown={moveRows}>
             {data.entries.slice(0, most).map((e) => <li key={e.workout}><ListRow data-col="open" title={<span class="num">{e.text}</span>} sub={dayTitle(e.date, desk.today)} onClick={() => desk.openWorkout(e.workout)} /></li>)}
           </ul>
           {data.entries.length > most && <div><Button onClick={() => setMost(most * 4)}>{`Show ${Math.min(most * 3, data.entries.length - most)} more`}</Button></div>}

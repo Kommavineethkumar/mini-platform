@@ -1,12 +1,12 @@
 /* Cookbook. Tokens only; the parts are the kit's. */
 * { box-sizing: border-box; }
 html, body, #app { height: 100%; margin: 0; }
-body { background: var(--ground); color: var(--ink); }
+body { color: var(--ink); }
 .boot-error { padding: var(--sp-6); color: var(--muted); }
 .cookbook { height: 100%; overflow: auto; font-size: var(--fs-body); line-height: var(--lh); padding: var(--sp-5) var(--sp-4) calc(var(--sp-10) + var(--bottom-inset)); }
 :where(.cookbook, .mini-dialog) :where(h1, h2, h3, p, ul, ol) { margin: 0; padding: 0; }
 .cookbook ul, .mini-dialog ul { list-style: none; }
-.cookbook h1 { font-size: var(--fs-head); line-height: var(--lh-tight); font-weight: var(--fw-semibold); letter-spacing: var(--track-head); overflow-wrap: anywhere; }
+.cookbook h1 { overflow-wrap: anywhere; }
 .cookbook h2 { font-size: var(--fs-title); line-height: var(--lh-tight); font-weight: var(--fw-semibold); }
 .cookbook h3 { font-size: var(--fs-body); font-weight: var(--fw-semibold); }
 /* The name of a screen takes the focus from the app, to be read out, and is no control: no ring. */
@@ -49,15 +49,7 @@ body { background: var(--ground); color: var(--ink); }
 
 /* ---------------------------------------------------------------- the dishes */
 .finders { display: grid; gap: var(--sp-3); }
-.rows, .items, .week { border-radius: var(--c-card-r, var(--r-lg)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); }
 :is(.rows, .items):empty { display: none; }
-/* It does not clip, so that a row can be seen on its way: the rows at its ends take its corners. */
-:is(.rows, .items) > li:first-child { border-start-start-radius: var(--c-card-r, var(--r-lg)); border-start-end-radius: var(--c-card-r, var(--r-lg)); }
-:is(.rows, .items) > li:last-child { border-end-start-radius: var(--c-card-r, var(--r-lg)); border-end-end-radius: var(--c-card-r, var(--r-lg)); }
-.rows :is(.mini-lr, .mini-lr-main) { border-radius: inherit; }
-.rows > * + * { border-top: var(--bw) solid var(--hair-0); }
-.rows :is(.mini-lr:not([data-actions]), .mini-lr-main) { padding-block: var(--sp-2); }
-.rows .mini-lr-title { font-weight: var(--fw-medium); }
 .rows .mini-lr-actions { gap: var(--sp-1); opacity: 1; }
 .sentinel { height: 1px; }
 
@@ -184,7 +176,6 @@ body { background: var(--ground); color: var(--ink); }
 .groups:empty { display: none; }
 .group-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 var(--sp-3); padding-bottom: var(--sp-15); font-size: var(--fs-sm); }
 .groups h2 { font-size: var(--fs-meta); letter-spacing: .01em; color: var(--muted); }
-.items > li + li { border-top: var(--bw) solid var(--hair-0); }
 .item { display: flex; align-items: center; gap: var(--sp-1); padding-inline-end: var(--sp-2); }
 .items .mini-check { flex: 1; min-width: 0; padding: var(--sp-3) 0 var(--sp-3) var(--sp-3); }
 .items .mini-check > span:last-child { flex: 1; min-width: 0; }

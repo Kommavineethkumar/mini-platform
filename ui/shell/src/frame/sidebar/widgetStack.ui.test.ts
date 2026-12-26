@@ -162,3 +162,15 @@ describe("one widget at a time", () => {
     expect(root.textContent).not.toContain("Water plants");
   });
 });
+
+it("a right press on a widget opens the options its ⋯ has, and in its own box the words keep the engine's menu", () => {
+  sidebarStack.value = false;
+  mount();
+  const card = must(root.querySelector<HTMLElement>(".sw"), "a widget");
+  const right = (el: Element) => { const ev = new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 40, clientY: 40 }); act(() => { el.dispatchEvent(ev); }); return ev; };
+  const field = document.createElement("input"); card.append(field);
+  expect(right(field).defaultPrevented).toBe(false);
+  expect(document.querySelector("[role=menu]")).toBeNull();
+  right(must(card.querySelector(".sw-title"), "its heading"));
+  expect(document.querySelector("[role=menu]")?.getAttribute("aria-label")).toBe("To-dos options");
+});

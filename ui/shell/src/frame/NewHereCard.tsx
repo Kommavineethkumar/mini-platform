@@ -24,6 +24,7 @@ import { since } from "./KickOffCard";
 import { LookOnly } from "./LookOnly";
 import { keepHomeFocus } from "./NextThingCard";
 import { useHomeTaps } from "./useHomeTaps";
+import { useHomeCard } from "./homeMoves";
 import "./newHere.css";
 
 /** `quiet`: titles are held back, because Mini is locked or the person is presenting. */
@@ -33,6 +34,7 @@ export function NewHereCard({ quiet }: { quiet: boolean }) {
   useEffect(() => { void lookIfNew(); }, [place, online]);
   const up = !!it;
   useEffect(() => { if (up) { void lookAsk(); void lookAbout(); } }, [up, place, online]);
+  useHomeCard("welcome", it?.scope.key, quiet);
   if (!it || quiet) return null;
   const { scope, started, people, words, things, first, join, past, guest } = it;
   const others = (abouts.value ?? []).some((a) => a.who !== scope.self?.id);
@@ -40,7 +42,7 @@ export function NewHereCard({ quiet }: { quiet: boolean }) {
   const start = first || join || things.length ? null : starterOffer.value;
   const open = (t: Thing) => { if (openThing(t)) focusFrontView(); };
   return (
-    <section class="new-here" aria-labelledby="new-here-title">
+    <section class="new-here" data-home-card="welcome" aria-labelledby="new-here-title">
       <h2 class="new-here-title" id="new-here-title">Welcome to {placeName(scope)}</h2>
       <p class="new-here-sub">
         {it.description || (scope.kind === "project" ? `A project in ${scope.label.workspace}` : `A workspace at ${scope.label.org ?? "your organisation"}`)}

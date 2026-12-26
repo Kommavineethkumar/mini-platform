@@ -11,6 +11,7 @@ import { countWords } from "../state/wrapUp";
 import { finished, gotFinished, lookWrap, mayWrap, notYet, openWrap, ready, wrapCame } from "../state/wrapUpStore";
 import { keepHomeFocus } from "./NextThingCard";
 import { useHomeTaps } from "./useHomeTaps";
+import { useHomeCard } from "./homeMoves";
 import "./nextThing.css";
 import "./wrapUp.css";
 
@@ -20,10 +21,11 @@ export function FinishedCard({ quiet }: { quiet: boolean }) {
   useHomeTaps(place, wrapCame);
   useEffect(() => { void lookWrap(); }, [place, online]);
   const [all, setAll] = useState(false);
+  useHomeCard("finished", it?.scope.key, quiet);
   if (!it || quiet) return null;
   const { said } = it.facts, name = placeName(it.scope), long = (said?.body.length ?? 0) > 280;
   return (
-    <section class="finished-place" aria-labelledby="finished-title">
+    <section class="finished-place" data-home-card="finished" aria-labelledby="finished-title">
       <div class="finished-top">
         <span class="finished-mark"><Icon name="flag" size={18} /></span>
         <div class="finished-head"><h2 id="finished-title">{name} is finished</h2><p>{countWords(it.facts)}</p></div>
@@ -46,9 +48,10 @@ export function FinishedCard({ quiet }: { quiet: boolean }) {
 /** Mini's guess, so it looks like the other suggestions and waits its turn. */
 export function ReadyCard({ quiet }: { quiet: boolean }) {
   const it = ready.value;
+  useHomeCard("wrap", it?.scope.key, quiet);
   if (!it || quiet) return null;
   return (
-    <section class="next-thing wrap-ready" aria-labelledby="wrap-ready-title" aria-describedby="wrap-ready-because">
+    <section class="next-thing wrap-ready" data-home-card="wrap" aria-labelledby="wrap-ready-title" aria-describedby="wrap-ready-because">
       <h2 class="next-thing-title" id="wrap-ready-title">Nothing in {placeName(it.scope)} is open any more</h2>
       <p class="next-thing-because" id="wrap-ready-because">{countWords(it.facts)} If that was all of it, tell everyone how it went.</p>
       <div class="next-thing-acts">
