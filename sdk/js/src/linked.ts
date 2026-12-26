@@ -12,12 +12,12 @@
 //   mini.shared.onOpen((key) => { const id = mineId(key); if (id) openBill(id); });
 //
 // Everything here is pure, so a worker, a view and the tests share one copy. The parsers keep only what the spec names.
-import { LINKS_APP, meansKey } from "@mini/types/linkedItem";
+import { LINKS_APP, meansKey, parsePreview, type ItemFact, type ItemState } from "@mini/types/linkedItem";
 import { parseSharedKey } from "@mini/types/sharedItem";
 import { keptLine } from "./kept";
 import { isRecord } from "./protocol";
 
-export { MINE, meansKey, mineId, mineKey } from "@mini/types/linkedItem";
+export { MINE, PREVIEW_LIMITS, meansKey, mineId, mineKey, type ItemFact, type ItemState, type ItemTone } from "@mini/types/linkedItem";
 
 export const LINKED_INTERFACE = "linked.items";
 export const LINKED_LIMITS = { keys: 100, found: 20, title: 120, kind: 24, detail: 120, query: 200 } as const;
@@ -30,6 +30,10 @@ export interface LinkedItem {
   kind: string;
   /** A few more words to tell it from another: when it is, or what it is part of. */
   detail?: string;
+  /** For the preview: how it stands, in a word or two: "Done". */
+  state?: ItemState;
+  /** For the preview: up to four plain things about it. Never an amount, an address, a code or a line of its text. */
+  facts?: ItemFact[];
 }
 /** Either the items of these keys, or the ones a few words find. */
 export type LinkedAsk = { keys: string[] } | { query: string; limit: number };
@@ -84,7 +88,7 @@ export function linkedItems(raw: unknown, items: Iterable<LinkedItem>): { items:
 export function parseLinkedItem(raw: unknown): LinkedItem | null {
   if (!isRecord(raw)) return null;
   const key = parseSharedKey(raw.key), title = keptLine(raw.title, LINKED_LIMITS.title), kind = keptLine(raw.kind, LINKED_LIMITS.kind), detail = keptLine(raw.detail, LINKED_LIMITS.detail);
-  return key && title && kind ? { key, title, kind, ...(detail ? { detail } : {}) } : null;
+  return key && title && kind ? { key, title, kind, ...(detail ? { detail } : {}), ...parsePreview(raw) } : null;
 }
 /** An app's whole answer, or null when it is not one. Each key once. Never throws. */
 export function parseLinkedAnswer(raw: unknown): LinkedItem[] | null {

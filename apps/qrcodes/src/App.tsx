@@ -1,3 +1,4 @@
+import { mineId, mineKey } from "@mini/sdk/linked";
 import { mini } from "@mini/sdk";
 import { Button, BusyButton, Dialog, ErrorNote, Field, SearchField, IconButton, KindTile, ListRow, type StackToast, ToastStack, useKeepFocus, useListMotion } from "@mini/kit";
 import { copyText } from "@mini/kit/src/copyText";
@@ -81,6 +82,13 @@ export function App() {
   const latest = useRef(onParams);
   latest.current = onParams;
   useEffect(() => { latest.current(mini.view?.params); focusForm(); return mini.on("params", (p) => latest.current(p)); }, []);
+
+  // The saved code on show can be linked to items of other apps; a link from there opens it here.
+  const linked = large?.saved ?? editing;
+  useEffect(() => { mini.shared.linkable(linked ? { key: mineKey(linked.id), title: linked.name } : null); }, [linked?.id, linked?.name]);
+  const openLatest = useRef(open);
+  openLatest.current = open;
+  useEffect(() => mini.shared.onOpen((key) => { const id = mineId(key); if (id) void openLatest.current(id); }), []);
 
   const count = rows?.length ?? 0, shown = search(rows ?? [], query);
   useListMotion(list, shown.map((r) => r.id), { view: query, ready: !!rows });

@@ -1,11 +1,12 @@
 import type { LauncherAnswer, WidgetData } from "@mini/types";
+import { type LinkedItem, linkedItems, mineKey, whoAsksLinked } from "@mini/sdk/linked";
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import { isStill, leftAs } from "@mini/sdk/undo";
 import { addDays, dateText, isDay, localDay, yearOf } from "./days";
 import { findScreen, goalWidget, placeKey, underwayWidget } from "./glances";
 import { GOAL_KINDS, type GoalKind, goalName, type Goals, type GoalStand, goalWords, readGoals, standsOf, withGoals } from "./goals";
 import type { Given } from "./listFile";
-import { asWritten, compareRows, listsOf, type OwnList, pickOne, type Row, rowOf, search, STATE_WORD, summaryText, type Wanted, type Year, yearsOf } from "./rows";
+import { asWritten, compareRows, KIND_WORD, listsOf, type OwnList, pickOne, type Row, rowOf, search, STATE_WORD, summaryText, type Wanted, type Year, yearsOf } from "./rows";
 import {
   asGiven, fieldsBack, findByName, fold, KINDS, LIST_MAX, listNames, type Length, type Move, moveTo, newTitle, nextOne, notOut, problem, quoted, readTitle, Shelf, type State, STATES, type Title, type TitleFields, TITLES_MAX, type Verdict, withFields,
 } from "./title";
@@ -52,6 +53,7 @@ export type Actions = {
   "watchread.thoughts.delete.v1": { input: { id: string; thought: string }; output: { undo: Undo } };
   "watchread.widget.goal.v1": { input: Record<string, never>; output: WidgetData };
   "watchread.widget.underway.v1": { input: Record<string, never>; output: WidgetData };
+  "watchread.linked.items.v1": { input: { keys?: string[]; query?: string; limit?: number }; output: { items: LinkedItem[] } };
   "watchread.launcher.find.v1": { input: { query?: string; filter?: string }; output: LauncherAnswer };
 };
 
@@ -414,6 +416,16 @@ export default defineWorker<Actions>({
     return underwayWidget([], idea && rowOf(idea, day), waiting.length > 0 || (await keysAt(ctx, AT.finished)).length > 0);
   },
 
+  // What it is, who made it and how far the person is, never their notes, their verdict or who told them of it.
+  async "watchread.linked.items.v1"(input, ctx) {
+    whoAsksLinked(ctx.actor, ctx.task);
+    const day = today();
+    return linkedItems(input, (await readAll(ctx)).map((t) => rowOf(t, day)).sort(compareRows).map((r) => ({
+      key: mineKey(r.id), title: r.name, kind: KIND_WORD[r.kind].one, ...(r.by || r.year ? { detail: r.by ? `By ${r.by}` : String(r.year) } : {}),
+      state: { label: r.soon ? "Not out yet" : STATE_WORD[r.state], tone: r.state === "finished" ? "ok" as const : r.state === "underway" ? "progress" as const : "neutral" as const },
+      facts: [...(r.at ? [{ label: "You are at", value: r.at }] : []), ...(r.where ? [{ label: "Where", value: r.where }] : []), ...(r.by && r.year ? [{ label: "Year", value: String(r.year) }] : [])],
+    })));
+  },
   async "watchread.launcher.find.v1"(input, ctx) {
     const day = today();
     return findScreen((await readAll(ctx)).map((t) => rowOf(t, day)), String(input?.query ?? ""), KINDS.find((k) => k === input?.filter), day);

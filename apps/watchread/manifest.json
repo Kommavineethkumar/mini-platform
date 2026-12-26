@@ -40,6 +40,12 @@
       "view": "main"
     }
   ],
+  "provides": [
+    {
+      "id": "linked.items",
+      "version": "1.0.0"
+    }
+  ],
   "launcher": {
     "search": {
       "action": "watchread.launcher.find.v1"
@@ -3122,6 +3128,117 @@
       },
       "output": {
         "type": "object"
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "watchread.linked.items.v1",
+      "title": "Name titles for a link",
+      "description": "For links between items of different apps: what the titles with these keys are called, or which ones a few words find, with how far the person is. Never their notes, their verdict or who told them of it. Only Mini's own linking asks this. To find out more, use watchread.list.v1.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "keys": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "type": "string",
+              "maxLength": 120
+            },
+            "description": "The items to name, by their keys. One that is gone, or that the caller may not see, is left out of the answer."
+          },
+          "query": {
+            "type": "string",
+            "maxLength": 200,
+            "description": "In place of keys: words of the item's name."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 20,
+            "description": "With query: the most to answer. 8 when left out."
+          },
+          "unattended": {
+            "type": "boolean",
+            "description": "Filled in by the Agent for a run that nobody is in. Leave it out."
+          }
+        },
+        "additionalProperties": false
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "kind": {
+                  "type": "string"
+                },
+                "detail": {
+                  "type": "string"
+                },
+                "state": {
+                  "type": "object",
+                  "description": "How it stands, in a word or two.",
+                  "properties": {
+                    "label": {
+                      "type": "string"
+                    },
+                    "tone": {
+                      "type": "string",
+                      "enum": [
+                        "neutral",
+                        "ok",
+                        "progress",
+                        "warn"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "label"
+                  ]
+                },
+                "facts": {
+                  "type": "array",
+                  "maxItems": 4,
+                  "description": "A few plain things about it, for its preview.",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "label": {
+                        "type": "string"
+                      },
+                      "value": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "label",
+                      "value"
+                    ]
+                  }
+                }
+              },
+              "required": [
+                "key",
+                "title",
+                "kind"
+              ]
+            }
+          }
+        },
+        "required": [
+          "items"
+        ]
       },
       "sideEffect": "none",
       "handler": "worker"

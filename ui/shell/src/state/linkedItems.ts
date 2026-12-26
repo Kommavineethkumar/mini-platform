@@ -55,10 +55,21 @@ export async function loadLinked(v: Linkable): Promise<void> {
   states.value = new Map([...states.peek(), [ref, next] as const].filter(([k]) => keep.has(k)));
 }
 
+export interface FoundItems { rows: LinkedRow[]; /** Apps that did not answer, by name: more may be there. */ silent: string[] }
 /** Items by a word or two of their names, without the item itself and what it is linked to already. */
-export async function findToLink(v: Linkable, query: string): Promise<LinkedRow[]> {
+export async function findToLink(v: Linkable, query: string): Promise<FoundItems> {
   const have = new Set([`${v.appId} ${v.key}`, ...(linkedOf(v)?.rows ?? []).map((r) => `${r.app} ${r.key}`)]);
-  return parseLinkedRows((await call(ITEMS_FIND, { query, limit: 12 }, v.context)).items).filter((r) => r.there && !have.has(`${r.app} ${r.key}`));
+  const said = await call(ITEMS_FIND, { query, limit: 24 }, v.context);
+  return {
+    rows: parseLinkedRows(said.items).filter((r) => r.there && !have.has(`${r.app} ${r.key}`)),
+    silent: Array.isArray(said.notAsked) ? said.notAsked.filter((n): n is string => typeof n === "string" && !!n).slice(0, 30) : [],
+  };
+}
+const SMALL = new Set("about after before with from this that your their have will into over the and for".split(" "));
+/** The word of an item's name that others about the same thing most likely have too: the longest one with a meaning of its own. */
+export function wordToTry(title: string): string | null {
+  const words = (title.match(/[\p{L}\p{M}\p{N}]+/gu) ?? []).filter((w) => [...w].length >= 4 && !/^\p{N}+$/u.test(w) && !SMALL.has(w.toLowerCase()));
+  return words.reduce<string | null>((best, w) => (best && best.length >= w.length ? best : w), null);
 }
 
 type Undo = { action?: unknown; input?: unknown } | undefined;
@@ -97,13 +108,24 @@ export const openLinked = (v: Linkable, row: LinkedRow): boolean => !!row.key &&
 
 /** The item whose linked items are on show, in the sheet at the window's edge (frame/LinkedItems.tsx). */
 export const linkedSheet = signal<Linkable | null>(null);
-export function openLinkedSheet(v: Linkable): void { linkedSheet.value = v; void loadLinked(v); }
+/** Whether the sheet opens on the search. */
+export const linkedAdding = signal(false);
+/** `add`: go straight to the search for one more. */
+export function openLinkedSheet(v: Linkable, add = false): void { linkedAdding.value = add; linkedSheet.value = v; void loadLinked(v); }
 export const closeLinkedSheet = (): void => { linkedSheet.value = null; };
 
 /** An agent, another window or this one linked something, or took a link away. */
 export function linksChanged(ev: MiniEvent): boolean {
   const a = ev.type === "activity.appended" ? (ev as { activity?: { kind?: unknown; action?: unknown } }).activity : undefined;
   return a?.kind === "action.invoke" && (a.action === ITEMS_LINK || a.action === ITEMS_UNLINK);
+}
+
+/** Something was done in the app of an item that the sheet lists: it may have a new name now, or be gone. */
+function itemMayHaveChanged(ev: MiniEvent): boolean {
+  const v = linkedSheet.peek(), a = ev.type === "activity.appended" ? (ev as { activity?: { kind?: unknown; action?: unknown } }).activity : undefined;
+  if (!v || a?.kind !== "action.invoke" || typeof a.action !== "string" || a.action.startsWith("platform.") || a.action.endsWith(".linked.items.v1")) return false;
+  const ns = a.action.split(".")[0];
+  return (untracked(() => linkedOf(v))?.rows ?? []).some((r) => r.app.endsWith(`.${ns}`));
 }
 
 let wired = false;
@@ -116,11 +138,15 @@ export function wireLinkedItems(): void {
     const shown = [...said.value.values()];
     untracked(() => { for (const v of shown) if (!states.peek().has(refOf(v)) && !reading.has(refOf(v))) void loadLinked(v); });
   });
-  let soon: ReturnType<typeof setTimeout> | undefined;
+  let soon: ReturnType<typeof setTimeout> | undefined, renamed: ReturnType<typeof setTimeout> | undefined;
   eventTaps.add((ev) => {
+    if (itemMayHaveChanged(ev)) {
+      clearTimeout(renamed);
+      renamed = setTimeout(() => { const v = linkedSheet.peek(); if (v) void loadLinked(v); }, 600);
+    }
     if (!linksChanged(ev)) return;
     clearTimeout(soon);
     soon = setTimeout(() => { for (const v of new Map([...said.peek().values(), ...(linkedSheet.peek() ? [linkedSheet.peek() as Linkable] : [])].map((x) => [refOf(x), x])).values()) void loadLinked(v); }, 150);
   });
 }
-export function resetLinkedForTests(): void { said.value = new Map(); states.value = new Map(); reading.clear(); linkedSheet.value = null; }
+export function resetLinkedForTests(): void { said.value = new Map(); states.value = new Map(); reading.clear(); linkedSheet.value = null; linkedAdding.value = false; }

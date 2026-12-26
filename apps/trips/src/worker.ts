@@ -33,6 +33,8 @@ import { addTrip, change, deleteTrip, newId, readGone, readIn, readLists, readOn
 /** How to take a change back: one of these actions with its input (CONTRACT, "Undo from the bar"). The view's toast runs it too. */
 export interface Undo { action: string; input: Record<string, unknown>; title: string }
 /** Which trip: its id or its name. Left out: the one that is on, else the next one. */
+/** How a trip stands, for a link's preview. */
+const TRIP_STATE = { now: { label: "On now", tone: "ok" }, ahead: { label: "Ahead", tone: "progress" }, open: { label: "No dates yet" }, past: { label: "Over" } } as const;
 interface Which { trip?: string }
 export type BookingOut = Omit<Booking, "by" | "keeper" | "mine" | "who" | "taker" | "for" | "seats"> & {
   when: string; over: boolean; hasCode: boolean;
@@ -546,7 +548,8 @@ export default defineWorker<Actions>({
     whoAsksLinked(ctx.actor, ctx.task);
     const day = today(), rows = (await readSeen(ctx)).map((t) => rowOf(t, day)).sort(compareTrips);
     // Asked by keys, a trip of the person's own that they share here answers to the team's key too: "Copy link" gives that one.
-    return linkedItems(input, rows.flatMap((r) => (input?.keys && r.shared?.mine ? [linkKey(r), r.id] : [linkKey(r)]).map((key) => ({ key, title: r.name, kind: "Trip", detail: r.dates ?? r.when }))));
+    return linkedItems(input, rows.flatMap((r) => (input?.keys && r.shared?.mine ? [linkKey(r), r.id] : [linkKey(r)]).map((key) => ({ key, title: r.name, kind: "Trip", detail: r.dates ?? r.when,
+      state: TRIP_STATE[r.status], facts: [...(r.dates ? [{ label: "When", value: r.when }] : []), ...(r.places ? [{ label: "Where", value: r.places }] : [])] }))));
   },
 
   async "trips.remind.v1"(_input, ctx) {
