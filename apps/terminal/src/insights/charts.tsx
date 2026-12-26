@@ -41,6 +41,7 @@ export function BarChart({ title, bars, ticks, rest, onPress }: { title: string;
   );
 }
 
+const KINDS = [{ kind: "ok", cls: "ins-good", word: "Worked" }, { kind: "failed", cls: "ins-bad", word: "Failed" }, { kind: "stopped", cls: "ins-off", word: "Stopped" }] as const;
 export interface RunBar { key: string; says: string; ms: number; kind: "ok" | "failed" | "stopped" }
 /** The time of each run, oldest first. The list under it has the same runs in words, so this is one picture to a screen reader. */
 export function RunChart({ label, bars, usual, rest }: { label: string; bars: readonly RunBar[]; /** What is usual, as a line across. */ usual: number | null; rest: string }) {
@@ -51,11 +52,12 @@ export function RunChart({ label, bars, usual, rest }: { label: string; bars: re
       <div class="ins-chart-h"><h3>Time of each run</h3><span class="ins-look" aria-hidden="true">{look ? look.says : rest}</span></div>
       <div class="ins-plot" role="img" aria-label={label} onPointerLeave={() => setSeen(null)}>
         <div class="ins-bars ins-runs">
-          {bars.map((b) => <span key={b.key} class="ins-bar" onPointerEnter={() => setSeen(b.key)}><span class="ins-col" style={{ "--ins-h": Math.max(0.03, b.ms / top) }}><span class={b.kind === "failed" ? "ins-bad" : b.kind === "stopped" ? "ins-off" : "ins-good"} style={{ flexGrow: 1 }} /></span></span>)}
+          {bars.map((b) => <span key={b.key} class="ins-bar" onPointerEnter={() => setSeen(b.key)}><span class="ins-col" style={{ "--ins-h": Math.max(0.03, b.ms / top) }}><span class={KINDS.find((k) => k.kind === b.kind)?.cls} style={{ flexGrow: 1 }} /></span></span>)}
           {usual !== null && <span class="ins-usual" style={{ "--ins-h": usual / top }} />}
         </div>
       </div>
       <div class="ins-ticks" aria-hidden="true"><span>Oldest</span><span>Newest</span></div>
+      {bars.some((b) => b.kind !== "ok") && <p class="ins-key" aria-hidden="true">{KINDS.map(({ kind, cls, word }) => bars.some((b) => b.kind === kind) && <span key={kind}><i class={cls} />{word}</span>)}</p>}
     </div>
   );
 }

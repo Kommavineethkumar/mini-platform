@@ -65,12 +65,12 @@ export function InsightsDialog({ app }: { app: InsightsApp }) {
   useEffect(() => { if (open !== null && !openedCommand) setOpen(null); }, [open, openedCommand]);
 
   const said = app.gone && (
-    <div class="ins-said" role="status" data-ins-said><span>{app.gone.command === null ? `Cleared ${plural(app.gone.runs.length, "run")}. Command history has a list of its own and is still there.` : "Removed one command from these insights"}</span>
+    <div class="ins-said" role="status" data-ins-said><span>{app.gone.command === null ? `Cleared ${plural(app.gone.runs.length, "run")}. Command history is a separate list and stays.` : "Removed one command from these insights"}</span>
       <Button size="sm" icon="undo" label={app.gone.command === null ? "Undo clearing the record" : "Undo removing the command"} onClick={() => { app.undo(); body.current?.closest<HTMLElement>("[role=dialog]")?.focus(); }}>Undo</Button></div>
   );
 
   const rows = ((): Row[] => {
-    const about = (c: Command, first: string) => [first, `last ${agoInline(c.last, now)}${nameOf(c.folder) ? ` in ${nameOf(c.folder)}` : ""}`].filter(Boolean).join(" · ");
+    const about = (c: Command, first: string) => [first, `last ran ${agoInline(c.last, now)}${nameOf(c.folder) ? ` in ${nameOf(c.folder)}` : ""}`].filter(Boolean).join(" · ");
     if (list === "grown") {
       const top = Math.max(1, ...seen.slower.map((g) => g.lately));
       return seen.slower.map((g) => ({ key: `${g.command} ${g.folder}`, command: g.command, value: took(g.lately), more: [`was ${took(g.before)}`, nameOf(g.folder), `${plural(g.runs, "run")} compared`].filter(Boolean).join(" · "), part: g.lately / top }));
@@ -94,7 +94,7 @@ export function InsightsDialog({ app }: { app: InsightsApp }) {
       footer={openedCommand ? <DetailActions app={app} c={openedCommand} /> : <>
         {!nothingYet && <Button icon="trash" onClick={() => app.drop(null)}>Clear the record</Button>}
         <span class="ins-gap" />
-        <Button kind={nothingYet && !(app.keeps && app.hears) ? "" : "primary"} onClick={app.close}>Done</Button>
+        <Button kind={nothingHere || (nothingYet && !(app.keeps && app.hears)) ? "" : "primary"} onClick={app.close}>Done</Button>
       </>}>
       <div class="ins-body" ref={body}>
         {!openedCommand && said}
@@ -148,7 +148,7 @@ export function InsightsDialog({ app }: { app: InsightsApp }) {
                   {rows.length > ROWS && <Button kind="ghost" size="sm" expanded={all} onClick={() => setAll(!all)}>{all ? "Show fewer" : `Show all ${rows.length}`}</Button>}
                 </section>
               </>}
-            <p class="ins-small">{app.keeps ? `Kept for up to ${KEEP_DAYS} days. ` : ""}Not counted: lines that look like they hold a password or key, lines that start with a space, and the time of programs you stay in, such as an editor.</p>
+            <p class="ins-small">{app.keeps ? `Kept for up to ${KEEP_DAYS} days. ` : ""}Not counted: lines that look like they hold a password or key, lines that start with a space, and the time of commands you stopped and programs you stay in, such as an editor.</p>
           </>}
       </div>
     </Dialog>

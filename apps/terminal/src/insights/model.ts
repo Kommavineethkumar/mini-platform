@@ -28,8 +28,8 @@ const STAY = /^(?:(?:\w+=\S*|sudo|time|command|exec)\s+)*(?:\S*\/)?(?:vim?|nvim|
 /** ... but one of those with a file or a script to run is a command like any other. */
 const RUNS_A_FILE = /(?:^|\s)(?:\S*\/)?(?:bash|zsh|fish|sh|python3?|node)\s+(?!-i\b)\S/;
 export const staysOpen = (command: string): boolean => STAY.test(command) && !RUNS_A_FILE.test(command);
-/** How long it took, when that says something about the command: it ended by itself, and it is not a program one stays in. */
-const timeOf = (r: Run): number | null => (r.ms === null || outcome(r) === "stopped" || staysOpen(r.command) ? null : r.ms);
+/** How long it took, when that says something about the command: it ended by itself (a server is stopped after hours), and it is not a program one stays in. */
+export const timeOf = (r: Run): number | null => (r.ms === null || outcome(r) === "stopped" || staysOpen(r.command) ? null : r.ms);
 
 // ------------------------------------------------------------------ which runs
 
@@ -62,7 +62,7 @@ export function totals(runs: readonly Run[]): Totals {
   const t: Totals = { count: runs.length, failed: 0, ms: 0, timed: 0 };
   for (const r of runs) {
     if (outcome(r) === "failed") t.failed++;
-    const ms = staysOpen(r.command) ? null : r.ms;
+    const ms = timeOf(r);
     if (ms !== null) { t.ms += ms; t.timed++; }
   }
   return t;

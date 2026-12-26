@@ -76,7 +76,7 @@ describe("what it says", () => {
     expect([0, 1, 130, null].map((exit) => outcome({ exit }))).toEqual(["ok", "failed", "stopped", "stopped"]);
     for (const c of ["vim a.ts", "sudo less /var/log/x", "ssh ana@host", "/usr/bin/top", "python3", "claude"]) expect(staysOpen(c), c).toBe(true);
     for (const c of ["python3 build.py", "node tools/x.mjs", "bash run.sh", "npm test", "viminfo", "manage.py", "topgrade"]) expect(staysOpen(c), c).toBe(false);
-    expect(totals([run("npm test", { exit: 1 }), run("vim a", { ms: 9e6 }), run("ls", { ms: null })])).toEqual({ count: 3, failed: 1, ms: 1000, timed: 1 });
+    expect(totals([run("npm test", { exit: 1 }), run("vim a", { ms: 9e6 }), run("npm run dev", { ms: 9e6, exit: 130 }), run("ls", { ms: null })])).toEqual({ count: 4, failed: 1, ms: 1000, timed: 1 });
   });
   it("filters by period, folder, result, day and hour", () => {
     const runs = [run("a"), run("b", { folder: "/w/api", exit: 2 }), run("c", { at: NOW - 10 * DAY }), run("d", { at: NOW - 40 * DAY })];

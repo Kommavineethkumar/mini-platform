@@ -72,7 +72,7 @@
 .ins-back { display: flex; justify-content: space-between; gap: var(--sp-2); margin-inline: calc(-1 * var(--sp-2)); }
 .ins-cmd { margin: 0; padding: var(--sp-3) var(--sp-4); border-radius: var(--r-lg); background: var(--fill2); font-family: var(--mono); font-size: var(--fs-body); line-height: var(--lh); white-space: pre-wrap; overflow-wrap: anywhere; }
 .ins-past { width: 100%; }
-.ins-past li { display: grid; grid-template-columns: calc(var(--sp-12) * 2) minmax(0, 1fr) minmax(0, 1fr) auto; align-items: center; gap: var(--sp-3); min-height: var(--hit); padding: var(--sp-1) 0; border-block-start: var(--bw) solid var(--hair); font-size: var(--fs-sm); }
+.ins-past li { display: grid; grid-template-columns: calc(var(--sp-12) * 2) minmax(0, 1fr) minmax(0, 1fr) calc(var(--sp-12) * 2.5); align-items: center; gap: var(--sp-3); min-height: var(--hit); padding: var(--sp-1) 0; border-block-start: var(--bw) solid var(--hair); font-size: var(--fs-sm); }
 .ins-past li:first-child { border-block-start: 0; }
 .ins-was, .ins-saved { display: inline-flex; align-items: center; gap: var(--sp-15); }
 .ins-was svg { flex: none; color: var(--muted); }
@@ -93,6 +93,8 @@
   .ins-charts { grid-template-columns: minmax(0, 1fr); row-gap: var(--sp-4); }
   .ins-selects { flex-basis: 100%; }
   .ins-note { flex-wrap: wrap; }
+  .ins-note > span { flex-basis: calc(100% - var(--sp-8)); }
+  .ins-note > .btn { margin-inline-start: auto; }
   .ins-past li { grid-template-columns: calc(var(--sp-12) * 1.6) minmax(0, 1fr) auto; }
   .ins-in { display: none; }
 }
