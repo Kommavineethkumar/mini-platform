@@ -2,8 +2,9 @@
 // screen the list stands open with a way to begin. Order is changed by the handle of a row: dragged, or with the up and down keys on it.
 import { useEffect, useRef, useState, useLayoutEffect } from "preact/hooks";
 import { ago, Button, Icon, IconButton, LinkButton, TextArea, useListMotion, personActed, SETTLE_SM, settle, useMakesRoom } from "@mini/kit";
-import { appLabel, readPasted } from "../core/readAloud";
+import { appLabel, isOnlyAddress, ONLY_ADDRESS, readPasted } from "../core/readAloud";
 import { KEPT_DAYS, type NextUp } from "../core/readKept";
+import { isGo } from "./goKey";
 import type { Reader } from "./useReader";
 
 const minutes = (n: number) => `${n} min`;
@@ -17,7 +18,8 @@ export function UpNext({ reader, start = false, adding = false, onAdding }: { re
   const shown = !inReader || open;
   useEffect(() => { if (adding) box.current?.querySelector("textarea")?.focus(); }, [adding]);
   // The list and the box to add a text come in under what is there; when there was nothing yet, the whole part does.
-  const any = next.length > 0 || adding || !!note, had = useRef(any);
+  const gone = reader.gone?.list === "next" ? reader.gone : null, [wrong, setWrong] = useState("");
+  const any = next.length > 0 || adding || !!note || !!gone, had = useRef(any);
   useMakesRoom(box, `${inReader && open ? "list" : ""}${adding ? "add" : ""}`, adding ? ":scope > .un-add" : ":scope > .un-list");
   useLayoutEffect(() => {
     if (any && !had.current && box.current && personActed()) settle(box.current, SETTLE_SM);
@@ -29,8 +31,8 @@ export function UpNext({ reader, start = false, adding = false, onAdding }: { re
   if (!any) return spoken;
   // Cancel, Add and the last row's Remove go with their own press: the keyboard goes to the text that is open, or to the box for one.
   const onward = () => { const page = box.current?.closest(".vbody"); (page?.querySelector<HTMLElement>(".rd-play:not(:disabled)") ?? page?.querySelector<HTMLElement>(".rd-text, .vcard textarea, .vcard button"))?.focus({ preventScroll: true }); };
-  const stop = () => { if (box.current?.querySelector(".un-add")?.contains(document.activeElement)) onward(); onAdding?.(false); setText(""); };
-  const add = () => { const what = readPasted(text); if (!what) return; stop(); void reader.add(what); };
+  const stop = () => { if (box.current?.querySelector(".un-add")?.contains(document.activeElement)) onward(); onAdding?.(false); setText(""); setWrong(""); };
+  const add = () => { if (isOnlyAddress(text)) { setWrong(ONLY_ADDRESS); return; } const what = readPasted(text); if (!what) return; stop(); void reader.add(what); };
   const min = next.reduce((n, x) => n + x.min, 0);
   return <>
     <section ref={box} class="un" aria-label="Up next">
@@ -39,14 +41,15 @@ export function UpNext({ reader, start = false, adding = false, onAdding }: { re
           <span class="un-next">{open ? <>Up next<span class="num"> · {minutes(min)}</span></> : <>Next: <b title={next[0].title}>{next[0].title}</b></>}</span>
           <Button size="sm" kind="ghost" icon={open ? "down" : "up"} expanded={open} onClick={() => setOpen(!open)}>{open ? "Hide the list" : next.length === 1 ? "Show" : `Show all ${next.length}`}</Button>
         </div>
-      ) : (
+      ) : next.length > 0 && (
         <div class="hist-head"><h3 class="cap">Up next<span class="faint num"> · {next.length === 1 ? "1 text" : `${next.length} texts`}, {minutes(min)}</span></h3>{start && <LinkButton onClick={() => void reader.readNow(next[0].id)}>Read them</LinkButton>}</div>
       )}
       {shown && next.length > 0 && <NextList reader={reader} next={next} onSaid={setSaid} onEmpty={onward} />}
       {!inReader && next.length > 0 && <p class="sub read-note">One after another, then gone from here. A text waits on this device for {KEPT_DAYS} days at most.</p>}
+      {gone && <p class="un-said sub mini-settle-sm"><span class="un-gone"><span class="ell" title={gone.title}>Removed “{gone.title}”.</span></span><LinkButton size="inline" onClick={() => { void reader.putBack(); setSaid("It is back in the list."); onward(); }}>Undo</LinkButton></p>}
       {adding && (
-        <form class="un-add" onSubmit={(e) => { e.preventDefault(); add(); }} onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); stop(); } }}>
-          <TextArea ariaLabel="Text to read next" rows={3} value={text} onInput={setText} placeholder="Paste or type a text" />
+        <form class="un-add" onSubmit={(e) => { e.preventDefault(); add(); }} onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); stop(); } else if (isGo(e)) { e.preventDefault(); add(); } }}>
+          <TextArea ariaLabel="Text to read next" rows={3} value={text} onInput={(t) => { setText(t); setWrong(""); }} placeholder="Paste or type a text" error={wrong} />
           <div class="btns"><Button size="sm" type="submit" disabled={!text.trim()}>Add to up next</Button><Button size="sm" kind="ghost" onClick={stop}>Cancel</Button></div>
         </form>
       )}

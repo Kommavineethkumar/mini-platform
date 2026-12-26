@@ -32,7 +32,7 @@ export interface UndoMove {
   expires: number;
 }
 
-/** A due date moved on the timeline or in a task's menu, or taken away there. */
+/** A due date moved on the timeline, in the week or in a task's menu, or taken away there. */
 export interface UndoDue { kind: "due"; id: string; title: string; from: string | null; to: string | null; expires: number }
 /** A task renamed on its card (RenameCard.tsx). `title` is the new name. */
 export interface UndoTitle { kind: "title"; id: string; title: string; from: string; expires: number }
