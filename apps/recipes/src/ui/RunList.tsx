@@ -344,7 +344,7 @@ export function RunListFooter({ list, disabled }: { list: RunListApi; disabled: 
       <div style={{ flex: "none" }}>{given.onOther && <Button key="other" kind="ghost" icon="left" disabled={preview.running} onClick={given.onOther}>Other recipes</Button>}</div>
       <div>
         {preview.on && <Button key="preview" icon={preview.running ? "stop" : "eye"} disabled={!preview.running && (disabled || !ticked.length)} title={preview.running ? "Stop the preview" : "See what a run would do for each. It only reads, and changes nothing"}
-          onClick={preview.running ? preview.stop : list.startPreview}>{preview.running ? "Stop" : "Preview"}</Button>}
+          onClick={preview.running ? preview.stop : list.startPreview}>{preview.running ? "Stop" : "Test run"}</Button>}
         <Button key="start" kind="primary" icon="play" disabled={disabled || !ticked.length || preview.running} onClick={list.start}>{ticked.length ? `Run on ${thingsWords(ticked)}` : "Run"}</Button>
       </div>
     </div>;

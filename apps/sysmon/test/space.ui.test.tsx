@@ -67,6 +67,19 @@ describe("the space map", () => {
     expect(actions.openPage).toHaveBeenCalledOnce();
   });
 
+  it("tells what a pressed part is, and the end of a count that was asked for", async () => {
+    const disk = kindsDisk(), { live } = await openMap(disk);
+    const told = () => q("main > [role=status]")?.textContent;
+    await press(q(".sp-tile[data-id=engines]"));
+    expect(told()).toContain("Browsers you downloaded");
+    expect(q(".sp-row[data-id=caches]")?.getAttribute("aria-label")).toBe(q(".sp-tile[data-id=caches]")?.getAttribute("aria-label"));
+    const real = live.refreshDisk.bind(live);
+    live.refreshDisk = async () => { disk.scannedAt = (disk.scannedAt ?? 0) + 1000; await real(); };
+    await press(button("Count again"));
+    await tick();
+    expect(told()).toMatch(/^Counted\. Mini uses .* GB\.$/);
+  });
+
   it("clears only what stays ticked, only after the button, and tells what two counts say", async () => {
     const before = kindsDisk({ scannedAt: 1_700_000_000_000 });
     const after = { ...before, scannedAt: 1_700_000_005_000, totalBytes: before.totalBytes - 100 * 1024 ** 2, categories: before.categories.map((c) => c.id === "caches" ? { ...c, bytes: 300 * 1024 ** 2, clearableBytes: 280 * 1024 ** 2, parts: c.parts?.slice(0, 1) } : c) };

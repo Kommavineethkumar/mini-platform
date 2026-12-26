@@ -99,6 +99,8 @@ import { askedWith, formOfKey, type RequestForm } from "./forms";
 import type { RequestFormsProps } from "./RequestForms";
 import { CameInButton, RequestBy, RequestChip, RequestMark, useRequestMarks } from "./requestMarks";
 import { useForms } from "./useForms";
+import { CardCover, CardCoverWords, CoverBy } from "./CardCover";
+import { useCoverUi } from "./CoverPicker";
 import { FollowBy, FollowChip, FollowMark, FollowTask, useFollows } from "./useFollows";
 import { hearing, type Heard } from "./follows";
 import { RoomCount, RoomPanel, useColumnRoom } from "./ColumnLimit";
@@ -1159,6 +1161,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
   const isGone = (id: string) => api.task(id).then(() => false, async (e: { code?: unknown; status?: unknown }) =>
     (e?.code === "not_found" || e?.status === 404) && !(can.restore && (await api.goneTasks?.())?.some((t) => t.id === id)));
   const follows = useFollows({ on: !personal && !!data, ctx, meId, tasks, people, board: data?.board, isGone, canWrite: can.write });
+  const covers = useCoverUi({ on: !!data, ctx, personal, canWrite: can.write, tasks, isGone, look });
   hear.current = follows.hear;
   const forms = useForms({ on: !personal && !!data, ctx, meId, canWrite: can.write, tasks, isGone }), asked = useRequestMarks(tasks, forms.requests, columns, doneColumn);
   const later = useAskedLater({ store: prefs, key: `teamboard.asked.${bare(ctx.account)}.${bare(ctx.project) || "workspace"}`, sentAs: (id) => kept?.sentAs(id), ready: forms.mayAsk && follows.open,
@@ -1735,6 +1738,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
         return;
       }
       addCard(made);
+      covers.copy(t.id, made.id);
       void sync(true);
       if (made.milestoneId) void reloadMilestones();
       mini.ui.toast(copyNote(t, copy));
@@ -2118,6 +2122,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
     if (!now || quickAddFlight.current) return;
     const copy = copyOf(t, copyFrom(now, today)), made = await write(() => makeOne(copy));
     if (!made || liveBoardApi.current !== api) return;
+    covers.copy(t.id, made.id);
     madeNow.current.push(made);
     listAdded(1, made.column);
     if (made.milestoneId) void reloadMilestones();
@@ -2828,7 +2833,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
       {/* Nothing matches: say so once, above the columns. */}
       {(view === "board" || view === "week") && nothingMatches && noMatches}
       {view === "board" && lanes && rowBy && (!nothingMatches || adding !== null) && (
-        <OpenBy.Provider value={openBy}><RenameBy.Provider value={renaming}><LookNow.Provider value={lookNow}>
+        <OpenBy.Provider value={openBy}><RenameBy.Provider value={renaming}><LookNow.Provider value={lookNow}><CoverBy.Provider value={covers.by}>
           <div class="ln-look" data-size={look.size}>
           <LaneBoard root={colsRef} onScroll={colsCue} by={rowBy} lanes={lanes} columns={columns} doneColumn={doneColumn} today={today} view={shownBy} filtered={filtering} nothingMatches={nothingMatches} bring={openId ?? bring.current}
             folded={foldedLanes} onFold={(l) => { if (addLane === l.key && adding !== null && keepsDraft()) return; keepFolded(toggleFold(folded, foldKey(rowBy.id, l.key))); }}
@@ -2842,11 +2847,11 @@ export function Board({ ctx }: { ctx: Ctx }) {
             canWrite={can.write} mayAdd={(c) => c !== reviewWorkflow?.doneColumn} adding={addingTo !== null ? { column: addingTo, lane: addLane } : null} onAdd={(c, l) => startAdding(c, l)}
             form={(c, l) => <QuickAdd already={already} line={line} draftProbe={quickAddDraft} left={quickAddLeft} column={l ? `${c.name}, ${l.label}` : c.name} defs={requiredDefs.filter((d) => !l || d.id !== rowBy.id)} people={people} agents={allAgents} meId={meId} onSubmit={(t, v, d, said) => quickAdd(c.id, t, v, d, said)} onLines={(ls, v) => quickAddLines(c.id, ls, v)} onClose={() => { setAdding(null); setAddLane(null); }} />} />
           </div>
-        </LookNow.Provider></RenameBy.Provider></OpenBy.Provider>
+        </CoverBy.Provider></LookNow.Provider></RenameBy.Provider></OpenBy.Provider>
       )}
       {view === "board" && !lanes && (
         <div ref={colsRef} class="tb-cols" data-size={look.size} role="list" aria-label="Board columns" data-mini-region="columns" data-mini-region-label="Board columns" onScroll={colsCue} onDragOver={overBoard} onDragEnter={overBoard} onDrop={(e) => { const at = dragRef.current ? columnAt(e.clientX, e.clientY) : null; if (at) dropOn(e, at.id); }}>
-          <OpenBy.Provider value={openBy}><RenameBy.Provider value={renaming}><LookNow.Provider value={lookNow}>
+          <OpenBy.Provider value={openBy}><RenameBy.Provider value={renaming}><LookNow.Provider value={lookNow}><CoverBy.Provider value={covers.by}>
           {columns.map((c) => (
             <ColumnView key={c.id} already={already} line={line} draftProbe={quickAddDraft} left={quickAddLeft} column={c} completed={c.id === doneColumn} bring={openId ?? bring.current} older={c.id === doneColumn ? older : 0} olderOpen={olderOpen} onOlder={() => setOlderOpen((o) => !o)} tasks={groups[c.id] ?? []} total={(totalByColumn[c.id] ?? []).length} alsoOn={surface.alsoOn} linkedCount={linkedCount} cameFrom={cameFrom} quietDays={quiet.days} since={sinceOnly} several={several}
               onTalk={canTalk && c.id !== doneColumn && groups[c.id]?.length ? () => void talkInSession(c.name, groups[c.id] ?? [], say) : undefined}
@@ -2856,7 +2861,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
               canWrite={can.write} allowAdd={c.id !== reviewWorkflow?.doneColumn} adding={addingTo === c.id} onAdd={() => startAdding(c.id)} onCloseAdd={() => setAdding(null)} onQuickAdd={(t, v, d, said) => quickAdd(c.id, t, v, d, said)} onQuickLines={(l, v) => quickAddLines(c.id, l, v)}
               onOpen={(t) => setOpenId(t.id)} onMenu={cardMenu.openAt} onRun={onRun} onDragStart={startDrag} onDragEnd={endDrag} onDragOver={(e) => overColumn(e, c.id)} onDrop={(e) => dropOn(e, c.id)} onKey={onKeyMove} />
           ))}
-          </LookNow.Provider></RenameBy.Provider></OpenBy.Provider>
+          </CoverBy.Provider></LookNow.Provider></RenameBy.Provider></OpenBy.Provider>
         </div>
       )}
       {view === "insights" && (
@@ -2933,7 +2938,7 @@ export function Board({ ctx }: { ctx: Ctx }) {
           onOpen={(id) => { labs.show(null); setOpenId(id); }} onClose={closeLab} />
       )}
       {data && open && (
-        <TaskSheet presenceRoom={presenceRoom} reads={reads} following={onlyHere(open.id) ? null : <FollowTask follows={follows} taskId={open.id} people={people} meId={meId} />} onHeard={going.heard} blockFollowing={blockFollowing} closeSheet={closeSheet} typed={typedHere} openTaskDraft={openTaskDraft} key={open.id} task={open} data={data}
+        <TaskSheet presenceRoom={presenceRoom} reads={reads} cover={covers.band(open)} following={onlyHere(open.id) ? null : <><FollowTask follows={follows} taskId={open.id} people={people} meId={meId} />{covers.button(open)}</>} onHeard={going.heard} blockFollowing={blockFollowing} closeSheet={closeSheet} typed={typedHere} openTaskDraft={openTaskDraft} key={open.id} task={open} data={data}
           confirmedBlockerColumns={inspectionRead && inspectionRead.scope === inspectionScope && inspectionRead.epoch === openEpoch.current &&
             inspectionRead.data === data && activeInspectionScope(inspectionRead.scope.ctx) && open.boardId === data.board.id &&
             open.workspaceId === data.board.workspaceId && open.projectId === data.board.projectId ? data.board.columns : undefined} {...(surface.linkOf(open.id)?.others?.length ? { linked: surface.strip(open.id) } : { elsewhere: surface.strip(open.id) })} asked={askedWith(forms.requests, open)} askerHears={follows.reaches(bare(open.createdBy.id))} origin={openFrom && <OriginLine from={openFrom} />} onLink={onlyHere(open.id) ? undefined : () => setLinking(open.id)}
@@ -3172,8 +3177,9 @@ export function Board({ ctx }: { ctx: Ctx }) {
       <FinishedBar finished={finished} />
       <CardMenu menu={cardMenu} tasks={tasks} columns={columns} done={doneColumn} today={today}
         first={view === "board" ? (t) => groups[t.column]?.[0]?.id === t.id : undefined} onTop={(t) => void doMove(t.id, t.column, 0)}
-        onRename={view === "board" || view === "table" ? (t) => setRenameId(t.id) : undefined} onDuplicate={(t) => void duplicateHere(t)} onDelete={personal ? (t) => void deleteHere(t) : undefined}
+        onRename={view === "board" || view === "table" ? (t) => setRenameId(t.id) : undefined} onCover={view === "board" && covers.mayWrite ? (t) => { if (onlyHere(t.id)) say("This task is not sent yet. Give it a cover once you are online."); else covers.open(t); } : undefined} onDuplicate={(t) => void duplicateHere(t)} onDelete={personal ? (t) => void deleteHere(t) : undefined}
         onMove={(id, c) => void doMove(id, c)} onDue={(t, d) => void reschedule(t, d)} onTake={!personal && meId ? (t) => void takeTask(t) : undefined} />
+      {covers.picker}
       {surface.picker}
       <div class="tb-sr" aria-live="polite" aria-atomic="true">{announce}</div>
     </div>
@@ -3455,6 +3461,7 @@ function Card({ week, task, completed, alsoOn = "", linked, from, quietDays, sin
       aria-keyshortcuts={!canWrite ? undefined : week ? "Alt+ArrowLeft Alt+ArrowRight" : `Alt+ArrowLeft Alt+ArrowRight Alt+ArrowUp Alt+ArrowDown${rows ? " Alt+Shift+ArrowUp Alt+Shift+ArrowDown" : ""}`}
       aria-pressed={several.picking ? several.has(task.id) : undefined}
       onClick={(e) => { if (!several.took(task, e)) onOpen(task); }} onDragStart={(e) => onDragStart(e, task)} onDragEnd={onDragEnd} onKeyDown={(e) => onKey(e, task)}>
+      {!week && !off("cover") && <CardCover taskId={task.id} />}
       {tint && <span class="t-color" title={tint.words}><span class="sr-only">{tint.words}. </span></span>}
       <span class="t-title" id={titleId}>{task.title}</span>
       {/* The sender's own icon in the corner, which takes no line of the card; opening the task leads back there. */}
@@ -3495,6 +3502,7 @@ function Card({ week, task, completed, alsoOn = "", linked, from, quietDays, sin
         </span>}
       </span>}
       <CardFaces taskId={task.id} />
+      {!week && !off("cover") && <CardCoverWords taskId={task.id} />}
     </button>
     <PickBox several={several} task={task} />
     {isBotTask(task) && <BotRun taskId={task.id} />}

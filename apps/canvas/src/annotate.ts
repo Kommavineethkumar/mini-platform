@@ -28,7 +28,7 @@ export function keyAction(e: { key: string; shiftKey?: boolean; metaKey?: boolea
 
 const NOUN: Record<ShapeKind, string> = {
   rect: "rectangle", ellipse: "ellipse", text: "text", frame: "frame", diamond: "diamond", pill: "pill", hexagon: "hexagon",
-  cylinder: "cylinder", sticky: "sticky note", table: "table", connector: "connector",
+  cylinder: "cylinder", sticky: "sticky note", table: "table", drawing: "drawing", connector: "connector",
 };
 /** The noun for a kind; a kind this build does not know is just "shape". */
 const nounOf = (kind: string): string => (Object.hasOwn(NOUN, kind) ? NOUN[kind as ShapeKind] : "shape");

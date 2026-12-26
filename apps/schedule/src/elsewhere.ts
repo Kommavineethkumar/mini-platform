@@ -29,11 +29,11 @@ export function nearestTime(s: Stored, now: number): Occurrence | null {
 const keyOf = (o: { eventId: string; private: boolean }) => `${o.private ? "me:" : ""}${o.eventId}`;
 
 /** What matches and is not on screen: what is to come first, soonest first, then what was, latest first. */
-export function foundElsewhere(stored: readonly Stored[], onScreen: readonly Occurrence[], matches: (e: ScheduleEvent) => boolean, now: number): Occurrence[] {
+export function foundElsewhere(stored: readonly Stored[], onScreen: readonly Occurrence[], matches: (e: ScheduleEvent, id: string) => boolean, now: number): Occurrence[] {
   const here = new Set(onScreen.map(keyOf)), today = startOfDay(now);
   const found: Occurrence[] = [];
   for (const s of stored) {
-    if (here.has(keyOf({ eventId: s.id, private: s.private })) || !matches(s.value)) continue;
+    if (here.has(keyOf({ eventId: s.id, private: s.private })) || !matches(s.value, s.id)) continue;
     const at = nearestTime(s, now);
     if (at) found.push(at);
   }

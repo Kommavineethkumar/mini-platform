@@ -99,6 +99,8 @@ export const everyoneAsks = computed<EveryoneAsk[]>(() => {
     .sort((a, b) => b.asked - a.asked || (a.key < b.key ? -1 : 1));
 });
 export const skipAsk = (a: EveryoneAsk): void => skipped.add([markOf(a)]);
+/** It is in the inbox again. */
+export const unskipAsk = (a: EveryoneAsk): void => skipped.drop(markOf(a));
 
 // ------------------------------------------------------------------ answering, and opening
 

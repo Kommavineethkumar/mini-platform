@@ -112,10 +112,12 @@ it("opens Change password and comes back to the list after it", async () => {
   expect(card()).toBeNull();
 });
 
-it("opens Settings to edit a site, and is still there on the way back", async () => {
+it("edits a site in place, and is still there on the way back", async () => {
   await start();
-  await press("Edit in Settings: Shop");
-  expect(mock.open).toHaveBeenCalledWith({ app: "core", view: "settings", params: { section: "vault" } });
+  await press("Edit: Shop");
+  expect(host.querySelector<HTMLInputElement>('[data-field="site"] input')?.value).toBe("http://shop.example");
+  await press("Cancel");
+  expect(count()).toBe("4 things are worth a look.");
   await act(async () => mock.handlers.visibility?.(false)); await flush();
   expect(host.textContent).not.toContain("Shop");
   mock.items = mock.items.map(i => i.id === "v3" ? { ...i, site: "https://shop.example" } : i);
@@ -167,7 +169,7 @@ it("keeps the keyboard in the card as rows go, and gives it back on Escape", asy
   const leave = must(find("Leave it as it is: Forum"));
   leave.focus();
   await press("Leave it as it is: Forum");
-  expect(document.activeElement?.getAttribute("aria-label")).toBe("Edit in Settings: Shop");
+  expect(document.activeElement?.getAttribute("aria-label")).toBe("Edit: Shop");
   await pressEscape(must(card()));
   expect(card()).toBeNull();
   await act(async () => { await new Promise(done => setTimeout(done, 5)); });

@@ -9,6 +9,7 @@ import type { LayoutMode } from "./layoutModeModel";
 export type ShellStageMode = "launcher-strip" | "full-shell" | "full-skin";
 export type SkinTarget =
   | { kind: "view"; id: string }   // one pane fills the window
+  | { kind: "panes" }              // every pane fills the window, side by side as they are (state/bars.ts)
   | { kind: "sidebar" }            // the sidebar fills the window
   | { kind: "island" };            // the top island fills the window
 

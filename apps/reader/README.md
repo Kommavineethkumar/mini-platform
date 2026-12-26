@@ -35,6 +35,8 @@ src/sample/          the sample document (written by sample/make.mjs) and the wo
 src/handlers.ts      the `handler: "ui"` actions (what the Agent calls)
 src/review.ts        document reviews: share plan, anchors, links, Portal client (ReviewPanel.tsx is its panel)
 src/shelf/           the reading shelf (Labs: Projects): a project's PDFs as books on the start screen (model.ts is the rules, useShelf.ts reads the pages, keep.ts keeps them past the 30 recents, marks.ts is the flags and words for what Study has marked)
+src/library/         the library: every PDF read or put aside, as covers or a list, with statuses, collections and work on several (below)
+src/log/             the reading log: what counts as reading (track.ts), the week, the goal, what was finished (below)
 src/live/            live reviews: who else is reading, comments that arrive by themselves, following a teammate, the review as a shared item
 src/aloud/           read aloud (Labs): what is said, the voice, the bar and the mark on the words
 src/team/            team highlights (Labs): Study's excerpts shared with a team workspace, their marks, cards and replies
@@ -69,6 +71,24 @@ vendor/pdfjs/        pdf.js 4.5.136 (Apache-2.0), minified; see its README
   re-renders a page. `Auto` follows Mini's theme (`mini.on("theme")`); an explicit mode wins.
 * **Auto view.** Narrower than 640 px (a phone, a thin pane) shows the reading view; wider draws pages. An explicit Pages or
   Reading view choice (Appearance › More options › Show as) wins.
+
+## The library and the reading log (`src/library/`, `src/log/`)
+
+Two quiet buttons under Continue reading, there once something was read. The start screen stays short until one is pressed; the library then
+stands in its place until the person goes back (`mini.reader.library.view.v1`). Everything stays in `storage.kv` on this device, by workspace.
+
+* **What is on the shelf** (`model.ts`). Every PDF with a kept page: opening one keeps its record past the 30 recents (`shelf/keep.ts`, 600), and
+  every one the person put aside. `statusOf` says To read, Reading or Finished: from the page, unless the person said otherwise, and their word
+  holds until the reading goes past it. Collections are lists of paths. A PDF that was renamed is found by `home/`'s old paths, so nothing is moved.
+* **Changes** go on top of what is stored now (`swapped`), show at once and have an Undo that puts back only what they touched (`restored`).
+* **Covers** (`covers.ts`): the first page as a small JPEG, drawn while the PDF is open or, for a card in sight, one PDF after another while the
+  start screen shows; opening a PDF ends that at once. Without one, a sheet of paper with the title.
+* **What counts as reading** (`track.ts`, pure). A page in front for under 8 s is leafing. Without a key, a scroll or the pointer a page counts for
+  what its words usually take, and up to the slowest reader's time once there is a sign of somebody. A page is read after the time its words take at
+  600 a minute. Nothing counts while the view is hidden or presents, or for a PDF from the computer, which has no path.
+* **Finished** is written when the last page was read and at least half of the others were, or when the person says so.
+* **No nagging**: no streaks, no reminders, nothing said about a day without reading. A goal is a line in the picture. The log can be turned off
+  and cleared. No action, widget or tool reads any of it.
 
 ## Labs tools beside the page (`src/labs/`)
 
@@ -329,6 +349,34 @@ to three passages; a passage opens as above: at its page with its words lit. No 
 * **In Mini's launcher** (`launcherFind.ts`, "Find words in your PDFs"): from what is kept only, so it is quick. Each file is asked for
   first, and one that is gone, changed or taken back shows no word. For the person; an agent or another app gets an empty screen.
 
+## Draw on the pages (`src/draw/`)
+
+More › **Draw on the pages**, or `D`, puts a bar at the foot of the pages: a pen whose line follows how hard it is pressed (or how fast a
+mouse goes), a highlighter, an eraser, and one button for colour and width. **More for drawing** has the rest: select and move, a typed
+note, a line, an arrow, a box, a circle, Redo, the list of marked pages, **Save a marked copy…** and Erase all marks. A tool taken from
+there stays in the bar. It is no Lab: every PDF has the row, a scan too, and nothing but `useDraw.tsx` is loaded until it is pressed or
+the PDF has marks.
+
+* **Where a mark is.** In points from the left and top of the page as the file means it to be seen, whatever the zoom or the turn on
+  screen (`turn.ts`). `marks.ts` has what a mark is, what a press means, moving, and undo; `ink.ts` the pen: points that add nothing are
+  dropped, and what is kept is drawn as a curve again. `fill/look.ts` makes the outline of the ink, as for a signature.
+* **By hand.** One finger draws and two move the page; once a pen has been used a finger only moves the page. The wheel and the middle
+  button move it as always. Shift makes a square, a round circle or a line at an eighth of a turn. A highlighter drawn nearly straight
+  is straight.
+* **By keyboard.** `P` pen, `H` highlighter, `E` eraser, `V` select, `N` note, `L` line, `A` arrow, `B` box, `C` circle, while drawing. Enter puts a
+  note, a shape or a highlight in the middle of what is seen. With Select, Tab goes from mark to mark; the arrow keys move what is picked
+  up, with Shift they change its size, Delete takes it off. `Ctrl/⌘ Z` and `Shift+Ctrl/⌘ Z` undo and redo, `Esc` lets go, then ends.
+* **What is kept** (`store.ts`): one value in `storage.kv` for each PDF, by its path, written on top of what is there (two windows add up),
+  up to 5,000 marks or 900 KB. Past that, and when storage refuses, the bar says so and nothing drawn is lost while the PDF is open.
+  A PDF from the computer keeps its marks only while it is open. A PDF that is renamed takes them along (`home/carryMarks.ts`). No action or
+  tool of the agent reads them.
+* **The marked copy** (`copy.ts`) is a new file beside the original, by `files.pdf.keep.v1`; the original is never changed. Ink and shapes are
+  drawn in the page, the highlighter blended with the words under it, a note as real words. A file whose maker allows no changes says so.
+* While presenting, the marks show and the tools do not. Print and Save a copy give the file as it is: save a marked copy to print the
+  marks. They are not in the page thumbnails, the reading view or Find.
+* Tests: `test/draw-model.test.ts` (places at four turns and four zooms, ink, storage), `test/draw-copy.test.ts` (the copy, read back with
+  pdf.js), `test/draw.ui.test.tsx` (the whole Reader).
+
 ## Bookmarks
 
 `B` or More › *Bookmark this page* keeps a page of the PDF, and does the same again to let it go. The bookmarks are at the top of
@@ -421,7 +469,7 @@ no place in the workspace to open again. Rows belong to the workspace they were 
 ## Keyboard
 
 `N`/`→`/`]` next page · `P`/`←`/`[` previous · `Home`/`End` · `G` go to page · `R` reading view · `T` next colour mode · `H` Extra contrast ·
-`B` bookmark this page · `+`/`-` zoom (pages) or text size (reading view) · `L` line spacing · `S` sidebar · `Ctrl/⌘ F` find (`Enter`/`Shift+Enter` next/previous) · `Esc` closes the innermost layer, or stops following a teammate.
+`B` bookmark this page · `+`/`-` zoom (pages) or text size (reading view) · `L` line spacing · `S` sidebar · `D` draw on the pages · `Ctrl/⌘ F` find (`Enter`/`Shift+Enter` next/previous) · `Esc` closes the innermost layer, or stops following a teammate.
 
 ## Where things moved
 

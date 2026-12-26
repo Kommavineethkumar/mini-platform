@@ -26,3 +26,12 @@ describe("why a run did not finish", () => {
     for (let i = 0; i < 3; i++) expect(fixStep({ reason: "Browser did not answer within 30 s. Is its view open?", action: "browser.read.v1" })?.kind).toBe("open");
   });
 });
+
+describe("a field an app names", () => {
+  it("is said without the app's own name for it", () => {
+    expect(plainWhy('"id" must be a note id like "n_abc123"')).toBe("Mini can’t find the note this step was given. Choose it again.");
+    expect(plainWhy('"id" must be an event\'s id from schedule.events.list.v1.')).toBe("Mini can’t find the event this step was given. Choose it again.");
+    expect(plainWhy('"dueDate" must be a date like 2026-12-01.')).toBe("The due date must be a date like 2026-12-01.");
+    expect(plainWhy("The note is in Trash.")).toBe("The note is in Trash.");
+  });
+});

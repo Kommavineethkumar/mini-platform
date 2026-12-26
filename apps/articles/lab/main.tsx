@@ -6,6 +6,7 @@ import { render } from "preact";
 import { useEffect, useState } from "preact/hooks";
 import { App } from "../src/ui/App";
 import "../src/styles.css";
+import "../src/ui/front/front.css";
 import "./lab.css";
 import { BROUGHT } from "./lists";
 import { fake, play, query } from "./mini";

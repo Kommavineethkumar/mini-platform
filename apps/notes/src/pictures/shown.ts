@@ -69,7 +69,7 @@ function tidy(workspace: string) {
   for (const e of idle.filter((x) => entries.has(x.key) && x.now.kind === "ready").slice(0, -IDLE)) drop(e);
 }
 
-const bytesOf = (base64: string): Uint8Array<ArrayBuffer> => {
+export const bytesOf = (base64: string): Uint8Array<ArrayBuffer> => {
   const bin = atob(base64), out = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
   return out;

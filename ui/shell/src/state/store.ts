@@ -15,9 +15,9 @@ import { goalsHere, type ApprovalRequest, type Context, type ContextsTree, type 
 import { bundledApps, loadBundledApps } from "./bundledApps";
 import { UNDO_WINDOW_MS, getMotion, onMotion, setMotion, type MotionPref } from "@mini/kit";
 import { readAbout } from "@mini/types/reminderAbout";
-import { HOUR_MS, NOTICE_MS, REMINDER_SET, againInput, remindedOf } from "./reminderTimersModel";
+import { HOUR_MS, NOTICE_MS, REMINDER_MOVE, REMINDER_SET, againInput, missedOf, remindedOf } from "./reminderTimersModel";
 import { namesFromApps } from "./actionNames";
-import { noteWentOff } from "./reminderWent";
+import { noteWentOff, putOffHere } from "./reminderWent";
 import { api, bootstrap, explain, HostError, hostUrl, invalidateAppSettingsCache, invalidateCoreSettingsCache, isSelfAppSettingsEcho, isSelfCoreSettingsEcho, renewSession, req, shellToken, type BootstrapPayload, type HostStatus, type SessionInfo, type ShellApp } from "../api/client";
 import { broadcast, broadcastEventsStatus, callFrame, forwardHostBinary, forwardHostEvent, frameById, post, shellTopics, tapFrameMessages, type FrameCtx } from "../frame/bridge";
 import { createEventClient, eventsUrl } from "./events";
@@ -218,6 +218,8 @@ export const sidebarSheet = signal(false);
 export const sidebarCollapsed = signal<boolean>(ls.get("mini.sidebarCollapsed", false));
 export const sidebarHidden = signal<boolean>(ls.get("mini.sidebarHidden", false));
 export const hideSidebarOnCollapse = signal(ls.get<boolean>("mini.hideSidebarOnCollapse", true) !== false);
+/** Too narrow for the whole sidebar, the window keeps the icons beside the page all the same: the person chose so (state/bars.ts). */
+export const narrowRail = signal(false);
 export type SidebarToggleStyle = "instant" | "overlay" | "slide";
 const VALID_TOGGLE_STYLES = new Set<SidebarToggleStyle>(["instant", "overlay", "slide"]);
 const savedToggleStyle = ls.get<string>("mini.sidebarToggleStyle", "overlay") as SidebarToggleStyle;
@@ -276,7 +278,7 @@ export const phoneMode = computed(() => phoneModeFor({ on: labPhoneShell.value, 
 /** A single-surface `layout.mode` (X8) tucks the sidebar away like a narrow window does: ⌘\ still opens it as a sheet. */
 export const sidebarMode = computed<SidebarMode>(() => {
   if (layoutMode.value !== "shell" || phoneMode.value || narrowHides(winW.value, packNarrowRule.value) || sidebarHidden.value) return "hidden";
-  if (winW.value < 1100) return hideSidebarOnCollapse.value ? "hidden" : "rail";
+  if (winW.value < 1100) return hideSidebarOnCollapse.value && !narrowRail.value ? "hidden" : "rail";
   return sidebarCollapsed.value ? "rail" : "full";
 });
 /** The window has room for the sidebar beside the page: the ordinary shell, and wide enough that it would not fold on its own. */
@@ -2417,12 +2419,24 @@ export function handleEvent(ev: MiniEvent) {
       const from = s(ev.appId);
       const reminded = remindedOf(from, text);
       if (reminded) {
-        const about = readAbout((view?.params as { about?: unknown } | undefined)?.about);
-        const again = (wait?: number) => { api.invoke({ action: REMINDER_SET, input: againInput(reminded, Date.now(), about, wait) }).catch((e) => failToast(e)); };
+        const about = readAbout((view?.params as { about?: unknown } | undefined)?.about), kept = (view?.params as { keep?: unknown } | undefined)?.keep === true;
+        // Put off where it waits, so it stays what it was (kept until done, about something) and is not written down as done. One the
+        // app's list has not named yet, or an app from before it could, is set anew, still kept until done.
+        const again = (wait?: number) => {
+          const id = appById.peek().get(from ?? "")?.manifest.actions?.some((a) => a.id === REMINDER_MOVE && JSON.stringify(a.input ?? "").includes('"soon"')) && !/ timer is up$/.test(reminded) ? putOffHere(reminded) : undefined;
+          (id ? api.invoke({ action: REMINDER_MOVE, input: { id, to: wait === HOUR_MS ? "hour" : "soon" } }) : api.invoke({ action: REMINDER_SET, input: againInput(reminded, Date.now(), about, wait, kept) })).catch((e) => failToast(e));
+        };
         // Mini's own words, so no "From Platform tools" under them. Two buttons at most: one about something opens it, any other can wait an hour as well as ten minutes.
         const second = about ? { label: "Open", run: () => { void import("./reminderOpen").then((m) => m.openAbout(about), failToast); } } : { label: "In 1 hour", run: () => again(HOUR_MS) };
-        const shown = toast(text, { icon: "bell", second, private: true, ttl: NOTICE_MS, source: { app: "core" }, action: "Again in 10 min", onAction: () => again() });
-        noteWentOff({ text: reminded, ...(about ? { about } : {}) }, shown, toasts, Date.now(), dismissToast);
+        // One that is kept until done is said again by itself, so its first button is the answer: Done. Put away unanswered, it still waits.
+        const went = { text: reminded, ...(about ? { about } : {}) };
+        const shown = toast(text, { icon: "bell", second, private: true, ttl: NOTICE_MS, source: { app: "core" }, ...(kept ? { action: "Done", onAction: () => { void import("./reminderWent").then((m) => m.dealtWith(m.wentOff.peek().find((w) => w.text === reminded) ?? { ...went, at: Date.now() }), failToast); } } : { action: "Again in 10 min", onAction: () => again() }) });
+        noteWentOff(went, shown, toasts, Date.now(), dismissToast, kept);
+        break;
+      }
+      // The one notice for the reminders that came while Mini was closed: it opens the list, where each of them waits.
+      if (missedOf(from, text)) {
+        toast(text, { icon: "bell", private: true, ttl: NOTICE_MS, source: { app: "core" }, action: "See them", onAction: () => navigate("reminders") });
         break;
       }
       toast(text, {
