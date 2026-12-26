@@ -70,6 +70,9 @@ export function isLookUp(e: ActivityEvent): boolean {
   return e.kind === "action.invoke" && e.actor.kind === "user" && e.result === "ok" && (e.detail as { sideEffect?: unknown } | undefined)?.sideEffect === "none";
 }
 
+/** Something that happened without the person: done by an agent, an app or Mini, after `from`. Housekeeping is not news either. */
+export const isNews = (e: ActivityEvent, from: number): boolean => e.at > from && e.actor.kind !== "user" && !isLookUp(e) && e.kind !== "retention.sweep";
+
 /** How far apart two of the same may be and still be one line: longer than that, they are two occasions. */
 export const SAME_WITHIN_MS = 10 * 60_000;
 /** How many times a line stands for, when the first of them was, and the workspaces they were in, which a row does not say. */
@@ -156,7 +159,10 @@ export function sinceFor(range: RangeKey, now = Date.now()): number {
   return now - (range === "7d" ? 7 : range === "30d" ? 30 : 90) * 86_400_000;
 }
 
-export interface Filter { actor: ActorFilter; app: string; q: string; range: RangeKey; /** One of the quick filters (views.ts). */ result?: ResultFilter }
+/** The oldest time a filter lets through. */
+export const sinceFrom = (f: Pick<Filter, "range" | "after">, now = Date.now()): number => Math.max(sinceFor(f.range, now), f.after === undefined ? 0 : f.after + 1);
+
+export interface Filter { actor: ActorFilter; app: string; q: string; range: RangeKey; /** One of the quick filters (views.ts). */ result?: ResultFilter; /** Only what happened without the person after this time (`isNews`, seen.ts). */ after?: number }
 
 /**
  * Round two hundred and ninety-two: the words the search reads for an event, worked out once per event and kept beside it (an event
@@ -177,10 +183,11 @@ function wordsOf(e: ActivityEvent): string {
 }
 
 export function applyFilter(events: readonly ActivityEvent[], f: Filter, now = Date.now()): ActivityEvent[] {
-  const since = sinceFor(f.range, now);
+  const since = sinceFrom(f, now);
   const q = f.q.trim().toLowerCase();
   return events.filter((e) => {
     if (e.at < since) return false;
+    if (f.after !== undefined && !isNews(e, f.after)) return false;
     if (!actorMatches(e.actor, f.actor)) return false;
     if (f.app && e.appId !== f.app) return false;
     if (f.result && !resultMatches(e, f.result)) return false;
