@@ -98,6 +98,43 @@ describe("the list", () => {
     await act(async () => { cards()[0].click(); });
     expect(button("Describe my own version")).toBeUndefined();
   });
+  it("shows the app itself to try, and takes the choices that were made along", async () => {
+    const props = await show({ at: "stock" });
+    const until = async (there: () => unknown) => { for (let i = 0; i < 200 && !there(); i++) await act(async () => { await new Promise((ok) => setTimeout(ok, 20)); }); };
+    const frame = () => document.querySelector<HTMLIFrameElement>(".bd-try iframe");
+    await until(frame);
+    expect(frame()?.title).toBe("Shop stock, to try");
+    expect(frame()?.getAttribute("sandbox")).toBe("allow-scripts allow-forms allow-modals");
+    const name = [...document.querySelectorAll<HTMLInputElement>(".bd-own input")][0];
+    await act(async () => { name.value = "Our shelves"; name.dispatchEvent(new Event("input", { bubbles: true })); });
+    await click("Teal");
+    const doc = () => frame()?.getAttribute("srcdoc") ?? "";
+    await until(() => doc().includes("<h1>Our shelves</h1>"));
+    expect(doc()).toContain("<h1>Our shelves</h1>");
+    expect(doc()).toContain("#0d7c74");
+    // Back to the list and in again: still there.
+    await click("All ready-made apps");
+    await act(async () => { document.querySelector<HTMLButtonElement>('[data-app="stock"]')?.click(); });
+    await until(frame);
+    await click("Use this app");
+    expect(props.onUse).toHaveBeenCalledWith("stock", { name: "Our shelves", accent: "#0d7c74" });
+  });
+  it("says why a choice cannot be made, and does not go on with it", async () => {
+    const props = await show({ at: "shopping" });
+    const until = async (there: () => unknown) => { for (let i = 0; i < 200 && !there(); i++) await act(async () => { await new Promise((ok) => setTimeout(ok, 20)); }); };
+    const words = () => [...document.querySelectorAll<HTMLInputElement>(".bd-own-words input")];
+    await until(() => words().length);
+    const same = words()[1].value;
+    await act(async () => { words()[0].value = same; words()[0].dispatchEvent(new Event("input", { bubbles: true })); });
+    await until(() => document.querySelector(".bd-own-wrong")?.textContent);
+    expect(document.querySelector(".bd-own-wrong")?.textContent).toBe("Two of its words are the same.");
+    await click("Use this app");
+    expect(props.onUse).not.toHaveBeenCalled();
+    await click("Undo my choices");
+    await until(() => !document.querySelector(".bd-own-wrong")?.textContent);
+    await click("Use this app");
+    expect(props.onUse).toHaveBeenCalledWith("shopping");
+  });
   it("an app that is not here any more opens all of them", async () => {
     await show({ at: "gone" });
     expect(cards()).toHaveLength(READY.length);
