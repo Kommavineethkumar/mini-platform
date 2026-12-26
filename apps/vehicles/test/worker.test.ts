@@ -210,3 +210,15 @@ describe("the command bar", () => {
     for (const i of items) expect(i.actions, i.title).toEqual([{ do: "open", title: "Open the vehicle", view: "main", params: { vehicle: id } }]);
   });
 });
+
+describe("what a vehicle cost over time", () => {
+  it("answers for a year, for all of them, and for a year that is none", async () => {
+    await add();
+    await run("vehicles.fill.v1", { odometer: 1000, amount: 30, cost: 3000, day: "2025-12-30" }); await run("vehicles.fill.v1", { odometer: 1600, amount: 40, cost: 4000 }); await run("vehicles.work.v1", { what: "Service", cost: 5400.5 });
+    const year = await run("vehicles.costs.v1", { year: 2026 });
+    expect(year).toMatchObject({ year: 2026, years: [2026, 2025], total: 9400.5, fuel: 4000, work: 5400.5, withoutCost: 0, distance: 600, economy: 15, pricePerUnit: 100, parts: [{ when: "2026-12", fuel: 4000, work: 5400.5, entries: 2 }] });
+    expect(year.answer).toMatch(/^Swift cost .*9,400\.50 in 2026: .* on fuel, .* on work\. It went 15 km\/L\.$/);
+    expect((await run("vehicles.costs.v1", {})).parts.map((p) => p.when)).toEqual(["2025", "2026"]);
+    await expect(run("vehicles.costs.v1", { year: 26 })).rejects.toMatchObject({ code: "invalid_input" });
+  });
+});

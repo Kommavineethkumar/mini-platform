@@ -4,26 +4,23 @@ import { saveCsv } from "@mini/bring/save";
 import { mini } from "@mini/sdk";
 import { onBroughtFiles } from "@mini/sdk/broughtFile";
 import { mineKey } from "@mini/sdk/linked";
-import { Button, EmptyPanel, ErrorNote, IconButton, type KindPicture, KindTile, LinkButton, ListRow, MenuItem, MenuSep, pictureOf, Pill, Popover, Select, Skeleton, RollingFigures, type StackToast, ToastStack, useKeepFocus, useListMotion, useMakesRoom } from "@mini/kit";
-import { fileCheckGlyph, fuelGlyph, wrenchGlyph, zapPlugGlyph } from "@mini/kit/src/parts/homeGlyphs";
+import { Button, EmptyPanel, ErrorNote, IconButton, KindTile, LinkButton, ListRow, MenuItem, MenuSep, Pill, Popover, Select, Skeleton, RollingFigures, type StackToast, ToastStack, useKeepFocus, useListMotion, useMakesRoom } from "@mini/kit";
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { explain, vehicles } from "./api";
 import { amountText, type Book, distanceText, economyText, type FillRow, type Kind, type PaperRow, type WorkRow } from "./core";
 import { guessCurrency } from "@mini/types/currencies";
+import { CostsDialog } from "./CostsDialog";
 import { dateText } from "./days";
 import { FillForm, PaperForm, VehicleForm, WorkForm } from "./dialogs";
 import { ImportVehicle } from "./ImportVehicle";
 import { gone, nextOf, spentIn } from "./known";
+import { fillLook, paperLook, workLook } from "./looks";
 import { toKept } from "./money";
 import { useChanged, useShown } from "./motion";
 import { useBook } from "./useBook";
 import { sayMoney } from "./viewMoney";
 import type { Added, Undo } from "./worker";
-
-const FILL: KindPicture = { glyph: fuelGlyph, tone: "orange" }, CHARGE: KindPicture = { glyph: zapPlugGlyph, tone: "green" };
-/** For a paper or a piece of work whose name says nothing the kit knows. */
-const PAPER: KindPicture = { glyph: fileCheckGlyph, tone: "blue" }, WORK: KindPicture = { glyph: wrenchGlyph, tone: "violet" };
 
 const TITLE = "Car and bike";
 const TOAST_MS = 8000;
@@ -32,7 +29,7 @@ const MORE_WIDTH = 220;
 const FEW = 5;
 const PAPER_STARTERS = ["Insurance", "Pollution check", "Road tax", "Next service"];
 
-type Open = { kind: "import"; brought?: BroughtFile[] } | { kind: "vehicle"; edit?: boolean; as?: Kind } | { kind: "fill"; row?: FillRow } | { kind: "work"; row?: WorkRow } | { kind: "paper"; row?: PaperRow; start?: string; /** It was done on this day: the next one is counted from here. */ done?: string };
+type Open = { kind: "import"; brought?: BroughtFile[] } | { kind: "costs" } | { kind: "vehicle"; edit?: boolean; as?: Kind } | { kind: "fill"; row?: FillRow } | { kind: "work"; row?: WorkRow } | { kind: "paper"; row?: PaperRow; start?: string; /** It was done on this day: the next one is counted from here. */ done?: string };
 type Save = "vehicles.vehicle.v1" | "vehicles.fill.v1" | "vehicles.work.v1" | "vehicles.paper.v1";
 
 const vehicleOf = (params: unknown): string => { const v = (params as { vehicle?: unknown } | null | undefined)?.vehicle; return typeof v === "string" ? v : ""; };
@@ -141,6 +138,7 @@ export function App() {
     dialog.kind === "import" ? <ImportVehicle cars={shown?.cars ?? []} shown={book?.vehicle.id} today={today} brought={dialog.brought} onDone={brought} onFail={failed} onClose={close} />
     : dialog.kind === "vehicle" ? <VehicleForm {...(dialog.edit && book ? { row: book.vehicle, onDelete: remove(book.vehicle.id, `Deleted: ${book.vehicle.name}, with everything written down about it`) } : {})} {...(dialog.as ? { kind: dialog.as } : {})} currency={v?.currency ?? myCurrency()} onSave={save("vehicles.vehicle.v1", dialog.edit ? "Vehicle changed" : "Vehicle added")} onClose={close} />
     : !common ? null
+    : dialog.kind === "costs" ? <CostsDialog {...common} onFill={(row) => setDialog({ kind: "fill", row })} onWork={(row) => setDialog({ kind: "work", row })} />
     : dialog.kind === "fill" ? <FillForm {...common} {...(dialog.row ? { row: dialog.row, onDelete: remove(dialog.row.id, "Fill-up deleted") } : {})} onSave={save("vehicles.fill.v1", dialog.row ? "Fill-up changed" : "Fill-up added")} />
     : dialog.kind === "work" ? <WorkForm {...common} {...(dialog.row ? { row: dialog.row, onDelete: remove(dialog.row.id, `Deleted: ${dialog.row.what}`) } : {})} onSave={save("vehicles.work.v1", (what) => `${dialog.row ? "Changed" : "Added"}: ${what}`)} />
     : <PaperForm {...common} {...(dialog.row ? { row: dialog.row, onDelete: remove(dialog.row.id, `Deleted: ${dialog.row.what}`) } : {})} {...(dialog.start ? { start: dialog.start } : {})} {...(dialog.done ? { done: dialog.done } : {})} onSave={save("vehicles.paper.v1", (what) => `${dialog.row ? "Changed" : "Added"}: ${what}`)} />
@@ -178,19 +176,20 @@ export function App() {
             {shown.elsewhere.length > 0 && <p class="vh-others"><span class="muted">Also due or soon</span>{shown.elsewhere.map((o) => <LinkButton key={o.id} onClick={() => setWanted(o.id)}>{`${o.name}: ${o.coming.length === 1 ? `${o.coming[0]?.what}, ${(o.coming[0]?.text ?? "").split(" · ")[0]}` : `${o.coming.length} things`}`}</LinkButton>)}</p>}
             <div ref={whole} class="vh-book">
               {figures.length > 0 && <dl ref={top} class="vh-figures">{figures.map((f) => <div key={f.name} data-flip-key={f.name}><dt>{f.name}</dt><dd class="num"><RollingFigures text={f.value} /></dd>{f.sub && <dd class="vh-sub num">{f.sub}</dd>}</div>)}</dl>}
+              {book.fills.length + book.works.length > 0 && <Button size="sm" icon="chart" class="vh-costs" haspopup="dialog" onClick={() => setDialog({ kind: "costs" })}>Costs and mileage</Button>}
               <Part of={v.id} title="Runs out next" add="Add what runs out" onAdd={() => setDialog({ kind: "paper" })} rows={book.papers} draw={(r) => (
-                <ListRow size="lg" wrap lead={<KindTile {...pictureOf(r.what, PAPER)} />} title={r.what} sub={r.text} onClick={() => setDialog({ kind: "paper", row: r })} meta={r.state === "later" ? undefined : <Pill kind={r.state === "over" ? "danger" : "warn"}>{r.state === "over" ? "Overdue" : "Soon"}</Pill>} />
+                <ListRow size="lg" wrap lead={<KindTile {...paperLook(r.what)} />} title={r.what} sub={r.text} onClick={() => setDialog({ kind: "paper", row: r })} meta={r.state === "later" ? undefined : <Pill kind={r.state === "over" ? "danger" : "warn"}>{r.state === "over" ? "Overdue" : "Soon"}</Pill>} />
               )}>
                 {book.papers.length === 0 && <div class="vh-none"><p class="muted">Which papers have a last day?</p><div class="vh-inline">{PAPER_STARTERS.map((s) => <Button key={s} size="sm" haspopup="dialog" onClick={() => setDialog({ kind: "paper", start: s })}>{s}</Button>)}</div></div>}
               </Part>
               <Part of={v.id} title={v.fuel === "kwh" ? "Charges" : "Fill-ups"} rows={book.fills} draw={(r) => (
-                <ListRow size="lg" wrap lead={<KindTile {...(v.fuel === "kwh" ? CHARGE : FILL)} />} onClick={() => setDialog({ kind: "fill", row: r })} title={[amountText(r.amount, v), ...(r.cost === undefined ? [] : [say(r.cost)])].join(" · ")} sub={`${dateText(r.day, today)} · ${distanceText(r.odometer, v)}${r.full ? "" : " · not full"}`}
+                <ListRow size="lg" wrap lead={<KindTile {...fillLook(v.fuel)} />} onClick={() => setDialog({ kind: "fill", row: r })} title={[amountText(r.amount, v), ...(r.cost === undefined ? [] : [say(r.cost)])].join(" · ")} sub={`${dateText(r.day, today)} · ${distanceText(r.odometer, v)}${r.full ? "" : " · not full"}`}
                   meta={r.economy === undefined ? undefined : <span class="num">{economyText(r.economy, v)}</span>} />
               )}>
                 {book.economy === undefined && <p class="muted">{book.fills.length === 0 ? "Next time you fill up, write down what the odometer shows." : "How far it goes shows after two full tanks, with nothing left out between them."}</p>}
               </Part>
               <Part of={v.id} title="Work done" add="Add work done" onAdd={() => setDialog({ kind: "work" })} rows={book.works} draw={(r) => (
-                <ListRow size="lg" wrap lead={<KindTile {...pictureOf(r.what, WORK)} />} onClick={() => setDialog({ kind: "work", row: r })} title={r.what} sub={[dateText(r.day, today), ...(r.odometer === undefined ? [] : [distanceText(r.odometer, v), ...((book.odometer ?? 0) > r.odometer ? [`${distanceText(gone(book.odometer ?? 0, r.odometer), v)} since`] : [])]), ...(r.note ? [r.note] : [])].join(" · ")} meta={r.cost === undefined ? undefined : <span class="num">{say(r.cost)}</span>} />
+                <ListRow size="lg" wrap lead={<KindTile {...workLook(r.what)} />} onClick={() => setDialog({ kind: "work", row: r })} title={r.what} sub={[dateText(r.day, today), ...(r.odometer === undefined ? [] : [distanceText(r.odometer, v), ...((book.odometer ?? 0) > r.odometer ? [`${distanceText(gone(book.odometer ?? 0, r.odometer), v)} since`] : [])]), ...(r.note ? [r.note] : [])].join(" · ")} meta={r.cost === undefined ? undefined : <span class="num">{say(r.cost)}</span>} />
               )}>
                 {book.works.length === 0 && <p class="muted">A service, new tyres, a battery: when it was, and what it cost.</p>}
               </Part>

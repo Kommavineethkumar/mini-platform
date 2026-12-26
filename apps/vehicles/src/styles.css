@@ -31,6 +31,53 @@ body { margin: 0; overflow: hidden; }
 .vh-middle { justify-content: center; }
 .vh-first { display: flex; flex-direction: column; align-items: center; gap: var(--sp-3); }
 
+/* ---------------------------------------------------------------- costs and mileage */
+.vh-costs { align-self: flex-start; margin-top: calc(-1 * var(--sp-2)); }
+.vh-over { display: flex; flex-direction: column; gap: var(--sp-5); font-size: var(--fs-body); }
+.vh-over > .mini-seg { align-self: flex-start; max-width: 100%; }
+.vh-over :where(ul) { list-style: none; }
+.vh-over h3 { margin: 0; padding-block: 0; }
+.vh-over-top { display: grid; gap: var(--sp-05); }
+.vh-chart { display: flex; flex-direction: column; gap: var(--sp-2); }
+/* The line at the top is what the highest bar stands for. */
+.vh-most { padding-bottom: var(--sp-05); border-bottom: 1px dashed var(--hair2); font-size: var(--fs-meta); }
+.vh-bars { display: grid; grid-template-columns: repeat(var(--vh-slots), minmax(0, 1fr)); margin-top: calc(-1 * var(--sp-2)); }
+.vh-slot { display: flex; flex-direction: column; gap: var(--sp-1); box-sizing: border-box; width: 100%; padding: 0 0 var(--sp-1); border: 0; border-radius: 0 0 var(--r-sm) var(--r-sm); background: transparent; color: var(--muted); font: inherit; }
+button.vh-slot:hover { background: var(--hover); color: var(--ink); }
+button.vh-slot:active { background: var(--press); }
+button.vh-slot[aria-pressed="true"] { background: var(--sel); color: var(--ink); }
+button.vh-slot:focus-visible { outline-offset: calc(-1 * var(--bw-strong)); }
+.vh-slot[data-ahead] { color: var(--faint); }
+.vh-bar { display: flex; flex-direction: column; justify-content: flex-end; gap: 1px; height: calc(132px * var(--text-scale)); border-bottom: 1px solid var(--hair2); }
+.vh-bar > i { box-sizing: border-box; width: min(62%, 40px); min-height: 2px; margin-inline: auto; background: color-mix(in oklab, var(--home-tone) 82%, var(--ground)); }
+.vh-bar > i:first-child { border-radius: var(--r-xs) var(--r-xs) 0 0; }
+/* Something is written down but no cost: a ring in place of a bar, so the month does not look empty. */
+.vh-bar > i[data-of="none"], .vh-bar > i[data-of="none"]:first-child { flex: none; width: 6px; height: 6px; margin-bottom: var(--sp-05); border: 1px solid var(--muted); border-radius: var(--r-round); background: transparent; }
+.vh-chart[data-flat] .vh-bar { height: calc(16px * var(--text-scale)); }
+.vh-chart[data-flat] .vh-bars { margin-top: 0; }
+.vh-bar-name { overflow: hidden; font-size: var(--fs-micro); line-height: var(--lh); text-align: center; white-space: nowrap; }
+button.vh-slot[aria-pressed="true"] .vh-bar-name { font-weight: var(--fw-semibold); }
+/* Work is hatched too, so the two are told apart without their colours. */
+:is(.vh-bar, .vh-legend span) > i[data-of="work"] { background: repeating-linear-gradient(135deg, var(--home-tone) 0 3px, color-mix(in oklab, var(--home-tone) 55%, var(--ground)) 3px 6px); }
+.vh-legend { display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-4); font-size: var(--fs-sm); }
+.vh-legend > span { display: inline-flex; align-items: center; gap: var(--sp-15); }
+.vh-legend i { flex: none; width: 10px; height: 10px; border-radius: var(--r-2xs); background: color-mix(in oklab, var(--home-tone) 82%, var(--ground)); }
+.vh-line { display: grid; gap: var(--sp-2); }
+/* Room for the dots, which stand half outside the plot at its edges. */
+.vh-plot { position: relative; height: calc(84px * var(--text-scale)); margin: var(--sp-2) var(--sp-1) 0; }
+.vh-plot > svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.vh-over-line { fill: none; stroke: var(--home-tone); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.vh-under { fill: color-mix(in oklab, var(--home-tone) 12%, transparent); }
+.vh-plot > i { position: absolute; box-sizing: border-box; width: 7px; height: 7px; transform: translate(-50%, 50%); border: 2px solid var(--home-tone); border-radius: var(--r-round); background: var(--raised); }
+.vh-plot > i[data-last] { width: 9px; height: 9px; background: var(--home-tone); }
+.vh-ends { display: flex; justify-content: space-between; padding-top: var(--sp-1); border-top: 1px solid var(--hair); font-size: var(--fs-meta); }
+@media (forced-colors: active) {
+  .vh-bar > i, .vh-legend i, .vh-plot > i[data-last] { background: CanvasText; forced-color-adjust: none; }
+  :is(.vh-bar, .vh-legend span) > i[data-of="work"] { background: repeating-linear-gradient(135deg, CanvasText 0 3px, Canvas 3px 6px); }
+  .vh-over-line { stroke: CanvasText; }
+  button.vh-slot[aria-pressed="true"] { outline: 2px solid Highlight; outline-offset: -2px; }
+}
+
 /* ---------------------------------------------------------------- forms */
 .vh-form { display: flex; flex-direction: column; gap: var(--sp-4); }
 /* The choice of kind is as wide as its words. */
