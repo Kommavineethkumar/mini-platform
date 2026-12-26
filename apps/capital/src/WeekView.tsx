@@ -27,7 +27,7 @@ function HourFacts({ hour, onClose }: { hour: Row; onClose: () => void }) {
 }
 
 /** The week shown, in words, between the way to the one before and the one after. The arrow keys do the same. */
-export function WeekNav({ days, today, ahead, turn, onBack }: { days: WeekDay[]; today: string; ahead: number; /** So many weeks on, or back. */ turn: (weeks: number) => void; onBack: () => void }) {
+export function WeekNav({ days, today, ahead, turn, onBack, latest = false }: { days: WeekDay[]; today: string; ahead: number; /** Nothing to go on to after this one. */ latest?: boolean; /** So many weeks on, or back. */ turn: (weeks: number) => void; onBack: () => void }) {
   const step = useRef(turn), bar = useRef<HTMLDivElement>(null);
   step.current = turn;
   useEffect(() => {
@@ -44,7 +44,7 @@ export function WeekNav({ days, today, ahead, turn, onBack }: { days: WeekDay[];
   // "This week" goes once it is pressed, so the keyboard stays on the arrows.
   const back = () => { onBack(); requestAnimationFrame(() => bar.current?.querySelector<HTMLElement>("button")?.focus()); };
   return <div class="week-nav" ref={bar}>
-    <IconButton icon="left" label="Earlier week" onClick={() => turn(-1)}/><IconButton icon="right" label="Later week" onClick={() => turn(1)}/>
+    <IconButton icon="left" label="Earlier week" onClick={() => turn(-1)}/><IconButton icon="right" label="Later week" disabled={latest} onClick={() => turn(1)}/>
     <h2>{weekName(ahead)}<span class="week-range">{weekRange(days, today)}</span></h2>
     {ahead !== 0 && <Button size="sm" onClick={back}>This week</Button>}
   </div>;

@@ -28,7 +28,7 @@ function useNarrow(): boolean {
   return narrow;
 }
 
-export function PatternsView({weekly, sentences, hours, onToday, quiet}: {weekly: Weekly; /** Something else on the page has the main button. */ quiet?: boolean; sentences?: Sentence[] | null; hours?: Row[]; /** Go to Today, where hours are planned and closed. */ onToday?: () => void}) {
+export function PatternsView({weekly, sentences, hours, onToday, onReview, quiet}: {/** Open the week review. */ onReview?: () => void; weekly: Weekly; /** Something else on the page has the main button. */ quiet?: boolean; sentences?: Sentence[] | null; hours?: Row[]; /** Go to Today, where hours are planned and closed. */ onToday?: () => void}) {
   // This week against the 7 days before it, read from every hour the App holds (absent: no comparison shown).
   const prev = hours && weekly.days.length ? lastWeekCount(hours, weekly.days[0].date) : null;
   const best = bestTimeOfDay(weekly.timeBands);
@@ -45,7 +45,7 @@ export function PatternsView({weekly, sentences, hours, onToday, quiet}: {weekly
       copyTimer.current = setTimeout(() => setCopied(false), 1500);
     }, () => {});
   };
-  const copyButton = <><button type="button" class="pt-copy" onClick={copySummary}>{copied ? "Copied" : "Copy week summary"}</button><span class="sr-only" role="status">{copied ? "Week summary copied." : ""}</span></>;
+  const copyButton = <>{onReview && <button type="button" class="pt-copy" onClick={onReview}>Review the week</button>}<button type="button" class="pt-copy" onClick={copySummary}>{copied ? "Copied" : "Copy week summary"}</button><span class="sr-only" role="status">{copied ? "Week summary copied." : ""}</span></>;
   const dayMax = Math.max(1, ...weekly.days.map((d) => d.hours));
   // Capital in plain sentences: the rows lit by a pressed number (one) or a selected sentence (all it was built from).
   const [lit, setLit] = useState<string[]>([]);
@@ -147,7 +147,7 @@ export function PatternsView({weekly, sentences, hours, onToday, quiet}: {weekly
   return <section class={`patterns${words && narrow ? " cw-narrow" : ""}`} ref={root}>
     {words
       ? <div class="cw-top"><h2>7-day patterns</h2><div class="cw-view">{copyButton}<Segmented<WordsView> kind="choice" label="Show" items={WORDS_VIEWS} value={view} onChange={setView} /></div></div>
-      : <div class="cw-top"><h2>7-day patterns</h2>{!nothing && copyButton}</div>}
+      : <div class="cw-top"><h2>7-day patterns</h2>{!nothing && <div class="pt-acts">{copyButton}</div>}</div>}
     {words && sentences && layout.sentences && <PlainSentences sentences={sentences} onShow={onShow}
       selected={selected} onSelect={layout.rowsReachable ? onSelect : undefined} />}
     {layout.numbers === "shown" && numbers}
