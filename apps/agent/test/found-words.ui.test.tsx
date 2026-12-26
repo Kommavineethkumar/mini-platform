@@ -29,7 +29,9 @@ it("says when a found chat was last used, and which one is archived", async () =
   await act(() => render(<ConvList c={c} s={s} />, root));
   const box = root.querySelector<HTMLInputElement>('[aria-label="Search chats"]');
   await act(() => { if (box) { box.value = "phone"; box.dispatchEvent(new Event("input", { bubbles: true })); } });
-  expect([...root.querySelectorAll(".hit .status")].map((n) => n.textContent)).toEqual(["5 min ago", "Archived · 5 min ago"]);
+  expect([...root.querySelectorAll(".hit .status")].map((n) => n.textContent)).toEqual(["5m5 min ago", "Archived · 5m5 min ago"]);
+  // Seen short, heard whole.
+  expect([...root.querySelectorAll(".hit .status [aria-hidden]")].map((n) => n.textContent)).toEqual(["5m", "5m"]);
   expect([...root.querySelectorAll(".hit .t")].map((n) => n.textContent)).toEqual(["Phone plans", "Old bill"]);
   expect(marked()).toEqual(["Phone", "phone"]);
 });

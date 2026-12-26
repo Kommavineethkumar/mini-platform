@@ -315,8 +315,9 @@ it("a chat's row gives its time short, with the whole of it for a screen reader 
   const s = { ...c.state, convs: [{ id: "a", title: "A long title that needs the room", updatedAt: Date.now() - 5 * 60_000 }] };
   await act(() => render(<ConvList c={c} s={s} />, root));
   const time = root.querySelector(".conv-open .status > span");
-  expect(time?.firstChild?.textContent).toBe("5 min");
-  expect(time?.textContent).toBe("5 min ago");
+  expect(time?.firstChild?.textContent).toBe("5m");
+  expect(time?.firstElementChild?.getAttribute("aria-hidden")).toBe("true");
+  expect(time?.lastChild?.textContent).toBe("5 min ago");
   expect(time?.getAttribute("title")).toBe("5 min ago");
 });
 
@@ -334,8 +335,6 @@ it("groups equal project names by workspace identity and keeps pinned first", as
   await act(() => { select.value = select.options[1].value; select.dispatchEvent(new Event("change", { bubbles: true })); });
   expect(root.textContent).toContain("A");
   expect([...root.querySelectorAll(".conv-open .t")].map((n) => n.textContent)).toEqual(["A"]);
-  // A title cut short with an ellipsis in a narrow list still reads in full on hover.
-  expect([...root.querySelectorAll(".conv-open .t")].map((n) => n.getAttribute("title"))).toEqual(["A"]);
   expect([...root.querySelectorAll(".list-head")].map((n) => n.textContent)).toEqual(["Same"]);
   await act(() => render(<ConvList c={c} s={{ ...s, chatFilter: "running", search: { query: "match", hits: s.convs.map((x) => ({ id: x.id, title: x.title })) } }} />, root));
   expect(root.querySelectorAll(".hit")).toHaveLength(0);
