@@ -6,11 +6,14 @@ import type { Named, Shape, Typed } from "./edits";
 import { type Made, readMade } from "./made";
 import { readWork } from "@mini/tables/work";
 import { type Look, readLook } from "./views/look";
+import { readSaved, type SavedList } from "./views/saved";
 
 export const FILE_PREFIX = "tables:file:";
 export const DRAFT_PREFIX = { now: "tables:draft:", aside: "tables:aside:" } as const;
 /** `aside`: changes typed into another version of the file, waiting for the person to put them back or leave them out. */
 export const MADE_PREFIX = "tables:new:";
+/** Views the person saved, a key for each file (views/saved.ts). */
+export const VIEWS_PREFIX = "tables:views:";
 export type DraftKind = keyof typeof DRAFT_PREFIX;
 export const MAX_RECENT = 30;
 /** The host keeps at most 1 MB under one key (crates/mini-caps/src/kv.rs). */
@@ -33,6 +36,8 @@ export interface SheetPlace {
   ask?: unknown;
   /** Which view it is seen in, and what was chosen there (views/look.ts). Left out: the table. */
   look?: Look;
+  /** The saved view it was put to. */
+  saved?: string;
 }
 export interface Recent {
   path: string;
@@ -73,7 +78,7 @@ export function readPlace(raw: unknown): SheetPlace | null {
   const p = rec(raw);
   if (!p) return null;
   const s = rec(p.sort);
-  return { sort: s && whole(s.column) ? { column: s.column, down: s.down === true } : null, words: typeof p.words === "string" ? p.words.slice(0, 200) : "", top: whole(p.top) ? p.top : 0, left: whole(p.left) ? p.left : 0, ...(rec(p.ask) ? { ask: p.ask } : {}), ...(readLook(p.look) ? { look: readLook(p.look) } : {}) };
+  return { sort: s && whole(s.column) ? { column: s.column, down: s.down === true } : null, words: typeof p.words === "string" ? p.words.slice(0, 200) : "", top: whole(p.top) ? p.top : 0, left: whole(p.left) ? p.left : 0, ...(rec(p.ask) ? { ask: p.ask } : {}), ...(readLook(p.look) ? { look: readLook(p.look) } : {}), ...(typeof p.saved === "string" ? { saved: p.saved.slice(0, 64) } : {}) };
 }
 export function readRecent(raw: unknown): Recent | null {
   const r = rec(raw);
@@ -209,6 +214,21 @@ export class Keep {
   /** False when it is more than this device keeps. */
   async keepMade(m: Made): Promise<boolean> { if (!fitsMade(m)) return false; await this.send(this.store.set(MADE_PREFIX + m.key, m, this.workspace)); return true; }
   dropMade(key: string): Promise<void> { return this.send(this.store.delete(MADE_PREFIX + key, this.workspace)); }
+
+  /** The saved views of a file, or of a table that is no file yet (`new:` and its key). */
+  async views(owner: string): Promise<SavedList> { return readSaved(await this.store.get(VIEWS_PREFIX + pathKey(owner), this.workspace), owner); }
+  /** Changes them as they are kept now, so that what another window saved meanwhile stays. */
+  async changeViews(owner: string, how: (l: SavedList) => SavedList): Promise<SavedList> {
+    const key = VIEWS_PREFIX + pathKey(owner);
+    for (let tries = 0; tries < 6; tries++) {
+      const raw = await this.store.get(key, this.workspace) ?? undefined, next = how(readSaved(raw, owner)), value = next.views.length ? { owner, ...next } : undefined;
+      if (raw === undefined && value === undefined) return next;
+      const swapped = await this.store.compareExchange?.(key, raw, value, this.workspace);
+      if (swapped === undefined) await (value ? this.store.set(key, value, this.workspace) : this.store.delete(key, this.workspace));
+      if (swapped !== false) return next;
+    }
+    throw new Error("Another window kept changing the same views.");
+  }
 
   dropDraft(path: string, kind: DraftKind = "now"): Promise<void> { return kind === "now" ? this.put(path, undefined) : this.store.delete(DRAFT_PREFIX[kind] + pathKey(path), this.workspace); }
 }
