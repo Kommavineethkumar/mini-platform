@@ -4,10 +4,9 @@ import { daysBetween } from "../core/stream/days";
 
 export const TODAY = "Today";
 export const YESTERDAY = "Yesterday";
-const SPANS: readonly [title: string, days: number][] = [[TODAY, 1], [YESTERDAY, 2], ["Last 7 days", 8], ["Last 30 days", 31], ["Older", Number.POSITIVE_INFINITY]];
-
-/** Every heading, newest first. */
-export const DAY_TITLES: readonly string[] = SPANS.map(([title]) => title);
+/** Everything before the last week: its rows say their date, because the heading does not. */
+export const EARLIER = "Earlier";
+const SPANS: readonly [title: string, days: number][] = [[TODAY, 1], [YESTERDAY, 2], ["Last 7 days", 8], [EARLIER, Number.POSITIVE_INFINITY]];
 
 /** The chats under their headings, newest heading first and each heading's chats in the order given. A heading with none is left out. */
 export function chatDays<T extends { updatedAt: number }>(chats: readonly T[], now = Date.now()): { title: string; list: T[] }[] {
