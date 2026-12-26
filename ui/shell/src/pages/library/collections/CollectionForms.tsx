@@ -102,7 +102,7 @@ function PasteForm({ around, onClose, onOpen }: { around: CollectionsHere; onClo
   // A copy of one that comes with Mini looks as it does.
   const ready = ok && READY_COLLECTIONS.find((r) => sameName(r.name, ok.name));
   const name = cleanName(named ?? (ok ? unusedName(ok.name) : ""));
-  const look = { icon: ready?.icon ?? "star" as const, tone: ready?.tone ?? toneOf(name || "Collection"), apps: ok?.found ?? [] };
+  const look = { icon: ready?.picture ?? "star" as const, tone: ready?.tone ?? toneOf(name || "Collection"), apps: ok?.found ?? [] };
   const save = async () => {
     if (!ok?.found.length || busy) return;
     setBusy(true);

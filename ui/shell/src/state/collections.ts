@@ -14,7 +14,7 @@ export const myCollections = computed<MyCollection[]>(() => (storedCollections.v
 
 /** Any collection, as a cover or a page shows it. */
 export interface Collection { id: string; name: string; icon: MyCollection["icon"]; tone: MyCollection["tone"]; apps: readonly string[]; mine: boolean; about?: string; together?: ReadyCollection["together"]; words?: string }
-const READY: Collection[] = READY_COLLECTIONS.map((c) => ({ ...c, mine: false }));
+const READY: Collection[] = READY_COLLECTIONS.map(({ picture, ...c }) => ({ ...c, icon: picture, mine: false }));
 /** The person's own first. */
 export const allCollections = computed<Collection[]>(() => [...myCollections.value.map((c) => ({ ...c, mine: true })), ...READY]);
 

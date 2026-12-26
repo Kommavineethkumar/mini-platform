@@ -5,7 +5,7 @@ import type { HomeTone } from "@mini/kit";
 import type { CollectionIcon } from "./collectionsModel";
 
 export interface ReadyCollection {
-  id: string; name: string; icon: CollectionIcon; tone: HomeTone;
+  id: string; name: string; picture: CollectionIcon; tone: HomeTone;
   /** One sentence: what it helps with. */
   about: string;
   apps: readonly string[];
@@ -20,7 +20,7 @@ const apps = (names: string) => names.split(" ").map(id);
 
 export const READY_COLLECTIONS: readonly ReadyCollection[] = [
   {
-    id: "home", name: "Run your home", icon: "house", tone: "orange", words: "house household family chores cooking",
+    id: "home", name: "Run your home", picture: "house", tone: "orange", words: "house household family chores cooking",
     about: "What is due, what to cook, what you own and what to pay, kept for you.",
     apps: apps("chores cookbook bills belongings vehicles schedule"),
     together: [
@@ -29,7 +29,7 @@ export const READY_COLLECTIONS: readonly ReadyCollection[] = [
     ],
   },
   {
-    id: "money", name: "Money in order", icon: "wallet", tone: "green", words: "budget spending bills costs save",
+    id: "money", name: "Money in order", picture: "wallet", tone: "green", words: "budget spending bills costs save",
     about: "Where the month's money goes, what comes out next and who still owes you.",
     apps: apps("spending bills sharedcosts invoices"),
     together: [
@@ -39,7 +39,7 @@ export const READY_COLLECTIONS: readonly ReadyCollection[] = [
     ],
   },
   {
-    id: "study", name: "Study", icon: "graduation", tone: "blue", words: "learn school exam student university course",
+    id: "study", name: "Study", picture: "graduation", tone: "blue", words: "learn school exam student university course",
     about: "Read, take notes and remember what you learned when the exam comes.",
     apps: apps("notes reader flashcards focus habits"),
     together: [
@@ -49,7 +49,7 @@ export const READY_COLLECTIONS: readonly ReadyCollection[] = [
     ],
   },
   {
-    id: "freelance", name: "Freelance work", icon: "briefcase", tone: "violet", words: "business clients self employed invoices contractor job",
+    id: "freelance", name: "Freelance work", picture: "briefcase", tone: "violet", words: "business clients self employed invoices contractor job",
     about: "The work you owe, the people you do it for and the invoices that pay for it.",
     apps: apps("teamboard schedule people invoices focus"),
     together: [
@@ -59,7 +59,7 @@ export const READY_COLLECTIONS: readonly ReadyCollection[] = [
     ],
   },
   {
-    id: "trip", name: "Plan a trip", icon: "luggage", tone: "teal", words: "travel holiday vacation journey flight",
+    id: "trip", name: "Plan a trip", picture: "luggage", tone: "teal", words: "travel holiday vacation journey flight",
     about: "The plan, the bookings, the packing list and who paid for what.",
     apps: apps("trips sharedcosts schedule browser countdowns"),
     together: [
@@ -69,7 +69,7 @@ export const READY_COLLECTIONS: readonly ReadyCollection[] = [
     ],
   },
   {
-    id: "write", name: "Write and think", icon: "pen", tone: "pink", words: "writing notes ideas research essay",
+    id: "write", name: "Write and think", picture: "pen", tone: "pink", words: "writing notes ideas research essay",
     about: "Collect what you read, sketch the idea and write it down.",
     apps: apps("notes canvas reader articles texttools"),
     together: [
@@ -78,7 +78,7 @@ export const READY_COLLECTIONS: readonly ReadyCollection[] = [
     ],
   },
   {
-    id: "build", name: "Build and code", icon: "laptop", tone: "amber", words: "develop developer programming software coding",
+    id: "build", name: "Build and code", picture: "laptop", tone: "amber", words: "develop developer programming software coding",
     about: "Write code, run it, check it and make apps of your own.",
     apps: apps("editor terminal files testing builder"),
     together: [
@@ -87,7 +87,7 @@ export const READY_COLLECTIONS: readonly ReadyCollection[] = [
     ],
   },
   {
-    id: "well", name: "Stay well", icon: "heart", tone: "red", words: "health fitness exercise wellbeing sport friends",
+    id: "well", name: "Stay well", picture: "heart", tone: "red", words: "health fitness exercise wellbeing sport friends",
     about: "Small things done regularly: moving, resting your mind and seeing people.",
     apps: apps("habits workouts focus keepintouch schedule"),
     together: [
