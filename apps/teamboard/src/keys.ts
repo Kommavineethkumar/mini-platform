@@ -1,6 +1,6 @@
 // Single-key shortcuts for the board (docs/research/apps/teamboard.md T2). Pure: the view feeds in a key and what has focus.
 
-export type KeyIntent = "search" | "create" | "view" | "next" | "prev" | "undo" | "help" | "edit" | "filters" | "menu" | "select" | "select-to" | "plan";
+export type KeyIntent = "search" | "create" | "view" | "next" | "prev" | "undo" | "help" | "edit" | "filters" | "menu" | "rename" | "select" | "select-to" | "plan";
 
 export interface KeyLike { key: string; ctrlKey?: boolean; metaKey?: boolean; altKey?: boolean; isComposing?: boolean }
 export interface TargetLike { tagName?: string; isContentEditable?: boolean; getAttribute?(name: string): string | null }
@@ -29,6 +29,7 @@ export function keyIntent(e: KeyLike, target: TargetLike | null | undefined, s: 
     case "j": return "next";
     case "k": return "prev";
     case "e": return "edit";
+    case "F2": return s.canWrite ? "rename" : null;
     case "m": return s.canWrite ? "menu" : null;
     case "z": return s.canUndo ? "undo" : null;
     case "x": return s.canSelect ? "select" : null;
@@ -55,6 +56,7 @@ export function nearestIndex(mids: readonly number[], y: number): number {
 
 export const SHORTCUTS: { keys: string[]; label: string; write?: boolean }[] = [
   { keys: ["/"], label: "Search tasks" },
+  { keys: ["Enter"], label: "From the search, go to the first match" },
   { keys: ["C"], label: "New task in the column you are in", write: true },
   { keys: ["V"], label: "Switch between board, table and timeline" },
   { keys: ["F"], label: "Show or hide filters" },
@@ -64,12 +66,14 @@ export const SHORTCUTS: { keys: string[]; label: string; write?: boolean }[] = [
   { keys: ["Home", "End"], label: "Go to the first or last card of the column" },
   { keys: ["Enter"], label: "Open the focused task" },
   { keys: ["E"], label: "Edit the focused task" },
+  { keys: ["F2"], label: "Rename the focused card", write: true },
   { keys: ["M"], label: "Move the focused task or change its date", write: true },
   { keys: ["Z"], label: "Undo the last move, date change or delete", write: true },
   { keys: ["Alt", "←", "→"], label: "Move the focused card to another column", write: true },
   { keys: ["Alt", "↑", "↓"], label: "Move the focused card up or down", write: true },
   { keys: ["Alt", "Home", "End"], label: "Move the focused card to the top or bottom of its column", write: true },
   { keys: ["Alt", "←", "→"], label: "Move the focused task's due date by a day, on the timeline", write: true },
+  { keys: ["Alt", "PgUp", "PgDn"], label: "In an open task, go to the one before or after it" },
   { keys: ["Esc"], label: "Clear the search, or close what is open" },
   { keys: ["?"], label: "Show this list" },
 ];

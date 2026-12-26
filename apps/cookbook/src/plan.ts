@@ -39,9 +39,9 @@ export function mealOut(m: Meal, rows: ReadonlyMap<string, DishRow>, shopped: Sh
   return { id: m.id, date: m.date, name: row?.name ?? m.name, dish: row ? row.id : null, servings: m.serves ?? null, minutes: row?.minutes ?? null, shoppedFor: shopped[m.id]?.serves ?? null };
 }
 
-export function weekOut(from: string, meals: readonly Meal[], rows: ReadonlyMap<string, DishRow>, shopped: Shopping["meals"], today: string): DayOut[] {
+export function weekOut(from: string, meals: readonly Meal[], rows: ReadonlyMap<string, DishRow>, shopped: Shopping["meals"], today: string, count = WEEK): DayOut[] {
   const ordered = inOrder(meals);
-  return daysFrom(from).map((date) => ({ date, weekday: weekday(date), when: dayInWords(date, today), meals: ordered.filter((m) => m.date === date).map((m) => mealOut(m, rows, shopped)) }));
+  return daysFrom(from, count).map((date) => ({ date, weekday: weekday(date), when: dayInWords(date, today), meals: ordered.filter((m) => m.date === date).map((m) => mealOut(m, rows, shopped)) }));
 }
 
-export const lastDay = (from: string): string => addDays(from, WEEK - 1);
+export const lastDay = (from: string, count = WEEK): string => addDays(from, count - 1);

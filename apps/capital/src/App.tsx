@@ -41,7 +41,7 @@ function setTitle(title: string): void {
 
 /** What a change that worked is called out loud: the lists on screen just redraw, which a screen reader does not notice. */
 const DONE_WORDS: Record<string, string> = {
-  "hour.plan": "Hour planned.", "backlog.add": "Added to the backlog.", "backlog.complete": "Marked complete.",
+  "hour.plan": "Hour planned.", "backlog.add": "Added to the backlog.", "backlog.complete": "Marked complete.", "backlog.restore": "Open again.", "hour.done": "Hour closed.",
   "backlog.update": "Changes saved.", "task.queue": "Task queued.", "task.update": "Handed to Agent.", "backup.import": "Backup imported.", "promote.teamboard": "Shared to Board.",
 };
 

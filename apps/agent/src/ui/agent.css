@@ -193,6 +193,11 @@ a.chip .answer-link-icon { width: 12px; height: 12px; vertical-align: middle; ma
 .md-pre-tools { position: sticky; top: var(--sp-6); flex: none; display: flex; align-items: center; gap: var(--sp-1); padding: var(--sp-05) var(--sp-1) 0 var(--sp-1); }
 .md-copy.mk-swap-ib { min-width: 28px; height: 28px; color: var(--term-ink); opacity: .75; }
 .md-copy.mk-swap-ib:hover:not(:disabled), .md-copy.mk-swap-ib:focus-visible, .md-copy[data-state="active"] { opacity: 1; background: transparent; color: var(--term-ink); }
+.md-pre-wrap > .md-pre.wrapped { padding-inline-end: var(--sp-3); -webkit-mask-image: none; mask-image: none; }
+.md-pre.wrapped > code { display: block; padding-inline-end: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.md-wrap.mini-ib { width: 28px; height: 28px; color: var(--term-ink); opacity: .75; background: transparent; }
+.md-wrap.mini-ib:is(:hover, :focus-visible, [aria-pressed="true"]) { opacity: 1; color: var(--term-ink); }
+.md-wrap.mini-ib[aria-pressed="true"] { background: color-mix(in srgb, currentColor 16%, transparent); }
 /* The buttons are wider than their marks: moved out by the difference, the first mark stands under the reply's first letter. */
 .msg-actions { display: flex; align-items: center; gap: var(--sp-05); margin: -8px 0 0 -7px; }
 .msg-actions .mk-swap-ib { min-width: 28px; height: 28px; }
@@ -907,8 +912,10 @@ button.bot-working-open:hover { background: var(--wash); }
   .msg-user-row { flex-wrap: wrap; justify-content: flex-end; }
   .msg-user-acts { position: static; order: 1; flex: 0 0 100%; display: flex; justify-content: flex-end; background: transparent; box-shadow: none; opacity: 1; }
 }
-.att-imgs { display: flex; gap: var(--sp-15); flex-wrap: wrap; margin-bottom: var(--sp-15); }
+.att-imgs { display: flex; align-items: flex-start; gap: var(--sp-15); flex-wrap: wrap; margin-bottom: var(--sp-15); }
 .att-img { display: block; max-width: 180px; max-height: 140px; border-radius: var(--r-md); object-fit: cover; box-shadow: var(--canvas-shadow); background: var(--raised); }
+.att-img-open { flex: none; padding: 0; border: 0; border-radius: var(--r-md); background: none; cursor: zoom-in; }
+.att-img-open:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .msg-user-edit { align-self: stretch; display: flex; flex-direction: column; gap: var(--sp-15); padding: var(--sp-2); border-radius: var(--r-2xl); background: var(--raised); box-shadow: 0 0 0 2px var(--progress); }
 .msg-user-edit textarea, .msg-user-edit textarea:focus { border: 0; outline: none; box-shadow: none; }
 .msg-user-edit { scroll-margin-block: var(--sp-6); }
@@ -2875,7 +2882,9 @@ button.cmp-quote:hover { background: var(--hover); color: var(--ink); }
 .ag-find-chip:hover { background: var(--hover); color: var(--ink); }
 .ag-find-chip.on { background: var(--fill2); color: var(--ink); }
 .ag-find-chip:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
-::highlight(ag-find) { background-color: color-mix(in srgb, var(--agent) 34%, transparent); color: var(--ink); }
+::highlight(ag-find) { background-color: color-mix(in srgb, var(--agent) 26%, transparent); color: var(--ink); }
+/* The one Next and Previous are at. */
+::highlight(ag-find-now) { background-color: var(--agent-ink); color: var(--ground-solid, var(--ground)); }
 /* Where today's spending is heading (labs: labsSpendPace; spendPaceModel.ts): what was spent, and the rest of the day at this pace. */
 .spend-pace { display: grid; gap: var(--sp-1); }
 .spend-pace-bar { display: flex; height: 6px; border-radius: var(--r-xs); background: var(--fill2); overflow: hidden; }

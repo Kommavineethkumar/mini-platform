@@ -33,6 +33,8 @@ export interface UndoMove {
 
 /** A due date moved on the timeline or in a task's menu, or taken away there. */
 export interface UndoDue { kind: "due"; id: string; title: string; from: string | null; to: string | null; expires: number }
+/** A task renamed on its card (RenameCard.tsx). `title` is the new name. */
+export interface UndoTitle { kind: "title"; id: string; title: string; from: string; expires: number }
 /** A task nobody had, taken by the person in its menu. */
 export interface UndoMine { kind: "mine"; id: string; title: string; expires: number }
 /** A deleted task. From the personal board: as it was, kept only while the bar shows, never stored. From a team's: null, the Portal keeps it. */
@@ -46,10 +48,10 @@ export interface TimeOffer { kind: "time"; id: string; title: string; time: Time
 /** That time was freed: `key` is what Schedule puts it back by. */
 export interface UndoFreed { kind: "freed"; id: string; title: string; key: string; freed: number; expires: number }
 /** What the undo bar can take back. */
-export type UndoStep = UndoMove | UndoDue | UndoMine | UndoDelete | UndoProject | UndoAdded | TimeOffer | UndoFreed;
+export type UndoStep = UndoMove | UndoDue | UndoTitle | UndoMine | UndoDelete | UndoProject | UndoAdded | TimeOffer | UndoFreed;
 
 /** How long the bar for a step stays. */
-export const undoFor = (u: UndoStep): number => (u.kind === "due" || u.kind === "mine" || (!u.kind && !u.time) ? UNDO_MS : UNDO_DELETE_MS);
+export const undoFor = (u: UndoStep): number => (u.kind === "due" || u.kind === "title" || u.kind === "mine" || (!u.kind && !u.time) ? UNDO_MS : UNDO_DELETE_MS);
 
 /** Plan the undo of moving `id` to `column` at `index` (default the end), before the move is made. Null when it would change nothing. */
 export function planUndo(tasks: Task[], columns: Column[], id: string, column: string, index: number | undefined, now: number): UndoMove | null {
@@ -77,6 +79,7 @@ export function undoMessage(u: Exclude<UndoStep, TimeOffer>): string {
   if (u.kind === "delete") return u.asker ? `Turned down, ${u.asker} is told` : u.asker === "" ? "Turned down" : "Deleted";
   if (u.kind === "added") return addedWords(u);
   if (u.kind === "project") return `Added ${u.made.added.length} tasks`;
+  if (u.kind === "title") return "Renamed";
   if (u.kind === "mine") return "Assigned to you";
   if (u.kind === "due") return u.to ? `Due ${shortDay(u.to)}` : "No due date";
   return u.fromColumn === u.toColumn ? `Reordered in ${u.toName}` : `Moved to ${u.toName}`;
@@ -106,6 +109,7 @@ export function addedBack(gone: number, stay: number): string {
 export function undoAnnouncement(u: Exclude<UndoStep, UndoAdded | TimeOffer | UndoFreed>): string {
   if (u.kind === "delete") return `${u.title} is back on the board`;
   if (u.kind === "project") return `${u.title} is off the board again`;
+  if (u.kind === "title") return `Rename undone. It is “${u.from}” again`;
   if (u.kind === "mine") return `${u.title} is unassigned again`;
   if (u.kind === "due") return `Date change undone. ${u.title} is ${u.from ? `due ${shortDay(u.from)}` : "without a date"} again`;
   return `Move undone. ${u.title} is back in ${u.fromName}, position ${u.fromIndex + 1}`;

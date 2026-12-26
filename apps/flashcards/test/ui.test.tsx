@@ -123,7 +123,8 @@ describe("the first time", () => {
     await write("Front", "la sal"); await key("Enter"); await write("Back", "salt"); await key("Enter");
     expect((await deck("Spanish")).map((c) => c.front)).toEqual(["el pan", "la sal"]);
     await press("Take la sal back out");
-    expect(focused()).toBe("Take el pan back out");
+    // Taken out to put it right: its words are in the boxes again.
+    expect(focused()).toBe("Front"); expect((find("Front") as HTMLTextAreaElement).value).toBe("la sal"); expect((find("Back") as HTMLTextAreaElement).value).toBe("salt");
     expect(await deck("Spanish")).toHaveLength(1);
     await key("Escape");
     expect(has("Review 1 card")).toBe(true); expect(focused()).toBe("Flashcards");
