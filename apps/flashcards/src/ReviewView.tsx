@@ -189,7 +189,8 @@ export function ReviewView({ deck, all, from, library, team, tell, refresh, onLe
     const row = deck ? library?.decks.find((d) => d.id === deck) : undefined;
     const known = isCounted || !done;
     const ready = known ? (row ? row.ready : library?.ready) ?? 0 : 0, next = known ? (row ? row.next : library?.next) ?? null : null;
-    const sum = summary(sitting);
+    // One or two more are shown rather than hidden behind a button.
+    const sum = summary(sitting), listed = whole || sum.hard.length <= SHOWN_HARD + 2;
     if (!done) {
       return <div class="column first"><Empty level={1} icon="check" title="Nothing to review now" sub={next ? `Next: ${next}.` : "Add cards, and they are ready here."} action={<Button kind="primary" onClick={() => onLeave()}>Go to your decks</Button>} /></div>;
     }
@@ -201,15 +202,15 @@ export function ReviewView({ deck, all, from, library, team, tell, refresh, onLe
         {sum.hard.length > 0 && (
           // biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none
           <ul role="list" class="pairs" aria-label="Cards that needed another look">
-            {sum.hard.slice(0, whole ? undefined : SHOWN_HARD).map((i) => <li key={`${i.deck}/${i.card.id}`}><Words lines>{i.card.front}</Words><Words lines class="muted">{i.card.back}</Words></li>)}
-            {sum.hard.length > SHOWN_HARD && !whole && <li><Button kind="ghost" size="sm" onClick={() => setWhole(true)}>{`Show ${sum.hard.length - SHOWN_HARD} more`}</Button></li>}
+            {sum.hard.slice(0, listed ? undefined : SHOWN_HARD).map((i) => <li key={`${i.deck}/${i.card.id}`}><Words lines>{i.card.front}</Words><Words lines class="muted">{i.card.back}</Words></li>)}
+            {!listed && <li class="rest"><Button kind="ghost" size="sm" onClick={() => setWhole(true)}>{`Show ${sum.hard.length - SHOWN_HARD} more`}</Button></li>}
           </ul>
         )}
         <div class="do">
           {!all && ready > 0 && <Button kind="primary" onClick={onAgain}>{`Review ${counted(ready, "card")}`}</Button>}
           <Button kind={!all && ready > 0 ? undefined : "primary"} onClick={() => onLeave()}>Done</Button>
-          {sum.hard.length > 0 && <Button onClick={() => missed(sum.hard)}>{sum.hard.length > 1 ? `Go through these ${sum.hard.length} again` : "Go through this one again"}</Button>}
-          {all && !once && <Button onClick={onAgain}>{sum.hard.length ? "Go through all again" : "Go through them again"}</Button>}
+          {sum.hard.length > 0 && <Button onClick={() => missed(sum.hard)}>{sum.hard.length === 1 ? "Go through this one again" : `Go through these ${sum.hard.length} again`}</Button>}
+          {all && !once && sum.hard.length < sum.reviewed && <Button onClick={onAgain}>{sum.hard.length ? "Go through all again" : "Go through them again"}</Button>}
           {!all && known && !ready && row && row.newWaiting > 0 && <Button onClick={() => run(async () => { await call("flashcards.review.more.v1", { deck: row.id }); onAgain(); })}>{`Learn ${Math.min(MORE_NEW, row.newWaiting)} more now`}</Button>}
           <Button kind="ghost" icon="undo" onClick={undo}>Undo the last answer</Button>
         </div>

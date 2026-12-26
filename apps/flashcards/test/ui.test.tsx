@@ -377,12 +377,13 @@ describe("reviewing", () => {
     expect((await deck("Spanish")).map((c) => c.front).sort()).toEqual(["dos", "uno"]);
   });
   it("shows every card that needed another look", async () => {
-    await add("Spanish", Array.from({ length: 10 }, (_, i) => `w${i}`));
-    await open(); await press("Review 10 cards");
-    for (let i = 0; i < 20; i++) { await press("Show answer"); await key(i < 10 ? "1" : "4"); }
+    await add("Spanish", Array.from({ length: 12 }, (_, i) => `w${i}`));
+    h.settings = { newPerDay: 20 };
+    await open(); await press("Review 12 cards");
+    for (let i = 0; i < 24; i++) { await press("Show answer"); await key(i < 12 ? "1" : "4"); }
     expect(document.querySelectorAll(".pairs > li")).toHaveLength(9);
-    await press("Show 2 more");
-    expect(document.querySelectorAll(".pairs > li")).toHaveLength(10); expect(has(/^Show 2 more/)).toBe(false);
+    await press("Show 4 more");
+    expect(document.querySelectorAll(".pairs > li")).toHaveLength(12); expect(has(/^Show 4 more/)).toBe(false);
   });
   it("brings an answer under the edge into sight, and starts the next card at its top", async () => {
     await add("Spanish", ["uno", "dos"]);
