@@ -935,3 +935,84 @@ button.rlist-row:focus-visible { outline: 2px solid var(--focus-ring); outline-o
 /* More contrast: a group that stands on its fill alone gets a drawn edge, since the fill is too close to the ground to show one. */
 @media (prefers-contrast: more) { :root :is(.rc-steps li, .rc-group, .rc-result, .rc-fail, .rc-paused, .wk-clash, .wt-days, .wt-warn, .rc-older, .ri-intro, .rd-diff, .rc-step-refs) { box-shadow: inset 0 0 0 var(--bw) var(--hair2); } }
 :root[data-contrast="more"] :is(.rc-steps li, .rc-group, .rc-result, .rc-fail, .rc-paused, .wk-clash, .wt-days, .wt-warn, .rc-older, .ri-intro, .rd-diff, .rc-step-refs) { box-shadow: inset 0 0 0 var(--bw) var(--hair2); }
+
+/* Is a recipe healthy (ui/Health.tsx): a word, and a bar for each of the last runs. The bars differ in height too. */
+.hl { display: inline-flex; align-items: center; gap: var(--sp-1); font-weight: var(--fw-medium); color: var(--ink2); white-space: nowrap; }
+.hl > svg { flex: none; }
+.hl:is([data-health="good"], [data-health="again"]) { color: var(--ok-ink); }
+.hl:is([data-health="failed"], [data-health="often"]) { color: var(--danger-ink); }
+.hl:is([data-health="partial"], [data-health="waiting"]) { color: var(--warn-ink); }
+.hl-strip { display: inline-flex; align-items: flex-end; gap: 2px; height: 14px; /* style-ok: bars, as tall as the words beside them */ }
+.hl-strip > i { flex: none; width: 4px; height: 100%; border-radius: var(--r-pill); background: var(--ok); /* style-ok: a bar of the strip */ }
+.hl-strip > i[data-went="error"] { height: 50%; background: var(--danger); }
+.hl-strip > i[data-went="partial"], .hl-strip > i[data-went="waiting"] { height: 72%; background: var(--warn); }
+.hl-strip > i[data-went="stopped"] { height: 28%; background: var(--muted); }
+.rc-card .meta .hl-card { gap: var(--sp-2); }
+/* The way to all runs, on a recipe's page. */
+.rh-line { width: 100%; display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-25) var(--sp-3); border: 0; border-radius: var(--c-card-r, var(--r-md)); background: var(--raised); box-shadow: var(--c-card-sh, var(--card-shadow)); color: var(--ink); font: inherit; font-size: var(--fs-sm); text-align: left; cursor: pointer; }
+.rh-line:hover { background: var(--raised2); }
+.rh-line:focus-visible, .rh-open:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.rh-line > svg { flex: none; color: var(--muted); }
+.rh-line-t { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.rh-line-n { font-weight: var(--fw-medium); }
+.rh-line-h { flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: var(--sp-1); }
+.rh-all { float: right; }
+.pv-tag { flex: none; display: inline-flex; align-items: center; gap: var(--sp-1); align-self: center; padding: 0 var(--sp-2); border-radius: var(--r-pill); background: var(--agent-wash); color: var(--agent-ink); font-size: var(--fs-meta); font-weight: var(--fw-medium); white-space: nowrap; }
+/* All runs of a recipe (ui/RunHistory.tsx). */
+.rh-top { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: var(--sp-3); padding: var(--sp-4); border-radius: var(--c-card-r, var(--r-lg)); background: var(--fill); }
+.rh-top:is([data-health="good"], [data-health="again"]) { background: var(--ok-wash); }
+.rh-top:is([data-health="failed"], [data-health="often"]) { background: var(--danger-wash); }
+.rh-top:is([data-health="partial"], [data-health="waiting"]) { background: var(--warn-wash); }
+.rh-top-w { display: flex; flex-direction: column; gap: var(--sp-05); min-width: 0; }
+.rh-top .hl { font-size: var(--fs-lead); font-weight: var(--fw-semibold); }
+.rh-top .hl > svg { width: 1em; height: 1em; }
+.rh-top .hl-strip { height: 28px; gap: 3px; /* style-ok: the strip at its large size */ }
+.rh-top .hl-strip > i { width: 6px; /* style-ok: the strip at its large size */ }
+.rh-says { color: var(--ink2); font-size: var(--fs-sm); }
+.rh-facts { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-6); margin: 0; }
+.rh-facts > div { display: flex; flex-direction: column; }
+.rh-facts dt { color: var(--ink2); font-size: var(--fs-meta); }
+.rh-facts dd { margin: 0; font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; }
+.rh-day { display: flex; flex-direction: column; gap: var(--sp-15); }
+.rh-day > h3 { margin: 0; font-size: var(--fs-meta); font-weight: var(--fw-medium); color: var(--muted); }
+.rh-rows { margin: 0; padding: 0; list-style: none; border-radius: var(--c-card-r, var(--r-lg)); background: var(--raised); box-shadow: var(--c-card-sh, var(--card-shadow)); overflow: clip; }
+.rh-run:not(:first-child) { border-top: var(--bw) solid var(--hair-0); }
+.rh-open { width: 100%; display: flex; align-items: flex-start; gap: var(--sp-25); padding: var(--sp-25) var(--sp-3); border: 0; background: transparent; color: var(--ink); font: inherit; font-size: var(--fs-sm); text-align: left; cursor: pointer; }
+.rh-open:hover { background: var(--hover); }
+.rh-open > svg { flex: none; margin-top: var(--sp-1); color: var(--muted); }
+.rh-mark, .rh-dot { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: var(--r-pill); background: var(--ok-wash); color: var(--ok-ink); /* style-ok: a round mark around a 12px icon */ }
+.rh-run[data-went="error"] > .rh-open .rh-mark, .rh-steps > li:is([data-fate="error"], [data-fate="denied"]) > .rh-dot { background: var(--danger-wash); color: var(--danger-ink); }
+.rh-run:is([data-went="partial"], [data-went="waiting"]) > .rh-open .rh-mark { background: var(--warn-wash); color: var(--warn-ink); }
+.rh-run[data-went="stopped"] > .rh-open .rh-mark, .rh-steps > li:is([data-fate="skipped"], [data-fate="quiet"], [data-fate="reused"]) > .rh-dot { background: var(--fill); color: var(--muted); }
+.rh-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; /* style-ok: three lines of one thing */ }
+.rh-word { font-weight: var(--fw-medium); }
+.rh-sum { color: var(--ink2); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.rh-open[aria-expanded="true"] .rh-sum { display: block; }
+.rh-when { flex: none; display: flex; flex-direction: column; align-items: flex-end; font-variant-numeric: tabular-nums; }
+.rh-body { display: flex; flex-direction: column; gap: var(--sp-3); padding: var(--sp-1) var(--sp-3) var(--sp-4); font-size: var(--fs-sm); }
+.rh-steps { margin: 0; padding: 0; list-style: none; }
+.rh-steps > li { position: relative; display: flex; gap: var(--sp-25); padding-bottom: var(--sp-3); }
+.rh-steps > li:last-child { padding-bottom: 0; }
+.rh-steps > li:not(:last-child)::before { content: ""; position: absolute; left: 10px; top: 22px; bottom: 0; width: 2px; background: var(--hair); /* style-ok: the line between two round marks */ }
+.rh-step { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-1); padding-top: 1px; /* style-ok: the words sit on the mark's middle */ }
+.rh-step-h { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--sp-2); }
+.rh-step-n { flex: 1; min-width: 0; font-weight: var(--fw-medium); overflow-wrap: anywhere; }
+.rh-fate { color: var(--muted); }
+.rh-steps > li:is([data-fate="error"], [data-fate="denied"]) :is(.rh-fate, .rh-why) { color: var(--danger-ink); }
+.rh-ms { min-width: 5ch; text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
+.rh-bar { display: block; height: 3px; border-radius: var(--r-pill); background: var(--hair-0); overflow: hidden; /* style-ok: a thin bar */ }
+.rh-bar > i { display: block; height: 100%; border-radius: inherit; background: var(--ok); }
+.rh-steps > li[data-fate="error"] .rh-bar > i { background: var(--danger); }
+.rh-why { overflow-wrap: anywhere; }
+.rh-steps > li:is([data-fate="skipped"], [data-fate="quiet"]) .rh-why { color: var(--muted); }
+.rh-gave { display: flex; flex-direction: column; gap: var(--sp-1); padding-top: var(--sp-1); }
+.rh-links { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
+/* Try again from the step that failed (ui/Retry.tsx). */
+.rt-box { display: flex; flex-direction: column; gap: var(--sp-2); color: var(--ink); }
+.rt-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-25); }
+.rt-ask { gap: var(--sp-25); outline: none; }
+.rt-t { font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
+.rt-note { display: flex; align-items: baseline; gap: var(--sp-15); color: var(--ink2); }
+.rt-note > svg { flex: none; align-self: center; }
+@media (max-width: 480px) { .rh-line { flex-wrap: wrap; } .rh-line-h { order: 1; flex-basis: 100%; flex-direction: row; align-items: center; justify-content: space-between; } .rh-top { grid-template-columns: 1fr; } }
+@media (forced-colors: active) { .rh-line, .rh-rows, .rh-top { border: 1px solid CanvasText; } .hl-strip > i, .rh-bar > i { background: CanvasText; forced-color-adjust: none; } }

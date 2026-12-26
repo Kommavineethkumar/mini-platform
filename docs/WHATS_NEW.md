@@ -235,7 +235,10 @@ In Labs, off until you turn it on:
 ### Recipes
 
 - **Share recipes with your team:** In a team workspace, share a recipe in the Shared tab so teammates can look it over, add their own copy, suggest changes and take newer versions.
-- **See what a recipe will do first:** Press Preview beside Run to go through the steps without changing anything, and see what each one would write or send.
+- **See what a recipe will do first:** Press Test run beside Run to go through the steps without changing anything, and see what each one would write or send.
+- **See every run of a recipe:** Open Run history on a recipe to see how each step went, how long it took and why one stopped.
+- **Try again from where it stopped:** A run that did not finish goes on from that step. The steps that worked are not done again.
+- **See which recipes are working:** A recipe's card says how its last runs went.
 - **More ways to set a schedule:** Run a routine once, every few weeks, or every month, such as on the 1st or the last working day.
 - **Start a recipe when something happens in your everyday apps:** A routine can start when you add a bill, when a bill is due tomorrow, when a trip or a birthday is a week away, or when you pass your spending limit for the month.
 - **Start a recipe when a page changes:** Pick a page you watch in Browser, and a recipe runs when it changes.

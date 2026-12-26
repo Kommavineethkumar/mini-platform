@@ -1,5 +1,5 @@
 // A6 Recipes: gallery by chore (Gallery.tsx), recipe detail (inputs, run), editor, routines with next run and history.
-import { Button, Card, Chip, Dialog, Empty, ErrorNote, Field, Icon, IconButton, Kbd, MenuItem, MenuSep, PageHead, Popover, Skeleton, Tabs, Toggle, ago, inShell, useListMotion, useSettle, SETTLE_SM, Waiting } from "@mini/kit";
+import { Button, Card, Chip, Dialog, Empty, ErrorNote, Field, Icon, IconButton, Kbd, LinkButton, MenuItem, MenuSep, PageHead, Popover, Skeleton, Tabs, Toggle, ago, inShell, useListMotion, useSettle, SETTLE_SM, Waiting } from "@mini/kit";
 import { mini } from "@mini/sdk";
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
@@ -42,6 +42,7 @@ import { happenedFor } from "../ready/happened";
 import { useSidebarRows } from "./sidebarRows";
 import { hasDetail } from "../runDiff";
 import { RunRow } from "./RunDetail";
+import { Retry } from "./Retry";
 import { RunDid, RunDidFold, changedOf } from "./RunDid";
 import { showHere } from "./showHere";
 import { useLab } from "./useLab";
@@ -87,7 +88,7 @@ const TAB_TITLE: Record<Tab, string> = { recipes: "Recipes", routines: "Routines
 export { UNDO };
 type Panel =
   | { kind: "none" }
-  | { kind: "detail"; id: string; inputs?: Record<string, string>; names?: Record<string, string>; /** Several things to run it on. */ picked?: Picked; /** Said at the top: what did not work when it was saved. */ note?: string }
+  | { kind: "detail"; id: string; inputs?: Record<string, string>; names?: Record<string, string>; /** Several things to run it on. */ picked?: Picked; /** Said at the top: what did not work when it was saved. */ note?: string; /** Opened for its run history. */ runs?: true }
   /** "Run a recipe on this": what another app has on screen, waiting for a recipe. */
   | { kind: "pick"; thing: ForThing }
   /** "Run a recipe on these": several picked things. */
@@ -527,7 +528,7 @@ export function App() {
             {week.view === "week" && d.routines?.length ? (<>
               <Away away={away} actions={d.actions} refresh={d.refresh} button={(r) => ({ label: "Show in list", icon: "right", press: () => week.openInList(r.id) })} />
               <Week rows={d.routines} onOpen={week.openInList} onList={() => week.setView("list")} onRecipes={() => setTab("recipes")} />
-            </>) : <Routines bar={routineBar} fresh={fresh} onFresh={() => setFresh(null)} onRecipe={(r) => setPanel({ kind: "detail", id: r.recipeId, inputs: r.inputs })} onCopy={(r) => setPanel({ kind: "routine", recipeId: r.recipeId, like: r.id })} away={away} rows={d.routines} error={d.routineError} recipes={d.recipes ?? []} open={open} setOpen={setOpen} historyVersion={historyVersion} tz={tz} refresh={d.refresh} dry={dryRoutine} runDetail={runDetail} actions={d.actions} shownRun={shownRun} onShowRun={setShownRun} starts={[...happened, ...starts]} onStart={(s) => setPanel("event" in s ? { kind: "routine", recipeId: s.recipe.id, start: { label: s.title, event: s.event, eventInputs: s.eventInputs } } : { kind: "start", start: s })}
+            </>) : <Routines bar={routineBar} fresh={fresh} onFresh={() => setFresh(null)} onRecipe={(r, runs) => setPanel({ kind: "detail", id: r.recipeId, inputs: r.inputs, ...(runs ? { runs } : {}) })} onCopy={(r) => setPanel({ kind: "routine", recipeId: r.recipeId, like: r.id })} away={away} rows={d.routines} error={d.routineError} recipes={d.recipes ?? []} open={open} setOpen={setOpen} historyVersion={historyVersion} tz={tz} refresh={d.refresh} dry={dryRoutine} runDetail={runDetail} actions={d.actions} shownRun={shownRun} onShowRun={setShownRun} starts={[...happened, ...starts]} onStart={(s) => setPanel("event" in s ? { kind: "routine", recipeId: s.recipe.id, start: { label: s.title, event: s.event, eventInputs: s.eventInputs } } : { kind: "start", start: s })}
               share={(recipe, run) => <ShareResultButton run={run} team={team} onShare={(r) => shareResult(recipe, r)} />}
               installed={d.installed} onLookDeleted={() => setShowDeleted(true)}
               onEdit={(r, fixing) => {
@@ -546,7 +547,7 @@ export function App() {
       {dryRun && <BarDryRunView run={dryRun.run} />}
       {pendingBot && <div class="rc-wait" role="status">A bot schedule is waiting. Close the current panel to open it.</div>}
       {panel.kind === "detail" && find(panel.id) && (
-        <Detail key={`${panel.id}${panel.picked ? " several" : ""}`} recipe={find(panel.id)!} presetInputs={panel.inputs} note={panel.note} picked={panel.picked} onOther={panel.picked && (() => { if (panel.picked) setPanel({ kind: "several", picked: panel.picked }); })} names={panel.names} routines={routinesByRecipe.get(panel.id)} allRoutines={d.routines ?? undefined} onThen={() => setPanel({ kind: "choose", after: panel.id })} onOpenRoutine={(r) => setPanel({ kind: "routine", recipeId: r.recipeId, routineId: r.id })} actions={d.actions} model={model} onRunsChanged={d.refresh} installed={d.installed} catalogue={d.catalogue} onClose={close} onHeld={onHeld}
+        <Detail key={`${panel.id}${panel.picked ? " several" : ""}`} recipe={find(panel.id)!} presetInputs={panel.inputs} note={panel.note} startHistory={panel.runs} picked={panel.picked} onOther={panel.picked && (() => { if (panel.picked) setPanel({ kind: "several", picked: panel.picked }); })} names={panel.names} routines={routinesByRecipe.get(panel.id)} allRoutines={d.routines ?? undefined} onThen={() => setPanel({ kind: "choose", after: panel.id })} onOpenRoutine={(r) => setPanel({ kind: "routine", recipeId: r.recipeId, routineId: r.id })} actions={d.actions} model={model} onRunsChanged={d.refresh} installed={d.installed} catalogue={d.catalogue} onClose={close} onHeld={onHeld}
           team={team} onShared={(key, suggest) => setPanel({ kind: "shared", key, suggest })}
           onShareResult={shareResult} onEdit={() => editRecipe(panel.id)} onOwn={() => { setAsking(false); setPanel({ kind: "edit", key: newDraftKey(), copyOf: panel.id }); }}
           onRoutine={(inputs) => setPanel({ kind: "routine", recipeId: panel.id, inputs })} />
@@ -674,7 +675,7 @@ const GROUPS_FROM = 12;
 
 function Routines({ bar, fresh, onFresh, onRecipe, onCopy, away, rows, error, recipes, open, setOpen, historyVersion, tz, refresh, dry, runDetail, actions, shownRun, onShowRun, share, starts, onStart, onEdit, onNew, onOffer, onAnswer, onDeleted, installed, onLookDeleted }: {
   /** The apps with an action here; empty while it is not known. */ installed: ReadonlySet<string>; /** Open Recently deleted. */ onLookDeleted: () => void;
-  /** Where its search stands, for "/". */ bar: { current: HTMLDivElement | null }; /** The one just made, until the list has gone to it. */ fresh: string | null; onFresh: () => void; /** Open the recipe it runs, with its answers. */ onRecipe: (r: RoutineRow) => void; onCopy: (r: RoutineRow) => void;
+  /** Where its search stands, for "/". */ bar: { current: HTMLDivElement | null }; /** The one just made, until the list has gone to it. */ fresh: string | null; onFresh: () => void; /** Open the recipe it runs, with its answers. */ onRecipe: (r: RoutineRow, /** Its run history first. */ runs?: true) => void; onCopy: (r: RoutineRow) => void;
   away: ReturnType<typeof useAway>; rows: RoutineRow[] | null; error: string | null; recipes: Recipe[]; open: string | null; setOpen: (id: string | null) => void; historyVersion: { current: number }; tz: number; refresh: () => Promise<void>; dry: string | null; runDetail: boolean; actions: ActionInfo[]; shownRun: string | null; onShowRun: (id: string) => void; /** The button that shares what a run of the recipe made. */ share: (recipe: Recipe, run: RunRecord) => ComponentChildren; /** Labs: ready-made ones that something starts. */ starts: readonly Begin[]; onStart: (s: Begin) => void; onEdit: (r: RoutineRow, fixing?: Fixing) => void; onNew: () => void; /** Set up the routine of one of the recipes offered to somebody with none. */ onOffer: (r: Recipe) => void; onAnswer: (run: RunRecord) => void; onDeleted: (d: DeletedRoutine) => void;
 }) {
   const running = useRef(new Set<string>());
@@ -930,11 +931,13 @@ function Routines({ bar, fresh, onFresh, onRecipe, onCopy, away, rows, error, re
                   {!waits && <Button size="sm" icon="refresh" class="rc-again" onClick={() => void runNow(r, on)} disabled={busy === r.id}>{busy === r.id ? "Running…" : on ? againLabel(on) : "Run again"}</Button>}
                   <Button size="sm" icon={note ? "note" : "edit"} onClick={() => onEdit(r)} disabled={!editable}>{hb ? "Edit" : note ? "Open the note" : fix?.kind === "edit" ? fix.label : recipe?.inputs.length ? "Edit inputs" : "Edit"}</Button>
                 </div>}
+                {last?.retry && !last.retriedBy && recipe && !waits && <Retry key={last.id} run={last} recipe={recipe} disabled={busy === r.id} onRan={() => refresh()} />}
               </section>
             )}
             {expanded && (
               // biome-ignore lint/a11y/useSemanticElements: a named group, not a form's fieldset
               <div class="rc-hist mini-settle-sm" role="group" aria-label={`History of ${r.label}`}>
+                {recipe && r.history.length > 0 && <div class="rh-all"><LinkButton onClick={() => onRecipe(r, true)}>All runs, with their steps</LinkButton></div>}
                 {(runs > 0 || createdBy) && <div class="rc-sub">{[runs > 0 ? plural(runs, "run") : "", createdBy].filter(Boolean).join(" · ")}</div>}
                 {r.history.length === 0 ? <div class="rc-sub">No runs yet.</div> : r.history.map((h) => {
                   const line = <>
