@@ -21,7 +21,7 @@
 .tk-format:hover, .tk-look:hover { color: var(--ink); }
 .tk-format:hover { background: var(--fill2); }
 .tk-format[aria-checked="true"] { background: var(--raised); box-shadow: var(--pill-shadow); color: var(--ink); font-weight: var(--fw-semibold); }
-.tk-format[aria-checked="true"] > :first-child { color: var(--agent); }
+.tk-format[aria-checked="true"] > :first-child { color: var(--agent-ink); }
 .tk-format > span, .tk-look > span:last-child { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .tk-looks { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--sp-2); }
@@ -29,7 +29,7 @@
 .tk-look[aria-checked="true"] { color: var(--ink); font-weight: var(--fw-semibold); }
 .tk-swatch { position: relative; display: block; width: 100%; aspect-ratio: 4 / 5; padding: 11% 10%; border: 1px solid; border-radius: var(--r-md); overflow: hidden; } /* style-ok: a small drawing, in shares of its own size */
 .tk-look:hover .tk-swatch { box-shadow: 0 0 0 1px var(--hair2); }
-.tk-look[aria-checked="true"] .tk-swatch { box-shadow: 0 0 0 2px var(--ground), 0 0 0 4px var(--agent); }
+.tk-look[aria-checked="true"] .tk-swatch { box-shadow: 0 0 0 2px var(--ground), 0 0 0 4px var(--agent); } /* style-ok: a ring around a small drawing */
 .tk-swatch i { display: block; }
 .tk-swatch .h { width: 62%; height: 4px; border-radius: 2px; } /* style-ok: a small drawing */
 .tk-swatch .y { margin-block-start: 14%; padding: 9% 9%; border-radius: 4px; } /* style-ok: a small drawing */

@@ -202,7 +202,7 @@ function Swatch({ look }: { look: Look }) {
   return (
     <span class={`tk-swatch ${look.id}`} aria-hidden="true" style={{ background: `linear-gradient(180deg, ${look.page[0]}, ${look.page[1]})`, color: look.ink, borderColor: look.hair }}>
       <i class="h" style={{ background: look.ink }} />
-      <i class="y" style={{ background: look.you || "transparent", ...(look.you ? {} : { boxShadow: `inset 2px 0 0 ${look.accent}` }) }}><i style={{ background: look.youInk }} /></i>
+      <i class="y" style={{ background: look.you || "transparent", ...(look.you ? {} : { boxShadow: `inset 2px 0 0 ${look.accent}` /* style-ok: the look's own colour, in a small drawing */ }) }}><i style={{ background: look.youInk }} /></i>
       <i class="a" style={bubble ? { background: look.card } : {}}><i style={{ background: look.soft }} /><i style={{ background: look.soft }} /><i style={{ background: look.accent }} /></i>
     </span>
   );
