@@ -40,13 +40,15 @@ export interface QuickInsertProps {
   blocked: boolean;
   /** Open "Your sources" at the caret (gather/). Absent: "Quote from a source" is not offered. */
   onSource?: () => void;
+  /** Begin a drawing at the caret (pictures/draw/). Absent: not offered. */
+  onDraw?: (() => void) | undefined;
   /** Whether "/" and pastes are listened for (labs). Note titles after "[[" are always offered. */
   adds: boolean;
   /** The team, for names after "@" in a to-do. Absent: not offered. */
   mates?: readonly Mate[];
 }
 
-export function QuickInsert({ taRef, notes, noteId, blocked, onSource, adds, mates }: QuickInsertProps) {
+export function QuickInsert({ taRef, notes, noteId, blocked, onSource, onDraw, adds, mates }: QuickInsertProps) {
   const [open, setOpen] = useState<Asked | null>(null);
   const [index, setIndex] = useState(0);
   const [place, setPlace] = useState<Place | null>(null);
@@ -70,8 +72,8 @@ export function QuickInsert({ taRef, notes, noteId, blocked, onSource, adds, mat
       return [...(open.query.trim() ? [] : [whole]), ...matchParts(open.query, all).map((p): Row => ({ key: p.heading, label: p.heading, depth: open.query.trim() ? 0 : p.depth }))];
     }
     if (open.kind === "note") return matchTitles(open.query, titles).map((t) => ({ key: t, label: t }));
-    return matchChoices(open.query, [...ADD_CHOICES, ...(open.query ? MORE_CHOICES : [])].filter((c) => (c.id === "note" || c.id === "part" ? notes?.some((n) => n.id !== noteId) : c.id !== "source" || onSource))).map((c) => ({ key: c.id, label: c.label, choice: c }));
-  }, [open, titles, notes, noteId, !!onSource, mates]);
+    return matchChoices(open.query, [...ADD_CHOICES, ...(open.query ? MORE_CHOICES : [])].filter((c) => (c.id === "note" || c.id === "part" ? notes?.some((n) => n.id !== noteId) : c.id === "source" ? onSource : c.id !== "drawing" || onDraw))).map((c) => ({ key: c.id, label: c.label, choice: c }));
+  }, [open, titles, notes, noteId, !!onSource, !!onDraw, mates]);
   const shown = open !== null && rows.length > 0 && !blocked;
   const active = Math.min(index, rows.length - 1);
 
@@ -109,6 +111,7 @@ export function QuickInsert({ taRef, notes, noteId, blocked, onSource, adds, mat
     applyEdit(ta, added);
     reveal(ta);
     if (row.choice.id === "source") { onSource?.(); return; }
+    if (row.choice.id === "drawing") { onDraw?.(); return; }
     if (row.choice.id === "note" || row.choice.id === "part") { setIndex(0); setOpen(asked(ta.value, ta.selectionStart)); }
     else setSaid(`${row.choice.label} added.`);
   };
