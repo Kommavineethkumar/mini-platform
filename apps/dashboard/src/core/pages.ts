@@ -21,7 +21,7 @@ export const TONE_WORD: Record<PageTone, string> = { orange: "Orange", blue: "Bl
 
 export interface Page {
   id: string; name: string;
-  /** A name from ui/pageIcons.ts. One this Mini does not know is kept, and drawn as the usual one. */
+  /** A name from ui/pageIcons.tsx. One this Mini does not know is kept, and drawn as the usual one. */
   icon: string; tone: PageTone;
   /** The id it had before it took the first one's place, so what still names that id finds it. */
   was?: string;

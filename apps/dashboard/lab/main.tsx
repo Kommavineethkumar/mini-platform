@@ -75,7 +75,7 @@ if (q.get("states")) {
 mem.set(DOC_KEY, { v: 1, items: q.get("few") ? items.slice(0, Number(q.get("few"))) : items, customs: {}, edited: true, seeded: [] } satisfies Doc);
 const beside = STARTERS.slice(0, Number(q.get("pages") ?? 0));
 if (beside.length) {
-  mem.set(PAGES_KEY, { v: 1, pages: [{ id: "main", name: "Overview", icon: "grid", tone: "orange" }, ...beside.map((s) => ({ id: s.id, name: s.title, icon: s.icon, tone: s.tone }))] });
+  mem.set(PAGES_KEY, { v: 1, pages: [{ id: "main", name: "Overview", icon: "grid", tone: "orange" }, ...beside.map((s) => ({ id: s.id, name: s.title, icon: s.picture, tone: s.tone }))] });
   for (const s of beside) mem.set(pageKey(s.id), docOf(s.wants, decls).doc);
 }
 const kv = { async get(k: string) { return mem.get(k) ?? null; }, async set(k: string, v: unknown) { mem.set(k, v); }, async delete(k: string) { mem.delete(k); } };

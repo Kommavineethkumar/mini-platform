@@ -20,7 +20,7 @@ export function NewDashboard() {
     const doc = store.doc.peek();
     return [
       { id: "empty", title: "Empty", text: "Add the widgets you want yourself.", name: "New dashboard", icon: "star", tone: freeTone(list), doc: emptyDoc() },
-      ...startersFor(store.decls.value, store.orgWorkspace()).map(({ starter: s, doc: d, missing }): Choice => ({ id: s.id, title: s.title, text: s.description, name: s.title, icon: s.icon, tone: s.tone, doc: d, without: leftOut(missing) })),
+      ...startersFor(store.decls.value, store.orgWorkspace()).map(({ starter: s, doc: d, missing }): Choice => ({ id: s.id, title: s.title, text: s.description, name: s.title, icon: s.picture, tone: s.tone, doc: d, without: leftOut(missing) })),
       ...(doc?.items.length ? [{ id: "copy", title: `Copy of ${now.name}`, text: "The same widgets, to change as you like.", name: now.name, icon: now.icon, tone: freeTone(list), doc: copyOf(doc) }] : []),
     ];
   }, [store.decls.value]);

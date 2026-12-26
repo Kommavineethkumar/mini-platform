@@ -100,7 +100,7 @@ mini.ready().then(async () => {
     if (key.startsWith(INBOX_PREFIX)) { clearTimeout(inboxTimer); inboxTimer = setTimeout(() => { if (!store.hidden) void store.pullInbox(); }, 80); return; }
     if (key === PAGES_KEY) void store.pages.heard();
     else if (key === pageKey(store.page.peek())) { if (store.hidden) store.docOwed = true; else void store.adopt(); }
-    else if (page) store.pages.heardPage(page);
+    else if (page) void store.pages.heardPage(page);
   });
 
   await store.load();

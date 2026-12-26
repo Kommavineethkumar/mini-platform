@@ -10,8 +10,6 @@ import { FIRST, FRONT_KEY, MAIN, MAX_PAGES, PAGES_KEY, cleanName, freeName, free
 import type { Doc } from "./core/types";
 import type { Kv, Store } from "./store";
 
-/** A tile that went to another dashboard, for its way back. */
-export interface Sent { page: string; tile: OffTile }
 /** Why something was not done, in words for the person. */
 export type Done = { ok: true } | { ok: false; why: string };
 const no = (why: string): Done => ({ ok: false, why });
@@ -104,7 +102,15 @@ export class Pages {
     if (!this.list.peek().some((p) => p.id === on)) { this.store.drop(on); await this.go(pageById(this.list.peek(), on)?.id ?? this.list.peek()[0].id); }
   }
   /** Another window changed a dashboard that is not on screen here. */
-  heardPage(page: string): void { this.tiles.delete(page); void this.readOthers(); }
+  async heardPage(page: string): Promise<void> {
+    this.tiles.delete(page);
+    await this.readOthers();
+    // That window had a change of its own waiting, and wrote it over a tile that had just come from here: it goes there again.
+    const there = this.tiles.get(page), now = Date.now();
+    for (const [id, s] of [...this.sent]) if (s.until < now) this.sent.delete(id); else if (s.page === page && there && !there.includes(id)) { this.sent.delete(id); await this.give(page, s.tile); }
+  }
+  /** The tiles that went to another dashboard a moment ago. */
+  private readonly sent = new Map<string, { page: string; tile: OffTile; until: number }>();
 
   private take(read: ReturnType<typeof readPages>): void {
     this.ok = read.ok;
@@ -257,15 +263,17 @@ export class Pages {
     return why ? no(why) : { ok: true };
   }
   /** Put a tile on another dashboard, at the end. */
-  give(page: string, tile: OffTile): Promise<Done> {
+  async give(page: string, tile: OffTile): Promise<Done> {
     const name = pageById(this.list.peek(), page)?.name ?? "That dashboard";
-    return this.write(page, (d) => {
+    const done = await this.write(page, (d) => {
       if (d.items.some((i) => i.id === tile.item.id)) return d;
       if (d.items.length >= MAX_ITEMS || (tile.custom && Object.keys(d.customs).length >= MAX_CUSTOMS)) return `${name} is full: it holds at most ${MAX_ITEMS} widgets.`;
       return addInstance(tile.custom ? upsertCustom(d, tile.custom) : d, tile.item, tile.index < 0 ? undefined : tile.index);
     });
+    if (done.ok) this.sent.set(tile.item.id, { page, tile, until: Date.now() + 3000 });
+    return done;
   }
-  takeBack(page: string, tile: string): Promise<Done> { return this.write(page, (d) => (d.items.some((i) => i.id === tile) ? { ...d, items: d.items.filter((i) => i.id !== tile) } : d)); }
+  takeBack(page: string, tile: string): Promise<Done> { this.sent.delete(tile); return this.write(page, (d) => (d.items.some((i) => i.id === tile) ? { ...d, items: d.items.filter((i) => i.id !== tile) } : d)); }
 
   /** What was asked for one that is not on screen (core/inbox.ts). Answers what to say, or null when nothing changed. */
   async applyQueued(page: string, entries: readonly { id: string }[]): Promise<{ consumed: Set<string>; said: string | null; undo?: () => void }> {

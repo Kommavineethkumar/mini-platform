@@ -7,11 +7,11 @@ import type { PageTone } from "./pages";
 import { type Want, docOf } from "./presets";
 import type { Doc, WidgetDecl } from "./types";
 
-export interface Starter { id: string; title: string; description: string; icon: string; tone: PageTone; /** Only where there is a team. */ team?: true; wants: Want[] }
+export interface Starter { id: string; title: string; description: string; /** A name from ui/pageIcons.tsx. */ picture: string; tone: PageTone; /** Only where there is a team. */ team?: true; wants: Want[] }
 const SCHEDULE = "dev.mini.schedule", NOTES = "dev.mini.notes", COOKBOOK = "dev.mini.cookbook", PORTAL = "dev.mini.portal", PLATFORM = "dev.mini.platform", COUNTDOWNS = "dev.mini.countdowns", BOARD = TEAMBOARD_APP;
 
 export const STARTERS: Starter[] = [
-  { id: "work", title: "Work day", description: "Your day, your tasks and what waits for you.", icon: "laptop", tone: "blue", wants: [
+  { id: "work", title: "Work day", description: "Your day, your tasks and what waits for you.", picture: "laptop", tone: "blue", wants: [
     { builtin: "today", size: "xl" },
     { app: SCHEDULE, widget: "next", size: "s", name: "Schedule" },
     { app: FOCUS_APP, widget: "active", size: "s", name: "Focus" },
@@ -23,7 +23,7 @@ export const STARTERS: Starter[] = [
     { app: RECIPES_APP, widget: "next-routines", size: "m", name: "Recipes" },
     { builtin: "links", size: "m", input: { links: DEFAULT_LINKS } },
   ] },
-  { id: "home", title: "Home and money", description: "Bills, chores, dinner and what was spent.", icon: "house", tone: "green", wants: [
+  { id: "home", title: "Home and money", description: "Bills, chores, dinner and what was spent.", picture: "house", tone: "green", wants: [
     { app: "dev.mini.bills", widget: "upcoming", size: "l", name: "Bills" },
     { app: "dev.mini.spending", widget: "month", size: "m", name: "Spending" },
     { app: COOKBOOK, widget: "tonight", size: "s", name: "Cookbook" },
@@ -34,7 +34,7 @@ export const STARTERS: Starter[] = [
     { app: "dev.mini.belongings", widget: "coming", size: "m", name: "Belongings" },
     { app: "dev.mini.keepintouch", widget: "coming", size: "m", name: "Keep in touch" },
   ] },
-  { id: "study", title: "Study", description: "Cards to review, notes, reading and the next exam.", icon: "graduation", tone: "violet", wants: [
+  { id: "study", title: "Study", description: "Cards to review, notes, reading and the next exam.", picture: "graduation", tone: "violet", wants: [
     { app: COUNTDOWNS, widget: "next", size: "m", name: "Countdowns" },
     { app: "dev.mini.flashcards", widget: "due", size: "s", name: "Flashcards" },
     { app: FOCUS_APP, widget: "active", size: "s", name: "Focus" },
@@ -44,7 +44,7 @@ export const STARTERS: Starter[] = [
     { app: BOARD, widget: "due-soon", size: "m", name: "Board" },
     { app: SCHEDULE, widget: "days", size: "m", name: "Schedule" },
   ] },
-  { id: "health", title: "Health", description: "Habits, workouts, meals and reminders.", icon: "heart", tone: "pink", wants: [
+  { id: "health", title: "Health", description: "Habits, workouts, meals and reminders.", picture: "heart", tone: "pink", wants: [
     { app: "dev.mini.habits", widget: "today", size: "l", name: "Habits" },
     { app: "dev.mini.workouts", widget: "week", size: "l", name: "Workouts" },
     { app: PLATFORM, widget: "reminders", size: "m", name: "Reminders" },
@@ -53,7 +53,7 @@ export const STARTERS: Starter[] = [
     { app: COOKBOOK, widget: "shopping", size: "m", name: "Cookbook" },
     { builtin: "capture", size: "m" },
   ] },
-  { id: "free", title: "Free time", description: "What to read and watch, and the next trip.", icon: "book", tone: "amber", wants: [
+  { id: "free", title: "Free time", description: "What to read and watch, and the next trip.", picture: "book", tone: "amber", wants: [
     { app: "dev.mini.trips", widget: "next", size: "l", name: "Trips" },
     { app: "dev.mini.watchread", widget: "underway", size: "l", name: "Watch and read" },
     { app: "dev.mini.articles", widget: "new", size: "m", name: "Articles" },
@@ -61,7 +61,7 @@ export const STARTERS: Starter[] = [
     { app: COUNTDOWNS, widget: "next", size: "m", name: "Countdowns" },
     { app: "dev.mini.keepintouch", widget: "coming", size: "m", name: "Keep in touch" },
   ] },
-  { id: "team", title: "Team", description: "Links, projects, check-ins and what is due.", icon: "users", tone: "teal", team: true, wants: [
+  { id: "team", title: "Team", description: "Links, projects, check-ins and what is due.", picture: "users", tone: "teal", team: true, wants: [
     { app: BOARD, widget: "due-soon", size: "l", name: "Board" },
     { app: PORTAL, widget: "projects", size: "l", name: "Portal" },
     { builtin: "team-links", size: "m" },

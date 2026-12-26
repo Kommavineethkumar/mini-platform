@@ -256,6 +256,15 @@ describe("a widget goes to another dashboard", () => {
     expect([ids(kv, DOC_KEY), ids(kv, pageKey("home"))]).toEqual([["t2"], ["h1", "t1"]]);
     s.dispose();
   });
+  it("is not lost when another window, on that dashboard, was just about to save a change of its own", async () => {
+    const kv = storage(TWO), a = await open(kv), b = await open(kv);
+    await b.pages.go("home");
+    kv.on = (key) => { if (key === pageKey("home")) { void a.pages.heardPage("home"); void b.adopt(); } };
+    b.rename("h1", "Mine");
+    await a.send("t1", "home"); await b.flush(); await settle(30);
+    expect([ids(kv, pageKey("home")), b.doc.value?.items.map((i) => i.id), b.doc.value?.items[0].title]).toEqual([["h1", "t1"], ["h1", "t1"], "Mine"]);
+    a.dispose(); b.dispose();
+  });
   it("a copy leaves the first where it is and is its own; a full dashboard takes none", async () => {
     const kv = storage(TWO), s = await open(kv);
     await s.send("t1", "home", true);
