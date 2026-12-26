@@ -361,7 +361,10 @@ export function AppStage({ draft: kept, theme, data, onData, width, onWidth, sam
   dataRef.current = data;
   const toured = useRef(where?.tour?.key ?? 0);
   const walking = useRef(0);
-  const p = usePreview(draft, theme, true, true, 0, data === "sample" ? sample : undefined, point || words || look || where || watch || pointAt || views || answers || real || keeps ? {
+  // Parts moved, copied, taken out or added by hand make another page: the stage runs that one until it is a version (ui/HandPanel.tsx).
+  const [arranged, setArranged] = useState<string | null>(null);
+  const shown = useMemo(() => (arranged !== null && draft.app ? { ...draft, app: { ...draft.app, html: arranged } } : draft), [draft, arranged]);
+  const p = usePreview(shown, theme, true, true, 0, data === "sample" ? sample : undefined, point || words || look || where || watch || pointAt || views || answers || real || keeps ? {
     seat: data,
     ...(own ? { real: own } : {}),
     noted: Boolean(real),
@@ -416,13 +419,14 @@ export function AppStage({ draft: kept, theme, data, onData, width, onWidth, sam
       const now = pointRef.current;
       if (!now) return;
       if (e.type === "point-off") { if (handRef.current.part) handRef.current.close(); else now.onToggle(false); return; }
+      if (e.type === "hand-key") { const way = e.way; if (way === "up" || way === "down" || way === "remove") handRef.current.key(way); return; }
       const got = readPointed(e);
       if (got && e.add !== true && handRef.current.pick(e.part, got)) return;
       if (got) now.onPointed(got, e.add === true);
     },
   } : undefined);
   const [tabNames, setTabNames] = useState<{ names: readonly string[]; at: number }>({ names: [], at: 0 });
-  const hand = useHand({ html: draft.app?.html, hand: point ? byHand : undefined, screens: tabNames.names, screen: tabNames.names[tabNames.at] ?? "", command: p.command });
+  const hand = useHand({ html: draft.app?.html, hand: point ? byHand : undefined, screens: tabNames.names, screen: tabNames.names[tabNames.at] ?? "", command: p.command, onPage: setArranged });
   handRef.current = hand;
   // Another way to edit, trying the app or the map: the part in hand is let go, and what was changed is kept.
   useEffect(() => { if (!point?.on && hand.part) hand.close(); }, [point?.on]);
