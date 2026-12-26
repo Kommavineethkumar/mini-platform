@@ -9,26 +9,27 @@
 .poll-q { margin: 0; font-size: var(--fs-title); font-weight: var(--fw-semibold); line-height: var(--lh-tight); overflow-wrap: anywhere; unicode-bidi: plaintext; user-select: text; }
 .poll-options { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-15); }
 /* An option is a bar filled as far as people chose it, with its words over the fill. */
-.poll-option { position: relative; isolation: isolate; box-sizing: border-box; width: 100%; min-height: max(40px, var(--row)); overflow: hidden; margin: 0; padding: var(--sp-15) var(--sp-25); border: 0; border-radius: var(--r-md); background: var(--fill); box-shadow: inset 0 0 0 1px var(--hair); color: var(--ink); font: inherit; font-size: var(--fs-body); text-align: start; }
+.poll-option { position: relative; box-sizing: border-box; width: 100%; min-height: max(40px, var(--row)); overflow: hidden; margin: 0; padding: var(--sp-15) var(--sp-25); border: 0; border-radius: var(--r-md); background: var(--fill); box-shadow: inset 0 0 0 1px var(--hair); color: var(--ink); font: inherit; font-size: var(--fs-body); text-align: start; }
 button.poll-option, .poll-shown { display: flex; align-items: center; gap: var(--sp-2); }
 .poll-shown { min-height: calc(max(40px, var(--row)) - 2 * var(--sp-15)); }
 button.poll-option { cursor: pointer; transition: box-shadow var(--dur-fast) var(--ease); }
 button.poll-option:hover { box-shadow: inset 0 0 0 1px var(--hair3); }
 button.poll-option:active { background: var(--press); }
 button.poll-option:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
-.poll-option[data-mine], button.poll-option[data-mine]:hover { box-shadow: inset 0 0 0 1.5px var(--progress); }
-.poll-fill { position: absolute; z-index: -1; inset-block: 0; inset-inline-start: 0; background: var(--fill2); transition: width var(--dur-slow) var(--ease); }
+.poll-option[data-mine], button.poll-option[data-mine]:hover { box-shadow: inset 0 0 0 var(--bw-strong) var(--progress); }
+.poll-fill { position: absolute; inset-block: 0; inset-inline-start: 0; background: var(--fill2); transition: width var(--dur-slow) var(--ease); }
+.poll-option > :not(.poll-fill, .poll-shown, .sr-only), .poll-shown > :not(.poll-fill) { position: relative; }
 .poll-option[data-first] .poll-fill { background: color-mix(in srgb, var(--progress) 20%, transparent); }
 .poll-option[data-first] .poll-text { font-weight: var(--fw-semibold); }
-.poll-tick { flex: none; box-sizing: border-box; width: 18px; height: 18px; display: inline-flex; align-items: center; justify-content: center; border-radius: var(--r-round); border: 1.5px solid var(--faint); color: var(--on-accent); }
+.poll-tick { flex: none; box-sizing: border-box; width: 18px; height: 18px; display: inline-flex; align-items: center; justify-content: center; border-radius: var(--r-round); border: var(--bw-md) solid var(--faint); color: var(--on-accent); }
 .poll-tick[data-many] { border-radius: var(--r-xs); }
 .poll-option[data-mine] .poll-tick { border-color: var(--accent-fill); background: var(--accent-fill); }
 /* Nothing to press: a ring only where this person chose. */
 .poll-shown > .poll-tick:empty { visibility: hidden; }
 .poll-text { flex: 1; min-width: 0; overflow-wrap: anywhere; unicode-bidi: plaintext; }
 .poll-faces { flex: none; display: inline-flex; align-items: center; }
-.poll-faces > span + span { margin-inline-start: -5px; }
-.poll-faces > :not(.poll-more) { box-shadow: 0 0 0 1.5px var(--raised); }
+.poll-faces > span + span { margin-inline-start: calc(-1 * var(--sp-1)); }
+.poll-faces > :not(.poll-more) { box-shadow: 0 0 0 var(--bw-strong) var(--raised); }
 .poll-faces > .poll-more { margin-inline-start: var(--sp-05); font-size: var(--fs-meta); color: var(--ink2); }
 .poll-count { flex: none; display: inline-flex; align-items: baseline; justify-content: flex-end; gap: var(--sp-15); min-width: 5.2ch; font-size: var(--fs-sm); }
 .poll-count b { font-weight: var(--fw-semibold); }
@@ -48,11 +49,11 @@ button.poll-option:focus-visible { outline: 2px solid var(--focus-ring); outline
 .poll-edit { min-width: 0; margin: 0; padding: 0; border: 0; }
 .poll-edit ul { list-style: none; margin: 0 0 var(--sp-15); padding: 0; display: flex; flex-direction: column; gap: var(--sp-15); }
 .poll-edit li { display: flex; align-items: flex-start; gap: var(--sp-15); }
-.poll-edit-no { flex: none; width: 1.6em; height: var(--field-h); display: inline-flex; align-items: center; justify-content: center; font-size: var(--fs-sm); color: var(--muted); }
+.poll-edit-no { flex: none; width: var(--sp-5); height: var(--field-h); display: inline-flex; align-items: center; justify-content: center; font-size: var(--fs-sm); color: var(--muted); }
 .poll-edit-box { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-05); }
 .poll-edit-box .inp { width: 100%; }
 .poll-edit .hint { margin: 0; }
-.poll-edit > .btn { margin-inline-start: calc(1.6em + var(--sp-1)); }
+.poll-edit > .btn { margin-inline-start: var(--sp-6); }
 .poll-set { display: flex; flex-direction: column; gap: var(--sp-25); }
 .poll-when { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: var(--sp-25); align-items: start; }
 .poll-wrong { display: flex; align-items: center; gap: var(--sp-15); margin: 0; font-size: var(--fs-sm); color: var(--danger-ink); }
