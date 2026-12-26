@@ -88,7 +88,7 @@ describe("the keyboard map", () => {
     expect(document.querySelector(".km-none")!.textContent).toBe("You have not changed any keys.");
     await press(button("Here"));
     const find = document.querySelector<HTMLInputElement>('input[aria-label="Find a binding"]')!;
-    await act(async () => { find.value = "ctrl+shift+9"; find.dispatchEvent(new Event("input", { bubbles: true })); });
+    await act(async () => { find.value = "ctrl+alt+shift+9"; find.dispatchEvent(new Event("input", { bubbles: true })); });
     expect(document.querySelector(".km-none")!.textContent).toMatch(/^No binding matches\./);
   });
 });
