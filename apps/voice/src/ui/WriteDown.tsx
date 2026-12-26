@@ -8,12 +8,16 @@ import { emptyVoiceSession } from "@mini/sdk/voice-session";
 import { DEST, DESTS, dataFor, firstLine, isLong, suggest, tooLong, whenIn, type Dest, type When } from "@mini/sdk/write-down";
 import { askProblem, canAsk, TOO_LONG, type AskResult } from "../core/ownCalls";
 import { COPIED, COPY_FAILED, COPY_LABEL, copyWords } from "../core/liveBits";
-import { joined } from "./SpeakBox";
+import { ChangedLine } from "../words/ChangedLine";
+import { joined, shownIn, textOf, type Take } from "../words/take";
 import { sendTo } from "./sendTo";
 import { useDictation, type Speech } from "./useDictation";
+import type { Place } from "@mini/sdk/dictation";
 import "./writeDown.css";
 
 type Kept = Exclude<Dest, "ask">;
+/** The place whose writing style each of them has. */
+const PLACE: Record<Dest, Place> = { ask: "agent", note: "notes", task: "board", event: "board" };
 const KEPT = DESTS.filter((d): d is Kept => d !== "ask");
 /** What is said when it did not go, "" when it did or the person changed their mind. `none`: no app here takes it. */
 interface Went { ok: boolean; said: string; none?: boolean }
@@ -39,7 +43,7 @@ export async function keepAs(to: Kept, text: string, now = Date.now(), request?:
 const DONE: Record<Kept, string> = { note: "Kept as a note.", task: "Made a task from it.", event: "Sent to your calendar." };
 
 /** Under something that was said: keep it as a note, a task or an event. What it reads like comes first, with the day it names. */
-export function KeepAs({ text, words, when: given, request, onDone }: { /** The day it names, when that was read already; null when it names none. Without a day it is a note first. */ when?: When | null; /** What is shown of it, which the rule reads. */ text: string; /** All of it, when `text` is only the start. */ words?: () => Promise<string>; /** What is sent, when it is more than the words. */ request?: (to: Kept) => { intent: string; data: Record<string, unknown> }; /** It went; what to say about it. */ onDone?: (said: string) => void }) {
+export function KeepAs({ text, words, when: given, request, onDone }: { /** The day it names, when that was read already; null when it names none. Without a day it is a note first. */ when?: When | null; /** What is shown of it, which the rule reads. */ text: string; /** All of it, when `text` is only the start. */ words?: (place: Place) => Promise<string>; /** What is sent, when it is more than the words. */ request?: (to: Kept) => { intent: string; data: Record<string, unknown> }; /** It went; what to say about it. */ onDone?: (said: string) => void }) {
   const [said, setSaid] = useState(""), [done, setDone] = useState(false), [busy, setBusy] = useState(false);
   const place = useRef<HTMLDivElement>(null);
   useMakesRoom(place, said, ":scope > [role=status]");
@@ -48,7 +52,7 @@ export function KeepAs({ text, words, when: given, request, onDone }: { /** The 
   const keep = async (to: Kept) => {
     if (busy) return;
     setBusy(true); setSaid("");
-    const r = await keepAs(to, (await words?.().catch(() => "")) || text, Date.now(), request);
+    const r = await keepAs(to, (await words?.(PLACE[to]).catch(() => "")) || text, Date.now(), request);
     if (r.ok && onDone) { onDone(DONE[to]); return; }
     setBusy(false); setDone(r.ok); setSaid(r.ok ? DONE[to] : r.said);
   };
@@ -91,19 +95,29 @@ export function WriteDown({ draft, setDraft, agent, who, ask, first, speech, can
     return () => seen.disconnect();
   }, []);
   const heard = (words: string) => setDraft((was) => ({ last: was.last, text: joined(was.text, words), spoken: true }));
+  /** What was said last and is in the box as it came: it follows the place that is picked, until the person changes it by hand. */
+  const [take, setTake] = useState<Take | null>(null);
   // Without anything to listen this is never started. A session that goes on after this page is left writes into the kept words.
-  const d = useDictation(speech ?? NO_SPEECH, (words) => { heard(words); requestAnimationFrame(() => { const el = box.current; el?.focus(); el?.setSelectionRange(el.value.length, el.value.length); }); }, () => heard);
+  const d = useDictation(speech ?? NO_SPEECH, (words, made) => { if (made) { const next = { base: box.current?.value ?? text, made }; setTake(next); setDraft((was) => ({ last: was.last, text: textOf(next, PLACE[suggest(joined(next.base, made.plain.text), Date.now(), was.last, nobody).to]), spoken: true })); } else heard(words); requestAnimationFrame(() => { const el = box.current; el?.focus(); el?.setSelectionRange(el.value.length, el.value.length); }); }, () => heard);
   const speaking = d.phase !== "off";
   const mine = speaking || !!d.again;
   useEffect(() => { onSpeaking?.(mine); }, [mine]);
   // Once the words went, the places to send them close and what is under the box comes up. While typing nothing moves.
   useMakesRoom(form, text.trim() ? "words" : said, ":scope > .wd-said");
   const blank = !text.trim(), now = Date.now(), nobody = agent ? out : new Set<Dest>([...out, "ask"]);
-  const to = picked && !nobody.has(picked) ? picked : suggest(text, now, last, nobody, pasted || (!!draft.spoken && isLong(text))).to, when = whenIn(firstLine(text), now);
+  // While the words stand as they came the rule reads them without a style, or a full stop more or less would send them elsewhere.
+  const asCame = take && Object.values(PLACE).some((p) => text === textOf(take, p)) ? take : null, reads = asCame ? joined(asCame.base, asCame.made.plain.text) : text;
+  const to = picked && !nobody.has(picked) ? picked : suggest(reads, now, last, nobody, pasted || (!!draft.spoken && isLong(reads))).to, when = whenIn(firstLine(reads), now);
+  useLayoutEffect(() => {
+    if (!asCame) return;
+    const next = textOf(asCame, PLACE[to]);
+    if (next !== text) setDraft((was) => ({ ...was, text: next }));
+  }, [to, asCame]);
   const places = DESTS.filter((d) => d !== "ask" || agent);
   const change = (value: string) => { setDraft({ text: value, last, ...(draft.spoken && value.trim() ? { spoken: true } : {}) }); setSaid(""); if (!value.trim()) { setPicked(null); setPasted(false); } };
   const send = async (dest: Dest) => {
-    const words = box.current?.value ?? text;
+    // Another place than the one it was written for: its own style, as pressing Down to it would have shown.
+    const words = asCame && box.current?.value === text ? textOf(asCame, PLACE[dest]) : box.current?.value ?? text;
     if (!words.trim() || busy || speaking) return;
     if (dest === "ask" && !canAsk(words)) { setSaid(TOO_LONG); return; }
     setBusy(true); setSaid("");
@@ -142,6 +156,7 @@ export function WriteDown({ draft, setDraft, agent, who, ask, first, speech, can
           <span id="wd-hint" class="sub wd-hint" title="With the cursor at the end, the Down key goes to the next place">{enter} · ↓ for another</span>
         </div>
       )}
+      {asCame && !speaking && <ChangedLine made={shownIn(asCame, PLACE[to])} undone={!!asCame.exact} onUndo={() => { const next = { ...asCame, exact: !asCame.exact }; setTake(next); setDraft((was) => ({ ...was, text: textOf(next, PLACE[to]) })); }} />}
       <span class={`sub wd-said${said ? "" : " sr-only"}`} role="status">{said}</span>
       {speech?.state.phase !== "error" && d.problem && <p class="sub wd-said" role="alert">{d.problem}</p>}
     </form>
