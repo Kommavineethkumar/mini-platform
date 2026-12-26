@@ -20,7 +20,7 @@ import { docOf, timelineDates } from "./timelineDates";
 import type { KeptActions } from "@mini/sdk/kept";
 import { keptBoards, usedInBoards } from "./usedIn";
 import { boardPageLinks } from "./pageLinks";
-import { addBoardNotes, letInBoard, listAgentBoards, summarizeAgentBoard, undoBoardNotes } from "./agentBoards";
+import { addBoardNotes, letInBoard, letInBoardCards, listAgentBoards, summarizeAgentBoard, undoBoardNotes } from "./agentBoards";
 import { READ_CAP, boardPrefixes, boardsFound, boardsWidget, ownBoards, ownBoardsKey, summarizeBoard, teamBoards, teamListKey, type Board, type BoardKind, type CanvasWidget } from "./widgets";
 
 export type CanvasActions = KeptActions<"canvas"> & {
@@ -37,6 +37,7 @@ export type CanvasActions = KeptActions<"canvas"> & {
   "canvas.kit.use.v1": { input: { id?: string | null } | undefined; output: { using: string | null } };
   "canvas.kit.remove.v1": { input: { id: string }; output: { removed: boolean } };
   "canvas.boards.list.v1": { input: unknown; output: Awaited<ReturnType<typeof listAgentBoards>> };
+  "canvas.boards.cards.v1": { input: unknown; output: Awaited<ReturnType<typeof listAgentBoards>> };
   "canvas.board.summary.v1": { input: unknown; output: Awaited<ReturnType<typeof summarizeAgentBoard>> };
   "canvas.notes.add.v1": { input: unknown; output: Awaited<ReturnType<typeof addBoardNotes>> };
   "canvas.notes.undo.v1": { input: unknown; output: Awaited<ReturnType<typeof undoBoardNotes>> };
@@ -176,6 +177,7 @@ export default defineWorker<CanvasActions & OffersData>({
     return removeKit(kitStore(ctx), input?.id);
   },
   async "canvas.boards.list.v1"(input, ctx) { letInBoard(ctx, ctx.task); return listAgentBoards(ctx, input); },
+  async "canvas.boards.cards.v1"(input, ctx) { letInBoardCards(ctx, ctx.task); return listAgentBoards(ctx, input); },
   async "canvas.board.summary.v1"(input, ctx) { letInBoard(ctx, ctx.task); return summarizeAgentBoard(ctx, input); },
   async "canvas.notes.add.v1"(input, ctx) { letInBoard(ctx, ctx.task); return addBoardNotes(ctx, input, Date.now(), Math.random); },
   async "canvas.notes.undo.v1"(input, ctx) { letInBoard(ctx, ctx.task); return undoBoardNotes(ctx, input, Date.now()); },

@@ -34,8 +34,12 @@ export type WorkPart = (typeof WORK_PARTS)[number];
 export interface WorkThing extends Titled { kind: "work"; /** The chat. */ id: string; part?: WorkPart }
 /** One of the Agent's setups, or what it learned. */
 export interface SetupThing extends Titled { kind: "setup"; id: string; part?: "learned" }
+/** An app draft in Builder (personal boards only). */
+export interface AppThing extends Titled { kind: "app"; id: string }
+/** A personal session in Creative (personal boards only). */
+export interface SessionThing extends Titled { kind: "session"; id: string }
 /** The kinds that are read again to say how they are now (thingReads.ts). */
-export type LiveThing = TaskThing | NoteThing | EventThing | FileThing | WorkThing | SetupThing;
+export type LiveThing = TaskThing | NoteThing | EventThing | FileThing | WorkThing | SetupThing | AppThing | SessionThing;
 export type ThingKind = LiveThing["kind"];
 /** Anything else an app lists: a card with its title and its app that opens it. Nothing is asked about it. */
 export interface ItemThing extends Titled {
@@ -119,6 +123,15 @@ export const THINGS: { readonly [K in ThingKind]: KindRow<Extract<Thing, { kind:
     read: (raw) => { const id = byId(raw); return id && (raw.part === undefined || raw.part === "learned") ? { ...id, ...(raw.part ? { part: "learned" as const } : {}) } : null; },
     ref: (t) => `${t.part ?? ""}:${t.id}`, open: () => main(AGENT, {}), gone: "No longer in the Agent", many: "Agent: setups",
   },
+  // Personal Builder drafts and Creative sessions stay on personal boards only.
+  app: {
+    word: "App", app: "dev.mini.builder", appName: "Builder", icon: "puzzle", shared: false,
+    read: byId, ref: (t) => t.id, open: (t) => main("dev.mini.builder", { project: t.id }), gone: "No longer in Builder",
+  },
+  session: {
+    word: "Session", app: "dev.mini.creative", appName: "Creative", icon: "users", shared: false,
+    read: byId, ref: (t) => t.id, open: (t) => main("dev.mini.creative", { session: t.id }), gone: "No longer in Creative",
+  },
 };
 export const THING_KINDS = Object.keys(THINGS) as readonly ThingKind[];
 
@@ -165,8 +178,16 @@ const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object
 
 /** A thing as it was stored, or null: a kind this build does not know, or any field that does not read. Unknown keys are left out. */
 export function readThing(given: unknown): Thing | null {
-  // A chat was a card that only opened it, before the Agent said how its work stands.
-  const raw = isObj(given) && given.kind === "item" && given.app === AGENT && given.shared === undefined ? { ...given, kind: "work" } : given;
+  // A chat, Builder app, or Creative session was a card that only opened it, before live status cards existed.
+  let raw = given;
+  if (isObj(given) && given.kind === "item" && given.shared === undefined) {
+    if (given.app === AGENT) raw = { ...given, kind: "work" };
+    else if (given.app === THINGS.session.app) raw = { ...given, kind: "session" };
+    else if (given.app === THINGS.app.app && typeof given.id === "string") {
+      const appId = after(given.id, "app:");
+      if (appId) raw = { ...given, kind: "app", id: appId };
+    }
+  }
   if (!isObj(raw) || typeof raw.kind !== "string" || (raw.kind !== "item" && !Object.hasOwn(THINGS, raw.kind)) || !line(raw.title, TITLE_MAX)) return null;
   const own = raw.kind === "item" ? readItem(raw) : THINGS[raw.kind as ThingKind].read(raw), { place } = raw;
   if (!own || (place !== undefined && !(isObj(place) && line(place.workspace, ID_MAX) && (place.project === undefined || line(place.project, ID_MAX))))) return null;
@@ -185,14 +206,16 @@ const REPEATS = /^(?:found|pty|closed|run):/;
  */
 export function thingOfRow({ appId, id, kind, title, url }: RowLike): Thing | null {
   if (url !== undefined || kind === "tab" || kind === "run" || REPEATS.test(id)) return null;
-  const words = oneTitle(title), open = after(id, "open:"), file = (path: string | null) => (isPath(path) && !path.endsWith("/") ? readThing({ kind: "file", path, title: words }) : null);
+  const words = oneTitle(title), open = after(id, "open:"), appRow = after(id, "app:"), file = (path: string | null) => (isPath(path) && !path.endsWith("/") ? readThing({ kind: "file", path, title: words }) : null);
   const live = appId === THINGS.task.app ? readThing({ kind: "task", id: open ?? id, title: words })
     // "All notes", the last row, is no note.
     : appId === THINGS.note.app && id !== "all-notes" ? readThing({ kind: "note", id, title: words })
     : appId === THINGS.file.app || appId === "dev.mini.tables" ? file(open)
     : appId === "dev.mini.reader" ? file(open ?? id)
     : appId === "dev.mini.editor" ? file(id)
-    : appId === AGENT ? readThing({ kind: "work", id, title: words }) : null;
+    : appId === AGENT ? readThing({ kind: "work", id, title: words })
+    : appId === THINGS.app.app && appRow ? readThing({ kind: "app", id: appRow, title: words })
+    : appId === THINGS.session.app ? readThing({ kind: "session", id, title: words }) : null;
   return live ?? readThing({ kind: "item", app: appId, id, title: words });
 }
 

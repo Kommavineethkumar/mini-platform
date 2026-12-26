@@ -13,7 +13,7 @@ import { setupNow, workNow } from "./workCards";
 import { codeOf, LIST_MAX, LIST_TASKS, READ_MS, readBoard, standing, type TaskPlace, type TaskState } from "./boardTasks";
 import {
   cannotRead, fromElsewhere, notOffered, oneTitle, readThing, THING_KINDS, thingKey, THINGS, whereFrom,
-  type EventThing, type FileThing, type KnownThing, type NoteThing, type Offered, type SetupThing, type TaskThing, type Thing, type ThingKind, type ThingPlace, type ThingState, type WorkThing,
+  type AppThing, type EventThing, type FileThing, type KnownThing, type NoteThing, type Offered, type SessionThing, type SetupThing, type TaskThing, type Thing, type ThingKind, type ThingPlace, type ThingState, type WorkThing,
 } from "./things";
 
 /** How the actions are called; a test plays the apps. */
@@ -35,8 +35,12 @@ const askOf = (kind: ThingKind, at: ReadAt): Ask => at.ask ?? askFor(kind, at.bo
 
 const NOTE_GET = "notes.get.v1", NOTE_LIST = "notes.list.v1", NOTE_SEARCH = "notes.search.v1", EVENTS = "schedule.events.list.v1";
 const FOLDER = "files.list.v1", FILE_SEARCH = "files.search.v1", FILE_RECENT = "files.widget.recent.v1";
+const BUILDER_APPS = "builder.apps.list.v1", CREATIVE_SESSIONS = "creative.sessions.cards.v1";
 /** What each kind is read with. An app that does not offer it is not installed here, or is turned off. */
-export const READS: Record<ThingKind, string> = { task: LIST_TASKS, note: NOTE_GET, event: EVENTS, file: FOLDER, work: AGENT_OVERVIEW, setup: AGENT_OVERVIEW };
+export const READS: Record<ThingKind, string> = {
+  task: LIST_TASKS, note: NOTE_GET, event: EVENTS, file: FOLDER, work: AGENT_OVERVIEW, setup: AGENT_OVERVIEW,
+  app: BUILDER_APPS, session: CREATIVE_SESSIONS,
+};
 
 const rec = (v: unknown): Record<string, unknown> | null => (typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
 const str = (v: unknown): string => (typeof v === "string" ? v.trim() : "");
@@ -256,7 +260,78 @@ const setups: Reader<SetupThing> = async (things, at, ask, out) => {
   for (const t of things) { const s = o.setups.find((x) => x.id === t.id); out.set(thingKey(t), s ? setupNow(t, s) : { is: "gone" }); }
 };
 
-const READERS: { [K in ThingKind]: Reader<Extract<Thing, { kind: K }>> } = { task: tasks, note: notes, event: events, file: files, work: works, setup: setups };
+const SESSION_KINDS: Readonly<Record<string, string>> = {
+  brainstorm: "Brainstorm", build: "Build session", review: "Review", meeting: "Meeting",
+};
+const SESSION_STATES: Readonly<Record<string, string>> = {
+  "on now": "On now", "coming up": "Coming up", earlier: "Earlier",
+};
+
+/** One Builder app row as a live card: title, summary, and published/draft/change status. */
+export function appNow(raw: Record<string, unknown>): KnownThing | null {
+  const id = str(raw.draftId), name = str(raw.name);
+  if (!id || !name) return null;
+  const published = raw.published === true, unpublished = raw.unpublishedChanges === true;
+  const waiting = Boolean(str(raw.waitingChange));
+  const ver = typeof raw.version === "number" && Number.isFinite(raw.version) && raw.version > 0 ? Math.floor(raw.version) : 0;
+  const state = waiting ? "Change waiting" : published ? (unpublished ? "Unpublished changes" : "Published") : ver > 0 ? `v${ver}` : "Draft";
+  const about = str(raw.about).slice(0, WORDS_MAX);
+  return {
+    is: "known",
+    title: oneTitle(name),
+    line: about,
+    state,
+    ...(published && !unpublished && !waiting ? { done: true as const } : {}),
+    ...(waiting ? { calls: true as const } : {}),
+  };
+}
+
+/** One Creative session row as a live card: title, kind/outcome line, and status pill. Never includes names or hidden votes. */
+export function sessionNow(raw: Record<string, unknown>): KnownThing | null {
+  const id = str(raw.id), title = str(raw.title);
+  if (!id || !title) return null;
+  const kindWord = SESSION_KINDS[str(raw.kind)] ?? "Session";
+  const cameTo = str(raw.cameTo).slice(0, WORDS_MAX);
+  const stateWord = raw.archived === true ? "Archived" : SESSION_STATES[str(raw.state)] ?? "";
+  const line = [kindWord, cameTo].filter(Boolean).join(" · ").slice(0, WORDS_MAX);
+  return {
+    is: "known",
+    title: oneTitle(title),
+    line,
+    ...(stateWord ? { state: stateWord } : {}),
+    ...(raw.archived === true ? { done: true as const } : {}),
+    ...(str(raw.state) === "on now" && raw.archived !== true ? { calls: true as const } : {}),
+  };
+}
+
+const builderApps: Reader<AppThing> = async (things, _at, ask, out) => {
+  const answer = rec(await ask(BUILDER_APPS, {})), rows = listOf(answer?.apps);
+  if (!rows) return;
+  const more = typeof answer?.more === "number" && Number.isFinite(answer.more) ? answer.more : 0;
+  for (const t of things) {
+    const row = rows.find((r) => str(r.draftId) === t.id);
+    const known = row ? appNow(row) : null;
+    if (known) out.set(thingKey(t), known);
+    else if (!row && more === 0) out.set(thingKey(t), { is: "gone" });
+  }
+};
+
+const creativeSessions: Reader<SessionThing> = async (things, _at, ask, out) => {
+  const answer = rec(await ask(CREATIVE_SESSIONS, { limit: 20 })), rows = listOf(answer?.sessions);
+  if (!rows) return;
+  const more = typeof answer?.more === "number" && Number.isFinite(answer.more) ? answer.more : 0;
+  for (const t of things) {
+    const row = rows.find((r) => str(r.id) === t.id);
+    const known = row ? sessionNow(row) : null;
+    if (known) out.set(thingKey(t), known);
+    else if (!row && more === 0) out.set(thingKey(t), { is: "gone" });
+  }
+};
+
+const READERS: { [K in ThingKind]: Reader<Extract<Thing, { kind: K }>> } = {
+  task: tasks, note: notes, event: events, file: files, work: works, setup: setups,
+  app: builderApps, session: creativeSessions,
+};
 
 /**
  * How each of these things is now, by `thingKey`: every one gets a state. A thing of another workspace is not asked about, since the
@@ -343,6 +418,26 @@ const FINDERS: Record<ThingKind, Finder> = {
     const o = await overview(at, ask);
     if (!o) throw new Error("The Agent gave no list.");
     return o.setups.filter((s) => !query || matches(s.name, query)).map((s) => ({ raw: { kind: "setup", id: s.id, title: oneTitle(s.name) }, sub: s.used ? `Used ${s.used} ${s.used === 1 ? "time" : "times"}` : "Setup" }));
+  },
+  async app(query, _at, ask) {
+    const rows = listOf(rec(await ask(BUILDER_APPS, query ? { find: query } : {}))?.apps);
+    if (!rows) throw new Error("Builder gave no list.");
+    return rows.flatMap((r) => {
+      const id = str(r.draftId), name = str(r.name);
+      if (!id || !name) return [];
+      const known = appNow(r);
+      return [{ raw: { kind: "app", id, title: oneTitle(name) }, sub: [known?.state, known?.line].filter(Boolean).join(" · ") }];
+    });
+  },
+  async session(query, _at, ask) {
+    const rows = listOf(rec(await ask(CREATIVE_SESSIONS, { ...(query ? { query } : {}), limit: query ? HITS : RECENT }))?.sessions);
+    if (!rows) throw new Error("Creative gave no list.");
+    return rows.flatMap((r) => {
+      const id = str(r.id), title = str(r.title);
+      if (!id || !title) return [];
+      const known = sessionNow(r);
+      return [{ raw: { kind: "session", id, title: oneTitle(title) }, sub: [known?.state, known?.line].filter(Boolean).join(" · ") }];
+    });
   },
 };
 

@@ -921,6 +921,44 @@
         "template": "Updates the wording of a card in the session “{session}”; Undo puts the old wording back"
       },
       "handler": "worker"
+    },
+    {
+      "id": "creative.sessions.cards.v1",
+      "title": "Personal session summaries for live cards",
+      "description": "Lists personal session titles, kinds, states and summaries on this device for Canvas live cards. Assistants and other apps are refused.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "query": { "type": "string", "maxLength": 200 },
+          "limit": { "type": "integer", "minimum": 1, "maximum": 20 }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "sessions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": { "type": "string" },
+                "title": { "type": "string" },
+                "kind": { "type": "string" },
+                "state": { "type": "string" },
+                "date": { "type": "string" },
+                "cameTo": { "type": "string" },
+                "archived": { "type": "boolean" }
+              },
+              "required": ["id", "title", "kind", "state", "date"]
+            }
+          },
+          "more": { "type": "integer" },
+          "private": { "type": "boolean" }
+        },
+        "required": ["sessions"]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
     }
   ],
   "widgets": [
@@ -1060,7 +1098,7 @@
     },
     {
       "id": "actions.invoke",
-      "reason": "Show the live sessions planned in Schedule at the top of your sessions before they start, when Live sessions from the Schedule is on in Labs. Ask Board which of its tasks the session you have open is on, to show them beside its title and in its recap, and where the tasks made from its cards stand. Ask Schedule which events you made from the session or its cards, to show when they are. Make a task on Board from a card when you press Create task, and read who is there to give it to, or to ask to look at a card or a session. While Bring in is open in a session, list Board's tasks, your notes in Notes, and the open pages and bookmarks in Browser, to put the ones you pick on cards.",
+      "reason": "Show the live sessions planned in Schedule at the top of your sessions before they start, when Live sessions from the Schedule is on in Labs. Ask Board which of its tasks the session you have open is on, to show them beside its title and in its recap, and where the tasks made from its cards stand. Ask Schedule which events you made from the session or its cards, to show when they are. Make a task on Board from a card when you press Create task, and read who is there to give it to, or to ask to look at a card or a session. While Bring in is open in a session, list Board's tasks, your notes in Notes, the open pages and bookmarks in Browser, your apps in Builder, and your personal boards in Canvas, to put the ones you pick on cards.",
       "actions": [
         "schedule.live.upcoming.v1",
         "schedule.origin.events.v1",
@@ -1071,7 +1109,9 @@
         "notes.list.v1",
         "notes.search.v1",
         "browser.tabs.list.v1",
-        "browser.bookmarks.list.v1"
+        "browser.bookmarks.list.v1",
+        "builder.apps.list.v1",
+        "canvas.boards.cards.v1"
       ]
     },
     {

@@ -17,8 +17,9 @@ import { appNameOf, cardSourceKey, readCardSource, sourceWords, type CardSource 
 import { BOARD_APP, LIST_MAX, LIST_TASKS, readBoard } from "./cardTasks";
 import { oneLine } from "./model";
 
-const NOTES_APP = "dev.mini.notes", BROWSER_APP = "dev.mini.browser";
+const NOTES_APP = "dev.mini.notes", BROWSER_APP = "dev.mini.browser", BUILDER_APP = "dev.mini.builder", CANVAS_APP = "dev.mini.canvas";
 const LIST_NOTES = "notes.list.v1", SEARCH_NOTES = "notes.search.v1", LIST_TABS = "browser.tabs.list.v1", LIST_BOOKMARKS = "browser.bookmarks.list.v1";
+const LIST_APPS = "builder.apps.list.v1", LIST_BOARDS = "canvas.boards.cards.v1";
 
 /** How many rows are drawn, and how many things can be brought in at once: as many as an app can send. */
 export const SHOWN_MAX = 50, PICKED_MAX = SESSION_CARDS_LIMITS.cards;
@@ -26,7 +27,7 @@ const BOOKMARKS_MAX = 2000;
 /** An app that has not answered by then has failed. */
 export const ANSWER_MS = 15_000;
 
-export type SourceId = "tasks" | "notes" | "pages";
+export type SourceId = "tasks" | "notes" | "pages" | "apps" | "boards";
 /** One thing that can become a card. `key`: the same for the same thing, however it was found (`cardSourceKey`). */
 export interface Found { key: string; card: NewCard & { source: CardSource }; /** A few quiet words beside it. */ detail: string; /** What a search looks through. */ hay: string; /** A task that is done, shown only to a search. */ done?: true }
 /** `whole`: that is all the app has, so a search needs no second question. */
@@ -91,6 +92,46 @@ export const readTabs = (answer: unknown): Found[] | null =>
 export const readBookmarks = (answer: unknown): Found[] | null =>
   rows(answer, "bookmarks")?.sort((a, b) => num(b.addedAt) - num(a.addedAt)).flatMap((b) => page(b, true)) ?? null;
 
+/** Apps in Builder: name, published/draft status, summary, and a link back to the project in Builder. */
+export function readApps(answer: unknown): Answer | null {
+  const list = rows(answer, "apps");
+  if (!list) return null;
+  const more = num(rec(answer)?.more);
+  return {
+    whole: more === 0,
+    found: list.flatMap((a) => {
+      const id = words(a.draftId), title = words(a.name);
+      if (!id || !title) return [];
+      const about = words(a.about);
+      const published = a.published === true, unpublished = a.unpublishedChanges === true, ver = num(a.version);
+      const status = published ? (unpublished ? "Unpublished changes" : "Published") : ver > 0 ? `v${ver}` : "Draft";
+      const detail = [status, about].filter(Boolean).join(" · ");
+      const it = found(title, { app: BUILDER_APP, title: oneLine(title), back: { view: "main", params: { project: id } } }, detail, about);
+      return it ? [it] : [];
+    }),
+  };
+}
+
+/** Personal Canvas boards on this device: title, frame/shape count, preview snippet, and a link back to the board. */
+export function readBoards(answer: unknown): Answer | null {
+  const list = rows(answer, "boards");
+  if (!list) return null;
+  const more = num(rec(answer)?.more);
+  return {
+    whole: more === 0,
+    found: list.flatMap((b) => {
+      const id = words(b.id), title = words(b.title);
+      if (!id || !title) return [];
+      const shapes = num(b.shapes), frames = num(b.frames), preview = words(b.preview);
+      const counts = frames > 0 ? `${frames} ${frames === 1 ? "frame" : "frames"}` : shapes > 0 ? `${shapes} ${shapes === 1 ? "shape" : "shapes"}` : "";
+      const detail = [counts, preview].filter(Boolean).join(" · ");
+      const params: Record<string, unknown> = id === "main" ? {} : { board: id };
+      const it = found(title, { app: CANVAS_APP, title: oneLine(title), back: { view: "main", params } }, detail, preview);
+      return it ? [it] : [];
+    }),
+  };
+}
+
 // ------------------------------------------------------------------ asking
 
 /** The app may not be read from here: it is not offered, rather than offered to fail again. */
@@ -131,6 +172,16 @@ export const SOURCES: readonly BringSource[] = [
     return readable(readNotes(await ask(host, q ? SEARCH_NOTES : LIST_NOTES, q ? { query: q, limit } : { limit }), now, limit));
   } },
   { id: "pages", label: "Pages", app: BROWSER_APP, actions: [LIST_TABS, LIST_BOOKMARKS], read: (host, _q, can) => pages(host, can) },
+  { id: "apps", label: "Apps", app: BUILDER_APP, actions: [LIST_APPS], read: async (host, q) => readable(readApps(await ask(host, LIST_APPS, q ? { find: q } : {}))) },
+  { id: "boards", label: "Boards", app: CANVAS_APP, actions: [LIST_BOARDS], read: async (host, q) => {
+    try {
+      return readable(readBoards(await ask(host, LIST_BOARDS, { ...(q ? { query: q } : {}), limit: 30 })));
+    } catch (e) {
+      // Personal boards are not offered inside team workspaces: hide the tab quietly rather than showing an error.
+      if (String((e as { code?: unknown } | null)?.code ?? "") === "conflict") throw new Refused(LIST_BOARDS);
+      throw e;
+    }
+  } },
 ];
 export const APPS_NAMED = SOURCES.map((s) => appNameOf(s.app)).join(", ").replace(/, (?=[^,]*$)/, " and ");
 
@@ -139,8 +190,9 @@ export async function actionsHere(host: BringHost): Promise<ReadonlySet<string> 
   try { const list = rows(await host.actions(), "actions"); return list && new Set(list.flatMap((a) => (typeof a.id === "string" ? [a.id] : []))); } catch { return null; }
 }
 
-/** Whether what is typed needs a question of its own. Notes looks through the text too, which is not kept here; the Board only when it has more tasks than it lists at once. */
-export const asksAgain = (id: SourceId, first: Answer | undefined, q: string): boolean => q !== "" && (id === "notes" ? first !== undefined : id === "tasks" && first?.whole === false);
+/** Whether what is typed needs a question of its own. Notes looks through the text too, which is not kept here; the Board, Builder and Canvas only when they hold more than they listed at once. */
+export const asksAgain = (id: SourceId, first: Answer | undefined, q: string): boolean =>
+  q !== "" && (id === "notes" ? first !== undefined : (id === "tasks" || id === "apps" || id === "boards") && first?.whole === false);
 
 /** What the list shows: open tasks until something is typed, then whatever matches with what is done last, each thing once. `searched`: the app's own answer to what is typed, when it was asked. */
 export function shownOf(first: Answer, searched: Answer | undefined, q: string): Found[] {
@@ -152,7 +204,7 @@ export function shownOf(first: Answer, searched: Answer | undefined, q: string):
 // ------------------------------------------------------------------ in words
 
 export const BRING_TITLE = "Bring in from other apps";
-export const BRING_SUB = "Tasks, notes and pages from your other apps, as cards.";
+export const BRING_SUB = "Tasks, notes, pages, apps and boards from your other apps, as cards.";
 export const NONE_HERE = `Cards can come from ${APPS_NAMED}. None of them can be read here.`;
 export const MOST_PICKED = `${PICKED_MAX} cards is the most at a time.`;
 export const MORE_THERE = `The first ${SHOWN_MAX} are shown. Search to find more.`;
@@ -161,12 +213,15 @@ export const SHOW_PICKED = "Show picked", SHOW_ALL = "Show all";
 export const seenByAll = (pages: boolean): string => `Everyone in this session will see the titles${pages ? " and page addresses" : ""} you bring in.`;
 
 export type Where = "project" | "workspace" | "personal";
-const ONE: Record<SourceId, string> = { tasks: "task", notes: "note", pages: "page" };
+const ONE: Record<SourceId, string> = { tasks: "task", notes: "note", pages: "page", apps: "app", boards: "board" };
 /** "No open tasks on this project's Board.", and that a search finds the done ones. */
 export function emptyWords(id: SourceId, where: Where, done: boolean): string {
   const here = where === "personal" ? "your" : `this ${where}'s`;
   if (id === "tasks") return `No open tasks on ${here} Board.${done ? " Search to find one that is done." : ""}`;
-  return id === "notes" ? (where === "personal" ? "No notes yet." : `No notes in this ${where}.`) : "No open pages or bookmarks in Browser.";
+  if (id === "notes") return where === "personal" ? "No notes yet." : `No notes in this ${where}.`;
+  if (id === "apps") return where === "personal" ? "No apps in Builder yet." : `No apps in Builder in this ${where}.`;
+  if (id === "boards") return "No personal boards with shapes in Canvas yet.";
+  return "No open pages or bookmarks in Browser.";
 }
 export const failedWords = (app: string): string => `${appNameOf(app)} did not answer.`;
 /** For a screen reader, as the list changes: "12 tasks", "1 note matches". */

@@ -305,6 +305,8 @@ export interface Host extends TeamHost {
   kitTeam?: () => Promise<KitTeam | null>;
   /** Ask Mini's agent (agent.ask.v1). Absent outside Mini; it rejects when Agent is not installed. */
   ask?: Ask | null;
+  /** Import a `.bot.json` pack straight into Agent (`agent.bot.import.v1`). Absent outside Mini. */
+  importBot?: (botJson: string) => Promise<import("../core/botImport").BotImportResult>;
   /** Hosted in Mini's shell, whose header already shows the app's icon and name and the title set here. */
   embedded?: boolean;
   actions?: InstalledAction[];
@@ -3242,7 +3244,8 @@ export function App({ initial, host, forceOpen }: { initial: Draft; host: Host; 
             <div class="panel">
               {shipMod
                 ? <shipMod.Ship draft={draft} settled={settled} issues={issues} fs={host.fs} fsState={fsState} set={firstLook ? update : undefined}
-                    onTaken={takeFolder} openLibrary={openLibrary} />
+                    onTaken={takeFolder} openLibrary={openLibrary} onImportBot={host.importBot}
+                    openAgent={host.openView ? () => host.openView?.({ app: "dev.mini.agent", view: "main", params: { tab: "bots" } }) : undefined} />
                 : <Loading what="Loading export…" />}
             </div>
           )}

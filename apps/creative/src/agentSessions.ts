@@ -50,6 +50,13 @@ export function letIn({ actor, context, settings }: Pick<WorkerCtx, "actor" | "c
   if (context.account) throw fail("conflict", SHARED);
 }
 
+/** Who may read personal session titles and summaries for Canvas live cards: only the person, Creative, or Canvas itself (never an agent or run). */
+export function letInSessionCards({ actor, context }: Pick<WorkerCtx, "actor" | "context">, task?: string): void {
+  const allowed = !task && (actor.kind === "user" || (actor.kind === "app" && (actor.appId === "dev.mini.creative" || actor.appId === "dev.mini.canvas")));
+  if (!allowed) throw fail("forbidden", "Only the person, Creative, or Canvas can read session titles for live cards.");
+  if (context.account) throw fail("conflict", SHARED);
+}
+
 async function entriesOf<T>(ctx: WorkerCtx, room: string, limit: number): Promise<{ entries: Entry<T>[]; whole: boolean }> {
   const prefix = `${roomPrefix(room)}/e/`;
   const rows = (await ctx.cap<{ entries?: { key: string; value?: unknown }[] }>("storage.kv", "getPrefix", { prefix, limit }))?.entries ?? [];

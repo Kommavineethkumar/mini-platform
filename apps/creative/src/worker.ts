@@ -4,7 +4,7 @@ import type { WidgetData } from "@mini/types";
 import { collabScopeKey } from "@mini/types";
 import { defineWorker, type WorkerCtx } from "@mini/sdk/worker";
 import { offerData, type OffersData } from "@mini/sdk/offerData";
-import { addCards, cameOut, changeCard, editCard, findSessions, letIn, readOne, startSession, synthesizeSession, takeBack } from "./agentSessions";
+import { addCards, cameOut, changeCard, editCard, findSessions, letIn, letInSessionCards, readOne, startSession, synthesizeSession, takeBack } from "./agentSessions";
 import { addIdea, type Idea, roomPrefix, takeIdeaBack } from "./box";
 import { KEPT_PREFIX } from "./keptPrefix";
 import { NO_SHELF, readShelf, SHELF_ROOM } from "./shelf";
@@ -16,6 +16,7 @@ export type CreativeActions = {
   "creative.idea.add.v1": { input: { text: string; session?: string }; output: Idea & { undo: { action: string; input: Idea; title: string } } };
   "creative.idea.undo.v1": { input: Idea; output: { removed: boolean } };
   "creative.sessions.find.v1": { input: unknown; output: Awaited<ReturnType<typeof findSessions>> };
+  "creative.sessions.cards.v1": { input: unknown; output: Awaited<ReturnType<typeof findSessions>> };
   "creative.session.read.v1": { input: unknown; output: Awaited<ReturnType<typeof readOne>> };
   "creative.session.synthesize.v1": { input: unknown; output: Awaited<ReturnType<typeof synthesizeSession>> };
   "creative.outcomes.list.v1": { input: unknown; output: Awaited<ReturnType<typeof cameOut>> };
@@ -84,6 +85,7 @@ export default defineWorker<CreativeActions & OffersData>({
   },
   async "creative.idea.undo.v1"(input, ctx) { personOnly(ctx); return takeIdeaBack(ctx, input, Date.now()); },
   async "creative.sessions.find.v1"(input, ctx) { letIn(ctx, ctx.task); return findSessions(ctx, input, Date.now()); },
+  async "creative.sessions.cards.v1"(input, ctx) { letInSessionCards(ctx, ctx.task); return findSessions(ctx, input, Date.now()); },
   async "creative.session.read.v1"(input, ctx) { letIn(ctx, ctx.task); return readOne(ctx, input, Date.now()); },
   async "creative.session.synthesize.v1"(input, ctx) { letIn(ctx, ctx.task); return synthesizeSession(ctx, input, Date.now()); },
   async "creative.outcomes.list.v1"(input, ctx) { letIn(ctx, ctx.task); return cameOut(ctx, input, Date.now()); },

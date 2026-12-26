@@ -30,15 +30,15 @@ describe("Builder WorkBlueprint integration", () => {
       { handoff: { v: 1, id: "abcd1234", at: 1000, from: "canvas", title: "Release flow", prefill: "Make an app", blueprint: bp } },
       1500,
     );
-    expect(ok && ok.ok && ok.value.blueprint).toEqual(bp);
+    expect(ok?.ok && ok.value.blueprint).toEqual(bp);
 
     const malformed = readPromptArrival(
       { handoff: { v: 1, id: "abcd1234", at: 1000, from: "canvas", title: "Release flow", prefill: "Make an app", blueprint: { v: 99, bad: true } } },
       1500,
     );
     // Malformed blueprint never refuses the plain-text prompt hand-off.
-    expect(malformed && malformed.ok).toBe(true);
-    expect(malformed && malformed.ok && malformed.value.blueprint).toBeUndefined();
+    expect(malformed?.ok).toBe(true);
+    expect(malformed?.ok && malformed.value.blueprint).toBeUndefined();
   });
 
   it("creates an Agent setup deterministically from a WorkBlueprint via builder.setup.create.v1", async () => {

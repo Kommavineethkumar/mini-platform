@@ -98,6 +98,8 @@ describe("cards from your other apps", () => {
       [READS.event]: { events: [{ title: "A private event", day: "2099-01-01", start: "2099-01-01T09:00", end: "2099-01-01T10:00", busy: true }] }, "files.widget.recent.v1": { items: [{ open: { params: { path: "papers/a.pdf" } }, subtitle: "papers" }] }, "files.search.v1": { results: [] },
     };
     answers[READS.work] = { setups: [], gone: [], work: [{ chat: "c_1", title: "Launch chat", stands: "working", run: "r_1", at: 1, line: "Two targets closer" }] };
+    answers[READS.app] = { apps: [], more: 0 };
+    answers[READS.session] = { sessions: [], private: true };
     mocks.call.mockReset().mockImplementation(async (action: string) => { const a = answers[action]; if (a instanceof Error) throw a; return a; });
   });
   afterEach(async () => { await closeMenus(); await act(async () => { render(null, host); }); });

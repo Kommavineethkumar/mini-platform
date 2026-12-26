@@ -246,7 +246,7 @@ describe("when an app is not there", () => {
     await press("Cancel");
     here = ["teamboard.tasks.list.v1"];
     await bring();
-    expect(sheet()?.querySelector(".db")?.textContent).toBe("Cards can come from Board, Notes and Browser. None of them can be read here.");
+    expect(sheet()?.querySelector(".db")?.textContent).toBe("Cards can come from Board, Notes, Browser, Builder and Canvas. None of them can be read here.");
     expect([primary(), button("Close", sheet()?.querySelector(".df") ?? null)?.textContent]).toEqual([null, "Close"]);
   });
 

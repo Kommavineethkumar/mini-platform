@@ -46,6 +46,8 @@ function thingFor(t: BoardThing, place: ThingPlace | undefined): Thing | null {
   if (t.app === "dev.mini.notes" && t.kind === "item" && id !== "all-notes") return as({ kind: "note", id });
   if (t.app === "dev.mini.teamboard" && t.kind === "task") return as({ kind: "task", id });
   if ((t.app === "dev.mini.files" || t.app === "dev.mini.editor") && t.kind === "item" && !/^[/~\\]|^[a-z]:|\/$/i.test(id)) return as({ kind: "file", path: id });
+  if (t.app === "dev.mini.builder" && t.id.startsWith("app:") && t.id.length > 4) return as({ kind: "app", id: t.id.slice(4) });
+  if (t.app === "dev.mini.creative" && t.kind === "session" && /^[a-z0-9_-]{3,80}$/i.test(id)) return as({ kind: "session", id });
   return null;
 }
 

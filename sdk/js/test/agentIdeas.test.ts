@@ -24,6 +24,10 @@ describe("what the Agent can do: the list", () => {
     expect(need("sort-receipt", ["dev.mini.belongings"])).toBeUndefined();
     expect(need("sort-receipt", ["dev.mini.notes"])).toBe("dev.mini.spending");
     expect(need("draft-plan", [])).toBeUndefined();
+    expect(need("session-to-board", ["dev.mini.creative"])).toBe("dev.mini.canvas");
+    expect(need("session-to-board", ["dev.mini.creative", "dev.mini.canvas"])).toBeUndefined();
+    expect(need("session-to-app", ["dev.mini.builder"])).toBe("dev.mini.creative");
+    expect(need("board-to-setup", ["dev.mini.canvas", "dev.mini.builder"])).toBeUndefined();
     expect(agentIdea("nope")).toBeUndefined();
   });
   it("names what a folded list is about", () => {

@@ -23,7 +23,7 @@ export interface AgentIdea {
   /** The person adds a photo or a PDF to it, so it waits in the message box too. */
   file?: true;
 }
-export type AgentIdeaGroup = "day" | "home" | "money" | "learn" | "tidy";
+export type AgentIdeaGroup = "day" | "home" | "money" | "learn" | "tidy" | "make";
 
 export const AGENT_IDEA_GROUPS: readonly { id: AgentIdeaGroup; title: string }[] = [
   { id: "day", title: "Your day" },
@@ -31,6 +31,7 @@ export const AGENT_IDEA_GROUPS: readonly { id: AgentIdeaGroup; title: string }[]
   { id: "money", title: "Money" },
   { id: "learn", title: "Read and learn" },
   { id: "tidy", title: "Write, find and tidy" },
+  { id: "make", title: "Sketch and build" },
 ];
 
 const app = (...names: string[]) => names.map((n) => `dev.mini.${n}`);
@@ -91,6 +92,13 @@ export const AGENT_IDEAS: readonly AgentIdea[] = [
     prompt: "Make me an app for ", apps: app("builder") },
   { id: "house-rule", title: "Say how I like things done", sub: "A rule it keeps to from then on, like no meetings before ten.", icon: "flag", group: "tidy",
     prompt: "From now on, ", apps: [] },
+
+  { id: "session-to-board", title: "Put a session on a board", sub: "Sum up a Creative session and add its takeaways to Canvas.", icon: "lay1", group: "make",
+    prompt: "Synthesise my Creative session and add its main points to my Canvas board for ", apps: app("creative", "canvas") },
+  { id: "session-to-app", title: "Turn a session into an app", sub: "Take a Creative session and draft a matching app in Builder.", icon: "puzzle", group: "make",
+    prompt: "Read my Creative session and draft a Builder app from its decisions for ", apps: app("creative", "builder") },
+  { id: "board-to-setup", title: "Turn a board into an Agent setup", sub: "Read a Canvas workflow and create an Agent setup in Builder.", icon: "sliders", group: "make",
+    prompt: "Read my Canvas board and create an Agent setup in Builder for ", apps: app("canvas", "builder") },
 ];
 
 /**

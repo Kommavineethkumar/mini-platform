@@ -81,29 +81,31 @@ describe("any other row", () => {
 });
 
 describe("the card of an item", () => {
-  const CHAT = must(row("creative", "c_1", "item", "Plan the launch")), CRM: Thing = { kind: "item", app: "com.acme.big-crm", id: "d", title: "Acme" };
+  const ITEM = must(row("recipes", "recipe:r_1", "item", "Plan the launch")), CRM: Thing = { kind: "item", app: "com.acme.big-crm", id: "d", title: "Acme" };
   it("says its app and what it is, with that app's icon, and nothing about how it is now", () => {
-    expect(thingFace(CHAT)).toEqual({ title: "Plan the launch", line: "Session", icon: thingIcon(CHAT), app: "Creative", gone: false });
-    expect(thingName(CHAT)).toBe("Session: Plan the launch, in Creative");
+    expect(thingFace(ITEM)).toEqual({ title: "Plan the launch", line: "Recipe", icon: thingIcon(ITEM), app: "Recipes", gone: false });
+    expect(thingName(ITEM)).toBe("Recipe: Plan the launch, in Recipes");
     expect([thingWords(CRM), thingIcon(CRM)]).toMatchObject([{ word: "Item", appName: "Big crm" }, "grid"]);
     for (const app of ["agent", "builder", "canvas", "creative", "files", "moldable", "recipes", "terminal", "schedule"]) expect(ICONS, app).toHaveProperty(thingIcon(must(row(app, "x"))));
   });
-  it("is the chat's work now for one that was put down before the Agent said how it stands, but not a team's shared one", () => {
+  it("upgrades legacy Agent, Builder, and Creative item cards to live kinds, but not a team's shared one", () => {
     const was = { kind: "item", app: "dev.mini.agent", id: "c_1", title: "Plan the launch" };
     expect(readThing(was)).toEqual({ kind: "work", id: "c_1", title: "Plan the launch" });
     expect(readThing({ ...was, shared: true })).toEqual({ ...was, shared: true });
+    expect(readThing({ kind: "item", app: "dev.mini.builder", id: "app:prj_1", title: "Tracker" })).toEqual({ kind: "app", id: "prj_1", title: "Tracker" });
+    expect(readThing({ kind: "item", app: "dev.mini.creative", id: "s_1", title: "Kickoff" })).toEqual({ kind: "session", id: "s_1", title: "Kickoff" });
   });
   it("is read strictly", () => {
-    expect(readThing({ ...CHAT, later: 1 })).toEqual(CHAT);
-    expect(readThing({ ...CHAT, shared: true })).toEqual({ ...CHAT, shared: true });
-    for (const bad of [{ app: "core" }, { app: 4 }, { app: "https://x.example" }, { id: "" }, { id: "x".repeat(201) }, { shared: "yes" }, { title: "" }]) expect(readThing({ ...CHAT, ...bad }), JSON.stringify(bad)).toBeNull();
+    expect(readThing({ ...ITEM, later: 1 })).toEqual(ITEM);
+    expect(readThing({ ...ITEM, shared: true })).toEqual({ ...ITEM, shared: true });
+    for (const bad of [{ app: "core" }, { app: 4 }, { app: "https://x.example" }, { id: "" }, { id: "x".repeat(201) }, { shared: "yes" }, { title: "" }]) expect(readThing({ ...ITEM, ...bad }), JSON.stringify(bad)).toBeNull();
   });
   it("never goes on a board other people can open", () => {
-    const shape = { kind: "rect", parent: { id: "root", pos: "V" }, x: 0, y: 0, w: 1, h: 1, rot: 0, fill: "neutral", stroke: "neutral", text: "Plan the launch", thing: CHAT } as BoxShape, here = { workspace: "ws_1" };
+    const shape = { kind: "rect", parent: { id: "root", pos: "V" }, x: 0, y: 0, w: 1, h: 1, rot: 0, fill: "neutral", stroke: "neutral", text: "Plan the launch", thing: ITEM } as BoxShape, here = { workspace: "ws_1" };
     const ops: DocOp[] = [{ op: "create", id: "c:1" as ShapeId, shape }];
     expect(splitThings(ops, here)[0]).not.toHaveProperty("shape.thing");
     expect(splitThings(ops, null)).toBe(ops);
-    expect([thingOf(shape, true), thingOf(shape, false)]).toEqual([null, CHAT]);
+    expect([thingOf(shape, true), thingOf(shape, false)]).toEqual([null, ITEM]);
     expect(wentPlain([shape], here)).toContain("Only tasks can stay live on a shared board");
   });
 });

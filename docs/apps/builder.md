@@ -205,7 +205,7 @@ HTML apps built in Builder can publish live shared data sets to other Mini apps 
 
 ## Working with Mini's Agent
 
-Mini's Agent can inspect what Builder can make (`builder.capabilities.list.v1`), inspect and rename kept apps (`builder.app.get.v1`, `builder.app.rename.v1`), draft or build a working HTML app (`builder.draft.create.v1`, `builder.app.build.v1`), ask for a change (`builder.app.change.v1`), and scaffold installable add-ons (`builder.addon.create.v1`), custom Agent setups (`builder.setup.create.v1`) and colour theme packs (`builder.theme.create.v1`). Everything stays a draft or saved theme pack until the person reviews and publishes or applies it (`apps/builder/src/core/builderActions.ts`).
+Mini's Agent can inspect what Builder can make (`builder.capabilities.list.v1`), inspect and rename kept apps (`builder.app.get.v1`, `builder.app.rename.v1`), draft or build a working HTML app (`builder.draft.create.v1`, `builder.app.build.v1`), ask for a change (`builder.app.change.v1`), manage portable board kits (`builder.kit.list.v1`, `builder.kit.create.v1`, `builder.kit.undo.v1`), and scaffold installable add-ons (`builder.addon.create.v1`), custom Agent setups (`builder.setup.create.v1`, optionally from a structured `WorkBlueprint` exported by Canvas or Creative) and colour theme packs (`builder.theme.create.v1`). Everything stays a draft or saved theme pack until the person reviews and publishes or applies it (`apps/builder/src/core/builderActions.ts`). For drafts with a `.bot.json` pack, **Export a copy** also offers `Add to Agent` (`agent.bot.import.v1`), falling back cleanly to `Download .bot.json` when Agent is absent or turned off.
 
 ## Copy an app to another workspace (Labs)
 
@@ -231,5 +231,4 @@ each change at once in light or dark.
   those who use it keep their copy. Kits can't be published to a whole organisation or in the public list yet
   ([what that needs](../superpowers/specs/2026-12-24-board-kits-design.md#6-sharing)).
 
-Canvas keeps the kits, so without Canvas a kit can only be saved as a file or shared. Turning the switch off keeps them; while one is
-in use, `New…` still offers `Board kit`, so that it can be stopped.
+Canvas keeps the primary kit shelf when installed, and Builder falls back cleanly to its own local kit shelf (`builder.kit.*`) when Canvas is absent or turned off, so kits can still be created, listed, used by Agent, or saved as files. Turning the switch off keeps them; while one is in use, `New…` still offers `Board kit`, so that it can be stopped.

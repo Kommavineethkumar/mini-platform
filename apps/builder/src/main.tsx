@@ -151,6 +151,9 @@ async function boot() {
           new Promise<string>((_, no) => setTimeout(() => no(new Error("The agent took too long.")), 45000)),
         ])
       : null,
+    ...(inside ? {
+      importBot: (botJson: string) => import("./core/botImport").then((m) => m.sendBotToAgent(botJson, { invoke: (action, input) => mini.call(action, input) })),
+    } : {}),
     kits: inside ? resilientKitShelf(canvasShelf((action, input) => mini.call(action, input)), localKitShelf(mini.kv)) : null,
     ...(inside ? { kitTeam: () => import("./core/kitTeam").then((m) => m.openKitTeam(mini.collab)) } : {}),
     // Apps shown to the team while they are being made (core/teamApps.ts), and the open one as a shared item.

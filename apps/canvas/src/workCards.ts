@@ -116,7 +116,7 @@ export function broughtTo(doc: Doc, card: ShapeId, o: { wordsOf: (id: ShapeId) =
 }
 const BRING_MAX = 4000;
 const markOf = (s: string): string => sha256Hex(s).slice(0, 16);
-const THING_NAMES: Readonly<Record<Exclude<Thing["kind"], "work" | "setup">, string>> = { task: "The task", note: "The note", event: "The event", file: "The file", item: "The item" };
+const THING_NAMES: Readonly<Record<Exclude<Thing["kind"], "work" | "setup">, string>> = { task: "The task", note: "The note", event: "The event", file: "The file", app: "The app", session: "The session", item: "The item" };
 /** The person's own words from the board, as one message, or "" when only results were brought. */
 export const saidOf = (b: readonly Brought[]): string => b.filter((x) => !x.of).map((x) => x.words).join("\n\n").slice(0, BRING_MAX * 2);
 export const sendWords = (b: readonly Brought[]): string => { const n = b.length, results = b.every((x) => x.of); return `Send ${n} ${results ? (n === 1 ? "result" : "results") : n === 1 ? "note" : "notes"}`; };

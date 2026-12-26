@@ -11,6 +11,7 @@ import { DownloadToast, useDownload } from "./useDownload";
 import { FirstLookEditor } from "./FirstLook";
 import { badFolder as isBadFolder, cleanFolder, writeAppFolder } from "../core/exportFolder";
 import { folderTakenBanner, stoppedLine, type Stopped } from "../core/accessTaken";
+import { canSendBot, type BotImportResult } from "../core/botImport";
 
 /** Where the folder can be written. `ready`: host.fs works; the others say why a download is offered instead. `taken`: the
  *  person took the folder back on Mini's map while Builder was open (core/accessTaken.ts). */
@@ -34,9 +35,11 @@ const WHY: Record<Exclude<FsState, "ready" | "probing" | "taken">, string> = {
 /** `set`: given only while Builder's Labs switch First look is on, and then the note editor shows above the export. */
 /** `onTaken`: a write found the folder taken back (the host refused it), so the studio stops offering it. `openLibrary` opens
  *  Builder's page in the Library, where the person can allow it again; Builder never asks for the access itself. */
-export function Ship({ draft, settled = draft, issues, fs, fsState, set, onTaken, openLibrary }: {
+export function Ship({ draft, settled = draft, issues, fs, fsState, set, onTaken, openLibrary, onImportBot, openAgent }: {
   draft: Draft; settled?: Draft; issues: Issue[]; fs: FsApi | null; fsState: FsState; set?: (d: Draft) => void;
   onTaken?: () => void; openLibrary?: () => void;
+  onImportBot?: (botJson: string) => Promise<BotImportResult>;
+  openAgent?: () => void;
 }) {
   const files = useMemo(() => scaffoldFiles(settled), [settled]);
   const current = () => (settled === draft ? { files, ok: canExport(issues) } : { files: scaffoldFiles(draft), ok: canExport(validateDraft(draft)) });
@@ -80,6 +83,23 @@ export function Ship({ draft, settled = draft, issues, fs, fsState, set, onTaken
 
   const packable = Boolean(settled.app);
   const downloadApp = () => { void saving.start(`${slug}.minipkg`, () => installPackage(draft)); };
+  const hasBotPack = canSendBot(draft);
+  const [botBusy, setBotBusy] = useState(false);
+  const [botResult, setBotResult] = useState<BotImportResult | null>(null);
+  useEffect(() => { setBotResult(null); }, [draft.projectId, draft.id, draft.files.bot]);
+  const downloadBotPack = () => {
+    void saving.start(`${slug}.bot.json`, () => new TextEncoder().encode(draft.files.bot));
+  };
+  const sendBot = async () => {
+    if (!onImportBot || botBusy) return;
+    setBotBusy(true);
+    setBotResult(null);
+    try {
+      setBotResult(await onImportBot(draft.files.bot));
+    } finally {
+      setBotBusy(false);
+    }
+  };
 
   const why = !ok ? "Fix the problems under What it can access, then export." : undefined;
   return (
@@ -100,6 +120,34 @@ export function Ship({ draft, settled = draft, issues, fs, fsState, set, onTaken
         </div>
       )}
       {!packable && <LocalInstall draft={draft} ok={ok} busy={busy} fsState={fsState} onDownload={downloadApp} onError={setError} />}
+      {hasBotPack && (
+        <div class="stack" data-testid="bot-pack-export">
+          <div class="srow">
+            <span class="ico"><Icon name="agent" size={14} /></span>
+            <span class="txt"><b>{slug}.bot.json</b><span class="muted">Add this bot straight to Agent, or save the file to import later.</span></span>
+          </div>
+          <div class="row-gap">
+            {onImportBot && (
+              <button type="button" class="btn primary" disabled={botBusy} onClick={() => { void sendBot(); }}>
+                {botBusy ? "Adding to Agent…" : "Add to Agent"}
+              </button>
+            )}
+            <button type="button" class={onImportBot ? "btn" : "btn primary"} onClick={downloadBotPack}>
+              <Icon name="download" size={14} />Download .bot.json
+            </button>
+          </div>
+          {botResult && (
+            <Banner
+              class="note"
+              tone={botResult.ok ? "ok" : "warn"}
+              role="status"
+              action={openAgent && (botResult.ok || botResult.fallback === "open-agent") ? <Button size="sm" onClick={openAgent}>Open Agent</Button> : undefined}
+            >
+              {botResult.message}
+            </Banner>
+          )}
+        </div>
+      )}
       {packable ? null : writable ? (
         <div class="stack">
           <div>

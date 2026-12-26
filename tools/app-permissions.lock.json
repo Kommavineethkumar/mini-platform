@@ -237,7 +237,9 @@
           "notes.list.v1",
           "notes.search.v1",
           "browser.tabs.list.v1",
-          "browser.bookmarks.list.v1"
+          "browser.bookmarks.list.v1",
+          "builder.apps.list.v1",
+          "canvas.boards.cards.v1"
         ]
       },
       "collab.messages": {},

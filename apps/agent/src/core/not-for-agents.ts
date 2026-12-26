@@ -36,7 +36,7 @@ export const NOT_FOR_AGENTS: ReadonlySet<string> = new Set([
   // One app asking another.
   "agent.setups.overview.v1", "agent.work.get.v1", "agent.work.set.v1",
   "bills.price.changed.v1", "browser.icons.v1", "browser.team.watch.look.v1", "browser.watch.choices.v1", "browser.watch.phone.v1",
-  "canvas.board.forget.v1", "canvas.copies.where.v1", "files.arrive.v1", "files.handle.v1", "files.handle.find.v1",
+  "canvas.board.forget.v1", "canvas.boards.cards.v1", "canvas.copies.where.v1", "creative.sessions.cards.v1", "files.arrive.v1", "files.handle.v1", "files.handle.find.v1",
   "files.page.keep.v1", "focus.sites.keep.v1", "focus.sites.now.v1", "focus.task.time.v1", "focus.together.times.v1",
   "notes.todos.about.v1", "portal.page.publish.v1", "portal.page.takeDown.v1", "recipes.events.wanted.v1",
   "schedule.about.free.v1", "schedule.about.list.v1", "schedule.about.restore.v1", "schedule.about.today.v1",

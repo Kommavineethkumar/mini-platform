@@ -143,7 +143,13 @@ it("Creative's manifest names exactly what is asked, and every one of these only
   const cap = manifest.capabilities.find((c) => c.id === "actions.invoke") as { actions: string[] };
   const used = [...SOURCES.flatMap((s) => s.actions), "notes.search.v1"];
   expect(cap.actions).toEqual(expect.arrayContaining(used));
-  const theirs = (await Promise.all([import("../../teamboard/manifest.json"), import("../../notes/manifest.json"), import("../../browser/manifest.json")])).flatMap((m) => m.default.actions as { id: string; sideEffect: string }[]);
+  const theirs = (await Promise.all([
+    import("../../teamboard/manifest.json"),
+    import("../../notes/manifest.json"),
+    import("../../browser/manifest.json"),
+    import("../../builder/manifest.json"),
+    import("../../canvas/manifest.json"),
+  ])).flatMap((m) => m.default.actions as { id: string; sideEffect: string }[]);
   expect(used.map((id) => theirs.find((a) => a.id === id)?.sideEffect)).toEqual(used.map(() => "none"));
 });
 

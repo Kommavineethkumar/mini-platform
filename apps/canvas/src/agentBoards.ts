@@ -67,6 +67,13 @@ export function letInBoard({ actor, context, settings }: Pick<WorkerCtx, "actor"
   if (context.account) throw fail("conflict", SHARED);
 }
 
+/** Who may list personal board titles and previews for Creative Bring in: only the person, Canvas, or Creative itself (never an agent or run). */
+export function letInBoardCards({ actor, context }: Pick<WorkerCtx, "actor" | "context">, task?: string): void {
+  const allowed = !task && (actor.kind === "user" || (actor.kind === "app" && (actor.appId === "dev.mini.canvas" || actor.appId === "dev.mini.creative")));
+  if (!allowed) throw fail("forbidden", "Only the person, Canvas, or Creative can read personal board summaries here.");
+  if (context.account) throw fail("conflict", SHARED);
+}
+
 interface BoardRef {
   id: string;
   title: string;
