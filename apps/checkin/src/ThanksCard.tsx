@@ -8,7 +8,7 @@ import { newsTitle } from "./highlights";
 import type { Highlights } from "./useHighlights";
 import "./highlights.css";
 
-const FIRST = 3;
+const FIRST = 2;
 export function ThanksCard({ good, visible, onOpen, onClose }: { good: Highlights; visible: boolean; onOpen(): void; onClose(): void }) {
   const { news } = good, box = useRef<HTMLElement>(null), seen = useRef(good.seen), [all, setAll] = useState(false), count = news.length;
   seen.current = good.seen;

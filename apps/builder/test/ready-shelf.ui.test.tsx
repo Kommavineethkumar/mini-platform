@@ -6,7 +6,8 @@ import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readyParam } from "../src/core/handoff";
 import { findReady, READY, READY_GROUPS } from "../src/core/ready";
-import type { LauncherAnswer } from "@mini/types/launcher";
+import { ownEntry, type StarterRow } from "../src/core/starters";
+import { checkLauncherScreen, type LauncherAnswer } from "@mini/types/launcher";
 import { makeScreen, readyFound } from "../src/core/ready/launcher";
 import { ReadyShelf, type ReadyShelfProps } from "../src/ui/ReadyShelf";
 import { pictureTaker } from "../src/ui/readyPictures";
@@ -98,6 +99,43 @@ describe("the list", () => {
     await act(async () => { cards()[0].click(); });
     expect(button("Describe my own version")).toBeUndefined();
   });
+  it("shows the app itself to try, and takes the choices that were made along", async () => {
+    const props = await show({ at: "stock" });
+    const until = async (there: () => unknown) => { for (let i = 0; i < 200 && !there(); i++) await act(async () => { await new Promise((ok) => setTimeout(ok, 20)); }); };
+    const frame = () => document.querySelector<HTMLIFrameElement>(".bd-try iframe");
+    await until(frame);
+    expect(frame()?.title).toBe("Shop stock, to try");
+    expect(frame()?.getAttribute("sandbox")).toBe("allow-scripts allow-forms allow-modals");
+    const name = [...document.querySelectorAll<HTMLInputElement>(".bd-own input")][0];
+    await act(async () => { name.value = "Our shelves"; name.dispatchEvent(new Event("input", { bubbles: true })); });
+    await click("Teal");
+    const doc = () => frame()?.getAttribute("srcdoc") ?? "";
+    await until(() => doc().includes("<h1>Our shelves</h1>"));
+    expect(doc()).toContain("<h1>Our shelves</h1>");
+    expect(doc()).toContain("#0d7c74");
+    // Back to the list and in again: still there.
+    await click("All ready-made apps");
+    await act(async () => { document.querySelector<HTMLButtonElement>('[data-app="stock"]')?.click(); });
+    await until(frame);
+    await click("Use this app");
+    expect(props.onUse).toHaveBeenCalledWith("stock", { name: "Our shelves", accent: "#0d7c74" });
+  });
+  it("says why a choice cannot be made, and does not go on with it", async () => {
+    const props = await show({ at: "shopping" });
+    const until = async (there: () => unknown) => { for (let i = 0; i < 200 && !there(); i++) await act(async () => { await new Promise((ok) => setTimeout(ok, 20)); }); };
+    const words = () => [...document.querySelectorAll<HTMLInputElement>(".bd-own-words input")];
+    await until(() => words().length);
+    const same = words()[1].value;
+    await act(async () => { words()[0].value = same; words()[0].dispatchEvent(new Event("input", { bubbles: true })); });
+    await until(() => document.querySelector(".bd-own-wrong")?.textContent);
+    expect(document.querySelector(".bd-own-wrong")?.textContent).toBe("Two of its words are the same.");
+    await click("Use this app");
+    expect(props.onUse).not.toHaveBeenCalled();
+    await click("Undo my choices");
+    await until(() => !document.querySelector(".bd-own-wrong")?.textContent);
+    await click("Use this app");
+    expect(props.onUse).toHaveBeenCalledWith("shopping");
+  });
   it("an app that is not here any more opens all of them", async () => {
     await show({ at: "gone" });
     expect(cards()).toHaveLength(READY.length);
@@ -150,8 +188,33 @@ describe("Make an app in the launcher", () => {
     expect(readyFound(mine)).toBe(mine);
     expect(items(readyFound(mine, "work"))).toHaveLength(4);
   });
+  const pantry: StarterRow = { id: "a1b2-c3_d", name: "Pantry", about: "Food for the scout camp", icon: "tag", has: ["Keeps [things](https://example.com)"], at: 1766700000000 };
+  it("lists the person's own starters after describing one, and finds them by their words", () => {
+    const screen = makeScreen({}, [pantry]), own = items(screen)[1];
+    expect(titles(screen)).toEqual(["Describe your own app", "Pantry", ...READY.map((r) => r.name)]);
+    expect(checkLauncherScreen(screen)).toBeNull();
+    expect(own).toMatchObject({ subtitle: "Food for the scout camp", icon: "window", detail: { text: "Keeps [things](https://example.com)" } });
+    expect(own.detail?.markdown).toBeUndefined();
+    expect(titles(makeScreen({ query: "scout" }, [pantry]))).toEqual(["Pantry"]);
+    expect(items(makeScreen({}, [{ ...pantry, about: "" }]))[1].subtitle).toBe("Your starter");
+  });
+  it("puts their own starters before the ready-made ones in Mini's results, three in all", () => {
+    const none: LauncherAnswer = { screen: "list", items: [] };
+    expect(titles(readyFound(none, "stock", [{ ...pantry, about: "Stock at home" }]))).toEqual(["Pantry", "Shop stock"]);
+    expect(items(readyFound(none, "work", [{ ...pantry, about: "For work" }]))).toHaveLength(3);
+    expect(readyFound(none, "", [pantry])).toBe(none);
+  });
+  it("opens on a starter of the person's own by the id the list has for it, and by nothing like it", () => {
+    const { id } = ownEntry(pantry);
+    expect(items(makeScreen({}, [pantry]))[1].actions).toEqual([{ do: "open", title: "See this app", view: "main", params: { ready: id } }]);
+    expect(readyParam({ ready: id })).toBe(id);
+    expect(readyParam({ ready: ownEntry({ ...pantry, at: 0 }).id })).toBe("own:a1b2-c3_d:0");
+    for (const odd of ["own:", "own:a", "own:a:", "own::1", "own:a:1:2", "own:a:x", "own:a:-1", "own:a:1.5", "own:a b:1", "own:../x:1", "own:a/b:1", "Own:a:1", " own:a:1", "own:a:1\n", `own:${"a".repeat(61)}:1`, "own:a:12345678901234567", "mine:a:1"]) {
+      expect(readyParam({ ready: odd }), JSON.stringify(odd)).toBeNull();
+    }
+  });
   it("only ever opens a view: nothing is made from a press in passing", () => {
-    for (const i of items(makeScreen())) for (const act of i.actions ?? []) expect(act.do).toBe("open");
+    for (const i of items(makeScreen({}, [pantry]))) for (const act of i.actions ?? []) expect(act.do).toBe("open");
     expect(readyParam({ ready: "stock" })).toBe("stock");
     expect(readyParam({ ready: true })).toBe(true);
     for (const odd of [null, {}, { ready: 3 }, { ready: "../x" }, { ready: "" }, { ready: { id: "stock" } }]) expect(readyParam(odd)).toBeNull();

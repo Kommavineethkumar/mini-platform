@@ -319,11 +319,12 @@ it("the undo key works from the empty field that a removed hour leaves the keybo
   expect(rows()).toEqual(["10:00 AM · Draft"]);
 });
 
-it("a section opened with a key keeps the keyboard, and so does Start Focus timer", async () => {
+it("a section opened with a key keeps the keyboard, and so does the page of an hour that is started", async () => {
   keep("a", { startTime: "10:00", intention: "Draft" });
   await open(); await drawn();
-  await keyed("Start Focus timer for Draft");
-  expect(focused()).toBe("Start Focus timer for Draft");
+  await keyed("Start Draft");
+  await drawn();
+  expect(focused()).toBe("Start");
   await key({ key: "3", code: "Digit3", altKey: true });
   expect(focused()).toBe("Backlog");
   expect(document.activeElement?.getAttribute("aria-current")).toBe("page");

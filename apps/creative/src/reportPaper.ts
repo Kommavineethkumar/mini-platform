@@ -4,6 +4,7 @@
 // Everything in it that a person typed goes through `esc`. A saved page has no script, asks for nothing over the network (its own
 // policy says so to the browser), and a link in it is an http or https address that linkAddress() let through.
 import { wordParts } from "./CardWords";
+import type { Cover } from "./detailItems";
 import { labelText, type Report, type ReportCard, type ReportChoices, type ReportColour, type ReportPart } from "./report";
 
 export const esc = (text: string): string => text.replace(/[&<>"'`]/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -15,11 +16,15 @@ const anchor = (url: string, text: string): string => `<a href="${esc(url)}" tar
 const votes = (n: number): string => `${n} ${n === 1 ? "vote" : "votes"}`;
 const meta = (bits: readonly (string | undefined | false)[]): string => { const said = bits.filter(Boolean); return said.length ? `<p class="meta">${said.join('<span class="dot"> · </span>')}</p>` : ""; };
 
+/** A card's notes and its checklist, under its words. */
+const under = (c: Pick<ReportCard, "notes" | "steps">): string => `${c.notes ? `<p class="notes" dir="auto">${words(c.notes)}</p>` : ""}${
+  c.steps?.length ? `<ul class="steps" aria-label="Checklist">${c.steps.map((s) => `<li${s.done ? ' class="done"' : ""}><span class="box" role="img" aria-label="${s.done ? "Done" : "To do"}"></span><span dir="auto">${words(s.text)}</span></li>`).join("")}</ul>` : ""}`;
+
 function card(c: ReportCard, r: Report, o: ReportChoices, lane = false, again?: ReadonlySet<string>): string {
   const p = o.pictures && c.picture && !again?.has(c.id) && PICTURE.test(c.picture.src) ? c.picture : null;
   const chip = c.label ? `<span class="chip" data-label="${c.label}">${labelText(c.label)}</span>` : "";
-  return `<li class="card${p ? " pictured" : ""}">${p ? `<img src="${p.src}" width="${p.w}" height="${p.h}" alt="">` : ""}<div class="in">${chip}<p class="words" dir="auto">${words(c.text)}</p>${
-    c.link ? `<p class="link">${anchor(c.link.url, c.link.words)}</p>` : ""}${c.file ? `<p class="file">${esc(c.file)}</p>` : ""}${
+  return `<li class="card${p ? " pictured" : ""}"${c.cover ? ` data-cover="${c.cover}"` : ""}>${p ? `<img src="${p.src}" width="${p.w}" height="${p.h}" alt="">` : ""}<div class="in">${chip}<p class="words" dir="auto">${words(c.text)}</p>${
+    c.link ? `<p class="link">${anchor(c.link.url, c.link.words)}</p>` : ""}${c.file ? `<p class="file">${esc(c.file)}</p>` : ""}${under(c)}${
     c.answers.length ? `<ul class="answers">${c.answers.map((a) => `<li dir="auto">${words(a)}</li>`).join("")}</ul>` : ""}${
     meta([o.writers && c.by && esc(c.by), c.origin && esc(c.origin), lane && esc(c.lane), !r.veiled && c.votes > 0 && `<b>${votes(c.votes)}</b>`])}</div></li>`;
 }
@@ -52,7 +57,11 @@ export function reportHtml(r: Report, opening: string, o: ReportChoices): string
     }
   }
   if (on("actions") && r.actions.length) {
-    out.push(sec("actions", "Actions", `<ul class="todo">${r.actions.map((a) => `<li${a.done ? ' class="done"' : ""}><span class="box" role="img" aria-label="${a.done ? "Done" : "To do"}"></span><p class="words" dir="auto">${words(a.text)}</p><p class="who">${[a.owner && `<b>${esc(a.owner)}</b>`, a.due && `by ${esc(a.due)}`, a.done ? "Done" : a.state && esc(a.state)].filter(Boolean).join('<span class="dot"> · </span>')}</p></li>`).join("")}</ul>`, r.actions.length));
+    out.push(sec("actions", "Actions", `<ul class="todo">${r.actions.map((a) => `<li${a.done ? ' class="done"' : ""}><span class="box" role="img" aria-label="${a.done ? "Done" : "To do"}"></span><div><p class="words" dir="auto">${words(a.text)}</p>${under(a)}</div><p class="who">${[a.owner && `<b>${esc(a.owner)}</b>`, a.due && `by ${esc(a.due)}`, a.done ? "Done" : a.state && esc(a.state)].filter(Boolean).join('<span class="dot"> · </span>')}</p></li>`).join("")}</ul>`, r.actions.length));
+  }
+  if (on("timeline") && r.timeline) {
+    const t = r.timeline;
+    out.push(sec("timeline", "Timeline", `<div class="ends" aria-hidden="true"><span>${esc(t.from)}</span><span>${esc(t.to)}</span></div><ul class="spans">${t.rows.map((s) => `<li${s.state === "Done" ? ' class="done"' : ""}><p class="words" dir="auto">${words(s.text)}</p><span class="line" aria-hidden="true">${s.bar ? `<i style="margin-left:${(s.bar.at * 100).toFixed(2)}%;width:${(s.bar.long * 100).toFixed(2)}%"></i>` : ""}</span><p class="who">${[`<b>${esc(s.days)}</b>`, esc(s.owner), s.state && esc(s.state)].filter(Boolean).join(", ")}</p></li>`).join("")}</ul>`, t.rows.length));
   }
   if (on("open") && (r.open.length || r.looking)) out.push(sec("open", "Open questions", `${r.open.length ? cards(r.open, r, o, true) : ""}${r.looking ? `<p class="note" dir="auto">${esc(r.looking)}</p>` : ""}`, r.open.length));
   if (on("top") && r.top.length) {
@@ -93,6 +102,8 @@ export const INK: Record<ReportColour, Ink> = {
   plum: { a: "#86307f", deep: "#6d2467", wash: "#fbf0fa", edge: "#eac8e7", night: { a: "#eca9e6", deep: "#5e255a", wash: "#2b1b2a", edge: "#5a355a" } }, // style-ok: a saved file has none of Mini's tokens
   grey: { a: "#3a4250", deep: "#262c37", wash: "#f3f5f7", edge: "#d3d8df", night: { a: "#ccd3de", deep: "#333b49", wash: "#22262e", edge: "#3f4754" } }, // style-ok: a saved file has none of Mini's tokens
 };
+/** The covers' colours, dark enough for paper and light enough for a dark screen. */
+const COVER_INK: Record<Cover, string> = { orange: "#e8590c", blue: "#3b82f6", green: "#22a052", pink: "#c026d3", amber: "#d08b0b", teal: "#0ea5b7", violet: "#7c5cf0", red: "#e11d48" }; // style-ok: a saved file has none of Mini's tokens
 const night = (sel: string): string => `${sel}{--ink:#eceef2;--soft:#a9b0bc;--paper:#16181d;--line:#2d3139;--tile:#1d2026}` // style-ok: a saved file has none of Mini's tokens
   + (Object.entries(INK) as [ReportColour, Ink][]).map(([c, { night: k }]) => `${sel}[data-colour=${c}]{--a:${k.a};--deep:${k.deep};--wash:${k.wash};--edge:${k.edge}}`).join("");
 
@@ -111,17 +122,22 @@ export const REPORT_CSS = [
   ".map{display:flex;gap:.45em;flex:none;align-items:flex-start}.map>div{display:flex;flex-direction:column;gap:.32em}.map i{display:block;width:2.5em;height:calc(.42em + .34em*var(--w));border-radius:.22em;background:var(--a);opacity:var(--v)}", // style-ok: a saved file has none of Mini's tokens
   ".opening{margin-top:1.8em;font-size:1.16em;line-height:1.55;max-width:38em}.opening p+p{margin-top:.8em}", // style-ok: a saved file has none of Mini's tokens
   `.sec{margin-top:2.7em}.report h2{font:700 1.38em/1.25 var(--head);letter-spacing:-.012em;margin-bottom:.75em;display:flex;align-items:baseline;gap:.5em;break-after:avoid;page-break-after:avoid}.count{font:600 .62em/1 ${SANS};color:var(--a);background:var(--wash);border-radius:99em;padding:.3em .62em;letter-spacing:0}.report h3{font:650 1.04em/1.3 var(--head);margin-bottom:.6em;display:flex;align-items:baseline;gap:.5em;break-after:avoid;page-break-after:avoid}.report h3 .count{font-size:.78em}.report h4{font-size:.78em;font-weight:600;color:var(--soft)}`, // style-ok: a saved file has none of Mini's tokens
+  // A card's cover, its notes and its checklist.
+  ".card[data-cover]{border-top:.3em solid var(--cover)}.notes{margin-top:.5em;font-size:.92em;color:var(--soft)}.steps{margin-top:.55em;font-size:.92em}.steps li{display:grid;grid-template-columns:auto 1fr;gap:.55em;align-items:start;padding:.12em 0;font-weight:400}.steps .box{width:.95em;height:.95em;margin-top:.28em}.steps .done{color:var(--soft)}", // style-ok: a saved file has none of Mini's tokens
+  (Object.entries(COVER_INK) as [Cover, string][]).map(([c, k]) => `.card[data-cover=${c}]{--cover:${k}}`).join(""),
   // The numbers, in a row that breaks where it must.
   ".numbers{display:flex;flex-wrap:wrap;gap:.7em;margin-top:2em}.numbers>div{display:flex;flex-direction:column-reverse;flex:1 1 7em;padding:.85em 1em;border-radius:var(--r);background:var(--wash)}.numbers dd{font:700 1.75em/1.1 var(--head);letter-spacing:-.02em;color:var(--a);white-space:nowrap}.numbers dt{font-size:.84em;color:var(--soft);margin-top:.2em}", // style-ok: a saved file has none of Mini's tokens
   // The three cards with the most votes: a place, the words, and a bar beside the first one's votes.
   ".places{display:grid;gap:.7em}.places li{display:grid;grid-template-columns:auto 1fr;gap:1em;align-items:start;padding:1em 1.1em;border:1px solid var(--line);border-radius:var(--r);background:var(--tile);break-inside:avoid;page-break-inside:avoid}.places .words{font-weight:600}.place{display:grid;place-items:center;width:2em;height:2em;border-radius:50%;background:var(--wash);color:var(--a);font-weight:700}.places li:first-child .place{background:var(--deep);color:#fff}.places li:first-child .words{font-size:1.12em}.places .meta{margin-top:.2em}.bar{display:block;height:.4em;margin-top:.65em;border-radius:99em;background:var(--wash);overflow:hidden}.bar i{display:block;height:100%;width:calc(100%*var(--share));border-radius:inherit;background:var(--a)}", // style-ok: a saved file has none of Mini's tokens
+  // The timeline: the words, a bar on days that are the same for every row, then when and who.
+  ".ends{display:flex;justify-content:space-between;color:var(--soft);font-size:.8em;margin-bottom:.35em}.spans{display:grid;gap:.75em}.spans li{break-inside:avoid;page-break-inside:avoid}.spans .words{font-weight:600}.spans .line{display:block;height:.7em;margin:.35em 0 .3em;border-radius:99em;background:var(--wash);overflow:hidden}.spans .line i{display:block;height:100%;min-width:.7em;border-radius:99em;background:var(--a)}.spans .who{color:var(--soft);font-size:.84em}.spans .who b{color:var(--ink)}.spans .done .words{color:var(--soft)}.spans .done .line i{opacity:.45}", // style-ok: a saved file has none of Mini's tokens
   // Cards run down two columns, which every print engine can break across pages.
   ".tiles{columns:2;column-gap:.8em;orphans:1;widows:1}.card{break-inside:avoid;page-break-inside:avoid;display:block;margin-bottom:.8em;border:1px solid var(--line);border-radius:var(--r);background:var(--tile);overflow:hidden}.card .in{padding:.8em .95em .85em}.card img{display:block;width:100%;height:auto;max-height:18em;object-fit:cover;background:var(--wash)}.link{overflow-wrap:anywhere}.file{display:inline-block;padding:.25em .6em;border-radius:.5em;background:var(--wash)}", // style-ok: a saved file has none of Mini's tokens
   ".chip{display:inline-block;font-size:.74em;font-weight:600;line-height:1.3;padding:.16em .6em;border-radius:99em;border:1px solid var(--edge);color:var(--a);margin-bottom:.45em}.answers{margin-top:.6em;padding-inline-start:.8em;border-inline-start:2px solid var(--edge);font-size:.92em}.answers li+li{margin-top:.3em}", // style-ok: a saved file has none of Mini's tokens
   ".decisions .card{background:var(--wash);border-color:var(--edge)}.decisions .words{font-weight:600}.decisions .tiles:has(>:only-child),.open .tiles:has(>:only-child),.parked .tiles:has(>:only-child),.lane .tiles:has(>:only-child){columns:auto}", // style-ok: a saved file has none of Mini's tokens
   ".rows>li,.todo>li{break-inside:avoid;page-break-inside:avoid}.rows>li{padding:.85em 0;border-top:1px solid var(--line)}.rows .words{font-weight:600}.rows .still{color:var(--soft)}.rows .meta{margin-top:.15em}.ask{color:var(--soft);font-size:.92em}.sides{display:grid;grid-template-columns:1fr 1fr;gap:1.2em;margin-top:.7em;font-size:.92em}.sides ul{list-style:disc;padding-inline-start:1.1em}", // style-ok: a saved file has none of Mini's tokens
   // What there is to do: a box to tick, the words, and who has it by when in a column of its own.
-  ".todo{border-top:1px solid var(--line)}.todo>li{display:grid;grid-template-columns:auto 1fr fit-content(38%);gap:.8em;align-items:start;padding:.72em 0;border-bottom:1px solid var(--line)}.box{width:1.1em;height:1.1em;margin-top:.2em;border:1.5px solid var(--soft);border-radius:.28em}.who{text-align:end;color:var(--soft);font-size:.9em;padding-top:.08em}.who b{color:var(--ink)}.who:empty{display:none}.done .words{color:var(--soft)}.done .box{border-color:var(--a);background:var(--a) url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M2 5.2 4.2 7.4 8 3' fill='none' stroke='white' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E\") center/100% no-repeat}", // style-ok: a saved file has none of Mini's tokens
+  ".todo{border-top:1px solid var(--line)}.todo>li{display:grid;grid-template-columns:auto 1fr fit-content(38%);gap:.8em;align-items:start;padding:.72em 0;border-bottom:1px solid var(--line)}.box{width:1.1em;height:1.1em;margin-top:.2em;border:1.5px solid var(--soft);border-radius:.28em}.who{text-align:end;color:var(--soft);font-size:.9em;padding-top:.08em}.who b{color:var(--ink)}.who:empty{display:none}.todo>.done .words{color:var(--soft)}.done>.box{border-color:var(--a);background:var(--a) url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M2 5.2 4.2 7.4 8 3' fill='none' stroke='white' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E\") center/100% no-repeat}", // style-ok: a saved file has none of Mini's tokens
   ".chips{display:flex;flex-wrap:wrap;gap:.6em}.chips li{padding:.5em .85em;border-radius:var(--r);background:var(--wash)}.chips span{display:block;color:var(--soft);font-size:.82em}", // style-ok: a saved file has none of Mini's tokens
   ".faces{display:grid;grid-template-columns:repeat(auto-fill,minmax(12em,1fr));gap:.9em 1.2em}.faces li{display:flex;gap:.7em;align-items:center;min-width:0;break-inside:avoid;page-break-inside:avoid}.faces li>:last-child{min-width:0}.faces b,.faces small{display:block}.faces small{color:var(--soft);font-size:.82em}.face{flex:none;display:grid;place-items:center;width:2.6em;height:2.6em;border-radius:50%;background:var(--wash);color:var(--a);border:1px solid var(--edge);font-weight:600}.face{font-size:.9em}", // style-ok: a saved file has none of Mini's tokens
   ".lane+.lane{margin-top:1.6em}.report footer{break-before:avoid;page-break-before:avoid;margin-top:3em;padding-top:1em;border-top:1px solid var(--line);color:var(--soft);font-size:.8em}", // style-ok: a saved file has none of Mini's tokens

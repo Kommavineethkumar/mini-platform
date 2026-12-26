@@ -96,3 +96,13 @@ it("carries on cooking where it was", async () => {
   await again({ dish: id, cook: true }); expect(text()).toContain("Step 2 of 3");
   await press("Next step"); await press("Finish"); expect(open()).toEqual([]); expect(has("Cook")).toBe(true);
 });
+it("reads aloud the next time too, until it is turned off", async () => {
+  const said: string[] = [], id = (await h.host.run<{ dish: { id: string } }>(worker, "cookbook.dish.add.v1", { name: "Rice", ingredients: ["1 cup salt"], steps: ["Chop.", "Fry."] })).dish.id;
+  vi.stubGlobal("SpeechSynthesisUtterance", class { constructor(public text: string) {} });
+  vi.stubGlobal("speechSynthesis", { getVoices: () => [{ lang: "en-US", localService: true, default: true }], speak: (u: { text: string }) => { said.push(u.text); }, cancel: () => {} });
+  try {
+    await again({ dish: id, cook: true }); expect(said).toEqual([]); await press("Read the steps aloud"); expect(said).toEqual(["Step 1.", "Chop."]);
+    said.length = 0; await again({ dish: id, cook: true }); expect(said).toEqual(["Step 1.", "Chop."]); await press("Read the steps aloud");
+    said.length = 0; await again({ dish: id, cook: true }); expect(said).toEqual([]);
+  } finally { vi.unstubAllGlobals(); }
+});

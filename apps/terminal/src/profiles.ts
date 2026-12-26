@@ -1,7 +1,7 @@
 // Profiles (what a new terminal runs, where, and in which colours) and snippets (saved commands). Pure: validation and
 // expansion only. Both live in storage.kv; nothing secret belongs in them, and env values are never logged.
 import type { AgentPattern } from "./agents";
-import { SCHEME_IDS, type SchemeId } from "./theme";
+import { isThemeId } from "./themes/registry";
 
 export interface Profile {
   id: string;
@@ -12,8 +12,8 @@ export interface Profile {
   /** Folder to start in; empty = the workspace folder. `~` means home. */
   cwd: string;
   env: Record<string, string>;
-  /** Colour scheme for terminals of this profile; "" = the app setting. */
-  scheme: SchemeId | "";
+  /** Theme for terminals of this profile, one of Mini's or the person's own; "" = the app setting. */
+  scheme: string;
 }
 
 export const DEFAULT_PROFILE: Profile = { id: "default", name: "Default shell", shell: "", args: [], cwd: "", env: {}, scheme: "" };
@@ -31,7 +31,7 @@ export function readProfile(raw: unknown): Profile | null {
   if (o.env && typeof o.env === "object") {
     for (const [k, v] of Object.entries(o.env as Record<string, unknown>).slice(0, 32)) if (ENV_KEY.test(k) && typeof v === "string") env[k] = v.slice(0, 4096);
   }
-  const scheme = typeof o.scheme === "string" && (SCHEME_IDS as readonly string[]).includes(o.scheme) ? (o.scheme as SchemeId) : "";
+  const scheme = isThemeId(o.scheme) ? o.scheme : "";
   return {
     id, name,
     shell: str(o.shell, 512).trim(),

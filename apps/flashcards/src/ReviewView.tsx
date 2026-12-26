@@ -93,7 +93,7 @@ export function ReviewView({ deck, all, from, library, team, tell, refresh, onLe
   // was. Nothing holds back the next press.
   const stage = useRef<HTMLElement>(null), finish = useRef<HTMLDivElement>(null);
   const onStage = item ? `${item.deck}/${item.card.id}/${steps}` : "";
-  const asked = useAskedBy(item?.card, item?.how, item && cardsOf[item.deck], onStage), said = given[onStage], judged = useJudged(item?.card, said, asked, item && cardsOf[item.deck]);
+  const asked = useAskedBy(item?.card, item?.how, item && cardsOf[item.deck], onStage), said = shown ? given[onStage] : undefined, judged = useJudged(item?.card, said, asked, item && cardsOf[item.deck]);
   const writing = draft.at === onStage ? draft : { at: onStage, text: "", hints: 0 };
   /** The answer that what was said comes to. Without one, a card that was turned over was known, as it usually is. */
   const usualAnswer: Answer = asked.way === "flip" || !said ? "good" : !said.text.trim() ? "again" : asked.way === "pick" ? (said.ok ? "good" : "again") : judged ? suggested(judged.verdict, said.hints > 0) : "good";
@@ -248,7 +248,7 @@ export function ReviewView({ deck, all, from, library, team, tell, refresh, onLe
       <div class="column finish" ref={finish}>
         <header class="top"><h1 ref={end} tabIndex={-1}><CountDone text={free ? `You went through ${counted(sum.reviewed, "card")}` : `${counted(sum.reviewed, "card")} reviewed`} /></h1></header>
         <ErrorNote error={error} />
-        <p>{[said.length ? `${had} of ${counted(said.length, "answer")} ${said.length === 1 ? "was" : "were"} right.` : "", sum.hard.length ? `${counted(sum.hard.length, "card")} needed another look.` : "No card needed another look.", free ? "This did not change when your cards come back." : next && !ready ? `Next: ${next}.` : ""].filter(Boolean).join(" ")}</p>
+        <p>{[said.length ? `You had ${had} of ${said.length} right.` : "", sum.hard.length ? `${counted(sum.hard.length, "card")} needed another look.` : "No card needed another look.", free ? "This did not change when your cards come back." : next && !ready ? `Next: ${next}.` : ""].filter(Boolean).join(" ")}</p>
         {sum.hard.length > 0 && (
           // biome-ignore lint/a11y/noRedundantRoles: WebKit drops list semantics from a list styled list-style: none
           <ul role="list" class="pairs" aria-label="Cards that needed another look">

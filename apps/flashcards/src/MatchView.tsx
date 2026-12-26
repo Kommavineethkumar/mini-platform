@@ -60,7 +60,7 @@ export function MatchView({ deck, onLeave, onMissed }: { deck: string; onLeave: 
       // Every card was on a board: from here on they come again.
       if (fresh.cards.every((c) => seen.current.has(c.id))) seen.current = new Set();
       for (const c of fresh.cards) seen.current.add(c.id);
-      items.current = new Map(cards.map((card) => [card.id, { deck: r.deck.id, deckName: r.deck.name, card }]));
+      items.current = new Map(cards.map((card) => [card.id, { deck: r.deck.id, deckName: r.deck.name, card, ...(r.deck.how ? { how: r.deck.how } : {}) }]));
       setName(r.deck.name); setError(""); setEnd(null);
       setNone(fresh.cards.length ? "" : noMatch(cards));
       if (fresh.cards.length) { clock.reset(); setPlay(start(fresh)); setNth((n) => n + 1); }

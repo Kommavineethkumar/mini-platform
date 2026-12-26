@@ -201,7 +201,7 @@ function Score({ read, test, last, tell, onLeave, onAgain, onMissed }: { read: R
   const goThrough = async () => {
     try {
       const r = await call("flashcards.deck.get.v1", { deck: read.id }), ids = new Set(again.map(({ q }) => q.id));
-      const items = r.cards.filter((c) => ids.has(c.id) && !c.paused).map((card) => ({ deck: r.deck.id, deckName: r.deck.name, card }));
+      const items = r.cards.filter((c) => ids.has(c.id) && !c.paused).map((card) => ({ deck: r.deck.id, deckName: r.deck.name, card, ...(r.deck.how ? { how: r.deck.how } : {}) }));
       if (items.length) onMissed(beginAll(shuffled(items))); else tell(ids.size === 1 ? "That card is no longer in this deck, or it is paused." : "Those cards are no longer in this deck, or they are paused.");
     } catch (e) { tell(words(e)); }
   };

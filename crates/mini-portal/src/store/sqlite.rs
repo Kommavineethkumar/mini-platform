@@ -1,7 +1,9 @@
 //! SQLite implementation of [`Tx`]: WAL, foreign keys on, migrations by name (`schema_migrations`), a small
 //! connection pool. SQL is kept portable: TEXT ids, INTEGER unix-ms timestamps and booleans, TEXT JSON.
 
+mod announcement;
 mod knowledge;
+pub mod message_later;
 pub mod message_polls;
 mod p32_doc_review;
 
@@ -11,6 +13,7 @@ mod p93_review_coverage;
 mod p106_service_rehearsals;
 mod p59_escalation;
 mod workspace_access;
+mod profiles;
 mod project_access_request;
 mod vibe;
 mod webhook_inbox;
@@ -1494,6 +1497,8 @@ CREATE TABLE IF NOT EXISTS walkthrough_share_receipts(
     REFERENCES collab_rooms(org_id, scope_kind, scope_id, app_id, room) ON DELETE CASCADE);
 CREATE INDEX IF NOT EXISTS walkthrough_share_receipt_expiry ON walkthrough_share_receipts(expires_at);
 "# },
+    // What people say about themselves (service::profiles). Their hours stay in the room `core/about`.
+    Migration { name: "member_profiles", hooks: &[], sql: profiles::SCHEMA },
     Migration { name: "workspace_access_requests", hooks: &[], sql: workspace_access::SCHEMA },
     // A removed teammate asking to be let back into a project, and the notices they have put away (service::project_access).
     Migration { name: "project_access_requests", hooks: &[project_access_request::dismissed_column], sql: project_access_request::SCHEMA },
@@ -1564,6 +1569,9 @@ CREATE INDEX IF NOT EXISTS listing_notices_inbox ON listing_notices(org_id, reci
     Migration { name: "message_pins", hooks: &[], sql: "CREATE TABLE IF NOT EXISTS message_pins(conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE, message_id TEXT NOT NULL REFERENCES messages(id) ON DELETE CASCADE, by_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, at INTEGER NOT NULL, PRIMARY KEY(conversation_id, message_id)) WITHOUT ROWID;" },
     // Polls in a conversation, and the votes (docs/design/collaboration-framework.md § Polls).
     Migration { name: "message_polls", hooks: &[], sql: message_polls::SCHEMA },
+    // A person's own messages that wait for their time, and the ones they saved (docs/design/collaboration-framework.md).
+    Migration { name: "messages_later", hooks: &[], sql: message_later::LATER },
+    Migration { name: "messages_saved", hooks: &[], sql: message_later::SAVED },
     // What somebody asked their teammates to look at, for the inbox's "Waiting on others" (`org_notifications_look`).
     Migration { name: "looks_asked", hooks: &[notifications_shape], sql: "SELECT 1;" },
     // Tasks a team deleted, kept for 30 days so they can be brought back (docs/design/shared-history.md § Board).
@@ -1592,6 +1600,8 @@ UPDATE snapshots SET revoked_at = CAST(strftime('%s','now') AS INTEGER) * 1000
 WHERE revoked_at IS NULL AND CASE WHEN project_id IS NOT NULL THEN project_id NOT IN (SELECT id FROM projects)
   ELSE workspace_id IS NOT NULL AND workspace_id NOT IN (SELECT id FROM workspaces) END;
 "# },
+    // What admins tell the organisation or a workspace, and who read it (service/announcements.rs).
+    Migration { name: "announcements", hooks: &[], sql: announcement::SCHEMA },
     // Whether a shared app keeps to the style and rules of its place, and who looked (service/vibe.rs).
     Migration { name: "vibe_checks", hooks: &[], sql: vibe::SCHEMA },
 ];
@@ -4428,6 +4438,10 @@ impl SqliteTx<'_> {
     }
     pub fn project_updates(&mut self, project_id: &str, limit: i64) -> MiniResult<Vec<ProjectUpdate>> {
         self.many(&format!("SELECT {PROJECT_UPDATE_COLS} FROM project_updates WHERE project_id = ?1 ORDER BY created_at DESC, id DESC LIMIT ?2"), params![project_id, limit], project_update_row)
+    }
+    /// The ones that come after the update `id` of the time `at` in `project_updates`. An empty `id` leaves out that whole moment.
+    pub fn project_updates_before(&mut self, project_id: &str, at: i64, id: &str, limit: i64) -> MiniResult<Vec<ProjectUpdate>> {
+        self.many(&format!("SELECT {PROJECT_UPDATE_COLS} FROM project_updates WHERE project_id = ?1 AND created_at <= ?2 AND (created_at < ?2 OR id < ?3) ORDER BY created_at DESC, id DESC LIMIT ?4"), params![project_id, at, id, limit], project_update_row)
     }
     pub fn checkin_operation(&mut self, org: &str, project: &str, author: &str, operation: &str) -> MiniResult<Option<Option<String>>> {
         self.one("SELECT update_id FROM project_checkin_operations WHERE org_id=?1 AND project_id=?2 AND author_id=?3 AND operation_id=?4",

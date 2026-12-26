@@ -47,8 +47,8 @@ const parts = <T,>(list: readonly T[]): T[][] => Array.from({ length: Math.ceil(
 const newsMeta = (what: "added" | "changed" | undefined, who: string | undefined) => <>{what === "changed" ? "Changed" : "Added"}{who && <> by <bdi>{who}</bdi></>}</>;
 
 /** One deck: its cards, and what can be done with them. */
-export function DeckView({ id, stamp, decks, team, limit, tell, refresh, onBack, onReview, onAll, onRound, onOwn, onTake, onJoin, onAdd, onExport, waiting, onCheck, justKept, card: asksFor, practise, onPractise }: {
-  id: string; stamp: number; decks: DeckRow[]; team?: TeamDecks; /** How many new cards a day the person chose. */ limit: number; tell: Tell; refresh: () => Promise<void>; onBack: () => void; onReview: () => void; /** Every card, due or not. */ onAll: () => void; onRound: (deck: DeckRow) => Promise<void>; /** Starts one that people take in their own time, until `day`. */ onOwn: (deck: DeckRow, day: number) => Promise<void>; onTake: (round: { id: string; name: string }) => void; onJoin: (round: { id: string; name: string }) => void; onAdd: (how: "one" | "list") => void; onExport: () => void;
+export function DeckView({ id, stamp, decks, team, limit, tell, refresh, onBack, onReview, onAll, onProgress, onRound, onOwn, onTake, onJoin, onAdd, onExport, waiting, onCheck, justKept, card: asksFor, practise, onPractise }: {
+  id: string; stamp: number; decks: DeckRow[]; team?: TeamDecks; /** How many new cards a day the person chose. */ limit: number; tell: Tell; refresh: () => Promise<void>; onBack: () => void; onReview: () => void; /** Every card, due or not. */ onAll: () => void; onProgress: () => void; onRound: (deck: DeckRow) => Promise<void>; /** Starts one that people take in their own time, until `day`. */ onOwn: (deck: DeckRow, day: number) => Promise<void>; onTake: (round: { id: string; name: string }) => void; onJoin: (round: { id: string; name: string }) => void; onAdd: (how: "one" | "list") => void; onExport: () => void;
   /** Cards for this deck that wait to be checked. */ waiting: readonly Waiting[]; onCheck: (id: string) => void; /** Cards were just made from a source: a time to review them is offered. */ justKept?: boolean; /** The card it was opened for, by its id: it is there to be changed. */ card?: string; /** Opens with the ways to practise it. */ practise?: boolean; onPractise: (way: PractiseWay) => void;
 }) {
   const [data, setData] = useState<{ deck: DeckRow; cards: CardRow[] } | null>(null);
@@ -213,6 +213,7 @@ export function DeckView({ id, stamp, decks, team, limit, tell, refresh, onBack,
         <More label="More" items={[
           { label: "Paste a list", icon: "list", onSelect: () => onAdd("list") },
           ...(inUse ? [{ label: "Go through all cards", icon: "layers" as const, onSelect: onAll }, { label: "Practise", icon: "puzzle" as const, onSelect: () => setOpen({ kind: "practise" }) }] : []),
+          ...(cards.length ? [{ label: "Progress", icon: "chart" as const, onSelect: onProgress }] : []),
           ...(cards.length > 1 && !picks ? [{ label: "Choose several cards", icon: "check" as const, onSelect: () => { lastPick.current = ""; setPicks(new Set()); } }] : []),
           ...(resting.length && resting.length < cards.length && only !== "paused" ? [{ label: `Show ${counted(resting.length, "paused card")}`, icon: "pause" as const, onSelect: () => { setQuery(""); setPart("paused"); } }] : []),
           ...(cards.length ? [{ label: "Copy as text", icon: "copy" as const, onSelect: () => setOpen({ kind: "export" }) }, { label: "Export", icon: "download" as const, onSelect: onExport }] : []),

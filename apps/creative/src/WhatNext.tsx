@@ -13,11 +13,15 @@ import { MAKE_A_REPORT } from "./report";
 export const PLAN_FOLLOW_UP = "Plan a follow-up";
 export const OPEN_FOLLOW_UP = "Open the follow-up";
 
+export const ON_A_TIMELINE = "Plan on a timeline";
+
 export interface NextJobs {
   /** The session after this one, once it has ended: started from here, or opened when it is there already (nextSession.ts). */
   nextOne?: { label: string; run: () => void };
   /** Make tasks…: opens the sheet; absent when no card could be one. */
   tasks?: () => void;
+  /** Plan on a timeline: the cards by when they happen (Timeline.tsx). */
+  timeline?: () => void;
   /** Plan a follow-up; once there is one on the Schedule (plans.ts), opening it. */
   followUp?: { label: string; run: () => void };
   /** Make a report… (ReportDialog.tsx). At the foot of the recap it is in Send or save, so it is not said there twice. */
@@ -72,7 +76,7 @@ function JobMenu({ name, primary = false, foot = false, groups }: { name: string
 
 export function WhatNext({ jobs, foot = false }: { jobs: NextJobs; foot?: boolean }) {
   return <JobMenu name="What next" primary foot={foot} groups={[
-    [rowOf("play", jobs.nextOne?.label ?? "", jobs.nextOne?.run), rowOf("check", "Make tasks…", jobs.tasks), rowOf("cal", jobs.followUp?.label ?? "", jobs.followUp?.run)],
+    [rowOf("play", jobs.nextOne?.label ?? "", jobs.nextOne?.run), rowOf("check", "Make tasks…", jobs.tasks), rowOf("cal", ON_A_TIMELINE, jobs.timeline), rowOf("cal", jobs.followUp?.label ?? "", jobs.followUp?.run)],
     [rowOf("doc", MAKE_A_REPORT, foot ? undefined : jobs.report), rowOf("grid", "Put on a board", jobs.board), rowOf("puzzle", "Make an app from this", jobs.app), rowOf(TASK_ICON, ADD_TO_TASK, jobs.link)],
   ]} />;
 }
