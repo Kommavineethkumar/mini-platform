@@ -167,7 +167,7 @@ export function writeUp(b: WordsBoard, ids: readonly ShapeId[], o: WriteUpOption
       return;
     }
     seen(id, part);
-    if (isSourceLine(s)) return;
+    if (isSourceLine(s) || s.kind === "drawing") return;
     const cells = tableOf(s);
     if (cells) {
       // A table goes in as one, its name over it.

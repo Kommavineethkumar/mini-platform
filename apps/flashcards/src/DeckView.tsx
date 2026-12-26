@@ -3,12 +3,13 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { Tell } from "./App";
 import { askAgent, AskAgent, updatePrompt } from "./AskAgent";
 import { call, openSource, takeBack, words } from "./api";
+import { HowChoice } from "./AnswerView";
 import { AskCheck, AskedLine, SeeCheck, useAsked, useListed } from "./CheckView";
 import { isAsked } from "./checks";
 import { capital, counted, dayOf } from "./days";
 import { Before, TakenOutCards, useEarlier } from "./EarlierView";
 import { ExampleLine, isExample } from "./FirstDeck";
-import { at, type Card, type CardRow, type DeckRow, findCards, MORE_NEW } from "./decks";
+import { at, type Card, type CardRow, type DeckRow, findCards, type How, MORE_NEW } from "./decks";
 import { deleteDeck, renameDeck } from "./deckRow";
 import { EditCard, editNote, ExportDeck, MoveCards, RenameDeck } from "./dialogs";
 import { Found } from "./found";
@@ -45,8 +46,8 @@ const parts = <T,>(list: readonly T[]): T[][] => Array.from({ length: Math.ceil(
 const newsMeta = (what: "added" | "changed" | undefined, who: string | undefined) => <>{what === "changed" ? "Changed" : "Added"}{who && <> by <bdi>{who}</bdi></>}</>;
 
 /** One deck: its cards, and what can be done with them. */
-export function DeckView({ id, stamp, decks, team, limit, tell, refresh, onBack, onReview, onAll, onRound, onOwn, onTake, onJoin, onAdd, onExport, waiting, onCheck, justKept, card: asksFor }: {
-  id: string; stamp: number; decks: DeckRow[]; team?: TeamDecks; /** How many new cards a day the person chose. */ limit: number; tell: Tell; refresh: () => Promise<void>; onBack: () => void; onReview: () => void; /** Every card, due or not. */ onAll: () => void; onRound: (deck: DeckRow) => Promise<void>; /** Starts one that people take in their own time, until `day`. */ onOwn: (deck: DeckRow, day: number) => Promise<void>; onTake: (round: { id: string; name: string }) => void; onJoin: (round: { id: string; name: string }) => void; onAdd: (how: "one" | "list") => void; onExport: () => void;
+export function DeckView({ id, stamp, decks, team, limit, tell, refresh, onBack, onReview, onAll, onProgress, onRound, onOwn, onTake, onJoin, onAdd, onExport, waiting, onCheck, justKept, card: asksFor }: {
+  id: string; stamp: number; decks: DeckRow[]; team?: TeamDecks; /** How many new cards a day the person chose. */ limit: number; tell: Tell; refresh: () => Promise<void>; onBack: () => void; onReview: () => void; /** Every card, due or not. */ onAll: () => void; onProgress: () => void; onRound: (deck: DeckRow) => Promise<void>; /** Starts one that people take in their own time, until `day`. */ onOwn: (deck: DeckRow, day: number) => Promise<void>; onTake: (round: { id: string; name: string }) => void; onJoin: (round: { id: string; name: string }) => void; onAdd: (how: "one" | "list") => void; onExport: () => void;
   /** Cards for this deck that wait to be checked. */ waiting: readonly Waiting[]; onCheck: (id: string) => void; /** Cards were just made from a source: a time to review them is offered. */ justKept?: boolean; /** The card it was opened for, by its id: it is there to be changed. */ card?: string;
 }) {
   const [data, setData] = useState<{ deck: DeckRow; cards: CardRow[] } | null>(null);
@@ -196,6 +197,7 @@ export function DeckView({ id, stamp, decks, team, limit, tell, refresh, onBack,
     team?.did(deck.team?.id, "took a card out");
     tell(forAll ? `${counted(n, "card")} deleted for everyone in ${where}.` : `${counted(n, "card")} deleted.`, async () => { for (const some of gone) if (some.length) await call("flashcards.cards.restore.v1", { deck: id, cards: some }); team?.did(deck.team?.id, "put a card back"); });
   });
+  const answerAs = (how: How) => run(async () => { setData({ ...data, deck: { ...deck, how: how === "flip" ? undefined : how } }); await call("flashcards.deck.how.v1", { deck: id, how }); });
   const more = () => run(async () => { await call("flashcards.review.more.v1", { deck: id }); onReview(); });
 
   // One line at a time: cards that wait come before a note that changed.
@@ -209,6 +211,7 @@ export function DeckView({ id, stamp, decks, team, limit, tell, refresh, onBack,
         <More label="More" items={[
           { label: "Paste a list", icon: "list", onSelect: () => onAdd("list") },
           ...(inUse ? [{ label: "Go through all cards", icon: "layers" as const, onSelect: onAll }] : []),
+          ...(cards.length ? [{ label: "Progress", icon: "chart" as const, onSelect: onProgress }] : []),
           ...(cards.length > 1 && !picks ? [{ label: "Choose several cards", icon: "check" as const, onSelect: () => { lastPick.current = ""; setPicks(new Set()); } }] : []),
           ...(resting.length && resting.length < cards.length && only !== "paused" ? [{ label: `Show ${counted(resting.length, "paused card")}`, icon: "pause" as const, onSelect: () => { setQuery(""); setPart("paused"); } }] : []),
           ...(cards.length ? [{ label: "Copy as text", icon: "copy" as const, onSelect: () => setOpen({ kind: "export" }) }, { label: "Export", icon: "download" as const, onSelect: onExport }] : []),
@@ -238,6 +241,7 @@ export function DeckView({ id, stamp, decks, team, limit, tell, refresh, onBack,
             {deck.ready > 0 ? <Button kind="primary" size="lg" onClick={onReview}><span><Counted text={`Review ${counted(deck.ready, "card")}`} /></span></Button>
               : deck.newWaiting > 0 ? <Button size="lg" onClick={more}>{`Learn ${Math.min(MORE_NEW, deck.newWaiting)} more now`}</Button>
               : inUse && <Button size="lg" onClick={onAll}>Go through all cards</Button>}
+            {inUse && <HowChoice value={deck.how ?? "flip"} onChange={answerAs} />}
           </section>
           {team && deck.team?.place === team.key && <RoundPlans team={team} only={deck.team.id} when="later" tell={tell} />}
           {team && deck.team?.place === team.key && <KnowByLine deck={deck} team={team} limit={limit} tell={tell} refresh={refresh} onChange={() => setOpen({ kind: "by" })} />}
