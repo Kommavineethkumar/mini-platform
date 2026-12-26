@@ -282,7 +282,8 @@
               "shell.launcher",
               "shell.settings",
               "web.pdf",
-              "net.listen"
+              "net.listen",
+              "web.data"
             ]
           },
           "reason": {
@@ -955,7 +956,8 @@
           "shell.launcher",
           "shell.settings",
           "web.pdf",
-          "net.listen"
+          "net.listen",
+          "web.data"
         ]
       },
       "type": "array",

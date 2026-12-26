@@ -3,7 +3,7 @@
 
 Mini includes software written by other people. This file lists it and reproduces the licences that require it. Mini itself is licensed under the Apache License 2.0 (see the LICENSE and NOTICE files); this file is about everything else.
 
-It covers 455 components that ship in Mini's downloads: 391 Rust crates linked into the `mini` program (for Linux x86-64, macOS arm64 and Windows x64), 59 JavaScript packages (and vendored libraries) built into the interface and the mini apps, and 3 bundled native libraries that have no package manifest of their own, and 2 bundled fonts.
+It covers 456 components that ship in Mini's downloads: 391 Rust crates linked into the `mini` program (for Linux x86-64, macOS arm64 and Windows x64), 59 JavaScript packages (and vendored libraries) built into the interface and the mini apps, and 4 bundled native libraries that have no package manifest of their own, and 2 bundled fonts.
 
 Where a component offers a choice of licences (for example "MIT OR Apache-2.0"), Mini relies on the one named in the "relied on" column of the summary and reproduces that text. The machine-readable version of this list is `third-party-licenses.json`.
 
@@ -11,7 +11,7 @@ Where a component offers a choice of licences (for example "MIT OR Apache-2.0"),
 
 | Licence relied on | Rust crates | JavaScript packages | Native and fonts | Total |
 | --- | ---: | ---: | ---: | ---: |
-| MIT | 345 | 58 | 0 | 403 |
+| MIT | 345 | 58 | 1 | 404 |
 | Unicode-3.0 | 15 | 0 | 0 | 15 |
 | Unlicense | 6 | 0 | 0 | 6 |
 | Apache-2.0 | 4 | 1 | 0 | 5 |
@@ -32,7 +32,7 @@ Where a component offers a choice of licences (for example "MIT OR Apache-2.0"),
 | LicenseRef-PublicDomain-SQLite | 0 | 0 | 1 | 1 |
 | MPL-2.0 | 1 | 0 | 0 | 1 |
 | bzip2-1.0.6 | 1 | 0 | 0 | 1 |
-| **Total** | 391 | 59 | 5 | 455 |
+| **Total** | 391 | 59 | 6 | 456 |
 
 ## Components under file-level copyleft
 
@@ -44,7 +44,7 @@ These are under the Mozilla Public License 2.0. Mini ships them unmodified. Unde
 
 ### MIT
 
-410 components, 8 versions of the text.
+411 components, 8 versions of the text.
 
 #### MIT text 1 of 8
 
@@ -206,6 +206,7 @@ Applies to:
 * dlopen2 0.8.2 (linux only) - Copyright (c) Szymon Wieloch, Ahmed Masud, OpenByte
 * downcast-rs 1.2.1 - Copyright (c) 2020 Ashish Myles and contributors
 * ed25519 3.0.0 - Copyright (c) 2018-2026 RustCrypto Developers
+* emojibase-data 16.0.3 [apps/notes/src/look/LICENSE-emojibase.txt] - Copyright (c) 2017-2019 Miles Johnson
 * encoding_rs 0.8.44 [LICENSE-MIT] - Copyright Mozilla Foundation
 * endi 1.1.1 (linux only)
 * enumflags2 0.7.12 (linux only) - Copyright (c) 2017-2023 Maik Klein, Maja Kądziołka
@@ -2800,6 +2801,7 @@ Applies to:
 * **Lucide icons** 1.91.0, ISC AND MIT. Comes with Outline glyph path data generated into ui/kit/src/icons.ts from the lucide-static dev dependency of ui/kit (ISC); the glyphs Lucide derives from Feather are MIT (Cole Bemis). ISC for Lucide; MIT for the glyphs derived from Feather. Both ask that the copyright notice and permission notice stay with copies: they are reproduced here.
 * **SQLite** 3.54.1, LicenseRef-PublicDomain-SQLite. Comes with libsqlite3-sys (rusqlite feature `bundled`). Public domain. No notice is required; the blessing is reproduced because it is the only text the authors give.
 * **WebView2 loader (static library)** from webview2-com-sys 0.39.1 (windows only), BSD-3-Clause. Comes with webview2-com-sys (links WebView2LoaderStatic.lib from Microsoft's WebView2 SDK). Text reproduced from the standard form; confirm against the SDK's LICENSE.txt (see docs/LICENSING.md, checklist).
+* **emojibase-data** 16.0.3, MIT. Comes with Names and search words of emoji generated into apps/notes/src/look/emojiData.ts from emojibase-data (MIT). MIT asks that the copyright notice and permission notice stay with copies: they are reproduced here.
 
 ## Not part of Mini's downloads
 
@@ -3275,6 +3277,7 @@ Every component, with the licence it declares. Packages are listed by name and v
 | Lucide icons | 1.91.0 | Native | ISC AND MIT | ISC AND MIT | all |
 | SQLite | 3.54.1 | Native | LicenseRef-PublicDomain-SQLite | LicenseRef-PublicDomain-SQLite | all |
 | WebView2 loader (static library) | from webview2-com-sys 0.39.1 | Native | BSD-3-Clause | BSD-3-Clause | windows |
+| emojibase-data | 16.0.3 | Native | MIT | MIT | all |
 
 ## Fonts, icons and other assets
 
@@ -3283,4 +3286,4 @@ Every component, with the licence it declares. Packages are listed by name and v
   * **Google Sans Code** 7.001, OFL-1.1 (Copyright 2025 The Google Sans Code Project Authors (github.com/googlefonts/googlesans-code)): Variable Latin monospace font in ui/kit/src/fonts/GoogleSansCode-Variable-Latin.woff2, tools/relay-web/public/vendor/fonts/GoogleSansCode-Variable-Latin.woff2 and tools/site-web/public/vendor/fonts/GoogleSansCode-Variable-Latin.woff2. SIL Open Font License 1.1: the font may be bundled and redistributed with software, may not be sold by itself, and a modified version must stay under the same licence.
 * Any other text (characters outside those fonts, or a font that does not load) uses the fonts already on the computer (system UI fonts, then a monospace stack); none of them is copied into Mini.
 * The Mini icon, tray icons and store images are drawn for Mini (the layers in `assets/brand/mini/`). They are Mini's own work, not third-party material, and are not covered by the licences above. The interface icons in `ui/kit/src/icons.ts` are the exception: they are generated from Lucide (ISC, with some glyphs from Feather, MIT) and listed above with their notices.
-* Vendored third-party source files in the repository: apps/reader/vendor/pdfjs/pdf.min.mjs, apps/reader/vendor/pdfjs/pdf.worker.min.mjs, tools/relay-web/public/vendor/fonts/GoogleSans-Variable-Latin.woff2, tools/relay-web/public/vendor/fonts/GoogleSansCode-Variable-Latin.woff2, tools/site-web/public/vendor/fonts/GoogleSans-Variable-Latin.woff2, tools/site-web/public/vendor/fonts/GoogleSansCode-Variable-Latin.woff2, ui/kit/src/fonts/GoogleSans-Variable-Latin.woff2, ui/kit/src/fonts/GoogleSansCode-Variable-Latin.woff2.
+* Vendored third-party source files in the repository: apps/notes/src/look/emojiData.ts, apps/reader/vendor/pdfjs/pdf.min.mjs, apps/reader/vendor/pdfjs/pdf.worker.min.mjs, tools/relay-web/public/vendor/fonts/GoogleSans-Variable-Latin.woff2, tools/relay-web/public/vendor/fonts/GoogleSansCode-Variable-Latin.woff2, tools/site-web/public/vendor/fonts/GoogleSans-Variable-Latin.woff2, tools/site-web/public/vendor/fonts/GoogleSansCode-Variable-Latin.woff2, ui/kit/src/fonts/GoogleSans-Variable-Latin.woff2, ui/kit/src/fonts/GoogleSansCode-Variable-Latin.woff2.

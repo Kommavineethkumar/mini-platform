@@ -67,6 +67,16 @@ export function accessBody(d: AccessDraft): { joinMode: JoinMode; allowedDomains
   };
 }
 
+export type AccessBody = ReturnType<typeof accessBody>;
+
+/** Only what differs from `saved`, and what `saved` had there: a teammate's change to the rest stays. */
+export function accessChange(d: AccessDraft, saved: OrgAccess): { body: Partial<AccessBody>; base: Partial<AccessBody> } {
+  const mine = accessBody(d), was = accessBody(draftFromAccess(saved));
+  const keys = (Object.keys(mine) as (keyof AccessBody)[]).filter((k) => JSON.stringify(mine[k]) !== JSON.stringify(was[k]));
+  const only = (from: Partial<Record<keyof AccessBody, unknown>>) => Object.fromEntries(keys.map((k) => [k, from[k] ?? null])) as Partial<AccessBody>;
+  return { body: only(mine), base: only(saved) };
+}
+
 export function accessDirty(d: AccessDraft, saved: OrgAccess): boolean {
   return JSON.stringify(accessBody(d)) !== JSON.stringify(accessBody(draftFromAccess(saved)));
 }

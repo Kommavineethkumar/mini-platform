@@ -130,6 +130,24 @@ describe("Use this app", () => {
     expect(button("Publish")?.disabled).toBeFalsy();
   });
 
+  it("opens Start the way it was last time when there was no model, and forgets that once there is one", async () => {
+    let answer: (st: { access: "none" | "ready" }) => void = () => {};
+    const model = { ...noModel(), catalog: () => new Promise((r) => { answer = r; }) } as unknown as HostModel;
+    const noModelKept = { kept: null as unknown, set: async (none: boolean) => { noModelKept.kept = none; } };
+    const show = async () => { await act(async () => { render(null, root); }); await act(async () => { render(h(App, { initial: draftOf("focus"), host: host({ model, noModel: noModelKept }) }), root); }); };
+    const without = () => root.querySelector("#bd-start-ready-h") !== null;
+    await show();
+    expect(without()).toBe(false);
+    await act(async () => { answer({ access: "none" }); });
+    expect(without()).toBe(true);
+    await show();
+    expect(without()).toBe(true); // before the answer: nothing jumps
+    await act(async () => { answer({ access: "ready" }); });
+    expect(without()).toBe(false);
+    await show();
+    expect(without()).toBe(false);
+  });
+
   it("an ask with no model keeps the words and offers the setting; the app stays", async () => {
     const model = noModel();
     const openView = vi.fn();

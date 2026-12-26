@@ -141,6 +141,10 @@ describe("bridge message validation", () => {
   it("toast", () => {
     expect(ok({ mini: 1, type: "toast", text: "Saved", action: "Undo" })).toEqual({ type: "toast", text: "Saved", action: "Undo" });
     expect(ok({ mini: 1, type: "toast", text: "Couldn't copy", tone: "error" })).toEqual({ type: "toast", text: "Couldn't copy", tone: "error" });
+    // Words that nobody else has any more, for a button that copies them. An app's own button comes first.
+    expect(ok({ mini: 1, type: "toast", text: "Not sent", tone: "error", copy: "My words" })).toEqual({ type: "toast", text: "Not sent", tone: "error", copy: "My words" });
+    expect(ok({ mini: 1, type: "toast", text: "Not sent", copy: "  " })).toEqual({ type: "toast", text: "Not sent" });
+    expect(ok({ mini: 1, type: "toast", text: "Not sent", action: "Open", copy: "My words" })).toEqual({ type: "toast", text: "Not sent", action: "Open" });
     expect(ok({ mini: 1, type: "toast", text: "Saved", tone: "loud" })).toEqual({ type: "toast", text: "Saved" });
     expect(ok({ mini: 1, type: "toast", text: "" })).toBeNull();
     expect(ok({ mini: 1, type: "toast", text: "x", action: 1 })).toBeNull();
