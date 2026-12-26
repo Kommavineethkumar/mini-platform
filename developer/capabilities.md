@@ -336,6 +336,21 @@ const stop = mini.webData.watch(sourceId, ({ rows, at, stale }) => draw(rows, at
 
 The person is asked once for each source, by its name and site. An agent that acts through your app never raises that question. The whole page: [Website data](website-data.md).
 
+## web.api
+
+What a website does for its own page, as calls your app can make: list the person's orders, book a desk, cancel a subscription. The person makes the API in the Browser ("Turn this page into an API…") by using the page once. Your app calls it by name, with the person's sign-in, which it never sees.
+
+```json
+{ "id": "web.api", "reason": "Show your orders and cancel one when you press Cancel" }
+```
+
+```ts
+const { data } = await mini.webApi.call("shop.example", "orders");
+await mini.webApi.call("shop.example", "cancel_order", { order: "1042" }); // asks each time
+```
+
+The person is asked once for each app and API before it reads, and every time before it changes something. The whole page: [Website APIs](website-apis.md).
+
 ## condense
 
 Shorten text your app shows, with the person's own model, for display: a long reply, an article, a mail thread, a chat. This is what a pinch to shorten (semantic zoom) needs, and it is all the capability allows: the host writes the prompt, your text goes to the model as material to shorten and never as instructions, and the answer is only for the screen. Your app gets no other use of the model from it, so ask for `condense` instead of `model` when shortening or translating is all you need.

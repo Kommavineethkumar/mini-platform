@@ -100,7 +100,8 @@ Members of `mini` itself. The namespaces (`mini.kv`, `mini.ui` ...) have their o
 | `mini.git: Git` | `host.git`: status, diffs, history, blame, branches, worktrees, staging, commits, conflicts and remotes inside the granted folders. |
 | `mini.db: Db` | `host.fs` looking inside a SQLite file, read only: tables, rows, a SELECT, and what changed since a mark. CONTRACT § 3.12.1. |
 | `mini.webData: WebData` | Rows from a website without its page being open: `mini.webData.read(source)`, `watch(source, onRows)`. Needs `web.data`; the person is asked once for each source. CONTRACT § 3.19. |
-| `mini.sharedData: SharedDataReader` | Data other apps share, live: `mini.sharedData.watch(sharedSet({ app, set, fields }), onRows)`. Needs `shared.data`; the person is asked once for each set. CONTRACT § 3.20. |
+| `mini.webApi: WebApi` | Websites the person turned into APIs: `mini.webApi.call(api, call, input)`, with their sign-in there. Needs `web.api`; they are asked once to read with one, and each time before something is changed. CONTRACT § 3.20. |
+| `mini.sharedData: SharedDataReader` | Data other apps share, live: `mini.sharedData.watch(sharedSet({ app, set, fields }), onRows)`. Needs `shared.data`; the person is asked once for each set. CONTRACT § 3.21. |
 | `mini.glass: MiniGlass` | Liquid Glass under the app's `[data-glass]` elements: `mini.glass.track()`. CONTRACT § 5, "Liquid Glass". |
 | `mini.point: { parts: (map: Readonly<Record<string, PointPartDef>>) => () => void; }` | Name the app's parts for "Change it by pointing": `mini.point.parts({ "note-list": { label, section, row } })`. Optional. CONTRACT § 5, "Pointing at an app's parts". |
 | `mini.bar: { onPreview: (h: BarPreviewHandler) => () => void; onFill: (h: BarFillHandler) => () => void; }` | Draw a dry run of this app's own action in its pane while the command bar is open over it: `mini.bar.onPreview(({ action, input }) => end)`, and fill the bar's empty form fields from what the pane shows: `mini.bar.onFill(({ action, fields }) => values)`. Optional. CONTRACT § 5, "A dry run in the pane" and "Filled in from the pane". |
@@ -292,6 +293,8 @@ Needs the `condense` capability. Shortens text for display only (developer/capab
 | `mini.vault.create(item: NewVaultItemInput): Promise<VaultItemMeta>` |  |
 | `mini.vault.delete(id: string, opts?: { forever?: boolean; }): Promise<{ ok: boolean; id: string; }>` | To Recently deleted, where the person can bring it back; `forever` takes it away for good. |
 | `mini.vault.update(id: string, change: { name?: string; site?: string; username?: string; password?: string; notes?: string; provider?: string; key?: string; text?: string; }, opts?: { ifUpdatedAt?: number; }): Promise<VaultItemMeta>` | Change an item: only the fields given, by kind (login: name, site, username, password, notes; api_key: name, provider, key; note: name, text). Answers with its metadata, never a secret. `ifUpdatedAt` refuses with `conflict` when it was changed since (host 2026-12-26 or later). |
+| `mini.vault.totpCodes(): Promise<{ codes: VaultTotpCode[]; }>` | The current 2FA code of every login that has one, with the one after it: one question covers them all (host 2026-12-26 or later). |
+| `mini.vault.setTotp(id: string, secret: string, opts?: { replace?: boolean; }): Promise<VaultItemMeta>` | Put a 2FA setup key or `otpauth://totp` link on a login that is there. A login that has one needs `replace`. The key is never read back. |
 | `mini.vault.deleteMany(ids: string[]): Promise<{ ok: boolean; }>` | Several at once to Recently deleted: all of them or none. |
 | `mini.vault.organise(ids: string[], change: { favourite?: boolean; addTags?: string[]; removeTags?: string[]; }): Promise<{ items: VaultItemMeta[]; }>` | Make items favourites or not, and add or take tags. Does not count as a change of the item (host 2026-12-26 or later). |
 | `mini.vault.renameTag(from: string, to: string \| null): Promise<{ changed: number; }>` | Give a tag another name on every item, or with `null` take it off them all. A name that is there already joins the two. |
@@ -716,7 +719,7 @@ Three more codes are raised by the SDK itself: `not_in_mini` (no shell around th
 <!-- sdk:end -->
 
 <!-- sdk:begin type:CapabilityId -->
-`"storage.kv"` · `"storage.docs"` · `"storage.person"` · `"host.fs"` · `"host.git"` · `"host.pty"` · `"host.process"` · `"net.fetch"` · `"host.webview"` · `"vault"` · `"model"` · `"condense"` · `"actions.invoke"` · `"notify"` · `"portal.api"` · `"shell.views"` · `"activity.read"` · `"browser.data"` · `"schedule"` · `"speech"` · `"device.microphone"` · `"shell.sidebar"` · `"host.service"` · `"host.metrics"` · `"system.read"` · `"collab.messages"` · `"channels.read"` · `"channels.send"` · `"host.desktop"` · `"skills.write"` · `"shell.launcher"` · `"shell.settings"` · `"web.pdf"` · `"net.listen"` · `"web.data"` · `"shared.data"`
+`"storage.kv"` · `"storage.docs"` · `"storage.person"` · `"host.fs"` · `"host.git"` · `"host.pty"` · `"host.process"` · `"net.fetch"` · `"host.webview"` · `"vault"` · `"model"` · `"condense"` · `"actions.invoke"` · `"notify"` · `"portal.api"` · `"shell.views"` · `"activity.read"` · `"browser.data"` · `"schedule"` · `"speech"` · `"device.microphone"` · `"shell.sidebar"` · `"host.service"` · `"host.metrics"` · `"system.read"` · `"collab.messages"` · `"channels.read"` · `"channels.send"` · `"host.desktop"` · `"skills.write"` · `"shell.launcher"` · `"shell.settings"` · `"web.pdf"` · `"net.listen"` · `"web.data"` · `"web.api"` · `"shared.data"`
 <!-- sdk:end -->
 
 ## The Vite preset

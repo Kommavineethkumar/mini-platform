@@ -2,6 +2,7 @@ import type { Actor, AudienceContext, CapabilityAvailability, DesktopCapabilitie
 import { audiencePolicyOf, redactWidgetOutput } from "@mini/types/redaction";
 import { nameShiftTab } from "@mini/types/shiftTab";
 import { Bridge, type BridgeEnv, windowEnv } from "./bridge";
+import { makeWebApi } from "./webApi";
 import { makeWebData } from "./webData";
 import { makeSharedData } from "./sharedData";
 import { makeActivity, makeFs, makeKv, makeModel, makeNet, makeNotify, makePortal, makeVault, type CapCaller } from "./caps";
@@ -1424,7 +1425,9 @@ export function createMini(envOverride?: Partial<MiniEnv>) {
     net: makeNet({ ...callerBase }),
     /** Rows from a website without its page being open: `mini.webData.read(source)`, `watch(source, onRows)`. Needs `web.data`; the person is asked once for each source. CONTRACT § 3.19. */
     webData: makeWebData({ ...callerBase }, (type, cb) => on(type, cb)),
-    /** Data other apps share, live: `mini.sharedData.watch(sharedSet({ app, set, fields }), onRows)`. Needs `shared.data`; the person is asked once for each set. CONTRACT § 3.20. */
+    /** Websites the person turned into APIs: `mini.webApi.call(api, call, input)`, with their sign-in there. Needs `web.api`; they are asked once to read with one, and each time before something is changed. CONTRACT § 3.20. */
+    webApi: makeWebApi({ ...callerBase }),
+    /** Data other apps share, live: `mini.sharedData.watch(sharedSet({ app, set, fields }), onRows)`. Needs `shared.data`; the person is asked once for each set. CONTRACT § 3.21. */
     sharedData: makeSharedData({ ...callerBase }, (type, cb) => on(type, cb)),
     model: makeModel({ ...callerBase }),
     /** Shorten text the app shows, for semantic zoom: `mini.condense.text({ text, level: "short" })`, or translate it: `mini.condense.translate({ texts, to: "en" })`. Needs `condense`. HOST_API "condense". */

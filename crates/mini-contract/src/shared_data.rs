@@ -1,4 +1,4 @@
-//! `sharedData` in a manifest (CONTRACT § 3.20): the sets of its own data an app offers to other apps. Declaring one shares nothing:
+//! `sharedData` in a manifest (CONTRACT § 3.21): the sets of its own data an app offers to other apps. Declaring one shares nothing:
 //! the person says yes to each app that wants to read it (`mini-host/src/shareddata.rs`).
 
 use crate::{MiniError, MiniResult};

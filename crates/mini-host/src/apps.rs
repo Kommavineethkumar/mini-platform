@@ -854,6 +854,7 @@ pub(crate) fn capability_label(c: &mini_contract::CapabilityRequest) -> String {
         "device.microphone" => "Use your microphone while you talk to it".into(),
         "activity.read" => "Read the activity log".into(),
         "browser.data" => "Read browser history and bookmarks".into(),
+        "web.api" => "Call the website APIs you made in the Browser, with your sign-in there: you are asked about each one, and each time before anything is changed".into(),
         "shared.data" => "Read data your other apps offer, set by set: you are asked about each one".into(),
         "web.data" => "Read data from websites, source by source: you are asked about each one, and Mini fetches it signed in nowhere".into(),
         "net.listen" => "Answer other programs on this computer, at an address only this computer can reach, while its window is open".into(),

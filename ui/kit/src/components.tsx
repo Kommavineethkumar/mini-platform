@@ -7,7 +7,9 @@ import { ICONS, type IconName, type IconOf } from "./icons";
 import { iconKnown, loadIcon } from "./iconLoad";
 import { ICON_STACK_MIN, IconStack } from "./iconStack";
 import { useOverlayHold, useOverlayReady } from "./overlay";
+import { HeatPick } from "./heatPick";
 import { useIconChange } from "./iconChange";
+import { DateInput } from "./dateBox";
 import { emptiesFirst } from "./searchClear";
 import { sayMainKey, sendsWithMod } from "./sendKey";
 import { lettersLeft, NO_ROOM, useGrowing } from "./growing";
@@ -127,15 +129,15 @@ export function Button<N extends string>(props: { children?: ComponentChildren; 
   );
 }
 
-type IconButtonProps<N extends string = string> = { icon: IconOf<N>; label: string; onClick?: (e: MouseEvent) => void; active?: boolean; color?: string; size?: number; disabled?: boolean; pressed?: boolean; expanded?: boolean; haspopup?: "menu" | "dialog" | "listbox" | true; title?: string; shortcut?: string };
+type IconButtonProps<N extends string = string> = { icon: IconOf<N>; label: string; onClick?: (e: MouseEvent) => void; active?: boolean; color?: string; size?: number; disabled?: boolean; pressed?: boolean; expanded?: boolean; haspopup?: "menu" | "dialog" | "listbox" | true; title?: string; shortcut?: string; /** -1 for one whose work the keyboard has another way to, in a grid with one Tab stop. */ tabIndex?: number };
 
-function KitIconButton({ icon, label, onClick, active, color, size = 16, disabled, pressed, expanded, haspopup, title, shortcut }: IconButtonProps) {
+function KitIconButton({ icon, label, onClick, active, color, size = 16, disabled, pressed, expanded, haspopup, title, shortcut, tabIndex }: IconButtonProps) {
   const { anchor, tip } = useTooltip({ label: title ?? label, shortcut, disabled });
   // The tooltip is a description only when it says more than the control's name: a shortcut, or a title that differs from the label.
   if (!shortcut && (title === undefined || title === label)) delete anchor["aria-describedby"];
   return (
     <>
-      <button type="button" class="ib mini-ib" aria-label={label} {...anchor} onClick={withRound(icon, onClick)} disabled={disabled} aria-pressed={pressed} aria-expanded={menuState(expanded, haspopup)} aria-haspopup={haspopup} data-active={active ? "1" : undefined}
+      <button type="button" class="ib mini-ib" aria-label={label} {...anchor} onClick={withRound(icon, onClick)} disabled={disabled} tabIndex={tabIndex} aria-pressed={pressed} aria-expanded={menuState(expanded, haspopup)} aria-haspopup={haspopup} data-active={active ? "1" : undefined}
         style={color ? { color } : undefined}>
         <ButtonIcon name={icon} size={size} />
       </button>
@@ -149,10 +151,10 @@ function KitIconButton({ icon, label, onClick, active, color, size = 16, disable
  *  it on, else the OS `title`; a disabled button always keeps the `title`. */
 export function IconButton<N extends string>(props: IconButtonProps<N>) {
   if (getTooltipMode() === "kit") return <KitIconButton {...(props as unknown as IconButtonProps)} />;
-  const { icon, label, onClick, active, color, size = 16, disabled, pressed, expanded, haspopup, title, shortcut } = props;
+  const { icon, label, onClick, active, color, size = 16, disabled, pressed, expanded, haspopup, title, shortcut, tabIndex } = props;
   const tipTitle = shortcut ? shortcutTitle(title ?? label, shortcut) : (title ?? label);
   return (
-    <button type="button" class="ib mini-ib" aria-label={label} title={tipTitle} onClick={withRound(icon, onClick)} disabled={disabled} aria-pressed={pressed} aria-expanded={menuState(expanded, haspopup)} aria-haspopup={haspopup} data-active={active ? "1" : undefined}
+    <button type="button" class="ib mini-ib" aria-label={label} title={tipTitle} onClick={withRound(icon, onClick)} disabled={disabled} tabIndex={tabIndex} aria-pressed={pressed} aria-expanded={menuState(expanded, haspopup)} aria-haspopup={haspopup} data-active={active ? "1" : undefined}
       style={color ? { color } : undefined}>
       <ButtonIcon name={icon} size={size} />
     </button>
@@ -408,22 +410,30 @@ export function Field<N extends string>(props: { label?: string; ariaLabel?: str
   const type = props.type ?? (props.icon === "search" ? "search" : "text");
   const search = type === "search";
   useEffect(() => { if (search) emptiesFirst(); }, [search]);
+  const said = {
+    "aria-label": props.label ? undefined : props.ariaLabel ?? props.placeholder, "aria-required": props.required || undefined, "aria-invalid": props.error || props.invalid ? true : undefined,
+    "aria-describedby": [props.error || props.hint ? `${id}-d` : "", props.invalid ? props.describedBy ?? "" : ""].filter(Boolean).join(" ") || undefined,
+  };
+  const onKeyDown = (e: JSX.TargetedKeyboardEvent<HTMLInputElement>) => {
+    if (e.key !== "Enter" || !props.onEnter || e.isComposing || e.keyCode === 229 || e.defaultPrevented) return;
+    // Answered here: left to go on, the same press would also press the button that gets the keyboard when `onEnter` closes a dialog.
+    e.preventDefault();
+    if (!e.repeat) props.onEnter();
+  };
+  const fit = props.width === "fit-content" ? { width: FIT_WIDTH.date } : undefined;
   return (
     <div style={{ width: props.width, maxWidth: "100%" }}>
       {props.label && <label class="lbl" for={id}>{props.label}</label>}
       <div style={{ position: "relative" }}>
         {props.icon && <span style={{ position: "absolute", insetInlineStart: 9, top: 0, bottom: 0, display: "flex", alignItems: "center", color: "var(--faint)", pointerEvents: "none" }}><Icon name={props.icon} size={15} /></span>}
+        {type === "date" ? <DateInput id={id} name={props.name} class="inp" value={props.value} disabled={props.disabled} autoFocus={props.autoFocus} {...said} onInput={props.onInput} onKeyDown={onKeyDown}
+          boxStyle={fit} style={{ ...fit, opacity: props.disabled ? "var(--op-disabled)" : 1 }} /> :
         <input id={id} name={props.name} class="inp" type={type} data-empties={search ? props.emptiesFirst ? "first" : "" : undefined} data-own-end={search && props.trailing ? "" : undefined} spellcheck={fieldSpellcheck(type, props.mono)} value={props.value} placeholder={props.placeholder} disabled={props.disabled} autoFocus={props.autoFocus}
-          aria-label={props.label ? undefined : props.ariaLabel ?? props.placeholder} aria-required={props.required || undefined} aria-invalid={props.error || props.invalid ? true : undefined} aria-describedby={[props.error || props.hint ? `${id}-d` : "", props.invalid ? props.describedBy ?? "" : ""].filter(Boolean).join(" ") || undefined}
+          {...said}
           onInput={(e) => props.onInput?.((e.target as HTMLInputElement).value)}
           onCompositionStart={props.onCompositionStart} onCompositionEnd={(e) => props.onCompositionEnd?.(e.currentTarget.value)}
-          onKeyDown={(e) => {
-            if (e.key !== "Enter" || !props.onEnter || e.isComposing || e.keyCode === 229 || e.defaultPrevented) return;
-            // Answered here: left to go on, the same press would also press the button that gets the keyboard when `onEnter` closes a dialog.
-            e.preventDefault();
-            if (!e.repeat) props.onEnter();
-          }}
-          style={{ width: props.width === "fit-content" ? FIT_WIDTH[props.type ?? "text"] ?? "auto" : undefined, paddingInlineStart: props.icon ? 30 : undefined, fontFamily: props.mono ? "var(--mono)" : undefined, fontSize: props.mono ? "var(--field-mono-fs, var(--fs-sm))" : undefined, opacity: props.disabled ? "var(--op-disabled)" : 1 }} />
+          onKeyDown={onKeyDown}
+          style={{ width: props.width === "fit-content" ? FIT_WIDTH[props.type ?? "text"] ?? "auto" : undefined, paddingInlineStart: props.icon ? 30 : undefined, fontFamily: props.mono ? "var(--mono)" : undefined, fontSize: props.mono ? "var(--field-mono-fs, var(--fs-sm))" : undefined, opacity: props.disabled ? "var(--op-disabled)" : 1 }} />}
         {props.trailing && <span ref={end} style={{ position: "absolute", insetInlineEnd: 6, top: 0, bottom: 0, display: "flex", gap: "var(--sp-15)", alignItems: "center" }}>{props.trailing}</span>}
       </div>
       {props.error ? <div key="error" id={`${id}-d`} class="hint mini-field-error" role="alert" style={{ color: "var(--danger-ink)" }}>{props.error}</div> : props.hint && <div key="hint" id={`${id}-d`} class="hint">{props.hint}</div>}
@@ -615,12 +625,14 @@ const RAMP = ["var(--fill2)", "rgba(219,102,15,.22)", "rgba(219,102,15,.42)", "r
  * date) when pointed at. Where there is no room for every week the oldest are left out, whole weeks at a time, so the newest
  * always shows: the weeks run from the end and wrap, and only the first line of them has height.
  * `label` is what a screen reader hears for the picture; say what it shows ("Activity per day: 40 actions, most on 3 May").
+ * With `onPick` each titled cell is a button named by its title, and the grid is one Tab stop (heatPick.tsx); `picked` is the chosen one.
  */
-export function HeatGrid({ days, titles, cell = 11, gap = 3, label = "Activity per day" }: { days: number[]; titles?: readonly string[]; cell?: number; gap?: number; label?: string }) {
+export function HeatGrid({ days, titles, cell = 11, gap = 3, label = "Activity per day", picked, onPick }: { days: number[]; titles?: readonly string[]; cell?: number; gap?: number; label?: string; picked?: number; onPick?: (i: number) => void }) {
   const max = Math.max(1, ...days);
   const bucket = (v: number) => (v <= 0 ? 0 : Math.min(4, Math.ceil((v / max) * 4)));
   const cols: number[] = [];
   for (let i = 0; i < days.length; i += 7) cols.unshift(i);
+  if (onPick) return <HeatPick days={days} titles={titles} cell={cell} gap={gap} label={label} picked={picked} onPick={onPick} fill={(v) => RAMP[bucket(v)] ?? "var(--fill2)"} />;
   return (
     <div style={{ display: "flex", flexFlow: "row-reverse wrap", justifyContent: "flex-end", gap, height: 7 * cell + 6 * gap, overflow: "hidden" }} role="img" aria-label={label}>
       {cols.map((at) => <div key={at} style={{ display: "flex", flexDirection: "column", gap, height: "100%" }}>{days.slice(at, at + 7).map((v, i) => <span title={titles ? titles[at + i] || undefined : String(v)} style={{ width: cell, height: cell, borderRadius: 3, background: RAMP[bucket(v)] }} />)}</div>)}

@@ -85,6 +85,11 @@ export const CAPABILITY_GUIDE: Record<CapId, CapabilityGuide> = {
     tools: ["browser.sitedata.list.v1", "browser.sitedata.look.v1", "browser.sitedata.save.v1", "browser.sitedata.read.v1"],
     build: '{"id":"web.data","reason":"…"}; mini.webData.read(source,{input?,maxAge?}) gives {rows,fields,at,stale?}; mini.webData.watch(source,(d)=>…) keeps it new while it is on screen; ctx.cap("web.data","read",{source}) in a worker.',
   },
+  "web.api": {
+    id: "web.api", title: "Website APIs", does: "Calls what a website itself does for its page, such as listing your orders or cancelling one, with the person's sign-in and without opening the page.",
+    when: "Use it for a site that has no API you can reach, above all behind a sign-in. The person makes the API in Browser (Turn this page into an API) or asks you to. Each app is asked about once to read with one, and every time before it changes something. For a public table or price, website data is lighter. Never send a change again when its answer says done: unknown.",
+    tools: ["browser.siteapi.list.v1", "browser.siteapi.call.v1", "browser.siteapi.send.v1", "browser.siteapi.learn.v1", "browser.siteapi.save.v1"],
+    build: '{"id":"web.api","reason":"…"}; mini.webApi.list() names the APIs and their calls; mini.webApi.call(api,call,input) gives {data,at,ms}; ctx.cap("web.api","call",{api,call,input}) in a worker.',
   "shared.data": {
     id: "shared.data", title: "Data from other apps", does: "Rows another app offers, such as bills to come or the days being counted down to, live as they change.",
     when: "Use it to show another app's data beside your own and keep it up to date. The person says yes once for each app and set, and can stop it at any time. To change something in another app, use its actions.",

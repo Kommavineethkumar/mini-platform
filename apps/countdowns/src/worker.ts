@@ -15,12 +15,13 @@ export type Added = Omit<Changed, "undo"> & { undo: Undo | null; already?: true 
 interface Which { id?: string; name?: string }
 
 export type Actions = {
-  "countdowns.list.v1": { input: Record<string, never>; output: { today: string; countdowns: Row[] } };
+  "countdowns.list.v1": { input: Record<string, never>; output: { today: string; countdowns: Row[]; /** How many deleted ones can still be brought back. */ deleted: number } };
   "countdowns.add.v1": { input: Fields & { text?: string }; output: Added };
   "countdowns.update.v1": { input: Fields & { id: string; expected?: Record<string, unknown> }; output: Changed };
   "countdowns.restart.v1": { input: Which & { on?: string; note?: string }; output: Changed };
   "countdowns.step.tick.v1": { input: Which & { step: string; done?: boolean }; output: Changed };
   "countdowns.delete.v1": { input: Which; output: { deleted: { id: string; name: string }; undo: Undo } };
+  "countdowns.deleted.v1": { input: Record<string, never>; output: { deleted: Gone[] } };
   "countdowns.restore.v1": { input: Which; output: Changed };
   "countdowns.linked.items.v1": { input: { keys?: string[]; query?: string; limit?: number }; output: { items: LinkedItem[] } };
   "countdowns.widget.next.v1": { input: Record<string, never>; output: WidgetData };
@@ -30,6 +31,8 @@ export type Actions = {
 };
 
 const HERE = "count:", GONE = "gone:";
+/** One that was deleted, as a person is told of it. */
+export interface Gone { id: string; name: string; when: string }
 interface Deleted { day: string; countdown: Countdown }
 
 const values = async (ctx: WorkerCtx, prefix: string): Promise<unknown[]> => (await ctx.cap<{ entries: { value: unknown }[] }>("storage.kv", "getPrefix", { prefix, limit: 1000 })).entries.map((e) => e.value);
@@ -70,8 +73,8 @@ const room = (n: number): void => { if (n >= MAX) throw problem(`There is room f
 
 export default defineWorker<Actions & OffersData>({
   async "countdowns.list.v1"(_input, ctx) {
-    const now = Date.now();
-    return { today: localDay(now), countdowns: rowsOf(await readAll(ctx), now) };
+    const now = Date.now(), today = localDay(now), [all, gone] = await Promise.all([readAll(ctx), readGone(ctx)]);
+    return { today, countdowns: rowsOf(all, now), deleted: gone.filter((d) => !tooOld(d.day, today)).length };
   },
   async "countdowns.add.v1"(input, ctx) {
     const now = Date.now(), c = newCountdown(newId(), input ?? {}, localDay(now)), all = await readAll(ctx);
@@ -107,6 +110,10 @@ export default defineWorker<Actions & OffersData>({
     await ctx.cap("storage.kv", "deleteMany", { keys: [HERE + c.id, ...old.map((d) => GONE + d.countdown.id)] });
     if (c.photo || old.some((d) => d.countdown.photo)) await sweep(ctx);
     return { deleted: { id: c.id, name: c.name }, undo: { action: "countdowns.restore.v1", input: { id: c.id }, title: `Bring back “${c.name}”` } };
+  },
+  async "countdowns.deleted.v1"(_input, ctx) {
+    const today = localDay(Date.now()), all = (await readGone(ctx)).filter((d) => !tooOld(d.day, today)).sort((a, b) => b.day.localeCompare(a.day) || a.countdown.name.localeCompare(b.countdown.name));
+    return { deleted: all.map(({ day, countdown: { id, name } }) => ({ id, name, when: `Deleted ${day === today ? "today" : dateText(day, today)}` })) };
   },
   async "countdowns.restore.v1"(input, ctx) {
     const today = localDay(Date.now()), gone = (await readGone(ctx)).filter((d) => !tooOld(d.day, today)).map((d) => d.countdown);

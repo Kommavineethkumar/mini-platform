@@ -5,7 +5,7 @@
 //
 // The board is always usable. Starting the session adds what a room of people needs while they are together: a host,
 // a countdown, raised hands, reactions, and one card put on screen for everyone. All of that is the SDK's live layer.
-import type { JSX } from "preact";
+import { Fragment, type JSX } from "preact";
 import { memo } from "preact/compat";
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { CollabConflictError, CollabError, liveSession, mini, MiniApiError, type LiveSession } from "@mini/sdk";
@@ -64,7 +64,7 @@ import { broughtOps } from "./lastTimeTasks";
 import { HoldMoveSaid, useHoldMove, useHoldMoveLab } from "./HoldCarry";
 import { useLaneLife, useLaneLifeLab } from "./LaneLifeWatch";
 import { ThumbDock, useThumbReachLab } from "./ThumbDock";
-import { copiesOf, copyTargets, inSession, type CopyTarget } from "./copyCards";
+import { copiesOf, copyTargets, inSession, type Copied, type CopyTarget } from "./copyCards";
 import { carriedCards, carryShape, carryWords, hasPictures, placeName, takeCarry, TAKE_PICTURES, TAKE_SHAPE, type CarryCard } from "./carry";
 import { useCarryLab } from "./CarrySheet";
 import { BRING, BRING_FAILED } from "./bring";
@@ -201,7 +201,7 @@ import { useBoardBack } from "./BoardBack";
 import { aboutFieldLabel, aboutLane, type AboutAsk } from "./aboutPart";
 import { layoutOf, shownLane as laneShownIn } from "./laneItems";
 import { shapeOf } from "./laneShape";
-import { EDIT_LANES, LaneMenu, LaneNameField, LanesSheet, NewLane, useLaneDrag } from "./LaneEdit";
+import { EDIT_LANES, LaneMenu, LaneNameField, LanesSheet, NewLane, useLaneDrag, useLaneSlide } from "./LaneEdit";
 import { useLaneTools, type LaneTools } from "./useLaneTools";
 import { LanesHere } from "./lanesHere";
 import { seededNotice, type SeedCard } from "./talkOver";
@@ -215,7 +215,7 @@ import { calmLiveRoom } from "./calmLive";
 import { CONNECT_TO, LinksLayer } from "./LinksLayer";
 import { IdeaMap, SHOW_MAP } from "./IdeaMap";
 import { CardWhenChip, Timeline, TimelineMenuRow, TimelineRecap, useTimelineOpen } from "./TimelineDoor";
-import { TIMELINE, timelineText, worthTelling, type Row as TimelineRow } from "./cardDays";
+import { TIMELINE, timelineText, whensOf, worthTelling, type Row as TimelineRow } from "./cardDays";
 import { TimelineProvider, useTimeline } from "./useTimeline";
 import { linksLab, linksOf, linksText } from "./links";
 import { SessionPins } from "./PinBoard";
@@ -340,6 +340,8 @@ const ORDERS: { value: Order; label: string }[] = [{ value: "written", label: "O
 
 /** Where a ⋯ menu opens: under its button, right edges lined up. */
 const MENU_WIDTH = 248;
+/** With more lanes to go to than this, they are one step behind "Move to" in a card's menu. */
+const MOVES_IN_MENU = 3;
 /** The session menu with the longer words of Use this shape in another project (Labs) in it. */
 const TAKE_WIDTH = 288;
 type MenuAt = { x: number; y: number };
@@ -818,11 +820,11 @@ const CardItem = memo(function CardItem({ view, laneOptions, laneKeys = laneOpti
   // Stickers and stamps (Labs): the set to pick from, opened from the card's menu.
   const [stickAt, setStickAt] = useState<MenuAt | null>(null);
   // Replace rows in place; Back returns to the opener in this card's menu.
-  const [menuView, setMenuView] = useState<"main" | "label" | "stack" | "more">("main");
+  const [menuView, setMenuView] = useState<"main" | "label" | "move" | "stack" | "more">("main");
   const canDraw = useCanDraw();
-  const labelRow = useRef<HTMLSpanElement>(null), stackRow = useRef<HTMLSpanElement>(null), moreRow = useRef<HTMLSpanElement>(null), backRow = useRef<HTMLSpanElement>(null);
+  const labelRow = useRef<HTMLSpanElement>(null), moveRow = useRef<HTMLSpanElement>(null), stackRow = useRef<HTMLSpanElement>(null), moreRow = useRef<HTMLSpanElement>(null), backRow = useRef<HTMLSpanElement>(null);
   const switched = useRef<typeof menuView | null>(null);
-  /** The view the label or stack choices were opened from: Back goes there. */
+  /** The view the label, lane or stack choices were opened from: Back goes there. */
   const menuParent = useRef<"main" | "more">("main");
   const openMenu = (at: MenuAt | null) => { switched.current = null; setMenuView("main"); setMenu(at); };
   // The same menu by a right click or the context-menu key, where it was asked for. A resting finger selects the card (holdPick.ts).
@@ -838,13 +840,13 @@ const CardItem = memo(function CardItem({ view, laneOptions, laneKeys = laneOpti
     if (!from || !menu) return;
     switched.current = null;
     const enabled = 'button[role="menuitem"]:not(:disabled)';
-    const row = menuView === "label" || menuView === "stack" || (menuView === "more" && from === "main") ? backRow.current : from === "label" ? labelRow.current : from === "more" ? moreRow.current : stackRow.current;
+    const row = menuView === "label" || menuView === "move" || menuView === "stack" || (menuView === "more" && from === "main") ? backRow.current : from === "label" ? labelRow.current : from === "move" ? moveRow.current : from === "more" ? moreRow.current : stackRow.current;
     // A peer can remove the last stack target while those choices are open.
     (row?.closest<HTMLElement>(enabled) ?? labelRow.current?.closest('[role="menu"]')?.querySelector<HTMLElement>(enabled))?.focus();
   }, [menuView, menu]);
   const showMenu = (v: typeof menuView) => () => {
     switched.current = menuView;
-    if (v === "label" || v === "stack") menuParent.current = menuView === "more" ? "more" : "main";
+    if (v === "label" || v === "move" || v === "stack") menuParent.current = menuView === "more" ? "more" : "main";
     setMenuView(v);
   };
   const menuBack = () => showMenu(menuParent.current)();
@@ -1010,8 +1012,15 @@ const CardItem = memo(function CardItem({ view, laneOptions, laneKeys = laneOpti
   // The rows of the card's menu, in the order they are drawn. A row that does not apply is left out, not greyed; `rank` says which
   // stay in sight when there are more than ten (menuRows.tsx): the card itself and where it goes, then where it leads, then the rest.
   // A card in a locked lane (Keep the room calm) keeps only what does not change it, and a card selected with others acts on them all.
+  // The lanes it can go to: each a row of the menu while they are few, and one step behind "Move to" in a session with more lanes.
+  const lanesToMove = (): { key: string; row: JSX.Element }[] => {
+    const one = several === 1, whose = act.going(view);
+    return (fixed ? [] : laneOptions.filter((o) => (one ? o.value !== lane.id : whose.some((c) => c.card.lane !== o.value)))).map((o) => ({
+      key: `move-${o.value}`, row: <MenuItem icon={LANE_ICON[o.value] ?? "move"} onClick={pick(() => (one ? act.move(view, o.value) : act.moveMany(o.value)))}>{menuView === "move" ? o.label : `Move to ${o.label}`}</MenuItem>,
+    }));
+  };
   const menuRows = (): MenuRow[] => {
-    const one = several === 1, whose = act.going(view), labelNow = one && label ? LABEL_TEXT[label] : undefined;
+    const one = several === 1, moves = lanesToMove(), labelNow = one && label ? LABEL_TEXT[label] : undefined;
     return rowsOf([
       !one && { key: "picked", rank: 1, row: <div role="menuitem" aria-disabled="true" tabIndex={-1} class="voted-by"><span class="voted-by-ic" aria-hidden="true"><Icon name="check" size={14} /></span>{pickedSaid(several)}</div> },
       // Who voted, for people who cannot hover the vote button; it opens their names with their pictures.
@@ -1022,10 +1031,7 @@ const CardItem = memo(function CardItem({ view, laneOptions, laneKeys = laneOpti
       { key: "copy", rank: 2, sep: !one, row: <MenuItem icon="copy" shortcut={keyLabel(COPY_KEYS)} onClick={pick(copyWords)}>Copy</MenuItem> },
       { key: "select", rank: 3, row: <MenuItem icon="check" shortcut={KEYS.pick.toUpperCase()} onClick={pick(() => act.pick(view, false))}>{picked ? "Unselect" : "Select"}</MenuItem> },
       !fixed && { key: "label", rank: 1, row: <MenuItem icon="tag" sub={labelNow} onClick={showMenu("label")}><span ref={labelRow}>Label</span></MenuItem> },
-      ...(fixed ? [] : laneOptions.filter((o) => (one ? o.value !== lane.id : whose.some((c) => c.card.lane !== o.value))).map((o) => ({
-        key: `move-${o.value}`, rank: 1 as const,
-        row: <MenuItem icon={LANE_ICON[o.value] ?? "move"} onClick={pick(() => (one ? act.move(view, o.value) : act.moveMany(o.value)))}>{`Move to ${o.label}`}</MenuItem>,
-      }))),
+      ...(moves.length > MOVES_IN_MENU ? [{ key: "move", rank: 1 as const, row: <MenuItem icon="move" onClick={showMenu("move")}><span ref={moveRow}>Move to</span></MenuItem> }] : moves.map((m) => ({ ...m, rank: 1 as const }))),
       one && !fixed && choices.length > 0 && { key: "stack", rank: 2, row: <MenuItem icon="layers" onClick={showMenu("stack")}><span ref={stackRow}>Stack onto</span></MenuItem> },
       one && !fixed && tucked && { key: "unstack", rank: 1, row: <MenuItem icon="minus" onClick={pick(() => act.unstack(view))}>Take out of the stack</MenuItem> },
       one && !fixed && stackMore > 0 && { key: "stack-name", rank: 1, row: <MenuItem icon="edit" onClick={pick(() => setNaming(stackName ?? ""))}>{stackName ? "Rename the stack" : "Name the stack"}</MenuItem> },
@@ -1248,6 +1254,13 @@ const CardItem = memo(function CardItem({ view, laneOptions, laneKeys = laneOpti
           ))}
           <MenuSep />
           <MenuItem icon="x" check={several > 1 ? act.going(view).every((c) => !c.card.label) : label === null} onClick={pick(() => (several > 1 ? act.labelMany(null) : act.label(view, null)))}>No label</MenuItem>
+        </Popover>
+      )}
+      {menu && menuView === "move" && (
+        <Popover x={menu.x} y={menu.y} width={MENU_WIDTH} label="Card options" onClose={() => setMenu(null)}>
+          <MenuItem icon="left" onClick={menuBack}><span ref={backRow}>Back</span></MenuItem>
+          <MenuSep />
+          {lanesToMove().map((m) => <Fragment key={m.key}>{m.row}</Fragment>)}
         </Popover>
       )}
       {menu && menuView === "stack" && (
@@ -4654,7 +4667,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   // Bring in… (BringIn.tsx): what the other apps have, picked here. Its cards go the same way as those another app sends.
   const bring = useBringIn({ room, can: writable && ready, entries: rs.entries, sources, lanes: laneMoves, lanesRef, shownLane: narrow ? board.lanes[at]?.lane.id : undefined });
   useCardsSent({
-    sent: cardsSent ?? bring.sent, ready: ready && (rs.status === "live" || rs.status === "offline"), readonly: rs.readOnly, kind, entries: rs.entries, sources, lanesRef,
+    sent: cardsSent ?? bring.sent, ready: ready && (rs.status === "live" || rs.status === "offline"), readonly: rs.readOnly, kind, lanes, entries: rs.entries, sources, lanesRef,
     show: (lane) => { const i = board.lanes.findIndex((l) => l.lane.id === lane); if (narrow && i >= 0) showLane(i); },
     add: (lane, list, says) => addList(lane, list, undefined, () => {}, says),
     tell: (text, ok) => { if (ok) dropUndo(); setNotice({ text, tone: ok ? "ok" : "error" }); }, done: () => { if (cardsSent) onSent?.(); else bring.took(); },
@@ -4851,7 +4864,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     lastAdd.current = at + cards.length;
     // Names off (Labs): they go in with no name, as a card written here would.
     const off = namesOffIn(ctxRef.current.entries);
-    const made = carriedCards(cards, kind, self, at).map(({ id, card }) => ({ id, card: off ? { ...anonCard(card.text, card.lane, card.at), ...(card.label ? { label: card.label } : {}) } : card }));
+    const made = carriedCards(cards, kind, self, at, undefined, lanesNow.current).map(({ id, card }) => ({ id, card: off ? { ...anonCard(card.text, card.lane, card.at), ...(card.label ? { label: card.label } : {}) } : card }));
     if (off) for (const m of made) rememberAnon(m.id);
     setFind(NO_FIND);
     setSaid("");
@@ -5082,8 +5095,12 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
     if (!r || going.length === 0 || copying.current) return;
     copying.current = true;
     setSaid("");
-    const scope = r.scope.key, words = cardsText(going.length), made = copiesOf(going, to.kind, me, Date.now(), undefined, cardDetails, cardSizes), what = `${words} could not be copied to ${to.title}`;
-    void track(inSession(mini.collab, scope, to.session, (o) => o.batch(made.flatMap((m) => [{ op: "set" as const, id: m.id, value: m.card as Item }, ...(m.more ?? [])])))).then(() => {
+    const scope = r.scope.key, words = cardsText(going.length), days = whensOf(entries), what = `${words} could not be copied to ${to.title}`;
+    let made: Copied[] = [];
+    void track(inSession(mini.collab, scope, to.session, (o) => {
+      made = copiesOf(going, to.kind, me, Date.now(), undefined, cardDetails, cardSizes, o.entries(), days);
+      return o.batch(made.flatMap((m) => [{ op: "set" as const, id: m.id, value: m.card as Item }, ...(m.more ?? [])]));
+    })).then(() => {
       if (ctxRef.current.room !== r) return;
       setNotice((n) => (n?.tone === "ok" || n?.what === what ? null : n));
       offerUndo(r, {
@@ -5186,6 +5203,8 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   const sayNotice = useCallback((text: string) => setNotice({ text, tone: "ok" }), []);
   const laneTools = useLaneTools({ on: canRun && !rewinding, room, kind, layout, me, cardsIn: cardsInLane, isFree: laneFree, track, failed, offerUndo, dropUndo, notice: sayNotice, said: setSaid });
   const laneDrag = useLaneDrag(laneTools);
+  // Read once the board is drawn; one lane at a time has its own way in (LaneSwitch.tsx).
+  useLaneSlide(lanesRef, narrow || !ready ? "" : lanes.map((l) => l.id).join(" "));
   const [lanesOpen, setLanesOpen] = useState(false);
   const openLanes = useCallback(() => setLanesOpen(true), []);
   // Where a new lane is being named; null while none is. Once it is on the board, the keyboard goes to its add field.
@@ -5291,7 +5310,7 @@ export function Session({ opening, onBack, rename, enter = false, origin, onSeed
   actionsNow.current = actionItems?.actions ?? [];
   // The cards by when they happen, in place of the lanes (Timeline.tsx, useTimeline.ts).
   const timeline = useTimeline({
-    room, entries: rs.entries, board, me, here: herePeople, hues, readonly: !writable, tasks: cardTasks.value,
+    room, entries: rs.entries, board, me, here: herePeople, hues, readonly: !writable, namesOff, tasks: cardTasks.value,
     track, failed, offerUndo, dropUndo, said: setSaid, tell: (text) => setNotice({ tone: "ok", text }),
   });
   const timelineView = useTimelineOpen(opening.session, timeline, room !== null && !loading && !rewinding);

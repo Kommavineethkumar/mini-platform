@@ -1,0 +1,8 @@
+/* Settings › General › Profiles: a row for each set of settings, and the dialog that makes one. Tokens only. */
+.sprof-name { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); overflow-wrap: anywhere; }
+.sprof-act { display: inline-flex; align-items: center; gap: var(--sp-1); }
+.sprof-new { display: flex; flex-direction: column; gap: var(--sp-2); }
+.sprof-ideas { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin: 0; padding: 0; border: 0; }
+.sprof-h { display: flex; align-items: center; justify-content: space-between; margin-bottom: calc(-1 * var(--sp-2)); }
+.sprof-h h3 { font-size: var(--fs-sm); font-weight: var(--fw-medium); color: var(--ink2); }
+.sfile-warn.sprof-out > svg { color: var(--accent-text); }

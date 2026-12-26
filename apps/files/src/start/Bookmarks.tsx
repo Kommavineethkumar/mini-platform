@@ -6,6 +6,7 @@ import { KindTile, useFlip } from "@mini/kit";
 import { kindOf } from "../finder/model";
 import { MoreMenu } from "../MoreMenu";
 import { WORKSPACE } from "../policy";
+import { itemData } from "./Hold";
 import { iconOf, KIND_TONE, leafOf, moveTo, placeWords, samePin, type Pin } from "./model";
 import { Part, type PageHost } from "./StartPage";
 
@@ -88,7 +89,7 @@ export function Bookmarks({ host }: { host: PageHost }) {
           const r = e.currentTarget.getBoundingClientRect();
           drag.current = { key, x: e.clientX, y: e.clientY, grabX: e.clientX - r.left, grabY: e.clientY - r.top, live: false, id: e.pointerId, from: [...pins] };
         }}>
-        <button type="button" class="start-pin-open" title={pin.path || "Workspace"} disabled={lost} draggable={false} onClick={() => { if (!dragged.current) host.open(pin.path, pin.kind); }}>
+        <button type="button" class="start-pin-open" {...itemData(pin.path, pin.kind)} title={pin.path || "Workspace"} disabled={lost} draggable={false} onClick={() => { if (!dragged.current) host.open(pin.path, pin.kind); }}>
           <KindTile icon={iconOf(pin)} tone={lost ? undefined : pin.kind === "dir" ? "blue" : KIND_TONE[kindOf(leafOf(pin.path))]} />
           <span class="start-line-words"><bdi>{nameOf(pin)}</bdi><span>{lost ? "Not here any more" : pin.path ? placeWords(pin.path) : "The top folder"}</span></span>
         </button>

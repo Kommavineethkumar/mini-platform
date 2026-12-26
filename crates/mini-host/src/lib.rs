@@ -138,7 +138,8 @@ pub mod usage; // AK10: local usage counters for widget suggestions
 #[cfg(feature = "caps")]
 mod vaultkeys;
 pub mod vibe; // the vibe check of an app that is shared (docs/design/builder-styles.md)
-pub mod shareddata; // the capability `shared.data`: one app reads a set of data another offers, one yes for each (CONTRACT § 3.20)
+pub mod webapi; // the capability `web.api`: websites as APIs for any app, with the person's sign-in and their yes (CONTRACT § 3.20)
+pub mod shareddata; // the capability `shared.data`: one app reads a set of data another offers, one yes for each (CONTRACT § 3.21)
 pub mod webdata; // the capability `web.data`: rows from websites for any app, one yes for each source (CONTRACT § 3.19)
 pub mod widgetrt;
 pub mod widgets;
@@ -443,6 +444,7 @@ impl HostBuilder {
             together: Default::default(),
             app_sessions: Mutex::new(Default::default()),
             net_asks: Default::default(),
+            webapi: Default::default(),
             webdata: Default::default(),
             shareddata: Default::default(),
             task_owners: Mutex::new(Default::default()),

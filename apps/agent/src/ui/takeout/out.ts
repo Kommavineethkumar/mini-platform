@@ -8,6 +8,7 @@ import { clipboardPage, documentHtml, pageFile } from "../../core/takeout/page";
 import type { Look } from "../../core/takeout/styles";
 import type { Controller } from "../controller";
 import { copyText } from "../copy";
+import { base64Of, callApp as files, codeOf, saveBlob as save, type Taken } from "../keepFile";
 import { openSaveToNotes } from "../notesFromChat";
 import { chatBack } from "../sendTo";
 import { drawMath } from "./math";
@@ -27,24 +28,6 @@ export const ENDS: Record<Format, string> = { page: "html", pdf: "pdf", picture:
 export const nameOf = (m: Pick<Made, "doc" | "format">): string => `${fileBase(m.doc.title)}.${ENDS[m.format]}`;
 export const textOf = (m: Made): string => (m.format === "markdown" ? documentMarkdown(m.doc, m.show) : m.format === "text" ? documentText(m.doc, m.show) : pageOf(m));
 const TYPE = { page: "text/html;charset=utf-8", markdown: "text/markdown;charset=utf-8", text: "text/plain;charset=utf-8" } as const;
-
-/** Hands the person a file. False when this frame cannot. */
-function save(name: string, data: BlobPart, type: string): boolean {
-  let url = "";
-  try {
-    url = URL.createObjectURL(new Blob([data], { type }));
-    const a = document.createElement("a");
-    a.href = url; a.download = name; a.rel = "noopener"; a.style.display = "none";
-    document.body.append(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 60_000);
-    return true;
-  } catch {
-    if (url) URL.revokeObjectURL(url);
-    return false;
-  }
-}
 
 /** The pictures as PNG files, one for a short document. */
 async function pictures(m: Made): Promise<{ files: Blob[]; cut: boolean } | undefined> {
@@ -115,21 +98,6 @@ export async function copyOut(m: Made): Promise<Went> {
 
 // ---------------------------------------------------------------- Files
 
-type Answer = { status: "ok"; output: unknown } | { status: "pending"; request?: string } | { status: "denied"; error?: { code?: string; message?: string } };
-type Taken = { action: string; input: unknown };
-/** One call to Files, waiting for the person's OK where their rules ask for one. By the capability, since a picture may be over what a plain call takes. */
-async function files<T>(c: Pick<Controller, "mini">, action: string, input: unknown): Promise<T> {
-  for (;;) {
-    const r = await c.mini.cap<Answer>("actions.invoke", "invoke", { action, input, waitMs: 0 });
-    if (r.status === "ok") return r.output as T;
-    if (r.status === "denied" || !r.request) throw Object.assign(new Error((r.status === "denied" && r.error?.message) || ""), { code: r.status === "denied" ? r.error?.code : "timeout" });
-    let state = "pending";
-    while (state === "pending") state = (await c.mini.cap<{ status: string }>("actions.invoke", "wait", { request: r.request, timeoutMs: 25_000 })).status;
-    if (state !== "allowed") throw Object.assign(new Error(""), { code: "request_denied" });
-  }
-}
-const codeOf = (e: unknown): string => String((e as { code?: unknown })?.code ?? "");
-const base64Of = async (b: Blob): Promise<string> => { const bytes = new Uint8Array(await b.arrayBuffer()); let s = ""; for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000)); return btoa(s); };
 /** Where exported chats go in Files. */
 export const CHATS_FOLDER = "Chats";
 

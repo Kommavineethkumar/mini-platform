@@ -1,4 +1,4 @@
-//! `shared.data`: one app reads a set of data another app offers, live (CONTRACT § 3.20, developer/shared-data.md).
+//! `shared.data`: one app reads a set of data another app offers, live (CONTRACT § 3.21, developer/shared-data.md).
 //!
 //! An app offers sets in its manifest (`sharedData`) and its worker gives the rows. This module is everything between the two:
 //!

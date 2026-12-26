@@ -7,6 +7,7 @@
 //                     links are found from the keys alone, and the contacts are read without them
 //   notsame           pair keys of cards the person said are two people
 //   me                the card that is the person's own, and what they last ticked to show of it (`Mine`)
+//   group/<id>        a saved group: its name and rules, never who is in it (core/groups.ts)
 //   agent             { lookup: false } once the person turned off that Mini's Agent looks people up when they ask
 //   photo/<id>, loose/<id>   photos, beside the cards (photoStore.ts). A card holds the id of its own
 //   glance            whom the widget reads, only while there are more people than it can read (glance.ts)
@@ -22,6 +23,7 @@ import { agentAsks, callerOf, cannotOpen, failed, notAsked, problem, refused, tu
 import { besideOf } from "./beside-client";
 import { cleanDraft, cleanTag, newId } from "./core/clean";
 import { findPeople } from "./core/find";
+import { cleanGroup, isGroupId, readGroup } from "./core/groups";
 import { fold } from "./core/keys";
 import { cleanName, cleanRelated, cleanWord, connect, connectionsOf, endsOf, isLinkId, type LinkHow, type LinkStep, moveLinks, whoIsNamed, type Wanted } from "./core/links";
 import { cleanAsked, cleanFields, lookUp } from "./core/lookup";
@@ -31,7 +33,7 @@ import { idsToRead, keepGlance } from "./glance";
 import { findScreen, namesFor, pickRows, reachOf } from "./launcherScreen";
 import { freePhotos, holdPhotos, keepPhotos, looseIds, photosOff, readPhotos, withPhotos } from "./photoStore";
 import { BEFORE, erase, keysOf, pool, read, readMany, write } from "./store";
-import { LIMITS, type Change, type Contact, type Draft, type Link, type Mine, type PeopleActions, type Related } from "./types";
+import { LIMITS, type Change, type Contact, type Draft, type Link, type Mine, type PeopleActions, type Related, type SavedGroup } from "./types";
 import { yourPeople } from "./widget";
 
 /** The contract as a plain object type: an interface has no index signature, which `defineWorker` asks for. */
@@ -41,6 +43,7 @@ const PERSON = "p/";
 const LINK = "link/";
 const NOTSAME = "notsame";
 const ME = "me";
+const GROUP = "group/";
 const AGENT = "agent";
 const CHANGE = "change/";
 
@@ -632,6 +635,32 @@ const actions: WorkerActions<Actions> = {
     const me: Mine = { id, ...(show ? { show } : {}) };
     try { await write(ctx, ME, me); } catch (e) { throw failed(NOT_SAVED, e, "nothing_kept"); }
     return { me };
+  },
+
+  async "people.groups.v1"(_input, ctx) {
+    const keys = await keysOf(ctx, GROUP);
+    const got = await readMany(ctx, keys);
+    const groups = keys.flatMap((k) => readGroup(got.get(k), k.slice(GROUP.length)) ?? []);
+    if (groups.length < keys.length) ctx.log(`${keys.length - groups.length} saved groups could not be read`);
+    return { groups };
+  },
+
+  async "people.groups.save.v1"(input, ctx) {
+    const draft = said(() => cleanGroup(input?.group));
+    const { id, createdAt } = input.group;
+    if (id !== undefined && !isGroupId(id)) throw problem("invalid_input", "That is not a saved group.");
+    const old = id === undefined ? null : readGroup(await read(ctx, GROUP + id), id);
+    if (!old && (await keysOf(ctx, GROUP)).length >= LIMITS.groups) throw problem("conflict", `People keeps up to ${LIMITS.groups} groups. Delete one first.`, "too_many");
+    const at = Date.now();
+    const group: SavedGroup = { ...draft, id: id ?? `g_${newId(random).slice(2)}`, createdAt: old?.createdAt ?? (id !== undefined && typeof createdAt === "number" ? createdAt : at), updatedAt: at };
+    try { await write(ctx, GROUP + group.id, group); } catch (e) { throw failed(NOT_SAVED, e, "nothing_kept"); }
+    return { group };
+  },
+
+  async "people.groups.remove.v1"(input, ctx) {
+    if (!isGroupId(input?.id)) throw problem("invalid_input", "That is not a saved group.");
+    try { await erase(ctx, GROUP + input.id); } catch (e) { throw failed("Mini could not delete this, so nothing was changed.", e, "nothing_kept"); }
+    return { ok: true };
   },
 
   /** Reads only, and says nothing in the log about who was asked for. */

@@ -426,7 +426,7 @@ describe("sent from another app", () => {
   const page = { intent: "share.url", data: { url: "https://www.imdb.com/title/tt1/", title: "Heat (1995) - IMDb" } };
   it("opens the form with what the page says, and adds nothing before Add", async () => {
     await seed("Dune book"); await mount(page);
-    expect(field("Title").value).toBe("Heat"); expect(field("Year").value).toBe("1995"); expect(field("Notes").value).toBe(page.data.url); expect(rows("Not started")).not.toContain("Heat");
+    expect(field("Title").value).toBe("Heat"); expect(field("Year").value).toBe("1995"); expect(field("Notes").value).toBe(page.data.url); expect(rows("To watch or read")).not.toContain("Heat");
     await press("Add title", top() as HTMLElement); expect(text()).toContain("Added: Heat"); expect(await idOf("Heat")).not.toBe("");
   });
   it("comes on the empty page too, with one form", async () => {
@@ -437,4 +437,26 @@ describe("sent from another app", () => {
     expect(field(BOX).value).toBe("Alien film"); expect(text()).toContain("What you sent comes next"); await press("Add title", top() as HTMLElement); await settle(20);
     expect(field(BOX).value).toBe("Heat film\nEmma book"); await press("Add 2 titles"); expect(await idOf("Emma")).not.toBe("");
   });
+});
+
+describe("a last day", () => {
+  it("puts what is not there for long first, and what is finished stays until it was given back", async () => {
+    await seed("Dune book, library, due 9 Jan\nHeat film, Netflix, until 31 Dec\nAlien film\nEmma book"); await mount();
+    // Nine January is more than two weeks away.
+    expect(rows("Not for long")).toEqual(["Heat"]); expect(line("Heat")).toContain("until 31 Dec"); expect(line("Dune")).toContain("due back 9 Jan"); expect(rows("To watch or read")).not.toContain("Heat");
+    const id = await idOf("Dune"); await run("watchread.move.v1", { id, to: "finished" }); await run("watchread.move.v1", { id: await idOf("Heat"), to: "finished" }); await send("events.change", {}); await act(async () => { render(null, root); }); await mount();
+    expect(rows("To give back")).toEqual(["Dune"]); await press("Dune was given back"); await settle(20); expect(section("To give back")).toBeUndefined(); expect(text()).toContain("Given back: Dune");
+    await press("Undo"); await settle(20); expect(rows("To give back")).toEqual(["Dune"]);
+    await act(async () => { root.querySelector<HTMLElement>(`li[data-id="${id}"] button`)?.click(); }); await settle(); expect(text()).toContain("Due back 9 Jan"); await press("Given back", top() ?? document); await settle(20); expect(section("To give back")).toBeUndefined();
+  });
+  it("is asked for in the form, and read out of a line", async () => {
+    await seed("Emma book"); await mount(); await press("Add title"); await type(BOX, "Persuasion book from the library until 9 Jan"); expect(field("You have it until").value).toBe("2027-01-09"); await press("Add title", top() as HTMLElement); expect(line("Persuasion")).toContain("due back 9 Jan");
+  });
+});
+
+it("puts titles up next from their page, in the person's order", async () => {
+  await seed("Dune book\nHeat film, Netflix, until 31 Dec\nAlien film"); await mount();
+  const next = async (name: string, item: string) => { await act(async () => { root.querySelector<HTMLElement>(`li[data-id="${await idOf(name)}"] button`)?.click(); }); await settle(); await press(`More for ${name}`); await press(item); await settle(20); await act(async () => { [...(top()?.querySelectorAll<HTMLElement>("button") ?? [])].find((b) => nameOf(b) === "Close")?.click(); }); await settle(); };
+  await next("Heat", "Put up next"); await next("Dune", "Put up next"); expect(rows("Up next")).toEqual(["Heat", "Dune"]); expect(section("Not for long")).toBeUndefined(); expect(rows("To watch or read")).toEqual(["Alien"]);
+  await next("Dune", "Put first in “Up next”"); expect(rows("Up next")).toEqual(["Dune", "Heat"]); await next("Heat", "Take out of “Up next”"); expect(rows("Up next")).toEqual(["Dune"]); expect(rows("Not for long")).toEqual(["Heat"]);
 });

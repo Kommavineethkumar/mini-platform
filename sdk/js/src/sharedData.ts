@@ -1,4 +1,4 @@
-// Data another app shares, live (`shared.data`, docs/CONTRACT.md § 3.20, developer/shared-data.md). The person says yes once for each
+// Data another app shares, live (`shared.data`, docs/CONTRACT.md § 3.21, developer/shared-data.md). The person says yes once for each
 // app and set. The host checks every row against the fields the offering app declared, and tells a watcher when the rows change.
 //
 //   const BILLS = sharedSet({ app: "dev.mini.bills", set: "upcoming", fields: { name: "text", date: "date", amount: "number" } });

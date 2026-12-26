@@ -833,7 +833,7 @@ function withPrimary(offers: Offer[]): Offer[] {
  * everything a yes covers, so the host offers Always at any risk, with no end and no place to pick: its own card decides.
  */
 export const isNetAsk = (r: Pick<ApprovalRequest, "capability" | "action">): boolean =>
-  (r.capability === "net.fetch.local" || r.capability === "vault.send" || r.capability === "web.data.source" || r.capability === "shared.data.set") && r.action === `cap:${r.capability}`;
+  (r.capability === "net.fetch.local" || r.capability === "vault.send" || r.capability === "web.data.source" || r.capability === "shared.data.set" || r.capability === "web.api.read" || r.capability === "web.api.change") && r.action === `cap:${r.capability}`;
 
 /**
  * The card to show. A host card is used as the host built it, except that offers are never wider than the matrix allows
@@ -1275,6 +1275,10 @@ export function sentenceFor(l: { decision: TrustLine["decision"]; who: string; k
     const named = /^(\S+) \((“.+”)\)$/u.exec(at);
     return `${lead} ${l.who} ${can}read ${named ? `${named[2]} from ${named[1]}` : `data from websites${at && ` such as ${at}`}`}`;
   }
+  if (l.action === "cap:web.api.read") return `${lead} ${l.who} ${can}read from ${at.split(" ")[0] || "websites"} as you`;
+  if (l.action === "cap:web.api.change") {
+    const named = /^(\S+) \((“.+”)\)$/u.exec(at);
+    return `${lead} ${l.who} ${can}${named ? `do ${named[2]} on ${named[1]}` : `change something on ${at || "websites"}`} as you`;
   if (l.action === "cap:shared.data.set") {
     const named = /^(.+) \((“.+”)\)$/u.exec(at);
     return `${lead} ${l.who} ${can}read ${named ? `${named[2]} from ${named[1]}` : "data other apps share"}`;

@@ -901,6 +901,29 @@ export interface ActivityEvent {
   result: "ok" | "denied" | "pending" | "error"; detail: any; task?: string; context?: Context;
 }
 
+/** What one kind of actor did in one app in a stretch of time (`GET /activity/stats?windows=`), and in one hour of the day with `by=hour`. */
+export interface ActivityTally {
+  actor: Actor["kind"]; appId?: string; /** 0 to 23, on the clock `tz` gave. */ hour?: number;
+  /** Every event, the ones below included. */
+  count: number;
+  /** Reads made in the person's own name that went through. */
+  lookUps: number;
+  /** Actions that went through and are declared to change something. */
+  changes: number; denied: number; failed: number;
+  /** Requests answered, and how many of them with a no. */
+  decided: number; refused: number;
+  /** When the first and the last were (unix ms); look-ups count only where there is nothing else. */
+  first: number; last: number;
+}
+export interface ActivityWindow { since: number; until: number; rows: ActivityTally[] }
+export interface ActivityStats {
+  days: { date: string; count: number }[]; totals: Record<string, number>;
+  /** With `tz`: the days are the person's own, not UTC days. */
+  local?: boolean;
+  /** With `windows`: each stretch asked for, in that order, and when the oldest event in the log was. */
+  windows?: ActivityWindow[]; oldest?: number | null;
+}
+
 export interface MiniEvent { type: string; at: number; appId?: string; [k: string]: unknown }
 
 /** Runtime support for a host capability, independent of an app's permission grant. */

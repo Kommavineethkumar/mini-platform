@@ -561,6 +561,8 @@ pub struct HostState {
     pub net_asks: crate::net_ask::Queues,
     /// Rows from websites, held for every app that may read them (`webdata.rs`).
     pub webdata: crate::webdata::WebData,
+    /// What was asked about website APIs a moment ago, and the page that is held to call from (`webapi.rs`).
+    pub webapi: crate::webapi::WebApi,
     /// Who watches the data other apps share (`shareddata.rs`).
     pub shareddata: crate::shareddata::SharedData,
     /// Task id → owner (`app:<id>` or `external:<agentId>`), first agentic user wins (CR: endTask).

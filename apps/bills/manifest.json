@@ -123,7 +123,7 @@
     {
       "id": "bills.upcoming.v1",
       "title": "See upcoming payments",
-      "description": "Lists the payments of the coming days, one by one, with their total, and what must be cancelled soon to avoid a payment. Payments the person has not marked as paid come first. Use this when they ask what is coming out, what is due or what they must cancel.",
+      "description": "Lists the payments of the coming days, one by one, with their total, and what must be cancelled soon to avoid a payment. Payments the person has not marked as paid come first. Use this when they ask what is coming out, what is due or what they must cancel. For what is due before they are paid, use bills.payday.v1.",
       "input": {
         "type": "object",
         "properties": {
@@ -1665,6 +1665,13 @@
               ]
             }
           },
+          "paydays": {
+            "type": "array",
+            "description": "With byDueDay, once the person said when they are paid: the days they are, from the last one on",
+            "items": {
+              "type": "string"
+            }
+          },
           "earlier": {
             "type": "object",
             "description": "With byDueDay, when today is one of the days: payments from before them that still wait. They are not in the sums",
@@ -1707,6 +1714,418 @@
       },
       "sideEffect": "none",
       "handler": "worker"
+    },
+    {
+      "id": "bills.payday.v1",
+      "title": "See what is due before payday",
+      "description": "Adds up the bills still to pay before the person is paid, late ones too, and says what each of the six pay periods after that costs, which is the heaviest, and what is left or short of the amount they set aside. Use this when they ask what is due before payday, or if they can cover the bills until they are paid. For payments by days, use bills.upcoming.v1.",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "set": {
+            "type": "boolean",
+            "description": "false until the person said when they are paid; then only today, currency and summary are there"
+          },
+          "today": {
+            "type": "string"
+          },
+          "currency": {
+            "type": "string",
+            "description": "ISO 4217 code"
+          },
+          "summary": {
+            "type": "string",
+            "description": "All of it in words, like “₹23,400 in 4 bills before you are paid on Friday 1 January.”"
+          },
+          "paid": {
+            "type": "object",
+            "description": "What the person said, as bills.payday.set.v1 takes it",
+            "properties": {
+              "every": {
+                "type": "string",
+                "enum": [
+                  "month",
+                  "twice a month",
+                  "week",
+                  "2 weeks",
+                  "4 weeks"
+                ]
+              },
+              "day": {
+                "type": "integer"
+              },
+              "secondDay": {
+                "type": "integer"
+              },
+              "from": {
+                "type": "string"
+              },
+              "workingDayBefore": {
+                "type": "boolean"
+              },
+              "weekend": {
+                "type": "array",
+                "items": {
+                  "type": "integer"
+                }
+              },
+              "setAside": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "every",
+              "workingDayBefore",
+              "weekend"
+            ]
+          },
+          "howOften": {
+            "type": "string",
+            "description": "Like “On the 1st of every month”"
+          },
+          "before": {
+            "type": "object",
+            "description": "From today to the day before the next payday",
+            "properties": {
+              "since": {
+                "type": "string",
+                "description": "The day this pay period began"
+              },
+              "payday": {
+                "type": "string",
+                "description": "The next day they are paid, after today"
+              },
+              "amount": {
+                "type": "number",
+                "description": "Still to pay before that day, what is late included"
+              },
+              "count": {
+                "type": "integer",
+                "description": "How many payments"
+              },
+              "bills": {
+                "type": "integer",
+                "description": "How many bills they are of"
+              },
+              "estimated": {
+                "type": "boolean",
+                "description": "The amount is an estimate, because a bill changes each time"
+              },
+              "payments": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "description": "The bill's id"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "date": {
+                      "type": "string",
+                      "description": "The day it is due"
+                    },
+                    "day": {
+                      "type": "string",
+                      "description": "The same day"
+                    },
+                    "amount": {
+                      "type": "number"
+                    },
+                    "estimated": {
+                      "type": "boolean",
+                      "description": "The amount is an estimate, because a bill changes each time"
+                    },
+                    "state": {
+                      "type": "string",
+                      "enum": [
+                        "waiting",
+                        "coming"
+                      ],
+                      "description": "waiting: due, and not marked as paid"
+                    },
+                    "payMyself": {
+                      "type": "boolean",
+                      "description": "The person pays it by hand and marks it"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "name",
+                    "date",
+                    "day",
+                    "amount",
+                    "estimated",
+                    "state",
+                    "payMyself"
+                  ]
+                }
+              },
+              "late": {
+                "type": "object",
+                "description": "Part of the amount: due before today and not marked as paid",
+                "properties": {
+                  "amount": {
+                    "type": "number"
+                  },
+                  "count": {
+                    "type": "integer"
+                  },
+                  "bills": {
+                    "type": "integer"
+                  },
+                  "estimated": {
+                    "type": "boolean",
+                    "description": "The amount is an estimate, because a bill changes each time"
+                  }
+                },
+                "required": [
+                  "amount",
+                  "count",
+                  "bills",
+                  "estimated"
+                ]
+              },
+              "left": {
+                "type": "number",
+                "description": "With an amount set aside: what stays of it after all bills of the period; below 0, what is missing"
+              }
+            },
+            "required": [
+              "since",
+              "payday",
+              "amount",
+              "count",
+              "bills",
+              "estimated",
+              "payments"
+            ]
+          },
+          "periods": {
+            "type": "array",
+            "description": "The six pay periods that begin with the next payday",
+            "items": {
+              "type": "object",
+              "properties": {
+                "from": {
+                  "type": "string",
+                  "description": "The payday it begins on"
+                },
+                "to": {
+                  "type": "string",
+                  "description": "Its last day"
+                },
+                "amount": {
+                  "type": "number"
+                },
+                "count": {
+                  "type": "integer",
+                  "description": "How many payments"
+                },
+                "estimated": {
+                  "type": "boolean",
+                  "description": "The amount is an estimate, because a bill changes each time"
+                },
+                "bills": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "name": {
+                        "type": "string"
+                      },
+                      "amount": {
+                        "type": "number"
+                      },
+                      "estimated": {
+                        "type": "boolean",
+                        "description": "The amount is an estimate, because a bill changes each time"
+                      },
+                      "times": {
+                        "type": "integer",
+                        "description": "How many payments"
+                      },
+                      "date": {
+                        "type": "string",
+                        "description": "The first payment in the period"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "name",
+                      "amount",
+                      "estimated",
+                      "times",
+                      "date"
+                    ]
+                  }
+                },
+                "left": {
+                  "type": "number",
+                  "description": "With an amount set aside: what stays of it after all bills of the period; below 0, what is missing"
+                }
+              },
+              "required": [
+                "from",
+                "to",
+                "amount",
+                "count",
+                "estimated",
+                "bills"
+              ]
+            }
+          },
+          "heaviest": {
+            "type": "object",
+            "description": "The period that costs the most. Absent when they cost about the same",
+            "properties": {
+              "from": {
+                "type": "string",
+                "description": "The payday it begins on"
+              },
+              "because": {
+                "type": "string",
+                "description": "The bill that makes it so"
+              }
+            },
+            "required": [
+              "from"
+            ]
+          }
+        },
+        "required": [
+          "set",
+          "today",
+          "currency",
+          "summary"
+        ]
+      },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
+      "id": "bills.payday.set.v1",
+      "title": "Set when you are paid",
+      "description": "Notes when the person is paid, so Bills can say what is due before then, or with remove forgets it. The fields given change and the others stay. Use this when they say when their pay comes, or what they put aside for bills each payday. It moves no money and tells nobody.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "every": {
+            "type": "string",
+            "enum": [
+              "month",
+              "twice a month",
+              "week",
+              "2 weeks",
+              "4 weeks"
+            ],
+            "description": "How often they are paid. Needed the first time"
+          },
+          "day": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 31,
+            "description": "For month and twice a month: the day of the month. 31 is the last day of every month; with workingDayBefore, the last working day"
+          },
+          "secondDay": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 31,
+            "description": "For twice a month: the other day"
+          },
+          "from": {
+            "type": "string",
+            "description": "For week, 2 weeks and 4 weeks: any day they are paid, like 2027-01-01"
+          },
+          "workingDayBefore": {
+            "type": "boolean",
+            "description": "true when a payday on a weekend is paid the working day before"
+          },
+          "weekend": {
+            "type": "array",
+            "maxItems": 6,
+            "items": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 7
+            },
+            "description": "Days off, from 1 for Monday to 7 for Sunday. Saturday and Sunday without it"
+          },
+          "setAside": {
+            "type": [
+              "number",
+              "string",
+              "null"
+            ],
+            "description": "What they put aside for bills each payday, in the currency of their bills; null takes it away. Leave it out unless they say it"
+          },
+          "remove": {
+            "type": "boolean",
+            "description": "true forgets when they are paid"
+          },
+          "expected": {
+            "type": "object",
+            "description": "From an undo: what the change left. Leave it out"
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "set": {
+            "type": "boolean"
+          },
+          "message": {
+            "type": "string"
+          },
+          "howOften": {
+            "type": "string",
+            "description": "Like “Every 2 weeks on Friday”"
+          },
+          "next": {
+            "type": "string",
+            "description": "The next day they are paid"
+          },
+          "undo": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "How to take this change back: one of this app's own actions and its input. Null when nothing changed.",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "required": [
+          "set",
+          "message",
+          "undo"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Changes when Bills says you are paid; no money moves"
+      }
     },
     {
       "id": "bills.add.v1",

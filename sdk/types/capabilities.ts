@@ -7,7 +7,7 @@ export const CAPABILITY_IDS = [
   "storage.kv", "storage.docs", "storage.person", "host.fs", "host.git", "host.pty", "host.process", "net.fetch", "host.webview", "vault", "model", "condense",
   "actions.invoke", "notify", "portal.api", "shell.views", "activity.read", "browser.data", "schedule", "speech", "device.microphone",
   "shell.sidebar", "host.service", "host.metrics", "system.read", "collab.messages",
-  "channels.read", "channels.send", "host.desktop", "skills.write", "shell.launcher", "shell.settings", "web.pdf", "net.listen", "web.data", "shared.data",
+  "channels.read", "channels.send", "host.desktop", "skills.write", "shell.launcher", "shell.settings", "web.pdf", "net.listen", "web.data", "web.api", "shared.data",
 ] as const;
 
 export interface CapInfo { id: string; title: string; sentence: string; sensitive: boolean }
@@ -116,6 +116,7 @@ const CAPABILITY_USE: Record<(typeof CAPABILITY_IDS)[number], string> = {
   "web.pdf": "save PDFs from the web",
   "net.listen": "answer other programs on this computer",
   "web.data": "read data from websites",
+  "web.api": "use website APIs",
   "shared.data": "read data other apps share",
 };
 
@@ -152,6 +153,10 @@ export function capabilityInfo(id: string, c: Partial<CapabilityRequest> & { con
     case "vault.send": return { id, title: "Send a saved key", sentence: `Send ${typeof k.item === "string" && k.item ? `“${k.item}”` : "a saved key or password"}${typeof k.origin === "string" ? ` to ${k.origin.replace(/^https:\/\/(.*?)(?::443)?$/, "$1").replace(/^(http:.*):80$/, "$1")}` : ""}. It is never shown to the app`, sensitive: true };
     // The same: one source of website data, and the site its rows come from.
     case "web.data.source": return { id, title: "Data from a website", sentence: `Read ${typeof k.name === "string" && k.name ? `“${k.name}”` : "one source of website data"}${typeof k.site === "string" ? ` from ${k.site}` : ""}`, sensitive: false };
+    // The same: reading with one website API, and one call of it that changes something there.
+    case "web.api.read": return { id, title: "Reading from a website as you", sentence: `Read ${typeof k.site === "string" ? `from ${k.site}` : "from a website"} as you`, sensitive: true };
+    case "web.api.change": return { id, title: "Changing something on a website", sentence: `${typeof k.name === "string" && k.name ? `Do “${k.name}”` : "Change something"}${typeof k.site === "string" ? ` on ${k.site}` : " on a website"} as you`, sensitive: true };
+    case "web.api": return { id, title: "Website APIs", sentence: "Call the website APIs you made in the Browser, with your sign-in there: you are asked about each one, and each time before anything is changed", sensitive: true };
     case "shared.data.set": return { id, title: "Data from another app", sentence: `Read ${typeof k.title === "string" && k.title ? `“${k.title}”` : "one set of data"}${typeof k.appName === "string" && k.appName ? ` from ${k.appName}` : ""}`, sensitive: true };
     case "shared.data": return { id, title: "Data from other apps", sentence: "Read data your other apps offer, set by set: you are asked about each one", sensitive: false };
     case "web.data": return { id, title: "Website data", sentence: "Read data from websites, source by source: you are asked about each one, and Mini fetches it signed in nowhere", sensitive: false };
@@ -243,6 +248,7 @@ export const CAPABILITY_REACH: Record<CapId, { local: boolean; programs: boolean
   "net.listen": { local: true, programs: false },
   // Mini asks a site for its page, and what an app fills in goes into that address.
   "web.data": { local: false, programs: false },
+  "web.api": { local: false, programs: false },
   // Another app's rows, on this computer.
   "shared.data": { local: true, programs: false },
   // It asks a site for a file. What it writes is a PDF under a new name, never a script.

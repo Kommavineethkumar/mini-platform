@@ -35,6 +35,8 @@ export function addMonths(day: string, n: number): string {
 }
 
 const monthName = (day: string): string => MONTHS[parts(day)[1] - 1] ?? "";
+/** "March". */
+export const fullMonth = monthName;
 const yearOf = (day: string): string => day.slice(0, 4);
 
 /** "2 Nov" or "Nov 2", as dates are written where the person is, with the year once it is far enough away that the day alone could be mistaken for another year's. */

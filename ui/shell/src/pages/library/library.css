@@ -382,7 +382,7 @@
 .lib-search-x:focus-visible { outline: var(--bw-strong) solid var(--focus-ring); outline-offset: 1px; }
 
 /* The line over the catalogue: how many apps show, and the order (index.tsx). */
-.lib-meta { display: flex; align-items: center; gap: var(--sp-25); min-height: var(--hit-sm); font-size: var(--fs-sm); }
+.lib-meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-25); min-height: var(--hit-sm); font-size: var(--fs-sm); }
 .lib-count { font-variant-numeric: tabular-nums; }
 /* The narrowest windows: the order's own name says what the list is sorted by, and the count keeps its line. */
 @media (max-width: 379px) { .lib-sort > .muted { display: none; } }

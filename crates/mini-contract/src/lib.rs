@@ -465,7 +465,7 @@ pub struct Manifest {
     /// Interfaces this app can use when another app offers them: `{id, range, optional?, features?}`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub consumes: Vec<Consume>,
-    /// Sets of its own data the app offers to other apps, each with typed fields (CONTRACT § 3.20). Declaring one shares nothing.
+    /// Sets of its own data the app offers to other apps, each with typed fields (CONTRACT § 3.21). Declaring one shares nothing.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub shared_data: Vec<shared_data::SharedSet>,
     /// How long the app's own stored data may be kept, per data class (CONTRACT § 2 "Retention"): `{prefix, class, days?}`.
@@ -1019,6 +1019,7 @@ pub const CAPABILITIES: &[&str] = &[
     "web.pdf",
     "net.listen",
     "web.data",
+    "web.api",
     "shared.data",
 ];
 
@@ -1062,6 +1063,7 @@ pub fn capability_use(id: &str) -> Option<&'static str> {
         "web.pdf" => "save PDFs from the web",
         "net.listen" => "answer other programs on this computer",
         "web.data" => "read data from websites",
+        "web.api" => "use website APIs",
         "shared.data" => "read data other apps share",
         topbar_activities::CONSENT_ID => "show top bar alerts",
         _ => return None,

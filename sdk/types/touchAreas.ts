@@ -29,6 +29,7 @@ export const TOUCH_AREAS: readonly TouchAreaDef[] = [
     { id: "host.webview", name: "Web pages", icon: "window" },
     { id: "shared.data", name: "Data from other apps", icon: "layers" },
     { id: "web.data", name: "Website data", icon: "table" },
+    { id: "web.api", name: "Website APIs", icon: "plug" },
     { id: "web.pdf", name: "PDFs from the web", icon: "doc" },
     { id: "model", name: "AI models", icon: "wand" },
     { id: "condense", name: "Shorten or translate text", icon: "wand" },

@@ -26,6 +26,7 @@ export * from "./teamWords";
 export * from "./pageCopy";
 export * from "./hoverIntent";
 export * from "./controls";
+export * from "./dateBox";
 export { acceptsFile } from "./fileDrop";
 export * from "./presence";
 export * from "./botAvatar";

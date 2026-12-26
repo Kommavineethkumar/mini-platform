@@ -284,6 +284,7 @@
               "web.pdf",
               "net.listen",
               "web.data",
+              "web.api",
               "shared.data"
             ]
           },
@@ -959,6 +960,7 @@
           "web.pdf",
           "net.listen",
           "web.data",
+          "web.api",
           "shared.data"
         ]
       },

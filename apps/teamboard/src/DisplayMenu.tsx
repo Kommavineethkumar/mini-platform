@@ -34,7 +34,7 @@ export function DisplayMenu(p: DisplayMenuProps) {
     <span class="dm">
       <Button size="sm" icon="sliders" haspopup="dialog" expanded={!!at} label={row ? `Display, rows by ${row.name.toLowerCase()}` : "Display"} title="Rows, and how the cards look"
         onClick={(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); setAt((m) => (m ? null : { x: Math.max(8, Math.min(r.left, innerWidth - WIDTH - 8)), y: r.bottom + 4 })); }}>
-        Display{row && <span class="dm-on"> · {row.name}</span>}
+        <span class="dm-word">Display</span>{row && <span class="dm-on"> · {row.name}</span>}
       </Button>
       {at && (
         <Popover x={at.x} y={at.y} width={WIDTH} label="Display" role="dialog" onClose={close}>

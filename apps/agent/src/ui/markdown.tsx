@@ -7,6 +7,7 @@ import { Fragment } from "preact";
 import { memo } from "preact/compat";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { ENV_FENCE, parseEnvProposal } from "@mini/types/projectEnv";
+import { CHART_FENCE, readChart } from "../core/pieces/chart";
 import { AnswerLink } from "./AnswerLink";
 import { EnvironmentCard } from "./EnvironmentCard";
 import { copyText } from "./copy";
@@ -14,7 +15,8 @@ import { CodeCallOpen } from "./copyCall";
 import { addressFileLink, codeFileLink, textFileLinks } from "./FileRefLink";
 import { addressItemLink, textItemLinks } from "./ItemRefLink";
 import { looksLikeMath, mathNodes } from "./mathText";
-import { tableTsv } from "./tableText";
+import { ChartComing, ChartPiece } from "./pieces/ChartPiece";
+import { TablePiece } from "./pieces/TablePiece";
 import { CodeToTerminal } from "./toTerminal";
 
 const SAFE_URL = /^(https?:|mailto:)/i;
@@ -97,6 +99,8 @@ let wordsNow: MarkWords | undefined;
  * computer is linked, no environment card is drawn, and code has Copy but neither Terminal nor the command bar.
  */
 let inertNow = false;
+/** The block is the one still being written. Set like the ones above. */
+let liveNow = false;
 /** Inside a link's own words: no marks and no file links there, since a link holds no other control. */
 let inLink = false;
 // Files named with a line (`src/a.ts:12`) open in the Editor (FileRefLink.tsx), where nothing above has marked those words.
@@ -395,12 +399,6 @@ function list(lines: string[], start: number, depth: number, key: number): { nod
 
 const badge: JSX.CSSProperties = { fontFamily: "var(--mono)", fontSize: "var(--fs-meta)", color: "var(--term-ink)", opacity: 0.75, pointerEvents: "none", userSelect: "none" };
 
-/** Copies the table beside the pressed button as tab-separated text, as it is on screen now. */
-function copyTable(e: MouseEvent): Promise<boolean> | false {
-  const table = (e.currentTarget as HTMLElement | null)?.closest(".md-table-box")?.querySelector("table");
-  return table ? copyText(tableTsv(table)) : false;
-}
-
 /**
  * A code block's text. Wider than its column it scrolls sideways: it then takes a Tab stop, so the arrow keys can scroll it
  * (WebKit gives a scroller none by itself). Code that fits takes none. `onWide`: told whether it is wider.
@@ -462,6 +460,12 @@ function CodeBlock({ lang, code, closed, inert }: { lang: string; code: string; 
   );
 }
 
+/** The cells of a table, as written and as drawn. */
+const tableCells = (head: readonly string[], rows: readonly (readonly string[])[]) => {
+  const cell = (raw: string) => ({ raw, shown: cellContent(raw) });
+  return { head: head.map(cell), rows: rows.map((r) => head.map((_, j) => cell(r[j] ?? ""))) };
+};
+
 function blocksOf(lines: string[], depth = 0): ComponentChildren[] {
   const blocks: ComponentChildren[] = [];
   let i = 0;
@@ -480,6 +484,13 @@ function blocksOf(lines: string[], depth = 0): ComponentChildren[] {
       // An environment proposed for a project (Labs): drawn as what it would set, once it is whole. Anything else stays code.
       const proposal = lang === ENV_FENCE && !inertNow ? parseEnvProposal(code) : null;
       if (proposal) { blocks.push(<EnvironmentCard key={k++} proposal={proposal} />); continue; }
+      // A chart, drawn from its rows as they come. One that holds none reads as it was written, or as the table it is.
+      if (lang.toLowerCase() === CHART_FENCE) {
+        const { chart, rows, title } = readChart(code, closed || !liveNow);
+        if (chart) { blocks.push(<ChartPiece key={k++} chart={chart} id={code} live={liveNow} inert={inertNow} />); continue; }
+        if (liveNow && !closed) { blocks.push(<ChartComing key={k++} title={title} />); continue; }
+        if (rows) { blocks.push(<TablePiece key={k++} {...tableCells(rows.head, rows.rows)} aligns={[]} title={title} inert={inertNow} />); continue; }
+      }
       blocks.push(<CodeBlock key={k++} lang={lang} code={code} closed={closed} inert={inertNow} />);
       continue;
     }
@@ -512,24 +523,7 @@ function blocksOf(lines: string[], depth = 0): ComponentChildren[] {
       i += 2;
       const rows: string[][] = [];
       while (i < lines.length && lines[i].trim() && lines[i].includes("|")) rows.push(cells(lines[i++]));
-      const align = (c: number): JSX.CSSProperties => ({ textAlign: table.aligns[c] ?? "left" });
-      blocks.push(
-        <div key={k++} class="md-table-box">
-          <section class="md-table-wrap" tabIndex={0} aria-label={`Table: ${table.head.filter(Boolean).join(", ")}`}>
-            <table class="md-table">
-              <thead>
-                <tr>{table.head.map((c, j) => <th key={j} scope="col" class={c.length <= 24 ? "short" : undefined} style={align(j)}>{cellContent(c)}</th>)}</tr>
-              </thead>
-              <tbody>
-                {rows.map((r, n) => (
-                  <tr key={n}>{table.head.map((_, j) => <td key={j} style={align(j)}>{cellContent(r[j] ?? "")}</td>)}</tr>
-                ))}
-              </tbody>
-            </table>
-          </section>
-          <IconSwapButton class="md-table-copy" icon="copy" activeIcon="check" label="Copy table" activeLabel="Copied" size={14} onClick={copyTable} />
-        </div>,
-      );
+      blocks.push(<TablePiece key={k++} {...tableCells(table.head, rows)} aligns={table.aligns} live={liveNow && i >= lines.length} inert={inertNow} />);
       continue;
     }
     const maths = MATH_OPEN.test(line) ? mathBlockAt(lines, i) : undefined;
@@ -697,16 +691,18 @@ export function splitBlocks(text: string): string[] {
 }
 
 /** One top-level block. Memoised on its source, so while a reply streams only the block still growing is parsed again. */
-const Block = memo(function Block({ source, notes, mark, inert }: { source: string; notes: Notes; mark?: MarkWords | undefined; inert?: boolean | undefined }) {
+const Block = memo(function Block({ source, notes, mark, inert, live }: { source: string; notes: Notes; mark?: MarkWords | undefined; inert?: boolean | undefined; live?: boolean | undefined }) {
   notesNow = notes;
   wordsNow = mark;
   inertNow = !!inert;
+  liveNow = !!live;
   try {
     return <>{blocksOf(source.split("\n"))}</>;
   } finally {
     notesNow = NO_NOTES;
     wordsNow = undefined;
     inertNow = false;
+    liveNow = false;
   }
 });
 
@@ -715,7 +711,7 @@ export const Markdown = memo(function Markdown({ text, caret, mark, inert }: { t
   const notes = useMemo(() => notesOf(text), [text]);
   return (
     <div class="md">
-      {parts.map((source, i) => <Block key={i} source={source} notes={source.includes("[^") ? notes : NO_NOTES} mark={mark} inert={inert} />)}
+      {parts.map((source, i) => <Block key={i} source={source} notes={source.includes("[^") ? notes : NO_NOTES} mark={mark} inert={inert} live={caret && i === parts.length - 1} />)}
       {caret && (parts.length ? <span class="caret-wrap"><span class="caret" aria-hidden="true" /></span> : <p class="md-p"><span class="caret" aria-hidden="true" /></p>)}
     </div>
   );
