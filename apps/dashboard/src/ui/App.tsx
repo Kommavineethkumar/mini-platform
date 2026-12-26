@@ -222,7 +222,7 @@ export function App({ store, writer }: { store: Store; writer?: DashWriter }) {
       const words = e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey, going = e.timeStamp - typed < WORDS_MS;
       if (words && (going || e.key.toLowerCase() !== "e")) typed = e.timeStamp;
       if (going) return;
-      if (goByDigit(store, e)) return;
+      if (goByDigit(store, e)) { typed = -Infinity; return; }
       if (!isEditKey(e) || !store.doc.value || store.fixed.value || modal.value || editSignal.value || catalogDrag.value) return;
       e.preventDefault();
       if (store.editing.value) { store.editing.value = false; void store.flush(); } else store.editing.value = true;

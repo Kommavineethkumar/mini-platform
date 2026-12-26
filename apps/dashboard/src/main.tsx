@@ -13,6 +13,7 @@ import { watchCopyCall } from "./ui/copyCall";
 import { isTeamWorkspace } from "@mini/types/workspace";
 import { wirePastedTile } from "./ui/pastedTile";
 import { wirePins } from "./pinState";
+import { INBOX_PREFIX } from "./core/inbox";
 import { PAGES_KEY, pageKey, pageOfKey } from "./core/pages";
 import { watchPointParts } from "./pointParts";
 import { watchStart } from "./startPublisher";
@@ -89,11 +90,14 @@ mini.ready().then(async () => {
 
   wirePins({ view: mini.view, initial: () => mini.intents?.initial() ?? null, onIntent: (fn) => { mini.on("intent", fn); }, onParams: (fn) => { mini.on("params", fn); }, store });
 
+  let inboxTimer: ReturnType<typeof setTimeout> | undefined;
   // Another view of this Dashboard wrote it, or the list of them. The event names the key, never a value; a hidden one reads when it is shown.
   mini.on("storage.changed", (e) => {
     const { appId, key } = e as { appId?: string; key?: string };
     if (appId !== "dev.mini.dashboard" || !key) return;
     const page = pageOfKey(key);
+    // An action left something to do here: with the Dashboard in sight it is done now. Several at once are one look.
+    if (key.startsWith(INBOX_PREFIX)) { clearTimeout(inboxTimer); inboxTimer = setTimeout(() => { if (!store.hidden) void store.pullInbox(); }, 80); return; }
     if (key === PAGES_KEY) void store.pages.heard();
     else if (key === pageKey(store.page.peek())) { if (store.hidden) store.docOwed = true; else void store.adopt(); }
     else if (page) store.pages.heardPage(page);

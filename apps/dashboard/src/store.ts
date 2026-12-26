@@ -305,6 +305,8 @@ export class Store {
     if (this.saveTimer) { clearTimeout(this.saveTimer); this.saveTimer = null; }
     this.dropped = true;
   }
+  /** The person came back before the one they were going to was read: that one does not come any more. */
+  stay(): void { this.turn++; }
   /** What was changed here is in storage, if storage took it. */
   async saved(): Promise<void> { if (this.pending.has(this.slot())) await this.flush(); else await this.saving; }
   /**

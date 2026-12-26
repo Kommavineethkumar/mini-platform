@@ -72,6 +72,10 @@ describe("several dashboards", () => {
     expect([tabs().map((t) => t.textContent), document.activeElement?.textContent]).toEqual([["Overview", "Study", "Home"], "Home"]);
     await key(document.body, "1");
     expect(s.page.value).toBe(MAIN);
+    // Another digit right after is meant too: it is no word being typed.
+    await key(document.body, "3");
+    expect(s.page.value).toBe("home");
+    await key(document.body, "1");
     await key(tabs()[0], "F2");
     expect(modal.value).toEqual({ t: "page", id: MAIN });
     // With a dialog open a digit is only a digit.

@@ -47,6 +47,8 @@ export class Pages {
   /** The tiles on the dashboards that are not on screen, by dashboard; missing while one was not read. */
   private readonly tiles = new Map<string, readonly string[]>();
   private seq = 0;
+  /** Counts what was asked for, so only the last one says which tab is in front. */
+  private going = 0;
   /** This view is deleting one, or bringing one back: it goes where it should by itself. */
   private own = 0;
   /** What this view did to the list, one after the other. */
@@ -114,12 +116,12 @@ export class Pages {
   async go(id: string): Promise<boolean> {
     const page = pageById(this.list.peek(), id);
     if (!page || this.store.fixed.peek()) return false;
-    const was = this.store.page.peek();
+    const was = this.store.page.peek(), n = ++this.going;
     this.front.value = page.id;
-    if (page.id === was && !this.store.dropped) return true;
+    if (page.id === was && !this.store.dropped) { this.store.stay(); return true; }
     const ok = await this.store.showPage(page.id, page.name);
     if (!ok && this.store.dropped) { await this.store.load(); return false; }
-    if (!ok) { if (this.front.peek() === page.id) this.front.value = this.store.page.peek(); return false; }
+    if (!ok) { if (n === this.going) this.front.value = this.store.page.peek(); return false; }
     void this.store.kv.set(FRONT_KEY, { id: page.id }, this.store.docWorkspace).catch(() => { /* the next start opens another one */ });
     return true;
   }

@@ -143,6 +143,15 @@ describe("going between dashboards", () => {
     expect(s.doc.value?.items.map((i) => i.id)).toEqual(["t1", "t2"]);
     s.dispose();
   });
+  it("going and coming back at once ends where the person said last", async () => {
+    const kv = storage(TWO), s = await open(kv);
+    const away = s.pages.go("home"), back = s.pages.go(MAIN);
+    expect(await Promise.all([away, back])).toEqual([false, true]);
+    expect([s.page.value, s.pages.front.value, kv.data.has(FRONT_KEY)]).toEqual([MAIN, MAIN, false]);
+    await Promise.all([s.pages.go("home"), s.pages.go("home")]);
+    expect([s.page.value, s.pages.front.value, kv.data.get(FRONT_KEY)]).toEqual(["home", "home", { id: "home" }]);
+    s.dispose();
+  });
   it("one that cannot be read is not written over", async () => {
     const newer = { v: 2, boards: [] }, kv = storage({ ...TWO, [pageKey("home")]: newer }), s = await open(kv);
     await s.pages.go("home"); s.add({ ref: { t: "builtin", id: "clock" }, size: "s" }); await s.flush(); await s.pages.go(MAIN);
