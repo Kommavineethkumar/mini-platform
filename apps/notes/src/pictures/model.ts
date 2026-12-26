@@ -65,6 +65,31 @@ export function picturesOf(text: string): NotePicture[] {
   return out;
 }
 
+// ---------------------------------------------------------------- drawings
+
+/** What the files of drawings begin with (draw/): it is how a note's text says that a picture was drawn in Notes. */
+const DRAWN = "Drawing";
+/** A drawing is part of Notes also while "Pictures in notes" is off: it is told by its file's name, without reading it. */
+export const isDrawing = (path: string): boolean => /^Drawing(?: - .*| \d+)?$/.test(pictureName(path));
+/** What a drawing's file is called: "Drawing - Floor plan", or "Drawing" for one without a name. */
+export const drawingFileName = (name: string, mark = ""): string => {
+  const own = [...name.replace(/\s+/g, " ").trim()].slice(0, 80).join("").trim();
+  return [own && own !== DRAWN ? `${DRAWN} - ${own}` : DRAWN, mark].filter(Boolean).join(own || !mark ? " " : " - ");
+};
+/** A line's pictures, when all of them are shown: with the switch off, only drawings are. */
+export const shownRow = (line: string, pictures: boolean): NotePicture[] | null => { const row = pictureRow(line); return row && (pictures || row.every((p) => isDrawing(p.path))) ? row : null; };
+
+/** `text` with every link to the picture at `was` naming the one at `path`, with its new label. Null when none does any more. */
+export function swapPicture(text: string, was: string, label: string, path: string): string | null {
+  let any = false, fence = "";
+  const out = text.split("\n").map((line) => {
+    const mark = line.match(/^\s*(`{3,}|~{3,})(.*)$/);
+    if (mark?.[1] && (!fence || (mark[1][0] === fence[0] && mark[1].length >= fence.length && !mark[2]?.trim()))) { fence = fence ? "" : mark[1]; return line; }
+    return fence ? line : line.replace(ONE, (whole, _label, url) => { if (picturePath(url) !== was) return whole; any = true; return pictureLink(label, path); });
+  }).join("\n");
+  return any ? out : null;
+}
+
 // ---------------------------------------------------------------- a new picture
 
 export type PictureType = "image/png" | "image/jpeg" | "image/webp" | "image/gif";
