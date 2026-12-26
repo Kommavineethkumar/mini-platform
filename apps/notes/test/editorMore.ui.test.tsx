@@ -60,7 +60,7 @@ describe("the note editor's More menu", () => {
     expect(rows().length).toBeLessThanOrEqual(10);
     // Nothing went away: the rest opens in place.
     await act(async () => { must(row("More…")).click(); });
-    for (const name of ["Change kind…", "Copy as Markdown", "Agents can only read", "Export as Markdown", "Import notes…"]) expect(row(name)).toBeDefined();
+    for (const name of ["Present as slides", "Change kind…", "Copy as Markdown", "Agents can only read", "Export as Markdown", "Import notes…"]) expect(row(name)).toBeDefined();
   });
 
   it("Keyboard shortcuts lists the keys that move a line, finds them by other words, and gives the keyboard back", async () => {

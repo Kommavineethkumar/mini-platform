@@ -2,7 +2,7 @@
 // sheet lists these rows, so what the sheet says is what the keys do. docs/apps/creative.md lists the same keys; a test
 // holds the two together.
 
-import { formatShortcut } from "@mini/kit";
+import { formatShortcut, keyNow } from "@mini/kit";
 
 /** The single keys Creative listens for. Letters are compared in lower case. */
 export const KEYS = {
@@ -18,6 +18,9 @@ export const KEYS = {
   bring: "b",
   /** On the list, outside a field: the title of a new session. */
   create: "n",
+  /** On a session of the list. */
+  pinRow: "p",
+  archiveRow: "a",
   /** On the list, outside a field: Decisions and actions, from all its sessions (Library.tsx). */
   library: "d",
   /** On a card. */
@@ -54,7 +57,7 @@ export const PICK_ALL_KEYS = "Mod+A";
 export const UNDO_KEYS = "Mod+Z";
 
 /** A key as this keyboard prints it, for the sheet: "Mod+C" is "⌘C" on a Mac and "Ctrl+C" elsewhere, "Alt+Up" "⌥↑" there. */
-export const keyLabel = (key: string): string => (/^(Mod|Alt)\+/.test(key) ? formatShortcut(key) : key);
+export const keyLabel = (key: string): string => (/^(Mod|Alt)\+/.test(key) ? formatShortcut(key) : keyNow(key));
 
 export interface Shortcut {
   /** The keys as they are written on the screen ("Shift+Enter", "V"). Two or more are alternatives. */
@@ -143,6 +146,8 @@ export const HOME_SHORTCUTS: readonly ShortcutGroup[] = [
       { keys: [KEYS.find], what: "Go to Search sessions, when it shows" },
       { keys: [shown(KEYS.library)], what: "Open Decisions and actions, from all your sessions" },
       { keys: ["F2"], what: "Rename the session, on its row", writes: true },
+      { keys: [shown(KEYS.pinRow)], what: "Pin the session or unpin it, on its row; only you see your pins" },
+      { keys: [shown(KEYS.archiveRow)], what: "Archive a session that is over, or bring it back, on its row", writes: true },
       { keys: [UNDO_KEYS], what: "Undo the latest step, while its notice shows", writes: true },
       { keys: ["Escape"], what: "Clear the search" },
       { keys: ["Arrow keys"], what: "Choose another kind of session" },
