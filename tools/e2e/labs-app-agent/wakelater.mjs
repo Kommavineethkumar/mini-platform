@@ -56,7 +56,8 @@ export default async function wakelater(t) {
     await openAgent();
     const show = agent.getByRole("button", { name: "Show chats", exact: true });
     if (await show.isVisible().catch(() => false)) await show.click();
-    await agent.getByRole("button", { name: "New bot" }).first().click();
+    await agent.getByRole("button", { name: "More ways to start" }).click();
+    await agent.getByRole("menuitem", { name: "New bot" }).click();
     const next = agent.getByRole("button", { name: "Next", exact: true });
     await next.click();
     await agent.getByLabel("Bot name").fill("Waker");
