@@ -106,6 +106,7 @@ fn create_list_secret_reveal_update_delete() {
             assert!(
                 [
                     "id",
+                    "passwordChangedAt",
                     "kind",
                     "name",
                     "site",
