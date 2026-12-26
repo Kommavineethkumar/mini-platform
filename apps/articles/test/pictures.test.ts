@@ -46,6 +46,17 @@ describe("loading a picture", () => {
     expect(s.fetch).toHaveBeenCalledTimes(14);
   });
 
+  it("draws a small one for a small place, and uses one that is here at full size already", async () => {
+    const { s } = studio();
+    const p = makePictures(s);
+    expect(await p.loadPicture(at(1), 720)).toMatchObject({ w: 720, h: 360 });
+    expect(await p.loadPicture(at(1), 720)).toMatchObject({ w: 720 });
+    expect(s.fetch).toHaveBeenCalledTimes(1);
+    expect(await p.loadPicture(at(1))).toMatchObject({ w: 1400 });
+    expect(await p.loadPicture(at(1), 720)).toMatchObject({ w: 1400 });
+    expect(s.fetch).toHaveBeenCalledTimes(2);
+  });
+
   it("drops counters, and does not ask for one twice", async () => {
     const { s } = studio({ w: 1, h: 1 });
     const p = makePictures(s);

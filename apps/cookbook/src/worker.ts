@@ -23,6 +23,7 @@ import { type GroupId, GROUPS, groupName, isGroup } from "./food";
 import { addPart, imports, PART_MAX, takeBackImport } from "./importRun";
 import { dinnerDates, everyDay } from "./forSchedule";
 import { dishPages, keptAbout, keptList } from "./kept";
+import { inMeasures, isMeasures, type Measures } from "./measures";
 import { type EaterValue, eaterProblem, EATERS, namedIn, namedText, readEaters, readFoods, WORDS_MAX, wordsIn } from "./notEaten";
 import { readWhole } from "./paste";
 import { type CookNow, cookNow, enough, isHome, maybeHome, PANTRY_MAX, stock, type Thing, type ThingOut, thingOut, thingsOut, useText } from "./pantry";
@@ -53,7 +54,7 @@ export interface ListOut { groups: GroupOut[]; left: number; ticked: number; tex
 
 export type Actions = {
   "cookbook.dishes.search.v1": { input: { query?: string; tag?: string; limit?: number }; output: { dishes: Omit<DishRow, "page">[]; count: number; more: number; total: number; tags: { name: string; count: number }[] } };
-  "cookbook.dish.get.v1": { input: Which & { servings?: number }; output: { dish: DishOut } };
+  "cookbook.dish.get.v1": { input: Which & { servings?: number; measures?: Measures }; output: { dish: DishOut } };
   "cookbook.dish.add.v1": { input: DishInput & { text?: string }; output: Said & { dish: DishOut } };
   "cookbook.dish.update.v1": { input: DishInput & { id: string }; output: Said & { dish: DishOut } };
   "cookbook.dish.delete.v1": { input: Which; output: Said & { id: string } };
@@ -290,7 +291,8 @@ export default defineWorker<Actions>({
 
   async "cookbook.dish.get.v1"(input, ctx) {
     const servings = servingsOf(input?.servings);
-    return { dish: dishOut(await dishOnly(ctx, input), servings) };
+    if (input?.measures !== undefined && !isMeasures(input.measures)) throw refuse("measures must be metric or us.");
+    return { dish: inMeasures(dishOut(await dishOnly(ctx, input), servings), input?.measures ?? null) };
   },
 
   async "cookbook.dish.add.v1"(input, ctx) {
