@@ -4,12 +4,14 @@
 // nothing is kept yet; the drop itself is the sidebar's (dnd.ts).
 import { Button, IconButton, MenuItem, MenuSep, Popover, formatShortcut } from "@mini/kit";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useMoreRows } from "../pages/common/hooks";
 import { KEPT_SHOWN, LINE_MAX, type KeptRow } from "../state/homeKept";
 import { keepable, keptOnHome, moveOnHome, openHomeKept, takeOffHome, writeLine } from "../state/homeKeptStore";
 import { heldTitle } from "../state/homeProject";
 import { homeWidgets } from "../state/homeWidgetsStore";
 import { appName } from "../state/sidebar";
 import type { SbEntry } from "../state/sidebarModel";
+import { useHomeRows } from "./homeMoves";
 import { HomeSection, menuAt } from "./HomeSection";
 import { HomeWidgets } from "./HomeWidgets";
 import { sidebarCommand } from "./sidebar/commands";
@@ -85,6 +87,9 @@ export function HomeKept() {
     refocus.current = null;
     [...(box.current?.querySelectorAll<HTMLElement>("[data-kept]") ?? [])].find((li) => li.dataset.kept === key)?.querySelector<HTMLElement>(".home-row")?.focus();
   });
+  // A row goes to its new place, and one taken off fades; which rows there are is told whole, so "Show more" is no change of theirs.
+  useHomeRows("kept", rows.map((r) => r.key));
+  useMoreRows(box, all, KEPT_SHOWN);
   if (!rows.length && !cards.length) return null;
   const more = rows.length - KEPT_SHOWN, on = menu && rows.findIndex((r) => r.key === menu.key), r = on === null ? undefined : rows[on];
   const move = (row: KeptRow, dir: -1 | 1) => {
@@ -99,7 +104,7 @@ export function HomeKept() {
         : more > 0 && <Button size="sm" kind="ghost" expanded={all} onClick={() => setAll(!all)}>{all ? "Show fewer" : `Show ${more} more`}</Button>}>
         {rows.length > 0 && <ul ref={box} class="home-list">
           {(all ? rows : rows.slice(0, KEPT_SHOWN)).map((row) => (
-            <li key={row.key} class="hk-row" data-kept={row.key} data-rest-scope="">
+            <li key={row.key} class="hk-row" data-kept={row.key} data-flip-key={row.key} data-rest-scope="">
               {writing === row.key ? <LineField r={row} onDone={(byKey) => { if (byKey) refocus.current = row.key; setWriting(null); }} /> : (
                 <>
                   <button type="button" class="home-row" title={heldTitle(row)} aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown" onClick={() => open(row)} {...menuAt((x, y) => setMenu({ key: row.key, x, y }))}

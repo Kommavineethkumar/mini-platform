@@ -489,7 +489,7 @@ function QuestionReview({ r, close }: { r: ApprovalRequest; close: () => void })
   };
   const hasPage = getPages().some((p) => p.id === "requests");
   return (
-    <Dialog title="Question" sub={`Asked by ${actorName(r.actor)}`} label="Answer the question" width={520} onClose={close}
+    <Dialog title="Question" sub={`Asked by ${actorName(r.actor)}`} label="Answer the question" width={520} still onClose={close}
       footer={<>
         {hasPage && <Button kind="ghost" size="sm" onClick={() => { close(); navigate(`requests/${r.id}`); }}>All requests</Button>}
         <span style={{ flex: 1 }} />
@@ -669,7 +669,7 @@ function ActionReview({ r, close }: { r: ApprovalRequest; close: () => void }) {
   const raw = r.detail && (typeof r.detail === "string" ? linesMasked(r.detail) : JSON.stringify(detailMasked(redactSecrets(r.detail)), null, 2));
   const hasPage = getPages().some((p) => p.id === "requests");
   return (
-    <Dialog title={card.title} sub={`${kindLabel(card, r.action)} · asked by ${actorName(r.actor)}`} label={`Review: ${card.title}`} width={600} onClose={close} class={phone ? "ac-phone-sheet" : undefined}
+    <Dialog title={card.title} sub={`${kindLabel(card, r.action)} · asked by ${actorName(r.actor)}`} label={`Review: ${card.title}`} width={600} still onClose={close} class={phone ? "ac-phone-sheet" : undefined}
       footer={<>
         {hasPage && <Button kind="ghost" size="sm" onClick={() => { close(); navigate("requests"); }}>All requests</Button>}
         <span style={{ flex: 1 }} />

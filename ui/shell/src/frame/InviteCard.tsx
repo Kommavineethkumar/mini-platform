@@ -10,6 +10,7 @@ import { placeName } from "../state/starters";
 import { alone } from "../state/teamSize";
 import { keepHomeFocus } from "./NextThingCard";
 import { useHomeTaps } from "./useHomeTaps";
+import { useHomeCard } from "./homeMoves";
 import "./nextThing.css";
 
 const came = (ev: MiniEvent): void => { const e = ev as unknown as Record<string, unknown>; if (ev.type === "portal.event" && typeof e.action === "string" && e.action.startsWith("invite.")) void lookInvites(); };
@@ -19,9 +20,10 @@ export function InviteCard({ quiet }: { quiet: boolean }) {
   const place = teamPlace(), can = canInvite.value, by = alone.value, scope = inviteOffer.value;
   useHomeTaps(place, came);
   useEffect(() => { void lookInvites(); }, [place, can, by]);
+  useHomeCard("invite", scope?.key, quiet);
   if (!scope || quiet) return null;
   return (
-    <section class="next-thing invite-offer" aria-labelledby="invite-title" aria-describedby="invite-because">
+    <section class="next-thing invite-offer" data-home-card="invite" aria-labelledby="invite-title" aria-describedby="invite-because">
       <h2 class="next-thing-title" id="invite-title">You are the only one in {placeName(scope)}</h2>
       <p class="next-thing-because" id="invite-because">Invite the people you work with, and you see each other’s changes, comments and tasks here.</p>
       <div class="next-thing-acts">
