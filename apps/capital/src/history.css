@@ -11,6 +11,7 @@
 .ch-hist-summary strong { color: var(--ink); font-weight: var(--fw-semibold); }
 .ch-hist-found { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-3); margin: 0; color: var(--muted); font-size: var(--fs-sm); }
 .ch-hist-hit { background: color-mix(in srgb, var(--accent) 24%, transparent); color: inherit; border-radius: var(--r-2xs); }
+.ch-hist-all { display: flex; justify-content: flex-end; margin: var(--sp-2) 0 var(--sp-1); font-size: var(--fs-meta); }
 /* The days are parts of one list, not cards of their own. */
 section.ch-hist-group { margin: 0; padding: var(--sp-2) 0; border-radius: 0; border-top: 1px solid var(--hair-0); background: none; box-shadow: none; }
 .ch-hist-group > .ch-hist-day { margin: 0; align-items: center; min-height: var(--hit-sm); color: var(--ink); }
