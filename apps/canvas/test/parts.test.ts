@@ -136,6 +136,18 @@ describe("following the original", () => {
     expect(changesOf(l, COPY)).toEqual([]);
     expect(syncOps(l, COPY, part.drawing)).toEqual([]);
   });
+  it("text styles and shape styles can be a copy's own too; how a line is drawn follows", () => {
+    let { l } = placed();
+    const mine = inCopy(l, TITLE), line = inCopy(l, LINE), g = guardCopies(l, [{ op: "update", id: mine, patch: { textAlign: "left", corners: "round" } }, { op: "update", id: line, patch: { weight: "thick", stroke: "ok" } as Partial<Shape> }]);
+    expect(g.held).toBe(1);
+    l = run(l, [...g.ops, { op: "update", id: TITLE, patch: { shadow: true, textAlign: "right" } }, { op: "update", id: LINE, patch: { dash: "dotted" } as Partial<Shape> }]);
+    const d = partFrom(l).drawing;
+    l = run(l, syncOps(l, COPY, d));
+    expect(s(l, mine)).toMatchObject({ textAlign: "left", corners: "round", shadow: true });
+    expect(l.doc.get(line)).toMatchObject({ dash: "dotted", stroke: "ok" });
+    expect(changesOf(l, COPY).find((c) => c.id === mine)?.what).toEqual(["style", "outline"]);
+    expect(syncOps(l, COPY, d)).toEqual([]);
+  });
   it("two devices that follow at once write the same shapes", () => {
     const { l } = placed(), next = run(l, [{ op: "create", id: id(9), shape: box({ parent: { id: FRAME, pos: "d" } }) }]), d = partFrom(next).drawing;
     expect(syncOps(next, COPY, d)).toEqual(syncOps(new Layout(new Map(next.doc)), COPY, d));

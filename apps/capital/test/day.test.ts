@@ -106,8 +106,8 @@ describe("what is known about an hour", () => {
     }, now)).toBe("Focus: Launch plan, 45 min. Meeting: Design review. In Done, changed in this hour: Write the launch post.");
   });
   it("counts a block started for this hour that ran over it, and not one that belongs to another hour", () => {
-    const digests = [block("Launch plan", "11:03", 60, { linkedHourId: "h1" }), block("Other", "10:20", 20, { linkedHourId: "h0" }), block("Later", "11:10", 5), block("Before", "10:00", 25)];
-    expect(hourSuggestion(h, { ...none, focus: { digests } }, now)).toBe("Focus: Launch plan, 60 min.");
+    const digests = [block("Launch plan", "11:03", 60, { linkedHourId: "h1" }), block("The figures for it", "11:03", 20, { linkedHourId: "h1" }), block("Other", "10:20", 20, { linkedHourId: "h0" }), block("Later", "11:10", 5), block("Before", "10:00", 25)];
+    expect(hourSuggestion(h, { ...none, focus: { digests } }, now)).toBe("Focus: The figures for it, 20 min.");
   });
   it("adds up blocks with one title and leaves out minutes Focus did not count", () => {
     expect(hourSuggestion(h, { ...none, focus: { digests: [block("Plan", "10:25", 25), block("Plan", "10:50", 20), block("Post.", "10:55", 0)] } }, now)).toBe("Focus: Plan, 45 min; Post.");

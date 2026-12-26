@@ -80,26 +80,82 @@ body { color: var(--ink); }
 .cook { display: grid; gap: var(--sp-4); }
 .cook-side { display: grid; gap: var(--sp-2); min-width: 0; }
 .cook .mini-disc { margin-inline: calc(-1 * var(--sp-2)); }
+.cook-needs .serves { padding-block: var(--sp-1) var(--sp-3); }
 .ticks li:not(.ingredient-head) { border-top: var(--bw) solid var(--hair-0); }
 .ticks li:first-child { border-top: 0; }
 .ticks .mini-check { padding-block: var(--sp-2); }
 .cook-needs .words { font-size: var(--fs-lg); line-height: var(--lh-tight); }
 .cook-needs li[data-ticked] .words { color: var(--muted); text-decoration: line-through; }
+/* What the step in front needs, in the whole list: weight and a line at its start, so not only a colour. */
+.cook-needs li[data-now] { position: relative; }
+.cook-needs li[data-now]::before { content: ""; position: absolute; inset-block: var(--sp-1); inset-inline-start: calc(-1 * var(--sp-2)); width: 3px; border-radius: var(--r-2xs); background: var(--accent); }
+.cook-needs li[data-now]:not([data-ticked]) .words { font-weight: var(--fw-semibold); }
 .cook-steps { display: flex; flex-direction: column; gap: var(--sp-4); min-width: 0; }
 .cook-choice { display: flex; }
-.cook-one { scroll-margin-block: var(--sp-4) 96px; display: grid; gap: var(--sp-2); }
-/* The step and its timers: "Next step" stays where it is, also when a step has none. */
+/* Every step starts at the same height: the one line of how far they are never moves. */
+.cook-far { display: flex; align-items: center; gap: var(--sp-3); }
+.cook-far p { flex: none; font-size: var(--fs-sm); }
+.marks { flex: 1; display: flex; gap: var(--sp-1); min-width: 0; height: 4px; border-radius: var(--r-2xs); overflow: hidden; }
+.marks i { flex: 1; border-radius: var(--r-2xs); background: var(--hair); transition: background-color var(--dur-slow) var(--ease); }
+.marks i[data-on] { background: var(--accent); }
+.cook-one { scroll-margin-block: 72px 200px; display: grid; gap: var(--sp-2); }
+/* The step and what goes with it: "Next step" stays where it is, also when a step has none. */
 .cook-now { display: grid; align-content: start; gap: var(--sp-5); min-height: calc(150px * var(--text-scale)); }
 .cook-text { font-size: calc(var(--fs-head) * 1.35); line-height: var(--lh); font-weight: var(--fw-medium); letter-spacing: var(--track-title); text-wrap: pretty; }
+.cook-next { display: flex; gap: var(--sp-15); min-width: 0; font-size: var(--fs-body); }
+.cook-next > span:first-child { flex: none; font-weight: var(--fw-semibold); }
+.cook-next .words { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .cook-all { list-style: none; counter-reset: step; display: grid; gap: var(--sp-5); font-size: var(--fs-head); line-height: var(--lh); }
-.cook-all li { counter-increment: step; display: grid; grid-template-columns: calc(32px * var(--text-scale)) minmax(0, 1fr); }
-.cook-all li:not(:only-child)::before { content: counter(step); color: var(--muted); font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; }
-.cook-all li:only-child { display: block; }
+.cook-all > li { counter-increment: step; display: grid; grid-template-columns: calc(32px * var(--text-scale)) minmax(0, 1fr); }
+.cook-all > li:not(:only-child)::before { content: counter(step); color: var(--muted); font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; }
+.cook-all > li:only-child { display: block; }
 .cook-step { display: grid; gap: var(--sp-2); }
+/* What goes in now. The amount is what the eye looks for from across the kitchen. */
+.needs { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, calc(148px * var(--text-scale))), 1fr)); gap: var(--sp-2); }
+.needs li { display: flex; flex-direction: column; gap: var(--sp-05); min-width: 0; padding: var(--sp-25) var(--sp-3); border: var(--bw) solid var(--hair-0); border-radius: var(--r-lg); background: var(--raised); box-shadow: var(--card-shadow); line-height: var(--lh-tight); transition: opacity var(--dur-fast) var(--ease); }
+.needs strong { font-size: var(--fs-head); font-weight: var(--fw-semibold); }
+.needs .need-item { font-size: var(--fs-title); font-weight: var(--fw-medium); }
+.needs li:not(:has(strong)) { justify-content: center; }
+.need-note { color: var(--muted); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+:is(.needs, .needs-line) li[data-ticked] :is(strong, .need-item) { color: var(--muted); text-decoration: line-through; }
+.needs-line { display: flex; flex-wrap: wrap; gap: var(--sp-05) var(--sp-3); color: var(--ink2); font-size: var(--fs-body); }
+.needs-line .need-item { font-size: inherit; font-weight: var(--fw-regular); }
 .step-timers { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); font-size: var(--fs-body); }
-.cook-nav { position: sticky; bottom: 0; display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-2); padding-block: var(--sp-3) calc(var(--sp-3) + var(--bottom-inset)); background: var(--ground); }
+.often { display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--sp-2); }
+.often .btn { justify-content: center; padding-inline: var(--sp-1); }
+/* The timers and the buttons for the steps stay at the bottom, above what scrolls. */
+.cook-foot { position: sticky; bottom: 0; display: grid; gap: var(--sp-2); padding-block: var(--sp-3) calc(var(--sp-3) + var(--bottom-inset)); background: var(--ground); }
+.cook-nav { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-2); }
 .cook-nav[data-one] { grid-template-columns: 1fr; }
 .cook-nav .btn { min-height: 48px; font-size: var(--fs-title); }
+.stove { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); }
+
+/* The timers that run. In a narrow pane they stand in one row that is scrolled sideways, so they never push the step away. */
+.timer-bar { display: grid; gap: var(--sp-1); min-width: 0; }
+.timer-bar ul { display: flex; gap: var(--sp-2); margin: calc(-1 * var(--sp-1)); padding: var(--sp-1); overflow-x: auto; scrollbar-width: none; scroll-snap-type: x proximity; }
+.timer-bar li { flex: 0 0 auto; display: flex; align-items: center; gap: var(--sp-1); max-width: 100%; padding: var(--sp-1); padding-inline-end: var(--sp-2); border: var(--bw) solid var(--hair-0); border-radius: var(--r-lg); background: var(--raised); box-shadow: var(--card-shadow); scroll-snap-align: start; }
+.timer-bar li:only-child { flex: 1 1 auto; }
+.timer-main { flex: 1 1 auto; display: flex; align-items: center; gap: var(--sp-2); min-width: 0; min-height: 44px; padding: var(--sp-05) var(--sp-2); border: 0; border-radius: var(--r-md); background: transparent; color: var(--ink); font: inherit; text-align: start; transition: background-color var(--dur-fast) var(--ease); }
+.timer-main:hover { background: var(--hover); }
+.timer-main:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.ring { flex: none; width: 32px; height: 32px; fill: none; stroke-width: 4; stroke-linecap: round; }
+.ring circle:first-child { stroke: var(--hair); }
+.ring circle:last-child { stroke: var(--accent); transition: stroke-dashoffset var(--dur-slow) linear; }
+.timer-text { display: grid; min-width: 0; line-height: var(--lh-tight); }
+.timer-left { font-size: var(--fs-head); font-weight: var(--fw-semibold); white-space: nowrap; }
+.timer-name { max-width: 22ch; overflow: hidden; color: var(--muted); font-size: var(--fs-sm); text-overflow: ellipsis; white-space: nowrap; }
+.timer-acts { flex: none; display: flex; align-items: center; gap: var(--sp-1); }
+.timer-bar li[data-paused] .ring circle:last-child { stroke: var(--muted); }
+.timer-bar li[data-up] { border-color: var(--warn); background: color-mix(in srgb, var(--warn) 12%, var(--raised)); }
+.timer-bar li[data-up] .ring circle:first-child { stroke: var(--warn); }
+
+/* What is on the stove, above the lists. */
+.cooking-now { display: grid; gap: var(--sp-2); }
+.cooking-now li { display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-25) var(--sp-3); border: var(--bw) solid var(--hair-0); border-radius: var(--r-lg); background: color-mix(in srgb, var(--accent) 9%, var(--raised)); box-shadow: var(--card-shadow); }
+.cooking-now li[data-up] { border-color: var(--warn); }
+.cooking-text { flex: 1; display: grid; min-width: 0; line-height: var(--lh-tight); }
+.cooking-text strong { overflow: hidden; font-size: var(--fs-title); font-weight: var(--fw-semibold); text-overflow: ellipsis; white-space: nowrap; }
+.cooking-text .muted { font-size: var(--fs-sm); }
 
 /* ---------------------------------------------------------------- writing one down */
 .form, .fields { display: flex; flex-direction: column; gap: var(--sp-4); }
@@ -194,8 +250,46 @@ body { color: var(--ink); }
 /* What a thing is for fades in once the things under it have made room (useListMotion). */
 .item-more { animation: mini-fade var(--dur-enter) var(--ease) var(--dur-fast) backwards; }
 
+/* ---------------------------------------------------------------- at home */
+.maybe, .cook-now { display: grid; gap: var(--sp-2); justify-items: start; }
+.cook-now > :is(ul, .mini-empty-panel) { width: 100%; }
+.cookbook :is(.maybe, .cook-now, .always) .mini-home-label { padding-inline: 0; }
+.things > section { break-inside: avoid; padding-bottom: var(--sp-5); }
+.things:empty { display: none; }
+.things-head { display: flex; align-items: center; gap: var(--sp-2); padding-bottom: var(--sp-2); }
+.cookbook .things-head { font-size: var(--fs-body); }
+.thing { display: flex; align-items: center; gap: var(--sp-1); min-height: 48px; padding: var(--sp-15) var(--sp-2) var(--sp-15) var(--sp-3); }
+.thing-text { flex: 1; display: grid; min-width: 0; line-height: var(--lh-tight); }
+.thing-name { font-size: var(--fs-title); font-weight: var(--fw-medium); }
+.thing-note { color: var(--muted); font-size: var(--fs-sm); }
+.thing[data-soon] .thing-note { color: var(--warn-ink); font-weight: var(--fw-medium); }
+.always { display: flex; align-items: center; gap: var(--sp-3); margin-top: calc(-1 * var(--sp-2)); padding-top: var(--sp-4); border-top: var(--bw) solid var(--hair-0); }
+.always-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.use-by { display: flex; align-items: flex-end; gap: var(--sp-1); }
+.use-by > :first-child { flex: 1; min-width: 0; }
+
+/* ---------------------------------------------------------------- what was cooked */
+.made { display: grid; gap: var(--sp-2); }
+.made .mini-disc { margin-inline: calc(-1 * var(--sp-2)); }
+.how { display: grid; gap: var(--sp-2); }
+.made-ask { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2) var(--sp-4); padding: var(--sp-3); border-radius: var(--r-lg); background: color-mix(in srgb, var(--accent) 9%, var(--raised)); }
+.made-days li { display: flex; align-items: center; gap: var(--sp-2); min-height: var(--row); padding-block: var(--sp-1); }
+.made-text { flex: 1; display: grid; min-width: 0; line-height: var(--lh-tight); }
+.often-made { display: grid; gap: var(--sp-2); }
+.cookbook .often-made .mini-home-label { padding-inline: 0; }
+.often-tiles { display: grid; gap: var(--sp-2); }
+.often-tile { display: grid; grid-template-columns: auto minmax(0, 1fr); align-content: center; gap: 0 var(--sp-3); min-width: 0; padding: var(--sp-3); border: var(--bw) solid var(--hair-0); border-radius: var(--r-lg); background: var(--raised); box-shadow: var(--card-shadow); color: var(--ink); font: inherit; text-align: start; transition: background-color var(--dur-fast) var(--ease); }
+.often-tile:hover { background: var(--hover); }
+.often-tile:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.often-tile .mini-kind { grid-row: span 2; }
+.often-name { align-self: end; font-size: var(--fs-title); font-weight: var(--fw-semibold); line-height: var(--lh-tight); }
+
 @container (min-width: 420px) { .wide { display: inline; } }
 @container (min-width: 560px) {
+  .often-tiles { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+  .often-tile { grid-template-columns: minmax(0, 1fr); align-content: start; gap: var(--sp-1); }
+  .often-tile .mini-kind { grid-row: auto; margin-bottom: var(--sp-1); }
+  .things { columns: 2; column-gap: var(--sp-4); }
   .dish { grid-template-columns: minmax(200px, 4fr) minmax(0, 7fr); gap: var(--sp-8); }
   .day { grid-template-columns: calc(170px * var(--text-scale)) minmax(0, 1fr); }
   .day h2 { flex-direction: column; gap: 0; padding-top: var(--sp-15); }
@@ -205,7 +299,7 @@ body { color: var(--ink); }
   .column:has(.cook-nav) { min-height: 100%; }
   .column:has(.cook-nav) > .panel, .panel > .cook:has(.cook-nav) { display: flex; flex: 1; flex-direction: column; }
   .cook-steps:has(.cook-nav) { flex: 1; }
-  .cook-nav { margin-top: auto; }
+  .cook-foot { margin-top: auto; }
 }
 /* With room, the ingredients stay in sight beside the step. */
 @media (min-width: 860px) {
@@ -214,4 +308,11 @@ body { color: var(--ink); }
   .cook-now { min-height: calc(260px * var(--text-scale)); }
   .cook-text { font-size: calc(var(--fs-head) * 1.6); }
 }
-@media (forced-colors: active) { .meal-main:focus-visible { outline-color: Highlight; } }
+/* Filling the screen is for reading from the other side of the kitchen. */
+:root:fullscreen .column:has(.cook) { max-width: 1240px; }
+:root:fullscreen .cook-steps:has(.cook-one) { min-height: calc(100 * var(--dvh) - 110px); }
+:root:fullscreen .cook-foot { margin-top: auto; }
+:root:fullscreen .cook-text { font-size: calc(var(--fs-head) * 2.1); }
+:root:fullscreen .needs strong { font-size: calc(var(--fs-head) * 1.35); }
+:root:fullscreen .needs .need-item { font-size: var(--fs-head); }
+@media (forced-colors: active) { :is(.meal-main, .timer-main, .often-tile):focus-visible { outline-color: Highlight; } .marks i[data-on], .cook-needs li[data-now]::before { background: Highlight; } }
