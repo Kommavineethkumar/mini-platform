@@ -1,6 +1,7 @@
 // "Find and replace in a note" (labs): drawing the matches. A text box cannot mark its own words, so a copy of its text, set
 // in the same type and scrolled with it, lies behind it with only the marks showing. The preview is marked where it stands.
 // Nothing here changes the note's own elements.
+import { openAround } from "../rich/open";
 import { differs, type Match } from "./matches";
 
 /** One kind of mark: the names its two strengths are painted under, and a class of its own for the copy behind the box. */
@@ -153,7 +154,9 @@ export function readPage(preview: HTMLElement): PageText {
     text: text.replace(/\u00a0/g, " "), rangeOf,
     draw: (matches, index, ink = FIND) => { paint(matches, index, rangeOf, ink); },
     show: (m) => {
-      const r = rangeOf(m)?.getClientRects?.()[0], box = preview.getBoundingClientRect();
+      const range = rangeOf(m);
+      openAround(range?.startContainer ?? null);
+      const r = range?.getClientRects?.()[0], box = preview.getBoundingClientRect();
       if (r) bringIn(preview, r.top - box.top, r.bottom - box.top);
     },
   };
