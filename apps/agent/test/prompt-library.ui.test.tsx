@@ -4,6 +4,7 @@ import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { Chat } from "../src/ui/Chat";
+import { filterCommands, paletteCommands } from "../src/ui/CommandPalette";
 import { button, chatView, labelled, must, press, type } from "./chatView";
 
 let root: HTMLElement;
@@ -85,4 +86,13 @@ it("brings in a file once, and says what was wrong with a bad one", async () => 
   await expect(v.c.prompts.bring([file])).resolves.toMatchObject({ added: 2, known: 0 });
   await expect(v.c.prompts.bring([file])).resolves.toMatchObject({ added: 0, known: 2 });
   await expect(v.c.prompts.bring([new File(["{"], "bad.json")])).rejects.toThrow("bad.json is not a file of prompts");
+});
+
+it("lists many prompts in ⌘K only once something is typed, so they push nothing out of it", async () => {
+  const v = await start();
+  for (let i = 1; i <= 8; i++) await act(async () => { await v.c.prompts.save({ title: `Number ${i}`, words: `Say ${i}`, folder: "", blanks: [] }); });
+  const all = paletteCommands(v.c, v.c.state), prompts = (q: string) => filterCommands(all, q).filter((x) => /^Saved prompt: |^Prompt: /.test(x.label));
+  expect(prompts("")).toHaveLength(6);
+  expect(prompts("number")).toHaveLength(8);
+  expect(prompts("plan my day").length).toBeGreaterThan(0);
 });

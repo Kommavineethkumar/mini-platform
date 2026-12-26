@@ -22,7 +22,7 @@ export const PROMPT_STARTERS: readonly PromptStarter[] = [
   starter("notes-to-actions", "Turn meeting notes into actions", "Work",
     "Read {{Note}} and list what was agreed.\n\nFor each action give who does it, what, and by when. Put what is still open under its own heading, and say where a name or a day is missing. Do not make anything up.",
     [{ name: "Note", kind: "note" }]),
-  starter("weekly-update", "Write my weekly update", "Work",
+  starter("my-week", "Write my weekly update", "Work",
     "Write my update for the week ending {{Week ending}}, for {{Who reads it}}.\n\nWhat I worked on:\n{{What you worked on}}\n\nStart with the one thing they should know. Then done, next, and where I need help. At most {{Length}}.",
     [{ name: "Week ending", kind: "date", start: "today" }, { name: "Who reads it", kind: "text", start: "my team" }, { name: "What you worked on", kind: "long" }, { name: "Length", kind: "choice", options: ["100 words", "200 words", "one page"], start: "100 words" }]),
   starter("break-down-a-task", "Break a task into steps", "Planning",

@@ -4,7 +4,7 @@ import { openFindInChat } from "./FindInChat";
 import { Icon, IconButton, Kbd, useFocusScope } from "@mini/kit";
 import { BotFaceOf } from "./BotFace";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { ownPrompts } from "../core/promptLibrary";
+import { ownPrompts, SLASH_FIRST } from "../core/promptLibrary";
 import { BUILTIN_TEMPLATES } from "../core/templates";
 import { sourceLabel, usable } from "../core/skills";
 import { SAVE_AS_SKILL } from "./MessageMenu";
@@ -32,6 +32,8 @@ export interface PaletteCommand {
   icon: string;
   sub?: string;
   keys?: string;
+  /** Listed once something is typed: one of many, which would push the rest out of the list that shows at first. */
+  searched?: true;
   /** Extra words the filter matches. */
   words?: string;
   /** The bot this command opens: its row shows that bot's avatar in place of the icon. */
@@ -219,12 +221,13 @@ export function paletteCommands(c: Controller, s: UiState, o: { onTasks?: () => 
   if (c.hooks) out.push({ id: "hooks.open", label: "Your rules…", group: "Workspace", icon: "shield", sub: "What the agent keeps to in every chat", words: `automatic checks ask before deleting sending hooks house rules never always guard safety log automation ${READY_HOOKS.map((h) => h.words).join(" ")}`, run: () => c.hooks.open() });
   if (conv && !conv.bot && conv.lastRunId && !s.session.running && s.models.length > 1 && typeof c.openModelCheck === "function") out.push({ id: "model.move", label: "Move to another model…", group: "Models", icon: "columns", sub: "Try your last messages on it first", words: "compare check migrate switch upgrade test", run: () => c.openModelCheck() });
   const seen = new Set<string>();
+  let kept = 0;
   for (const t of [...(s.templates ?? []), ...BUILTIN_TEMPLATES]) {
     if (seen.has(t.name)) continue;
     seen.add(t.name);
     if (t.saved) {
       const p = ownPrompts([t])[0]!;
-      out.push({ id: `tpl.${t.name}`, label: `Saved prompt: ${t.title ?? t.description}`, group: "Saved prompts", icon: "pin", ...(p.folder ? { sub: p.folder } : {}), words: `reuse template ${t.description}`, run: () => c.prompts.use(p) });
+      out.push({ id: `tpl.${t.name}`, label: `Saved prompt: ${t.title ?? t.description}`, group: "Saved prompts", icon: "pin", ...(p.folder ? { sub: p.folder } : {}), ...(++kept > SLASH_FIRST ? { searched: true as const } : {}), words: `reuse template ${t.description}`, run: () => c.prompts.use(p) });
       continue;
     }
     out.push({ id: `tpl.${t.name}`, label: `Template: /${t.name}`, group: "Templates", icon: "doc", sub: t.description, run: () => c.set({ prefill: { text: `/${t.name} `, n: (c.state.prefill?.n ?? 0) + 1 } }) });
@@ -232,7 +235,7 @@ export function paletteCommands(c: Controller, s: UiState, o: { onTasks?: () => 
   if (c.prompts) {
     out.push({ id: "prompts.open", label: "Prompts…", group: "Saved prompts", icon: "chat", sub: "What you ask often, with blanks to fill in", words: "library template snippet reuse saved manage folder favourite import export", run: () => void c.prompts.open() });
     out.push({ id: "prompts.new", label: "New prompt…", group: "Saved prompts", icon: "plus", words: "library template write create save blank variable", run: () => c.prompts.startNew() });
-    for (const p of c.prompts.ready?.() ?? []) if (!seen.has(p.name)) out.push({ id: `prompt.${p.name}`, label: `Prompt: ${p.title}`, group: "Prompts from Mini", icon: "chat", sub: p.folder, words: "template library", run: () => c.prompts.use(p) });
+    for (const p of c.prompts.ready?.() ?? []) if (!seen.has(p.name)) out.push({ id: `prompt.${p.name}`, label: `Prompt: ${p.title}`, group: "Prompts from Mini", icon: "chat", sub: p.folder, searched: true, words: "template library", run: () => c.prompts.use(p) });
   }
   // Skills (SRC-21): what "/" lists, each with its description and where it comes from; picking one starts it the same way.
   if (c.ideas) out.push({ id: "ideas", label: "What the Agent can do", group: "Workspace", icon: "sun", sub: "Things worth asking, and what each one gets you", words: "ideas help examples suggestions what can you do how", run: () => c.ideas.openSheet() });
@@ -251,7 +254,7 @@ export function paletteCommands(c: Controller, s: UiState, o: { onTasks?: () => 
 /** Commands whose label, group or extra words hold every word typed. */
 export function filterCommands(cmds: PaletteCommand[], query: string): PaletteCommand[] {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
-  if (!words.length) return cmds;
+  if (!words.length) return cmds.filter((x) => !x.searched);
   const hay = (x: PaletteCommand) => `${x.label} ${x.group} ${x.words ?? ""} ${x.sub ?? ""}`.toLowerCase();
   const hits = cmds.filter((x) => words.every((w) => hay(x).includes(w)));
   const first = words[0];
