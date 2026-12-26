@@ -3,12 +3,18 @@
 import { parseBackup, type Backup, type Row } from "./core";
 import type { CapitalUndo } from "./undo";
 
-export const LISTS = ["hours", "backlog", "tasks", "reviews"] as const;
+export const LISTS = ["hours", "backlog", "tasks", "reviews", "usualdays", "repeats"] as const;
 export type List = (typeof LISTS)[number];
-export type Counts = Record<List, number>;
+/** A value for each list. Usual days and repeating hours came later, so a backup, or a note of one, may not have theirs. */
+export type ByList<T> = Record<"hours" | "backlog" | "tasks" | "reviews", T> & Partial<Record<"usualdays" | "repeats", T>>;
+export type Counts = ByList<number>;
 export const none = (): Counts => ({ hours: 0, backlog: 0, tasks: 0, reviews: 0 });
-const noRows = (): Record<List, Row[]> => ({ hours: [], backlog: [], tasks: [], reviews: [] });
-export const total = (c: Counts): number => LISTS.reduce((n, l) => n + c[l], 0);
+/** One more of a list. */
+export const count = (c: Counts, l: List, by = 1): void => { if (by) c[l] = (c[l] ?? 0) + by; };
+const noRows = (): { hours: never[]; backlog: never[]; tasks: never[]; reviews: never[] } => ({ hours: [], backlog: [], tasks: [], reviews: [] });
+/** A list to add to, made when it is not there yet. */
+const listOf = <T,>(rows: ByList<T[]>, l: List): T[] => (rows[l] ??= []);
+export const total = (c: Counts): number => LISTS.reduce((n, l) => n + (c[l] ?? 0), 0);
 
 export const BACKUP_BYTES_MAX = 20 * 1024 * 1024;
 export const BACKUP_ROWS_MAX = 20_000;
@@ -22,7 +28,8 @@ const META_KEY = "capital.backup.metadata";
 export const refused = (row: Row): string => (row.id.length > 100 || /\s/.test(row.id) ? "Its id is not one Capital can keep." : JSON.stringify(row).length > ROW_CHARS_MAX ? "It is too large." : "");
 
 export const countWords = (c: Counts): string => {
-  const said = [c.hours ? `${c.hours.toLocaleString()} ${c.hours === 1 ? "hour" : "hours"}` : "", c.backlog ? `${c.backlog.toLocaleString()} backlog ${c.backlog === 1 ? "item" : "items"}` : "", c.tasks ? `${c.tasks.toLocaleString()} Agent ${c.tasks === 1 ? "task" : "tasks"}` : "", c.reviews ? `${c.reviews.toLocaleString()} week ${c.reviews === 1 ? "review" : "reviews"}` : ""].filter(Boolean);
+  const said = [c.hours ? `${c.hours.toLocaleString()} ${c.hours === 1 ? "hour" : "hours"}` : "", c.backlog ? `${c.backlog.toLocaleString()} backlog ${c.backlog === 1 ? "item" : "items"}` : "", c.tasks ? `${c.tasks.toLocaleString()} Agent ${c.tasks === 1 ? "task" : "tasks"}` : "", c.reviews ? `${c.reviews.toLocaleString()} week ${c.reviews === 1 ? "review" : "reviews"}` : "",
+    c.usualdays ? `${c.usualdays.toLocaleString()} usual ${c.usualdays === 1 ? "day" : "days"}` : "", c.repeats ? `${c.repeats.toLocaleString()} repeating ${c.repeats === 1 ? "hour" : "hours"}` : ""].filter(Boolean);
   return said.length > 1 ? `${said.slice(0, -1).join(", ")} and ${said.at(-1)}` : (said[0] ?? "nothing");
 };
 
@@ -39,9 +46,9 @@ export function readBackup(text: string): Backup {
   return backup;
 }
 
-export interface BackupPlan { adds: Record<List, Row[]>; here: Counts; left: { text: string; why: string }[] }
+export interface BackupPlan { adds: ByList<Row[]>; here: Counts; left: { text: string; why: string }[] }
 
-const nameOf = (row: Row): string => String(row.intention ?? row.title ?? row.id).slice(0, 80);
+const nameOf = (row: Row): string => String(row.intention ?? row.title ?? row.name ?? row.id).slice(0, 80);
 
 /** What the file would add to what is here. */
 export function planBackup(file: Backup, here: Partial<Record<List, readonly Row[]>>): BackupPlan {
@@ -51,22 +58,22 @@ export function planBackup(file: Backup, here: Partial<Record<List, readonly Row
     for (const row of file[l] ?? []) {
       const why = refused(row);
       if (why) plan.left.push({ text: nameOf(row), why });
-      else if (ids.has(row.id)) plan.here[l]++;
-      else plan.adds[l].push(row);
+      else if (ids.has(row.id)) count(plan.here, l);
+      else listOf(plan.adds, l).push(row);
     }
   }
   return plan;
 }
 
 /** The records to add as backups small enough for one call each. What else the file holds goes with the first. */
-export function partsOf(file: Backup, adds: Record<List, Row[]>): Backup[] {
-  const { hours: _h, backlog: _b, tasks: _t, reviews: _r, ...rest } = file;
-  const parts: (Backup & Record<List, Row[]>)[] = [{ ...rest, version: 1, ...noRows() }];
+export function partsOf(file: Backup, adds: ByList<Row[]>): Backup[] {
+  const { hours: _h, backlog: _b, tasks: _t, reviews: _w, usualdays: _u, repeats: _r, ...rest } = file;
+  const parts: Backup[] = [{ ...rest, version: 1, ...noRows() }];
   let size = 0;
-  for (const l of LISTS) for (const row of adds[l]) {
+  for (const l of LISTS) for (const row of adds[l] ?? []) {
     const n = JSON.stringify(row).length;
     if (size && size + n > PART_CHARS) { parts.push({ version: 1, ...noRows() }); size = 0; }
-    parts.at(-1)?.[l].push(row);
+    listOf(parts.at(-1) as ByList<Row[]>, l).push(row);
     size += n;
   }
   return parts;
@@ -83,42 +90,42 @@ export interface Store {
 }
 
 /** The last import, so that it can be taken back: each record it added, with the change stamp it came with. */
-interface Last { id: string; at: number; name: string; rows: Record<List, [id: string, stamp: string][]>; /** What was kept of earlier backups before it. */ before: unknown }
+interface Last { id: string; at: number; name: string; rows: ByList<[id: string, stamp: string][]>; /** What was kept of earlier backups before it. */ before: unknown }
 export interface LastSaid { id: string; at: number; name: string; count: Counts }
 
 const obj = (v: unknown): Record<string, unknown> | null => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null);
 const stampOf = (row: Row): string => (typeof row.updatedAt === "string" ? row.updatedAt : "");
+const sizes = (rows: ByList<readonly unknown[]>): Counts => { const n = none(); for (const l of LISTS) count(n, l, rows[l]?.length ?? 0); return n; };
 const lastOf = async (s: Store): Promise<Last | null> => {
   const v = obj(await s.read(LAST_KEY)), rows = obj(v?.rows);
-  // One from before there were reviews names none, and can still be taken back.
-  const all: Record<string, unknown> = { ...noRows(), ...rows };
-  return v && rows && typeof v.id === "string" && LISTS.every((l) => Array.isArray(all[l])) ? ({ ...v, rows: all } as unknown as Last) : null;
+  // One from before there were reviews, usual days or repeating hours names none, and can still be taken back.
+  return v && rows && typeof v.id === "string" && LISTS.every((l) => rows[l] === undefined || Array.isArray(rows[l])) ? ({ ...v, rows: { ...noRows(), ...rows } } as unknown as Last) : null;
 };
 
 export async function lastImport(s: Store): Promise<LastSaid | null> {
   const last = await lastOf(s);
-  return last && { id: last.id, at: last.at, name: last.name, count: { hours: last.rows.hours.length, backlog: last.rows.backlog.length, tasks: last.rows.tasks.length, reviews: last.rows.reviews.length } };
+  return last && { id: last.id, at: last.at, name: last.name, count: sizes(last.rows) };
 }
 
 export interface Added { imported: Counts; skipped: Counts; undo?: CapitalUndo }
 
 /** One part of an import. The parts of one import share `batch`; only the first answers with the way back, which is for all of them. */
 export async function addPart(s: Store, part: Backup, o: { batch: string; name: string; now: number; workspace: unknown }): Promise<Added> {
-  const { hours: _h, backlog: _b, tasks: _t, reviews: _r, version: _v, exportedAt: _e, ...rest } = part;
+  const { hours: _h, backlog: _b, tasks: _t, reviews: _w, usualdays: _u, repeats: _r, version: _v, exportedAt: _e, ...rest } = part;
   const held = await lastOf(s), before = await s.read(META_KEY), first = held?.id !== o.batch;
-  const last: Last = first || !held ? { id: o.batch, at: o.now, name: o.name.replace(/\s+/g, " ").trim().slice(0, 120), rows: { hours: [], backlog: [], tasks: [], reviews: [] }, before: before ?? null } : held;
+  const last: Last = first || !held ? { id: o.batch, at: o.now, name: o.name.replace(/\s+/g, " ").trim().slice(0, 120), rows: noRows(), before: before ?? null } : held;
   const fresh: [List, Row][] = [], skipped = none();
   for (const l of LISTS) for (const row of part[l] ?? []) {
-    if (refused(row) || (await s.row(l, row.id))) { skipped[l]++; continue; }
+    if (refused(row) || (await s.row(l, row.id))) { count(skipped, l); continue; }
     fresh.push([l, row]);
-    last.rows[l].push([row.id, stampOf(row)]);
+    listOf(last.rows, l).push([row.id, stampOf(row)]);
   }
   if (!fresh.length && first) return { imported: none(), skipped };
   // The note comes first, so an import that stops part way can still be taken back.
   await s.write(LAST_KEY, last);
   if (Object.keys(rest).length) await s.write(META_KEY, { ...rest, ...(obj(before) ?? {}) });
   const imported = none();
-  for (const [l, row] of fresh) { await s.keep(l, row); imported[l]++; }
+  for (const [l, row] of fresh) { await s.keep(l, row); count(imported, l); }
   const input = { id: o.batch, ...(typeof o.workspace === "string" ? { expectedWorkspace: o.workspace } : {}) };
   return { imported, skipped, ...(first ? { undo: { action: "capital.backup.undo.v1", input, title: "Take back the imported backup" } } : {}) };
 }
@@ -128,7 +135,7 @@ export async function undoImport(s: Store, id: string): Promise<{ restored: bool
   const last = await lastOf(s);
   if (!last || last.id !== id) return { restored: false, removed: 0, kept: 0, message: "That import can no longer be taken back." };
   let removed = 0, kept = 0;
-  for (const l of LISTS) for (const [rowId, stamp] of last.rows[l]) {
+  for (const l of LISTS) for (const [rowId, stamp] of last.rows[l] ?? []) {
     const row = await s.row(l, rowId);
     if (!row) continue;
     if (stampOf(row) !== stamp) { kept++; continue; }
