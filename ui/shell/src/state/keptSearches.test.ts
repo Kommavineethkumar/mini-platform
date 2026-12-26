@@ -14,7 +14,7 @@ describe("kept searches", () => {
     kept(keepSearch("b", "budget 2027", "notes", 4));
     expect(keptIn(keptSearches.value, "a").map((x) => x.place)).toEqual([undefined, "notes"]);
     expect(keptAs(keptSearches.value, "a", "BUDGET 2027", "notes")?.id).toBe(k.id);
-    expect(readKept(JSON.parse(localStorage.getItem(KEPT_KEY)!))).toEqual(keptSearches.value);
+    expect(readKept(JSON.parse(localStorage.getItem(KEPT_KEY) ?? "null"))).toEqual(keptSearches.value);
   });
   it("says why it cannot keep one", () => {
     expect(keepSearch("a", "  ")).toBe("Type what to look for first, then keep the search.");
@@ -28,9 +28,9 @@ describe("kept searches", () => {
     expect(keptTitle(keptSearches.value[0])).toBe("Money");
     nameSearch(a.id, "");
     expect(keptTitle(keptSearches.value[0])).toBe("budget");
-    const back = forgetSearch(a.id)!;
+    const back = forgetSearch(a.id);
     expect(keptSearches.value.map((k) => k.id)).toEqual([b.id]);
-    expect(back()).toBe(true);
+    expect(back?.()).toBe(true);
     expect(keptSearches.value.map((k) => k.id)).toEqual([a.id, b.id]);
     expect(forgetSearch("gone")).toBeNull();
   });

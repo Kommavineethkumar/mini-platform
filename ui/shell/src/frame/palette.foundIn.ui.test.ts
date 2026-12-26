@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { apps, layout, toasts } from "../state/store";
 import { keptSearches, KEPT_KEY } from "../state/keptSearches";
 import { Palette } from "./Palette";
-import { flush, mockApp, usePaletteRecallEnv } from "./paletteRecall.fixture";
+import { flush, mockApp, must, usePaletteRecallEnv } from "./paletteRecall.fixture";
 
 const mock = vi.hoisted(() => ({ invoke: async (_r: { action: string; input?: unknown }): Promise<unknown> => ({}) , actions: [] as unknown[] }));
 vi.mock("../api/client", async (orig) => {
@@ -26,7 +26,7 @@ const invoke = vi.fn(async (r: { action: string; input?: unknown }) => ({ status
 
 const strip = () => env.root.querySelector<HTMLElement>('section[aria-label="Show only"]');
 const chips = () => [...(strip()?.querySelectorAll(".pal-found-chip") ?? [])].map((c) => `${c.textContent}${c.getAttribute("aria-pressed") === "true" ? "*" : ""}`);
-const chip = (name: string) => [...strip()!.querySelectorAll<HTMLButtonElement>(".pal-found-chip")].find((c) => c.textContent?.startsWith(name))!;
+const chip = (name: string) => must([...must(strip()).querySelectorAll<HTMLButtonElement>(".pal-found-chip")].find((c) => c.textContent?.startsWith(name)));
 const groups = () => [...env.root.querySelectorAll('[role="group"]')].map((g) => g.getAttribute("aria-label"));
 const key = async (k: string, more: KeyboardEventInit = {}) => { await act(async () => { env.field().dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true, ...more })); }); await flush(300); };
 const type = async (text: string) => { const el = env.field(); el.value = text; await act(async () => { el.dispatchEvent(new Event("input", { bubbles: true })); }); await flush(300); };
@@ -90,18 +90,18 @@ describe("Your searches", () => {
     act(() => chip("Notes").click()); await flush(300);
     await save();
     expect(toasts.value.at(-1)?.text).toBe("Kept “budget”, only in Notes. It is under “Your searches” when nothing is typed.");
-    expect(strip()!.querySelector(".pal-found-keep")?.textContent).toBe("Kept");
+    expect(strip()?.querySelector(".pal-found-keep")?.textContent).toBe("Kept");
     await reopen(); // The first answer is what the next is held against.
     expect(env.option("budget")?.textContent).toContain("Only in Notes");
     notes = [...notes, { id: "n2", title: "Budget for the venue" }];
     await reopen();
     expect(groups()).toContain("Your searches");
     expect(env.option("budget")?.textContent).toContain("1 new · Only in Notes");
-    act(() => { env.option("budget")!.dispatchEvent(new MouseEvent("mousemove", { bubbles: true })); }); await flush();
-    const beside = env.root.querySelector(".pal-detail")!;
+    act(() => { must(env.option("budget")).dispatchEvent(new MouseEvent("mousemove", { bubbles: true })); }); await flush();
+    const beside = must(env.root.querySelector(".pal-detail"));
     expect(beside.textContent).toContain("2 found, 1 new since you last looked.");
     expect(beside.querySelector(".pal-kept-row")?.textContent).toContain("Budget for the venue");
-    act(() => env.option("budget")!.click()); await flush(300);
+    act(() => must(env.option("budget")).click()); await flush(300);
     expect(env.field().value).toBe("budget");
     expect(groups()).toEqual(["Notes"]);
     expect(env.option("Budget for the venue")?.textContent).toContain("New note");
@@ -111,11 +111,11 @@ describe("Your searches", () => {
   });
   it("goes by another name from its Actions menu, and comes back to the list", async () => {
     await open(); await type("budget"); await save(); await type("");
-    act(() => { env.option("budget")!.dispatchEvent(new MouseEvent("mousemove", { bubbles: true })); });
+    act(() => { must(env.option("budget")).dispatchEvent(new MouseEvent("mousemove", { bubbles: true })); });
     await key("k", { ctrlKey: true, metaKey: /Mac/.test(navigator.platform) });
     const rename = [...env.root.querySelectorAll<HTMLElement>('[role="option"], [role="menuitem"]')].find((x) => x.textContent?.includes("Rename…"));
-    act(() => rename!.click()); await flush(50);
-    const name = env.root.querySelector<HTMLInputElement>('input[aria-label="Name"]')!;
+    act(() => must(rename).click()); await flush(50);
+    const name = must(env.root.querySelector<HTMLInputElement>('input[aria-label="Name"]'));
     act(() => { name.value = "Money"; name.dispatchEvent(new Event("input", { bubbles: true })); });
     await act(async () => { name.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); }); await flush(50);
     expect(keptSearches.value[0].name).toBe("Money");
