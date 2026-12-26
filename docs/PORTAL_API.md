@@ -1067,6 +1067,22 @@ The event `conversation.renamed` has `{conversation}` for everyone in it: it say
 
 The event `message.pinned` has `{conversation, message, seq}` for whoever may read that message: it says that the list changed, and the list is read with the `GET`. Taking a message back also unpins it, and says only `message.changed`.
 
+## Ask a poll
+
+`POST /orgs/{org}/conversations/{id}/polls {question, options, multiple?, private?, closesAt?, clientId?}` asks a poll in a channel or a direct message and returns `{message, poll}`. The poll is a message like any other (unread, found, answered, told by `message.created`), with the words `Poll: <question>` and a numbered line for each option, for a reader that knows no polls. `question` is one line of 200 characters at most, `options` 2 to 10 different ones of 100 at most. `multiple` takes more than one choice from each person. `closesAt` (unix ms, within a year) closes it by itself. The same `clientId` again answers with the poll that is there. Whoever may write there asks one; mail takes none, and neither does a conversation with someone on another portal or in another org.
+
+`GET /orgs/{org}/conversations/{id}/polls?since=&limit=` → `{conversation, canPoll, canBePrivate, people, at, polls}`: the polls among up to `limit` (500 at most, and by default) messages after `since`, or among the newest, never from before the caller joined. `at` is the portal's clock. Each poll is `{message, seq, question, options: [{text, votes, by?}], multiple, private, voters, mine, canVote, canClose, closesAt?, closedAt?}`: `mine` is what the caller chose, by place in `options`, and `closedAt` is there once it is closed, also by its time.
+
+`POST /orgs/{org}/conversations/{id}/polls/{message}/votes {choices}` makes `choices` all that the caller chose (`[]` takes the vote back) and returns `{poll, at}`. The same request twice changes nothing. After the poll is closed it is `409` with the code `poll_closed`. A vote tells nobody, moves no read mark and does not bring the conversation up.
+
+`POST /orgs/{org}/conversations/{id}/polls/{message}/close {}` ends it for good and returns `{poll, at}`. Whoever asked it may, and an org admin who is in the conversation.
+
+With `private`, nobody is given who chose what, the author and the admins included: `by` is absent from every answer. It needs at least three people in the conversation (`canBePrivate`), since between two the total says it. The portal keeps each vote with the person who cast it, so that they can change it; whoever runs the portal's computer can read its database.
+
+The event `message.polled` has `{conversation, message, seq}` for whoever may read that message: it says that votes changed or that the poll was closed, and the poll is read with the `GET`. It never has an `actorId`, for any poll: a total that moves right after a name would say how that person voted. Votes are not in the audit log.
+
+A poll's message cannot be corrected (`400`), since people voted on its words. Taking it back removes the votes too, and says only `message.changed`.
+
 ## Read one message
 
 `GET /orgs/{org}/conversations/{id}/messages/{message}` returns `{message}` as it reads now, for whoever may read it there: this is how Messages shows the words of a message that a link names. One that is not in that conversation, or is from before the caller joined it, is `404 not_found`, and a conversation the caller is not in answers as its other routes do. It moves no read mark.
