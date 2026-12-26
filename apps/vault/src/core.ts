@@ -1,6 +1,6 @@
 import { isOldLogin } from "./age";
 import { WORDS } from "./wordlist";
-export interface Item { id: string; kind: string; name: string; site?: string; username?: string; hasTotp: boolean; /** Unix ms of the last change to anything on it. */ updatedAt?: number }
+export interface Item { id: string; kind: string; name: string; site?: string; username?: string; hasTotp: boolean; /** Unix ms of the last change to anything on it. */ updatedAt?: number; /** A login's password is at least this old. Not known for one that an older Mini saved and nobody touched since. */ passwordChangedAt?: number; /** How many earlier passwords Mini keeps with it. */ earlierPasswords?: number }
 export type Filter = "all" | "login" | "api_key" | "note" | "totp" | "old";
 const passes = (item: Item, filter: Filter): boolean => filter === "all" || (filter === "totp" ? item.hasTotp : filter === "old" ? isOldLogin(item) : item.kind === filter);
 /** As it is looked for: without capitals, accents and hyphens, so "wifi" finds "Wi-Fi" and "cafe" finds "Café". */

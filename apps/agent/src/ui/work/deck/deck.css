@@ -6,7 +6,7 @@
 .dk-cap { font-size: var(--fs-meta); color: var(--muted); }
 .dk-small { font-size: var(--fs-sm); line-height: var(--lh); }
 .dk-block { display: block; }
-.dk-warn { color: var(--warn); font-size: var(--fs-meta); }
+.dk-warn { color: var(--warn-ink); font-size: var(--fs-meta); }
 .dk-mid { font-size: var(--fs-body); font-weight: var(--fw-semibold); }
 .dk-mid[data-tone="bad"] { color: var(--danger-ink); }
 

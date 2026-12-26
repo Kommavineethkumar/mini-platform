@@ -128,10 +128,11 @@ describe("the layout menu", () => {
 });
 
 describe("the status slot", () => {
-  it("draws progress as a share of its line, and says the connection is being made again with a spinner", () => {
+  it("draws progress as a share of its ring, and says the connection is being made again with a spinner", () => {
     statusItems.value = { "dev.test.one": { appId: "dev.test.one", icon: "clock", text: "Sync", at: 1, progress: 0.25 } as ShownStatus };
     mount();
-    expect(must(band().querySelector<HTMLElement>(".tb-st-bar > i"), "bar").style.transform).toBe("scaleX(0.25)");
+    const ring = must(band().querySelector(".tb-now-it .now-ring-a"), "ring"), whole = Number.parseFloat(ring.getAttribute("stroke-dasharray") ?? "");
+    expect(Number(ring.getAttribute("stroke-dashoffset")) / whole).toBeCloseTo(0.75);
     act(() => { connection.value = "reconnecting"; });
     const conn = must(band().querySelector(".conn"), "connection");
     expect(conn.textContent).toBe("Reconnecting…");
