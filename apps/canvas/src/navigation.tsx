@@ -15,7 +15,7 @@ import { clipOps } from "./clip";
 import type { EditConfirmation } from "./edits";
 import { boardCommands, frameCommands, registerAll, type BoardActions, type PanelEntry } from "./boardCommands";
 import { CommandMenu } from "./CommandMenu";
-import { commands, pushRecent, readRecents, type Command, type CommandContext } from "./commands";
+import { aboutSelection, commands, pushRecent, readRecents, type Command, type CommandContext } from "./commands";
 import { boundsOfAll, fitViewport, type BoundsSource } from "./fit";
 import { LINK_ELSEWHERE, LINK_GONE, LINK_HELD, LINK_NO_BOARD, LINK_NO_TEAM_BOARD, encodeLink, linkIsHere, linkOfParams, linkTooMany, planLink, resolveLink, wholeBoardOf, type LinkPlace, type LinkTarget } from "./links";
 import { frameOf } from "./review";
@@ -380,6 +380,7 @@ export function useNavigation(host: NavigationHost): Navigation {
   ctxRef.current = ctx;
   // `registered` and the context's parts are what change which commands apply.
   const available = useMemo(() => (menuOpen ? commands.available(ctx) : []), [menuOpen, registered, host.selection, host.readOnly, doc, presenting, host.canUndo, host.canRedo, host.panels, host.overview?.on]);
+  const about = useMemo(() => (menuOpen ? aboutSelection(commands, ctx) : undefined), [available]);
 
   const run = (command: Command) => {
     if (!menu || activeMenu.current !== menu) return;
@@ -596,7 +597,7 @@ export function useNavigation(host: NavigationHost): Navigation {
           ))}
         </ul>
       )}
-      {menuOpen && <CommandMenu commands={available} recents={recents} onRun={run} onClose={() => { if (activeMenu.current === menu) setMenuOpen(false); }} />}
+      {menuOpen && <CommandMenu commands={available} recents={recents} about={about} onRun={run} onClose={() => { if (activeMenu.current === menu) setMenuOpen(false); }} />}
     </>
   );
   return { presenting, openParams, retirePresentation, openMenu: () => setMenuOpen(true), menuOpen, canPresent: hasSlides, startPresent, overlay, copyLink, goTo, recents, runCommand };

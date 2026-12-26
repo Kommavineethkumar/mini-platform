@@ -261,7 +261,41 @@ describe("debrief draft, calm by default", () => {
     must(button(root, "Replace everywhere")).focus();
     await act(() => { must(root.querySelector("form.deb-fix")).dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
     expect(document.activeElement).toBe(box("Heard as"));
-    expect(must(root.querySelector('.deb-fix + [role="status"]')).textContent).toBe("“Priya” is now “Pria”.");
+    expect(must(root.querySelector('.deb-fix + [role="status"]')).textContent).toBe("“Priya” is now “Pria” in 1 place.");
+    root.remove();
+  });
+
+  it("says when a name to replace is not there, and leaves it to be put right", async () => {
+    const { root } = await draft();
+    await act(() => head(root).click());
+    const box = (label: string) => must(root.querySelector<HTMLInputElement>(`[aria-label="${label}"]`));
+    for (const [label, v] of [["Heard as", "Prya"], ["Should be", "Priya"]] as const) await act(() => { box(label).value = v; box(label).dispatchEvent(new Event("input", { bubbles: true })); });
+    await act(() => { must(root.querySelector("form.deb-fix")).dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); });
+    const said = must(root.querySelector('.deb-fix + [role="status"]'));
+    expect(said.textContent).toContain("“Prya” is not in this draft"); expect(said.classList.contains("sr-only")).toBe(false); expect(box("Heard as").value).toBe("Prya");
+    root.remove();
+  });
+
+  it("takes a task, a question and a line that were not said, by hand", async () => {
+    const { root } = await draft();
+    const lines = (group: string) => [...root.querySelectorAll<HTMLTextAreaElement>(`[data-group="${group}"] textarea`)].map((x) => x.value);
+    const was = lines("tasks").length;
+    const press = async (label: string) => { await act(async () => { must(button(root, label)).click(); }); await act(async () => { await new Promise((r) => requestAnimationFrame(() => r(null))); }); };
+    await press("Add a task");
+    const box = must(root.querySelector<HTMLTextAreaElement>('[aria-label="Add a task"]'));
+    expect(document.activeElement).toBe(box);
+    const key = (k: string) => act(async () => { box.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); });
+    await type(box, "Book the room"); await key("Enter");
+    expect(lines("tasks").slice(was)).toEqual(["Book the room"]);
+    // Ready for the next, and one left in the box when a button is pressed is added too.
+    expect(box.value).toBe(""); await type(box, "Tell Sam"); await act(async () => { box.blur(); });
+    expect(lines("tasks").slice(was)).toEqual(["Book the room", "Tell Sam"]);
+    expect(root.querySelector('[aria-label="Add a task"]')).toBeNull();
+    // Escape puts an empty or unwanted one away.
+    await press("Add a question");
+    const q = must(root.querySelector<HTMLTextAreaElement>('[aria-label="Add a question"]')), had = lines("questions").length;
+    await type(q, "Who"); await act(async () => { q.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
+    expect(lines("questions")).toHaveLength(had); expect(root.querySelector('[aria-label="Add a question"]')).toBeNull();
     root.remove();
   });
 

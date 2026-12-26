@@ -184,6 +184,30 @@ describe("the sheet", () => {
     expect(sheet()).toBeNull();
   });
 
+  it("finds a key by what it does, by its group or by the key itself, and says when there is none", () => {
+    press("?", before, { shiftKey: true });
+    const box = () => sheet()!.querySelector("input")!;
+    const find = (words: string) => { act(() => { box().value = words; box().dispatchEvent(new InputEvent("input", { bubbles: true })); }); return [...sheet()!.querySelectorAll("dt")].map((d) => d.textContent); };
+    const all = sheet()!.querySelectorAll("dt").length;
+    expect(find("front")).toEqual(["Bring to front"]);
+    expect(find("sticky note")).toContain("Sticky note");
+    expect(find("ctrl d")).toEqual(["Duplicate; again to repeat the step"]);
+    expect(find("tools")).toHaveLength(TOOL_ENTRIES.length);
+    // One letter is a key, not every row it is somewhere in.
+    expect(find("d")).toEqual(["Diamond", "Duplicate; again to repeat the step", "Align right"]);
+    expect(sheet()!.querySelector('[role="status"]')?.textContent).toBe("3 shortcuts");
+    expect(find("nothing like it")).toEqual([]);
+    expect(sheet()!.textContent).toContain('No shortcut matches "nothing like it"');
+    // "?" is a letter there once something is typed; Escape empties the box before it closes the sheet.
+    press("?", box(), { shiftKey: true });
+    expect(sheet()).not.toBeNull();
+    press("Escape", box());
+    expect(sheet()).not.toBeNull();
+    expect(sheet()!.querySelectorAll("dt")).toHaveLength(all);
+    press("?", box(), { shiftKey: true });
+    expect(sheet()).toBeNull();
+  });
+
   it('leaves "?" alone while typing, with a modifier, or while presenting', () => {
     press("?", field, { shiftKey: true });
     press("?", before, { shiftKey: true, ctrlKey: true });
