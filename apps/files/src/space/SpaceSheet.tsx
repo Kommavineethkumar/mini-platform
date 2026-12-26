@@ -9,6 +9,7 @@ import { fileIcon, formatBytes } from "../core";
 import { parentPath, WORKSPACE } from "../policy";
 import { biggestOf, endedWords, leftOutWords, nameOf, partsOf, plural, sameWithout, shareWords, sizeWords, totalWords, trailTo, without, type Part } from "./tally";
 import { findSame, SAME_LIMITS, walk, type Same, type Walked } from "./walk";
+import { noteDay, withoutParts } from "../overtime/keep";
 import "./space.css";
 
 const ROWS = 10, BIGGEST = 5, SETS = 5;
@@ -25,6 +26,8 @@ export interface SpaceHost {
   busy: boolean;
   /** Go through every copy at once (Labs: Clear out copies). */
   copies?: (folder: string) => void;
+  /** How the whole workspace changed (Labs: overtime/). */
+  overTime?: () => void;
 }
 
 export function SpaceSheet({ folder, host, onClose }: { folder: string; host: SpaceHost; onClose: () => void }) {
@@ -49,10 +52,12 @@ export function SpaceSheet({ folder, host, onClose }: { folder: string; host: Sp
     let live = true;
     stop.current = false;
     setFound(undefined); setTwice(undefined); setGone([]); setSeen(0); setFailed("");
+    const workspace = mini.context?.workspace;
     (async () => {
       const all = await walk(folder, { list: (path) => api.list(path, true), stopped: () => !live || stop.current, progress: (n) => { if (live) setSeen(n); } });
       if (!live) return;
       setFound(all);
+      if (!folder && all.ended === "all") void noteDay(workspace, withoutParts(all.files, all.folders), Date.now(), all.failed > 0);
       const copies = await findSame(all.files, { read: (path) => mini.fs.read(`${WORKSPACE}/${path}`, { encoding: "base64" }), stopped: () => !live });
       if (live) setTwice(copies);
     })().catch((e) => { if (live) setFailed(explain(e)); });
@@ -135,6 +140,7 @@ export function SpaceSheet({ folder, host, onClose }: { folder: string; host: Sp
         {trail.length > 1 && <nav class="space-trail" aria-label="Path"><IconButton icon="left" label={`Back to ${placeName(parentPath(at))}`} onClick={() => go(parentPath(at))} />
           {trail.slice(0, -1).map((path) => <Fragment key={path}><button type="button" onClick={() => go(path)}>{placeName(path)}</button><span aria-hidden="true">/</span></Fragment>)}</nav>}
         <h3 ref={heading} tabIndex={-1} class="space-h">{placeName(at)}<span>{totalWords(parts)}</span></h3>
+        {host.overTime && at === folder && <Button size="sm" icon="history" class="space-over" onClick={host.overTime}>How the workspace changed over time</Button>}
         {ended && <p class="space-note warn"><Icon name="warn" size={13} /> {ended}</p>}
         {parts.length ? <ul ref={inside} class="space-list">{shown.map(bar)}</ul> : <p class="space-note">{walked.unread.includes(at) ? "This folder was not looked into." : "Nothing to show in this folder."}</p>}
         {parts.length > ROWS && <Button size="sm" expanded={all} onClick={() => setAll((v) => !v)}>{all ? "Show fewer" : `Show ${parts.length - ROWS} more`}</Button>}
