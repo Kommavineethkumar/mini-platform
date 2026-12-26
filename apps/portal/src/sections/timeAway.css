@@ -27,7 +27,7 @@
 .ta-leaf[data-now] small { background: var(--progress-wash); color: var(--progress-ink); }
 
 /* ---- what the person entered, and whom they cover for */
-.ta-rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; border-radius: var(--r-xl); background: var(--raised); box-shadow: var(--card-shadow); }
+.ta-rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; border-radius: var(--c-card-r, var(--r-xl)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); }
 .ta-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-3); padding: var(--sp-3) var(--sp-35); min-width: 0; }
 .ta-row + .ta-row { border-top: 1px solid var(--hair); }
 .ta-row-main { flex: 1 1 14rem; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-05); }
@@ -48,7 +48,7 @@
 
 /* The strip: names in one column, days in the other. Both halves of a day are a column of their own, so a half day is half as wide.
    One layer under the rows draws the days off and today, so that they run through all of it. */
-.ta-strip { --ta-name: 190px; position: relative; border-radius: var(--r-xl); background: var(--raised); box-shadow: var(--card-shadow); overflow: hidden; min-width: 0; }
+.ta-strip { --ta-name: 190px; position: relative; border-radius: var(--c-card-r, var(--r-xl)); background: var(--c-card-c, var(--raised)); box-shadow: var(--c-card-sh, var(--card-shadow)); overflow: hidden; min-width: 0; }
 .ta-halves { display: grid; grid-template-columns: repeat(calc(var(--ta-days) * 2), minmax(0, 1fr)); min-width: 0; }
 .ta-ground { position: absolute; inset-block: 0; inset-inline: var(--ta-name) 0; pointer-events: none; }
 .ta-ground > i { grid-column: span 2; border-inline-start: 1px solid transparent; }

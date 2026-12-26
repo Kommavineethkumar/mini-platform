@@ -1,11 +1,12 @@
 // @vitest-environment happy-dom
 // Showing one's work with a check-in: a link, something in Mini and a picture, for the team and on one's own.
+import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { wordsIn } from "../src/highlights";
 import { key } from "../src/service";
-import { shownId, type ShownValue, type Thing } from "../src/shownWork";
-import { body, button, click, fake, local, LOCAL, mount, must, post, reset, root, saveLocal, settle, SHARED, state } from "./labsHarness";
+import { shownId, type ShownValue, type Thing } from "../src/workShown";
+import { body, button, cap, click, fake, local, LOCAL, mount, must, post, reset, root, saveLocal, settle, SHARED, state } from "./labsHarness";
 import { joinRooms, makeRoom } from "./roomHarness";
 vi.mock("@mini/sdk", async () => ({ mini: (await import("./labsHarness")).fake }));
 const SMALL = { src: "data:image/png;base64,iVBORw0KGgo=", w: 40, h: 30, tone: "#336699" };
@@ -15,7 +16,7 @@ import { App } from "../src/App";
 
 const NOW = local(2026, 12, 10, 16), HOUR = 3_600_000, LINE = "Shipped the importer";
 const list = [post("mine", NOW - HOUR, body(`- ${LINE}\n- Wrote notes`, "", ""), { id: "me1", name: "Me" }), post("hers", NOW - 2 * HOUR, body("- Ran interviews", "", ""), { id: "u1", name: "Asha" })];
-const mini = fake as unknown as Record<string, unknown>, openItem = vi.fn(() => true);
+const mini = fake as unknown as Record<string, unknown>, openItem = vi.fn(() => true), ordinary = cap;
 let room: ReturnType<typeof makeRoom<ShownValue>>;
 const open = (viewer = false) => { room = makeRoom<ShownValue>("shown", { viewer }); joinRooms([room, makeRoom("replies", { viewer }), makeRoom("highlights", { viewer })]); };
 const put = (on: string, line: string, thing: Thing, by: string) => { const v: ShownValue = { ...thing, on, said: list.find(u => u.id === on)?.createdAt ?? 0, words: wordsIn(line), line, name: "" }; room.put(shownId(v, by), v, by, NOW - HOUR / 2); };
@@ -28,9 +29,11 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"], now: NOW }); small.mockClear(); openItem.mockClear();
   Object.assign(state, { context: SHARED, updates: list, people: [{ id: "me1", name: "Me", role: "member" }, { id: "u1", name: "Asha", role: "member" }] });
   mini.shared = { show() {}, onOpen: () => () => {}, onInfo: () => () => {}, discuss() {}, openItem, pick: async () => ({ link: "mini://open?app=dev.mini.teamboard&item=board-1&ws=ws1&prj=p1", title: "Launch plan", app: "Board" }) };
+  // The device keeps what the app writes there, so that a draft can come back.
+  mini.cap = async (...a: Parameters<typeof cap>) => { if (a[1] === "set") state.store.set(a[2].key, structuredClone(a[2].value)); return ordinary(...a); };
   open();
 });
-afterEach(async () => { await reset(); delete mini.collab; delete mini.shared; vi.useRealTimers(); });
+afterEach(async () => { await reset(); mini.cap = ordinary; delete mini.collab; delete mini.shared; vi.useRealTimers(); });
 
 it("puts a pasted link with a line of one's own check-in, and takes it off with Undo", async () => {
   await mount(App);
@@ -109,4 +112,50 @@ it("keeps it on this device in one's own workspace", async () => {
   await click("Add");
   expect(cards("1")).toEqual([`Open “Spec” on example.com, for ${LINE}`]);
   expect(state.store.get(key(LOCAL, "shown"))).toMatchObject([{ kind: "link", href: "https://example.com/spec" }]);
+});
+
+const area = (label: string) => must([...root.querySelectorAll("label, .field")].find(l => l.textContent?.startsWith(label))?.querySelector("textarea") ?? root.querySelector<HTMLTextAreaElement>(".composer textarea"), label);
+const type = async (label: string, text: string) => { await act(async () => { const a = area(label); a.value = text; a.dispatchEvent(new Event("input", { bubbles: true })); }); await settle(); };
+const waiting = () => [...root.querySelectorAll('[aria-label="What goes with your check-in"] .wk-card')].map(c => c.getAttribute("aria-label"));
+
+it("goes with the check-in that is being written, and stays with the draft until it is posted", async () => {
+  await mount(App);
+  await type("Completed", "- Drew the icons");
+  await click("Add a link or picture"); await write("Link", "https://example.com/icons");
+  await click("Add");
+  expect(waiting()).toEqual(["Open “Icons” on example.com, for Drew the icons"]);
+  expect(room.entries()).toEqual([]);
+  // Closed and opened again: it is still there, and can be taken off.
+  await act(async () => { render(null, root); }); open();
+  await mount(App);
+  expect(waiting()).toHaveLength(1);
+  await click("Take off “Icons”");
+  expect(waiting()).toEqual([]);
+});
+
+it("comes back with the words when a check-in on one's own is taken back", async () => {
+  delete mini.collab; state.context = LOCAL; saveLocal([]);
+  await mount(App);
+  await type("Completed", "- Fixed the tap");
+  await click("Add a link or picture"); await write("Link", "https://example.com/tap"); await click("Add");
+  await click("Post check-in"); await settle();
+  expect(root.querySelectorAll("article .wk-card")).toHaveLength(1);
+  await click("Undo"); await settle();
+  expect(waiting()).toEqual(["Open “Tap” on example.com, for Fixed the tap"]);
+  expect(state.store.get(key(LOCAL, "shown"))).toEqual([]);
+});
+
+it("is posted with the words, and what could not go is tried again without posting twice", async () => {
+  await mount(App);
+  await type("Completed", "- Drew the icons");
+  await click("Add a link or picture"); await write("Link", "https://example.com/icons"); await click("Add");
+  room.fail = Object.assign(new Error("x"), { collabCode: "collab_too_large" });
+  await click("Post check-in"); await settle();
+  expect(root.textContent).toContain("Check-in posted");
+  expect(waiting()).toEqual([]);
+  expect(entry("posted").textContent).toContain("did not go with this check-in");
+  room.fail = null;
+  await click("Try again with “Icons”");
+  expect(cards("posted")).toEqual(["Open “Icons” on example.com, for Drew the icons"]);
+  expect(entry("posted").textContent).not.toContain("did not go");
 });
