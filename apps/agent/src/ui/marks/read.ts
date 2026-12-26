@@ -6,7 +6,7 @@ import { MARK_COLORS, type MarkColor } from "../../core/marks";
 /** Ends every paragraph, cell and list item. No text holds it. */
 const END = "\ufffc";
 const BLOCK = "p,li,h1,h2,h3,h4,h5,h6,th,td,pre,blockquote,.md-task-body,.md-math-block";
-const NOT_TEXT = ".md-pre-tools,.md-table-copy,.visually-hidden,.sr-only,[aria-hidden='true'],.ag-live,textarea,select";
+const NOT_TEXT = ".md-pre-tools,.md-table-copy,.pc-off,.visually-hidden,.sr-only,[aria-hidden='true'],.ag-live,textarea,select";
 
 export interface PageText { text: string; rangeOf: (m: { from: number; to: number }) => Range | null; placeOf: (node: Node, offset: number) => number }
 
