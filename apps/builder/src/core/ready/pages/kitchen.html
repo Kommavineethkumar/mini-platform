@@ -1,0 +1,539 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kitchen timers</title>
+<style>
+body { --hob: #25252a; --hob-edge: #25252a; --hob-up: #3a3a41; --hob-text: #f8f4ee; --hob-soft: #bdb7ae; --glow: #ff8f66; --ready: #ffd37d; --on-ready: #2a2010; }
+:root.dark body, :root[data-theme="dark"] body { --hob: #1c1c21; --hob-edge: #38383f; }
+@media (prefers-color-scheme: dark) { :root:not(.light):not([data-theme="light"]) body { --hob: #1c1c21; --hob-edge: #38383f; } }
+
+section[data-tab] { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--gap, 20px); }
+.round { font-family: ui-rounded, "SF Pro Rounded", "Arial Rounded MT Bold", system-ui, sans-serif; font-variant-numeric: tabular-nums; }
+.unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.top { display: flex; align-items: start; justify-content: space-between; gap: 12px; }
+
+/* The hob: a dark plate with one glowing ring for each timer. */
+.hob { padding: 24px; border: 1px solid var(--hob-edge); border-radius: 28px; background: var(--hob); color: var(--hob-text); box-shadow: 0 22px 44px -26px rgba(0,0,0,.6); }
+.rings { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 28px 20px; margin: 0; padding: 0; list-style: none; }
+.rings li { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; align-content: start; gap: 10px; --tone: var(--glow); }
+.rings li[data-is="paused"] { --tone: var(--hob-soft); }
+.rings li[data-is="done"] { --tone: var(--ready); }
+.dial { position: relative; width: min(100%, 230px); aspect-ratio: 1; container-type: inline-size; }
+.rings[data-n="1"] .dial { width: min(100%, 320px); }
+.dial svg { display: block; width: 100%; height: 100%; transform: rotate(-90deg); }
+.dial circle { fill: none; }
+.coil { stroke: var(--hob-up); stroke-width: 1; }
+.track { stroke: var(--hob-up); stroke-width: 6; }
+.left { stroke: var(--tone); stroke-width: 6; stroke-linecap: round; filter: drop-shadow(0 0 5px color-mix(in srgb, var(--tone) 55%, transparent)); transition: stroke-dashoffset 250ms linear; }
+.warm { fill: var(--tone); fill-opacity: .06; }
+.dial div { position: absolute; inset: 16%; display: grid; align-content: center; justify-items: center; text-align: center; }
+.dial strong { font-size: 52px; font-size: 27cqi; line-height: 1.05; letter-spacing: -.04em; }
+.dial strong[data-long] { font-size: 40px; font-size: 20cqi; }
+.dial small { color: var(--hob-soft); font-size: 13px; }
+li[data-is="done"] .dial { animation: breathe 2.4s ease-in-out infinite; }
+li[data-is="done"] .warm { fill-opacity: .2; }
+@keyframes breathe { 50% { transform: scale(1.025); } }
+.name { width: 100%; max-width: 230px; min-height: 36px; padding: 0 8px; border: 1px solid transparent; border-radius: 9px; background: none; color: var(--hob-text); font: inherit; font-size: 17px; font-weight: 650; text-align: center; text-overflow: ellipsis; }
+.name:hover { border-color: var(--hob-up); }
+.name:focus { outline: 2px solid var(--glow); outline-offset: 0; }
+.knobs { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+.knob { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; height: 44px; padding: 0 12px; border: 0; border-radius: 22px; background: var(--hob-up); color: var(--hob-text); font: inherit; font-weight: 600; cursor: pointer; }
+.knob:hover { filter: brightness(1.15); }
+.knob:focus-visible { outline: 2px solid var(--glow); outline-offset: 2px; }
+.knob.main { min-width: 56px; }
+[data-is="done"] .knob.main { background: var(--ready); color: var(--on-ready); padding: 0 22px; }
+.corner { display: flex; justify-content: center; gap: 4px; }
+.corner button { min-height: 32px; padding: 0 10px; border: 0; border-radius: 8px; background: none; color: var(--hob-soft); font: inherit; font-size: 13px; cursor: pointer; }
+.corner button:hover { color: var(--hob-text); background: var(--hob-up); }
+.corner button:focus-visible { outline: 2px solid var(--glow); }
+.cold { display: grid; justify-items: center; gap: 6px; padding: 12px 0; text-align: center; }
+.cold svg { width: min(100%, 250px); height: auto; margin-bottom: 10px; fill: none; stroke: var(--hob-up); stroke-width: 2; }
+.cold p { color: var(--hob-soft); }
+.asleep { margin-top: 20px; color: var(--ready); text-align: center; }
+
+/* A new one. */
+.new { display: grid; gap: 16px; }
+.first { display: grid; grid-template-columns: minmax(0, 1fr) 128px auto; gap: 10px; align-items: end; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.chips .button { border-radius: 999px; max-width: 100%; }
+.chips .button b { overflow: hidden; font-weight: 600; text-overflow: ellipsis; }
+.chips .button span { color: var(--muted); }
+.fav-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+
+/* Ready together: bars that all end at the same moment. */
+.meal { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 20px; align-items: center; padding: 24px; border-radius: 28px; background: var(--hob); border: 1px solid var(--hob-edge); color: var(--hob-text); }
+.meal strong { display: block; margin: 2px 0; font-size: clamp(38px, 9vw, 60px); line-height: 1.05; letter-spacing: -.03em; color: var(--glow); }
+.meal strong[data-now] { color: var(--ready); }
+.meal p { color: var(--hob-soft); } .meal p b { color: var(--hob-text); font-size: 18px; overflow-wrap: anywhere; }
+.meal .knob { background: var(--ready); color: var(--on-ready); padding: 0 20px; }
+.eat { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 12px; }
+.eat .label { width: 160px; } .eat .field { font-size: 18px; font-weight: 600; }
+.bars { position: relative; display: grid; gap: 4px; margin: 14px 0 0; padding: 0; list-style: none; }
+.bars li { display: grid; grid-template-columns: 150px minmax(0, 1fr) auto; gap: 4px 14px; align-items: center; min-height: 52px; padding: 6px 0; border-top: 1px solid var(--border); }
+.bars li:first-child { border-top: 0; }
+.bars b { font-weight: 600; overflow-wrap: anywhere; } .bars b small { display: block; color: var(--muted); font-size: 12px; font-weight: 400; }
+.lane-of { position: relative; height: 26px; border-radius: 8px; background: color-mix(in srgb, var(--text) 5%, transparent); overflow: hidden; }
+.lane-of i { position: absolute; inset: 0 0 0 calc(var(--from) * 1%); min-width: 6px; border-radius: 8px; background: color-mix(in srgb, var(--accent) 32%, var(--card)); }
+.lane-of em { position: absolute; inset: 0 auto 0 calc(var(--now) * 1%); width: 2px; background: var(--text); }
+li[data-on] .lane-of i { background: var(--accent); }
+.does { display: flex; align-items: center; gap: 4px; }
+.late { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 16px; border-inline-start: 4px solid var(--accent); border-radius: 10px; background: var(--accent-soft); }
+.dish { display: grid; grid-template-columns: minmax(0, 1fr) 128px auto; gap: 10px; align-items: end; margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--border); }
+
+.rows { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.rows li { display: grid; grid-template-columns: minmax(0, 1fr) 84px auto; gap: 8px; }
+
+@media (max-width: 620px) {
+  .hob { padding: 18px 14px; border-radius: 22px; }
+  .rings:not([data-n="1"]) { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px 12px; }
+  .rings:not([data-n="1"]) .knobs { gap: 5px; } .rings:not([data-n="1"]) .knob { padding: 0 8px; min-width: 44px; }
+  .first, .dish { grid-template-columns: minmax(0, 1fr) 108px; } .first .button, .dish .button { grid-column: 1 / -1; }
+  .meal { grid-template-columns: minmax(0, 1fr); padding: 20px; border-radius: 22px; } .meal .knob { justify-self: start; }
+  .bars li { grid-template-columns: minmax(0, 1fr) auto; } .bars .lane-of { grid-column: 1 / -1; grid-row: 2; height: 14px; }
+}
+@media (pointer: coarse) { .keys { display: none; } .button, .name, .corner button { min-height: 44px; } }
+</style>
+</head>
+<body>
+<main class="page">
+  <header class="top"><div><h1>Kitchen timers</h1><p class="sub" id="headline"></p></div><button class="button" type="button" id="sound"></button></header>
+  <nav class="view-tabs" role="tablist" aria-label="Views">
+    <button type="button" role="tab" id="tab-timers" data-view="timers" aria-controls="timers" aria-selected="true">Timers</button>
+    <button type="button" role="tab" id="tab-together" data-view="together" aria-controls="together" aria-selected="false">Ready together</button>
+  </nav>
+
+  <section data-tab="timers" id="timers" role="tabpanel" aria-labelledby="tab-timers">
+    <div class="hob">
+      <ul class="rings" id="rings" aria-label="Timers"></ul>
+      <div class="cold" id="cold">
+        <svg viewBox="0 0 200 104" aria-hidden="true"><circle cx="52" cy="52" r="46"></circle><circle cx="52" cy="52" r="32"></circle><circle cx="52" cy="52" r="18"></circle><circle cx="154" cy="52" r="36"></circle><circle cx="154" cy="52" r="24"></circle><circle cx="154" cy="52" r="12"></circle></svg>
+        <h2>Nothing is on</h2><p>Press a length or a favourite below, and it starts at once.</p>
+      </div>
+      <p class="asleep" id="asleep" hidden>Press anywhere once, so this page may make a sound.</p>
+    </div>
+    <div class="panel new">
+      <form class="first" id="add" novalidate>
+        <label class="label">What is it for<input class="field" id="name" maxlength="40" autocomplete="off" placeholder="Pasta"></label>
+        <label class="label">Minutes<input class="field" id="long" autocomplete="off" inputmode="text" placeholder="10 or 1:30"></label>
+        <button class="button primary">Start</button>
+      </form>
+      <p class="form-error" id="add-error" role="alert" hidden></p>
+      <ul class="chips" id="quick" aria-label="Start a timer of"></ul>
+      <div class="fav-top"><h2 id="fav-is">Favourites</h2><button class="button quiet" type="button" id="edit">Edit favourites</button></div>
+      <ul class="chips" id="favs" aria-labelledby="fav-is"></ul>
+    </div>
+    <p class="sub keys">Space stops the sound of what is ready. N is for a new timer.</p>
+  </section>
+
+  <section data-tab="together" id="together" role="tabpanel" aria-labelledby="tab-together" hidden>
+    <div class="meal" id="meal"><div><p id="meal-before"></p><strong class="round" id="meal-clock" role="timer"></strong><p id="meal-after"></p></div><button class="knob" type="button" id="meal-go"></button></div>
+    <div class="late" id="late" hidden><span id="late-is"></span><button class="button" type="button" id="late-go"></button></div>
+    <div class="panel">
+      <div class="eat"><label class="label">When do you want to eat<input class="field" type="time" id="eat"></label><p class="sub" id="eat-is"></p></div>
+      <ul class="bars" id="bars" aria-label="Dishes, first to start on top"></ul>
+      <form class="dish" id="add-dish" novalidate>
+        <label class="label">Dish<input class="field" id="d-name" maxlength="40" autocomplete="off" placeholder="Rice"></label>
+        <label class="label">Minutes it takes<input class="field" id="d-long" autocomplete="off" placeholder="12"></label>
+        <button class="button primary">Add dish</button>
+      </form>
+      <p class="form-error" id="d-error" role="alert" hidden></p>
+    </div>
+  </section>
+  <p class="unseen" id="said" aria-live="assertive"></p>
+</main>
+
+<dialog class="dialog" id="editor" aria-labelledby="editor-title">
+  <form id="form" novalidate>
+    <h2 id="editor-title">Favourites</h2>
+    <p class="sub">A name, and minutes such as 10 or 1:30.</p>
+    <ul class="rows" id="rows"></ul>
+    <button class="button" type="button" id="more">Add one</button>
+    <p class="form-error" id="f-error" role="alert"></p>
+    <div class="toolbar"><span class="grow"></span><button class="button quiet" type="button" id="cancel">Cancel</button><button class="button primary">Save</button></div>
+  </form>
+</dialog>
+
+<script>
+// ---- What it starts with ----
+const FAVOURITES = [["Pasta", 600], ["Rice", 720], ["Soft eggs", 390], ["Tea", 240], ["Oven", 1500]].map(([name, sec]) => ({ id: name, name, sec }));
+const QUICK = [1, 3, 5, 10, 15, 20, 30, 45], RING_EVERY = 4, RINGS_AHEAD = 15, MOST = 24 * 3600;
+
+// ---- What is kept ----
+// A timer that runs keeps only the moment it ends, so a page that slept knows where it is. A paused one keeps what is left.
+const listOf = (v, or) => (Array.isArray(v) ? v : or);
+let timers = listOf(load("timers", []), []).filter((t) => t && t.total > 0);
+let favs = listOf(load("favourites", FAVOURITES), FAVOURITES);
+let meal = load("meal", null);
+if (!meal || !Array.isArray(meal.dishes)) meal = { eat: 0, own: false, dishes: [["Roast potatoes", 50], ["Chicken", 40], ["Green beans", 8], ["Gravy", 5]].map(([name, min]) => ({ id: name, name, sec: min * 60, began: 0 })) };
+let sound = load("sound", true) !== false;
+let view = load("view", "timers");
+let drawn = "", rung = new Set(), told = new Set();
+const roundUp = (ms) => Math.ceil(ms / 3e5) * 3e5;
+if (!meal.own) meal.eat = roundUp(Date.now() + 65 * 6e4);
+
+// ---- Small parts ----
+const $ = (id) => document.getElementById(id);
+function make(tag, props, ...kids) {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(props || {})) {
+    if (k === "text") node.textContent = v;
+    else if (k === "press") node.addEventListener("click", v);
+    else if (v !== false && v !== undefined && v !== null) node.setAttribute(k, v === true ? "" : v);
+  }
+  node.append(...kids.filter(Boolean));
+  return node;
+}
+function put(id, words) { const n = typeof id === "string" ? $(id) : id; if (n.textContent !== words) n.textContent = words; }
+const two = (n) => String(n).padStart(2, "0");
+/** 75 is 1:15, and 4000 is 1:06:40. */
+function clockOf(sec) { const s = Math.max(0, Math.ceil(sec)), h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60); return h ? `${h}:${two(m)}:${two(s % 60)}` : `${m}:${two(s % 60)}`; }
+function lengthOf(sec) {
+  const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = Math.round(sec % 60);
+  return [h && `${h} h`, m && `${m} min`, s && `${s} sec`].filter(Boolean).join(" ") || "0 min";
+}
+/** Minutes as typed: 10, 1:30, 2.5, "1 h 20" or "90 sec". 0 when it is no length. */
+function secondsOf(text) {
+  const said = String(text).trim().toLowerCase().replace(/,/g, "."), n = (said.match(/\d+(\.\d+)?/g) || []).map(Number);
+  if (!n.length || said.startsWith("-")) return 0;
+  const sec = /\d\s*h/.test(said) ? n[0] * 3600 + (n[1] || 0) * 60 : said.includes(":") ? (n.length > 2 ? n[0] * 3600 + n[1] * 60 + n[2] : n[0] * 60 + (n[1] || 0)) : /\d\s*s/.test(said) ? n[n.length - 1] + (n.length > 1 ? n[0] * 60 : 0) : n[0] * 60;
+  return Math.round(sec) > MOST ? 0 : Math.round(sec);
+}
+const typed = (sec) => (sec % 60 ? clockOf(sec) : String(sec / 60));
+const timeOf = (ms) => new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" }).format(ms);
+const leftOf = (t) => (t.end ? (t.end - Date.now()) / 1000 : t.left);
+const isDone = (t) => !!t.end && t.end <= Date.now();
+const lower = (name) => name.charAt(0).toLowerCase() + name.slice(1);
+const count = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+
+// ---- Sound ----
+// The rings are set on the audio clock ahead of time, so they come even while the page is in the background.
+let audio = null, notes = [], cued = 0;
+function wakeSound() {
+  const Audio = window.AudioContext || window.webkitAudioContext;
+  if (!sound || !Audio) return;
+  try {
+    audio = audio || new Audio();
+    if (audio.state === "suspended") audio.resume().then(() => { cue(); draw(); }, () => {});
+  } catch { audio = null; }
+}
+/** One soft bell: a tone and a quieter one above it, which fade. */
+function bell(pitch, after, loud) {
+  for (const [times, part] of [[1, loud], [2.76, loud * 0.22]]) {
+    const at = audio.currentTime + Math.max(0, after), osc = audio.createOscillator(), gain = audio.createGain();
+    osc.frequency.value = pitch * times;
+    gain.gain.setValueAtTime(0.0001, at);
+    gain.gain.exponentialRampToValueAtTime(part, at + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.0001, at + 1.5);
+    osc.connect(gain).connect(audio.destination);
+    osc.start(at);
+    osc.stop(at + 1.6);
+    osc.onended = () => { notes = notes.filter((n) => n !== osc); };
+    notes.push(osc);
+  }
+}
+function hush() { for (const n of notes) { try { n.stop(); } catch { /* It had ended. */ } } notes = []; }
+function cue() {
+  hush();
+  cued = Date.now();
+  if (!audio || !sound) return;
+  try {
+    // All that is ready rings as one, from the first that ends.
+    const ends = timers.filter((t) => t.end).map((t) => t.end).sort((a, b) => a - b);
+    ends.forEach((end, n) => {
+      const from = Math.max(0, (end - cued) / 1000), until = n + 1 < ends.length ? Math.max(0, (ends[n + 1] - cued) / 1000) : Infinity;
+      for (let i = 0; i < RINGS_AHEAD && from + i * RING_EVERY < until; i++) { bell(587, from + i * RING_EVERY, 0.3); bell(784, from + i * RING_EVERY + 0.42, 0.26); }
+    });
+    if (meal.own) for (const d of meal.dishes) { const at = (startOf(d) - cued) / 1000; if (!d.began && at > 0) { bell(523, at, 0.26); bell(523, at + 0.6, 0.2); } }
+  } catch { /* No sound here: the plate and the words say the same. */ }
+}
+/** Asks the screen to stay on while something runs, where the device lets a page ask. */
+let lock = null;
+async function stayOn() {
+  const want = timers.some((t) => t.end) && !document.hidden;
+  try {
+    if (!want && lock) { const had = lock; lock = null; await had.release(); }
+    if (want && !lock && navigator.wakeLock) { lock = await navigator.wakeLock.request("screen"); lock.addEventListener("release", () => { lock = null; }); }
+  } catch { lock = null; }
+}
+
+// ---- Timers ----
+function keep() {
+  save("timers", timers);
+  // Only timers the person started are here.
+  const next = timers.filter((t) => t.end).sort((a, b) => a.end - b.end)[0];
+  save("widget", next ? { value: timeOf(next.end), label: `${next.name} is ready`, caption: timers.length > 1 ? count(timers.length, "timer", "timers") : lengthOf(next.total) } : null);
+  cue();
+  stayOn();
+}
+function start(name, sec, end) {
+  wakeSound();
+  const given = name.trim() || lengthOf(sec), same = timers.filter((t) => t.name === given || t.name.startsWith(`${given}, `)).length;
+  const t = { id: uid(), name: same ? `${given}, ${same + 1}` : given, total: sec, end: end || Date.now() + sec * 1000, left: 0 };
+  timers = [...timers, t];
+  keep();
+  draw();
+  put("said", `${t.name} is on, ${lengthOf(sec)}`);
+  return t;
+}
+function flip(t) {
+  if (isDone(t)) return stop(t);
+  if (t.end) { t.left = Math.max(1, leftOf(t)); t.end = 0; } else t.end = Date.now() + t.left * 1000;
+  keep();
+  draw();
+}
+function stop(t) {
+  timers = timers.filter((x) => x !== t);
+  keep();
+  draw();
+  put("said", `${t.name} stopped`);
+  const next = $("rings").querySelector(".main");
+  (next || $("name")).focus({ preventScroll: true });
+}
+/** A minute more or less. One that was ready starts again with the minute. */
+function shift(t, by) {
+  if (isDone(t)) { t.total = 60; t.end = Date.now() + 6e4; } else {
+    const left = leftOf(t) + by;
+    if (left < 1) return;
+    if (t.end) t.end += by * 1000; else t.left = left;
+    t.total = Math.max(left, t.total + by);
+  }
+  rung.delete(t.id);
+  keep();
+  draw();
+}
+function drop(t) {
+  const at = timers.indexOf(t);
+  timers = timers.filter((x) => x !== t);
+  keep();
+  draw();
+  $("name").focus({ preventScroll: true });
+  undoToast(`${t.name} removed`, () => { timers = [...timers.slice(0, at), t, ...timers.slice(at)]; keep(); draw(); });
+}
+function favourite(t) {
+  if (favs.some((f) => f.name === t.name && f.sec === t.total)) return undoToast(`${t.name} is in your favourites already`);
+  const f = { id: uid(), name: t.name, sec: Math.round(t.total) };
+  favs = [...favs, f];
+  save("favourites", favs);
+  drawFavs();
+  undoToast(`${t.name} is in your favourites`, () => { favs = favs.filter((x) => x.id !== f.id); save("favourites", favs); drawFavs(); });
+}
+
+// ---- Drawing ----
+function show(name, focus) {
+  view = name === "together" ? name : "timers";
+  save("view", view);
+  for (const tab of document.querySelectorAll("[data-view]")) {
+    const on = tab.dataset.view === view;
+    tab.setAttribute("aria-selected", String(on));
+    tab.tabIndex = on ? 0 : -1;
+    if (on && focus) tab.focus();
+  }
+  for (const part of document.querySelectorAll("[data-tab]")) part.hidden = part.dataset.tab !== view;
+  draw();
+}
+function draw() {
+  const key = JSON.stringify(timers.map((t) => [t.id, t.name]));
+  if (key !== drawn) { drawn = key; drawRings(); }
+  $("sound").textContent = sound ? "Sound is on" : "Sound is off";
+  $("sound").setAttribute("aria-pressed", String(sound));
+  $("asleep").hidden = !(sound && timers.some((t) => t.end) && (window.AudioContext || window.webkitAudioContext) && (!audio || audio.state === "suspended"));
+  drawMeal();
+  tick();
+}
+const CIRCLES = '<svg viewBox="0 0 100 100" aria-hidden="true"><circle class="warm" cx="50" cy="50" r="46"></circle><circle class="coil" cx="50" cy="50" r="39"></circle><circle class="track" cx="50" cy="50" r="46"></circle><circle class="left" cx="50" cy="50" r="46" pathLength="100" stroke-dasharray="100" stroke-dashoffset="0"></circle></svg>';
+function drawRings() {
+  const held = document.activeElement, was = held && held.closest && held.closest("#rings li"), spot = was && [was.dataset.id, [...was.querySelectorAll("button, input")].indexOf(held)];
+  $("rings").dataset.n = timers.length;
+  $("rings").hidden = !timers.length;
+  $("cold").hidden = timers.length > 0;
+  $("rings").replaceChildren(...timers.map((t) => {
+    const dial = make("div", { class: "dial" }), name = make("input", { class: "name", maxlength: 40, autocomplete: "off", "aria-label": "Name of the timer" });
+    dial.innerHTML = CIRCLES;
+    dial.append(make("div", {}, make("strong", { class: "round", role: "timer" }), make("small")));
+    name.value = t.name;
+    name.addEventListener("change", () => { t.name = name.value.trim() || t.name; name.value = t.name; keep(); draw(); });
+    name.addEventListener("keydown", (e) => { if (e.key === "Enter") name.blur(); });
+    return make("li", { "data-id": t.id }, dial, name,
+      make("div", { class: "knobs" }, make("button", { class: "knob", type: "button", "aria-label": `One minute less for ${t.name}`, text: "−1", press: () => shift(t, -60) }),
+        make("button", { class: "knob main", type: "button", press: () => flip(t) }), make("button", { class: "knob", type: "button", "aria-label": `One minute more for ${t.name}`, text: "+1", press: () => shift(t, 60) })),
+      make("div", { class: "corner" }, make("button", { type: "button", "aria-label": `Keep ${t.name} as a favourite`, text: "Keep", press: () => favourite(t) }), make("button", { type: "button", "aria-label": `Remove ${t.name}`, text: "Remove", press: () => drop(t) })));
+  }));
+  if (spot) { const li = [...$("rings").children].find((x) => x.dataset.id === spot[0]), again = li && li.querySelectorAll("button, input")[spot[1]]; if (again) again.focus({ preventScroll: true }); }
+}
+function tick() {
+  const now = Date.now();
+  for (const [n, t] of timers.entries()) {
+    const li = $("rings").children[n], done = isDone(t), left = leftOf(t), [clock, small, main, less] = [li.querySelector("strong"), li.querySelector("small"), li.querySelector(".main"), li.querySelector(".knob")];
+    const is = done ? "done" : t.end ? "on" : "paused", action = done ? "Stop" : t.end ? "Pause" : "Go on";
+    if (li.dataset.is !== is) li.dataset.is = is;
+    put(clock, done ? "Ready" : clockOf(left));
+    clock.toggleAttribute("data-long", done || left >= 3600);
+    put(small, done ? (now - t.end < 6e4 ? "just now" : `${lengthOf(Math.floor((now - t.end) / 6e4) * 60)} ago`) : t.end ? `at ${timeOf(t.end)}` : "paused");
+    if (main.textContent !== action) { main.textContent = action; main.setAttribute("aria-label", `${action}: ${t.name}`); }
+    less.disabled = less.hidden = done;
+    li.querySelector(".left").setAttribute("stroke-dashoffset", (100 - (done ? 1 : Math.min(1, left / t.total)) * 100).toFixed(2));
+    if (done && !rung.has(t.id)) { rung.add(t.id); put("said", `${t.name} is ready`); }
+  }
+  const ready = timers.filter(isDone), next = timers.filter((t) => t.end > now).sort((a, b) => a.end - b.end)[0];
+  put("headline", ready.length ? `Ready: ${ready.map((t) => t.name).join(", ")}` : next ? `Next is ${lower(next.name)}, at ${timeOf(next.end)}` : timers.length ? "Paused" : "One for every pot, and dinner all at once");
+  // More rings before the ones that were set run out.
+  if (ready.length && now - cued > (RINGS_AHEAD - 2) * RING_EVERY * 1000) cue();
+  if (view === "together") tickMeal();
+}
+function drawFavs() {
+  $("favs").replaceChildren(...favs.map((f) => make("li", {}, make("button", { class: "button", type: "button", "aria-label": `Start ${f.name}, ${lengthOf(f.sec)}`, press: () => start(f.name, f.sec) }, make("b", { text: f.name }), make("span", { text: lengthOf(f.sec) })))));
+  if (!favs.length) $("favs").append(make("li", { class: "sub", text: "None yet. Press Keep under a timer, and it stays here with its length." }));
+}
+
+// ---- Ready together ----
+const startOf = (d) => (d.began ? d.began : meal.eat - d.sec * 1000);
+const inOrder = () => [...meal.dishes].sort((a, b) => startOf(a) - startOf(b));
+function keepMeal() { meal.own = true; save("meal", meal); cue(); drawMeal(); tickMeal(); }
+function drawMeal() {
+  const d = new Date(meal.eat);
+  if (document.activeElement !== $("eat")) $("eat").value = `${two(d.getHours())}:${two(d.getMinutes())}`;
+  const rows = inOrder(), first = Math.min(meal.eat - 6e4, ...rows.map(startOf)), last = Math.max(meal.eat, ...rows.map((x) => startOf(x) + x.sec * 1000)), whole = last - first;
+  put("eat-is", rows.length ? `${count(rows.length, "dish", "dishes")}. The first starts at ${timeOf(startOf(rows[0]))}.` : "");
+  $("bars").replaceChildren(...rows.map((x) => {
+    const lane = make("div", { class: "lane-of", "aria-hidden": "true" }, make("i"), make("em"));
+    lane.style.setProperty("--from", (((startOf(x) - first) / whole) * 100).toFixed(1));
+    return make("li", { "data-on": !!x.began, "data-id": x.id }, make("b", { text: x.name }, make("small", { text: `${lengthOf(x.sec)}, ${x.began ? "began" : "start"} at ${timeOf(startOf(x))}` })), lane,
+      make("div", { class: "does" }, x.began ? make("button", { class: "button quiet", type: "button", "aria-label": `${x.name} has not started`, text: "Not yet", press: () => { x.began = 0; keepMeal(); $("meal-go").focus({ preventScroll: true }); } }) : make("button", { class: "button", type: "button", "aria-label": `Start ${x.name} now`, text: "Start", press: () => begin(x) }),
+        make("button", { class: "button quiet", type: "button", "aria-label": `Remove ${x.name}`, text: "Remove", press: () => dropDish(x) })));
+  }));
+  $("bars").dataset.first = first;
+  $("bars").dataset.whole = whole;
+  if (!rows.length) $("bars").append(make("li", { class: "sub", text: "Add what you are making and how long each dish takes." }));
+}
+function tickMeal() {
+  const now = Date.now(), wait = inOrder().filter((d) => !d.began), next = wait[0], due = next && startOf(next) <= now, first = Number($("bars").dataset.first), whole = Number($("bars").dataset.whole);
+  for (const line of $("bars").querySelectorAll("em")) { const part = ((now - first) / whole) * 100; line.hidden = part < 0 || part > 100; line.style.setProperty("--now", part.toFixed(2)); }
+  const ends = meal.dishes.filter((d) => d.began).map((d) => d.began + d.sec * 1000), end = Math.max(meal.eat, ...ends);
+  $("meal-clock").toggleAttribute("data-now", !!due);
+  put("meal-before", next ? (due ? "It is time for" : "Next to start, in") : meal.dishes.length ? (end > now ? "Everything is on. Dinner in" : "Dinner is ready") : "Plan a meal");
+  put("meal-clock", next ? (due ? next.name : clockOf((startOf(next) - now) / 1000)) : meal.dishes.length ? (end > now ? clockOf((end - now) / 1000) : "Enjoy") : "Add a dish");
+  $("meal-after").replaceChildren(...(next && !due ? [make("b", { text: next.name }), ` at ${timeOf(startOf(next))}`] : [next ? `It takes ${lengthOf(next.sec)}.` : meal.dishes.length ? `Ready at ${timeOf(end)}.` : "It says when to start each one, so all is hot at the same time."]));
+  $("meal-go").hidden = !meal.dishes.length || (!next && end > now);
+  put("meal-go", next ? `Start ${lower(next.name)}` : "Plan again");
+  // Later than planned: the first moment at which all can be ready together.
+  const soonest = roundUp(Math.max(now, ...ends, ...wait.map((d) => now + d.sec * 1000))), late = !!next && soonest - meal.eat > 3e5;
+  $("late").hidden = !late;
+  put("late-is", late ? `It is too late to eat at ${timeOf(meal.eat)}. All can be ready at ${timeOf(soonest)}.` : "");
+  put("late-go", `Eat at ${timeOf(soonest)}`);
+  $("late-go").dataset.at = soonest;
+  if (due && meal.own && !told.has(next.id)) { told.add(next.id); put("said", `Time to start ${next.name}`); }
+}
+/** Starts a dish: it is marked as begun, and gets a timer of its own. */
+function begin(d) {
+  d.began = Date.now();
+  start(d.name, d.sec);
+  keepMeal();
+  const next = $("meal-go").hidden ? $("d-name") : $("meal-go");
+  next.focus({ preventScroll: true });
+  undoToast(`${d.name} is on, with a timer`);
+}
+function dropDish(d) {
+  const at = meal.dishes.indexOf(d);
+  meal.dishes = meal.dishes.filter((x) => x !== d);
+  keepMeal();
+  $("d-name").focus({ preventScroll: true });
+  undoToast(`${d.name} removed`, () => { meal.dishes = [...meal.dishes.slice(0, at), d, ...meal.dishes.slice(at)]; keepMeal(); });
+}
+function setEat(value) {
+  const [h, m] = value.split(":").map(Number);
+  if (!Number.isFinite(h) || !Number.isFinite(m)) return;
+  const at = new Date();
+  at.setHours(h, m, 0, 0);
+  // A time that has passed means tomorrow.
+  if (at.getTime() <= Date.now()) at.setDate(at.getDate() + 1);
+  meal.eat = at.getTime();
+  keepMeal();
+}
+function addFrom(event, nameId, longId, errorId, needsName) {
+  event.preventDefault();
+  const name = $(nameId).value.trim(), sec = secondsOf($(longId).value), wrong = needsName && !name ? [nameId, "Give the dish a name."] : sec < 1 ? [longId, "Type minutes, such as 10 or 1:30, up to 24 hours."] : null;
+  for (const id of [nameId, longId]) $(id).removeAttribute("aria-invalid");
+  $(errorId).hidden = !wrong;
+  put(errorId, wrong ? wrong[1] : "");
+  if (wrong) { $(wrong[0]).setAttribute("aria-invalid", "true"); $(wrong[0]).focus(); return null; }
+  $(nameId).value = $(longId).value = "";
+  $(nameId).focus();
+  return { name, sec };
+}
+
+// ---- The form for favourites ----
+function row(f) {
+  const name = make("input", { class: "field", maxlength: 40, autocomplete: "off", "aria-label": "Name", placeholder: "Bread" }), long = make("input", { class: "field", autocomplete: "off", "aria-label": "Minutes", placeholder: "35" });
+  name.value = f ? f.name : "";
+  long.value = f ? typed(f.sec) : "";
+  const li = make("li", {}, name, long, make("button", { class: "button quiet", type: "button", "aria-label": f ? `Take out ${f.name}` : "Take out this one", text: "Take out", press: () => { li.remove(); $("more").focus(); } }));
+  return li;
+}
+function edit() {
+  $("rows").replaceChildren(...favs.map(row));
+  put("f-error", "");
+  if ($("editor").showModal) $("editor").showModal(); else $("editor").setAttribute("open", "");
+}
+function saveFavs(event) {
+  event.preventDefault();
+  const next = [];
+  for (const li of $("rows").children) {
+    const [name, long] = li.querySelectorAll("input"), sec = secondsOf(long.value);
+    for (const f of [name, long]) f.removeAttribute("aria-invalid");
+    if (!name.value.trim() && !long.value.trim()) continue;
+    const wrong = !name.value.trim() ? [name, "Give it a name."] : sec < 1 ? [long, "Type minutes, such as 10 or 1:30."] : null;
+    if (wrong) { put("f-error", wrong[1]); wrong[0].setAttribute("aria-invalid", "true"); wrong[0].focus(); return; }
+    next.push({ id: uid(), name: name.value.trim(), sec });
+  }
+  const was = favs;
+  favs = next;
+  save("favourites", favs);
+  $("editor").close();
+  drawFavs();
+  undoToast("Favourites saved", () => { favs = was; save("favourites", favs); drawFavs(); });
+}
+
+// ---- What a press does ----
+for (const min of QUICK) $("quick").append(make("li", {}, make("button", { class: "button", type: "button", text: `${min} min`, press: () => { start($("name").value, min * 60); $("name").value = ""; } })));
+for (const tab of document.querySelectorAll("[data-view]")) tab.addEventListener("click", () => show(tab.dataset.view));
+document.querySelector("[role=tablist]").addEventListener("keydown", (e) => {
+  if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
+  e.preventDefault();
+  show(view === "timers" ? "together" : "timers", true);
+});
+$("add").addEventListener("submit", (e) => { const made = addFrom(e, "name", "long", "add-error", false); if (made) start(made.name, made.sec); });
+$("add-dish").addEventListener("submit", (e) => { const made = addFrom(e, "d-name", "d-long", "d-error", true); if (made) { meal.dishes = [...meal.dishes, { id: uid(), ...made, began: 0 }]; keepMeal(); } });
+$("eat").addEventListener("change", () => setEat($("eat").value));
+$("late-go").addEventListener("click", () => { meal.eat = Number($("late-go").dataset.at); keepMeal(); $("meal-go").focus(); });
+$("meal-go").addEventListener("click", () => {
+  const next = inOrder().find((d) => !d.began);
+  if (next) return begin(next);
+  for (const d of meal.dishes) d.began = 0;
+  told = new Set();
+  meal.eat = roundUp(Date.now() + 9e5 + Math.max(0, ...meal.dishes.map((d) => d.sec * 1000)));
+  keepMeal();
+  $("eat").focus();
+});
+$("sound").addEventListener("click", () => { sound = !sound; save("sound", sound); if (sound) { wakeSound(); cue(); if (audio) bell(784, 0, 0.2); } else hush(); draw(); });
+$("edit").addEventListener("click", edit);
+$("more").addEventListener("click", () => { const li = row(null); $("rows").append(li); li.querySelector("input").focus(); });
+$("cancel").addEventListener("click", () => $("editor").close());
+$("form").addEventListener("submit", saveFavs);
+document.addEventListener("pointerdown", () => { if (sound && (!audio || audio.state === "suspended") && timers.length) { wakeSound(); cue(); draw(); } });
+document.addEventListener("keydown", (e) => {
+  if ($("editor").open || e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented) return;
+  if (e.target.closest && e.target.closest("input, button, select")) return;
+  if (e.key === " " && timers.some(isDone)) { e.preventDefault(); timers = timers.filter((t) => !isDone(t)); keep(); draw(); }
+  else if (e.key.toLowerCase() === "n") { e.preventDefault(); show("timers"); $("name").focus(); }
+});
+document.addEventListener("visibilitychange", () => { stayOn(); if (!document.hidden) { cue(); draw(); } });
+setInterval(tick, 250);
+
+drawFavs();
+show(view);
+stayOn();
+</script>
+</body>
+</html>
