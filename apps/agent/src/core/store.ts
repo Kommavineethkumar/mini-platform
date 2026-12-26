@@ -15,6 +15,7 @@ import type { IssueBook } from "./run-health-issues";
 import { isReference } from "./brought";
 import { scrubRuns, type HintStore } from "./skillHints";
 import { deleteRefs, snapshotRefs } from "./snapshots";
+import { lastSaid, ROW_SAID_MAX } from "./bot-said";
 import { PRUNED_IMAGE } from "./vision";
 import { leftOut } from "./stored";
 import { workSteps } from "./work-step";
@@ -797,10 +798,12 @@ export function runSummary(r: Run): RunSummary {
 
 export function convSummary(c: Conversation): ConversationSummary {
   const triggers = c.botTriggers?.filter((t) => t.enabled).length ?? 0;
-  const activeAt = c.bot && !c.mailOf && !c.workOf ? botLastActiveAt(c) : undefined;
+  const ownBot = !!c.bot && !c.mailOf && !c.workOf;
+  const activeAt = ownBot ? botLastActiveAt(c) : undefined;
+  const said = ownBot ? lastSaid(c, ROW_SAID_MAX) : "";
   return {
     id: c.id,
-    ...(c.bot && !c.mailOf && !c.workOf ? { bot: true } : {}),
+    ...(ownBot ? { bot: true } : {}),
     ...(c.mailOf ? { mailOf: c.mailOf } : {}),
     ...(c.workOf ? { workOf: c.workOf } : {}),
     ...(c.botRole ? { botRole: c.botRole } : {}),
@@ -830,6 +833,7 @@ export function convSummary(c: Conversation): ConversationSummary {
     ...(c.botPersona ? { botPersona: c.botPersona } : {}),
     ...(c.botHealth ? { botHealth: withoutCountedRuns(c.botHealth) } : {}),
     ...(activeAt !== undefined ? { lastActiveAt: activeAt } : {}),
+    ...(said ? { botSaid: said } : {}),
     ...(c.freshAt ?{ freshAt: c.freshAt } : {}),
     ...(triggers ? { botTriggersCount: triggers } : {}),
     ...(c.botTriggers?.length && !triggers ? { botTriggersOff: true } : {}),

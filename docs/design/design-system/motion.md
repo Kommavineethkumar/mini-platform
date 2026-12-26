@@ -1,7 +1,7 @@
 # Motion
 
 How Mini moves, why, and how to add to it. The code is in `ui/kit/src/motion.css`, `exit.ts`, `bump.ts`, `settle.ts`,
-`flip.ts`, `listMotion.ts`, `unfold.ts`, `dialogRoom.ts`, `neighbours.ts`, `stripRoom.ts`, `menuSize.ts`, `acted.ts`, `motion.ts` (kit) and `ui/shell/src/motion.css`, `state/crossfade.ts`, `frame/paneSettle.ts`,
+`flip.ts`, `listMotion.ts`, `unfold.ts`, `dialogRoom.ts`, `turn.ts`, `neighbours.ts`, `stripRoom.ts`, `menuSize.ts`, `acted.ts`, `motion.ts` (kit) and `ui/shell/src/motion.css`, `state/crossfade.ts`, `frame/paneSettle.ts`,
 `frame/glowOpen.ts` (shell). The tokens are in
 `ui/kit/src/tokens.css` under "motion tokens".
 
@@ -241,6 +241,8 @@ dialog has its new size at once; an empty copy draws its ground from the old siz
 the edge. When its `title` changed, it is another step: the body starts at its top and settles, the small step, unless what is in
 it arrives by a motion of its own (`Sheet` does this part too). `still` keeps the size changes unseen, for a question whose buttons
 must be pressed where they are drawn (allowing something). Reduced keeps the fade of a new step; off does nothing.
+A step that is a `Dialog` of its own needs nothing either: drawn in the render that takes the one before it away, and in the same
+place in the page, it goes on from it, with the backdrop as it was. A question (`alert`, `still`) always comes in as itself.
 
 **A strip of tabs that is only as wide as its tabs**: `useStripRoom(strip, count, tabRoom)` before its `useListMotion`, so the tabs that
 come in after one closed are not cut at the strip's edge.
@@ -279,9 +281,12 @@ page gets neither the kit tooltip nor a visible system one (its name is still an
 | A menu whose row gives way to its choices (Controls: Do Not Disturb…, Quiet hour…) | the choices fade in where the row stood | none | the rows under them slide down, and the menu's ground grows with them (`menuSize.ts`) |
 | Dialog and its scrim | fade and grow, `--dur-overlay` on `--ease-settle`; scrim fades with it | fade and shrink to `--motion-pop`; scrim fades | |
 | A dialog that changes while it is open (a part that opens in it, its next step) | the next step settles, the small step | none | its ground and its foot travel to the new size (`dialogRoom.ts`); not where something is asked to be allowed |
+| A dialog whose next step is another dialog (a list of words and the form to add one, the questions of a look back) | the next one settles, the small step | none | seen as one dialog that goes on: the backdrop stays, the ground travels to the new size (`dialogRoom.ts`) |
+| The buttons in a dialog's foot | none | none | one that says something longer ("Saving…") pushes the others, and they slide there and back |
 | Sheet and its scrim | slides in from the right (bottom on a phone) | slides back out, `--dur-layout` | |
 | Command palette, launcher | fade and grow, `--dur-overlay` on `--ease-settle` | fade, shrink a little, move up `--motion-shift` | no exit in the palette's own window |
-| Palette results | none | none | text under the cursor must not move while typing |
+| Palette results | none; another place to search, picked with a press, settles the list, the small step | none | text under the cursor must not move while typing |
+| Palette: a new snippet, "Run it?" | the form rises in 3 px; the question fades in where the buttons stood | none | |
 | Pages (Library, Themes, Settings, Requests, Widgets, Moving) | none when the page opens with its pane; another page in the same pane, a section, a tab's panel or a picked item's detail settles (the small step) | none | never while typing in a search or filter, never for a request that arrives by itself |
 | Apps (Agent, Notes, Files, Portal, Capital, Check-in, Recipes, Team Board, Moldable) | the panel under a tab or section switch, another note, another previewed file, a wizard step settle (the small step) | none | never on first paint or a refresh |
 | Rows of an app's list (Notes, Files and its Trash, Vault, Recipes and routines, Capital's backlog, Check-ins, Terminal's profiles and agent commands, the Editor's open files, the Dashboard's suggestions) | settle in, after `--dur-fast` | a copy fades where the row stood, `--dur-exit` | the rest slide (`useListMotion`); only as the answer to a press |
@@ -316,6 +321,7 @@ page gets neither the kit tooltip nor a visible system one (its name is still an
 | Trips, Belongings, Keep in touch | a trip, a tab and the first thing in an empty app settle; a thing or a person opened beside the list settles in, and so does the next one opened there; a row added settles in; what is read about a person fades in under what was known | a row, a photo and the page beside the list fade where they stood | the rest slide (`useListMotion`): a plan row travels to its other day, what is packed to "Already packed", and the list moves aside for the page beside it, and back. The line that Add opens and "Show more" push what is under them as a fold does (`motion.ts` in each app); packing counts roll. The trips stay on screen for the moment one is read. A person marked "Talked" leaves "Say hello" by itself with the toast, and that moves nothing |
 | Home | what "Show 4 more" brings drops in | a card that was answered ("Got it", "Not now"), a row that was dealt with and what is taken off Home fade where they stood | the page closes up over them, and what is kept on Home travels to its new place (`frame/homeMoves.ts`); only as the answer to a press, and never while titles are held back |
 | What a team has in dialogs: goals, polls, rules, the week, the story so far, guests, who is who | the work under a goal, more lines and what there is to know about somebody drop in; a rule's new step settles in; the other tab settles; the lists fade in where the wait for them stood (`Waiting`) | a rule or a step taken out fades | a goal that is reached and a poll that is closed travel to their other list; the count beside an answer rolls and its tick pops |
+| Countdowns, Car and bike, QR codes, Invoices, Workouts, Watch and read, Text tools | an added countdown, fill-up, paper, saved code, payment, invoice line, set or step settles in; the list, one invoice and its form settle in each other's place, and so do another vehicle and the other view of Text tools. The fields for another kind of code or a tax, the pick for tonight and "How was it?" drop in. The rest timer settles in with the tick that starts it | a copy fades where the row, the button or the rest timer stood | the rest slide (`useListMotion`, `useMakesRoom`): a countdown given another day travels to it. Days left, what a car uses, an invoice's total and the next episode roll. More rest time runs back up the bar, and the words that the rest is over only fade in, since they come by themselves (`motion.ts` in most of these apps) |
 | Library | another tab, a kind chip, a scope or another order settles the panel; the first step of Get settles inside its dialog, forward and back | none | typing in the search moves nothing |
 | Adding an app from the Library | the steps share one backdrop, so nothing flashes between the question, Installing and the ready window; Checking waits 200 ms and Installing 400 ms, so an app that is in at once shows neither; the card of the app just added keeps its place, says Open and wears a ring that fades once (`--dur-loop`) | the last window and the backdrop leave as any dialog does | nothing |
 | Welcome | "More things to do" and another way to start open where they are | none | the choices under them slide (`useMakesRoom`); the starter apps going in move nothing |
@@ -349,13 +355,14 @@ page gets neither the kit tooltip nor a visible system one (its name is still an
 | Checkbox | the tick pops in after the person ticks it | | boxes ticked on load do not move |
 | Toggle, segmented | knob and indicator slide | | unchanged |
 | Buttons, icon buttons | shrink to `--press-scale` on press | | rows, segments, tabs, boxes and switches change colour instead |
+| "Try again", "Check again", Reload (the kit's buttons with the round arrow) | the arrow goes round once when it is pressed | | often nothing else shows that it was asked (`turn.ts`); still under reduced and off |
 | Tooltip (icon-only controls) | fades in by opacity, `--dur-fast`, after 500 ms rest or at once on keyboard focus | none | no fade under reduced and off; the system `title` over a native page |
 | Badges and counts | pop once when the number changes | | sidebar app badge, pinned-item badge, inbox badge |
 | The count on a filter chip or beside a page's title | the digits that changed roll in | none | only after a press, never while typing |
 | A skeleton that becomes the real thing (Notes, Recipes, Board, the Agent's chat, the Dashboard, the Portal, the shell's pages) | the content fades in where it stands, `--dur-enter` | none | only after a wait of 200 ms or more, never on a refresh (`Waiting`) |
 | An error note in a form or a page (`ErrorNote`) | rises in 3 px, `--dur-enter` | none | as a Banner; reduced keeps the fade |
 | A copy button (`IconSwapButton`: replies in the Terminal and the menu bar, the Agent's code, tables and commands) | the icon turns into a tick, and back after a moment | | |
-| Drag and drop | existing lift, drop zones, settle | | unchanged |
+| Drag and drop | existing lift, drop zones, settle | the areas a tab or a file can be let go on fade out | |
 | First run | steps slide in the direction of travel, lines stagger | | unchanged |
 
 ## 6. Patterns looked at and what was done with them

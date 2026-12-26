@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 // The real view over the real worker, on the test host: what a person sees and presses.
 import { createTestHost } from "@mini/sdk/testing";
+import { applyMotion, clearGhosts } from "@mini/kit";
 import { render } from "preact";
 import { act } from "preact/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -171,5 +172,42 @@ describe("saved codes", () => {
     await host.run(worker, "qrcodes.save.v1", { name: "Menu", text: "x" });
     await act(async () => send("storage.changed", { appId: "dev.mini.qrcodes", workspace: "local:ws_1", key: "code:1" })); await settle(90);
     expect(rows()).toHaveLength(1); expect(field("Link or text").value).toBe("half");
+  });
+});
+
+/** What starts to move, in order: "comes", "goes", "slides" or "rolls" and its words. Things are laid out by their place in the document. */
+function watchMoves(): string[] {
+  const seen: string[] = [], place = (el: Element) => [...document.querySelectorAll("*")].filter((n) => !n.closest("[data-exit]")).indexOf(el);
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) { const top = place(this); return { x: 0, y: top, left: 0, top, right: 100, bottom: top + 5, width: 100, height: 5, toJSON: () => ({}) } as DOMRect; });
+  HTMLElement.prototype.animate = function (this: HTMLElement, frames: Keyframe[]) {
+    const from = String(frames[0]?.transform ?? ""), words = (this.textContent ?? "").replace(/\u00a0/g, " ").trim();
+    seen.push(`${this.closest("[data-exit]") ? "goes" : /translateY\(-?(?:0\.6em|12px)/.test(from) ? "rolls" : from.startsWith("translate(") ? "slides" : from.startsWith("scale(1.") ? "pops" : "comes"} ${words}`.trim());
+    return { cancel() {}, finish() {}, effect: null } as unknown as Animation;
+  } as unknown as typeof HTMLElement.prototype.animate;
+  vi.stubGlobal("innerHeight", 5000);
+  return seen;
+}
+/** Nobody pressed anything lately: the last thing was a letter typed. */
+const typedLast = () => { const box = document.createElement("input"); document.body.append(box); box.dispatchEvent(new KeyboardEvent("keydown", { key: "x", bubbles: true })); box.remove(); };
+const stopWatching = () => { clearGhosts(); applyMotion("system"); vi.restoreAllMocks(); vi.unstubAllGlobals(); delete (HTMLElement.prototype as { animate?: unknown }).animate; };
+
+describe("what moves", () => {
+  afterEach(stopWatching);
+  it("a saved code comes, a deleted one goes, and the fields of another kind drop in", async () => {
+    await host.run(worker, "qrcodes.save.v1", { name: "Menu", text: "https://example.com" });
+    await mount(); applyMotion("full"); const seen = watchMoves();
+    typedLast(); await type("Link or text", "hello"); expect(seen).toEqual([]);
+    await press("Save"); await press("Save", top() ?? document); expect(seen).toContainEqual(expect.stringMatching(/^comes hello/)); expect(seen).toContainEqual(expect.stringMatching(/^slides Menu/));
+    seen.length = 0; await type("What it is for", "wifi"); expect(seen).toContainEqual(expect.stringMatching(/^comes Network name/)); expect(seen.some((s) => s.startsWith("comes What it is for"))).toBe(false);
+    seen.length = 0; await press("Delete Menu"); expect(seen).toContainEqual(expect.stringMatching(/^goes Menu/));
+    seen.length = 0; applyMotion("off"); await type("What it is for", "phone"); await press("Delete hello"); expect(seen).toEqual([]);
+  });
+  it("a saved code that is changed settles into the form, and nothing moves for one saved elsewhere", async () => {
+    await host.run(worker, "qrcodes.save.v1", { name: "Menu", text: "https://example.com" });
+    await mount(); applyMotion("full"); const seen = watchMoves();
+    await press("Menu"); await press("Change"); expect(seen.filter((s) => s.startsWith("comes What it is for"))).toHaveLength(1);
+    await press("Cancel"); seen.length = 0; typedLast();
+    await host.run(worker, "qrcodes.save.v1", { name: "Door", text: "x" }); await act(async () => send("storage.changed", { appId: "dev.mini.qrcodes", workspace: "local:ws_1", key: "code:1" })); await settle(90);
+    expect(text()).toContain("Door"); expect(seen).toEqual([]);
   });
 });

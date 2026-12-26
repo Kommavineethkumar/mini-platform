@@ -24,7 +24,7 @@ import { audible, sharing, evalIn, tabMuteStatus, retryTabMute, setTabMuted, ins
 import { reportsUnsupported } from "./core/automation";
 import { automationOf, engineById, menuCtx, saveRule, siteRules, engines as engineList, currentEngine } from "./engines/registry";
 import { shortName, siteOf } from "./engines/model";
-import { siteIcons } from "./icons";
+import { movingIcons, siteIcons } from "./icons";
 import { mini, standalone, viewInstance } from "./mini";
 import { sidebarCap } from "./shell";
 import { activeTab, dispatch, mutateBookmarks, refreshTabs, settings, tabs, uid } from "./state";
@@ -209,6 +209,7 @@ const liveEntries = (now: number): SidebarEntry[] => {
     media: mediaStates(pageMap, tabs.value.tabs, audible.value, mediaPaused.value),
     sharing: sharing.value,
     icons: siteIcons.value,
+    moving: movingIcons.value,
     thumbs: thumbs.value,
     accents: pinAccents.value,
     engines: engineList.value.length > 1 ? menuCtx(engineOfTab) : undefined,
@@ -282,7 +283,7 @@ export function startSidebarPublisher(): () => void {
   if (standalone && !hasHost()) return () => {};
   const stop = effect(() => {
     // Read everything an entry is built from so the effect re-runs when any of it changes.
-    void [tabs.value, closedList.value, closedTabsOn.value, activeTab.value?.id, pagesShape.value, owners.value, audible.value, mediaPaused.value, sharing.value, tabMuteStatus.value, askingLines.value, siteIcons.value, thumbs.value, pinAccents.value, engineList.value, siteRules.value, currentEngine.value, siteMutes.value, settings.value, shareGroupRows.value, openLinksOn, placedUpdates.value];
+    void [tabs.value, closedList.value, closedTabsOn.value, activeTab.value?.id, pagesShape.value, owners.value, audible.value, mediaPaused.value, sharing.value, tabMuteStatus.value, askingLines.value, siteIcons.value, movingIcons.value, thumbs.value, pinAccents.value, engineList.value, siteRules.value, currentEngine.value, siteMutes.value, settings.value, shareGroupRows.value, openLinksOn, placedUpdates.value];
     schedulePublish();
   });
   // The workspace changed: the host keeps entries per workspace, so what it holds for the new one is unknown.

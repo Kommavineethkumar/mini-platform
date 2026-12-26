@@ -12,6 +12,7 @@ import { ClientsDialog, DetailsDialog, type Payable, PaymentDialog, SentDialog, 
 import { Editor } from "./Editor";
 import { InvoiceList } from "./InvoiceList";
 import { InvoicePage } from "./InvoicePage";
+import { useScreen } from "./motion";
 import { paperHtml, paperName, paperPage } from "./paper";
 import { clearPrint, pagesFor, printPaper } from "./print";
 import { api, type Desk, messageOf, saveFile, w } from "./shared";
@@ -149,6 +150,7 @@ export function App() {
 
   const list = shown?.list, setup = shown?.setup, sums = list?.waiting.map((x) => ({ ...x, total: minorOf(x.total, x.currency), overdue: minorOf(x.overdue, x.currency) })) ?? [], { late, rest } = overdueSum(sums, w);
   const inTeam = isTeamWorkspace(mini.context);
+  useScreen(page, !shown ? "" : place.at === "list" ? `list ${setup?.invoices ? "" : "first"}` : `${place.at} ${place.at === "form" ? place.of?.id ?? place.turn ?? "" : ""}`, place.at === "one");
   return (
     <main ref={page} class="page mini-root" data-page-scroll aria-busy={!shown && !error}>
       <h1 class="sr-only">{TITLE}</h1>
