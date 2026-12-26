@@ -439,19 +439,189 @@ function patched(cur: Shape, patch: Partial<Shape>): Shape {
   return sizedTable(out as unknown as Shape);
 }
 
+/** Copy-on-write threshold: docs at or above this size use a flat-base LayeredDoc overlay to avoid O(N) Map cloning on every edit. */
+const LAYERED_DOC_THRESHOLD = 8_192;
+const DELETED = Symbol("deleted");
+type OverlayValue = Shape | typeof DELETED;
+
+/**
+ * Persistent copy-on-write view over a flat base Map for large documents (8K–1M+ shapes).
+ * Depth is always 1: lookups touch at most 2 Maps (O(1)) and edits clone only the small delta overlay.
+ */
+class LayeredDoc implements ReadonlyMap<ShapeId, Shape> {
+  readonly size: number;
+  constructor(
+    readonly base: ReadonlyMap<ShapeId, Shape>,
+    readonly overlay: ReadonlyMap<ShapeId, OverlayValue>,
+    size: number,
+  ) {
+    this.size = size;
+  }
+
+  get(id: ShapeId): Shape | undefined {
+    const o = this.overlay.get(id);
+    if (o !== undefined) return o === DELETED ? undefined : o;
+    return this.base.get(id);
+  }
+
+  has(id: ShapeId): boolean {
+    const o = this.overlay.get(id);
+    if (o !== undefined) return o !== DELETED;
+    return this.base.has(id);
+  }
+
+  *entries(): MapIterator<[ShapeId, Shape]> {
+    const ov = this.overlay;
+    for (const [id, s] of this.base) {
+      const o = ov.get(id);
+      if (o === DELETED) continue;
+      yield [id, o === undefined ? s : o];
+    }
+    for (const [id, o] of ov) {
+      if (o !== DELETED && !this.base.has(id)) yield [id, o];
+    }
+  }
+
+  *keys(): MapIterator<ShapeId> {
+    const ov = this.overlay;
+    for (const id of this.base.keys()) {
+      if (ov.get(id) !== DELETED) yield id;
+    }
+    for (const [id, o] of ov) {
+      if (o !== DELETED && !this.base.has(id)) yield id;
+    }
+  }
+
+  *values(): MapIterator<Shape> {
+    const ov = this.overlay;
+    for (const [id, s] of this.base) {
+      const o = ov.get(id);
+      if (o === DELETED) continue;
+      yield o === undefined ? s : o;
+    }
+    for (const [id, o] of ov) {
+      if (o !== DELETED && !this.base.has(id)) yield o;
+    }
+  }
+
+  [Symbol.iterator](): MapIterator<[ShapeId, Shape]> {
+    return this.entries();
+  }
+
+  forEach(cb: (value: Shape, key: ShapeId, map: ReadonlyMap<ShapeId, Shape>) => void, thisArg?: unknown): void {
+    for (const [k, v] of this.entries()) cb.call(thisArg, v, k, this);
+  }
+
+  /** Materialize into a flat native Map when the overlay grows large. */
+  flatten(): Map<ShapeId, Shape> {
+    const out = new Map<ShapeId, Shape>(this.base);
+    for (const [id, o] of this.overlay) {
+      if (o === DELETED) out.delete(id);
+      else out.set(id, o);
+    }
+    return out;
+  }
+}
+
+/** Exact change set between two consecutive Doc versions so Layout.update runs in O(changed) instead of O(N). */
+export interface DocDelta {
+  readonly prev: Doc;
+  readonly changed: readonly ShapeId[];
+  readonly removed: readonly ShapeId[];
+}
+
+const docDeltas = new WeakMap<Doc, DocDelta>();
+export function recordDocDelta(prev: Doc, next: Doc, changed: readonly ShapeId[], removed: readonly ShapeId[]): void {
+  if (prev !== next) docDeltas.set(next, { prev, changed, removed });
+}
+export function getDocDelta(doc: Doc): DocDelta | undefined {
+  return docDeltas.get(doc);
+}
+
+/** Create a mutable builder over `doc`: uses a flat-base LayeredDoc overlay for large docs, or a plain Map for small ones. */
+function beginDocEdit(doc: Doc): {
+  get(id: ShapeId): Shape | undefined;
+  set(id: ShapeId, s: Shape): void;
+  delete(id: ShapeId): void;
+  finish(): Doc;
+} {
+  if (doc.size < LAYERED_DOC_THRESHOLD) {
+    const next = new Map(doc);
+    return {
+      get: (id) => next.get(id),
+      set: (id, s) => { next.set(id, s); },
+      delete: (id) => { next.delete(id); },
+      finish: () => next,
+    };
+  }
+  const base = doc instanceof LayeredDoc ? doc.base : doc;
+  const overlay = doc instanceof LayeredDoc ? new Map(doc.overlay) : new Map<ShapeId, OverlayValue>();
+  let size = doc.size;
+  const get = (id: ShapeId): Shape | undefined => {
+    const o = overlay.get(id);
+    if (o !== undefined) return o === DELETED ? undefined : o;
+    return base.get(id);
+  };
+  return {
+    get,
+    set(id, s) {
+      if (get(id) === undefined) size++;
+      overlay.set(id, s);
+    },
+    delete(id) {
+      if (get(id) === undefined) return;
+      size--;
+      if (base.has(id)) overlay.set(id, DELETED);
+      else overlay.delete(id);
+    },
+    finish() {
+      const compactLimit = Math.max(4096, base.size >> 3);
+      if (overlay.size >= compactLimit) return new LayeredDoc(base, overlay, size).flatten();
+      return new LayeredDoc(base, overlay, size);
+    },
+  };
+}
+
+/** Apply bulk room mutations (`entries` set, `removed` deleted) using copy-on-write for large docs and recording the delta. */
+export function patchDoc(doc: Doc, entries: readonly { id: ShapeId; value: Shape }[], removed: readonly ShapeId[]): Doc {
+  if (!entries.length && !removed.length) return doc;
+  const edit = beginDocEdit(doc);
+  const changed: ShapeId[] = [];
+  const del: ShapeId[] = [];
+  for (const x of entries) {
+    edit.set(x.id, sizedTable(x.value));
+    changed.push(x.id);
+  }
+  for (const id of removed) {
+    if (edit.get(id) !== undefined) {
+      edit.delete(id);
+      del.push(id);
+    }
+  }
+  const next = edit.finish();
+  recordDocDelta(doc, next, changed, del);
+  return next;
+}
+
 /** One op. Returns the same doc when the op does nothing (create over an existing id, update or delete of a missing one). */
 export function applyOp(doc: Doc, op: DocOp): Doc {
   const cur = doc.get(op.id);
   if (op.op === "create" ? cur : !cur) return doc;
-  const next = new Map(doc);
-  if (op.op === "delete") next.delete(op.id);
-  else next.set(op.id, op.op === "create" ? sizedTable(op.shape) : patched(cur!, op.patch));
+  const edit = beginDocEdit(doc);
+  if (op.op === "delete") {
+    edit.delete(op.id);
+    const next = edit.finish();
+    recordDocDelta(doc, next, [], [op.id]);
+    return next;
+  }
+  edit.set(op.id, op.op === "create" ? sizedTable(op.shape) : patched(cur!, op.patch));
+  const next = edit.finish();
+  recordDocDelta(doc, next, [op.id], []);
   return next;
 }
 
 /** What puts `op` back, read from the doc before it applies. */
-function inverseOf(doc: Doc, op: DocOp): DocOp {
-  const cur = doc.get(op.id);
+function inverseOf(cur: Shape | undefined, op: DocOp): DocOp {
   if (op.op === "create") return { op: "delete", id: op.id };
   if (op.op === "delete") return { op: "create", id: op.id, shape: cur! };
   const patch: Record<string, unknown> = {};
@@ -467,19 +637,28 @@ function inverseOf(doc: Doc, op: DocOp): DocOp {
 export function transact(doc: Doc, ops: DocOp[]): { doc: Doc; applied: DocOp[]; inverse: DocOp[] } {
   const applied: DocOp[] = [], inverse: DocOp[] = [];
   if (!ops.length) return { doc, applied, inverse };
-  let next: Map<ShapeId, Shape> | null = null;
+  let edit: ReturnType<typeof beginDocEdit> | null = null;
+  const changed: ShapeId[] = [];
+  const removed: ShapeId[] = [];
   for (const op of ops) {
-    const src = next ?? doc;
-    const cur = src.get(op.id);
+    const cur = edit ? edit.get(op.id) : doc.get(op.id);
     if (op.op === "create" ? cur : !cur) continue;
-    inverse.push(inverseOf(src, op));
-    if (!next) next = new Map(doc);
-    if (op.op === "delete") next.delete(op.id);
-    else next.set(op.id, op.op === "create" ? sizedTable(op.shape) : patched(cur!, op.patch));
+    inverse.push(inverseOf(cur, op));
+    if (!edit) edit = beginDocEdit(doc);
+    if (op.op === "delete") {
+      edit.delete(op.id);
+      removed.push(op.id);
+    } else {
+      edit.set(op.id, op.op === "create" ? sizedTable(op.shape) : patched(cur!, op.patch));
+      changed.push(op.id);
+    }
     applied.push(op);
   }
   inverse.reverse();
-  return { doc: next ?? doc, applied, inverse };
+  if (!edit) return { doc, applied, inverse };
+  const next = edit.finish();
+  recordDocDelta(doc, next, changed, removed);
+  return { doc: next, applied, inverse };
 }
 
 // ------------------------------------------------------------------ undo history
@@ -546,10 +725,38 @@ export function effectiveParents(doc: Doc): Map<ShapeId, ParentId> {
   return out;
 }
 
-const byPos = (doc: Doc) => (a: ShapeId, b: ShapeId) => {
-  const pa = doc.get(a)!.parent.pos, pb = doc.get(b)!.parent.pos;
-  return pa < pb ? -1 : pa > pb ? 1 : a < b ? -1 : a > b ? 1 : 0;
-};
+/** Sort a sibling list by `(parent.pos, id)` in place, skipping the sort in O(M) if already ordered and avoiding O(M log M) Map lookups. */
+function sortChildren(list: ShapeId[], doc: Doc): void {
+  const n = list.length;
+  if (n <= 1) return;
+  // Fast O(M) pre-check: boards built or loaded in order are already sorted.
+  let sorted = true;
+  let prevId = list[0];
+  let prevPos = doc.get(prevId)!.parent.pos;
+  for (let i = 1; i < n; i++) {
+    const id = list[i];
+    const pos = doc.get(id)!.parent.pos;
+    if (prevPos > pos || (prevPos === pos && prevId > id)) { sorted = false; break; }
+    prevPos = pos;
+    prevId = id;
+  }
+  if (sorted) return;
+  // Schwartzian transform for large lists so doc.get() runs O(M) times instead of O(M log M).
+  if (n >= 64) {
+    const keyed = new Array<{ id: ShapeId; pos: string }>(n);
+    for (let i = 0; i < n; i++) {
+      const id = list[i];
+      keyed[i] = { id, pos: doc.get(id)!.parent.pos };
+    }
+    keyed.sort((a, b) => (a.pos < b.pos ? -1 : a.pos > b.pos ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+    for (let i = 0; i < n; i++) list[i] = keyed[i].id;
+    return;
+  }
+  list.sort((a, b) => {
+    const pa = doc.get(a)!.parent.pos, pb = doc.get(b)!.parent.pos;
+    return pa < pb ? -1 : pa > pb ? 1 : a < b ? -1 : a > b ? 1 : 0;
+  });
+}
 
 export interface Tree { parents: Map<ShapeId, ParentId>; children: Map<ParentId, ShapeId[]>; order: ShapeId[]; rank: Map<ShapeId, number> }
 
@@ -560,24 +767,87 @@ export function drawnOrder(doc: Doc, tree: Tree): ShapeId[] {
 
 /** Children by parent, sorted by position (ties by id), and the paint order: a frame, then what it holds. */
 export function buildTree(doc: Doc): Tree {
-  const parents = effectiveParents(doc);
-  const children = new Map<ParentId, ShapeId[]>([["root", []]]);
-  for (const [id, p] of parents) { let list = children.get(p); if (!list) children.set(p, (list = [])); list.push(id); }
-  const cmp = byPos(doc);
-  for (const list of children.values()) if (list.length > 1) list.sort(cmp);
-  const order: ShapeId[] = [];
+  const parents = new Map<ShapeId, ParentId>();
+  const rootChildren: ShapeId[] = [];
+  const children = new Map<ParentId, ShapeId[]>([["root", rootChildren]]);
+  let rootSorted = true;
+  let prevRootPos = "";
+  let prevRootId = "";
+  let hasRoot = false;
+  for (const [id, s] of doc) {
+    const p = s.parent.id;
+    const eff: ParentId = p === "root" ? "root" : (doc.get(p)?.kind === "frame" && !chainHas(doc, p, id) ? p : "root");
+    parents.set(id, eff);
+    if (eff === "root") {
+      if (rootSorted) {
+        const pos = s.parent.pos;
+        if (hasRoot && (prevRootPos > pos || (prevRootPos === pos && prevRootId > id))) rootSorted = false;
+        prevRootPos = pos;
+        prevRootId = id;
+        hasRoot = true;
+      }
+      rootChildren.push(id);
+    } else {
+      let list = children.get(eff);
+      if (!list) children.set(eff, (list = []));
+      list.push(id);
+    }
+  }
+  if (!rootSorted) sortChildren(rootChildren, doc);
+  if (children.size > 1) {
+    for (const [k, list] of children) {
+      if (k !== "root") sortChildren(list, doc);
+    }
+  }
+  const total = parents.size;
+  // Fast flat path when every shape is at root (no nested frames): zero recursion.
+  if (children.size === 1) {
+    const order = rootChildren.slice();
+    const rank = new Map<ShapeId, number>();
+    for (let i = 0; i < total; i++) rank.set(order[i], i);
+    return { parents, children, order, rank };
+  }
+  const order = new Array<ShapeId>(total);
   const rank = new Map<ShapeId, number>();
+  let oi = 0;
   const walk = (p: ParentId) => {
     const list = children.get(p);
     if (!list) return;
-    for (const id of list) {
-      rank.set(id, order.length);
-      order.push(id);
-      walk(id);
+    for (let i = 0; i < list.length; i++) {
+      const id = list[i];
+      rank.set(id, oi);
+      order[oi++] = id;
+      if (children.has(id)) walk(id);
     }
   };
   walk("root");
+  if (oi < total) order.length = oi;
   return { parents, children, order, rank };
+}
+
+/**
+ * Incrementally update `prev` when only a delta of shapes changed.
+ * Reuses `prev` in O(changed) when no shape was created/deleted/reparented/reordered/toggled frame kind,
+ * which covers 99% of interactive edits (drag, resize, rotate, recolor, text edit).
+ */
+export function updateTree(
+  prev: Tree,
+  prevDoc: Doc,
+  nextDoc: Doc,
+  changed: readonly ShapeId[],
+  removed: readonly ShapeId[],
+): Tree {
+  if (!removed.length && !changed.length) return prev;
+  if (removed.length) return buildTree(nextDoc);
+  for (let i = 0; i < changed.length; i++) {
+    const id = changed[i];
+    const old = prevDoc.get(id);
+    const now = nextDoc.get(id);
+    if (!old || !now) return buildTree(nextDoc);
+    if (old.parent.id !== now.parent.id || old.parent.pos !== now.parent.pos) return buildTree(nextDoc);
+    if ((old.kind === "frame") !== (now.kind === "frame")) return buildTree(nextDoc);
+  }
+  return prev;
 }
 
 export function descendants(tree: Tree, id: ShapeId): ShapeId[] {

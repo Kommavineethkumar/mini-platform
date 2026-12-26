@@ -10,7 +10,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { keepChoice, onChoices, readChoice } from "./deviceChoices";
 import { worldBounds } from "./fit";
 import { faceAt, facesBounds, facesKey, union, type Face } from "./mapFaces";
-import { isBox, isConnector, type Doc, type Fill, type Rect } from "./model";
+import { FILLS, isBox, isConnector, type Doc, type Fill, type Rect } from "./model";
 import type { Palette } from "./render";
 import type { Layout } from "./spatial";
 import type { Pt, Viewport } from "./tools";
@@ -83,20 +83,26 @@ export function centredOn(c: Pt, v: Viewport, w: number, h: number): Viewport {
 
 /** The colours a shape keeps on the overview, so a coloured note can be told from the rest; everything else is grey. */
 const COLOURED: readonly Fill[] = ["ok", "progress", "danger", "private"];
-/** What the overview draws of a board: each shape's box (frames outlined), and the box around all of them. */
-interface Content { doc: Doc; boxes: { r: Rect; frame: boolean; fill: Fill | null }[]; all: Rect | null }
+const COLOURED_SET: ReadonlySet<Fill> = new Set(COLOURED);
+const OVERVIEW_PYRAMID_THRESHOLD = 4_000;
+/** What the overview draws of a board: each shape's box (frames outlined) on small boards, or the SpatialPyramid on huge boards. */
+interface Content { doc: Doc; version: number; boxes: { r: Rect; frame: boolean; fill: Fill | null }[] | null; all: Rect | null }
 function contentOf(layout: Layout): Content {
-  const { doc, tree } = layout, hidden = layout.hidden, boxes: Content["boxes"] = [];
+  const { doc, tree } = layout;
+  if (layout.placedCount > OVERVIEW_PYRAMID_THRESHOLD) {
+    return { doc, version: layout.version, boxes: null, all: layout.totalBounds() };
+  }
+  const hidden = layout.hidden, boxes: NonNullable<Content["boxes"]> = [];
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
   for (const id of tree.order) {
     const s = doc.get(id);
     if (!s || isConnector(s) || hidden.has(id)) continue;
     const r = worldBounds(layout, id);
     if (!r) continue;
-    boxes.push({ r, frame: s.kind === "frame", fill: isBox(s) && COLOURED.includes(s.fill) ? s.fill : null });
+    boxes.push({ r, frame: s.kind === "frame", fill: isBox(s) && COLOURED_SET.has(s.fill) ? s.fill : null });
     x0 = Math.min(x0, r.x); y0 = Math.min(y0, r.y); x1 = Math.max(x1, r.x + r.w); y1 = Math.max(y1, r.y + r.h);
   }
-  return { doc, boxes, all: boxes.length ? { x: x0, y: y0, w: x1 - x0, h: y1 - y0 } : null };
+  return { doc, version: layout.version, boxes, all: boxes.length ? { x: x0, y: y0, w: x1 - x0, h: y1 - y0 } : null };
 }
 
 export interface OverviewHost {
@@ -195,7 +201,7 @@ export function useOverview(host: OverviewHost): OverviewApi {
       && was.faces === fk) return;
     last.current = { layout, doc: layout.doc, v, w, h: sh, dpr, pal, forced, canvas: c, size: ow, faces: fk };
     faces.current = people;
-    if (content.current?.doc !== layout.doc) content.current = contentOf(layout);
+    if (content.current?.doc !== layout.doc || content.current?.version !== layout.version) content.current = contentOf(layout);
     // Someone out of view counts as board out of view: the overview comes up to show where they are.
     const all = people.length ? union(content.current.all, facesBounds(people)) : content.current.all, view = viewRect(v, w, sh);
     // Where the view is going decides, not where the picture is on its way there: a glide back from a slide does not blink it on.
@@ -228,10 +234,33 @@ export function useOverview(host: OverviewHost): OverviewApi {
       g.drawImage(kept.canvas, 0, 0);
       g.setTransform(dpr, 0, 0, dpr, 0, 0);
     } else {
-      for (const b of content.current.boxes) {
-        const p = toMini(m, b.r), bw2 = Math.max(1, b.r.w * m.scale), bh2 = Math.max(1, b.r.h * m.scale);
-        if (b.frame) { g.globalAlpha = 0.6; g.strokeStyle = ink.shape; g.strokeRect(p.x + 0.5, p.y + 0.5, bw2, bh2); }
-        else { g.globalAlpha = b.fill && !forced ? 0.6 : 0.4; g.fillStyle = b.fill && !forced ? pal.fills[b.fill].stroke : ink.shape; g.fillRect(p.x, p.y, bw2, bh2); }
+      if (content.current.boxes) {
+        for (const b of content.current.boxes) {
+          const p = toMini(m, b.r), bw2 = Math.max(1, b.r.w * m.scale), bh2 = Math.max(1, b.r.h * m.scale);
+          if (b.frame) { g.globalAlpha = 0.6; g.strokeStyle = ink.shape; g.strokeRect(p.x + 0.5, p.y + 0.5, bw2, bh2); }
+          else { g.globalAlpha = b.fill && !forced ? 0.6 : 0.4; g.fillStyle = b.fill && !forced ? pal.fills[b.fill].stroke : ink.shape; g.fillRect(p.x, p.y, bw2, bh2); }
+        }
+      } else {
+        // Massive board (> 4K shapes): paint directly from the multi-scale SpatialPyramid in < 0.5ms.
+        const minCell = Math.max(1.5 / Math.max(1e-6, m.scale), Math.sqrt((all.w * all.h) / 3000));
+        const res = layout.getPyramid().query(all, minCell, 3000);
+        const { level, indices, length } = res;
+        const minX = level.minX, minY = level.minY, maxX = level.maxX, maxY = level.maxY;
+        const domFill = level.domFill, frameCount = level.frameCount;
+        for (let i = 0; i < length; i++) {
+          const idx = indices[i];
+          const x = minX[idx], y = minY[idx], w2 = maxX[idx] - x, h2 = maxY[idx] - y;
+          const px = (x - m.x) * m.scale + m.ox, py = (y - m.y) * m.scale + m.oy;
+          const bw2 = Math.max(1, w2 * m.scale), bh2 = Math.max(1, h2 * m.scale);
+          const f = FILLS[domFill[idx]];
+          const coloured = !forced && f !== undefined && COLOURED_SET.has(f);
+          g.globalAlpha = coloured ? 0.6 : 0.4;
+          g.fillStyle = coloured ? pal.fills[f].stroke : ink.shape;
+          g.fillRect(px, py, bw2, bh2);
+          if (frameCount[idx] > 0 && bw2 >= 3 && bh2 >= 3) {
+            g.globalAlpha = 0.6; g.strokeStyle = ink.shape; g.strokeRect(px + 0.5, py + 0.5, bw2, bh2);
+          }
+        }
       }
       kept.held = null;
       if (kept.last && sameBoxes(kept.last, key) && typeof OffscreenCanvas === "function") {

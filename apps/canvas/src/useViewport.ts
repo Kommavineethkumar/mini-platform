@@ -142,12 +142,11 @@ export function useViewport(host: ViewportHost): ViewportApi {
     const s = host.stageRef.current, layout = host.layout();
     const w = s?.clientWidth ?? 0, h = s?.clientHeight ?? 0;
     if (!layout.doc.size || !w || !h) { easeTo(HOME); return; }
-    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-    for (const id of layout.doc.keys()) { const b = layout.bounds(id); if (!b) continue; x0 = Math.min(x0, b.x); y0 = Math.min(y0, b.y); x1 = Math.max(x1, b.x + b.w); y1 = Math.max(y1, b.y + b.h); }
+    const all = layout.totalBounds();
     // A teammate's newer shapes may be kept in the document without anything this build can draw.
-    if (x0 === Infinity) { easeTo(HOME); return; }
-    const zoom = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, Math.min((w - 80) / Math.max(1, x1 - x0), (h - 80) / Math.max(1, y1 - y0), 1)));
-    easeTo({ zoom, x: (x0 + x1) / 2 - w / 2 / zoom, y: (y0 + y1) / 2 - h / 2 / zoom });
+    if (!all) { easeTo(HOME); return; }
+    const zoom = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, Math.min((w - 80) / Math.max(1, all.w), (h - 80) / Math.max(1, all.h), 1)));
+    easeTo({ zoom, x: all.x + all.w / 2 - w / 2 / zoom, y: all.y + all.h / 2 - h / 2 / zoom });
   };
   /** The zoom under way with the wheel or a pinch on a trackpad: where it began, how far it has really gone while the view rests at 100%, and the view it left. */
   const wheeling = useRef<{ from: number; raw: number; at: number; view: Viewport } | null>(null);

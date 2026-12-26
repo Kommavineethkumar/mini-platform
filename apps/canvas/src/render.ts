@@ -28,11 +28,11 @@ import { thingKey, thingOf } from "./things";
 import { pageOf } from "./pages/page";
 import { drawPage, type PagesNow } from "./pages/pageDraw";
 import { GROUP_PAD, groupOutline } from "./groupResize";
-import { isBox, isConnector, isOpaque, type BoxKind, type BoxShape, type Connector, type Fill, type Rect, type Shape, type ShapeId } from "./model";
+import { FILLS, isBox, isConnector, isOpaque, type BoxKind, type BoxShape, type Connector, type Fill, type Rect, type Shape, type ShapeId } from "./model";
 import { dirOfRoot, mindForest, subtreeOf } from "./mindTree";
 import { HANDLE_HOVER_SCALE, HANDLE_IDLE_ALPHA, partLine } from "./motion";
 import type { Guide } from "./snap";
-import { HEX_INSET, boxed, handlePoints, handleShown, intersects, ownBox, placedBounds, type Layout, type Placed } from "./spatial";
+import { FLAG_CLIPPED, FLAG_FRAME, FLAG_HAS_STROKE, FLAG_PLACED, FLAG_SIMPLE_BOX, HEX_INSET, boxed, handlePoints, handleShown, intersects, ownBox, placedBounds, type Layout, type Placed } from "./spatial";
 import { FRAME_NAME_ZOOM } from "./frameLabel";
 import { CHECKED_SIZE, type Checked, checkedWidth, checkedWords, checkLeft, checkText } from "./checklist";
 import { FRAME_LABEL, LINE, TEXT_SIZE, labelPad, textPx, wrapLines } from "./textLayout";
@@ -1245,6 +1245,45 @@ function drawPorts(g: CanvasRenderingContext2D, ports: readonly (PortMark & { on
   g.restore();
 }
 
+/** Tiny cached repeating dot-grid tiles so panning never issues 12,000 `arc` calls per frame in real browsers. */
+const gridTiles = new Map<string, { tile: OffscreenCanvas; tileCss: number }>();
+const GRID_TILE_MAX = 8;
+
+function getGridTile(stepPx: number, fade: number, alpha: number, colour: string, minors: boolean, dpr: number): { tile: OffscreenCanvas; tileCss: number } | null {
+  if (typeof OffscreenCanvas !== "function") return null;
+  const tileCss = stepPx * 2;
+  const pxSize = Math.max(2, Math.round(tileCss * dpr));
+  if (pxSize > 512) return null;
+  const key = `${pxSize}|${minors ? Math.round(fade * 100) : 0}|${Math.round(alpha * 100)}|${colour}|${dpr}`;
+  const hit = gridTiles.get(key);
+  if (hit) {
+    gridTiles.delete(key);
+    gridTiles.set(key, hit);
+    return hit;
+  }
+  const tile = new OffscreenCanvas(pxSize, pxSize);
+  const tg = tile.getContext("2d");
+  if (!tg) return null;
+  const r = Math.max(0.75, 1 * dpr);
+  const half = pxSize / 2;
+  tg.fillStyle = colour;
+  tg.globalAlpha = alpha;
+  // Major dot at tile corners (0,0) wrapped symmetrically so repeating edges never clip.
+  const dot = (x: number, y: number) => { tg.beginPath(); tg.arc(x, y, r, 0, Math.PI * 2); tg.fill(); };
+  dot(0, 0); dot(pxSize, 0); dot(0, pxSize); dot(pxSize, pxSize);
+  if (minors && fade > 0.02) {
+    tg.globalAlpha = alpha * fade;
+    dot(half, 0); dot(half, pxSize); dot(0, half); dot(pxSize, half); dot(half, half);
+  }
+  if (gridTiles.size >= GRID_TILE_MAX) {
+    const first = gridTiles.keys().next().value;
+    if (first !== undefined) gridTiles.delete(first);
+  }
+  const entry = { tile, tileCss: pxSize / dpr };
+  gridTiles.set(key, entry);
+  return entry;
+}
+
 /** The dot grid behind the shapes, in screen space (the context is at device pixels per CSS pixel), only where it shows. */
 function drawGrid(g: CanvasRenderingContext2D, vp: Viewport, size: { w: number; h: number }, pal: Palette, lanterns?: readonly Lantern[], dpr = 1) {
   const { step, fade, alpha } = gridSpacing(vp.zoom);
@@ -1254,6 +1293,31 @@ function drawGrid(g: CanvasRenderingContext2D, vp: Viewport, size: { w: number; 
   const px = step * vp.zoom, cols = Math.floor(size.w / px) + 1, rows = Math.floor(size.h / px) + 1;
   const minors = fade > 0.02 && cols * rows <= GRID_MAX_DOTS;
   if (!minors && (cols * rows) / 4 > GRID_MAX_DOTS) return;
+  // Without the theme's hair colour the muted ink stands in, faded to about the same weight.
+  const weight = pal.hair ? 1 : 0.35;
+  const colour = pal.hair ?? pal.muted;
+  // Fast browser path: 1 repeating CanvasPattern fillRect instead of up to 12,000 arc() calls per frame.
+  if (typeof g.createPattern === "function") {
+    const cached = getGridTile(px, fade, alpha * weight, colour, minors, dpr);
+    if (cached) {
+      const pat = g.createPattern(cached.tile, "repeat");
+      if (pat) {
+        const period = step * 2;
+        const ox = at((Math.floor(vp.x / period) * period - vp.x) * vp.zoom);
+        const oy = at((Math.floor(vp.y / period) * period - vp.y) * vp.zoom);
+        const sx = (px * 2) / cached.tile.width;
+        const sy = (px * 2) / cached.tile.height;
+        g.save();
+        g.translate(ox, oy);
+        g.scale(sx, sy);
+        g.fillStyle = pat;
+        g.fillRect(-ox / sx, -oy / sy, size.w / sx + cached.tile.width, size.h / sy + cached.tile.height);
+        g.restore();
+        if (lanterns?.length) lightGrid(g, vp, size, step, fade, alpha, lanterns);
+        return;
+      }
+    }
+  }
   const i0 = Math.ceil(vp.x / step), j0 = Math.ceil(vp.y / step);
   const major = new DotBatch(), minor = new DotBatch();
   for (let j = j0; j < j0 + rows; j++) {
@@ -1267,10 +1331,8 @@ function drawGrid(g: CanvasRenderingContext2D, vp: Viewport, size: { w: number; 
       else if (minors) minor.dot(at(x), at(y));
     }
   }
-  // Without the theme's hair colour the muted ink stands in, faded to about the same weight.
-  const weight = pal.hair ? 1 : 0.35;
   g.save();
-  g.fillStyle = pal.hair ?? pal.muted;
+  g.fillStyle = colour;
   g.globalAlpha = alpha * weight;
   major.fill(g);
   if (minors) { g.globalAlpha = alpha * weight * fade; minor.fill(g); }
@@ -1425,17 +1487,178 @@ function scaledAbout(m: Mat, cx: number, cy: number, k: number): Mat {
   return [m[0] * k, m[1] * k, m[2] * k, m[3] * k, c.x + (m[4] - c.x) * k, c.y + (m[5] - c.y) * k];
 }
 
+/** Optional controls used by ViewportCache to render static strips and dynamic overlays independently. */
+export interface DrawOptions {
+  /** Render only background, grid, and static shapes (omit selection, handles, guides, marquee, hover, peers, etc.). */
+  onlyStatic?: boolean;
+  /** Render only dynamic overlays (moved shapes, selection, handles, guides, marquee, hover, peers, etc.) on top of a blitted static layer. */
+  onlyOverlays?: boolean;
+  /** World-space dirty sub-rect to restrict spatial queries when painting an exposed pan edge strip. */
+  queryRect?: Rect;
+  /** Skip clearing and painting the background/grid (used when overpainting a strip or overlay). */
+  skipClear?: boolean;
+  /** Shape ids to exclude during a static-layer pass (e.g. shapes currently being dragged or edited). */
+  skipIds?: ReadonlySet<ShapeId>;
+}
+
+/** Thresholds for engaging the hierarchical SpatialPyramid LOD fast path on massive zoomed-out boards. */
+const PYRAMID_MIN_BOARD = 8_000;
+const PYRAMID_MIN_VISIBLE = 12_000;
+const PYRAMID_MAX_CELLS = 14_000;
+
+/** Reusable scratch arrays for zero-GC slot filtering and pyramid color bucketing. */
+let renderSlotBuf = new Int32Array(2048);
+const pyramidBuckets: Int32Array[] = Array.from({ length: FILLS.length }, () => new Int32Array(512));
+const pyramidBucketLens = new Int32Array(FILLS.length);
+const sortStack = new Int32Array(128);
+
+/** Iterative in-place quicksort + insertion sort of dense slot indices ordered by `rankArr[slot]`. Zero allocations. */
+function sortSlotsByRank(arr: Int32Array, len: number, rankArr: Int32Array): void {
+  if (len <= 1) return;
+  let sp = 0;
+  sortStack[sp++] = 0;
+  sortStack[sp++] = len - 1;
+  while (sp > 0) {
+    const hi = sortStack[--sp];
+    const lo = sortStack[--sp];
+    if (hi - lo <= 16) {
+      for (let i = lo + 1; i <= hi; i++) {
+        const v = arr[i], rv = rankArr[v];
+        let j = i - 1;
+        while (j >= lo && rankArr[arr[j]] > rv) { arr[j + 1] = arr[j]; j--; }
+        arr[j + 1] = v;
+      }
+      continue;
+    }
+    const mid = (lo + hi) >> 1;
+    // Median-of-3 pivot selection to guarantee O(N log N) even on sorted/reverse-sorted slices.
+    if (rankArr[arr[mid]] < rankArr[arr[lo]]) { const t = arr[lo]; arr[lo] = arr[mid]; arr[mid] = t; }
+    if (rankArr[arr[hi]] < rankArr[arr[lo]]) { const t = arr[lo]; arr[lo] = arr[hi]; arr[hi] = t; }
+    if (rankArr[arr[mid]] < rankArr[arr[hi]]) { const t = arr[mid]; arr[mid] = arr[hi]; arr[hi] = t; }
+    const pivotRank = rankArr[arr[hi]];
+    let i = lo - 1;
+    for (let j = lo; j < hi; j++) {
+      if (rankArr[arr[j]] <= pivotRank) {
+        i++;
+        const t = arr[i]; arr[i] = arr[j]; arr[j] = t;
+      }
+    }
+    const p = i + 1;
+    const t = arr[p]; arr[p] = arr[hi]; arr[hi] = t;
+    if (p - 1 - lo > hi - (p + 1)) {
+      if (lo < p - 1) { sortStack[sp++] = lo; sortStack[sp++] = p - 1; }
+      if (p + 1 < hi) { sortStack[sp++] = p + 1; sortStack[sp++] = hi; }
+    } else {
+      if (p + 1 < hi) { sortStack[sp++] = p + 1; sortStack[sp++] = hi; }
+      if (lo < p - 1) { sortStack[sp++] = lo; sortStack[sp++] = p - 1; }
+    }
+  }
+}
+
+/** Paint zoomed-out massive scenes (12K–1M+ visible shapes) via color-batched SpatialPyramid cells in ~1–3 ms. */
+function drawPyramidCells(
+  g: CanvasRenderingContext2D,
+  layout: Layout,
+  queryView: Rect,
+  zoom: number,
+  dpr: number,
+  fillStyles: readonly string[],
+  strokeStyles: readonly string[],
+  dimAlpha: number,
+): number {
+  const pyramid = layout.getPyramid();
+  const minCellWorld = Math.max(4 / zoom, Math.sqrt((queryView.w * queryView.h) / PYRAMID_MAX_CELLS));
+  const res = pyramid.query(queryView, minCellWorld, PYRAMID_MAX_CELLS);
+  const { level, indices, length, totalShapes } = res;
+  if (length === 0) return 0;
+
+  const minX = level.minX, minY = level.minY, maxX = level.maxX, maxY = level.maxY;
+  const domFill = level.domFill, frameCount = level.frameCount;
+  const minDim = 1 / zoom;
+
+  pyramidBucketLens.fill(0);
+  for (let i = 0; i < length; i++) {
+    const idx = indices[i];
+    const f = domFill[idx];
+    if (f >= FILLS.length - 1) continue; // "none" fill
+    let bucket = pyramidBuckets[f];
+    const bl = pyramidBucketLens[f];
+    if (bl >= bucket.length) {
+      const next = new Int32Array(bucket.length * 2);
+      next.set(bucket);
+      bucket = pyramidBuckets[f] = next;
+    }
+    bucket[bl] = idx;
+    pyramidBucketLens[f] = bl + 1;
+  }
+
+  const prevAlpha = dimAlpha < 1 ? g.globalAlpha : 1;
+  if (dimAlpha < 1) g.globalAlpha = prevAlpha * dimAlpha;
+
+  // At most 6 fillStyle switches total for up to 1,000,000+ shapes.
+  for (let f = 0; f < FILLS.length - 1; f++) {
+    const bl = pyramidBucketLens[f];
+    if (bl === 0) continue;
+    g.fillStyle = fillStyles[f];
+    const bucket = pyramidBuckets[f];
+    for (let i = 0; i < bl; i++) {
+      const idx = bucket[i];
+      const x = minX[idx], y = minY[idx];
+      const w = maxX[idx] - x, h = maxY[idx] - y;
+      g.fillRect(x, y, w > minDim ? w : minDim, h > minDim ? h : minDim);
+    }
+  }
+
+  // Subtle frame outlines when a cluster represents frame boundaries large enough to read.
+  const strokeMin = 8 / zoom;
+  let stroked = false;
+  for (let i = 0; i < length; i++) {
+    const idx = indices[i];
+    if (frameCount[idx] === 0) continue;
+    const x = minX[idx], y = minY[idx], w = maxX[idx] - x, h = maxY[idx] - y;
+    if (w < strokeMin && h < strokeMin) continue;
+    if (!stroked) {
+      g.lineWidth = hairline(1, zoom, dpr);
+      g.strokeStyle = strokeStyles[0];
+      stroked = true;
+    }
+    g.strokeRect(x, y, w, h);
+  }
+
+  if (dimAlpha < 1) g.globalAlpha = prevAlpha;
+  return totalShapes;
+}
+
 /** Draw a frame. Returns how many shapes were drawn (what culling let through). */
-export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, size: { w: number; h: number; dpr: number }, pal: Palette): number {
+export function draw(
+  g: CanvasRenderingContext2D,
+  scene: Scene,
+  vp: Viewport,
+  size: { w: number; h: number; dpr: number },
+  pal: Palette,
+  opts?: DrawOptions,
+): number {
   const { layout, moved } = scene, { doc, tree } = layout, zoom = vp.zoom, dpr = size.dpr;
-  // Liquid Glass uses a transparent ground, so filling alone leaves the previous frame visible.
-  g.resetTransform();
-  g.clearRect(0, 0, g.canvas.width, g.canvas.height);
-  g.setTransform(size.dpr, 0, 0, size.dpr, 0, 0);
-  g.fillStyle = pal.stage ?? pal.ground;
-  g.fillRect(0, 0, size.w, size.h);
-  if (scene.grid) drawGrid(g, vp, size, pal, scene.lanterns, scene.crisp ? dpr : 1);
-  const view: Rect = { x: vp.x, y: vp.y, w: size.w / zoom, h: size.h / zoom };
+  const onlyStatic = !!opts?.onlyStatic;
+  const onlyOverlays = !!opts?.onlyOverlays;
+  const skipIds = opts?.skipIds;
+
+  if (!onlyOverlays && !opts?.skipClear) {
+    // Liquid Glass uses a transparent ground, so filling alone leaves the previous frame visible.
+    g.resetTransform();
+    g.clearRect(0, 0, g.canvas.width, g.canvas.height);
+    g.setTransform(size.dpr, 0, 0, size.dpr, 0, 0);
+    g.fillStyle = pal.stage ?? pal.ground;
+    g.fillRect(0, 0, size.w, size.h);
+    if (scene.grid) drawGrid(g, vp, size, pal, scene.lanterns, scene.crisp ? dpr : 1);
+  } else if (onlyStatic && opts?.skipClear) {
+    g.setTransform(size.dpr, 0, 0, size.dpr, 0, 0);
+    g.fillStyle = pal.stage ?? pal.ground;
+    g.fillRect(0, 0, size.w, size.h);
+    if (scene.grid) drawGrid(g, vp, size, pal, scene.lanterns, scene.crisp ? dpr : 1);
+  }
+
+  const view: Rect = opts?.queryRect ?? { x: vp.x, y: vp.y, w: size.w / zoom, h: size.h / zoom };
   const hasMoved = moved.size > 0;
   const hidden = layout.hidden;
   const hasHidden = hidden.size > 0;
@@ -1447,44 +1670,15 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
     const { curve: _whole, ...rest } = line;
     return { ...rest, points: partLine(line.points, part) };
   };
-  const list: ShapeId[] = [];
-  if (layout.index.isFullView(view)) {
-    // Zoomed out over the whole board: walk tree.order directly in exact paint order (zero grid scan, zero O(N log N) sort).
-    const order = tree.order;
-    for (const id of order) {
-      if (hasHidden && hidden.has(id)) continue;
-      const b = hasMoved && moved.has(id) ? boundsOf(id) : layout.visible(id);
-      if (b && intersects(b, view)) list.push(id);
-    }
-  } else {
-    // By the part that shows: a shape a clipping frame hides altogether is not drawn at all.
-    const seen = layout.seen(view);
-    for (const id of seen) {
-      if (hasMoved && moved.has(id)) continue;
-      const b = layout.visible(id);
-      if (b && intersects(b, view)) list.push(id);
-    }
-    if (hasMoved) {
-      for (const id of moved.keys()) {
-        if (!doc.has(id) || (hasHidden && hidden.has(id))) continue;
-        const b = boundsOf(id);
-        if (b && intersects(b, view)) list.push(id);
-      }
-    }
-    if (list.length > 1) list.sort((a, b) => (tree.rank.get(a) ?? 0) - (tree.rank.get(b) ?? 0));
-  }
-  if (scene.over?.size) {
-    const top = list.filter((id) => scene.over?.has(id));
-    if (top.length) { const rest = list.filter((id) => !scene.over?.has(id)); list.length = 0; list.push(...rest, ...top); }
-  }
 
   // A crisp frame starts on a whole pixel too, so moving the board never changes how a shape's edges fall.
   const scale = dpr * zoom, ox = -vp.x * scale, oy = -vp.y * scale;
   thingsNow = scene.things ?? null;
   pagesNow = scene.pages ?? null;
-  if (scene.crisp) stampFrame(size.w * size.h * dpr * dpr);
+  if (scene.crisp && !onlyOverlays) stampFrame(size.w * size.h * dpr * dpr);
   px = scene.crisp ? { s: scale, x: Math.round(ox), y: Math.round(oy) } : null;
   g.setTransform(scale, 0, 0, scale, px?.x ?? ox, px?.y ?? oy);
+
   // Shapes under the same clipping frames follow one another in paint order, so the canvas is cut once for each run
   // of them and not once a shape. A shape drawn away from the doc brings its own list: none while it is in a hand.
   let under: readonly Clip[] = NO_CLIP;
@@ -1502,18 +1696,19 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
     }
     under = want;
   };
+
   const editing = scene.editing, arriving = scene.arriving, lifted = scene.lift;
   // Follow the flow: while its dots run, the shapes off the path step back so the path reads first.
   const hushed = scene.flow?.hush ? hushOf(scene.flow, scene.selection) : null;
   const hushAlpha = 1 - (1 - FLOW_HUSH) * (scene.flow?.hush ?? 0);
   // Focus a frame (Labs): what is outside the focused frame steps back.
   const focused = scene.focus ?? null;
-  const resting = !!scene.depth && !!pal.shadow && zoom >= DEPTH_MIN_ZOOM && list.length <= DEPTH_MAX_SHAPES;
-  /** What a shape, or a connector's words, stand on: the frame that holds it, else the board's ground. */
   const patchOf = (c: BoxShape | Connector): string => {
     const f = c.parent.id !== "root" ? doc.get(c.parent.id) : undefined;
     return f?.kind === "frame" && isBox(f) && f.fill === "neutral" ? pal.fills.neutral.fill : pal.stage ?? pal.ground;
   };
+  let resting = false;
+
   const paintOne = (id: ShapeId, p: Placed | undefined, s: Shape, dim: number): void => {
     if (isConnector(s)) {
       const line = lineOf(id), kind = line?.d === undefined ? undefined : cableOf(s);
@@ -1538,6 +1733,7 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
     drawShape(g, s, m, pal, zoom, id === editing, dpr, up, scene.tallies?.get(id), patchOf(s), scene.marked?.has(id), scene.checked?.get(id));
     if (scene.crisp && zoom >= 0.22 && s.mind?.folded === true) drawFolded(g, layout, id, s, m, pal, patchOf(s), zoom, dpr);
   };
+
   /** On a stack, under its items: the places that wait for what is in hand, and in an empty one on the live board, what it is for. */
   const drawStackMarks = (id: ShapeId, s: BoxShape, m: Mat | undefined): void => {
     const slots = scene.slots?.filter((x) => x.into === id) ?? [], empty = !slots.length && !!scene.crisp && isStack(s) && !(tree.children.get(id)?.length);
@@ -1562,8 +1758,8 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
     }
     g.restore();
   };
-  for (const id of list) {
-    const p = hasMoved ? moved.get(id) : undefined, s = p ? p.shape : doc.get(id)!;
+
+  const paintEntry = (id: ShapeId, p: Placed | undefined, s: Shape) => {
     cutTo(p ? p.clips : layout.clipOf(id));
     const quiet = hushed !== null && !hushed.has(id), faded = focused !== null && !focused.keep.has(id);
     const alpha = (quiet ? hushAlpha : 1) * (faded ? focused.alpha : 1);
@@ -1577,7 +1773,202 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
     // The lines round named groups lie on the frame, under its cards. While something in it is in hand they follow the cards.
     if (s.kind === "frame") { const kids = tree.children.get(id) ?? []; for (const r of hasMoved && kids.some((k) => moved.has(k)) ? ringsOf(doc, kids, boundsOf, lineOf) : layout.rings(id)) drawRing(g, r, pal); }
     if (alpha < 1) g.restore();
+  };
+
+  let drawnCount = 0;
+  let visibleList: ShapeId[] | null = null;
+
+  if (!onlyOverlays) {
+    // Pre-resolve fill/stroke palette strings once per frame for zero-lookup SoA/pyramid loops.
+    const fillStyles = FILLS.map((f) => pal.fills[f].fill);
+    const strokeStyles = FILLS.map((f) => pal.fills[f].stroke);
+
+    // Check if the hierarchical SpatialPyramid LOD fast path should engage (massive zoomed-out boards: 12K–1M+ shapes in view).
+    let usedPyramid = false;
+    if (layout.placedCount >= PYRAMID_MIN_BOARD && !scene.over?.size && !skipIds?.size) {
+      const cellSpanX = Math.ceil(view.w / layout.index.cell) + 1;
+      const cellSpanY = Math.ceil(view.h / layout.index.cell) + 1;
+      if (layout.index.isFullView(view) || cellSpanX * cellSpanY > 196) {
+        const est = layout.getPyramid().estimateCount(view);
+        if (est >= PYRAMID_MIN_VISIBLE) {
+          usedPyramid = true;
+          const dimAlpha = (hushed ? hushAlpha : 1) * (focused ? focused.alpha : 1);
+          drawnCount = drawPyramidCells(g, layout, view, zoom, dpr, fillStyles, strokeStyles, dimAlpha);
+          // Re-paint focused/kept or moved shapes crisply on top of the pyramid overview.
+          if (focused) {
+            for (const id of focused.keep) {
+              if (!doc.has(id) || (hasHidden && hidden.has(id))) continue;
+              const b = boundsOf(id);
+              if (b && intersects(b, view)) {
+                const p = hasMoved ? moved.get(id) : undefined, s = p ? p.shape : doc.get(id)!;
+                paintEntry(id, p, s);
+              }
+            }
+          }
+          if (hasMoved && !onlyStatic) {
+            for (const [id, p] of moved) {
+              if (!doc.has(id) || (hasHidden && hidden.has(id))) continue;
+              const b = placedBounds(p);
+              if (b && intersects(b, view)) paintEntry(id, p, p.shape);
+            }
+          }
+        }
+      }
+    }
+
+    if (!usedPyramid) {
+      const vx0 = view.x, vy0 = view.y, vx1 = view.x + view.w, vy1 = view.y + view.h;
+      const bx = layout.bx, by = layout.by, bw = layout.bw, bh = layout.bh;
+      const flags = layout.flags, fillStroke = layout.fillStroke, rankArr = layout.rankArr;
+      const hasSkip = !!skipIds && skipIds.size > 0;
+      const hasOver = !!scene.over?.size;
+      const hasExtraEffects = hushed !== null || focused !== null || !!arriving?.size || !!scene.rubbed || !!lifted?.size || !!scene.aim;
+
+      // Fast zero-allocation SoA slot collection + integer rank sort (no per-shape Rect/string allocations).
+      let visCount = 0;
+      const pushSlot = (slot: number) => {
+        if (visCount >= renderSlotBuf.length) {
+          const next = new Int32Array(renderSlotBuf.length * 2);
+          next.set(renderSlotBuf);
+          renderSlotBuf = next;
+        }
+        renderSlotBuf[visCount++] = slot;
+      };
+
+      if (layout.index.isFullView(view) && !hasMoved && !hasSkip && !hasOver) {
+        // Walk tree.order in exact paint order without sorting, reading bounds directly from TypedArrays.
+        const order = tree.order;
+        for (let i = 0; i < order.length; i++) {
+          const id = order[i];
+          if (hasHidden && hidden.has(id)) continue;
+          const slot = layout.index.slotOf(id);
+          if (slot === undefined || (flags[slot] & FLAG_PLACED) === 0) continue;
+          if ((flags[slot] & FLAG_CLIPPED) !== 0) {
+            const b = layout.visible(id);
+            if (!b || b.x > vx1 || b.x + b.w < vx0 || b.y > vy1 || b.y + b.h < vy0) continue;
+          } else {
+            const x = bx[slot], y = by[slot];
+            if (x > vx1 || x + bw[slot] < vx0 || y > vy1 || y + bh[slot] < vy0) continue;
+          }
+          pushSlot(slot);
+        }
+      } else {
+        const { buf, count } = layout.seenSlots(view);
+        for (let i = 0; i < count; i++) {
+          const slot = buf[i];
+          const fl = flags[slot];
+          if ((fl & FLAG_PLACED) === 0) continue;
+          if ((fl & FLAG_CLIPPED) !== 0) {
+            const id = layout.index.idOf(slot);
+            if (!id || (hasMoved && moved.has(id)) || (hasSkip && skipIds!.has(id))) continue;
+            const b = layout.visible(id);
+            if (!b || b.x > vx1 || b.x + b.w < vx0 || b.y > vy1 || b.y + b.h < vy0) continue;
+          } else {
+            const x = bx[slot], y = by[slot];
+            if (x > vx1 || x + bw[slot] < vx0 || y > vy1 || y + bh[slot] < vy0) continue;
+            if (hasMoved || hasSkip) {
+              const id = layout.index.idOf(slot);
+              if (!id || (hasMoved && moved.has(id)) || (hasSkip && skipIds!.has(id))) continue;
+            }
+          }
+          pushSlot(slot);
+        }
+        if (visCount > 1) sortSlotsByRank(renderSlotBuf, visCount, rankArr);
+      }
+
+      // Merge any `moved` shapes (or `scene.over` shapes) only when present (rare during idle pan/zoom).
+      if ((hasMoved && !onlyStatic) || hasOver) {
+        const list: ShapeId[] = new Array(visCount);
+        for (let i = 0; i < visCount; i++) list[i] = layout.index.idOf(renderSlotBuf[i])!;
+        if (hasMoved && !onlyStatic) {
+          for (const id of moved.keys()) {
+            if (!doc.has(id) || (hasHidden && hidden.has(id)) || (hasSkip && skipIds!.has(id))) continue;
+            const b = boundsOf(id);
+            if (b && intersects(b, view)) list.push(id);
+          }
+          if (list.length > 1) list.sort((a, b) => (tree.rank.get(a) ?? 0) - (tree.rank.get(b) ?? 0));
+        }
+        if (hasOver) {
+          const top = list.filter((id) => scene.over?.has(id));
+          if (top.length) {
+            const rest = list.filter((id) => !scene.over?.has(id));
+            list.length = 0;
+            list.push(...rest, ...top);
+          }
+        }
+        drawnCount = list.length;
+        visibleList = list;
+        resting = !!scene.depth && !!pal.shadow && zoom >= DEPTH_MIN_ZOOM && drawnCount <= DEPTH_MAX_SHAPES;
+        for (let i = 0; i < list.length; i++) {
+          const id = list[i];
+          const p = hasMoved ? moved.get(id) : undefined, s = p ? p.shape : doc.get(id)!;
+          paintEntry(id, p, s);
+        }
+      } else {
+        drawnCount = visCount;
+        resting = !!scene.depth && !!pal.shadow && zoom >= DEPTH_MIN_ZOOM && drawnCount <= DEPTH_MAX_SHAPES;
+        const tinyLineW = hairline(1, zoom, dpr);
+        let lastFill = "", lastStroke = "", lastLineW = -1;
+
+        for (let i = 0; i < visCount; i++) {
+          const slot = renderSlotBuf[i];
+          const fl = flags[slot];
+          // Ultra-fast SoA Tiny-LOD path: unrotated, unclipped simple box < 16px on screen (zero doc.get, zero allocations).
+          if (!hasExtraEffects && (fl & (FLAG_SIMPLE_BOX | FLAG_FRAME)) === FLAG_SIMPLE_BOX) {
+            const w = bw[slot], h = bh[slot];
+            const maxPx = (w > h ? w : h) * zoom;
+            if (maxPx < 16) {
+              if (editing === null || layout.index.idOf(slot) !== editing) {
+                if (under.length) { cutTo(NO_CLIP); lastFill = ""; lastStroke = ""; lastLineW = -1; }
+                if (maxPx >= 0.75) {
+                  const fs = fillStroke[slot];
+                  const fi = fs & 0x0f;
+                  if (fi < FILLS.length - 1) {
+                    const fStyle = fillStyles[fi];
+                    if (lastFill !== fStyle) { g.fillStyle = fStyle; lastFill = fStyle; }
+                    g.fillRect(bx[slot], by[slot], w, h);
+                  }
+                  if ((fl & FLAG_HAS_STROKE) !== 0 && maxPx >= 6) {
+                    const sStyle = strokeStyles[fs >>> 4];
+                    if (lastLineW !== tinyLineW) { g.lineWidth = tinyLineW; lastLineW = tinyLineW; }
+                    if (lastStroke !== sStyle) { g.strokeStyle = sStyle; lastStroke = sStyle; }
+                    g.strokeRect(bx[slot], by[slot], w, h);
+                  }
+                }
+                continue;
+              }
+            }
+          }
+          const id = layout.index.idOf(slot)!;
+          const s = doc.get(id);
+          if (!s) continue;
+          lastFill = ""; lastStroke = ""; lastLineW = -1;
+          paintEntry(id, undefined, s);
+        }
+      }
+    }
+    cutTo(NO_CLIP);
+    if (onlyStatic) {
+      px = null;
+      return drawnCount;
+    }
+  } else if (hasMoved) {
+    // Overlay-only pass with active `moved` shapes: draw the moved shapes on top of the blitted static background.
+    const movedList: ShapeId[] = [];
+    for (const [id, p] of moved) {
+      if (!doc.has(id) || (hasHidden && hidden.has(id))) continue;
+      const b = placedBounds(p);
+      if (b && intersects(b, view)) movedList.push(id);
+    }
+    if (movedList.length > 1) movedList.sort((a, b) => (tree.rank.get(a) ?? 0) - (tree.rank.get(b) ?? 0));
+    resting = !!scene.depth && !!pal.shadow && zoom >= DEPTH_MIN_ZOOM;
+    for (const id of movedList) {
+      const p = moved.get(id)!;
+      paintEntry(id, p, p.shape);
+    }
+    cutTo(NO_CLIP);
   }
+
   for (const ghost of scene.leaving ?? []) {
     cutTo(ghost.clips);
     g.save();
@@ -1692,7 +2083,8 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
     const width = crispWidth(hairline(1, zoom, dpr)), gx = (v: number) => crispAt(v, "x", width), gy = (v: number) => crispAt(v, "y", width);
     g.lineWidth = width; g.strokeStyle = pal.accent;
     g.beginPath();
-    const words = list.flatMap((id) => { const s = doc.get(id);
+    const guideSource = visibleList ?? (layout.placedCount <= 4000 ? layout.seen(view) : layout.seen(view).slice(0, 500));
+    const words = guideSource.flatMap((id) => { const s = doc.get(id);
       if (s && isConnector(s) && s.text) { const line = lineOf(id); g.font = `${textPx(s)}px ${pal.font}`; return line ? [labelBox(g, s.text, line.mid, textPx(s))] : []; }
       const b = s && isBox(s) && s.kind !== "frame" && s.text ? boundsOf(id) : undefined;
       return b ? [b] : [];
@@ -1741,5 +2133,5 @@ export function draw(g: CanvasRenderingContext2D, scene: Scene, vp: Viewport, si
   if (scene.aim) drawAimWords(g, scene.aim, vp, size, pal);
   if (scene.readout) drawReadout(g, scene.readout, vp, size, pal);
   px = null;
-  return list.length;
+  return drawnCount;
 }

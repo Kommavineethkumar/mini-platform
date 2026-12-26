@@ -36,6 +36,7 @@ import type { VoteMark } from "./vote";
 import { draw, selectionBounds, type Departed, type FlowLook, type Ghost, type Palette, type Scene } from "./render";
 import type { Guide, createSnapper } from "./snap";
 import { placedBounds, type Layout, type Placed } from "./spatial";
+import { ViewportCache } from "./viewportCache";
 import { onPicture } from "./pictures";
 import type { InkLook } from "./ink/hands";
 import { peerStroke } from "./ink/live";
@@ -747,22 +748,26 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
     return backs;
   };
   // Frame tallies (Labs): what each frame holds, counted once for each doc, and when each count last changed, so it pulses.
-  const talliesSeen = useRef<{ doc: Doc; tallies: Map<ShapeId, Tally> } | null>(null);
+  const talliesSeen = useRef<{ doc: Doc; tallies: Map<ShapeId, Tally>; staticShown: Map<ShapeId, ShownTally> } | null>(null);
   const talliesChanged = useRef(new Map<ShapeId, number>());
   const talliesNow = (t: number, layout: Layout): { list: Map<ShapeId, ShownTally> | null; easing: boolean } => {
     const changed = talliesChanged.current;
     if (!host.talliesRef?.current) { talliesSeen.current = null; changed.clear(); return { list: null, easing: false }; }
     const seen = talliesSeen.current;
     let tallies = seen?.tallies;
+    let staticShown = seen?.staticShown;
     if (!seen || seen.doc !== layout.doc) {
       const next = talliesOf(layout.doc);
       // A count that moved pulses; the first count after the switch is turned on does not (nothing changed yet).
       if (seen && !reduced()) {
         for (const [id, n] of next) if (seen.tallies.get(id)?.total !== n.total) changed.set(id, t);
       }
-      talliesSeen.current = { doc: layout.doc, tallies: next };
+      staticShown = new Map<ShapeId, ShownTally>();
+      for (const [id, n] of next) staticShown.set(id, { ...n, pulse: 0 });
+      talliesSeen.current = { doc: layout.doc, tallies: next, staticShown };
       tallies = next;
     }
+    if (changed.size === 0 && staticShown) return { list: staticShown, easing: false };
     const list = new Map<ShapeId, ShownTally>();
     let easing = false;
     for (const [id, n] of tallies ?? []) {
@@ -772,9 +777,14 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
     }
     return { list, easing };
   };
-  // How far the checklists in each frame are, counted once for each doc.
+  // How far the checklists in each frame are, counted once for each doc (O(1) when the board has no checklists).
+  const emptyChecked = useRef(new Map<ShapeId, Checked>());
   const checkedSeen = useRef<{ doc: Doc; checked: Map<ShapeId, Checked> } | null>(null);
-  const checkedNow = (doc: Doc) => { if (checkedSeen.current?.doc !== doc) checkedSeen.current = { doc, checked: checkedIn(doc) }; return checkedSeen.current?.checked; };
+  const checkedNow = (layout: Layout) => {
+    if (!layout.hasChecklists) return emptyChecked.current;
+    if (checkedSeen.current?.doc !== layout.doc) checkedSeen.current = { doc: layout.doc, checked: checkedIn(layout.doc) };
+    return checkedSeen.current.checked;
+  };
   // Side dots (Labs): which dots show while a line is in hand, and when each taken one was taken, so it grows in.
   const portsTaken = useRef(new Map<string, number>());
   const portsNow = (t: number, m: Mode, layout: Layout, zoom: number): { list: (PortMark & { on: number })[] | null; easing: boolean } => {
@@ -872,7 +882,7 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
     const lighting = flat ? { list: null, easing: false } : lanternNow(t, m, layout, placed, palette.current);
     const docking = flat ? { list: null, easing: false } : portsNow(t, m, layout, shown().zoom);
     const looping = flat ? null : loopsNow(layout);
-    const checking = flat ? undefined : checkedNow(layout.doc);
+    const checking = flat ? undefined : checkedNow(layout);
     const counting = flat ? { list: null, easing: false } : talliesNow(t, layout);
     // Turn (Labs): a small curved arrow at the corner whose turning zone the pointer is in.
     const turnHint = ((): Scene["turnHint"] => {
@@ -961,12 +971,18 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
     };
     const pages = host.pagesRef?.current?.() ?? null;
     if (pages) scene.pages = pages;
-    draw(g, scene, shown(), { w, h, dpr }, palette.current);
+    if (frameHidden()) {
+      vpCache.current?.dispose();
+      draw(g, scene, shown(), { w, h, dpr }, palette.current);
+    } else {
+      (vpCache.current ??= new ViewportCache()).render(g, scene, shown(), { w, h, dpr }, palette.current);
+    }
     host.afterPaint?.();
     play.current.going = settling.size > 0 || gone.length > 0 || !!glidingNow || growingNow.size > 0;
     // Still under way: paint again at the next frame. Once all of it has finished, no more frames are asked for.
     if (pages?.moving || settling.size || lighted?.size || haloed.easing || fadingIn.size || gone.length || guides.alpha !== undefined || glidingNow || growingNow.size || inFlight.easing || readout?.alpha !== undefined || look.easing || group.easing || fit?.easing || held.easing || flowing.easing || lighting.easing || docking.easing || counting.easing || focusEasing || findEasing || stacks.easing) invalidate();
   };
+  const vpCache = useRef<ViewportCache | null>(null);
   // The frame runs the latest render's paint, whichever render asked for it.
   const paintRef = useRef(paint);
   paintRef.current = paint;
@@ -1017,6 +1033,7 @@ export function useDrawLoop(host: DrawLoopHost): DrawLoopApi {
       // A frame still waiting would paint a board that is gone.
       if (parked.current) { clearTimeout(parked.current); parked.current = undefined; }
       if (frameReq.current) { unraf(frameReq.current); frameReq.current = 0; }
+      vpCache.current?.dispose();
     };
   }, []);
 

@@ -2052,7 +2052,7 @@ export function App() {
     let wasOffline = room.status === "offline";
     const offs = [
       room.subscribe("change", (e) => {
-        let doc: Map<ShapeId, Shape>;
+        let doc: Doc;
         // What is taken off fades away from where it was drawn; one that went not long ago and comes back settles in.
         const was = store.current.doc;
         if (e.removed.length) leave(e.removed.filter((id): id is ShapeId => was.has(id as ShapeId)));

@@ -2,7 +2,7 @@
 // through the Portal; in a personal workspace the same room lives in `mini.kv` and never leaves the device.
 import type { CollabOp, CollabRoom } from "@mini/sdk";
 import { COLLAB_LIMITS, type CollabEntry, type CollabPeer } from "@mini/types";
-import { buildTree, isConnector, isOpaque, isPlaceholderBox, isShapeId, placeIn, type BoxShape, type Doc, type Shape, type ShapeId } from "./model";
+import { buildTree, isConnector, isOpaque, isPlaceholderBox, isShapeId, patchDoc, placeIn, type BoxShape, type Doc, type Shape, type ShapeId } from "./model";
 import { sizedTable } from "./table";
 import type { LiveView } from "./follow";
 import type { LiveInk } from "./ink/live";
@@ -92,11 +92,12 @@ export function conversion(room: Source): CanvasOp[] {
 }
 
 /** The board with what the room just said of some shapes. A table comes with the size it was made at: the one it has follows from its cells (table.ts). */
-export function heard(doc: Doc, e: { entries: readonly { id: string; value: Shape }[]; removed: readonly string[] }): Map<ShapeId, Shape> {
-  const next = new Map(doc);
-  for (const x of e.entries) next.set(x.id as ShapeId, sizedTable(x.value));
-  for (const id of e.removed) next.delete(id as ShapeId);
-  return next;
+export function heard(doc: Doc, e: { entries: readonly { id: string; value: Shape }[]; removed: readonly string[] }): Doc {
+  return patchDoc(
+    doc,
+    e.entries as readonly { id: ShapeId; value: Shape }[],
+    e.removed as readonly ShapeId[],
+  );
 }
 
 /** Compare only the properties an inverse would touch, or the entire shape for a deletion. */

@@ -84,14 +84,36 @@ const boxIn = (layout: Layout, id: ShapeId): Rect | undefined => {
   return s ? boxBounds(localMatrix(s), s.w, s.h) : undefined;
 };
 
+/** Above this many siblings in one parent, collect snap targets from the spatial neighborhood instead of scanning all 1M siblings. */
+const SNAP_SPATIAL_THRESHOLD = 1_000;
+/** World-space neighborhood margin around the dragged selection when using spatial target lookup. */
+const SNAP_NEIGHBOR_PAD = 1_600;
+
+/** Candidate siblings of `moving` inside `parent`: all children for normal frames, or nearby indexed siblings for huge boards. */
+function candidateSiblings(layout: Layout, parent: ParentId, moving: ReadonlySet<ShapeId>, near?: Rect): readonly ShapeId[] {
+  const kids = layout.tree.children.get(parent) ?? [];
+  if (kids.length <= SNAP_SPATIAL_THRESHOLD || !near) return kids;
+  const search: Rect = {
+    x: near.x - SNAP_NEIGHBOR_PAD,
+    y: near.y - SNAP_NEIGHBOR_PAD,
+    w: near.w + SNAP_NEIGHBOR_PAD * 2,
+    h: near.h + SNAP_NEIGHBOR_PAD * 2,
+  };
+  const out: ShapeId[] = [];
+  for (const id of layout.seen(search)) {
+    if (!moving.has(id) && (layout.tree.parents.get(id) ?? "root") === parent) out.push(id);
+  }
+  return out;
+}
+
 /** The lines siblings of `moving` (and the parent frame itself) offer, in `parent`'s space. */
-export function collectTargets(layout: Layout, parent: ParentId, moving: ReadonlySet<ShapeId>, grid = GRID): SnapTargets {
+export function collectTargets(layout: Layout, parent: ParentId, moving: ReadonlySet<ShapeId>, grid = GRID, near?: Rect): SnapTargets {
   const xs = new Map<number, SnapLine>(), ys = new Map<number, SnapLine>();
   const add = (b: Rect) => {
     for (const x of [b.x, b.x + b.w / 2, b.x + b.w]) addLine(xs, x, b.y, b.y + b.h);
     for (const y of [b.y, b.y + b.h / 2, b.y + b.h]) addLine(ys, y, b.x, b.x + b.w);
   };
-  for (const id of layout.tree.children.get(parent) ?? []) {
+  for (const id of candidateSiblings(layout, parent, moving, near)) {
     if (moving.has(id) || !layout.visible(id)) continue; // hidden altogether by a clipping frame: no line to offer
     const b = boxIn(layout, id);
     if (b) add(b);
@@ -113,7 +135,7 @@ const axisAligned = (m: Mat): boolean =>
  * neighbour that is rotated, or that sits in a frame turned by anything but quarter turns, offers
  * nothing and is skipped (it never produces a line that is not on screen).
  */
-function collectWorldTargets(layout: Layout, parents: ReadonlySet<ParentId>, moving: ReadonlySet<ShapeId>, grid: number): SnapTargets {
+function collectWorldTargets(layout: Layout, parents: ReadonlySet<ParentId>, moving: ReadonlySet<ShapeId>, grid: number, near?: Rect): SnapTargets {
   const xs = new Map<number, SnapLine>(), ys = new Map<number, SnapLine>();
   const add = (b: Rect) => {
     for (const x of [b.x, b.x + b.w / 2, b.x + b.w]) addLine(xs, x, b.y, b.y + b.h);
@@ -121,7 +143,7 @@ function collectWorldTargets(layout: Layout, parents: ReadonlySet<ParentId>, mov
   };
   for (const parent of parents) {
     const space = layout.space(parent);
-    for (const id of layout.tree.children.get(parent) ?? []) {
+    for (const id of candidateSiblings(layout, parent, moving, near)) {
       if (moving.has(id) || !layout.visible(id)) continue; // hidden altogether by a clipping frame: no line to offer
       const s = boxOf(layout.doc, id);
       if (!s) continue;
@@ -135,9 +157,9 @@ function collectWorldTargets(layout: Layout, parents: ReadonlySet<ParentId>, mov
 }
 
 /** The boxes of the visible children of `parent` but `moving`, in its space. */
-function siblingBoxes(layout: Layout, parent: ParentId, moving: ReadonlySet<ShapeId>): Rect[] {
+function siblingBoxes(layout: Layout, parent: ParentId, moving: ReadonlySet<ShapeId>, near?: Rect): Rect[] {
   const out: Rect[] = [];
-  for (const id of layout.tree.children.get(parent) ?? []) {
+  for (const id of candidateSiblings(layout, parent, moving, near)) {
     if (moving.has(id) || !layout.visible(id)) continue;
     const b = boxIn(layout, id);
     if (b) out.push(b);
@@ -164,11 +186,14 @@ export function beginMove(layout: Layout, ids: readonly ShapeId[], grid = GRID, 
     if (x0 === Infinity) return null;
     const [parent] = parents as unknown as [ParentId];
     const box = { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }, moving = new Set(top);
-    return { ...collectTargets(layout, parent, moving, grid), box, ...(gaps ? { others: siblingBoxes(layout, parent, moving) } : {}) };
+    const worldNear = boxBounds(layout.space(parent), box.w, box.h);
+    const near: Rect = parent === "root" ? box : { x: apply(layout.space(parent), box).x, y: apply(layout.space(parent), box).y, w: worldNear.w, h: worldNear.h };
+    return { ...collectTargets(layout, parent, moving, grid, near), box, ...(gaps ? { others: siblingBoxes(layout, parent, moving, near) } : {}) };
   }
   for (const id of top) grow(layout.bounds(id));
   if (x0 === Infinity) return null;
-  return { ...collectWorldTargets(layout, new Set(parents), new Set(top), grid), box: { x: x0, y: y0, w: x1 - x0, h: y1 - y0 } };
+  const worldBox = { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+  return { ...collectWorldTargets(layout, new Set(parents), new Set(top), grid, worldBox), box: worldBox };
 }
 
 /**
@@ -182,13 +207,14 @@ export function beginResize(layout: Layout, id: ShapeId, grid = GRID): ResizeSna
   const rect = { x: s.x, y: s.y, w: s.w, h: s.h };
   const parent = layout.tree.parents.get(id) ?? "root";
   if (s.rot) return { space: layout.space(parent), xs: [], ys: [], grid, rect, turned: true, rot: turnOf(layout.transform(id) ?? IDENTITY) };
-  return { ...collectTargets(layout, parent, new Set([id]), grid), rect, others: uprightSiblings(layout, parent, id) };
+  const near = layout.bounds(id);
+  return { ...collectTargets(layout, parent, new Set([id]), grid, near), rect, others: uprightSiblings(layout, parent, id, near) };
 }
 
 /** The boxes of the visible shapes beside `id` that are not turned: the ones whose width and height are what is seen. */
-function uprightSiblings(layout: Layout, parent: ParentId, id: ShapeId): Rect[] {
+function uprightSiblings(layout: Layout, parent: ParentId, id: ShapeId, near?: Rect): Rect[] {
   const out: Rect[] = [];
-  for (const o of layout.tree.children.get(parent) ?? []) {
+  for (const o of candidateSiblings(layout, parent, new Set([id]), near)) {
     const s = o === id || !layout.visible(o) ? undefined : boxOf(layout.doc, o);
     if (s && !s.rot && s.w > 0 && s.h > 0) out.push({ x: s.x, y: s.y, w: s.w, h: s.h });
   }
