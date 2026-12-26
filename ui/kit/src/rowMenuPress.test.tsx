@@ -73,15 +73,20 @@ it("leaves a field, a link in the words and selected words to the system's menu"
   expect(menu()).toBeNull();
 });
 
-it("asks for the menu of what has the focus with Shift and F10 on a Mac, where no right-click comes with it", () => {
+it("asks for the menu of what has the focus with Shift and F10, and lets the system's own right-click for it go by", () => {
   const own = vi.fn((e: MouseEvent) => e.preventDefault());
-  draw(<ul><li><button type="button" id="kitchen">Kitchen</button><More name="Kitchen" /></li><li><button type="button" id="own" onContextMenu={own}>Own</button></li><li><input id="field" /><More name="Field" /></li></ul>);
+  draw(<ul><li><button type="button" id="kitchen">Kitchen</button><More name="Kitchen" /></li><li><button type="button" id="next">Garden</button><More name="Garden" /></li>
+    <li><button type="button" id="own" onContextMenu={own}>Own</button></li><li><input id="field" /><More name="Field" /></li><li><button type="button" id="none">None</button></li></ul>);
   const press = (sel: string) => { const e = new KeyboardEvent("keydown", { key: "F10", shiftKey: true, bubbles: true, cancelable: true }); act(() => { el(sel).dispatchEvent(e); }); return e.defaultPrevented; };
-  expect(press("#kitchen")).toBe(false); // Windows and Linux send the right-click themselves
-  const on = vi.spyOn(navigator, "platform", "get").mockReturnValue("MacIntel");
-  try {
-    expect([press("#field"), press("#own"), own.mock.calls.length, menu()]).toEqual([false, true, 1, null]);
-    expect(press("#kitchen")).toBe(true);
-    expect(menu()?.getAttribute("aria-label")).toBe("More for Kitchen");
-  } finally { on.mockRestore(); }
+  const system = (sel: string) => { const e = new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 9, clientY: 9 }); Object.defineProperty(e, "isTrusted", { value: true }); act(() => { el(sel).dispatchEvent(e); }); return e.defaultPrevented; };
+  expect([press("#field"), press("#own"), own.mock.calls.length, menu()]).toEqual([false, true, 1, null]);
+  expect(press("#none")).toBe(false);
+  expect(system("#next")).toBe(false); // nobody's: the next row does not answer for it
+  expect(menu()).toBeNull();
+  expect(press("#kitchen")).toBe(true);
+  expect(system("#next")).toBe(true);
+  expect([...document.querySelectorAll('[role="menu"]')].map((m) => m.getAttribute("aria-label"))).toEqual(["More for Kitchen"]);
+  act(() => { document.querySelector<HTMLElement>('[role="menuitem"]')?.click(); });
+  expect(system("#next")).toBe(true); // a right-click of the pointer later
+  expect(menu()?.getAttribute("aria-label")).toBe("More for Garden");
 });

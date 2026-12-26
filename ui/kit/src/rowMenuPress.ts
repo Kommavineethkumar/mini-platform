@@ -2,8 +2,6 @@
 // menu key opens the very menu of that button, at the pointer. The button is pressed for the person, so the two never offer
 // different things. A row is a list item, a table row or a ListRow; any other box says `data-row-menu`. A row with a menu of its own
 // for a right-click keeps it: this only hears what nobody answered.
-import { platformKind } from "./platform";
-
 const ROW = "li, tr, .mini-lr, [data-row-menu]";
 const MENU = 'button[aria-haspopup="menu"]:not(:disabled)';
 /** What has the system's menu: a field, to paste into it, and a link in the words. */
@@ -47,20 +45,35 @@ function onContextMenu(e: MouseEvent): void {
   const words = at.ownerDocument.getSelection?.();
   if (words && !words.isCollapsed && words.anchorNode && button.closest(ROW)?.contains(words.anchorNode)) return;
   e.preventDefault();
-  // From the keyboard there may be no pointer: the menu opens at its button.
+  // From a screen reader there may be no pointer: the menu opens at its button.
   spot = e.clientX || e.clientY ? { x: e.clientX, y: e.clientY, until: Date.now() + SPOT_MS } : null;
   button.click();
 }
 
-/** A Mac sends no right-click for Shift+F10, as Windows and Linux do: here it asks for the menu of what has the focus, for every right-click menu of an app. */
+/** Set by the menu key until the system's own right-click for it came, or a pointer was pressed. */
+let keyed: "answered" | "nobody" | null = null;
+/**
+ * The menu key, or Shift and F10, asks for the menu of what has the focus, for every right-click menu of an app. A Mac sends no
+ * right-click for them, and WebKitGTK sends it from under the focused row, so the next row would answer: the system's own is let go by.
+ */
 function onMenuKey(e: KeyboardEvent): void {
   const at = e.target;
   if (e.key !== "ContextMenu" && !(e.key === "F10" && e.shiftKey)) return;
-  if (e.defaultPrevented || e.repeat || e.altKey || e.ctrlKey || e.metaKey || platformKind() !== "mac" || !(at instanceof Element) || at.closest(SYSTEM) || at === at.ownerDocument.body) return;
+  if (e.defaultPrevented || e.repeat || e.altKey || e.ctrlKey || e.metaKey || !(at instanceof Element) || at.closest(SYSTEM) || at === at.ownerDocument.body) return;
   const r = at.getBoundingClientRect();
   const ask = new MouseEvent("contextmenu", { bubbles: true, cancelable: true, composed: true, button: 2, clientX: r.left + Math.min(16, r.width / 2), clientY: r.bottom - Math.min(4, r.height / 2) });
-  if (!at.dispatchEvent(ask) || taken.has(ask)) e.preventDefault();
+  at.dispatchEvent(ask);
+  keyed = taken.has(ask) ? "answered" : "nobody";
+  if (keyed === "answered") e.preventDefault();
 }
+/** The system's right-click for a key that was heard above opens nothing more. */
+function onOwn(e: MouseEvent): void {
+  if (!e.isTrusted || !keyed) return;
+  if (keyed === "answered") { e.preventDefault(); e.stopImmediatePropagation(); }
+  else taken.add(e);
+  keyed = null;
+}
+const forget = (): void => { keyed = null; };
 
 const heard = new WeakSet<Document>();
 /** Once for a page. On the window, so that every handler of the app has had its say. */
@@ -68,6 +81,8 @@ export function startRowMenus(doc: Document | undefined = typeof document === "u
   if (!doc?.defaultView || heard.has(doc)) return;
   heard.add(doc);
   doc.defaultView.addEventListener("contextmenu", onFirst, true);
+  doc.defaultView.addEventListener("contextmenu", onOwn, true);
+  doc.defaultView.addEventListener("pointerdown", forget, true);
   doc.defaultView.addEventListener("contextmenu", onContextMenu);
   doc.defaultView.addEventListener("keydown", onMenuKey);
 }
