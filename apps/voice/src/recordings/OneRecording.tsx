@@ -66,7 +66,7 @@ export function OneRecording({ r, t: read, rec, library, sentTo, open, onBack, o
     if (time.current) time.current.textContent = clock(at);
     if (!box) return;
     const { words, sentences } = wordsNow.current, began = player.state.playing || at > 0;
-    let w = began ? wordAt(words, at) : -1;
+    const w = began ? wordAt(words, at) : -1;
     if (force) lit.current = { w: -2, s: -2 };
     if (w === lit.current.w) return;
     for (const el of box.querySelectorAll("[data-now]")) el.removeAttribute("data-now");
@@ -231,6 +231,7 @@ export function OneRecording({ r, t: read, rec, library, sentTo, open, onBack, o
       </div>}
       <div class="rc-body">
         <div class="rc-words-wrap">
+          {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a long text scrolls, so the keyboard has to reach it */}
           <section ref={scroller} class="rc-words" tabIndex={0} aria-label="Transcript" onMouseUp={onUp} onKeyUp={onKeyUp} onWheel={away} onTouchMove={away}
             onKeyDown={(e) => { if (["PageUp", "PageDown", "ArrowUp", "ArrowDown", "Home", "End"].includes(e.key)) away(); }}>
             {t.words.length ? <Words t={t} painted={painted} onPlay={(ms) => seek(ms, true)} /> : <p class="sub rc-none">{text === "written" ? "Nobody speaks in this recording." : "The words show here once it is written down."}</p>}
