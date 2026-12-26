@@ -342,6 +342,7 @@ In Labs, off until you turn it on:
 ### Check-ins
 
 - **Reply to a check-in:** Answer a teammate's check-in right under it, and turn a blocker into a task on the board with one press.
+- **Thanks and highlights:** Mark a finished line with a star, thank a teammate for it in a few words, or give a short answer like "Well done". Highlights gathers them by week or month to find, copy, or put in the week's summary. On your own it is a private record of good work.
 - **What is in the way:** See every open blocker in the project in one list, say you are helping, or ask a teammate for help with yours.
 - **Go round together:** Go through everyone's check-ins as a team, one person at a time, with the same one on every screen.
 - **Check-in days:** Agree on the days and time for your team's check-ins and see how many are still to come. You can turn on a reminder for yourself, which is off at first.
