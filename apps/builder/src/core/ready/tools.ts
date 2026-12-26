@@ -1,0 +1,38 @@
+// The ready-made apps that are a tool or a game (pages/), as Start and the list of all of them show them. Their pages are read when one
+// is used or pictured (made.ts).
+import type { ReadyApp } from "./index";
+
+export const TOOLS: readonly ReadyApp[] = [
+  { id: "meeting", name: "Meeting timer", group: "Team", find: "agenda minutes clock stand-up time keeper cost overrun facilitator", icon: "clock",
+    text: "A meeting timer with an agenda, minutes for each item, a large clock, the time left in all, what the meeting costs so far and a summary of planned and actual time.",
+    has: ["A big clock for each item, and how far over it is", "When the meeting ends, and what it has cost", "A summary of planned and actual time to copy"],
+    next: ["Play a soft sound when the time of an item is up", "Let me write notes for each item during the meeting", "Let me paste an agenda as text"] },
+  { id: "retro", name: "Look back", group: "Team", find: "retrospective retro review lessons learned team meeting feedback board votes went well actions", icon: "chat",
+    text: "A board for our team to look back at a project: what went well, what was hard, what we try next. Notes with initials and votes, drag them between columns, turn them into actions with who and by when, and copy a summary.",
+    has: ["Three columns of notes with initials and votes", "Notes become actions with who and by when", "Every session kept, and a summary to copy"],
+    next: ["Add a fourth column", "Add a timer for writing notes", "Remind me on the day an action is due"] },
+  { id: "price", name: "Price calculator", group: "Customers and sales", find: "pricing cost margin markup profit discount tax materials handmade craft sell quote", icon: "tag",
+    text: "Work out the price of things I make: materials, my time by the hour, other costs, margin or markup, tax and rounding. Show what is left for me on each, and what a discount does. Save products to compare.",
+    has: ["A price from your materials, time and other costs", "A bar that shows what the price is made of", "What a discount does to what is left for you"],
+    next: ["Add a delivery cost for each order", "Let me print a price list of all products", "Show how many I must sell to pay my rent"] },
+  { id: "quiz", name: "Quiz night", group: "Learning", find: "trivia questions answers teams pub quiz test practise study game school learn", icon: "idea",
+    text: "Write quizzes with 2 to 4 answers for each question and a line on why. Play them full size with teams that take points and a timer, or practise alone with a score and the ones I missed again.",
+    has: ["One question at a time, full size, with a timer", "Teams take points, or practise on your own", "Two short quizzes to begin with"],
+    next: ["Let me add a picture to a question", "Let me paste a list of questions as text", "Give two points for the last question"] },
+  { id: "workout", name: "Workout timer", group: "Home", find: "interval exercise fitness training hiit tabata rounds rest stretch gym countdown", icon: "timer",
+    text: "A workout timer with routines of named exercises, work and rest times and rounds, a large countdown, a sound at each change and a history of finished sessions.",
+    has: ["A big countdown for work, rest and what is next", "Routines with your own exercises and rounds", "Sounds at each change, and a history"],
+    next: ["Let me write a note after each session", "Say the name of the next exercise out loud", "Let me set how many sessions I want to do in a week"] },
+  { id: "score", name: "Score keeper", group: "Home", find: "scores points board game card game players rounds winner tally scoreboard family game night", icon: "trophy",
+    text: "Keep score for board and card games with 2 to 8 players. I add points each round, see who leads and a chart of the totals, and the game ends at a target score. Keep past games with who won.",
+    has: ["Everyone's counter moves along as you add points", "A table of rounds you can correct", "Past games, and who won how often"],
+    next: ["Say whose turn it is to start each round", "Let me play in two teams", "Add a timer for each turn"] },
+  { id: "wheel", name: "Pick for me", group: "Home", find: "wheel spin random choose decide choice lucky draw dinner who goes first raffle", icon: "target",
+    text: "A wheel that picks something at random from a list I write, with several saved lists, no repeats until all have had a turn and a history of the last picks.",
+    has: ["A wheel to spin, with an answer you can read from afar", "A list for each choice, edited as lines", "No repeats when you want, and the last picks"],
+    next: ["Let me pick two or three at once", "Split a list of names into teams", "Show how often each name was picked"] },
+  { id: "mood", name: "Mood calendar", group: "Home", find: "feelings diary journal day tracker year pixels faces how was today", icon: "heart",
+    text: "A calendar where I choose one of five faces for each day, with a few words and tags, a month and a whole-year view, and counts by mood and by tag.",
+    has: ["One press a day on one of five faces", "The month, and the whole year in small squares", "Counts by mood, and what days with a tag were like"],
+    next: ["Let me search the words I wrote", "Remind me in the evening to choose a face", "Let me save my days as a file"] },
+];
