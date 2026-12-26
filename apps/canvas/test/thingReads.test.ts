@@ -211,7 +211,7 @@ describe("where an app or a place is another", () => {
 describe("what can be added", () => {
   const titles = async (kind: ThingKind, query = "", o: Partial<ReadAt> = {}) => (await findThings(kind, query, at(o))).rows.map((f) => f.thing.title);
   it("lists only the apps that are here, and tasks alone on a shared board", () => {
-    expect(offeredKinds(EVERY, false)).toEqual(["task", "note", "event", "file"]);
+    expect(offeredKinds(EVERY, false)).toEqual(["task", "note", "event", "file", "work", "setup"]);
     expect(offeredKinds(new Set([READS.note]), false)).toEqual(["note"]);
     expect([offeredKinds(EVERY, true), offeredKinds(null, false)]).toEqual([["task"], []]);
   });

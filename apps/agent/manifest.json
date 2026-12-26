@@ -2754,6 +2754,15 @@
       "handler": "worker"
     },
     {
+      "id": "agent.setups.overview.v1",
+      "title": "See every setup and its work",
+      "description": "Every setup and the chats that are at work or work by one: how each stands, what it asks, its targets, signs and choices, never what was said. Only the person and Canvas may ask.",
+      "input": { "type": "object", "properties": { "chats": { "type": "array", "items": { "type": "string", "minLength": 1, "maxLength": 200 }, "maxItems": 100, "description": "Chats to answer for besides the newest." } }, "additionalProperties": false },
+      "output": { "type": "object", "properties": { "setups": { "type": "array" }, "work": { "type": "array" }, "gone": { "type": "array" } }, "required": ["setups", "work", "gone"] },
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
       "id": "agent.work.get.v1",
       "title": "See the work of its setup",
       "description": "For an app that brings a setup for the Agent: the work panel of the chat that last used it. Never what was said there. Any other caller is refused.",
@@ -2765,10 +2774,11 @@
     {
       "id": "agent.work.set.v1",
       "title": "Fill in its setup",
-      "description": "For an app that brings a setup for the Agent: fills in the boxes of the chat that last used it, says how much time the person has for questions, or picks another of the ways the Agent named. Any other caller is refused.",
+      "description": "For an app that brings a setup for the Agent: fills in the boxes of the chat that last used it, says how much time the person has for questions, or picks another of the ways the Agent named. The person's own window and Canvas say which chat. Any other caller is refused.",
       "input": {
         "type": "object",
         "properties": {
+          "chat": { "type": "string", "minLength": 1, "maxLength": 200, "description": "Only for the person's own window and Canvas." },
           "fill": { "type": "object", "maxProperties": 12, "additionalProperties": { "type": "string", "maxLength": 4000 } },
           "minutes": { "type": ["number", "null"], "minimum": 0, "maximum": 1440 },
           "choose": { "type": "object", "properties": { "id": { "type": "string", "maxLength": 80 }, "to": { "type": "string", "maxLength": 300 } }, "required": ["id", "to"], "additionalProperties": false },
