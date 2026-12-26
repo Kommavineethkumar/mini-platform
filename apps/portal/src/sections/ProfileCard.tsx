@@ -39,10 +39,10 @@ export function TimePanel({ t, hours }: { t: TimeThere; hours: Profile["hours"] 
   );
 }
 
-const Tags = ({ label, items }: { label: string; items: readonly string[] }) => (
+const Tags = ({ label, items, quiet }: { label: string; items: readonly string[]; quiet?: boolean }) => (
   <div class="pt-prof-part">
     <h3>{label}</h3>
-    <ul class="pt-prof-tags">{items.map((t) => <li key={t} class="pt-prof-tag">{t}</li>)}</ul>
+    <ul class="pt-prof-tags">{items.map((t) => <li key={t} class={quiet ? "pt-prof-tag quiet" : "pt-prof-tag"}>{t}</li>)}</ul>
   </div>
 );
 
@@ -55,7 +55,7 @@ export function ProfileCard({ profile: p, self, loading }: { profile: Profile | 
       {t && <TimePanel t={t} hours={p.hours} />}
       {p.about ? <p class="pt-prof-about">{p.about}</p> : loading && <Skeleton height={34} />}
       {p.help.length > 0 && <Tags label="Can help with" items={p.help} />}
-      {p.languages.length > 0 && <Tags label="Speaks" items={p.languages} />}
+      {p.languages.length > 0 && <Tags label="Speaks" items={p.languages} quiet />}
     </div>
   );
 }

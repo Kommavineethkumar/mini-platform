@@ -32,7 +32,7 @@
 .pt-prof-part h3 { margin: 0 0 var(--sp-15); font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--muted); }
 .pt-prof-tags { display: flex; flex-wrap: wrap; gap: var(--sp-15); margin: 0; padding: 0; list-style: none; }
 .pt-prof-tag { display: inline-flex; align-items: center; max-width: 100%; box-sizing: border-box; padding: var(--sp-1) var(--sp-25); border-radius: var(--r-pill); background: color-mix(in srgb, var(--accent) 11%, transparent); color: var(--ink); font-size: var(--fs-sm); line-height: 1.35; overflow-wrap: anywhere; }
-.pt-prof-part:last-child .pt-prof-tag { background: var(--fill2); }
+.pt-prof-tag.quiet { background: var(--fill2); }
 
 /* In the list of people. */
 .pt-people-bar > .portal-searchbox { flex: 1 1 240px; max-width: 340px; }
