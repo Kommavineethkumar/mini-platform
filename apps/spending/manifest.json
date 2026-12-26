@@ -142,6 +142,14 @@
               "addedBy": {
                 "type": "string",
                 "description": "The app that wrote it for the person, like Bills."
+              },
+              "partOf": {
+                "type": "number",
+                "description": "For one part of an entry that was split: the amount of the whole."
+              },
+              "allParts": {
+                "type": "boolean",
+                "description": "True while all its parts are there: spending.split.undo.v1 puts them back together."
               }
             },
             "required": [
@@ -271,10 +279,7 @@
             ]
           },
           "compared": {
-            "type": [
-              "object",
-              "null"
-            ],
+            "type": ["object", "null"],
             "properties": {
               "now": {
                 "type": "number"
@@ -369,6 +374,14 @@
                 "addedBy": {
                   "type": "string",
                   "description": "The app that wrote it for the person, like Bills."
+                },
+                "partOf": {
+                  "type": "number",
+                  "description": "For one part of an entry that was split: the amount of the whole."
+                },
+                "allParts": {
+                  "type": "boolean",
+                  "description": "True while all its parts are there: spending.split.undo.v1 puts them back together."
                 }
               },
               "required": [
@@ -460,10 +473,7 @@
             ]
           },
           "whole": {
-            "type": [
-              "object",
-              "null"
-            ],
+            "type": ["object", "null"],
             "description": "The budget for the whole month, or null without one.",
             "properties": {
               "limit": {
@@ -1273,10 +1283,7 @@
             }
           },
           "period": {
-            "type": [
-              "object",
-              "null"
-            ],
+            "type": ["object", "null"],
             "description": "Null with compare, and when nothing was written down in the last two years.",
             "properties": {
               "id": {
@@ -1488,6 +1495,14 @@
                     "addedBy": {
                       "type": "string",
                       "description": "The app that wrote it for the person, like Bills."
+                    },
+                    "partOf": {
+                      "type": "number",
+                      "description": "For one part of an entry that was split: the amount of the whole."
+                    },
+                    "allParts": {
+                      "type": "boolean",
+                      "description": "True while all its parts are there: spending.split.undo.v1 puts them back together."
                     }
                   },
                   "required": [
@@ -1614,10 +1629,7 @@
             ]
           },
           "compared": {
-            "type": [
-              "object",
-              "null"
-            ],
+            "type": ["object", "null"],
             "description": "With compare: the two months, the earlier one as a.",
             "properties": {
               "until": {
@@ -1913,6 +1925,14 @@
                 "addedBy": {
                   "type": "string",
                   "description": "The app that wrote it for the person, like Bills."
+                },
+                "partOf": {
+                  "type": "number",
+                  "description": "For one part of an entry that was split: the amount of the whole."
+                },
+                "allParts": {
+                  "type": "boolean",
+                  "description": "True while all its parts are there: spending.split.undo.v1 puts them back together."
                 }
               },
               "required": [
@@ -2031,6 +2051,14 @@
               "addedBy": {
                 "type": "string",
                 "description": "The app that wrote it for the person, like Bills."
+              },
+              "partOf": {
+                "type": "number",
+                "description": "For one part of an entry that was split: the amount of the whole."
+              },
+              "allParts": {
+                "type": "boolean",
+                "description": "True while all its parts are there: spending.split.undo.v1 puts them back together."
               }
             },
             "required": [
@@ -2083,14 +2111,14 @@
     {
       "id": "spending.categories.set.v1",
       "title": "Put entries in other categories",
-      "description": "Moves several entries at once, each to the category given. Use this when the person wants all entries of a shop in one category, after a bank statement for example. Find the ids with spending.search.v1.",
+      "description": "Moves several entries at once, each to the category given. Use this when the person wants all entries of a shop in one category, after a bank statement for example. Find the ids with spending.search.v1. For one payment over several categories, use spending.split.v1.",
       "input": {
         "type": "object",
         "properties": {
           "entries": {
             "type": "array",
             "minItems": 1,
-            "maxItems": 500,
+            "maxItems": 2500,
             "items": {
               "type": "object",
               "properties": {
@@ -2107,6 +2135,10 @@
                 "category"
               ]
             }
+          },
+          "onlyFrom": {
+            "type": "string",
+            "description": "Only entries that are in this category now, by its name. Others stay as they are."
           }
         },
         "required": [
@@ -2154,6 +2186,266 @@
       "preview": {
         "kind": "text",
         "template": "Moves those entries to another category; Undo puts them back"
+      }
+    },
+    {
+      "id": "spending.split.v1",
+      "title": "Split an entry over categories",
+      "description": "Puts one payment in several categories: it becomes separate entries of the same day that know they belong together. Use this when the person says a payment was for more than one thing, like groceries and a gift on one bill. The amounts must add up to the entry's own. Find the id with spending.search.v1.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The entry to split."
+          },
+          "parts": {
+            "type": "array",
+            "minItems": 2,
+            "maxItems": 20,
+            "items": {
+              "type": "object",
+              "properties": {
+                "amount": {
+                  "type": "number",
+                  "exclusiveMinimum": 0,
+                  "description": "This part, above 0. Together they are exactly the entry's amount."
+                },
+                "category": {
+                  "type": "string",
+                  "description": "A category by its name, like Food."
+                },
+                "what": {
+                  "type": "string",
+                  "maxLength": 120,
+                  "description": "What this part was for. Without it, the entry's own words."
+                },
+                "note": {
+                  "type": "string",
+                  "maxLength": 500,
+                  "description": "A note on this part."
+                }
+              },
+              "required": [
+                "amount",
+                "category"
+              ]
+            }
+          }
+        },
+        "required": [
+          "id",
+          "parts"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "entries": {
+            "type": "array",
+            "description": "The parts, in the order given. The first keeps the entry's id.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "date": {
+                  "type": "string",
+                  "description": "The day, like 2026-12-03."
+                },
+                "amount": {
+                  "type": "number",
+                  "description": "Above 0, in the currency beside it. moneyBack says which way it went."
+                },
+                "currency": {
+                  "type": "string",
+                  "description": "ISO 4217 code."
+                },
+                "what": {
+                  "type": "string"
+                },
+                "category": {
+                  "type": "string"
+                },
+                "moneyBack": {
+                  "type": "boolean"
+                },
+                "note": {
+                  "type": "string"
+                },
+                "addedBy": {
+                  "type": "string",
+                  "description": "The app that wrote it for the person, like Bills."
+                },
+                "partOf": {
+                  "type": "number",
+                  "description": "For one part of an entry that was split: the amount of the whole."
+                },
+                "allParts": {
+                  "type": "boolean",
+                  "description": "True while all its parts are there: spending.split.undo.v1 puts them back together."
+                }
+              },
+              "required": [
+                "id",
+                "date",
+                "amount",
+                "currency",
+                "what",
+                "category",
+                "moneyBack"
+              ]
+            }
+          },
+          "message": {
+            "type": "string"
+          },
+          "undo": {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ],
+            "description": "How to take this change back: one of Spending's own actions and its input. Mini's bar offers it on the person's press."
+          }
+        },
+        "required": [
+          "entries",
+          "message",
+          "undo"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Splits one entry into parts; Undo puts it back together"
+      }
+    },
+    {
+      "id": "spending.split.undo.v1",
+      "title": "Put a split entry back together",
+      "description": "Makes the parts of a split entry one again, as it was before. Use this when the person wants a split undone. It needs all the parts, on one day and still adding up: allParts in spending.search.v1 says so.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Any one of the parts."
+          },
+          "expected": {
+            "type": "object",
+            "description": "Only for an undo: what the parts were left as. Nothing changes when they were changed since."
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "entry": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "date": {
+                "type": "string",
+                "description": "The day, like 2026-12-03."
+              },
+              "amount": {
+                "type": "number",
+                "description": "Above 0, in the currency beside it. moneyBack says which way it went."
+              },
+              "currency": {
+                "type": "string",
+                "description": "ISO 4217 code."
+              },
+              "what": {
+                "type": "string"
+              },
+              "category": {
+                "type": "string"
+              },
+              "moneyBack": {
+                "type": "boolean"
+              },
+              "note": {
+                "type": "string"
+              },
+              "addedBy": {
+                "type": "string",
+                "description": "The app that wrote it for the person, like Bills."
+              },
+              "partOf": {
+                "type": "number",
+                "description": "For one part of an entry that was split: the amount of the whole."
+              },
+              "allParts": {
+                "type": "boolean",
+                "description": "True while all its parts are there: spending.split.undo.v1 puts them back together."
+              }
+            },
+            "required": [
+              "id",
+              "date",
+              "amount",
+              "currency",
+              "what",
+              "category",
+              "moneyBack"
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "undo": {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ],
+            "description": "How to take this change back: one of Spending's own actions and its input. Mini's bar offers it on the person's press."
+          }
+        },
+        "required": [
+          "entry",
+          "message",
+          "undo"
+        ]
+      },
+      "sideEffect": "local",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Puts the parts of one entry back together; Undo splits it again"
       }
     },
     {
@@ -2207,6 +2499,14 @@
               "addedBy": {
                 "type": "string",
                 "description": "The app that wrote it for the person, like Bills."
+              },
+              "partOf": {
+                "type": "number",
+                "description": "For one part of an entry that was split: the amount of the whole."
+              },
+              "allParts": {
+                "type": "boolean",
+                "description": "True while all its parts are there: spending.split.undo.v1 puts them back together."
               }
             },
             "required": [
@@ -2257,19 +2557,96 @@
       }
     },
     {
+      "id": "spending.delete.many.v1",
+      "title": "Delete several entries",
+      "description": "Deletes several entries at once. Use this when the person names a group of entries to delete, like all of one shop. Find the ids with spending.search.v1. spending.restore.v1 brings them back together for 7 days. For one entry, use spending.delete.v1; for a whole import, spending.import.undo.v1.",
+      "input": {
+        "type": "object",
+        "properties": {
+          "ids": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 2500,
+            "items": {
+              "type": "string"
+            },
+            "description": "The ids of the entries."
+          }
+        },
+        "required": [
+          "ids"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "deleted": {
+            "type": "integer",
+            "description": "How many were deleted. Those not here any more are not counted."
+          },
+          "total": {
+            "type": "number",
+            "description": "What they came to, with money back taken off."
+          },
+          "currency": {
+            "type": "string",
+            "description": "ISO 4217 code."
+          },
+          "message": {
+            "type": "string"
+          },
+          "undo": {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "input": {
+                "type": "object"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "input",
+              "title"
+            ],
+            "description": "How to take this change back: one of Spending's own actions and its input. Mini's bar offers it on the person's press."
+          }
+        },
+        "required": [
+          "deleted",
+          "total",
+          "currency",
+          "message",
+          "undo"
+        ]
+      },
+      "sideEffect": "destructive",
+      "handler": "worker",
+      "preview": {
+        "kind": "text",
+        "template": "Deletes those entries; Undo brings them back for 7 days"
+      }
+    },
+    {
       "id": "spending.restore.v1",
-      "title": "Bring back a deleted entry",
-      "description": "Brings back an entry deleted in the last 7 days, as it was.",
+      "title": "Bring back deleted entries",
+      "description": "Brings back an entry deleted in the last 7 days, as it was, or all that were deleted together. Use this when the person wants a delete undone. Give id for one, or together from the undo of spending.delete.many.v1.",
       "input": {
         "type": "object",
         "properties": {
           "id": {
-            "type": "string"
+            "type": "string",
+            "description": "The entry's id."
+          },
+          "together": {
+            "type": "string",
+            "description": "For several deleted at once: what the undo of that delete holds."
           }
-        },
-        "required": [
-          "id"
-        ]
+        }
       },
       "output": {
         "type": "object",
@@ -2307,6 +2684,14 @@
               "addedBy": {
                 "type": "string",
                 "description": "The app that wrote it for the person, like Bills."
+              },
+              "partOf": {
+                "type": "number",
+                "description": "For one part of an entry that was split: the amount of the whole."
+              },
+              "allParts": {
+                "type": "boolean",
+                "description": "True while all its parts are there: spending.split.undo.v1 puts them back together."
               }
             },
             "required": [
@@ -2317,7 +2702,8 @@
               "what",
               "category",
               "moneyBack"
-            ]
+            ],
+            "description": "The entry, or the first of several."
           },
           "message": {
             "type": "string"
@@ -2341,6 +2727,10 @@
               "title"
             ],
             "description": "How to take this back: run this action with this input"
+          },
+          "restored": {
+            "type": "integer",
+            "description": "How many came back, where several were deleted together."
           }
         },
         "required": [
@@ -2352,7 +2742,7 @@
       "handler": "worker",
       "preview": {
         "kind": "text",
-        "template": "Brings back the entry that was deleted"
+        "template": "Brings back what was deleted"
       }
     },
     {
@@ -2584,10 +2974,7 @@
             "description": "Words of recent entries and the id of the category chosen for them."
           },
           "lastImport": {
-            "type": [
-              "object",
-              "null"
-            ],
+            "type": ["object", "null"],
             "properties": {
               "id": {
                 "type": "string"
@@ -2851,13 +3238,22 @@
     {
       "id": "spending.export.v1",
       "title": "Export spending as CSV",
-      "description": "Returns a month, or everything, as the text of a CSV file with date, description, category, amount, currency and note.",
+      "description": "Returns a month, some entries, or everything, as the text of a CSV file with date, description, category, amount, currency and note.",
       "input": {
         "type": "object",
         "properties": {
           "month": {
             "type": "string",
             "description": "Like 2026-12. Without it, everything."
+          },
+          "ids": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 2500,
+            "items": {
+              "type": "string"
+            },
+            "description": "Only these entries, by the ids spending.search.v1 gives."
           }
         }
       },
@@ -3037,6 +3433,14 @@
                 "addedBy": {
                   "type": "string",
                   "description": "The app that wrote it for the person, like Bills."
+                },
+                "partOf": {
+                  "type": "number",
+                  "description": "For one part of an entry that was split: the amount of the whole."
+                },
+                "allParts": {
+                  "type": "boolean",
+                  "description": "True while all its parts are there: spending.split.undo.v1 puts them back together."
                 }
               },
               "required": [
@@ -3054,10 +3458,7 @@
             "type": "boolean"
           },
           "dayExample": {
-            "type": [
-              "object",
-              "null"
-            ],
+            "type": ["object", "null"],
             "properties": {
               "text": {
                 "type": "string"

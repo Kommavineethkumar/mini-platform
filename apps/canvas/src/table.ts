@@ -16,7 +16,7 @@
 // not a thing anybody writes: it is the sum of its columns and rows (`sizedTable`), so two people cannot disagree about it. How tall a
 // row is follows from its words by a width of letters that is the same on every device (`lettersWide`), never from a screen's font.
 import { between, validPos } from "./fractional";
-import type { BoxShape, DocOp, Fill, Shape } from "./model";
+import type { BoxShape, DocOp, Fill, Shape, ShapeId } from "./model";
 import { wrapLines } from "./textLayout";
 
 export type CellAlign = "left" | "center" | "right";
@@ -355,6 +355,12 @@ export function stretchedOps(doc: ReadonlyMap<string, Shape>, ops: DocOp[]): Doc
     const y = rest.y !== undefined && h !== undefined && rest.y !== s.y && Math.abs(rest.y + h - (s.y + s.h)) < 1.5 ? Math.round(rest.y + h - is.h) : rest.y;
     return { ...o, patch: { ...rest, ...(x === undefined ? {} : { x }), ...(y === undefined ? {} : { y }), table } as Partial<Shape> };
   });
+}
+
+/** A shape at the box a hand is pulling it to: a table with its columns and rows as they will be once it is let go, any other as asked. */
+export function pulledTo<S extends Shape>(s: S, patch: Partial<Pick<BoxShape, "x" | "y" | "w" | "h">>): S {
+  const id = "a:1" as ShapeId, [op] = stretchedOps(new Map<string, Shape>([[id, s]]), [{ op: "update", id, patch: patch as Partial<Shape> }]);
+  return sizedTable({ ...s, ...(op?.op === "update" ? op.patch : patch) } as S);
 }
 
 /**

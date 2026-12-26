@@ -1,4 +1,5 @@
-import { Button, EmptyPanel, ErrorNote, SearchField, ListRow, Select, Skeleton, useAutoChunk, useDelayed, useKeepFocus, useListMotion } from "@mini/kit";
+import { mini } from "@mini/sdk";
+import { Button, EmptyPanel, ErrorNote, SearchField, ListRow, RemindMeDialog, Select, Skeleton, useAutoChunk, useDelayed, useKeepFocus, useListMotion } from "@mini/kit";
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { Tell } from "./App";
 import { askAgent, AskAgent, updatePrompt } from "./AskAgent";
@@ -37,7 +38,7 @@ import { SetPage } from "./PageView";
 import { Practise, type PractiseWay } from "./PractiseView";
 import { ordered, ORDERS, SeveralBar, Tick, useOrder } from "./Several";
 
-type Open = { kind: "edit" | "way" | "ask" | "check" | "page"; card: Card } | { kind: "rename" | "export" | "share" | "stop" | "plan" | "by" | "own" | "out" | "together" | "answer" | "time" | "practise" } | { kind: "move"; cards: Card[] } | null;
+type Open = { kind: "edit" | "way" | "ask" | "check" | "page"; card: Card } | { kind: "rename" | "export" | "share" | "stop" | "plan" | "by" | "own" | "out" | "together" | "answer" | "time" | "practise" | "remind" } | { kind: "move"; cards: Card[] } | null;
 /** From this many cards on, a deck has a search box. */
 export const SEARCH_FROM = 8;
 /** So many go in one change. */
@@ -218,6 +219,7 @@ export function DeckView({ id, stamp, decks, team, limit, tell, refresh, onBack,
           ...(resting.length && resting.length < cards.length && only !== "paused" ? [{ label: `Show ${counted(resting.length, "paused card")}`, icon: "pause" as const, onSelect: () => { setQuery(""); setPart("paused"); } }] : []),
           ...(cards.length ? [{ label: "Copy as text", icon: "copy" as const, onSelect: () => setOpen({ kind: "export" }) }, { label: "Export", icon: "download" as const, onSelect: onExport }] : []),
           ...(inUse && near.plan ? [{ label: "Set a time to review", icon: "clock" as const, onSelect: () => setOpen({ kind: "time" }) }] : []),
+          { label: "Remind me about it…", icon: "bell" as const, onSelect: () => setOpen({ kind: "remind" }) },
           ...(inUse && !deck.team && !deck.own ? [{ label: "Set a day to know it by", icon: "cal" as const, onSelect: () => setOpen({ kind: "by" }) }] : []),
           { label: "Rename deck", icon: "edit", onSelect: () => setOpen({ kind: "rename" }) },
           ...withTeam.map((m, i) => (i ? m : { ...m, apart: true })),
@@ -316,6 +318,8 @@ export function DeckView({ id, stamp, decks, team, limit, tell, refresh, onBack,
         setOpen(null);
         await refresh();
       }} />}
+      {open?.kind === "remind" && <RemindMeDialog what={{ text: `Review ${deck.name}`, about: { app: mini.app.id, params: { deck: id }, ...(mini.context.workspace ? { workspace: mini.context.workspace } : {}) } }}
+        invoke={mini.invoke} onClose={() => setOpen(null)} onSet={(said) => tell(said)} />}
       {open?.kind === "time" && <SetTime deck={{ id, name: deck.name }} ready={deck.ready} near={near} tell={tell} onReview={onReview} onSet={() => setTimes((n) => n + 1)} onClose={() => setOpen(null)} />}
       {open?.kind === "answer" && ways && <AnswerCards deck={id} wanted={wanted} ways={ways} tell={tell} refresh={refresh} onClose={() => setOpen(null)} />}
       {open?.kind === "practise" && <Practise deck={{ id, name: deck.name }} cards={cards.filter((c) => !c.paused)} onStart={onPractise} onClose={() => setOpen(null)} />}

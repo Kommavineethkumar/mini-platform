@@ -34,6 +34,7 @@ function PayChip({ p, today, bill, say }: { p: PaymentOut; today: string; bill?:
     </span>
   );
 }
+const PaydayChip = () => <span class="bi-chip" data-mark="payday"><Icon name="flag" size={12} /><span class="bi-chip-says">Payday</span></span>;
 const MarkChip = ({ m, today }: { m: MarkOut; today: string }) => <span class="bi-chip" data-mark={m.kind} title={markText(m, today)}><Icon name="clock" size={12} /><span class="bi-chip-says">{markText(m, today)}</span></span>;
 
 export function CalendarView({ cal, bills, beside, onAdd, ...on }: CalendarActs & { cal: Calendar; bills: readonly BillOut[]; /** An open day stands beside the calendar, not under it. */ beside: boolean }) {
@@ -90,17 +91,17 @@ export function CalendarView({ cal, bills, beside, onAdd, ...on }: CalendarActs 
             <div role="row" class="bi-week" key={week.find(Boolean) ?? i} data-id={`week ${week.find(Boolean)}`}>
               {week.map((d, j) => {
                 if (!d) return <span key={`x${j}`} role="gridcell" class="bi-out" />;
-                const payments = data?.payments.filter((p) => p.date === d) ?? [], marks = data?.marks?.filter((x) => x.day === d) ?? [], total = days.get(d), looks = payments.map((p) => lookOfPayment(p, today));
+                const payments = data?.payments.filter((p) => p.date === d) ?? [], marks = data?.marks?.filter((x) => x.day === d) ?? [], total = days.get(d), looks = payments.map((p) => lookOfPayment(p, today)), payday = !!data?.paydays?.includes(d);
                 const chips = [...marks.map((x) => <MarkChip key={`${x.kind} ${x.id}`} m={x} today={today} />), ...payments.map((p) => <PayChip key={p.id} p={p} today={today} bill={kept.get(p.id)} say={say} />)], more = chips.length - NAMED;
                 return (
                   <span key={d} role="gridcell" aria-selected={d === day}>
                     <button type="button" class="bi-day" data-day={d} data-today={d === today ? "" : undefined} data-on={d === day ? "" : undefined} data-late={looks.includes("late") ? "" : undefined} tabIndex={d === at ? 0 : -1} aria-current={d === today ? "date" : undefined}
-                      aria-label={data ? sayDay(d, payments, marks, sumDays(total ? [total] : [], m.cash), today, say) : dayTitle(d, today)} onClick={(e) => { keyed.current = e.detail === 0; if (d === day) close(); else cal.open(d); }}>
+                      aria-label={data ? sayDay(d, payments, marks, sumDays(total ? [total] : [], m.cash), today, say, payday) : dayTitle(d, today)} onClick={(e) => { keyed.current = e.detail === 0; if (d === day) close(); else cal.open(d); }}>
                       <span class="bi-day-n num">{dayOfMonth(d)}</span>
-                      <span class="bi-day-names" aria-hidden="true">{chips.slice(0, NAMED)}{more > 0 && <span class="bi-day-more">{`${more} more`}</span>}</span>
-                      {(total || marks.length > 0) && <span class="bi-day-short num" aria-hidden="true">
+                      <span class="bi-day-names" aria-hidden="true">{payday && <PaydayChip />}{chips.slice(0, NAMED)}{more > 0 && <span class="bi-day-more">{`${more} more`}</span>}</span>
+                      {(total || marks.length > 0 || payday) && <span class="bi-day-short num" aria-hidden="true">
                         {total && <span>{short(total.amount)}</span>}
-                        <span class="bi-day-signs">{looks.includes("late") ? <Icon name="warn" size={10} /> : total && !total.left ? <Icon name="check" size={10} /> : total && <i />}{marks.length > 0 && <Icon name="clock" size={10} />}</span>
+                        <span class="bi-day-signs">{payday && <span class="bi-day-paid"><Icon name="flag" size={10} /></span>}{looks.includes("late") ? <Icon name="warn" size={10} /> : total && !total.left ? <Icon name="check" size={10} /> : total && <i />}{marks.length > 0 && <Icon name="clock" size={10} />}</span>
                       </span>}
                     </button>
                   </span>

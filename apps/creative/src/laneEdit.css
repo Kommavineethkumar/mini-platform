@@ -20,9 +20,11 @@
 .creative-app .lanes-frame[data-wide] > .lanes:not(.one):has(> .lane-new) { grid-template-columns: repeat(var(--lanes, 3), minmax(232px, 1fr)) auto; }
 .creative-app .lanes-frame[data-wide] > .lanes:not(.one):has(> .lane-making) { grid-template-columns: repeat(var(--lanes, 3), minmax(232px, 1fr)) minmax(232px, 1fr); }
 
-/* A lane with a colour of its own wears it at its head: a line along the top edge and a wash that fades into the lane. */
-.creative-app .lane[data-color] { background-image: linear-gradient(to bottom, color-mix(in srgb, var(--own) 9%, transparent), transparent 96px); }
-.creative-app .lane[data-color]::before { content: ""; position: absolute; inset: -1px; border-radius: inherit; background: linear-gradient(var(--own), var(--own)) top / 100% 3px no-repeat; pointer-events: none; }
+/* A lane with a colour of its own is a soft tray in that colour, with its cards resting on it. */
+.creative-app .lane[data-color] { background-image: linear-gradient(to bottom, color-mix(in srgb, var(--own) 13%, transparent), color-mix(in srgb, var(--own) 6%, transparent) 180px); }
+.creative-app .lane[data-color]::before { content: ""; position: absolute; inset: 0; border: 1px solid color-mix(in srgb, var(--own) 26%, transparent); border-radius: inherit; pointer-events: none; }
+.creative-app .lane[data-color] .count { background: color-mix(in srgb, var(--own) 16%, transparent); }
+.creative-app .lane[data-color] > .lane-well { border-color: color-mix(in srgb, var(--own) 34%, transparent); }
 .creative-app .lane h2 > .lane-name { min-width: 0; overflow-wrap: anywhere; }
 .creative-app .lane[data-editable] > h2 { padding-inline-end: calc(var(--sp-6) + var(--sp-1)); cursor: grab; }
 .creative-app .lane[data-editable] > h2:active { cursor: grabbing; }
@@ -31,8 +33,13 @@
 .creative-app .lanes.one .lane-more { display: none; }
 .creative-app .lane-rename { display: flex; margin: calc(-1 * var(--sp-05)) 0; }
 .creative-app .lane-rename .inp { flex: 1; min-width: 0; font-weight: var(--fw-semibold); }
-/* A lane being moved by its heading: it fades where it stood, and the one under the pointer shows the side it will land on. */
-.creative-app .lane[data-lifted] { opacity: .45; }
+/* A lane being moved by its heading: a tilted picture of it goes along, a hatched slot stays where it stood, and
+   the lane under the pointer shows the side it will land on. */
+.creative-app .lane[data-lifted] { background: repeating-linear-gradient(-45deg, var(--hair) 0 1px, transparent 1px 7px); box-shadow: none; outline: 1px dashed var(--hair3); outline-offset: -1px; }
+.creative-app .lane[data-lifted]::before { display: none; }
+.creative-app .lane[data-lifted] > * { visibility: hidden; }
+.creative-app .lane-carried { position: fixed; top: -2000px; left: 0; padding: var(--sp-6); pointer-events: none; }
+.creative-app .lane-carried > .lane { overflow: hidden; background-color: var(--ground-solid); box-shadow: var(--hover-shadow); transform: rotate(1.5deg); }
 .creative-app .lane[data-land]::after { content: ""; position: absolute; inset-block: 0; width: 3px; border-radius: var(--r-pill); background: var(--accent); pointer-events: none; }
 .creative-app .lane[data-land="before"]::after { inset-inline-start: calc(-1 * var(--sp-15) - 1.5px); }
 .creative-app .lane[data-land="after"]::after { inset-inline-end: calc(-1 * var(--sp-15) - 1.5px); }
