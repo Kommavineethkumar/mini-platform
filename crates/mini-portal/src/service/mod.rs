@@ -29,6 +29,7 @@ pub mod message_marks;
 pub mod message_pins;
 pub mod message_polls;
 pub mod message_saved;
+pub mod thanks;
 pub mod messages;
 pub mod network;
 pub mod idp;

@@ -22,7 +22,7 @@ export function usePresent({ can, note, text, pictures, hasNote, onLink }: {
   /** Another note ends it. */
   note: string;
   text: string; pictures: boolean; hasNote: (title: string) => boolean; onLink: (url: string) => boolean;
-}): { start?: () => void; view: ComponentChildren } {
+}): { start?: () => void; close: () => void; view: ComponentChildren } {
   const [open, setOpen] = useState<{ note: string; View: ComponentType<{ text: string; draw: Drawing; onClose: () => void }> } | null>(null);
   const live = useRef({ note, can }); live.current = { note, can };
   const start = useCallback(() => {
@@ -42,5 +42,5 @@ export function usePresent({ can, note, text, pictures, hasNote, onLink }: {
   const same = open && (open.note === note || open.note === "new");
   useEffect(() => { if (open && !same) setOpen(null); }, [same]);
   const draw = useMemo((): Drawing => ({ pictures: pictures ? LOOKED_AT : undefined, hasNote, onLink }), [pictures, hasNote, onLink]);
-  return { ...(can ? { start } : {}), view: open && same ? <open.View text={text} draw={draw} onClose={() => setOpen(null)} /> : null };
+  return { ...(can ? { start } : {}), close: () => { if (open) setOpen(null); }, view: open && same ? <open.View text={text} draw={draw} onClose={() => setOpen(null)} /> : null };
 }
