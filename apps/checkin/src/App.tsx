@@ -79,7 +79,7 @@ import { inOrder, saysSomething, type Question } from "./questions";
 import { useQuestions } from "./useQuestions";
 import { releaseKey, releaseOf, useShownRelease } from "./sharedRelease";
 import { checkinOf } from "./DecideButton";
-import { WorkWith } from "./ShownWork";
+import { WorkWith } from "./ShownWorkParts";
 import { useShownWork } from "./useShownWork";
 import { RoundLine, RoundPage, RoundStart } from "./RoundPage";
 import { useDaysAway } from "./useDaysAway";

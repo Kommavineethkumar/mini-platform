@@ -129,6 +129,7 @@ import { DISCUSSION_COMMANDS, DISCUSSION_NAMES, DISCUSSION_PALETTE_COMMANDS, dis
 import { STARTER_COMMANDS, STARTER_PALETTE_COMMANDS, STARTER_PREFIX, runStarterCommand, starterPaletteCommands } from "./starterCommands";
 import { NOW_COMMANDS, NOW_PALETTE_COMMANDS } from "./nowCommands";
 import { ACTIVITY_COMMANDS, ACTIVITY_PALETTE_COMMANDS } from "./activityCommands";
+import { ACTIVITY_PREFIX, activityPagePaletteCommands, runActivityCommand } from "./activityPageCommands";
 import { SHELF_COMMANDS, SHELF_PALETTE_COMMANDS, SHELF_PREFIX, runShelfCommand, shelfPaletteCommands } from "./shelfCommands";
 import { TEAM_PREFIX, runTeamCommand } from "./teamFindCommands";
 import { FORK_NAMES, forkPaletteCommands, runForkCommand } from "./forkCommands";
@@ -594,6 +595,8 @@ export function paletteCommands(): typeof PALETTE_COMMANDS {
     ...nextThingPaletteCommands(),
     // Who is here (frame/peopleCommands.ts): go to or follow a teammate who has something open.
     ...peoplePaletteCommands(),
+    // The Activity page (frame/activityPageCommands.ts): one day, one week beside the last, and each saved view.
+    ...activityPagePaletteCommands(),
     // Collections of apps in the Library (frame/collectionCommands.ts).
     ...collectionPaletteCommands(),
     // First-week steps (state/firstWeek.ts; frame/firstWeekCommands.ts): the one step to take now, and Not now.
@@ -688,6 +691,7 @@ export function runCommand(name: string): boolean {
   if (name === NEXT_DO || name === NEXT_NOT_NOW) return runNextThingCommand(name);
   // Who is here (frame/peopleCommands.ts): go to a teammate, follow them, or stop.
   if (name.startsWith(PEOPLE_PREFIX)) return runPeopleCommand(name);
+  if (name.startsWith(ACTIVITY_PREFIX)) return runActivityCommand(name);
   if (name.startsWith(COLLECTION_PREFIX)) return runCollectionCommand(name);
   // First-week steps (state/firstWeek.ts; frame/firstWeekCommands.ts).
   if (name === FIRST_WEEK_DO || name === FIRST_WEEK_SKIP) return runFirstWeekCommand(name);
