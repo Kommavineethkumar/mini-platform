@@ -21,7 +21,7 @@ export function subFor(page: string, params?: Record<string, unknown>): string {
   const s = (k: string) => (typeof params?.[k] === "string" ? (params[k] as string) : "");
   switch (page) {
     case "settings": return s("section");
-    case "library": return s("appId") ? `app/${s("appId")}` : s("tab");
+    case "library": return s("appId") ? `app/${s("appId")}` : s("collection") ? (s("collection") === "all" ? "collections" : `collection/${s("collection")}`) : s("tab");
     case "requests": case "activity": return s("id");
     default: return "";
   }
