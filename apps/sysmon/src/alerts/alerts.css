@@ -1,0 +1,69 @@
+/* "Limits" (LimitsCard.tsx). Nothing here moves by itself. */
+.lim .lim-small { font-size: var(--fs-sm); text-wrap: pretty; }
+.lim .lim-wait { min-height: calc(28px * var(--text-scale)); }
+.lim .lim-stop { font-size: var(--fs-sm); color: var(--warn-ink); background: var(--warn-wash); border-radius: var(--r-md); padding: var(--sp-25) var(--sp-35); text-wrap: pretty; }
+
+/* The answer: within the limits, or what is over and what helps. */
+.lim .lim-say { display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-3) var(--sp-35); border-radius: var(--r-md); background: var(--ok-wash); }
+.lim .lim-say[data-over] { background: var(--warn-wash); }
+.lim .lim-say[data-just] { background: var(--wash); }
+.lim .lim-say > div { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: var(--sp-05); text-wrap: pretty; }
+.lim .lim-say .muted { font-size: var(--fs-sm); color: var(--ink2); }
+.lim .lim-say .btn { flex: none; }
+.lim-ic { flex: none; display: inline-flex; color: var(--ok-ink); }
+[data-over] > .lim-ic { color: var(--warn-ink); }
+[data-just] > .lim-ic { color: var(--ink2); }
+
+.lim .lim-meters { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-2); }
+.lim .lim-meters li { display: grid; grid-template-columns: 6.5em minmax(60px, 1fr) minmax(12.5em, auto); align-items: center; gap: var(--sp-3); }
+.lim-n { font-weight: var(--fw-medium); }
+.lim-bar { height: 8px; border-radius: var(--r-pill); background: var(--fill2); overflow: hidden; }
+.lim-bar > span { display: block; height: 100%; border-radius: var(--r-pill); background: var(--s1); }
+[data-over] > .lim-bar > span { background: var(--danger); }
+.lim-f { display: flex; justify-content: space-between; gap: var(--sp-3); font-size: var(--fs-sm); }
+
+/* Choosing. The band of what is usual runs under the slider on the same scale; the slider's thumb is 16px wide. */
+.lim .lim-form { display: flex; flex-direction: column; gap: var(--sp-3); }
+.lim .lim-row { display: flex; flex-direction: column; gap: var(--sp-05); padding: var(--sp-25) var(--sp-35) var(--sp-3); border-radius: var(--r-md); background: var(--wash); }
+.lim .lim-row[data-off] { padding-bottom: var(--sp-25); }
+.lim .lim-row-h { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); }
+.lim .lim-v { flex: none; font-weight: var(--fw-semibold); }
+.lim [data-off] .lim-v { font-weight: var(--fw-regular); color: var(--muted); }
+.lim .lim-scale { position: relative; height: 8px; margin: 0 var(--sp-2) var(--sp-1); }
+.lim .lim-scale span { position: absolute; top: 0; }
+.lim-usual { height: 5px; border-radius: var(--r-pill); background: color-mix(in srgb, var(--ok) 55%, var(--raised)); }
+.lim-now { width: 2px; height: 8px; transform: translateX(-50%); background: var(--ink); }
+.lim .lim-warn { display: flex; align-items: flex-start; gap: var(--sp-15); color: var(--warn-ink); }
+.lim .lim-warn svg { flex: none; margin-top: var(--sp-05); }
+.lim .lim-legend { list-style: none; margin: calc(-1 * var(--sp-1)) 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-4); font-size: var(--fs-sm); }
+.lim .lim-legend li { display: inline-flex; align-items: center; gap: var(--sp-15); }
+.lim-k { flex: none; }
+.lim-k-usual { width: 16px; height: 5px; border-radius: var(--r-pill); background: color-mix(in srgb, var(--ok) 55%, var(--raised)); }
+.lim-k-now { width: 2px; height: 10px; background: var(--ink); }
+
+.lim .lim-past { display: flex; flex-direction: column; gap: var(--sp-1); }
+.lim .lim-past h3 { margin: 0; font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--ink2); }
+.lim .lim-past ul { list-style: none; margin: 0 calc(-1 * var(--sp-2)); padding: 0; }
+.lim .lim-past li + li { box-shadow: inset 0 1px 0 var(--hair-0); }
+.lim .lim-past li button { display: flex; align-items: center; gap: var(--sp-25); width: 100%; min-height: calc(var(--hit) * 1.4); padding: var(--sp-15) var(--sp-2); border: 0; border-radius: var(--r-md); background: transparent; color: var(--ink); font: inherit; text-align: start; }
+.lim .lim-past li button:hover { background: var(--hover); }
+.lim .lim-past li button:active { background: var(--press); }
+.lim .lim-past li button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.lim .lim-past li svg { flex: none; color: var(--muted); }
+.lim-past-t { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; overflow-wrap: anywhere; }
+.lim .lim-past-t .muted, .lim .lim-past-d { font-size: var(--fs-sm); }
+.lim-past-d { flex: none; }
+.lim-dot { flex: none; width: 8px; height: 8px; border-radius: var(--r-round); background: var(--series-rest); }
+.lim-dot[data-live] { background: var(--danger); }
+
+@media (max-width: 639px) {
+  .lim .lim-meters li { grid-template-columns: minmax(0, 1fr) auto; gap: var(--sp-1) var(--sp-3); }
+  .lim .lim-bar { grid-column: 1 / -1; grid-row: 2; }
+  .lim .lim-say { flex-wrap: wrap; align-items: flex-start; }
+  .lim .lim-say > div { flex-basis: 70%; }
+}
+@media (forced-colors: active) {
+  .lim .lim-say, .lim .lim-row, .lim-bar { border: 1px solid CanvasText; }
+  .lim-bar > span, .lim-usual, .lim-k-usual { forced-color-adjust: none; background: Highlight; }
+  .lim-now, .lim-k-now { forced-color-adjust: none; background: CanvasText; }
+}
