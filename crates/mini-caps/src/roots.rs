@@ -3,6 +3,11 @@
 //! Roots come from the grant's `constraints.roots`: `${workspace}` (the workspace folder),
 //! `${home}` / `~`, or absolute paths. Every path an app names is canonicalized (so symlinks and `..`
 //! are resolved by the operating system) and must land inside a canonical root.
+//!
+//! Mini's own profile folder (tokens, the database, keys, the vault) is never part of what a root opens: a root
+//! that is the profile folder, lies inside it or holds it (`${home}`, `/`) does not reach into it. The one
+//! exception is a workspace whose folder the person put inside the profile folder: `${workspace}` reaches that
+//! folder and nothing else of the profile. Every user of [`Roots`] inherits this through [`Roots::contains`].
 use crate::util::{home_dir, io_err};
 use mini_contract::{Context, HostEnv, MiniError, MiniResult};
 use serde_json::Value;
@@ -14,10 +19,61 @@ use std::time::{Duration, Instant};
 pub(crate) struct Roots {
     roots: Vec<PathBuf>,
     pub write: bool,
+    /// Mini's profile folder (canonical). Closed to every root that is not inside it; the only roots inside it
+    /// are workspace folders (see [`Roots::from_constraints`]).
+    profile: Option<PathBuf>,
 }
 
 fn outside() -> MiniError {
     MiniError::forbidden("that path is outside the folders this app may use")
+}
+
+fn own_folder() -> MiniError {
+    MiniError::forbidden("that path is inside Mini's own folder, which apps cannot open")
+        .with_detail(serde_json::json!({ "reason": "mini_profile" }))
+}
+
+/// `p` is `base` or inside it. Where file names usually ignore case (macOS, Windows) the comparison does too,
+/// so a different spelling of a closed folder is still closed.
+fn under(p: &Path, base: &Path) -> bool {
+    if p.starts_with(base) {
+        return true;
+    }
+    if !cfg!(any(target_os = "macos", windows)) {
+        return false;
+    }
+    let mut parts = p.components();
+    base.components().all(|b| {
+        parts.next().is_some_and(|a| a.as_os_str().to_string_lossy().to_lowercase() == b.as_os_str().to_string_lossy().to_lowercase())
+    })
+}
+
+/// The canonical form of a folder that may not exist yet: its deepest existing ancestor is canonicalized and
+/// the remaining names are appended.
+fn canonical_lenient(p: &Path) -> PathBuf {
+    let mut rest = Vec::new();
+    let mut cur = p.to_path_buf();
+    loop {
+        if let Ok(c) = cur.canonicalize() {
+            return rest.iter().rev().fold(c, |c, n| c.join(n));
+        }
+        match cur.file_name() {
+            Some(n) => rest.push(n.to_os_string()),
+            None => return p.to_path_buf(),
+        }
+        if !cur.pop() {
+            return p.to_path_buf();
+        }
+    }
+}
+
+/// Mini's profile folder in canonical form.
+fn profile_of(env: &dyn HostEnv) -> Option<PathBuf> {
+    let p = env.profile_dir();
+    if !p.is_absolute() {
+        return None;
+    }
+    Some(canonical_dir(p.clone()).unwrap_or_else(|| canonical_lenient(&p)))
 }
 
 /// The canonical path of a file that exists inside `folder`, by the rule every folder-confined action
@@ -40,7 +96,7 @@ pub fn file_within(folder: &Path, path: &str) -> MiniResult<PathBuf> {
         .filter(|root| root.is_dir())
         .ok_or_else(|| MiniError::invalid("this workspace has no folder"))?;
     let full = if path.is_absolute() { path.to_path_buf() } else { root.join(path) };
-    let (file, exists) = Roots { roots: vec![root], write: false }.resolve(&full)?;
+    let (file, exists) = Roots { roots: vec![root], write: false, profile: None }.resolve(&full)?;
     if !exists || !file.is_file() {
         return Err(MiniError::not_found("there is no such file"));
     }
@@ -203,10 +259,17 @@ impl Roots {
                 ))
             }
         };
+        let profile = profile_of(env);
+        // A workspace folder the person placed inside the profile folder: the one part of it a root may open.
+        let workspace_in_profile = profile.as_ref().and_then(|profile| {
+            let w = canonical_dir(env.workspace_folder(ctx)?)?;
+            (under(&w, profile) && !under(profile, &w)).then_some(w)
+        });
         let mut roots = Vec::new();
         // Which base folders were unknown, so an empty result can say why. A missing root in a mixed list
         // is skipped, not an error.
         let (mut no_home, mut no_workspace) = (false, false);
+        let mut closed = false;
         for r in &list {
             let Some(p) = expand(r, env, ctx) else {
                 if is_home_path(r) {
@@ -220,10 +283,20 @@ impl Roots {
                 continue;
             }
             if let Some(c) = canonical_dir(p) {
+                if profile.as_ref().is_some_and(|profile| under(&c, profile)) {
+                    let workspace = r.starts_with("${workspace}") && workspace_in_profile.as_ref().is_some_and(|w| under(&c, w));
+                    if !workspace {
+                        closed = true;
+                        continue;
+                    }
+                }
                 if !roots.contains(&c) {
                     roots.push(c);
                 }
             }
+        }
+        if roots.is_empty() && closed {
+            return Err(own_folder());
         }
         if roots.is_empty() {
             let reason = if no_home && !no_workspace { "no_home_folder" } else { "no_workspace_folder" };
@@ -245,7 +318,7 @@ impl Roots {
             .with_detail(detail));
         }
         let write = constraints.get("mode").and_then(Value::as_str) == Some("rw");
-        Ok(Some(Roots { roots, write }))
+        Ok(Some(Roots { roots, write, profile }))
     }
 
     pub fn first(&self) -> &Path {
@@ -256,8 +329,32 @@ impl Roots {
         self.roots.iter().any(|r| r == p)
     }
 
+    /// `p` (canonical) is inside a root that may reach it. A path inside Mini's profile folder is reached only
+    /// through a root that is itself inside the profile folder, which is always a workspace folder.
     pub fn contains(&self, p: &Path) -> bool {
-        self.roots.iter().any(|r| p.starts_with(r))
+        let in_profile = self.in_profile(p);
+        self.roots.iter().any(|r| p.starts_with(r) && (!in_profile || self.in_profile(r)))
+    }
+
+    fn in_profile(&self, p: &Path) -> bool {
+        self.profile.as_ref().is_some_and(|profile| under(p, profile))
+    }
+
+    /// [`Roots::contains`] as a refusal that says why.
+    pub fn check(&self, p: &Path) -> MiniResult<()> {
+        if self.contains(p) {
+            Ok(())
+        } else if self.in_profile(p) && self.roots.iter().any(|r| p.starts_with(r)) {
+            Err(own_folder())
+        } else {
+            Err(outside())
+        }
+    }
+
+    /// `p` (canonical) is a folder that holds Mini's profile folder. Moving or removing it would move or remove
+    /// the profile with it, so callers that change `p` itself refuse.
+    pub fn holds_profile(&self, p: &Path) -> bool {
+        self.profile.as_ref().is_some_and(|profile| under(profile, p))
     }
 
     /// The root `p` lies in: the innermost one when they nest.
@@ -294,9 +391,7 @@ impl Roots {
     pub fn resolve(&self, p: &Path) -> MiniResult<(PathBuf, bool)> {
         match p.canonicalize() {
             Ok(c) => {
-                if !self.contains(&c) {
-                    return Err(outside());
-                }
+                self.check(&c)?;
                 Ok((c, true))
             }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
@@ -329,9 +424,7 @@ impl Roots {
                 for n in rest.into_iter().rev() {
                     base.push(n);
                 }
-                if !self.contains(&base) {
-                    return Err(outside());
-                }
+                self.check(&base)?;
                 Ok((base, false))
             }
             Err(e) => Err(io_err(e, "path")),
@@ -361,9 +454,7 @@ impl Roots {
         let (pc, _) = self.resolve(parent)?;
         let full = pc.join(name);
         let exists = std::fs::symlink_metadata(&full).is_ok();
-        if !self.contains(&full) {
-            return Err(outside());
-        }
+        self.check(&full)?;
         Ok((full, exists))
     }
 }
