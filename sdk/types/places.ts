@@ -57,6 +57,8 @@ export type LookAnswer =
 export const TAKE_PARAMS_BYTES_MAX = 64 * 1024;
 /** The same for a shape, which may leave the organisation: room for how a thing is set up, not for what people wrote. */
 export const TAKE_SHAPE_BYTES_MAX = 1024;
+/** The largest `withWords` of a `places.take`, as JSON in bytes. */
+export const TAKE_NAMED_BYTES_MAX = 4 * 1024;
 /** How much of a `TakeWhat` the shell's dialog shows. */
 export const TAKE_TITLE_MAX = 120;
 export const TAKE_LINES_MAX = 3;
@@ -79,6 +81,11 @@ export interface TakeAsk {
   view: string;
   params: Record<string, unknown>;
   carries: "words" | "shape";
+  /**
+   * With a shape: the same `params` with the names people gave along, for the places that words may go to. The shell opens the view
+   * with these there and with `params` anywhere else, says so in its dialog, and never tells the app which it was.
+   */
+  withWords?: Record<string, unknown>;
   what: TakeWhat;
 }
 
