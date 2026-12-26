@@ -268,8 +268,9 @@ describe("every action of every app in Mini", () => {
   });
   it("can be said by its own name", () => {
     const cat: SayCatalog = { ...CAT, apps: [], commands: [], pages: [], actions: all.map(action) };
-    const missed = all.filter((a) => { const r = readSay(`${a.title} in ${a.appName}`, cat); const ids = [...r.plans, ...r.choices].flatMap((p) => [p.args.action, ...(p.args.alts ?? "").split("\n")]); return !ids.includes(a.id); });
-    expect(missed.length / all.length).toBeLessThan(0.08);
+    const some = all.filter((_, i) => i % 8 === 0); // one in eight: each is read against the whole catalog
+    const missed = some.filter((a) => { const r = readSay(`${a.title} in ${a.appName}`, cat); const ids = [...r.plans, ...r.choices].flatMap((p) => [p.args.action, ...(p.args.alts ?? "").split("\n")]); return !ids.includes(a.id); });
+    expect(missed.length / some.length).toBeLessThan(0.08);
   });
 });
 

@@ -107,7 +107,7 @@ export function realCatalog(): SayCatalog {
   const seen = new Set<string>();
   const commands = (commandList?.paletteCommands() ?? []).filter((c) => !NOT_SPOKEN.has(c.name) && c.available() && !seen.has(c.name) && seen.add(c.name)).map((c) => { const risk = commandRisk(c); return { name: c.name, title: c.title, keywords: c.keywords, risky: !!risk, risk }; });
   return {
-    apps: launchable.peek().map((a) => ({ id: a.id, name: a.manifest.name, also: everydayWords(a.id, a.manifest.keywords) })),
+    apps: launchable.peek().map((a) => ({ id: a.id, name: a.manifest.name, also: everydayWords(a.id) })),
     panes: columns(layout.peek()).map((it) => ({ id: it.id, appId: it.appId, name: itemTitle(it).app })),
     commands,
     actions,
