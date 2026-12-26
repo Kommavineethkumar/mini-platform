@@ -119,6 +119,9 @@ export type NotesActions = {
   /** "One note" (onenote/widget.ts), what there is to choose from, and the line its box adds. */
   "notes.widget.one.v1": { input: { note?: string } | undefined; output: import("@mini/types").WidgetData };
   "notes.widget.notes.v1": { input: { note?: string; find?: string } | undefined; output: { choices: import("@mini/types").WidgetChoice[]; more?: true; none?: string } };
+  "notes.day.add.v1": { input: import("./today/serve").DayAddInput; output: import("./today/serve").DayAddOutput };
+  "notes.days.list.v1": { input: import("./today/serve").DaysListInput | undefined; output: import("./today/serve").DaysListOutput };
+  "notes.widget.journal.v1": { input: Record<string, never> | undefined; output: import("@mini/types").WidgetData };
   "notes.line.add.v1": { input: { id: string; text: string; expectedWorkspace?: string }; output: NotesActions["notes.append.v1"]["output"] };
   "notes.todo.reword.v1": { input: import("./todos/move").TodoWords & { expectedWorkspace?: string }; output: { note: NoteView; undo?: UndoHint } };
   "notes.todo.set.v1": { input: import("./todos/widget").TodoTick & { expectedWorkspace?: string }; output: { note: NoteView; undo?: UndoHint } };

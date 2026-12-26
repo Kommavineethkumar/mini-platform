@@ -1,6 +1,6 @@
 // The days of the Journal: what is in a day's note, the months and years as they are laid out, what was written on this day
 // before, and the run of days. Pure logic over the notes given to it.
-import { TASK_LINE, plainLine, scanLines, titleSpan, wordCount, type NoteView } from "../core";
+import { plainLine, titleSpan, wordCount, type NoteView } from "../core";
 import { dateOf, dayOf, daysBetween } from "./model";
 import { moodOf, withoutMood, type Mood } from "./mood";
 import { isQuestion } from "./questions";
@@ -115,12 +115,4 @@ export function sumOf(days: readonly Day[]): Sum {
   return { written: days.filter(wrote).length, words: days.reduce((n, d) => n + d.words, 0), moods: [...by].map(([mood, n]) => ({ mood, days: n })).sort((a, b) => b.days - a.days) };
 }
 
-/** The to-dos in a text, ticked and still open. */
-export function todosOf(text: string): { done: string[]; open: string[] } {
-  const done: string[] = [], open: string[] = [];
-  for (const l of scanLines(text)) {
-    const m = l.code ? null : l.text.match(TASK_LINE), words = m ? plainLine((m[3] ?? "").slice(1)).trim() : "";
-    if (m && words) (m[2] === " " ? open : done).push(words);
-  }
-  return { done, open };
-}
+export const count = (n: number, one: string, many = `${one}s`): string => `${n.toLocaleString("en-US")} ${n === 1 ? one : many}`;
