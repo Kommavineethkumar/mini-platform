@@ -137,8 +137,17 @@ describe("Bot · create", () => {
       expect(radios.filter((r) => r.getAttribute("aria-checked") === "true")).toHaveLength(1);
       expect(radios[0].getAttribute("aria-checked")).toBe("true"); // blank
       expect(preview()?.querySelector(".bot-welcome")).not.toBeNull();
-      expect(button("Create bot")).toBeUndefined(); // from the second step on
+      expect(button("Create bot")).toBeUndefined(); // nothing to make a bot of yet
       expect(button("Next")).toBeDefined();
+    });
+
+    it("makes a bot from a template in one press, from the first step", async () => {
+      const { c } = await flow();
+      const template = one<HTMLElement>('[role="radio"][aria-checked="false"]');
+      await click(template);
+      await click(button("Create bot"));
+      await vi.waitFor(() => expect(bots(c)).toHaveLength(1));
+      expect(bots(c)[0].title).toBe(template?.querySelector("b")?.textContent);
     });
 
     it("shows what is typed in the preview as it is typed", async () => {
@@ -415,6 +424,42 @@ describe("Bot · create", () => {
       expect(ctl("Role").value).toBe("Release editor");
     });
 
+    it("Next drafts from a description that was written and not used yet, and goes on once it is there", async () => {
+      const { asked, reply } = await flow();
+      reply.chunks = text(JSON.stringify(DRAFT));
+      expect(button("Draft it")?.disabled).toBe(true); // nothing to draft from yet
+      await type("Describe your bot", "A bot that reads release notes");
+      expect(button("Next")).toBeUndefined();
+      await click(button("Draft and go on"));
+      await settle(60);
+      expect(asked.filter((a) => a.op === "complete")).toHaveLength(1);
+      expect(one('[role="tablist"][aria-label="Steps"] [aria-selected="true"]')?.textContent?.trim()).toBe("Identity");
+      expect(ctl("Bot name").value).toBe("Release Scout");
+      expect(one(".bot-create-note")?.textContent).toMatch(/Drafted/);
+    });
+
+    it("lets the person go on without a draft once one has failed", async () => {
+      const { reply } = await flow();
+      reply.chunks = [{ type: "error", message: "rate limited" }];
+      await type("Describe your bot", "A bot that reads release notes");
+      await click(button("Draft and go on"));
+      await settle(60);
+      expect(one('[role="alert"]')?.textContent).toContain("rate limited");
+      await click(button("Next"));
+      expect(one('[role="tablist"][aria-label="Steps"] [aria-selected="true"]')?.textContent?.trim()).toBe("Identity");
+    });
+
+    it("can be made from the first step once a draft has filled it in", async () => {
+      const { c, reply } = await flow();
+      reply.chunks = text(JSON.stringify(DRAFT));
+      await type("Describe your bot", "A bot that reads release notes");
+      await click(button("Draft it"));
+      await settle(60);
+      await click(button("Create bot"));
+      await settle(60);
+      expect(bots(c).map((b) => b.title)).toEqual(["Release Scout"]);
+    });
+
     it("leaves the form as it was when the call fails, and says why", async () => {
       const { reply } = await flow();
       await step("Identity");
@@ -663,6 +708,20 @@ describe("Bot · create", () => {
       await click(button("Cancel"));
       expect(one(".mini-sheet")).toBeNull();
       expect(bots(c)).toHaveLength(0);
+    });
+
+    it("made from the chat list, the bot's chat opens with the keyboard in its message box", async () => {
+      const { c } = await start();
+      await act(() => render(<Chat c={c} />, env.root));
+      await settle();
+      await click(button("New bot"));
+      await click(one('[role="radio"][data-template="reviewer"]'));
+      await click(button("Create bot"));
+      await vi.waitFor(() => expect(bots(c).map((b) => b.title)).toEqual(["Code reviewer"]));
+      await settle(60);
+      expect(one(".mini-sheet")).toBeNull();
+      expect(c.state.conv?.id).toBe(bots(c)[0]?.id);
+      expect((document.activeElement as HTMLElement | null)?.id).toBe("ag-input");
     });
 
     it("is the same flow from a Studio template, on that template, and the Studio opens the bot it made", async () => {

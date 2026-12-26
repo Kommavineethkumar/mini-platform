@@ -28,7 +28,7 @@ import { ExternalReviews } from "./ExternalReviews";
 import { ProjectHome } from "./ProjectHome";
 import { ProjectSearch } from "./ProjectSearch";
 import { useLinkOnce } from "./linkOnce";
-import { Progress, openBoard } from "./Projects";
+import { Progress, TargetDate, openBoard } from "./Projects";
 import { SendTo, maySend } from "./SendTo";
 import { StartProject } from "./StartLike";
 import { NotSaid, TellLine, notSaid, saidWords, telling, useTellChannels, whyNot, type Unsaid } from "./TellChannel";
@@ -80,7 +80,7 @@ function ProjectView({ row, tasks, today, ready = true, initialTab, initialMiles
   useEffect(() => { if (visibleTab !== "updates") setCheckIn(false); }, [visibleTab]);
 
   return (
-    <Sheet title={isProject ? row.name : row.workspaceName} sub={isProject ? `${row.workspaceName} · ${row.roleLabel}` : row.roleLabel.startsWith("Workspace") ? row.roleLabel : `Workspace · ${row.roleLabel}`} width={520} onClose={onClose}
+    <Sheet title={isProject ? row.name : row.workspaceName} sub={isProject ? <>{row.workspaceName}{row.targetDate && <> · <TargetDate date={row.targetDate} today={today} closed={isClosed(row)} /></>} · {row.roleLabel}</> : row.roleLabel.startsWith("Workspace") ? row.roleLabel : `Workspace · ${row.roleLabel}`} width={520} onClose={onClose}
       footer={<>
         <MoreMenu label={`More for ${row.name}`} up items={[
           ...(item && maySend(s, item) ? [{ label: "Send to a teammate…", icon: "send", onClick: () => setSending(true) }] : []),
@@ -99,7 +99,8 @@ function ProjectView({ row, tasks, today, ready = true, initialTab, initialMiles
           <Pill kind={HEALTH_KIND[row.health]} dot>{HEALTH_LABEL[row.health]}</Pill>
           <span class="muted" style={{ fontSize: "var(--fs-meta)" }}>{HEALTH_FROM_LABEL[row.healthFrom]}</span>
         </>}
-        {row.status && <Pill kind={STATUS_KIND[row.status]}>{STATUS_LABEL[row.status]}</Pill>}
+        {/* A project is going on unless it says otherwise, as on its card. */}
+        {row.status && row.status !== "active" && <Pill kind={STATUS_KIND[row.status]}>{STATUS_LABEL[row.status]}</Pill>}
       </div>}
       {isProject && <SinceLooked row={row} tasks={tasks} onTab={setTab} />}
       {isProject && <Tabs<Tab> label="Project" value={visibleTab} onChange={setTab} items={[{ value: "home", label: "Home" }, { value: "overview", label: "Overview" }, { value: "updates", label: "Check-ins" }, { value: "milestones", label: <>Milestones{row.milestonesOpen > 0 && <span class="num muted"> {row.milestonesOpen}</span>}</> }, { value: "search", label: "Search" }, { value: "reviews", label: "Reviews" }, ...(visibleTab === "access" ? [{ value: "access" as const, label: "Access" }] : [])]} />}

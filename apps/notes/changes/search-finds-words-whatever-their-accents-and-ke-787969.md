@@ -1,0 +1,1 @@
+minor: Search finds words whatever their accents and keeps words in quotation marks together. A note opened by a link has a way back, Split scrolls both panes together, and the list shows links by their titles.
