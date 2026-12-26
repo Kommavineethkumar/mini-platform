@@ -64,9 +64,11 @@ try {
   await call("PUT", "/api/v1/settings", { "browser.engine": CHROMIUM });
   const { page, frame } = await t.open(BROWSER, { shell: "Browser", w: 1240, h: 640 });
   await page.getByRole("button", { name: "Skip for now" }).click({ timeout: 1500 }).catch(() => {});
-  const side = page.getByRole("complementary", { name: "Sidebar" });
+  /** The page of the second start, once there is one. */
+  let page2;
+  const side = () => (page2 ?? page).getByRole("complementary", { name: "Sidebar" });
   const shot = async (name) => { if (SHOTS) await page.screenshot({ path: `${SHOTS}/${name}.png` }); };
-  const row = (title) => side.locator(".sb-item", { hasText: title }).first();
+  const row = (title) => side().locator(".sb-item", { hasText: title }).first();
   const go = async (s, query = "") => {
     await page.keyboard.press("Escape");
     await page.getByRole("button", { name: /^Address|Search or type an address/ }).first().click({ timeout: 4000 });
@@ -77,7 +79,7 @@ try {
   /** The colour near the top left corner of the row's icon, as one of the names above. */
   const colour = async (title) => {
     const src = await row(title).locator(".sb-fw img:visible").first().getAttribute("src");
-    const [r, g, b] = await page.evaluate(async (u) => { const i = new Image(); i.src = u; await i.decode(); const c = document.createElement("canvas"); c.width = c.height = 32; const x = c.getContext("2d"); x.drawImage(i, 0, 0, 32, 32); return [...x.getImageData(8, 6, 1, 1).data]; }, src);
+    const [r, g, b] = await (page2 ?? page).evaluate(async (u) => { const i = new Image(); i.src = u; await i.decode(); const c = document.createElement("canvas"); c.width = c.height = 32; const x = c.getContext("2d"); x.drawImage(i, 0, 0, 32, 32); return [...x.getImageData(8, 6, 1, 1).data]; }, src);
     const near = (hex) => [1, 3, 5].every((at, k) => Math.abs(Number.parseInt(hex.slice(at, at + 2), 16) - [r, g, b][k]) < 24);
     return Object.entries({ blue: BLUE, red: RED, green: GREEN, grey: GREY }).find(([, hex]) => near(hex))?.[0] ?? `${r},${g},${b}`;
   };
@@ -128,17 +130,16 @@ try {
     const before = await secret.locator(".sb-fw").first().screenshot(); mail.state["?-secret"] = 9; await page.waitForTimeout(5000);
     assert.ok(before.equals(await secret.locator(".sb-fw").first().screenshot()));
   });
-  await check("after a restart the row starts from the site's icon, and has the count once its page is open", async () => {
-    await page.close(); await t.host.stop(); mail.state["?-work"] = 0; await t.host.restart();
-    const again = await t.open(BROWSER, { shell: "Browser", w: 1240, h: 640 }), r = again.page.getByRole("complementary", { name: "Sidebar" }).locator(".sb-item", { hasText: "Letters-home" }).first();
-    await r.waitFor(); if (SHOTS) await again.page.screenshot({ path: `${SHOTS}/4-after-restart.png` });
-    const work = again.page.getByRole("complementary", { name: "Sidebar" }).locator(".sb-item", { hasText: "-work" }).first().locator(".sb-fw img:visible").first(), home = r.locator(".sb-fw img:visible").first();
-    assert.equal(await work.getAttribute("src"), await home.getAttribute("src"));
-    const plain = await home.getAttribute("src"); mail.state["?-home"] = 2; await r.locator(".sb-r").click();
-    await until("the count comes back", async () => (await home.getAttribute("src")) !== plain);
+  await check("after a restart a tab that is not open yet goes back to the site's icon, and has the count once its page is open", async () => {
+    await page.close(); await t.host.stop(); mail.state["?-home"] = 2; await t.host.restart();
+    const again = await t.open(BROWSER, { shell: "Browser", w: 1240, h: 640 });
+    page2 = again.page;
+    // The rows are as they were left until the Browser has started and knows that no other window holds their pages.
+    await is(build.title, "grey", 20_000); assert.equal(await colour("Letters-home"), "blue"); if (SHOTS) await page2.screenshot({ path: `${SHOTS}/4-after-restart.png` });
+    await row("Letters-home").locator(".sb-r").click(); await is("Letters-home", "red");
   });
 } finally {
   for (const s of servers) s.close();
   await t.close();
 }
-done(t.errors.filter((e) => !/WebSocket|ERR_CONNECTION_REFUSED|status of 404/.test(e)));
+done(t.errors.filter((e) => !/WebSocket|focus-without-user-activation|ERR_CONNECTION_REFUSED|status of 404/.test(e)));

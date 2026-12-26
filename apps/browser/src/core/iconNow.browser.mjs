@@ -1,10 +1,10 @@
 // Run from apps/browser with node ../editor/test/run-browser.mjs src/core/iconNow.browser.mjs
 // Which icon a page shows now, and reading it, in a real Chromium: the ways sites change their icon, on pages with strict rules of their
-// own, and that a count is not read as the site's icon. The site is answered by this test (no network).
+// own, and that a count is not read as the site's icon. The site is a small server of this test.
 import assert from "node:assert/strict";
+import { createServer } from "node:http";
 import { chromium } from "playwright-core";
 
-const SITE = "https://mail.example";
 const svg = (color) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><rect width="16" height="16" fill="${color}"/></svg>`;
 const FILES = { "/plain.svg": "rgb(0,0,200)", "/three.svg": "rgb(200,0,0)", "/favicon.ico": "rgb(0,120,0)" };
 const html = (head, title) => `<!doctype html><html><head><title>${title}</title>${head}</head><body><a href="/x">x</a></body></html>`;
@@ -12,16 +12,19 @@ const PLAIN = '<link rel="icon" type="image/svg+xml" href="/plain.svg">';
 /** Pages whose own rules let them load pictures from data: addresses, and fetch from their own site alone. */
 const STRICT = "default-src 'self'; img-src 'self' data: blob:; connect-src 'self'; script-src 'unsafe-inline' 'unsafe-eval'";
 
+const server = createServer();
+await new Promise((ok) => server.listen(0, "127.0.0.1", ok));
+const SITE = `http://127.0.0.1:${server.address().port}`;
 const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH });
 try {
   const page = await browser.newPage({ viewport: { width: 800, height: 600 } });
   const pages = { "/plain": html(PLAIN, "Inbox"), "/counting": html('<link rel="icon" type="image/svg+xml" href="/three.svg">', "Inbox (3)"), "/none": html("", "Inbox"), "/two": html(`${PLAIN}<link rel="icon" type="image/svg+xml" href="/plain.svg?small">`, "Inbox") };
   let noFile = false;
-  await page.route(`${SITE}/**`, (route) => {
-    const at = new URL(route.request().url()).pathname;
-    if (FILES[at] && !(at === "/favicon.ico" && noFile)) return route.fulfill({ contentType: "image/svg+xml", body: svg(FILES[at]) });
-    if (pages[at]) return route.fulfill({ contentType: "text/html", body: pages[at], headers: { "content-security-policy": STRICT } });
-    return route.fulfill({ status: 404, body: "" });
+  server.on("request", (q, r) => {
+    const at = q.url.split("?")[0], file = FILES[at] && !(at === "/favicon.ico" && noFile);
+    if (file) r.writeHead(200, { "content-type": "image/svg+xml", "cache-control": "no-store" });
+    else r.writeHead(pages[at] ? 200 : 404, { "content-type": "text/html", "content-security-policy": STRICT });
+    r.end(file ? svg(FILES[at]) : pages[at] ?? "");
   });
   await page.route("**/fixture", (route) => route.fulfill({ contentType: "text/html", body: "<!doctype html><body></body>" }));
   await page.goto(`${process.env.TEST_BASE_URL}/fixture`);
@@ -29,8 +32,9 @@ try {
     const m = await import("/src/core/scripts.ts");
     return { now: m.iconNowScript(site), elsewhere: m.iconNowScript("https://other.example"), own: m.faviconScript("__k", site), shown: m.faviconScript("__k", site, true), take: m.takeFaviconScript("__k", site) };
   }, SITE);
-  const errors = [];
-  page.on("console", (m) => { if (/Content Security Policy/i.test(m.text())) errors.push(m.text()); });
+  await page.unroute("**/fixture"); // while it answers any request, Playwright drops every one for /favicon.ico
+  const errors = []; // the browser itself tries the javascript: address of step 5 as an icon
+  page.on("console", (m) => { if (/Content Security Policy/i.test(m.text()) && !m.text().includes("javascript:")) errors.push(m.text()); });
 
   /** The colour in the middle of what a read gives; null when it gives nothing. */
   const read = async (script) => {
@@ -117,4 +121,4 @@ try {
   console.log(`[measure] one ask on a page of 40,000 elements: ${ms.toFixed(3)} ms`);
   assert.ok(ms < 2);
   console.log("icons that pages change: all checks passed");
-} finally { await browser.close(); }
+} finally { await browser.close(); server.close(); server.closeAllConnections(); }
