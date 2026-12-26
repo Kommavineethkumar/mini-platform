@@ -53,8 +53,8 @@ body { margin: 0; color: var(--ink); }
 .sentinel { height: 1px; }
 .list-head > h2 { flex: 1 1 auto; }
 /* Several cards at once: a tick in front of each, and what can be done with them at the bottom. */
-.pick { display: grid; place-items: center; width: 18px; height: 18px; border-radius: var(--r-pill); box-shadow: inset 0 0 0 1.5px var(--ctl-line); color: var(--on-accent); }
-.pick[data-on] { background: var(--accent); box-shadow: none; }
+.pick { display: grid; place-items: center; width: 18px; height: 18px; border-radius: var(--r-pill); border: var(--bw) solid var(--ctl-line); color: var(--on-accent); }
+.pick[data-on] { background: var(--accent); border-color: transparent; }
 .several > p { flex: 1 1 130px; min-width: 0; font-weight: var(--fw-medium); }
 .several-end { display: inline-flex; gap: var(--sp-1); margin-inline-start: auto; }
 /* What others did to a shared deck */
