@@ -3151,6 +3151,13 @@ export const LABS: readonly Lab[] = [
     switch: { kind: "app", app: FILES_APP, key: "labsSpace" },
   },
   {
+    id: "quicklook",
+    name: "Quick look and details",
+    sentence: "Press Space on a file to see it large over the list, and the arrow keys for the next one. Pictures zoom, documents scroll, sound and video play. A details panel gives a file's size, date and more, what a folder holds in all, and the totals of picked files.",
+    where: "Files: Space on a file, or the eye and the panel beside an open file's name",
+    switch: { kind: "app", app: FILES_APP, key: "labsLook" },
+  },
+  {
     id: "comparefiles",
     name: "Compare two files",
     sentence: "Puts two files side by side: which one is newer, which words changed, which rows of a table differ, or two pictures together. Nothing is changed.",
