@@ -31,7 +31,7 @@ function Board({ is, view = "x", hide }: { is: Lanes; view?: string; hide?: stri
   return (
     <div class="work"><div ref={box} class="lanes">
       {columns.map((l, x) => <section key={l.lane.id}><ul ref={(ul) => { if (ul) place(ul, x * 300, 0, 300, 600); }}>
-        {l.cards.map((c, y) => <li key={c.id} class="card landed" data-card={c.id} id={c.id} tabIndex={0} ref={(li) => { if (li) place(li, x * 300, y * 60, l.lane.id === hide ? 0 : width, 50); }}>{c.id}</li>)}
+        {l.cards.map((c, y) => <li key={c.id} class="card landed" data-card={c.id} id={c.id} ref={(li) => { if (li) place(li, x * 300, y * 60, l.lane.id === hide ? 0 : width, 50); }}>{c.id}</li>)}
       </ul></section>)}
     </div></div>
   );
