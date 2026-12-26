@@ -379,7 +379,15 @@ export interface RevokeApi {
  * One press on a lit tile, done. `struck`: the Trust lines (`grant:<id>`) the host keeps as tombstones, so the very same
  * grants can be put back; `deleted`: grants removed for good (no tombstone). Undo exists only when nothing was deleted.
  */
-export interface MapRevoke { capability: string; struck: string[]; deleted: string[]; undoable: boolean }
+export interface MapRevoke { capability: string; struck: string[]; deleted: string[]; undoable: boolean; /** What ended with it, in words (`endedWords`). */ ended?: string }
+
+/** What closed when an access was taken back: "2 open terminals closed". The host says how many; nothing when it ended none. */
+export function endedWords(capability: string, answer: unknown): string | undefined {
+  const n = (answer as { ended?: unknown } | null | undefined)?.ended;
+  if (typeof n !== "number" || n < 1) return undefined;
+  const what = capability === "host.pty" ? ["open terminal closed", "open terminals closed"] : capability === "host.process" ? ["running program stopped", "running programs stopped"] : undefined;
+  return what && `${n} ${n === 1 ? what[0] : what[1]}`;
+}
 
 /**
  * Only an "always allow" the person gave on a request (`grantedBy: "request"`) is a Trust line the host can strike and
@@ -395,13 +403,14 @@ export const restorable = (g: Pick<Grant, "grantedBy">): boolean => g.grantedBy 
  * as before. Answers the struck line's id, or `undefined` when the grant was deleted. Round two hundred and sixty-two: the map
  * and an app's settings table both revoke through this, so a request-made grant is never deleted outright from either.
  */
-export async function revokeOneGrant(api: Pick<RevokeApi, "revokeGrant" | "revokeTrust">, g: Pick<Grant, "id" | "grantedBy">): Promise<string | undefined> {
+export async function revokeOneGrant(api: Pick<RevokeApi, "revokeGrant" | "revokeTrust">, g: Pick<Grant, "id" | "grantedBy">, onDeleted?: (answer: unknown) => void): Promise<string | undefined> {
   if (restorable(g)) {
     const line = `grant:${g.id}`;
     try { await api.revokeTrust(line); return line; }
     catch (e) { if ((e as { status?: number } | null)?.status !== 404) throw e; }
   }
-  await api.revokeGrant(g.id);
+  const answer = await api.revokeGrant(g.id);
+  onDeleted?.(answer);
   return undefined;
 }
 
@@ -415,9 +424,10 @@ export const REVOKED_RESTORABLE = "Permission revoked. You can restore it from W
 export async function revokeFromMap<G extends Pick<Grant, "id" | "capability" | "decision" | "grantedBy">>(api: RevokeApi, grants: readonly G[], id: string): Promise<MapRevoke> {
   const struck: string[] = [];
   const deleted: string[] = [];
+  let ended: string | undefined;
   try {
     for (const g of grantsToRevoke(grants, id)) {
-      const line = await revokeOneGrant(api, g);
+      const line = await revokeOneGrant(api, g, (answer) => { ended = endedWords(id, answer) ?? ended; });
       if (line) struck.push(line); else deleted.push(g.id);
     }
   } catch (e) {
@@ -426,7 +436,7 @@ export async function revokeFromMap<G extends Pick<Grant, "id" | "capability" | 
     for (const line of struck) await api.restoreTrust(line).catch(() => undefined);
     throw e;
   }
-  return { capability: id, struck, deleted, undoable: struck.length > 0 && deleted.length === 0 };
+  return { capability: id, struck, deleted, undoable: struck.length > 0 && deleted.length === 0, ...(ended ? { ended } : {}) };
 }
 
 /**

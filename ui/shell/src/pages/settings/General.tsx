@@ -102,7 +102,7 @@ export function General(props: PageProps) {
       {/* Simple first: the rows most people never change. Open by itself once one of them is in use (a layout mode other than
           Workspace, an edited layout, starting with the sidebar only, a quicklink, a pin, a change to the command bar); search and links open it too (focusSetting). */}
       {!loading && (
-        <MoreOptions groups name="general-more" summary="More options · layout, quicklinks, launcher" open={moreSet}>
+        <MoreOptions groups name="general-more" summary="More options · layout, quicklinks, command bar" open={moreSet}>
           <SettingGroup title="Layout">
             <Setting id="layout-mode" title="Layout mode" sub={layoutMode.value === "shell" ? "Workspace shows everything." : `${mode?.hint ?? mode?.label}.`}
             help={layoutMode.value === "shell" ? `Workspace shows the sidebar, panes and every app. The others give one app the whole window; ${keys}` : `${mode?.hint}. ${keys}`}

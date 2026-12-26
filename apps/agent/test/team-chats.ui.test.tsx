@@ -16,7 +16,7 @@ import type { Conversation, ConvItem, Run } from "../src/core/types";
 import { Chat } from "../src/ui/Chat";
 import { Controller } from "../src/ui/controller";
 import { preloadLazyModules } from "../src/ui/lazy";
-import { closeHeaderMore, headerMoreButton, headerMoreNames, openHeaderMore, pickMore } from "./headerMore";
+import { closeHeaderMore, headerMoreButton, headerMoreNames, openHeaderMore, pickMore, placeRow } from "./headerMore";
 import { teamMessages } from "./teamMessages";
 import { type Person, type Team, teamRooms } from "./teamRooms";
 
@@ -95,7 +95,8 @@ describe("sharing a chat", () => {
     const amy = team.person("usr_amy", "Amy");
     const page = await agent(amy, PLAN, RUNS);
     await openHeaderMore();
-    expect(headerMoreNames()).toEqual(expect.arrayContaining(["Share with Design…", "Shared chats"]));
+    expect(headerMoreNames()).toEqual(expect.arrayContaining(["Share with Design…"]));
+    expect(placeRow("Shared chats")).toBeDefined();
     // What a team sets once waits behind More…, so the menu a person opens has ten rows at most.
     expect(headerMoreNames()).toEqual(expect.arrayContaining(["Team prompts", "Team guidelines", "Side question"]));
     await closeHeaderMore();
@@ -105,6 +106,7 @@ describe("sharing a chat", () => {
     expect(amy.opened).toEqual([]);
     await act(() => { amy.move({ kind: "personal", key: "personal:ws_1" }); });
     expect(headerMoreNames().filter((n) => /share/i.test(n))).toEqual([]);
+    expect(placeRow("Shared chats")).toBeUndefined();
     await page.hide();
     (page.c.mini as { collab?: unknown }).collab = undefined;
     (page.c.mini as { shared?: unknown }).shared = undefined;

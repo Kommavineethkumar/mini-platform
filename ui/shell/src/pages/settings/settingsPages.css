@@ -3,7 +3,8 @@
 /* Nothing here yet (SettingsNone.tsx): one quiet row under the row that adds the first one. */
 .set-none { display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-3); border-radius: var(--r-md); background: var(--fill); }
 .set-none-i { flex: none; display: flex; color: var(--muted); }
-.set-none-tx { min-width: 0; }
+.set-none-tx { flex: 1; min-width: 0; }
+.set-none-do { flex: none; }
 .set-none-t { font-size: var(--fs-body); font-weight: var(--fw-medium); }
 .set-none-s { margin-top: var(--sp-05); font-size: var(--fs-sm); color: var(--muted); overflow-wrap: break-word; }
 

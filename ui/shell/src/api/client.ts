@@ -257,6 +257,8 @@ export interface InstallReview {
   update?: UpdateInfo;
   /** Set when the package works in the background (AK11): what that means in plain words, and whether the person must turn it on. */
   background?: { lines: string[]; needsEnable: boolean };
+  /** Actions of the installed version, by title, that an agent could run with fewer questions in this one (updates.rs `asks_less`). */
+  asksLess?: string[];
   /** What Mini fetches once for this app to run, each as "Python, 23 MB, from …" (docs/design/advanced-apps.md). */
   downloads?: string[];
 }
@@ -288,6 +290,7 @@ export function normalizeReview(raw: any): InstallReview {
     ...(typeof raw?.warning === "string" && raw.warning ? { warning: raw.warning } : {}),
     ...(raw?.update && typeof raw.update === "object" ? { update: normalizeUpdate(raw.update) } : {}),
     ...(Array.isArray(raw?.background?.lines) && raw.background.lines.length ? { background: { lines: raw.background.lines.map(String), needsEnable: raw.background.needsEnable === true } } : {}),
+    ...(Array.isArray(raw?.asksLess) && raw.asksLess.length ? { asksLess: raw.asksLess.map(String) } : {}),
     ...(Array.isArray(raw?.downloads) && raw.downloads.length ? { downloads: raw.downloads.map(String) } : {}),
   };
 }
@@ -986,7 +989,8 @@ export const api = {
   invoke: (r: InvokeRequest, init?: { signal: AbortSignal }) => req<InvokeResponse>("POST", "/api/v1/actions/invoke", r, init).then((res) => { noteWindowCall(res?.invocation); return res; }),
   uiResult: (invocation: string, result: { output?: unknown; error?: MiniError }) => req("POST", "/api/v1/actions/ui-result", { invocation, ...result }),
   grants: (app?: string) => req<Grant[]>("GET", `/api/v1/grants${q({ app })}`),
-  revokeGrant: (id: string) => req("DELETE", `/api/v1/grants/${id}`),
+  /** `ended`: how many terminals or programs of the app ended with it. */
+  revokeGrant: (id: string) => req<{ ended?: number }>("DELETE", `/api/v1/grants/${id}`),
   /**
    * The person allows an access they had declined or revoked, from the app's page. Only its name goes: the host reads the limits
    * from the installed app's manifest, and refuses what the app does not ask for or the organisation keeps off.
