@@ -3,7 +3,8 @@
 import { Component, type ComponentChildren, type JSX } from "preact";
 import { useRef } from "preact/hooks";
 import { Icon, PeerSelection, ago, type CollabPeerLike } from "@mini/kit";
-import { agentsOnlyRead, words, type NoteView } from "../core";
+import { searchTerms, termsPattern } from "../accents";
+import { agentsOnlyRead, type NoteView } from "../core";
 import { KIND_ICON, KIND_LABEL } from "../kinds";
 import { pictureName } from "../pictures/model";
 import { Cover } from "../look/Cover";
@@ -14,10 +15,7 @@ import { BY_SIZE, CLAMP, CODE_LINES, TABLE_ROWS, apart, cardOf, nextTask, topOf,
 export type NoteRowPeer = CollabPeerLike;
 export type TickTask = (note: NoteView, task: Extract<Block, { k: "task" }>, done: boolean) => void;
 
-const marker = (query: string): RegExp | null => {
-  const ws = words(query);
-  return ws.length ? new RegExp(`(${ws.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})`, "gi") : null;
-};
+const marker = (query: string): RegExp | null => termsPattern(searchTerms(query));
 const Marked = ({ text, re }: { text: string; re: RegExp | null }) => <>{re ? text.split(re).map((p, i) => (i % 2 ? <mark>{p}</mark> : p)) : text}</>;
 
 const TAG_OF = { strong: "strong", em: "em", code: "code", del: "del" } as const;
@@ -97,7 +95,7 @@ export class CardView extends Component<CardViewProps> {
     const card = cardOf(n, query), re = marker(query), kind = card.kind, next = tick ? nextTask(card) : undefined;
     const top = topOf(card, { pictures, covers, size }), { icon } = card.look, day = ago(made ? n.createdAt : n.updatedAt);
     // The tag that was looked for is the one that is named.
-    const looked = query ? words(query) : [], first = card.tags.find((t) => looked.some((w) => `#${t}`.includes(w))) ?? card.tags[0], others = card.tags.length - 1;
+    const looked = query ? searchTerms(query) : [], first = card.tags.find((t) => looked.some((w) => `#${t}`.includes(w))) ?? card.tags[0], others = card.tags.length - 1;
     const said = [picked && "Picked", card.title, changed && "changed since you read it", n.pinned && "pinned", kind !== "note" && KIND_LABEL[kind].toLowerCase(), agentsOnlyRead(n) && "agents can only read",
       card.open > 0 && `${card.open} open ${card.open === 1 ? "to-do" : "to-dos"}`, day].filter(Boolean).join(", ");
     const item = (

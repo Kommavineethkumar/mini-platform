@@ -10,12 +10,14 @@ import { useBesideNote } from "./besideNote";
 import { usePageDrop } from "./sources/usePageDrop";
 import { useFileDrop } from "./files/useFileDrop";
 import { withoutFilePlaces } from "./files/model";
-import { APP_ID, KEY_PREFIX, LISTED, type AgentAccess, type Note, type NoteKind, type NoteView, type SearchHit, backlinksFor, agentsOnlyRead, buildAgentActionPrompt, extractActionItems, findNoteByTitle, hasTag, kindOf, tagCounts, titleOf, toggleTaskLine, wordCount, words } from "./core";
+import { folded, searchTerms } from "./accents";
+import { APP_ID, KEY_PREFIX, LISTED, type AgentAccess, type Note, type NoteKind, type NoteView, type SearchHit, backlinksFor, agentsOnlyRead, buildAgentActionPrompt, extractActionItems, findNoteByTitle, hasTag, kindOf, tagCounts, titleOf, toggleTaskLine, withAccents, wordCount } from "./core";
 import type { ConflictView } from "./ConflictBanner";
 import { conflictSentence, resolve, type Choice } from "./conflict";
 import { createNoteSync, type NoteSync } from "./noteSync";
 import { createOwnNote } from "./ownNote";
 import { keepInView, swapText } from "./placeView";
+import { isBack, useLinkTrail } from "./ui/useLinkTrail";
 import { forgetPlaces } from "./ui/whereYouWere";
 import { useRowMenu } from "./ui/useRowMenu";
 import { findKey } from "./find/useFind";
@@ -600,7 +602,7 @@ export function App() {
           // A copy looks like the note it is made of, until another note is begun.
           const as = copyLook.current?.nav === navigation.current ? copyLook.current.look : undefined;
           copyLook.current = undefined;
-          const r = await store.current.create(text, false, workspace.current, undefined, undefined, as);
+          const r = await (as ? store.current.create(text, false, workspace.current, undefined, undefined, as) : store.current.create(text, false, workspace.current));
           upsert(r.note);
           if (store.current === api) ownNote.stand(r.note);
           batonSaved(r.id, text);
@@ -935,7 +937,7 @@ export function App() {
       (kind ? from.search(query, kind) : from.search(query)).then((list) => {
           if (!stillHere()) return;
           if (!Array.isArray(list)) throw new Error("Notes could not read these search results.");
-          setHits({ query, kind, list });
+          setHits({ query, kind, list: from === api ? withAccents(list, notes ?? [], query, kind, SEARCHED) : list });
         })
         .catch((e) => {
           if (!stillHere()) return;
@@ -1073,7 +1075,7 @@ export function App() {
     starters.add(request);
     try {
       if (!await flush() || !currentView()) return;
-      const r = await source.create(text, false, ws, undefined, kind, look);
+      const r = await (look ? source.create(text, false, ws, undefined, kind, look) : source.create(text, false, ws, undefined, kind));
       if (!sameSource()) return;
       upsert(r.note);
       if (currentView()) await openNote(r.id);
@@ -1309,13 +1311,13 @@ export function App() {
     },
     followLink: (title: string, older = false) => {
       const target = findNoteByTitle(notesRef.current ?? [], title);
-      if (target) void openNote(target.id);
+      if (target) void openLinked(target.id);
       else if (!older && store.current === api && (notesRef.current?.length ?? 0) >= LISTED) {
         // The note may be older than the listed ones: look through the whole library before offering to make it.
         const ws = workspace.current, nav = navigation.current;
         void api.search(title).then((l) => findNoteByTitle(l, title), () => undefined).then((found) => {
           if (ws !== workspace.current || ws !== mini.context?.workspace || nav !== navigation.current || store.current !== api) return;
-          if (found) void openNote(found.id); else mdActs.current.followLink(title, true);
+          if (found) void openLinked(found.id); else mdActs.current.followLink(title, true);
         });
       }
       else if (!readOnlyRef.current) {
@@ -1327,6 +1329,23 @@ export function App() {
     },
     pickTag: (t: string) => { setViewScope("notes"); setTagsOn((cur) => (cur.includes(t) ? cur.filter((x) => x !== t) : [t])); if (compact && selRef.current.kind !== "none") void back(); },
   };
+  // ---- the way back from a link
+  const trail = useLinkTrail(sel.kind === "note" ? sel.id : null);
+  const trailNow = useRef(trail);
+  trailNow.current = trail;
+  const openLinked = useCallback(async (id: string) => {
+    if (selRef.current.kind === "note" && selRef.current.id === id) return false;
+    trailNow.current.by(id, titleOf(draftRef.current));
+    const ok = await openNote(id);
+    if (!ok) trailNow.current.by(null);
+    return ok;
+  }, [openNote]);
+  const goBack = useCallback(async () => {
+    const to = trailNow.current.last;
+    // The button goes or changes under the keyboard: it is handed to the note.
+    if (to && await openNote(to.id)) setTimeout(() => { if (!isTyping(document.activeElement)) (taRef.current ?? previewRef.current)?.focus({ preventScroll: true }); }, 0);
+  }, [openNote]);
+  const leftBy = trail.last && { id: trail.last.id, title: notes?.find((n) => n.id === trail.last?.id)?.title ?? trail.last.title };
   const hasNote = useCallback((title: string) => !!findNoteByTitle(notesRef.current ?? [], title), []);
   const followLink = useCallback((title: string) => mdActs.current.followLink(title), []);
   const cancelLinked = (review: LinkReview) => {
@@ -1494,6 +1513,7 @@ export function App() {
     const h = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "n") { e.preventDefault(); void keyActs.current.startNew(); }
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s") { e.preventDefault(); void keyActs.current.flush(); }
+      if (trailNow.current.last && isBack(e)) { e.preventDefault(); void goBack(); }
       // "/" jumps to search, unless the person is typing somewhere.
       if (e.key === "/" && !e.metaKey && !e.ctrlKey && !e.altKey && !e.defaultPrevented && !isTyping(e.target)) { e.preventDefault(); acts.current.focusSearch(); }
       // The platform's own find keys look through the notes, unless the open note has a find bar of its own (labs, find/useFind.ts).
@@ -1520,7 +1540,7 @@ export function App() {
   const shown: (NoteView & { snippet?: string })[] | null = useMemo(() => {
     const base: (NoteView & { snippet?: string })[] | null = inTrash ? trash : query.trim() ? (hits?.query === query && hits.kind === kind ? hits.list : null) : notes && (lists.notes ?? notes);
     // Trash is not filtered. In the notes, the #tag and the kind apply together, to the search's answer as to the list.
-    if (inTrash) { const ws = words(trashQuery); return base && ws.length ? base.filter((n) => { const text = n.text.toLowerCase(); return ws.every((w) => text.includes(w)); }) : base; }
+    if (inTrash) { const ws = searchTerms(trashQuery); return base && ws.length ? base.filter((n) => { const text = folded(n.text); return ws.every((w) => text.includes(w)); }) : base; }
     if (!base || (!tag && !kind && !quick)) return base;
     return base.filter((n) => tagsOn.every((t) => hasTag(n, t)) && (!kind || kindOf(n) === kind) && matchesQuick(n, quick));
   }, [inTrash, trash, trashQuery, query, hits, notes, lists.notes, tagsOn, kind, quick]);
@@ -1845,7 +1865,7 @@ export function App() {
           conflict={conflict} conflictErr={conflictErr} settle={settle} locked={locked} composition={composition} quoteCaret={quoteCaret}
           onInput={onInput} setDraft={setDraft} setFocused={setFocused} flush={flush}
           toggleTask={toggleTask} followLink={followLink} pickTag={pickTag} hasNote={hasNote} openWebLink={openWebLink} openLinkInWrite={clickInWrite} openCited={openCited} openFile={othersRead() ? undefined : fileDrop.openFile}
-          backlinks={backlinks} openNote={openNote} refresh={() => void load()} upsert={upsert} failCard={failCard} announce={announce} save={save} saveErr={saveErr} checkSavedNote={save === "error" && store.current === api && uncheckedSave.current ? checkSavedNote : undefined} wordsCount={wordsCount}
+          backlinks={backlinks} openNote={openNote} openLinked={openLinked} leftBy={leftBy} goBack={goBack} refresh={() => void load()} upsert={upsert} failCard={failCard} announce={announce} save={save} saveErr={saveErr} checkSavedNote={save === "error" && store.current === api && uncheckedSave.current ? checkSavedNote : undefined} wordsCount={wordsCount}
           found={ask.mark && sel.kind === "note" && sel.id === ask.mark.id ? ask.mark : openedFrom && sel.kind === "note" && sel.id === openedFrom.id && query.trim() === openedFrom.query ? openedFrom : undefined} onFoundOver={() => { foundOver(); ask.unmark(); }}
           jump={jump} onJumped={onJumped} reads={reads}
           rewindLook={rewindLook} onHideRewind={() => setRewindLook(undefined)} stainHere={stainHere} stainMarks={stainMarks} liveWindows={liveWindowOn ? liveWindows : undefined} />

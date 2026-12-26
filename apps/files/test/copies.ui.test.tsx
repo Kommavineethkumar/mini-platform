@@ -191,7 +191,7 @@ it("asks about unsaved edits before their file goes", async () => {
   await open();
   expect(marks()).toEqual({ "Notes/agenda.md": "keep", "agenda.md": "goes" });
   await press(main());
-  await press(buttonIn(modal("Discard unsaved changes?"), "Keep editing"));
+  await press(buttonIn(modal("Save your changes?"), "Keep editing"));
   await settle();
   expect(disk.fake.files.has("agenda.md")).toBe(true);
   expect(root.querySelector("textarea")?.value).toBe("typed");

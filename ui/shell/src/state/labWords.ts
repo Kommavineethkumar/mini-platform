@@ -352,6 +352,7 @@ export const LAB_WORDS: Readonly<Record<string, readonly string[]>> = {
   projectdesk: ["A project keeps its files and terminals", "Project files and terminals", "Files open in a project", "Terminals of a project"],
   projectevents: ["Events in projects", "Events in a project", "Add an event to a project"],
   projects: ["Projects", "Group things into a project", "Project in the sidebar"],
+  pulledaway: ["What pulled you away", "Interruptions", "Why I paused", "Distractions in a week", "How often am I interrupted"],
   quickinsert: ["Type / to add", "Slash menu", "Insert a table in a note", "Link to a note", "Paste a spreadsheet as a table", "Paste a link over words"],
   quiet: ["Quiet hour", "What did I miss"],
   quietcards: ["Cards gone quiet", "Stale cards", "Stuck tasks", "No change in days", "Forgotten tasks", "Inactive tasks"],

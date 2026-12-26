@@ -316,6 +316,7 @@ export const LAB_SHORT: Readonly<Record<string, string>> = {
   projectdesk: "Go into a project and its open files and terminals come back, with nothing closed.",
   projectevents: "Put events in your projects, and see when each one is next.",
   projects: "Group pages, notes and chats into projects, and see one at a time in the sidebar.",
+  pulledaway: "Say in one press why you paused, and see what interrupts you most.",
   quickinsert: "Type / in a note to add a heading, to-do, table, date or link.",
   quiet: "Hold back notices for a while, then see what you missed.",
   quietcards: "Marks the started cards that nobody has touched for a few days.",

@@ -21,7 +21,7 @@ function loadedBy(file: string, seen = new Set<string>()): Set<string> {
 describe("the Browser's widget worker", () => {
   it("has the action of every widget, with the very handlers the large worker has", () => {
     expect(manifest.entry.widgetWorker).toBe("widget-worker.js");
-    expect(Object.keys(widgetWorker).sort()).toEqual(manifest.widgets.map((w) => w.action).sort());
+    expect(Object.keys(widgetWorker).sort()).toEqual(manifest.widgets.flatMap((w) => [w.action, ...(w.options ?? []).map((o) => o.from)]).sort());
     expect(worker).toMatchObject(widgetWorker);
   });
 

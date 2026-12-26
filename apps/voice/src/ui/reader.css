@@ -5,6 +5,9 @@
 .voice .rd-from { flex: 1; min-width: 0; font-size: var(--fs-sm); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .voice .rd-given { flex: none; margin: 0; }
 
+/* The text, and over its foot the way back to the voice for somebody who scrolled away from it. */
+.voice .rd-page { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.voice .rd-back { position: absolute; bottom: var(--sp-2); left: 50%; translate: -50% 0; background: var(--raised); box-shadow: var(--c-pop-sh, var(--pop-shadow)); }
 .voice .rd-text {
   flex: 1;
   min-height: 96px;
@@ -80,6 +83,7 @@
 .voice .un-t > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .voice .un-t > span:last-child { flex: none; margin-inline-start: auto; font-size: var(--fs-sm); }
 .voice .un-add { display: flex; flex-direction: column; gap: var(--sp-2); }
+.voice .un-gone { min-width: 0; display: flex; }
 .voice .un-said { display: flex; align-items: center; gap: var(--sp-2); margin: 0; }
 
 /* Nothing here can speak: this stands where Play would. */
@@ -89,6 +93,7 @@
 
 /* The start screen. */
 .voice .read-start .vcard > div > :is(h2, p) { margin: 0; }
+.voice .read-start .btns > .sub { align-self: center; }
 .voice .read-start .vcard > div > p { margin-top: var(--sp-1); }
 
 /* The start screen's list of texts to go on with: the whole row opens it. */

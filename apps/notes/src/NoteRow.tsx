@@ -1,6 +1,7 @@
 import { Component } from "preact";
 import { Icon, PeerSelection, ago, type CollabPeerLike } from "@mini/kit";
-import { agentsOnlyRead, kindOf, previewOf, words, type NoteView } from "./core";
+import { searchTerms, termsPattern } from "./accents";
+import { agentsOnlyRead, kindOf, previewOf, type NoteView } from "./core";
 import { Cover } from "./look/Cover";
 import { lookOf } from "./look/model";
 import { KIND_ICON, KIND_LABEL } from "./kinds";
@@ -8,9 +9,8 @@ import { openTaskCount } from "./quickFilters";
 
 /** `text` with the words of `query` marked. */
 export function Highlight({ text, query }: { text: string; query: string }) {
-  const ws = words(query);
-  if (!ws.length) return <>{text}</>;
-  const re = new RegExp(`(${ws.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})`, "gi");
+  const re = termsPattern(searchTerms(query));
+  if (!re) return <>{text}</>;
   return <>{text.split(re).map((p, i) => (i % 2 ? <mark>{p}</mark> : p))}</>;
 }
 

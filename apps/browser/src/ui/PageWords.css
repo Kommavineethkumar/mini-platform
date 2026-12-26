@@ -24,7 +24,7 @@
 .pw-text { max-width: 65ch; line-height: var(--lh); overflow-wrap: anywhere; }
 .pw-text p { margin: 0 0 var(--sp-25); white-space: pre-wrap; }
 .pw-text p.here { background: var(--fill2); border-radius: var(--r-sm); padding: var(--sp-2) var(--sp-25); margin-inline: calc(var(--sp-25) * -1); }
-@container page (max-width: 540px) {
+@container page (max-width: 41.54em) {
   .pw-more { padding-left: 0; }
   .pw-top { flex-direction: column; align-items: stretch; gap: 0; }
   .hist-row.pw-row .lnk .ho { max-width: 100%; }
