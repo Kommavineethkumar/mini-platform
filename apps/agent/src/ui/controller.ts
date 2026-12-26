@@ -123,6 +123,7 @@ import { IdeaActions } from "./controllerIdeas";
 import { SkillKeepActions } from "./controllerSkillKeep";
 import { PROMPT_LIMITS } from "../core/promptLibrary";
 import { PromptActions } from "./controllerPrompts";
+import { SaidActions } from "./controllerSaid";
 import { SetupActions } from "./controllerSetups";
 import { appSetupId } from "../core/harness/app";
 import { setupForTask } from "../core/harness/board";
@@ -584,6 +585,8 @@ export class Controller {
   readonly ideas: IdeaActions;
   /** Setups (core/setups.ts): the saved choices for one kind of work, picked from the Mode menu's sheet or ⌘K. */
   readonly setups: SetupActions;
+  /** Search over everything said in the chats (controllerSaid.ts). */
+  readonly saidSearch: SaidActions;
   /** The prompt library (controllerPrompts.ts). */
   readonly prompts: PromptActions;
   /** The work panel of a setup that says how to work (core/harness/): what is filled in, the time given, choices, lessons. */
@@ -877,6 +880,7 @@ export class Controller {
       newId: () => partId("su"),
       view: (target) => { try { this.mini.ui.openView(target as never); } catch { this.mini.ui.toast?.("Builder is not available here."); } },
     });
+    this.saidSearch = new SaidActions({ store: this.store, kv: mini.kv, getState: () => this.state, set: (patch) => this.set(patch), open: (id) => this.open(id) });
     this.prompts = new PromptActions({
       kv: mini.kv, getState: () => this.state, set: (patch) => this.set(patch), isDisposed: () => this.disposed, newId: () => partId("tpl"), now: () => Date.now(),
       change: (edit) => this.changePrompts(edit, true), reload: () => this.loadTemplates(), toChat: () => this.leavePage?.(),

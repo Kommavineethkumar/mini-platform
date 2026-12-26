@@ -750,7 +750,9 @@ export interface UiState {
   /** The answers the person kept, newest first (core/kept-answers.ts). Absent until read. */
   keptAnswers?: KeptAnswer[];
   /** A kept answer the thread is to scroll to once its chat is on screen. */
-  keptOpen?: { chat: string; item: string };
+  keptOpen?: { chat: string; item: string; /** What the find bar opens with there. */ find?: string };
+  /** The search over everything said was asked for (controllerSaid.ts), counted so that asking again is heard. */
+  saidSearch?: { n: number; query: string };
   /** What was just removed, with the way to put it back (UndoNote.tsx). */
   undoNote?: { id: number; text: string; /** May answer with what to say after it. */ undo: () => Promise<string | void> };
   /** Failed bot runs kept for a retry, as last loaded (one bot's, or all). */

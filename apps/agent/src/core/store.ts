@@ -2847,6 +2847,18 @@ export class AgentStore {
     await this.kv.set(K.draft(convId), text.slice(0, 20_000));
   }
 
+  /** Several chats with the runs in them, for a search that shows the messages themselves. One that is gone is left out. */
+  async chatsWithRuns(ids: readonly string[]): Promise<Map<string, { conv: Conversation; runs: Map<string, Run> }>> {
+    const convs = (await this.readMany(ids.map((id) => K.conv(id)))).map((v) => bareRecord(v));
+    const runs = await this.getRuns(convs.flatMap((c) => (c?.items ?? []).flatMap((i) => (i.kind === "run" ? [i.runId] : []))));
+    return new Map(convs.flatMap((conv, i) => (conv ? [[ids[i]!, { conv, runs }] as const] : [])));
+  }
+  /** The chats the index names for these words; undefined when it can't say. */
+  async chatsHolding(words: readonly string[]): Promise<Set<string> | undefined> {
+    const prefix = K.conv(""), keys = await this.o.candidateKeys?.(words);
+    return keys && new Set(keys.map((k) => k.slice(prefix.length)));
+  }
+
   /** Chats whose title or messages contain every word of `query` (newest first), with a short excerpt. */
   async searchConversations(query: string, limit = 30, conversationIds?: readonly string[]): Promise<{ id: string; title: string; excerpt?: string }[]> {
     return (await this.fullTextSearch(query, { limit, conversationIds })).map((h) => ({ id: h.id, title: h.title, excerpt: h.preview }));
