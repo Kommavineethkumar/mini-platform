@@ -15,6 +15,7 @@ import * as profileApi from "../profileApi";
 import { useSession } from "../session";
 import { bare, fmtDate } from "../util";
 import type { OrgTask, Person } from "../types";
+import { AwayOnSheet } from "./AwayNote";
 import { BetweenYou } from "./BetweenYou";
 import { EditProfile } from "./EditProfile";
 import { ProfileCard } from "./ProfileCard";
@@ -115,6 +116,7 @@ export function PersonSheet({ person, people, onOpen, onClose, onSaved, access, 
       footer={mayTitle ? <>{leaving}<span style={{ flex: 1 }} /><Button onClick={close}>Close</Button><Button kind="primary" disabled={busy || !changed || tooLong} onClick={save}>Save {self ? "your details" : "changes"}</Button></> : <Button onClick={close}>Close</Button>}>
       <StatusSays s={s} id={person.userId} name={person.name} people={people} cover={cover} />
       <ProfileCard profile={own.data ?? brief} self={self} loading={own.loading && !!brief?.updatedAt} />
+      <AwayOnSheet s={s} id={person.userId} cover={(who) => cover({ id: bare(who.userId), name: who.name })} onOwn={(add) => leave(() => { onClose(); s.go("people", { view: "away", ...(add ? { add: "1" } : {}) }); })} />
       {(canMessage || person.email || (self && own.data)) && (
         <div class="portal-toolbar">
           {self && own.data && <Button size="sm" icon="edit" onClick={() => setEditing(true)}>Edit your profile</Button>}
@@ -130,7 +132,7 @@ export function PersonSheet({ person, people, onOpen, onClose, onSaved, access, 
       ]} />
       {access}
       {/* Your own work is on Home, and a guest is given names only. */}
-      {!self && s.role !== "guest" && <BetweenYou person={person} onOpen={openTask} />}
+      {!self && s.role !== "guest" && <BetweenYou person={person} people={people} onOpen={openTask} />}
       <Section title="Teams">
         {(person.teams ?? []).length === 0 ? <div class="muted" style={{ fontSize: "var(--fs-sm)" }}>Not in a team you can see.</div> : (
           <ul class="portal-list" aria-label={`${person.name}'s teams`}>

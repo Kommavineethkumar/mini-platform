@@ -56,7 +56,7 @@ impl Capability for StubVault {
         "vault"
     }
     fn ops(&self) -> &'static [&'static str] {
-        &["list", "health", "fill", "use", "saveLogin", "deleted", "restore", "purge", "earlier", "putBack", "forgetEarlier", "organise", "renameTag"]
+        &["list", "health", "fill", "use", "saveLogin", "deleted", "restore", "purge", "earlier", "putBack", "forgetEarlier", "update", "organise", "renameTag"]
     }
     fn op_side_effect(&self, op: &str) -> SideEffect {
         if op == "list" {
@@ -581,7 +581,7 @@ async fn an_action_the_person_started_asks_before_it_uses_the_vault() {
     t.install(&p, &["vault"]).await;
     let mut events = t.ws().await;
     let run = |op: &str| tokio::spawn(call_h("POST", t.url("/api/v1/actions/invoke"), Some(t.shell.clone()), Some(json!({ "action": "keys.vault.v1", "input": { "op": op } })), vec![]));
-    for op in ["list", "health", "fill", "saveLogin", "deleted", "restore", "purge", "earlier", "putBack", "forgetEarlier", "organise", "renameTag"] {
+    for op in ["list", "health", "fill", "saveLogin", "deleted", "restore", "purge", "earlier", "putBack", "forgetEarlier", "update", "organise", "renameTag"] {
         let call = run(op);
         let ev = next_event(&mut events, |e| e["type"] == "request.created").await;
         assert_eq!((ev["request"]["kind"].as_str(), ev["request"]["action"].as_str()), (Some("credential"), Some(format!("cap:vault.{op}").as_str())), "{ev}");
@@ -602,7 +602,7 @@ async fn an_action_the_person_started_asks_before_it_uses_the_vault() {
     let (st, r) = run("list").await.unwrap();
     assert_eq!((st, r["error"]["code"].as_str()), (403, Some("capability_not_granted")), "{r}");
     let tok = t.app_token("dev.test.keys").await;
-    for op in ["list", "health", "deleted", "restore", "purge", "earlier", "putBack", "forgetEarlier", "organise", "renameTag"] {
+    for op in ["list", "health", "deleted", "restore", "purge", "earlier", "putBack", "forgetEarlier", "update", "organise", "renameTag"] {
         let (st, r) = t.post(&format!("/api/v1/cap/vault/{op}"), &tok, json!({})).await;
         assert_eq!((st, r["error"]["code"].as_str()), (403, Some("capability_not_granted")), "{op}: {r}");
     }

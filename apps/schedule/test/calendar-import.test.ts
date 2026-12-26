@@ -64,12 +64,12 @@ describe("what other calendars write in an .ics file", () => {
     expect(events[0]?.value).toMatchObject({ start: on(2024, 2, 5, 18), repeat: "weekly" });
   }));
 
-  it("finds the video call, and keeps the place in the notes", () => {
+  it("finds the video call, and keeps the place in its own field", () => {
     const one = (...lines: string[]) => read(calendar(...vevent("UID:x", "DTSTART:20240205T090000Z", "DTEND:20240205T100000Z", "SUMMARY:x", ...lines))).events[0]?.value;
-    expect(one("LOCATION:Room 4", "X-GOOGLE-CONFERENCE:https://meet.google.com/abc", "DESCRIPTION:Hi")).toMatchObject({ link: "https://meet.google.com/abc", notes: "Where: Room 4\nHi" });
+    expect(one("LOCATION:Room 4", "X-GOOGLE-CONFERENCE:https://meet.google.com/abc", "DESCRIPTION:Hi")).toMatchObject({ link: "https://meet.google.com/abc", where: "Room 4", notes: "Hi" });
     expect(one("LOCATION:https://zoom.us/j/1")).toMatchObject({ link: "https://zoom.us/j/1" });
     expect(one("LOCATION:https://zoom.us/j/1")?.notes).toBeUndefined();
-    expect(one("LOCATION:javascript:alert(1)")).toMatchObject({ notes: "Where: javascript:alert(1)" });
+    expect(one("LOCATION:javascript:alert(1)")).toMatchObject({ where: "javascript:alert(1)" });
     expect(one("LOCATION:javascript:alert(1)")?.link).toBeUndefined();
   });
 
@@ -89,7 +89,7 @@ describe("a calendar as a table", () => {
     expect(unsure).toBeUndefined();
     expect(r.skipped).toEqual([]);
     expect(r.events.map((e) => e.value)).toEqual([
-      event({ title: "Budget", start: on(2024, 2, 15, 14, 30), end: on(2024, 2, 15, 15), attendees: [{ id: "name:nova hill", name: "Nova Hill" }, { id: "name:kai", name: "Kai" }], notes: "Where: Room 4\nBring, the\nnumbers" }),
+      event({ title: "Budget", start: on(2024, 2, 15, 14, 30), end: on(2024, 2, 15, 15), attendees: [{ id: "name:nova hill", name: "Nova Hill" }, { id: "name:kai", name: "Kai" }], where: "Room 4", notes: "Bring, the\nnumbers" }),
       event({ title: "Holiday", start: on(2024, 2, 19), end: on(2024, 2, 20) }),
     ]);
   });

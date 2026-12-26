@@ -6,8 +6,10 @@
 import { signal } from "@preact/signals";
 
 export const MIC_CAPABILITY = "device.microphone";
-/** Longest single recording, whatever `maxMs` the app asks for. */
+/** How long one recording lasts when the app does not say. */
 export const MIC_MAX_MS = 120_000;
+/** Longest single recording, whatever `maxMs` the app asks for: a voice recording in a note (at 32 kbit/s that is about 7 MB). */
+export const MIC_LONGEST_MS = 30 * 60_000;
 const MIN_MS = 500;
 const LEVEL_EVERY_MS = 40;
 /** An app may ask for a faster level meter (`levelHz`): between 10 and 60 updates a second. The default stays 25 (every 40 ms). */
@@ -66,7 +68,7 @@ export function parseMicMessage(d: Record<string, unknown>): MicMessage | null {
   }
 }
 
-export const clampMaxMs = (v: number | undefined) => Math.round(Math.min(MIC_MAX_MS, Math.max(MIN_MS, v ?? MIC_MAX_MS)));
+export const clampMaxMs = (v: number | undefined) => Math.round(Math.min(MIC_LONGEST_MS, Math.max(MIN_MS, v ?? MIC_MAX_MS)));
 
 // ---------------------------------------------------------------- the controller
 
