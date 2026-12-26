@@ -80,6 +80,8 @@ export interface WeekGridProps {
   /** An item from another app was clicked: open it in its own app. */
   /** `at`: what was pressed, for a menu that opens beside it. */
   onOpenItem: (item: OverlayItem, at: HTMLElement) => void;
+  /** The name of a day was pressed. Left out where only one day is shown. */
+  onOpenDay?: ((day: number) => void) | undefined;
   /** A span drawn on an empty part of a day, or the hour from where one was `clicked`. */
   onCreate: (span: { start: number; end: number }, clicked?: true) => void;
   /** An event moved or resized. */
@@ -139,7 +141,7 @@ function Load({ of: load }: { of: DayLoad | undefined }) {
   );
 }
 
-export function WeekGrid({ days, entries: events, toNow, overlays, marks, onOpenMark, away, onOpenAway, clash, sharedMilestones, now, hour12, readOnly, solo, draftAudience, onOpen, onOpenItem, onCreate, onChange, onTimingConflict, secondClock, loads, hours, turnout, leads, whoIsAway, kept = [], rootRef, search = "", ghosts, moving, planned, onLeaveOut, taskSaid }: WeekGridProps) {
+export function WeekGrid({ days, entries: events, toNow, overlays, marks, onOpenMark, away, onOpenAway, clash, sharedMilestones, now, hour12, readOnly, solo, draftAudience, onOpen, onOpenItem, onOpenDay, onCreate, onChange, onTimingConflict, secondClock, loads, hours, turnout, leads, whoIsAway, kept = [], rootRef, search = "", ghosts, moving, planned, onLeaveOut, taskSaid }: WeekGridProps) {
   const entries = useMemo(() => (ghosts?.length ? [...events, ...ghosts] : events), [events, ghosts]);
   const proposed = useMemo(() => new Set(ghosts?.map((g) => g.id)), [ghosts]);
   /** How many events a day's column holds: what is only proposed is not one. */
@@ -451,12 +453,14 @@ export function WeekGrid({ days, entries: events, toNow, overlays, marks, onOpen
           type="button"
           class="ev-body"
           data-event={occ.eventId}
+          data-occ={ghost ? undefined : occ.id}
           {...stopProps(b.value, day)}
           aria-label={goes ? `New time for ${v.title}, ${dayLabel(v.start)}, ${time}, not moved yet. Delete leaves it where it is` : ghost ? `Proposed time for ${v.title}, ${dayLabel(v.start)}, ${time}, not added yet. Delete leaves it out` : `${v.title}, ${kindSaid(v)}, ${dayLabel(v.start)}, ${time}${status === "live" ? ", happening now" : ""}${said.length ? `, ${said.join(", ")}` : ""}`}
           aria-keyshortcuts={goes ? "Delete" : locked ? undefined : ghost ? `${MOVE_KEYS} Delete` : `${MOVE_KEYS} Alt+Shift+ArrowUp Alt+Shift+ArrowDown`}
           title={[clashes, locked ? "" : ghost ? moveHint() : `${moveHint()}. ${lengthHint()}`].filter(Boolean).join(". ") || undefined}
           onPointerDown={(e) => {
-            if (e.button !== 0) return;
+            // On a Mac a press with Control is a right-click: it opens the menu.
+            if (e.button !== 0 || e.ctrlKey) return;
             if (locked) return;
             const box = columns.current?.getBoundingClientRect() ?? null;
             const at = locate(e.clientX, e.clientY, box);
@@ -557,11 +561,11 @@ export function WeekGrid({ days, entries: events, toNow, overlays, marks, onOpen
     const more = [repeatSaid(v), o.private ? "only you can see it" : null, cant ? CANT.toLowerCase() : null, who?.asks && v.end > now ? askSaid(who) : null].filter(Boolean).join(", ");
     return (
       <button key={o.id} type="button" class={`whole-ev ${v.kind} ${statusOf(v, now)}${cant ? " cant" : ""}${dragging ? " dragging" : ""}${before ? " from-before" : ""}${after ? " runs-on" : ""}`}
-        style={{ gridColumn: `${from + 1} / ${to + 2}`, gridRow: row + 1 }} data-event={o.eventId}
+        style={{ gridColumn: `${from + 1} / ${to + 2}`, gridRow: row + 1 }} data-event={o.eventId} data-occ={o.id}
         aria-label={`${v.title}, ${KIND_LABEL[v.kind]}, ${dayLabel(v.start)}, ${wholeSaid(v)}${more ? `, ${more}` : ""}`}
         aria-keyshortcuts={locked ? undefined : "Alt+ArrowLeft Alt+ArrowRight"} title={locked ? v.title : `${v.title}. Move it to another day with ${formatShortcut("Alt+ArrowLeft")} or ${formatShortcut("Alt+ArrowRight")}`}
         onPointerDown={(e) => {
-          if (e.button !== 0 || locked) return;
+          if (e.button !== 0 || e.ctrlKey || locked) return;
           const box = columns.current?.getBoundingClientRect() ?? null, at = locate(e.clientX, e.clientY, box);
           begin({ kind: "move", pointerId: e.pointerId, id: o.id, base: v, grab: at ? at.day - v.start : 0, x: e.clientX, y: e.clientY, live: false, value: v }, box);
         }}
@@ -604,7 +608,8 @@ export function WeekGrid({ days, entries: events, toNow, overlays, marks, onOpen
         <div class="gutter">{secondClock && <ClockHead clock={secondClock} />}</div>
         {/* Hidden from screen readers: each column below says its own date, today and its count. The second clock's button stays. */}
         {days.map((d, i) => (
-          <div key={d} class={`day-head${d === today ? " today" : ""}`} aria-hidden="true">
+          // biome-ignore lint/a11y/useKeyWithClickEvents: D opens the day the keyboard is on (keys.ts).
+          <div key={d} class={`day-head${d === today ? " today" : ""}${onOpenDay ? " opens" : ""}`} aria-hidden="true" title={onOpenDay ? `Open ${dayLabel(d)} (D)` : undefined} onClick={onOpenDay && (() => onOpenDay(d))}>
             <span class="dow">{dayName(d)}</span>
             <span class="dom">{new Date(d).getDate()}</span>
             {(() => {
