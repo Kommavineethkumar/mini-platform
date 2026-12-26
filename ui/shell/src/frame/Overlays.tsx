@@ -9,7 +9,7 @@ import { appMenu, finishAppMenu } from "../state/appMenu";
 import { getPages } from "../state/pages";
 import { orderedWorkspaces, workspaceGoNumber } from "../state/workspaceStepModel";
 import {
-  appById, confirmDlg, holdToasts, contexts, eventTaps, createWorkspace, dismissedRequests, dismissToast, layout, moveDialogFor, moveToWorkspace, navigate, newWorkspaceOpen, pendingRequests, phoneMode, refreshRequests, reviewRequestId, shortcutsOpen, sidebarSheet, toastTimedOut, toasts, failToast, toast,
+  appById, confirmDlg, holdToasts, contexts, eventTaps, createWorkspace, dismissedRequests, dismissToast, layout, moveDialogFor, moveToWorkspace, navigate, newWorkspaceOpen, openCore, pendingRequests, phoneMode, refreshRequests, reviewRequestId, shortcutsOpen, sidebarSheet, toastTimedOut, toasts, failToast, toast,
   focused,
 } from "../state/store";
 import { phoneFocusBack } from "../state/phoneShellStore";
@@ -775,7 +775,7 @@ function ActionReview({ r, close }: { r: ApprovalRequest; close: () => void }) {
         {/* An app asking for its own access: how long is chosen on its page, and a yes there answers the app too. */}
         {card.because?.by === "app" && r.appId && r.capability && <Button disabled={busy || !armed} onClick={() => {
           howLongAsked.value = { appId: r.appId ?? "", id: r.capability ?? "" };
-          close(); navigate("library", takenLibraryParams(r.appId ?? "", [r.capability ?? ""]));
+          close(); openCore("library", `app/${r.appId}`, takenLibraryParams(r.appId ?? "", [r.capability ?? ""]));
         }}>Choose for how long…</Button>}
         {!sheet && <ApprovalCardButtons card={card} busy={busy} armed={armed} onPick={pick} more={moreWays} onMore={() => setMoreWays(true)} />}
       </>}>

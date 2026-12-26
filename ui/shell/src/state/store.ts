@@ -1935,8 +1935,13 @@ function applyRequests(list: ApprovalRequest[]) {
   const kept = [...dismissedRequests.value].filter((i) => ids.has(i));
   if (kept.length !== dismissedRequests.value.size) dismissedRequests.value = new Set(kept);
 }
+let requestsAsked = 0, requestsShown = 0;
 export async function refreshRequests() {
+  const turn = ++requestsAsked;
   const list = await api.requests("pending");
+  // Two reads can answer out of turn: an older list never takes away a request that a newer one brought.
+  if (turn < requestsShown) return;
+  requestsShown = turn;
   batch(() => applyRequests(list));
 }
 
