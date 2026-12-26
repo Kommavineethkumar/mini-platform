@@ -2,7 +2,7 @@
 import { Disclosure, KindTile, ListRow, Select } from "@mini/kit";
 import { useState } from "preact/hooks";
 import { lookOf } from "./categoryLook";
-import { monthName, monthTitle } from "./days";
+import { monthName, monthOf, monthTitle } from "./days";
 import { lessOrMore, twoWords } from "./insights";
 import { monthRange, type Open, useAnswer } from "./insightsAsk";
 import type { ComparedOut } from "./insightsWorker";
@@ -15,7 +15,9 @@ export function CompareMonths({ desk, version, open }: { desk: Desk; version: nu
 
 function Two({ desk, version, open }: { desk: Desk; version: number; open: Open }) {
   const { money, today, setup } = desk, months = setup.months, options = months.map((m) => ({ value: m, label: monthTitle(m) }));
-  const [a, setA] = useState(months[1] ?? ""), [b, setB] = useState(months[0] ?? ""), same = a === b;
+  // Something written down for a month to come is there to choose, but the first two are months one has spent in.
+  const begun = months.filter((m) => m <= monthOf(today)), [b0, a0] = begun.length > 1 ? begun : months;
+  const [a, setA] = useState(a0 ?? ""), [b, setB] = useState(b0 ?? ""), same = a === b;
   const { data, error } = useAnswer(() => (same ? Promise.resolve(null) : spending.call("spending.insights.v1", { compare: [a, b] })), [version, a, b]);
   const t: ComparedOut | null = (!same && data?.compared) || null, minor = (n: number): number => minorOf(n, money);
   const range = (m: string): { from: string; to: string } => { const r = monthRange(m); return t?.until == null ? r : { ...r, to: r.to < `${m}-${String(t.until).padStart(2, "0")}` ? r.to : `${m}-${String(t.until).padStart(2, "0")}` }; };

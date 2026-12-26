@@ -23,9 +23,11 @@ describe("the lines the lab is for", () => {
     expect(form("Lunch with Sam tomorrow 12:30-1:15")).toBe("Lunch with Sam | 2024-02-08 12:30-13:15");
     expect(read("Standup every weekday 9:30 15 min")).toMatchObject({ title: "Standup", repeat: "weekdays", every: 1, start: 570, length: 15 });
   });
-  it.each(["Call the plumber today 5pm, remind me 10 minutes before", "Call the plumber 5pm with a reminder 1 hour before", "Remind me 10 min before, call the plumber 5pm", "Call the plumber 5pm and remind me beforehand"])("takes a wish to be reminded for no title and no length: %s", (line) => {
+  it.each([["Call the plumber today 5pm, remind me 10 minutes before", "10"], ["Call the plumber 5pm with a reminder 1 hour before", "60"], ["Remind me 10 min before, call the plumber 5pm", "10"], ["Call the plumber 5pm and remind me beforehand", undefined],
+    ["Call the plumber 5pm, remind me 1 day and half an hour before", "1440,30"], ["Call the plumber 5pm, remind me when it starts", "0"], ["Call the plumber 5pm, no reminder", "none"], ["Call the plumber 5pm without a reminder", "none"]])("takes a wish to be reminded for no title and no length: %s", (line, remind) => {
     const t = read(line);
-    expect(t).toMatchObject({ start: 1020, length: null, notes: ["Mini reminds you 5 minutes before an event, when “Remind me” is on in More."] });
+    expect(t).toMatchObject({ start: 1020, length: null, notes: [expect.stringContaining("remind")] });
+    expect([t.remind, typedDraft(newDraft(new Date(2024, 1, 7, 8).getTime()), t).remind]).toEqual([remind, remind]);
     expect(t.title.toLowerCase()).toBe("call the plumber");
   });
   it("keeps a reminder that is the event itself", () => {

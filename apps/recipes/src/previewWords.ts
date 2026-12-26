@@ -96,7 +96,7 @@ export function previewLine(steps: readonly PreviewStep[], agent: PracticeAgent 
   if (later) out.push(`${later === 1 ? "1 step" : `${later} steps`} can only be seen in a real run.`);
   if (skipped) out.push(`${skipped === 1 ? "1 step" : `${skipped} steps`} would be skipped.`);
   if (stops >= 0) out.push(`It would stop at step ${stops + 1}.`);
-  return [...(stopped ? ["You stopped the preview."] : []), ...out, "Nothing has changed yet."].join(" ");
+  return [...(stopped ? ["You stopped the test run."] : []), ...out, "Nothing has changed yet."].join(" ");
 }
 
 // ---------------------------------------------------------------- what one step would write

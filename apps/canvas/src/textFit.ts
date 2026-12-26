@@ -6,6 +6,7 @@
 import { canvasTextMeasure } from "./exportImage";
 import { fitEase } from "./motion";
 import type { Pt } from "./tools";
+import { isMoreKind, wordShare } from "./moreShapes";
 import { LINE, TEXT_SIZE, labelPad, wrapLines } from "./textLayout";
 import type { ShapeId } from "./model";
 import { fontCss, laidHere, layWords, letterAt, type Face, type Measure } from "./wordLayout";
@@ -38,7 +39,8 @@ export function editorLayout(kind: string, text: string, w: number, h: number, m
 
 /** The lines `text` wraps to in a box of `kind` that is `w` wide, as the board draws them. */
 export function linesOf(kind: string, text: string, w: number, measure: Measure): string[] {
-  return wrapLines(text, kind === "text" ? w : Math.max(1, w - labelPad(w) * 2), measure, w);
+  const room = w * wordShare(kind)[2];
+  return wrapLines(text, kind === "text" ? w : Math.max(1, room - labelPad(room) * 2), measure, room);
 }
 
 /** How many lines `text` takes in a box of `kind` that is `w` wide, whatever it looks like (`look`, wordStyle.ts). */
@@ -65,7 +67,7 @@ const SHARE: Readonly<Record<string, number>> = { diamond: 0.5, ellipse: 0.7, cy
  */
 export function shapeHeightFor(kind: string, text: string, w: number, h: number, measure: Measure, px = TEXT_SIZE, look?: WordLook | null): number {
   if (!text.trim()) return h;
-  const words = linesIn(kind, text, w, h, measure, px, look) * px * LINE, share = SHARE[kind];
+  const words = linesIn(kind, text, w, h, measure, px, look) * px * LINE, share = SHARE[kind] ?? (isMoreKind(kind) ? wordShare(kind)[3] : undefined);
   const need = share ? words / share : words + AIR;
   return need <= h ? h : h + 2 * Math.ceil((need - h) / 2);
 }

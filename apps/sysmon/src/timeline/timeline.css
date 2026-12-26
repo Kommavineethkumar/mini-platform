@@ -14,6 +14,9 @@
 .lc .tl-odd { stroke: var(--warn); stroke-width: 2.75; }
 .tl-alone { fill: var(--s1); }
 .tl-odd-1 { fill: var(--warn); }
+.tl-limit { stroke: var(--danger); stroke-width: 1.5; stroke-dasharray: 6 4; opacity: .85; }
+.tl-over rect { fill: var(--danger); }
+.tl-over circle { fill: var(--danger); stroke: var(--raised); stroke-width: 1.5; }
 .tl-peak circle { fill: var(--raised); stroke: var(--ink2); stroke-width: 1.5; }
 .lc .tl-peak text { fill: var(--ink2); font-weight: var(--fw-semibold); paint-order: stroke; stroke: var(--raised); stroke-width: 3px; stroke-linejoin: round; }
 .lc .cross { stroke: var(--muted); }
@@ -34,6 +37,8 @@
 .tl-k { flex: none; width: 16px; height: 9px; border-radius: var(--r-2xs); }
 .tl-k-usual { background: color-mix(in srgb, var(--ok) 26%, var(--raised)); }
 .tl-k-odd { height: 3px; background: var(--warn); }
+.tl-k-limit { height: 0; border-radius: 0; border-top: var(--bw-strong) dashed var(--danger); }
+.tl-k-over { height: 5px; background: var(--danger); }
 .tl-k-gap { background: repeating-linear-gradient(135deg, var(--hair3) 0 1.5px, transparent 1.5px 4px); box-shadow: inset 0 0 0 .5px var(--hair2); }
 
 /* One moment: the figure on the left, what it was made of on the right. It keeps its height, so nothing below moves while pointing. */
@@ -61,6 +66,7 @@
 .tl .tl-notes button.mini-linkbtn { flex: 0 1 auto; white-space: normal; text-align: start; }
 .tl-dot { flex: none; align-self: center; width: 7px; height: 7px; border-radius: var(--r-round); border: var(--bw-md) solid var(--muted); box-sizing: border-box; }
 [data-kind="odd"] > .tl-dot { background: var(--warn); border: 0; }
+[data-kind="over"] > .tl-dot { background: var(--danger); border: 0; }
 [data-kind="gap"] > .tl-dot { height: 2px; border: 0; border-radius: 0; background: var(--faint); }
 .tl .tl-more { padding-top: var(--sp-05); }
 .tl .tl-foot, .tl .tl-note { font-size: var(--fs-sm); text-wrap: pretty; }

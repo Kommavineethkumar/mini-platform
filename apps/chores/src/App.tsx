@@ -33,10 +33,11 @@ import { focusLine, StartLine } from "./StartLine";
 import { chores, useChores, type Loaded } from "./useChores";
 import { useShared, type Shared } from "./useShared";
 import { useTeam } from "./useTeamRoom";
+import { YearDialog } from "./YearDialog";
 import type { Entry, Undo } from "./worker";
 
 const TITLE = "Chores";
-type Open = { kind: "add"; start?: StartsWith } | { kind: "edit"; row: ChoreRow } | { kind: "done-on"; row: ChoreRow } | { kind: "put-off"; row: ChoreRow } | { kind: "entry"; row: ChoreRow; entry: Entry; noting?: boolean } | { kind: "share"; row: ChoreRow } | { kind: "ideas" } | { kind: "remind" } | { kind: "deleted" } | { kind: "import"; brought?: BroughtFile[] };
+type Open = { kind: "add"; start?: StartsWith } | { kind: "edit"; row: ChoreRow } | { kind: "done-on"; row: ChoreRow } | { kind: "put-off"; row: ChoreRow } | { kind: "entry"; row: ChoreRow; entry: Entry; noting?: boolean } | { kind: "share"; row: ChoreRow } | { kind: "ideas" } | { kind: "year" } | { kind: "remind" } | { kind: "deleted" } | { kind: "import"; brought?: BroughtFile[] };
 
 const choreOf = (params: unknown): string | null => {
   const id = (params as { chore?: unknown } | null | undefined)?.chore;
@@ -233,6 +234,7 @@ function OwnChores({ own: { list, version, error, reload }, shared, switcher, re
     : dialog.kind === "entry" ? <EntryDialog form={smallForm("entry", dialog.row.id, dialog.entry.date)} name={dialog.row.name} entry={dialog.entry} noting={dialog.noting} today={today} onSave={(to, note) => saveEntry(dialog.row, dialog.entry, { to, note }, dialog.noting)} onRemove={() => saveEntry(dialog.row, dialog.entry, null)} onClose={() => setDialog(null)} />
     : dialog.kind === "share" ? (shared ? <ShareDialog name={dialog.row.name} shared={shared} onShare={() => share(dialog.row)} onClose={() => setDialog(null)} /> : null)
     : dialog.kind === "ideas" ? <IdeasDialog have={rows.map((r) => r.name)} onAdd={addIdeas} onClose={() => setDialog(null)} />
+    : dialog.kind === "year" ? <YearDialog version={version} today={today} onOpen={(id) => { setDialog(null); setOpenId(id); }} onClose={() => setDialog(null)} />
     : dialog.kind === "import" ? <ImportChores brought={dialog.brought} onDone={async (message, undo) => {
         await reload();
         // One import at a time can be taken back: the message of the one before offers nothing any more.
@@ -249,6 +251,7 @@ function OwnChores({ own: { list, version, error, reload }, shared, switcher, re
     <Frame wide={wide} view={list ? (rows.length ? "list" : "empty") : undefined} open={open} page={page} onClose={close} rest={<>
       {menu && <ChoreMenu at={menu} today={today} doneToday={menu.row.doneToday} shareWith={shared?.mayWrite && menu.row.status !== "paused" ? shared.place : undefined} onAsk={ask} onClose={() => setMenu(null)} />}
       {more && <Popover x={more.x} y={more.y} width={250} label="More" onClose={() => setMore(null)}>
+        <MenuItem icon="chart" onClick={() => { setMore(null); setDialog({ kind: "year" }); }}>The year</MenuItem>
         <MenuItem icon="list" onClick={() => { setMore(null); setDialog({ kind: "ideas" }); }}>Ideas</MenuItem>
         <MenuItem icon="bell" check={reminder.on} onClick={() => { setMore(null); setDialog({ kind: "remind" }); }}>Remind me in the morning</MenuItem>
         {(list?.deleted ?? 0) > 0 && <MenuItem icon="trash" onClick={() => { setMore(null); setDialog({ kind: "deleted" }); }}>Deleted chores</MenuItem>}
