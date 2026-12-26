@@ -7,7 +7,6 @@
 .inbox-walk > .db { padding: var(--sp-1) var(--sp-5) var(--sp-5); gap: var(--sp-2); overflow: hidden; }
 .walk-head { display: flex; align-items: center; gap: var(--sp-3); }
 .walk-head > .mini-pline { flex: 1; }
-.walk-head > .mini-pline > i { transition: transform var(--dur-settle) var(--ease-settle); }
 .walk-n { flex: none; font-size: var(--fs-sm); color: var(--muted); }
 .walk-state { flex: 1; display: grid; place-items: center; min-height: var(--walk-h); outline: none; }
 .walk-state > * { width: 100%; }
@@ -72,16 +71,17 @@
 @keyframes walk-back { from { opacity: 0; transform: translateX(-24px); } }
 :root[data-motion="reduced"] :is(.walk-card, .walk-end > .walk-tick) { animation-name: mini-fade; animation-delay: 0s; }
 :root[data-motion="reduced"] .walk-stage[data-way="back"] > .walk-card { animation-name: mini-fade; }
-:root[data-motion="reduced"] :is(.walk-peek, .walk-head > .mini-pline > i) { transition: none; }
+:root[data-motion="reduced"] .walk-peek { transition: none; }
 @media (prefers-reduced-motion: reduce) {
   :root:not([data-motion="full"]) :is(.walk-card, .walk-end > .walk-tick) { animation-name: mini-fade; animation-delay: 0s; }
   :root:not([data-motion="full"]) .walk-stage[data-way="back"] > .walk-card { animation-name: mini-fade; }
-  :root:not([data-motion="full"]) :is(.walk-peek, .walk-head > .mini-pline > i) { transition: none; }
+  :root:not([data-motion="full"]) .walk-peek { transition: none; }
 }
 
 /* A phone: the whole window, with the presses under the thumb. */
 @media (max-width: 560px) {
-  .inbox-walk.mini-dialog { --dlg-top: 0px; inset: 0; max-height: none; height: 100%; border-radius: 0; padding-top: max(var(--safe-top), var(--traffic-clear)); padding-bottom: var(--bottom-inset); box-sizing: border-box; }
+  /* The kit ends a dialog above the keyboard and 12 px short of the edge: starting that much higher, it reaches the edge. */
+  .inbox-walk.mini-dialog { --dlg-top: calc(-1 * var(--sp-3)); left: 0; right: 0; height: calc(100 * var(--dvh) + var(--sp-3)); border-radius: 0; padding-top: calc(var(--sp-3) + max(var(--safe-top), var(--traffic-clear))); box-sizing: border-box; box-shadow: 0 var(--bottom-inset) 0 var(--wash); }
   .inbox-walk > .db { padding-inline: var(--sp-3); }
   .walk-stage { flex: 1; }
   .walk-card { padding: var(--sp-4); }
