@@ -14,6 +14,7 @@ import { failedWords, groupsOf, moreWords, NONE_MATCH, PLACE_CAP, readLook, REFU
 import { PlaceGroup, placesApi } from "./ElsewhereList";
 import { whenThere } from "./Home";
 import { filterSessions, FIND_FROM, LABEL_TEXT, LIMITS, oneLine, roomOf, SEARCH_FROM, sessionCount, SESSIONS_ROOM, type Kind, type Listed } from "./model";
+import { useLanes } from "./lanesHere";
 import { cardsText } from "./picked";
 import "./bring.css";
 
@@ -119,9 +120,10 @@ export function BringSheet({ scope, kind, me, isLocked, onAdd, onClose }: {
 
   const coming = useMemo(() => (look?.ok ? comingFrom(look.seen, scope) : null), [look, scope]);
   const groups = useMemo(() => groupsOf(coming?.seen ?? null, now), [coming, now]);
+  const lanes = useLanes(kind);
   const board = typeof cards === "string" ? null : cards;
   const chosen = useMemo(() => (board?.lanes.flatMap((l) => l.cards) ?? []).filter((c) => ticked.has(c.key)).map((c) => c.card), [board, ticked]);
-  const over = chosen.length > BRING_MAX, locked = lockedWords(chosen, kind, isLocked);
+  const over = chosen.length > BRING_MAX, locked = lockedWords(chosen, kind, isLocked, lanes);
   const add = () => {
     if (added.current || chosen.length === 0 || over || locked) return;
     added.current = true;
@@ -142,7 +144,7 @@ export function BringSheet({ scope, kind, me, isLocked, onAdd, onClose }: {
         {from
           ? <CardsStep from={from} cards={cards} board={board} scope={scope} ticked={ticked} chosen={chosen.length} words={words} onWords={setWords}
               onTick={(keys, on) => setTicked((was) => { const next = new Set(was); for (const k of keys) { if (on) next.add(k); else next.delete(k); } return next; })}
-              onAgain={() => { step.current?.focus(); readCardsOf(from); }} strays={straysWords(chosen, kind)} stop={over ? tooManyWords(chosen.length) : locked} />
+              onAgain={() => { step.current?.focus(); readCardsOf(from); }} strays={straysWords(chosen, kind, lanes)} stop={over ? tooManyWords(chosen.length) : locked} />
           : <SessionsStep look={look} groups={groups} now={now} words={words} onWords={setWords} onPick={pick} came={came.current}
               stay={coming && groupsOf({ places: coming.stay, failed: 0, more: 0 }, now).length > 0 ? stayWords(scope) : ""}
               onAgain={() => { step.current?.focus(); readLists(); }} />}

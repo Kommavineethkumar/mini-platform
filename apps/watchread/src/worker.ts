@@ -21,7 +21,7 @@ export interface LastImport { id: string; name: string; on: string; count: numbe
 interface Which { id?: string; name?: string }
 /** What a title is given with. An empty text or 0 takes a detail away. */
 export interface Details {
-  name?: string; kind?: Title["kind"]; by?: string; from?: string; where?: string; year?: number; length?: Length | ""; notes?: string; /** The day it comes out. */ out?: string; /** The whole list of the lists it is on. */ lists?: string[];
+  name?: string; kind?: Title["kind"]; by?: string; from?: string; where?: string; year?: number; length?: Length | ""; notes?: string; /** The day it comes out. */ out?: string; /** The last day they have it. */ until?: string; /** The whole list of the lists it is on. */ lists?: string[];
   season?: number; episode?: number; episodes?: number; chapter?: number; chapters?: number; page?: number; pages?: number;
 }
 export interface Dates { state?: State; added?: string; began?: string; ended?: string; stopped?: boolean; verdict?: Verdict | ""; before?: string[] }
@@ -404,14 +404,14 @@ export default defineWorker<Actions>({
 
   async "watchread.widget.underway.v1"(_input, ctx) {
     const day = today(), underway = (await readState(ctx, "underway")).map((t) => rowOf(t, day));
-    if (underway.length) return underwayWidget(underway, null, true);
+    if (underway.length) return underwayWidget(underway, null, true, day);
     // Only a few of the many that wait are read: the same one is the idea all day.
     const waiting = await keysAt(ctx, AT.waiting), first = [...day].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 1_000_003, 7);
     // What is not out yet is no idea for tonight: then the ones after it, a few at most.
     const keys = Array.from({ length: Math.min(IDEAS, waiting.length) }, (_, i) => waiting[(first + i) % waiting.length] ?? "");
     const { values } = keys.length ? await ctx.cap<{ values: Record<string, unknown> }>("storage.kv", "getMany", { keys }) : { values: {} };
     const idea = keys.map((k) => readTitle(values[k], "waiting")).find((t) => t && !notOut(t, day)) ?? null;
-    return underwayWidget([], idea && rowOf(idea, day), waiting.length > 0 || (await keysAt(ctx, AT.finished)).length > 0);
+    return underwayWidget([], idea && rowOf(idea, day), waiting.length > 0 || (await keysAt(ctx, AT.finished)).length > 0, day);
   },
 
   async "watchread.launcher.find.v1"(input, ctx) {

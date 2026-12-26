@@ -3,7 +3,8 @@
 // And a look into the one chosen, before anything is added: whether this person can write there, whether it has ended, and which
 // lanes it has now. Presence is off, so looking shows nobody in it.
 import { LIVE_KEY, livePhase, parseLiveState, type MiniCollab } from "@mini/sdk";
-import { isKind, roomOf, validItem, type Item, type Kind, type Listed, type Opening, type SessionList } from "./model";
+import { layoutOf } from "./laneItems";
+import { isKind, roomOf, validItem, type Entry, type Item, type Kind, type Lane, type Listed, type Opening, type SessionList } from "./model";
 import { ME } from "./rooms";
 import { roomSettled } from "./trail";
 
@@ -23,8 +24,8 @@ export function sessionChoices(list: SessionList, open: Opening | null, now: num
 /** What is chosen when the sheet opens: the session open now, else one that is on, else a new one (null). */
 export const firstChoice = (choices: readonly Choice[]): string | null => choices.find((c) => c.open)?.session ?? choices.find((c) => c.now)?.session ?? null;
 
-/** `kind`: the lanes it shows now, which are those of the kind it was started as while it runs. */
-export type Peek = { state: "ok" | "view" | "gone"; ended?: boolean; kind?: Kind };
+/** `kind`: what it is now, which is the kind it was started as while it runs. `lanes`: the ones on its board, where people changed them. */
+export type Peek = { state: "ok" | "view" | "gone"; ended?: boolean; kind?: Kind; lanes?: (kind: Kind) => readonly Lane[] };
 export async function peekSession(collab: Pick<MiniCollab, "room"> | undefined, scope: string, session: string): Promise<Peek> {
   if (!collab) return { state: "ok" };
   let room: Awaited<ReturnType<MiniCollab["room"]>> | null = null;
@@ -32,8 +33,8 @@ export async function peekSession(collab: Pick<MiniCollab, "room"> | undefined, 
     room = await collab.room<Item, unknown>(roomOf(session), { validate: validItem, presenceMs: 0 });
     await roomSettled(room as never);
     if (room.scope.key !== scope || room.status === "closed" || room.status === "access-removed" || !room.capabilities.canRead) return { state: "gone" };
-    const live = parseLiveState(room.arrangement()[LIVE_KEY]), phase = livePhase(live);
-    return { state: room.readOnly ? "view" : "ok", ...(phase === "ended" ? { ended: true } : {}), ...(phase === "live" && live && isKind(live.kind) ? { kind: live.kind } : {}) };
+    const live = parseLiveState(room.arrangement()[LIVE_KEY]), phase = livePhase(live), changed: Entry<Item>[] = ([...room.entries()] as Entry<Item>[]).filter((e) => e.value.t === "lane");
+    return { state: room.readOnly ? "view" : "ok", ...(phase === "ended" ? { ended: true } : {}), ...(phase === "live" && live && isKind(live.kind) ? { kind: live.kind } : {}), ...(changed.length ? { lanes: (kind: Kind) => layoutOf(changed, kind).lanes } : {}) };
   } catch {
     // It could not be looked into; the session itself says so if it cannot be opened either.
     return { state: "ok" };

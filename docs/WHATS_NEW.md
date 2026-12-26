@@ -769,6 +769,7 @@ New app. Add it from the Library.
 - **Year ahead:** See the next twelve months with each day you count to in its colour, and press an empty day to add one.
 - **Remind me:** Be reminded a month, a week or a day before, on the day, or for a step or the next round number. Birthdays come again every year.
 - **One countdown on the Dashboard:** Choose the one to keep in view, and tick the steps on the way right there.
+- **Find, save, bring back:** Search a long list, save the days ahead as a file for any calendar, and bring back what you deleted in the last 30 days.
 - **Start again:** For what counts up, like days since a haircut, start again from today or a day before. Each time is kept beside your longest and the average.
 
 ### Watch and read
@@ -779,6 +780,7 @@ New app. Add it from the Library.
 - **One list:** Keep the films, series, books, podcasts and games people tell you about, and pick something for tonight.
 - **Under way as covers:** See how far you are with each book, series and podcast, how much is left, and around when you finish.
 - **Goals for the year:** Say how many books, films or titles you want to finish. What you finish counts by itself, also in a widget.
+- **Until when:** Write “library, due 9 Jan” or “until 31 Dec”. What goes soon stands first, and a finished book stays in sight until it was given back.
 - **Not out yet:** Write “out 9 Jan” after a title. It waits by itself until that day, and goes to Schedule in one press.
 - **Thoughts and lines:** Keep a thought or a line you liked with its page or episode, and save them all as a text file.
 - **Your own lists:** Put titles on lists like “Book club”, see how much of each is finished, and copy one to send to someone.

@@ -30,6 +30,11 @@ export const problem = (message: string, code: "invalid_input" | "not_found" | "
 
 const cut = (s: string, max: number): string => { const t = s.slice(0, max); return /[\uD800-\uDBFF]$/.test(t) ? t.slice(0, -1) : t; };
 const oneLine = (v: unknown, max: number): string => (typeof v === "string" ? cut(v.replace(/\s+/g, " ").trim(), max).trim() : "");
+/** Those that hold every word, in the name, the note or a step. */
+export function search<T extends Pick<Row, "name" | "note" | "steps">>(rows: readonly T[], query: string): T[] {
+  const words = fold(query).split(/\s+/).filter(Boolean);
+  return words.length ? rows.filter((r) => { const f = fold([r.name, r.note, ...(r.steps ?? []).map((s) => s.text)].filter(Boolean).join("\n")); return words.every((w) => f.includes(w)); }) : [...rows];
+}
 export const fold = (s: string): string => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 
 /** The steps as they are kept: those with a day in its order, then the others as they were written. */

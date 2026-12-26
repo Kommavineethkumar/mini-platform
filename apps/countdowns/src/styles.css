@@ -49,7 +49,11 @@ body { margin: 0; overflow: hidden; }
 .cd-thin { display: block; height: 3px; margin-top: var(--sp-1); border-radius: var(--r-pill); background: var(--fill2); overflow: hidden; }
 .cd-thin > span { display: block; height: 100%; border-radius: inherit; background: var(--peer, var(--home-tone)); }
 
-.cd-main > .mini-seg { align-self: start; }
+.cd-acts { display: flex; align-items: center; gap: var(--sp-1); }
+.cd-find { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+.cd-find:empty { display: none; }
+.cd-find > .mini-search { flex: 1 1 160px; }
+.cd-gone { margin: 0; padding: 0; list-style: none; }
 
 /* ---------------------------------------------------------------- the year ahead */
 .cd-year { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(212px, 100%), 1fr)); align-items: start; gap: var(--sp-3); }
