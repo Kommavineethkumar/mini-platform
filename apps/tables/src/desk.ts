@@ -410,8 +410,10 @@ if (d.path === f.path || (this.find(d.path)?.status ?? "failed") !== "failed" ||
 
   // ---------------------------------------------------------------------------------------------- which file, which sheet
 
+  /** Asked before another file or sheet comes to the front: what is still being typed belongs to the one that is there. */
+  leaving?: () => void;
   show(f: OpenFile | null): void {
-    if (f !== this.front) this.flush(); // the list of recent files is read right after
+    if (f !== this.front) { this.leaving?.(); this.flush(); } // the list of recent files is read right after
     this.front = f;
     if (f) f.usedAt = this.use();
     const idle = this.files.filter((x) => x !== f && x.status !== "opening" && !x.saving && !this.unsaved(x) && !this.aside.has(x)).sort((a, b) => b.usedAt - a.usedAt);
@@ -424,6 +426,7 @@ if (d.path === f.path || (this.find(d.path)?.status ?? "failed") !== "failed" ||
   /** Puts a file away. Unsaved changes are kept on this device and come back when it is opened again. */
   close(f = this.front, how: { quiet?: boolean; /** Nothing of it is kept for later. */ drop?: boolean } = {}): void {
     if (!f) return;
+    if (f === this.front) this.leaving?.();
     const n = this.unsaved(f);
     /** The place for unsaved changes did not take them (this computer is full, say): the file is open again, as the one place they are in. */
     const back = (kept: boolean): void => {
@@ -458,6 +461,7 @@ if (d.path === f.path || (this.find(d.path)?.status ?? "failed") !== "failed" ||
 
   async setSheet(i: number, f = this.front): Promise<void> {
     if (!f?.table?.sheets[i]) return;
+    if (f === this.front && f.sheet !== i) this.leaving?.();
     try {
       await this.sheetView(f, i, this.places.get(f)?.[i]);
       f.sheet = i;
@@ -1098,6 +1102,7 @@ if (d.path === f.path || (this.find(d.path)?.status ?? "failed") !== "failed" ||
       const bytes = await readAll(this.d.disk, f.path);
       if (!this.files.includes(f) || f.saving) return;
       if (same(bytes, f.bytes)) { f.stamp = { size: bytes.length, mtime: st.mtime }; return; }
+      if (f === this.front) this.leaving?.();
       if (this.unsaved(f)) { f.notice = { kind: "changed" }; this.tell(); return; }
       await this.reload(f);
     } catch { /* a look is not something the person asked for: opening or saving says what is wrong */ }

@@ -124,6 +124,8 @@ guess, and what is written is read back before it is used. A day of a workbook i
 An open row (`src/row/`) is known by the number it keeps, never by its place, so it stays the same row while others come, go or are put in
 another order; taken out of the table, it closes. What is typed in a field is one step through the desk when the field is left. One thing
 stands beside the table at a time: the answer steps aside for the row, and a new question or "Tidy up" takes its place.
+Before another file or sheet comes to the front the desk asks for what is still being typed (`desk.leaving`), so words never go with the file or into
+the next one. `test/meets.ui.test.tsx` goes through the places where the grid, its layout, the open row and the types of columns meet.
 
 How a column is drawn (`src/cells/`) is a way of looking, kept with the sheet's place under the id "cells" and never in the file: a tick writes
 the "Yes" or "TRUE" its column has, stars write 4 and a bar "60%". A cell that does not read as its column is drawn stays its words. The heading's
