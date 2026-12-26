@@ -201,6 +201,16 @@ exports[`the board view > draws a board with shapes, one selected and the layer 
 </button>
 <button type="button" data-fill="private" title="Purple" aria-label="Purple" aria-pressed="false" class="colour-chip">
 </button>
+<button type="button" title="Shape style" aria-label="Shape style" aria-haspopup="dialog" class="style-chip">
+<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+<path d="M2.5 3.5h11" stroke-width="1">
+</path>
+<path d="M2.5 7.5h11" stroke-width="2">
+</path>
+<path d="M2.5 12.5h11" stroke-width="3">
+</path>
+</svg>
+</button>
 <button type="button" title="Double-click the shape or press Enter to write in it" class="size-chip add-text">Add text</button>
 </div>
 </div>
