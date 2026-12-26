@@ -1,6 +1,7 @@
-import type { ComponentChildren } from "preact";
+import type { ComponentChildren, RefObject } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { EmptyPanel, Icon, Pill, Segmented, useListMotion } from "@mini/kit";
+import { edgeScroll, type EdgeScroll } from "@mini/sdk/dragging";
 import { dueInfo } from "./core";
 import type { Column, Milestone, Task } from "./core";
 import { addDays, buildAgenda, buildTimeline, dragDays, isDay, milestoneProgress, shortDay } from "./plan";
@@ -62,6 +63,7 @@ export function TimelineView(p: {
 }) {
   const [ownGroup, setOwnGroup] = useState<TimelineGroup>("milestone");
   const group = p.group ?? ownGroup;
+  const box = useRef<HTMLDivElement>(null);
   const setGroup = (g: TimelineGroup) => { setOwnGroup(g); p.onGroup?.(g); };
   const narrow = useNarrow(p.narrow);
   const doneColumn = p.doneColumn ?? p.columns[p.columns.length - 1]?.id;
@@ -72,8 +74,10 @@ export function TimelineView(p: {
   const noMatches = p.tasks.length === 0 && p.filtered && (p.total ?? 0) > 0;
   const alsoOn = p.alsoOn ?? noAlso;
 
+  const place = usePlaceOnDay(box, tl, narrow ? undefined : p.onReschedule);
+
   return (
-    <div class="tl">
+    <div class="tl" ref={box}>
       <div class="tl-bar">
         {!narrow && <Segmented<TimelineGroup> kind="choice" label="Group the timeline by" value={group} onChange={setGroup}
           items={[{ value: "milestone", label: "Milestone" }, { value: "status", label: "Status" }]} />}
@@ -84,7 +88,7 @@ export function TimelineView(p: {
 
       {noMatches ? p.noMatches ?? <NoMatches /> : nothing && <EmptyPanel size="compact" icon={null} title="No tasks yet" />}
 
-      {!nothing && !narrow && <Grid tl={tl} alsoOn={alsoOn} group={group} milestones={p.milestones} tasks={p.tasks} doneColumn={doneColumn} today={p.today} selected={p.selected} onOpen={p.onOpen} onOpenMilestone={p.onOpenMilestone} onReschedule={p.onReschedule} onRescheduleSuperseded={p.onRescheduleSuperseded} />}
+      {!nothing && !narrow && <Grid tl={tl} landing={place.landing} alsoOn={alsoOn} group={group} milestones={p.milestones} tasks={p.tasks} doneColumn={doneColumn} today={p.today} selected={p.selected} onOpen={p.onOpen} onOpenMilestone={p.onOpenMilestone} onReschedule={p.onReschedule} onRescheduleSuperseded={p.onRescheduleSuperseded} />}
 
       {!nothing && narrow && (
         <div class="tl-agenda" role="list" aria-label="Schedule, in date order">
@@ -105,13 +109,14 @@ export function TimelineView(p: {
       {!nothing && tl.unscheduled.length > 0 && (
         <section class="tl-un" aria-label="Unscheduled tasks">
           <h3 class="tl-un-h">Unscheduled <span class="num muted">{tl.unscheduled.length}</span></h3>
-          <p class="muted tl-un-p">These tasks have no due date yet, so they are not on the calendar.</p>
+          <p class="muted tl-un-p">{place.on ? "These tasks have no due date yet. Drag one onto its day." : "These tasks have no due date yet, so they are not on the calendar."}</p>
           <ul class="tl-un-list">
             {[...tl.unscheduled].sort((a, b) => Number(a.column === doneColumn) - Number(b.column === doneColumn)).map((t) => {
               const also = alsoOn(t.id);
               return (
                 <li key={t.id}>
-                  <button type="button" class={`tl-chip${p.selected === t.id ? " sel" : ""}${t.column === doneColumn ? " done" : ""}`} data-task={t.id} data-unscheduled={t.id} onClick={() => p.onOpen(t)}
+                  <button type="button" class={`tl-chip${p.selected === t.id ? " sel" : ""}${t.column === doneColumn ? " done" : ""}${place.on ? " can-move" : ""}${place.held === t.id ? " dragging" : ""}`} data-task={t.id} data-unscheduled={t.id}
+                    {...place.of(t)} onClick={() => { if (!place.ended()) p.onOpen(t); }}
                     title={also ? `${t.title}. ${also}` : undefined} aria-label={also ? `${t.title}. ${also}` : undefined}>
                     {also && <Icon name="link" size={12} />}<span class="ell">{t.title}</span>
                   </button>
@@ -121,12 +126,79 @@ export function TimelineView(p: {
           </ul>
         </section>
       )}
+      {place.ghost}
     </div>
   );
 }
 
-function Grid({ tl, alsoOn, group, milestones, tasks, doneColumn, today, selected, onOpen, onOpenMilestone, onReschedule, onRescheduleSuperseded }: {
-  tl: ReturnType<typeof buildTimeline>; alsoOn: (taskId: string) => string; group: TimelineGroup; milestones: Milestone[]; tasks: Task[]; doneColumn: string | undefined; today: string; selected: string | null;
+/** Where a task that is dragged in from Unscheduled would land: days from the start of the grid. */
+type Landing = { offset: number; day: string } | null;
+
+/**
+ * A task without a date is dragged onto a day of the grid, and is due then. A finger scrolls the page instead; the keyboard has the
+ * task's menu (M). Escape, or letting go anywhere else, leaves the task as it was.
+ */
+function usePlaceOnDay(box: RefObject<HTMLElement>, tl: ReturnType<typeof buildTimeline>, onDay: ((t: Task, due: string) => void | Promise<void>) | undefined) {
+  type Held = { task: Task; el: HTMLElement; pointer: number; x0: number; y0: number; x: number; y: number; moved: boolean; landing: Landing };
+  const [held, setHeld] = useState<Held | null>(null);
+  const live = useRef<Held | null>(null), ended = useRef(false), edge = useRef<EdgeScroll>();
+  const show = (h: Held | null) => { live.current = h; setHeld(h); };
+  const landingAt = (x: number, y: number): Landing => {
+    const grid = box.current?.querySelector<HTMLElement>(".tl-scroll"), head = grid?.querySelector<HTMLElement>(".tl-head");
+    if (!grid || !head) return null;
+    const g = grid.getBoundingClientRect(), h = head.getBoundingClientRect(), label = grid.querySelector<HTMLElement>(".tl-corner")?.getBoundingClientRect();
+    if (y < g.top || y > g.bottom || x > g.right || x < Math.max(g.left, label?.right ?? g.left) || h.width <= 0) return null;
+    const offset = Math.floor(((x - h.left) / h.width) * tl.days);
+    return offset < 0 || offset >= tl.days ? null : { offset, day: addDays(tl.start, offset) };
+  };
+  const stop = () => { edge.current?.stop(); show(null); };
+  useEffect(() => {
+    if (!held) return;
+    const key = (e: KeyboardEvent) => { if (e.key !== "Escape") return; e.preventDefault(); e.stopPropagation(); ended.current = true; stop(); };
+    window.addEventListener("keydown", key, true);
+    return () => window.removeEventListener("keydown", key, true);
+  }, [!!held]);
+  useEffect(() => () => edge.current?.stop(), []);
+  const mine = (e: PointerEvent) => (live.current && live.current.pointer === e.pointerId && live.current.el === e.currentTarget ? live.current : null);
+  const handlers = (t: Task) => (onDay ? {
+    onPointerDown: (e: PointerEvent) => {
+      ended.current = false;
+      if (e.button !== 0 || e.pointerType === "touch" || live.current) return;
+      const el = e.currentTarget as HTMLElement;
+      el.setPointerCapture?.(e.pointerId);
+      show({ task: t, el, pointer: e.pointerId, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, moved: false, landing: null });
+    },
+    onPointerMove: (e: PointerEvent) => {
+      const h = mine(e);
+      if (!h) return;
+      const { clientX: x, clientY: y } = e, moved = h.moved || Math.hypot(x - h.x0, y - h.y0) > 4;
+      show({ ...h, x, y, moved, landing: moved ? landingAt(x, y) : null });
+      const grid = box.current?.querySelector<HTMLElement>(".tl-scroll");
+      if (!moved || !grid) return;
+      edge.current ??= edgeScroll(() => { const now = live.current; if (now) show({ ...now, landing: landingAt(now.x, now.y) }); });
+      edge.current.over(x, y, landingAt(x, y) ? [{ el: grid, axis: "x" }] : []);
+    },
+    onPointerUp: (e: PointerEvent) => {
+      const h = mine(e);
+      if (!h) return;
+      const landing = h.moved ? landingAt(e.clientX, e.clientY) : null;
+      ended.current = h.moved; // the click that follows is the end of the drag
+      stop();
+      if (landing) void onDay(h.task, landing.day);
+    },
+    onPointerCancel: (e: PointerEvent) => { if (mine(e)) stop(); },
+    onLostPointerCapture: (e: PointerEvent) => { if (mine(e)) stop(); },
+  } : {});
+  const moving = held?.moved ? held : null;
+  return {
+    on: !!onDay, held: moving?.task.id, landing: moving?.landing ?? null, of: handlers,
+    ended: () => { const was = ended.current; ended.current = false; return was; },
+    ghost: moving && <div class="tl-ghost" aria-hidden="true" style={{ left: `${moving.x}px`, top: `${moving.y}px` }}><span class="ell">{moving.task.title}</span>{moving.landing && <span class="num">{shortDay(moving.landing.day)}</span>}</div>,
+  };
+}
+
+function Grid({ tl, landing, alsoOn, group, milestones, tasks, doneColumn, today, selected, onOpen, onOpenMilestone, onReschedule, onRescheduleSuperseded }: {
+  tl: ReturnType<typeof buildTimeline>; landing: Landing; alsoOn: (taskId: string) => string; group: TimelineGroup; milestones: Milestone[]; tasks: Task[]; doneColumn: string | undefined; today: string; selected: string | null;
   onOpen: (t: Task) => void; onOpenMilestone: (m: Milestone) => void; onReschedule?: (t: Task, due: string) => void | Promise<void>;
   onRescheduleSuperseded?: () => void;
 }) {
@@ -288,6 +360,7 @@ function Grid({ tl, alsoOn, group, milestones, tasks, doneColumn, today, selecte
             </div>
           );
         })}
+        {landing && <div class="tl-landing" aria-hidden="true" style={{ left: `calc(var(--label) + ${landing.offset} * var(--day))` }} />}
         {/* the line for today runs through every row */}
         {tl.todayOffset >= 0 && <div class="tl-today" aria-hidden="true" style={{ left: `calc(var(--label) + ${tl.todayOffset} * var(--day) + var(--day) / 2)` }} />}
       </div>

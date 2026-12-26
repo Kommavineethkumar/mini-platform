@@ -90,7 +90,7 @@ does it again, in the engine that Mini uses on Linux. Middle values for "my orde
 So the next call is about 15 to 30 times as fast as with a new browser. The first call saves only the browser's start: opening any page takes the engine most of that time, however small
 the page is. This shop's page is light, with 3 requests; a real one has dozens, and there the small page saves more. **Pomerado itself was not run.**
 
-In the Mini app itself, a build for developers that is slower than the one people install, an app's own call took COLDMS the first time and 0.03 to 0.06 s after that, on a site with no
+In the Mini app itself, a build for developers that is slower than the one people install, an app's own call took 0.32 s the first time and 0.05 to 0.09 s after that, on a site with no
 distance. That is all of it: the app's request, its yes, the Browser's worker, the page and back.
 
 ## Not done

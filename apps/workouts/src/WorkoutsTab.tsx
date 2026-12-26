@@ -34,7 +34,7 @@ export function WorkoutsTab({ desk, workouts, more, onMore, newest, onStart, onI
           <ul role="list" class="rows mini-home-list">
             {list.map((w) => (
               <li key={w.id} data-workout={w.id} data-flip-key={w.id} data-new={w.id === newest || undefined}>
-                <ListRow data-col="open" title={<Words>{w.title}</Words>} sub={underTitle(w)} lead={<KindTile {...pictureOf(w.title, WORKOUT)} />} meta={<span class="day num" title={dayTitle(w.date, today)}>{w.date === today ? "Today" : weekdayShort(w.date)}</span>} aria-keyshortcuts="Delete"
+                <ListRow wrap data-col="open" title={<Words>{w.title}</Words>} sub={underTitle(w)} lead={<KindTile {...pictureOf(w.title, WORKOUT)} />} meta={<span class="day num" title={dayTitle(w.date, today)}>{w.date === today ? "Today" : weekdayShort(w.date)}</span>} aria-keyshortcuts="Delete"
                   onClick={() => desk.openWorkout(w.id)} onKeyDown={(e) => { if (e.key === "Delete") { e.preventDefault(); desk.remove(w); } }}
                   actions={<span data-col="more"><More label={`More for ${w.title}, ${dayTitle(w.date, today)}`} items={workoutMenu(desk, w)} /></span>} />
               </li>

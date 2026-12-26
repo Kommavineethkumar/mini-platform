@@ -116,14 +116,27 @@ pub fn own_and_not_refused(tx: &mut Tx<'_>, user: &User, package_id: &str, kind:
     if tx.package_by_id(package_id)?.is_none_or(|p| p.publisher_user_id != user.id) {
         return Ok(false);
     }
-    let last = tx
+    Ok(!was_refused(tx, &user.id, package_id, kind, scope)?)
+}
+
+/// Whether the last answer that someone other than `asker` gave about this app in this place was a no.
+pub fn was_refused(tx: &mut Tx<'_>, asker: &str, package_id: &str, kind: ScopeKind, scope: &str) -> MiniResult<bool> {
+    let mut said: Vec<Listing> = tx
         .listings_for_package(package_id)?
         .into_iter()
         .filter(|l| l.scope_kind == kind && l.scope_id.as_deref() == Some(scope))
         .filter(|l| matches!(l.status, ListingStatus::Approved | ListingStatus::Rejected | ListingStatus::Blocked))
-        .filter(|l| l.decided_by.as_deref().is_some_and(|by| by != user.id))
-        .max_by_key(|l| l.decided_at);
-    Ok(last.is_none_or(|l| l.status == ListingStatus::Approved))
+        .filter(|l| l.decided_by.as_deref().is_some_and(|by| by != asker))
+        .collect();
+    said.sort_by_key(|l| std::cmp::Reverse(l.decided_at));
+    for l in said {
+        // A version that did not pass the vibe check went back to be changed: no person said no.
+        if l.status == ListingStatus::Rejected && vibe::answered_by_bot(tx, &l)?.is_some() {
+            continue;
+        }
+        return Ok(l.status != ListingStatus::Approved);
+    }
+    Ok(false)
 }
 
 /// Tells the people an approved listing is for, once per app: someone who could already get it hears of new versions as updates.
@@ -203,7 +216,8 @@ pub fn notices(tx: &mut Tx<'_>, user: &User, org: &str) -> MiniResult<Vec<Value>
         let Some(l) = tx.listing_by_id(&listing)? else { continue };
         let holds = match row["kind"].as_str().map(ListingNoticeKind::parse).transpose()? {
             Some(ListingNoticeKind::Shared) => packages::listing_visible(tx, user, &l)?,
-            Some(ListingNoticeKind::Review) => l.status == ListingStatus::Pending && perm::can(tx, user, Perm::Approve, &target(l.scope_kind, l.scope_id.as_deref()))?,
+            // While the place's bot is checking it, there is nothing for a person to do yet.
+            Some(ListingNoticeKind::Review) => l.status == ListingStatus::Pending && !vibe::bot_has_it(tx, &l)? && perm::can(tx, user, Perm::Approve, &target(l.scope_kind, l.scope_id.as_deref()))?,
             Some(ListingNoticeKind::Decided) => matches!(l.status, ListingStatus::Approved | ListingStatus::Rejected | ListingStatus::Blocked)
                 && can_see(tx, user, l.scope_kind, l.scope_id.as_deref())?,
             None => false,
@@ -218,6 +232,12 @@ pub fn notices(tx: &mut Tx<'_>, user: &User, org: &str) -> MiniResult<Vec<Value>
         };
         row["title"] = json!(tx.package_by_id(&l.package_id)?.map(|p| p.name));
         row["body"] = json!(if row["kind"] == "app_decided" { l.note.clone().unwrap_or_default() } else { String::new() });
+        // The bot's answer is not its owner's: the row says who really looked.
+        if row["kind"] == "app_decided" {
+            if let Some(bot) = vibe::answered_by_bot(tx, &l)? {
+                row["sender"] = json!(bot);
+            }
+        }
         row["packageId"] = json!(l.package_id);
         row["version"] = json!(l.version);
         row["status"] = json!(l.status);

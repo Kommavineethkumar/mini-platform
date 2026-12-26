@@ -81,6 +81,13 @@ export interface MiniUi extends OccludeUi, SelectionUi {
    */
   askDeveloperMode(): Promise<{ enabled: boolean; reason?: "declined" | "locked" | "error" }>;
   /**
+   * Open a web address outside Mini, in a tab of its own of the browser Mini is shown in (the computer's own browser from the desktop
+   * window). A window an app opens by itself keeps the app's sandbox, where most sites can't sign anybody in; this one does not. Only
+   * for Mini's own apps that show web pages, and only right after a press in the app: call it from the press. Resolves false when
+   * the shell did not open it, an older shell among them.
+   */
+  openOutside(url: string): Promise<boolean>;
+  /**
    * Customs (labs), the crossing: ask the shell to take a question to another Room (`room.ask`, CONTRACT § 5). The shell shows
    * its own card naming the Room and the question; only the person's press there switches the window's Room and puts the
    * question in the Agent's composer in that Room, unsent. Resolves `{ok: true}` once that is done, else `{ok: false, reason}`
@@ -159,7 +166,9 @@ export function readBesideViews(r: unknown): BesideView[] {
 
 const ROOM_ASK_REASONS: readonly RoomAskRefusal[] = ["declined", "refused", "busy", "failed"];
 /** The person may leave the shell's card up a while; past this the ask counts as refused (an older shell never answers). */
-export const ROOM_ASK_TIMEOUT_MS = 15 * 60_000;
+export /** The shell answers at once. An older one never does, and the press is worth nothing after a few seconds. */
+const OPEN_OUTSIDE_TIMEOUT_MS = 800;
+const ROOM_ASK_TIMEOUT_MS = 15 * 60_000;
 
 /** A paste check runs while the person looks at the box: past this the shell's answer counts as none. */
 export const ROOM_PASTE_TIMEOUT_MS = 3000;
@@ -239,6 +248,9 @@ export function makeUi(bridge: Bridge, doc?: Document): MiniUi {
       // The person may take a while to answer.
       const r = (await bridge.request("developerMode.ask", {}, 10 * 60_000)) as any;
       return r.enabled === true ? { enabled: true } : { enabled: false, reason: r.reason === "locked" || r.reason === "error" ? r.reason : "declined" };
+    },
+    async openOutside(url) {
+      try { return ((await bridge.request("open.outside", { url }, OPEN_OUTSIDE_TIMEOUT_MS)) as any).ok === true; } catch { return false; }
     },
     async askInRoom(room, text, opts) {
       try {

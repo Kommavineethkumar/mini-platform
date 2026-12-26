@@ -13,7 +13,7 @@ import { namedInPart } from "../vocabulary";
 import type { Draft } from "./draft";
 import { ROWS, SPEND } from "./words";
 
-export interface Reading { question: Question | null; sure: boolean; missed: string[] }
+export interface Reading { question: Question | null; sure: boolean; missed: string[]; /** A column that was asked for as well, where the question already has one answer for each of another. */ second?: number }
 
 export function settle(draft: Draft): void {
   const { line, sheet } = draft;
@@ -182,13 +182,16 @@ export function finish(draft: Draft, typed: string): Reading {
 
   const question = fits(sheet, {
     measure: draft.measure, ...(draft.by ? { by: draft.by } : {}), only: draft.only.sort((a, b) => a.at - b.at).map((o) => o.filter),
-    ...(draft.by && draft.order ? { order: draft.order } : {}), ...(draft.by && draft.top !== undefined ? { top: draft.top } : {}),
+    ...(draft.by && draft.order ? { order: draft.order } : {}), ...(first(draft) ? { first: true } : {}), ...(draft.by && draft.top !== undefined ? { top: draft.top } : {}),
     ...(draft.share ? { share: true } : {}), ...(draft.mark ? { mark: draft.mark } : {}), ...(draft.pick ? { pick: draft.pick } : {}), ...(draft.groupsWhere ? { groupsWhere: draft.groupsWhere } : {}),
     ...(draft.compare ? { compare: draft.compare } : {}), ...(draft.mean ? { mean: true } : {}),
   });
   missed.push(...draft.hollow.filter((w) => !missed.includes(w)));
-  return { question, sure: !!question && !draft.doubt && !missed.length, missed: strange(draft, missed) };
+  const second = question?.by && missed.length === 1 ? line.ref(line.marks[line.raws.indexOf(missed[0])], "col")?.cols.find((c) => c !== question.by?.column && draft.grouper(line.marks[line.raws.indexOf(missed[0])]) === c) : undefined;
+  return { question, sure: !!question && !draft.doubt && !missed.length, missed: strange(draft, missed), ...(second === undefined ? {} : { second }) };
 }
+/** Whether one of the groups is what is asked for, and nothing else was asked of them. */
+const first = (draft: Draft): boolean => !!draft.by && (draft.which || draft.one) && !draft.sorted && (draft.order === "most" || draft.order === "least") && draft.top === undefined && !draft.share && !draft.mean && !draft.groupsWhere && !draft.pick && !draft.compare;
 
 /** What to name as not understood: the words nobody knows here, when there are any. "Where" and a heading in "where the job is zebra" are not at fault. */
 function strange({ line, hollow }: Draft, missed: string[]): string[] {

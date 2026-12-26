@@ -7,9 +7,11 @@ import { asksFirstStep, Banner, Button, EmptyPanel, SearchField, IconButton, Lin
 import { useEffect, useRef, useState } from "preact/hooks";
 import { type InvoiceOut, minorOf, type RowOut, sheetIn } from "./answers";
 import { copyText } from "@mini/kit/src/copyText";
+import { BY_KEY } from "@mini/kit/src/rowStops";
 import { type PastedLine, sentLines } from "./pasted";
 import { ClientsDialog, DetailsDialog, type Payable, PaymentDialog, SentDialog, YearDialog } from "./dialogs";
 import { Editor } from "./Editor";
+import { isOpen } from "./invoice";
 import { InvoiceList } from "./InvoiceList";
 import { InvoicePage } from "./InvoicePage";
 import { useScreen } from "./motion";
@@ -18,8 +20,8 @@ import { clearPrint, pagesFor, printPaper } from "./print";
 import { api, type Desk, messageOf, saveFile, w } from "./shared";
 import { toSchedule } from "./toSchedule";
 import { STEP, useInvoices } from "./useInvoices";
-import { invoiceText, reminderText, overdueSum, waitingText } from "./words";
-import type { Changed, Did } from "./worker";
+import { invoicesWord, invoiceText, joined, reminderText, overdueSum, waitingText } from "./words";
+import type { Changed, Did, ListOut } from "./worker";
 
 const TITLE = "Invoices";
 /** Said where a team works together: what other apps keep there is for everyone, and these are not. */
@@ -33,6 +35,13 @@ const FIND_MS = 160;
 type Place = { at: "list" } | { at: "one"; id: string } | { at: "form"; of?: InvoiceOut; /** Lines another app handed over, and which hand-over it was. */ sent?: PastedLine[]; turn?: number };
 type Open = { kind: "details" } | { kind: "clients" } | { kind: "year" } | { kind: "pay"; of: Payable } | { kind: "sent"; of: InvoiceOut };
 type Also = { label: string; run: () => void };
+
+/** "3 invoices, €1,200 and $80 to be paid": what a search found. With more than the list holds, only how many. */
+function foundText(list: ListOut): string {
+  const left = new Map<string, number>();
+  for (const r of list.invoices) if (isOpen(r.state)) left.set(r.currency, (left.get(r.currency) ?? 0) + minorOf(r.left, r.currency));
+  return `${invoicesWord(list.count)}${list.more ? "" : left.size ? `, ${joined([...left].map(([code, n]) => w.say(n, code)))} to be paid` : ", nothing to be paid"}`;
+}
 
 export function App() {
   const [place, setPlace] = useState<Place>({ at: "list" }), [dialog, setDialog] = useState<Open | null>(null), [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
@@ -95,6 +104,11 @@ export function App() {
   }, [place, !shown]);
   // The button goes away with what it says, so the keyboard goes back to the search.
   const showAll = (): void => { setTyped(""); (page.current?.querySelector<HTMLElement>("input[type=search]") ?? page.current?.querySelector<HTMLElement>(".btn.primary"))?.focus(); };
+  /** Down goes from the box to the first invoice that was found. */
+  function toRows(e: KeyboardEvent): void {
+    const first = e.key === "ArrowDown" && !e.isComposing && page.current?.querySelector<HTMLElement>(".groups li button");
+    if (first) { e.preventDefault(); first.focus(BY_KEY); }
+  }
   const toOne = (id: string): void => { setPlace({ at: "one", id }); page.current?.scrollTo?.(0, 0); };
   const toForm = (of?: InvoiceOut): void => { setPlace(of ? { at: "form", of } : { at: "form" }); page.current?.scrollTo?.(0, 0); };
 
@@ -174,9 +188,12 @@ export function App() {
                 <Button kind="primary" icon="plus" onClick={() => toForm()}>New invoice</Button>
                 {more}
               </header>
-              {(setup.invoices >= FIND_FROM || typed) && <SearchField label="Find by client or number" value={typed} onInput={setTyped} />}
+              {(setup.invoices >= FIND_FROM || typed) && (
+                // biome-ignore lint/a11y/noStaticElementInteractions: the arrow key only leaves the box for the list under it
+                <div onKeyDown={toRows}><SearchField label="Find by client or number" value={typed} onInput={setTyped} /></div>
+              )}
               {/* Always here, or the first count would not be read out. */}
-              <p class="sr-only" role="status">{!typed || !query ? "" : list.invoices.length ? `${list.count} found` : "No invoice has those words"}</p>
+              <p class={list.invoices.length ? "found" : "sr-only"} role="status">{!typed || !query ? "" : list.invoices.length ? foundText(list) : "No invoice has those words"}</p>
               {list.invoices.length ? <InvoiceList rows={list.invoices} more={list.more} onOpen={toOne} onPaid={(of: RowOut) => setDialog({ kind: "pay", of })} onMore={() => setLimit((n) => n + STEP)} />
                 : <EmptyPanel size="compact" icon="search" title="No invoice has those words" body="Try the client's name or the number." secondary={{ label: "Show all", onClick: showAll }} />}
               {inTeam && <p class="muted plain">{ONLY_YOU}</p>}

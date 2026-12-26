@@ -1,5 +1,5 @@
 // The sites that Mini keeps nothing of: the person's own list, and what an organisation blocks.
-import { NEVER_KV_KEY, readNeverList } from "./core/lookAgain";
+import { NEVER_KV_KEY, readNeverList } from "./core/neverList";
 import { mini } from "./mini";
 import { blockFor } from "./orgPolicy";
 

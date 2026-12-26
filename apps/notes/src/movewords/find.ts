@@ -1,7 +1,8 @@
 // "Move words to another note" (labs): which notes and places are offered, and in what order. With nothing typed: the places
 // used last, the notes changed last, then those that share words with what goes. Typing looks through every title, heading and
 // text. No view and no host.
-import { extractTags, extractWikiLinks, isTrashed, kindOf, searchNotes, titleOf, words, type NoteView } from "../core";
+import { folded, searchTerms, unquoted } from "../accents";
+import { extractTags, extractWikiLinks, isTrashed, kindOf, searchNotes, titleOf, type NoteView } from "../core";
 import { headingsOf, type Heading } from "../outline/headings";
 import { levelsOf } from "../parts/model";
 import { digestOf, rootOf, type Digest } from "../related/model";
@@ -94,23 +95,23 @@ function headsOf(n: NoteView): readonly Heading[] {
 
 /** Notes with all the words in their title, then headings that have them (with their note's title), then notes that say them. */
 export function foundRows(notes: readonly NoteView[], query: string, source: string): { rows: Row[]; more: boolean } {
-  const ws = words(query);
+  const ws = searchTerms(query);
   if (!ws.length) return { rows: [], more: false };
   const live = notes.filter((n) => n.id !== source && !isTrashed(n));
   const hits = searchNotes(live, query, 200), by = new Map(live.map((n) => [n.id, n]));
-  const full = (n: NoteView) => { const t = name(n).toLowerCase(); return ws.every((w) => t.includes(w)); };
+  const full = (n: NoteView) => { const t = folded(name(n)); return ws.every((w) => t.includes(w)); };
   const titled: Row[] = [], under: Row[] = [], saying: Row[] = [];
   for (const h of hits) {
     const n = by.get(h.id);
     if (!n) continue;
     const row = { key: `note:${n.id}`, id: n.id, title: name(n), at: "end" as const, sub: h.snippet };
     if (full(n)) { titled.push(row); continue; }
-    const t = row.title.toLowerCase();
-    const mine = headsOf(n).filter((x) => { const low = x.title.toLowerCase(); return ws.some((w) => low.includes(w)) && ws.every((w) => low.includes(w) || t.includes(w)); });
+    const t = folded(row.title);
+    const mine = headsOf(n).filter((x) => { const low = folded(x.title); return ws.some((w) => low.includes(w)) && ws.every((w) => low.includes(w) || t.includes(w)); });
     for (const x of mine.slice(0, HEADS)) under.push({ key: `head:${n.id}:${x.line}`, id: n.id, title: row.title, at: { title: x.title, line: x.line }, sub: atWords({ title: x.title, line: x.line }), place: true });
     if (!mine.length) saying.push(row);
   }
-  const q = query.trim().toLowerCase(), rank = (r: Row) => { const t = r.title.toLowerCase(); return t === q ? 0 : t.startsWith(q) ? 1 : 2; };
+  const q = folded(unquoted(query)), rank = (r: Row) => { const t = folded(r.title); return t === q ? 0 : t.startsWith(q) ? 1 : 2; };
   titled.sort((a, b) => rank(a) - rank(b));
   const rows = [...titled, ...under, ...saying];
   return { rows: rows.slice(0, FOUND), more: rows.length > FOUND };

@@ -109,7 +109,7 @@ describe("with the keyboard and the pointer", () => {
   it("turns into the list and back with the same PDFs, and remembers it", async () => {
     await press("Show as a list");
     expect(books()).toEqual([]);
-    expect([...host.querySelectorAll(".recent .rm")].map((r) => r.textContent)).toEqual(["Page 2 of 10", "Page 3 of 10", "Page 5 of 5"]);
+    expect([...host.querySelectorAll(".recent .rm")].map((r) => r.textContent)).toEqual(["Page 2 of 10 · 1 Jan 1970", "Page 3 of 10 · 1 Jan 1970", "Read · 5 pages · 1 Jan 1970"]);
     expect(fx.sets).toEqual([[KEPT_KEY, ["a.pdf", "b.pdf", "c.pdf"], "ws-a"], [SHELF_VIEW_KEY, "list", "ws-a"]]);
     act(() => render(null, host));
     await show();

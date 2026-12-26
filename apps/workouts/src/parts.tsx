@@ -36,12 +36,24 @@ export function More({ label, items }: { label: string; items: readonly MenuRow[
   );
 }
 
+/** From this far down on, the workout goes under the bar. */
+const OVER_PX = 4;
+
 /** The top of a screen inside the app: the way back, its name, and what can be done here. The name takes the focus when the screen opens. */
 export function Top({ title, sub, back, children, focus = true }: { title: string; sub?: string; back: { label: string; go: () => void }; children?: ComponentChildren; focus?: boolean }) {
-  const h1 = useRef<HTMLHeadingElement>(null);
+  const h1 = useRef<HTMLHeadingElement>(null), [over, setOver] = useState(false);
   useEffect(() => { if (focus) h1.current?.focus({ preventScroll: true }); }, []);
+  // On the page itself it stands on nothing; with something under it, it is a bar.
+  useEffect(() => {
+    const page = h1.current?.closest<HTMLElement>("[data-page-scroll]");
+    if (!page) return;
+    const look = (): void => setOver(page.scrollTop > OVER_PX);
+    look();
+    page.addEventListener("scroll", look, { passive: true });
+    return () => page.removeEventListener("scroll", look);
+  }, []);
   return (
-    <header class="top">
+    <header class="top" data-over={over || undefined}>
       <IconButton icon="left" label={back.label} onClick={back.go} />
       <div class="top-text"><h1 ref={h1} tabIndex={-1}><Words>{title}</Words></h1>{sub && <p class="muted">{sub}</p>}</div>
       {children && <span class="top-acts">{children}</span>}

@@ -206,7 +206,7 @@ describe("Files with no folder", () => {
         await act(() => retry?.click());
       } else {
         await press(retry);
-        expect(host.textContent).not.toContain("Discard unsaved changes?");
+        expect(host.textContent).not.toContain("Save your changes?");
         await settle();
         expect(host.querySelector("textarea")).toBe(draft);
         expect(draft.value).toBe("A new private draft");

@@ -73,7 +73,7 @@ export function ThingPicker({ at, shared, why, add, onClose }: ThingPickerProps)
     else if (e.key === "Enter") { e.preventDefault(); if (!e.repeat) choose(current); }
   };
   const nothing = !settled ? null : !kinds?.length
-    ? shared ? "Board is off or not installed here, so there is nothing to add to a shared board." : "Board, Notes, Schedule and Files are off or not installed here, so there is nothing to add."
+    ? shared ? "Board is off or not installed here, so there is nothing to add to a shared board." : "Board, Notes, Schedule, Files and the Agent are off or not installed here, so there is nothing to add."
     : rows.length || groups.some((g) => g.unread || (g.note && !typed)) ? null
     : typed ? `Nothing matches “${typed}”. Try another word.` : "Nothing here yet. Tasks, notes, events and files you make show up here.";
   let i = -1;
@@ -82,13 +82,13 @@ export function ThingPicker({ at, shared, why, add, onClose }: ThingPickerProps)
       <><span class="thing-count" role="status">{added.size ? `${added.size} added` : ""}</span><Button kind="primary" onClick={onClose}>Done</Button></>
     }>
       <input class="inp thing-search" type="text" role="combobox" autocomplete="off" autocapitalize="off" spellcheck={false}
-        aria-label={shared ? "Search tasks" : "Search tasks, notes, events and files"} aria-expanded="true" aria-controls="canvas-thing-list" aria-autocomplete="list" aria-activedescendant={current >= 0 ? rowId(current) : undefined}
-        placeholder={shared ? "Search tasks" : "Search tasks, notes, events and files"} value={query} onInput={(e) => { setQuery(e.currentTarget.value); setActive(null); }} onKeyDown={onKey} />
+        aria-label={shared ? "Search tasks" : "Search tasks, notes, events, files and chats"} aria-expanded="true" aria-controls="canvas-thing-list" aria-autocomplete="list" aria-activedescendant={current >= 0 ? rowId(current) : undefined}
+        placeholder={shared ? "Search tasks" : "Search tasks, notes, events, files and chats"} value={query} onInput={(e) => { setQuery(e.currentTarget.value); setActive(null); }} onKeyDown={onKey} />
       <div ref={list} id="canvas-thing-list" class="thing-list" role="listbox" aria-label="Things to add" aria-busy={!settled}>
         {groups.map((g) => (!g.rows.length && !g.note ? null : (
           // biome-ignore lint/a11y/useSemanticElements: a group of options in a listbox is a role, not a fieldset
           <div key={g.kind} role="group" aria-labelledby={`canvas-thing-${g.kind}`}>
-            <div id={`canvas-thing-${g.kind}`} class="thing-app">{THINGS[g.kind].appName}</div>
+            <div id={`canvas-thing-${g.kind}`} class="thing-app">{THINGS[g.kind].many ?? THINGS[g.kind].appName}</div>
             {g.note && <p class="thing-none">{g.note}</p>}
             {g.rows.map((r) => {
               const at = ++i, key = keys[at] ?? "", on = added.has(key);

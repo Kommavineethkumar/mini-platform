@@ -32,6 +32,8 @@ export function useTreeHome(parts: HomeParts) {
     return {
       homeOf, listOf: (home: TreeHome) => lists.of(home.key),
       toggle: (path: string) => { const l = listNow(), next = new Set(l.expanded); if (!next.delete(path)) next.add(path); l.expanded = next; again(undefined); },
+      /** Close every open folder. The next new file goes to the top again: the folder that was picked is out of sight. */
+      fold: () => { const l = listNow(); l.expanded = new Set(); l.dir = ""; again(undefined); },
       pick: (dir: string) => { listNow().dir = dir; again(undefined); },
       /** Open the folders a file is in, if the list on screen has it. Answers them. */
       reveal: (path: string): string[] => { const to = lists.reveal(homeNow(), path); if (to.length) again(undefined); return to; },

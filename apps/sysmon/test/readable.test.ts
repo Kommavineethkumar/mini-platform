@@ -22,3 +22,8 @@ test("the bars stay drawn in Windows contrast themes", () => {
   const rules = forced("styles.css");
   for (const part of [".bar-fill"]) expect(rules).toContain(part);
 });
+
+test("words kept together still break where the line is too short for them, as with larger text", () => {
+  expect(css("styles.css")).toMatch(/\.sm \.whole \{ display: inline-block; max-width: 100%; \}/);
+  expect(css("styles.css")).not.toMatch(/\.whole \{[^}]*nowrap/);
+});

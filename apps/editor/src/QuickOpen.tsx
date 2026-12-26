@@ -106,6 +106,7 @@ export function QuickOpen({ files, open, current, truncated, loading, error, onR
     if (e.key === "Escape") { e.preventDefault(); dismiss(); }
     else if (e.key === "ArrowDown") { e.preventDefault(); setI(Math.max(0, Math.min(results.length - 1, index + 1))); }
     else if (e.key === "ArrowUp") { e.preventDefault(); setI(Math.max(0, index - 1)); }
+    else if (e.key === "PageDown" || e.key === "PageUp") { e.preventDefault(); setI(Math.max(0, Math.min(results.length - 1, index + (e.key === "PageDown" ? 10 : -10)))); }
     // On a button under the list (New file, Retry), Enter presses that button.
     else if (e.key === "Enter" && !(e.target as HTMLElement).closest("button")) { e.preventDefault(); if (e.repeat) return; const r = results[index]; if (r) pick(r, e); }
   };

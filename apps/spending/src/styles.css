@@ -14,7 +14,14 @@ body { overflow: hidden; }
 
 /* ---------------------------------------------------------------- the entry line */
 /* It stays in reach while a long month scrolls under it. */
-.entry { position: sticky; top: calc(-1 * var(--sp-2)); z-index: var(--z-sticky, 1); padding-block: var(--sp-2); background: var(--ground); }
+.entry { position: sticky; top: calc(-1 * var(--sp-2)); z-index: var(--z-sticky, 1); padding-block: var(--sp-2); }
+/* What scrolls under it is covered by the page's own colour, laid where the page has it (homeApp.css): plain ground cut a box out of the
+   tint, a black one in the dark. */
+.entry { background: radial-gradient(110% 320px at 50% -110px, color-mix(in oklab, var(--home-tone) var(--home-wash, 0%), transparent), transparent 80%) no-repeat fixed, var(--ground); }
+/* The page's own space over the bar: words that scroll past showed in it, cut in half. */
+.entry::before { content: ""; position: absolute; inset-inline: 0; bottom: 100%; height: var(--sp-3); background: inherit; }
+:root[data-contrast="more"] .entry { background: var(--ground); }
+@media (prefers-contrast: more), (forced-colors: active) { .entry { background: var(--ground); } }
 .entry-line { display: flex; gap: var(--sp-2); }
 .entry-inp { flex: 1; min-width: 0; min-height: var(--hit-lg); height: auto; font-size: max(var(--field-fs), var(--fs-lead)); text-overflow: ellipsis; }
 /* It lies over the month while the person types, so nothing under it moves. */
@@ -22,13 +29,19 @@ body { overflow: hidden; }
 .entry-read { font-size: var(--fs-body); overflow-wrap: anywhere; }
 .entry-read b { font-size: var(--fs-lg); font-weight: var(--fw-semibold); }
 .entry-day::before { content: "· "; }
-.entry-help { display: flex; align-items: center; gap: var(--sp-15); font-size: var(--fs-body); color: var(--ink2); }
-.entry-help svg { flex: none; }
+:is(.entry-help, .entry-same) { display: flex; align-items: center; gap: var(--sp-15); font-size: var(--fs-body); color: var(--ink2); }
+:is(.entry-help, .entry-same) svg { flex: none; }
+.entry-same { color: var(--warn-ink); }
 .entry > .entry-help { padding-top: var(--sp-2); }
 
 /* ---------------------------------------------------------------- the month */
 .month-bar { display: flex; align-items: center; gap: var(--sp-1); margin-top: var(--sp-2); min-height: var(--hit); }
 .month-bar h2 { font-size: var(--fs-lead); font-weight: var(--fw-semibold); line-height: var(--lh-tight); letter-spacing: var(--track-title); }
+/* The month's name opens the list of months; it looks like a name until it is pointed at. */
+.month-pick { display: inline-flex; align-items: center; gap: var(--sp-1); min-height: var(--hit); padding: 0 var(--sp-2); border: 0; border-radius: var(--c-row-r, var(--r-sm)); background: transparent; color: inherit; font: inherit; letter-spacing: inherit; cursor: default; }
+.month-pick svg { color: var(--muted); }
+.month-pick:is(:hover, [aria-expanded="true"]) { background: var(--c-row-hov-c, var(--hover)); }
+.month-pick:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .month-bar > .ib:first-child { margin-inline-start: calc(-1 * var(--sp-15)); }
 .month-bar > span { display: flex; }
 .month { display: grid; gap: var(--sp-5); margin-top: var(--sp-2); }
@@ -47,6 +60,8 @@ body { overflow: hidden; }
 .bar > .track { grid-column: 1 / -1; margin-top: var(--sp-05); }
 .bar > .track > span { min-width: 2px; background: color-mix(in oklab, var(--home-tone) 82%, var(--ground)); }
 :is(.limit, .bar)[data-over] > .track > span { background: var(--warn); }
+/* A kind can have that amber as its own colour, so what is over is said in it too. */
+.limit[data-over] .side-line, .bar[data-over] .bar-limit { color: var(--warn-ink); }
 .bar-limit { grid-column: 1 / -1; margin-top: var(--sp-05); font-size: var(--fs-sm); }
 .bar:hover:not(:disabled) { background: var(--c-row-hov-c, var(--hover)); }
 .bar[aria-pressed="true"] { background: var(--c-row-sel-c, var(--sel)); }
@@ -68,12 +83,11 @@ body { overflow: hidden; }
 .days .mini-lr-main { padding-inline-start: var(--sp-3); }
 /* What can be done with an entry stays in sight, so no gap at the end asks what it is for. */
 .days .mini-lr-actions { opacity: 1; }
-/* On one line: a long name ends in an ellipsis before its category does, and a note gives way first. */
-.row-line { display: flex; align-items: baseline; min-width: 0; }
-.row-line > * { white-space: pre; }
-.row-name, .row-rest { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.row-about { flex: none; color: var(--muted); font-size: var(--fs-sm); margin-inline-start: var(--sp-1); }
-.row-line > .row-rest { flex: 0 9999 auto; margin-inline-start: 0; }
+/* A name too long for the line goes on under itself, up to three lines, and its category stands under it; a note is the first to be cut. */
+.row-line { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: var(--sp-15); min-width: 0; }
+.row-name { min-width: 0; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow-wrap: anywhere; }
+.row-about { flex: none; color: var(--muted); font-size: var(--fs-sm); }
+.row-rest { flex: 1 1 calc(80px * var(--text-scale)); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } /* style-ok: the least of a note worth reading */
 .row-amount { color: var(--ink); font-variant-numeric: tabular-nums; }
 .days li[data-new] .mini-lr { background: var(--info-wash); }
 

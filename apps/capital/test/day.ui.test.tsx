@@ -202,7 +202,7 @@ it("moves an hour past what Schedule holds, today and tomorrow", async () => {
   m.answers[SCHEDULE] = { events: [{ title: "Design review", start: `${DAY}T10:00`, end: `${DAY}T10:45` }, { title: "Stand-up", start: `${tomorrow}T09:15`, end: `${tomorrow}T09:30` }] };
   await open();
   const items = async () => { await act(async () => button("More for Launch plan").click()); return [...document.querySelectorAll<HTMLElement>("[role=menuitem]")]; };
-  const [today, next] = await items();
+  const [, today, next] = await items();
   expect([plain(today.textContent), next.textContent]).toEqual(["Move to 11:00 AM", "Move to tomorrow"]);
   await act(async () => next.click());
   expect(sent("capital.hour.restore.v1")).toMatchObject([{ hour: { id: "h1", date: tomorrow, startTime: "10:00" }, expectedUpdatedAt: "x" }]);

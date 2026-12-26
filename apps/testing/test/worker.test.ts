@@ -57,6 +57,15 @@ describe("for the person", () => {
     expect(all).toContain('"name":"Read","passed":false');
     expect(all).not.toMatch(/secret-path|api\.example|PRIVATE-ANSWER/);
   });
+  it("finds a collection and a request in the command bar by name, for the person alone, and shows no address", async () => {
+    const w = await world(), s = await worker["testing.launcher.find.v1"]({ query: "read" }, w.ctx(PERSON));
+    expect(checkLauncherScreen(s)).toBeNull();
+    const items = (s as unknown as { items: { title: string; subtitle: string; actions: { do: string; params: object }[] }[] }).items, read = items.find((i) => i.title === "Read");
+    expect(items.slice(0, 2).map((i) => i.title)).toEqual(["Tea shop", "Orders"]);
+    expect(read).toMatchObject({ subtitle: "GET · Orders", actions: [{ do: "open", params: { request: w.api.requests[0]?.id } }] });
+    expect(JSON.stringify(s)).not.toMatch(/secret-path|api\.example/);
+    await expect(worker["testing.launcher.find.v1"]({ query: "read" }, w.ctx(AGENT))).rejects.toMatchObject({ code: "forbidden" });
+  });
   it("draws a widget and a command screen that Mini accepts, the failing ones first", async () => {
     const w = await world();
     expect(checkWidgetData(await worker["testing.widget.tests.v1"]({}, w.ctx(PERSON)))).toBeNull();

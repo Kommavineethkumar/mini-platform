@@ -26,7 +26,7 @@ type Session = { title: string; linkedHourId?: string; linkedTaskId?: string; /*
 type Preset = { title: string; minutes: number };
 const PRESETS_KEY = "focus.presets";
 const validPresets = (value: unknown): value is Preset[] => Array.isArray(value) && value.every(p =>
-  p && typeof p.title === "string" && Number.isInteger(p.minutes) && p.minutes >= 15 && p.minutes <= 180);
+  p && typeof p.title === "string" && Number.isInteger(p.minutes) && p.minutes >= BLOCK_MIN && p.minutes <= BLOCK_MAX);
 const presetConflict = () => Object.assign(new Error("Saved presets changed. Check them before trying again."), { code: "conflict" });
 // Shortest first, so the lengths read in order; 25 minutes is still the one picked when nothing is chosen.
 const defaults = [{minutes:15,title:"Short block"},{minutes:25,title:"Deep block"},{minutes:50,title:"Long block"},{minutes:60,title:"Full hour"}];

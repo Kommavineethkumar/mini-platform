@@ -1404,6 +1404,15 @@
       "handler": "worker"
     },
     {
+      "id": "workouts.launcher.find.v1",
+      "title": "Find an exercise or a workout in the command bar",
+      "description": "The exercises, the plans and the last workouts, as rows of Mini's command bar. To read them, use workouts.recent.v1 or workouts.exercise.list.v1.",
+      "input": {"type": "object", "properties": {"query": {"type": "string", "description": "What the person typed."}}},
+      "output": {"type": "object", "properties": {"screen": {"type": "string"}}, "required": ["screen"]},
+      "sideEffect": "none",
+      "handler": "worker"
+    },
+    {
       "id": "workouts.widget.week.v1",
       "title": "Show this week's workouts in a widget",
       "description": "This week's workouts, or the last one.",
@@ -1484,6 +1493,7 @@
     }
   ],
   "launcher": {
+    "search": { "action": "workouts.launcher.find.v1" },
     "commands": [
       {
         "id": "log",

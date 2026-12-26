@@ -994,7 +994,8 @@ const AUTOMATION_CALLS: [string, unknown][] = [
   ["browser.select.v1", { ref: "e6", values: ["France"] }], ["browser.hover.v1", { ref: "e2" }], ["browser.scroll.v1", {}], ["browser.wait_for.v1", { text: "x" }],
   ["browser.console.v1", {}], ["browser.network.v1", {}], ["browser.fill_form.v1", { fields: [{ ref: "e3", text: "x" }] }],
 ];
-const noOpCalled = () => { for (const k of opNames) expect(wv[k], k).not.toHaveBeenCalled(); };
+/** The agent did nothing in the page. The Browser's own look at which icon a person's tab shows (tabIcons.ts) is not the agent's. */
+const noOpCalled = () => { for (const k of opNames) expect((wv[k].mock.calls as unknown[][]).filter((c) => !(k === "eval" && String(c[1]).includes("__miniIconNow"))), k).toEqual([]); };
 
 describe("the person's control comes first", () => {
   it("while the person has taken over, every action is refused before any op is called", async () => {

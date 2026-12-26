@@ -30,9 +30,9 @@ export function WorkoutPage({ desk, id, known, stamp, onBack }: { desk: Desk; id
   return (
     <>
       <Top title={w.title} sub={dayTitle(w.date, desk.today)} back={back}>
+        {!desk.busy && <Button icon="play" title="Start a workout with the same exercises" onClick={() => desk.start({ workout: w.id })}>Do it again</Button>}
         <Button icon="edit" onClick={() => desk.edit(w)}>Edit</Button>
         <More label="More for this workout" items={[
-          ...(desk.busy ? [] : [{ label: "Do it again", icon: "play" as const, onSelect: () => desk.start({ workout: w.id }) }]),
           { label: "Save as plan", icon: "list", onSelect: plan },
           { label: "Delete", icon: "trash", danger: true, onSelect: () => desk.remove(w) },
         ]} />

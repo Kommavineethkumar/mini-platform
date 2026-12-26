@@ -286,3 +286,39 @@ describe("what moves", () => {
     seen.length = 0; applyMotion("off"); await press("Next season", aside()); expect(seen).toEqual([]);
   });
 });
+
+describe("finding it again and passing it on", () => {
+  const search = () => document.querySelector('input[type="search"]') as HTMLInputElement;
+  const eight = "Dune book\nHeat film\nEmma book\nStoner book\nTampopo film\nPerfect Days film\nThe Bear series\nPiranesi book";
+  const idOf = async (name: string) => (await run<{ titles: { id: string; name: string }[] }>("watchread.list.v1", { limit: 100 })).titles.find((t) => t.name === name)?.id ?? "";
+  it("says under a title the words of its notes that a search found, and nothing when the title says it", async () => {
+    await seed(eight); await run("watchread.update.v1", { id: await idOf("Stoner"), notes: "Ana read it twice on the train to Porto and could not stop talking about the ending" });
+    await mount(); await type("Search your titles", "ending");
+    expect(rows("To watch or read")).toEqual(["Stoner"]); expect(line("Stoner")).toBe("“…talking about the ending”");
+    await type("Search your titles", "stoner"); expect(line("Stoner")).toBe("Book");
+  });
+  it("goes from the search into the list and back, and opens the first with Enter", async () => {
+    wide = true; await seed(eight); await mount();
+    await key(search(), "ArrowDown"); expect(document.activeElement?.closest("li")).toBe(root.querySelector("li[data-id]"));
+    await key(document.activeElement as Element, "ArrowUp"); expect(document.activeElement).toBe(search());
+    await type("Search your titles", "emma"); await key(search(), "Enter");
+    expect(root.querySelector(".wr-beside h2")?.textContent).toBe("Emma");
+  });
+  it("shows only what was loved among what is finished", async () => {
+    await seed("Dune book\nHeat film\nEmma book\nStoner book\nTampopo film");
+    for (const [name, verdict] of [["Dune", "loved"], ["Heat", "fine"], ["Emma", "loved"], ["Stoner", ""], ["Tampopo", "notForMe"]] as const) { const id = await idOf(name); await run("watchread.move.v1", { id, to: "finished" }); if (verdict) await run("watchread.update.v1", { id, verdict }); }
+    await mount(); await press("Finished");
+    await type("How it was", "loved");
+    expect(rows("2026").sort()).toEqual(["Dune", "Emma"]);
+  });
+  it("opens the links of the notes, and copies a title as one line without who told of it", async () => {
+    const copied: string[] = []; vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText: async (t: string) => { copied.push(t); } } });
+    await seed("Dune, book, by Frank Herbert, 1965, from Ravi"); const id = await idOf("Dune");
+    await run("watchread.update.v1", { id, notes: "See https://www.imdb.com/title/tt1/, and https://example.org/a (nice)." });
+    await mount({ title: id });
+    expect([...document.querySelectorAll(".wr-links a")].map((a) => [a.textContent, a.getAttribute("href")])).toEqual([["Open imdb.com", "https://www.imdb.com/title/tt1/"], ["Open example.org", "https://example.org/a"]]);
+    await press("More for Dune"); await press("Copy to send to someone");
+    expect(copied).toEqual(["Dune, book, by Frank Herbert, 1965"]); expect(text()).toContain("Copied: Dune, book, by Frank Herbert, 1965");
+    vi.unstubAllGlobals();
+  });
+});

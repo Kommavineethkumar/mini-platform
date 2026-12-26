@@ -99,7 +99,7 @@ export function makeFake(data: Sample, o: { wait?: number; params?: unknown; pic
     "articles.copies.check.v1": () => ({ page: { stop: "no_answer" } }),
     "articles.saved.list.v1": () => ({ pages: data.saved, bytes: data.saved.reduce((n, p) => n + p.bytes, 0) }),
     "articles.saved.get.v1": ({ id }) => ({ page: page(id), body: { blocks: data.savedBlocks[id] ?? [] } }),
-    "articles.saved.progress.v1": ({ id, progress, finished, keep }) => ({ page: edit(id, { ...(keep ? { auto: undefined } : {}), progress, openedAt: Date.now(), ...(finished ? { finishedAt: Date.now() } : {}) }) }),
+    "articles.saved.progress.v1": ({ id, progress, finished, keep }) => ({ page: edit(id, { ...(keep ? { auto: undefined } : {}), progress, openedAt: Date.now(), ...(finished ? { finishedAt: page(id)?.finishedAt ?? Date.now() } : finished === false ? { finishedAt: undefined } : {}) }) }),
     "articles.saved.remove.v1": ({ id }) => { gone.saved.set(id, page(id)); data.saved = data.saved.filter((p) => p.id !== id); link(id); return { removed: true }; },
     "articles.highlights.list.v1": async () => ({ articles: await markedArticles(highlights) }),
     "articles.highlight.add.v1": (input) => addHighlight(highlights, input),

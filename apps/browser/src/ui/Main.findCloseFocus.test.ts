@@ -4,6 +4,8 @@ import { act } from "preact/test-utils";
 import type { Tab } from "../core/types";
 
 const findIn = vi.hoisted(() => vi.fn(async () => ({ count: 0 })));
+const toShell = vi.hoisted(() => vi.fn());
+vi.mock("../shell", async (orig) => ({ ...(await orig<typeof import("../shell")>()), postShell: toShell }));
 vi.mock("../pages", async (orig) => ({
   ...(await orig<typeof import("../pages")>()),
   startPageEffects: () => [], findIn,
@@ -121,6 +123,19 @@ it.each(["ordinary close", "newer toolbar focus", "same-tab replacement"] as con
   expect(findIn).toHaveBeenCalledExactlyOnceWith(source.id, "");
   const expected = mode === "ordinary close" ? pageInput : mode === "newer toolbar focus" ? more : document.body;
   expect(document.activeElement === expected).toBe(true);
+});
+
+it.each(["Escape", "Close find"] as const)("asks the desktop to give a page of the built-in engine the keyboard when Find closes (%s)", async (how) => {
+  surface.remove(); // that page is not in this document
+  await act(() => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "f", ctrlKey: true, cancelable: true })); });
+  const input = field(), close = root.querySelector<HTMLButtonElement>('button[aria-label="Close find"]');
+  if (!input || !close) throw new Error("Missing the rendered Find");
+  input.focus();
+  toShell.mockClear();
+  await act(() => { if (how === "Escape") input.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); else { close.focus(); close.click(); } });
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
+  expect(field()).toBeNull();
+  expect(toShell).toHaveBeenCalledWith({ type: "toolbar.page", op: "focus" });
 });
 
 it("waits for Find composition and ignores a held Enter before running one fresh search", async () => {
