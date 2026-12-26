@@ -726,6 +726,8 @@ export interface ConversationSummary {
   bot?: boolean;
   mailOf?: string;
   workOf?: string;
+  /** The setup it works by (core/setups.ts), when that one says how to work. */
+  setup?: { id: string; name: string };
   botRole?: string;
   botMode?: Mode;
   botModel?: string;

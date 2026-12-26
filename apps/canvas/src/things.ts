@@ -13,9 +13,11 @@ import type { CollabScope } from "@mini/types";
 import { appWords } from "@mini/types/itemDiscussion";
 import { isAppId } from "@mini/types/pageDrop";
 import type { CopiedShapes } from "./boardClipboard";
+import type { SetupRow, WorkRow } from "@mini/types/agentWork";
 import { between } from "./fractional";
 import { isBox, isOutlined, type BoxShape, type DocOp, type Rect, type Shape, type ShapeId } from "./model";
 import type { TaskMoves } from "./taskMove";
+import type { InsideWords } from "./thingInside";
 
 /** The workspace and project a thing was in when it was put on the board: the same id in another one is another thing, or none. */
 export interface ThingPlace { workspace: string; project?: string }
@@ -25,8 +27,15 @@ export interface NoteThing extends Titled { kind: "note"; id: string }
 /** One time of an event: a repeating one has the same id on each of its days. */
 export interface EventThing extends Titled { kind: "event"; id: string; /** `YYYY-MM-DD`, local. */ day: string }
 export interface FileThing extends Titled { kind: "file"; path: string }
+/** The parts of a chat's work that can stand on a card of their own (workCards.ts). */
+export const WORK_PARTS = ["ask", "targets", "watch", "choices", "found", "fill", "time", "result"] as const;
+export type WorkPart = (typeof WORK_PARTS)[number];
+/** The Agent's work in one of its chats, or one part of it. */
+export interface WorkThing extends Titled { kind: "work"; /** The chat. */ id: string; part?: WorkPart }
+/** One of the Agent's setups, or what it learned. */
+export interface SetupThing extends Titled { kind: "setup"; id: string; part?: "learned" }
 /** The kinds that are read again to say how they are now (thingReads.ts). */
-export type LiveThing = TaskThing | NoteThing | EventThing | FileThing;
+export type LiveThing = TaskThing | NoteThing | EventThing | FileThing | WorkThing | SetupThing;
 export type ThingKind = LiveThing["kind"];
 /** Anything else an app lists: a card with its title and its app that opens it. Nothing is asked about it. */
 export interface ItemThing extends Titled {
@@ -48,6 +57,7 @@ const isDay = (v: unknown): v is string => typeof v === "string" && /^\d{4}-\d{2
 /** A path in the workspace, by the rule sources have (sdk `parseSource`): no "..", no control characters, at most 1024. */
 const isPath = (v: unknown): v is string => { const s = parseSource({ kind: "document", path: v }); return s?.kind === "document" && s.path === v; };
 
+const AGENT = "dev.mini.agent";
 /** The view that shows a thing in its app, for `mini.ui.openView`. */
 export interface ThingView { app: string; view: "main"; params: Record<string, unknown> }
 /** The actions installed apps offer (thingReads.ts `offered`), or null when that is not known. */
@@ -67,6 +77,8 @@ interface KindRow<T extends Thing> {
   open(t: T, offered: Offered): ThingView;
   /** Said when it is certainly not there any more. */
   gone: string;
+  /** Where the picker has more than one kind of an app: which of its things these are. */
+  many?: string;
 }
 
 const byId = (raw: Record<string, unknown>) => (line(raw.id, ID_MAX) ? { id: raw.id } : null);
@@ -96,6 +108,17 @@ export const THINGS: { readonly [K in ThingKind]: KindRow<Extract<Thing, { kind:
     read: (raw) => (isPath(raw.path) ? { path: raw.path } : null), ref: (t) => t.path,
     open: (t, offered) => main(opener(t.path, offered)?.app ?? "dev.mini.files", { path: t.path }), gone: "No longer in Files",
   },
+  // A chat of the person's own, so never on a board other people can open.
+  work: {
+    word: "Chat", app: AGENT, appName: "Agent", icon: "agent", shared: false,
+    read: (raw) => { const id = byId(raw), part = WORK_PARTS.find((p) => p === raw.part); return id && (raw.part === undefined || part) ? { ...id, ...(part ? { part } : {}) } : null; },
+    ref: (t) => `${t.part ?? ""}:${t.id}`, open: (t) => main(AGENT, { conversationId: t.id }), gone: "No longer in the Agent", many: "Agent: chats",
+  },
+  setup: {
+    word: "Setup", app: AGENT, appName: "Agent", icon: "sliders", shared: false,
+    read: (raw) => { const id = byId(raw); return id && (raw.part === undefined || raw.part === "learned") ? { ...id, ...(raw.part ? { part: "learned" as const } : {}) } : null; },
+    ref: (t) => `${t.part ?? ""}:${t.id}`, open: () => main(AGENT, {}), gone: "No longer in the Agent", many: "Agent: setups",
+  },
 };
 export const THING_KINDS = Object.keys(THINGS) as readonly ThingKind[];
 
@@ -108,7 +131,6 @@ const named = (word: string, param: string, prefix = ""): AppRows => ({ word, pa
  * own code). An app that is not here, or a row it does not know, opens the app.
  */
 const APP_ROWS: Readonly<Record<string, AppRows>> = {
-  "dev.mini.agent": named("Chat", "conversationId"),
   "dev.mini.builder": named("App", "project", "app:"),
   // The place's own board is named by its scope, and is the one Canvas opens with no board asked for.
   "dev.mini.canvas": { word: "Board", params: (id) => ({ params: id.startsWith("canvas.") ? { board: id } : {} }) },
@@ -142,7 +164,9 @@ const readItem = (raw: Record<string, unknown>): Pick<ItemThing, "app" | "id" | 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
 /** A thing as it was stored, or null: a kind this build does not know, or any field that does not read. Unknown keys are left out. */
-export function readThing(raw: unknown): Thing | null {
+export function readThing(given: unknown): Thing | null {
+  // A chat was a card that only opened it, before the Agent said how its work stands.
+  const raw = isObj(given) && given.kind === "item" && given.app === AGENT && given.shared === undefined ? { ...given, kind: "work" } : given;
   if (!isObj(raw) || typeof raw.kind !== "string" || (raw.kind !== "item" && !Object.hasOwn(THINGS, raw.kind)) || !line(raw.title, TITLE_MAX)) return null;
   const own = raw.kind === "item" ? readItem(raw) : THINGS[raw.kind as ThingKind].read(raw), { place } = raw;
   if (!own || (place !== undefined && !(isObj(place) && line(place.workspace, ID_MAX) && (place.project === undefined || line(place.project, ID_MAX))))) return null;
@@ -167,7 +191,8 @@ export function thingOfRow({ appId, id, kind, title, url }: RowLike): Thing | nu
     : appId === THINGS.note.app && id !== "all-notes" ? readThing({ kind: "note", id, title: words })
     : appId === THINGS.file.app || appId === "dev.mini.tables" ? file(open)
     : appId === "dev.mini.reader" ? file(open ?? id)
-    : appId === "dev.mini.editor" ? file(id) : null;
+    : appId === "dev.mini.editor" ? file(id)
+    : appId === AGENT ? readThing({ kind: "work", id, title: words }) : null;
   return live ?? readThing({ kind: "item", app: appId, id, title: words });
 }
 
@@ -232,7 +257,7 @@ export const THING_CARD = { w: 240, h: 112, apart: 32 } as const;
 /** A file whose picture Files reads for another app (`files.picture.read.v1`): SVG, AVIF and BMP it does not. */
 export const isPicture = (t: Thing): boolean => t.kind === "file" && /\.(png|jpe?g|gif|webp)$/i.test(t.path);
 /** The size a card starts at. A picture is two rows of cards high, so it stands in the rows the others are in. */
-export const startSize = (t: Thing): { w: number; h: number } => ({ w: THING_CARD.w, h: isPicture(t) ? THING_CARD.h * 2 + THING_CARD.apart : THING_CARD.h });
+export const startSize = (t: Thing): { w: number; h: number } => ({ w: THING_CARD.w, h: isPicture(t) || t.kind === "setup" || (t.kind === "work" && t.part && t.part !== "time") ? THING_CARD.h * 2 + THING_CARD.apart : THING_CARD.h });
 const COLUMNS = 4;
 
 /** The shape of one thing: a neutral box with its title, and the thing. */
@@ -291,6 +316,8 @@ export interface KnownThing {
   is: "known"; title: string;
   /** The muted words under the title, or "" for none. */
   line: string;
+  /** Those words while what is inside shows too, where it says some of them already. */
+  brief?: string;
   /** What `line` starts with when it is late: said in the danger ink. */
   late?: string;
   /** The words of the pill at its foot, and whether they say it is done. */
@@ -305,6 +332,10 @@ export interface KnownThing {
   size?: number;
   /** Where a task can be moved to from its card (taskMove.ts). */
   moves?: TaskMoves;
+  /** It waits for the person: its pill stands out. */
+  calls?: true;
+  /** The Agent's work or setup behind the card, and what a large card says of it: both came with the answer, so nothing more is asked (workCards.ts). */
+  work?: WorkRow; setup?: SetupRow; inside?: InsideWords;
 }
 /**
  * `waiting`: not asked yet, or the answer is on its way. `gone`: its app answered and it is certainly not there. `unread`: anything
@@ -324,7 +355,7 @@ export const nextState = (was: ThingState | undefined, now: ThingState): ThingSt
 };
 
 /** What a card shows: its title, the muted words under it, and at its foot the app it opens in with its icon, and a pill or when it was edited. */
-export interface ThingFace { title: string; line: string; /** What `line` starts with that is late. */ late?: string; icon: string; app: string; pill?: { text: string; done: boolean }; when?: string; gone: boolean }
+export interface ThingFace { title: string; line: string; /** What `line` starts with that is late. */ late?: string; icon: string; app: string; pill?: { text: string; done: boolean; calls?: boolean }; when?: string; gone: boolean; /** The pill is there from further away too. */ far?: true }
 export function thingFace(t: Thing, state: ThingState = WAITING, offered: Offered = null): ThingFace {
   const known = state.is === "known" ? state : state.is === "waiting" ? undefined : state.was, base = { title: known?.title || t.title, icon: thingIcon(t), app: opensIn(t, offered) ?? rowOf(t).word };
   // Nothing is asked about an item, so its muted words say what it is.
@@ -334,7 +365,7 @@ export function thingFace(t: Thing, state: ThingState = WAITING, offered: Offere
   if (state.is === "unread") return { ...base, ...(state.off ? { app: THINGS[t.kind].appName } : {}), line: state.why, gone: false };
   return {
     ...base, line: known?.line ?? "", ...(known?.late ? { late: known.late } : {}),
-    ...(known?.state ? { pill: { text: known.state, done: known.done === true } } : {}), ...(known?.when ? { when: known.when } : {}), gone: false,
+    ...(known?.state ? { pill: { text: known.state, done: known.done === true, ...(known.calls ? { calls: true } : {}) } } : {}), ...(known?.when ? { when: known.when } : {}), gone: false, ...(known?.work ? { far: true as const } : {}),
   };
 }
 
