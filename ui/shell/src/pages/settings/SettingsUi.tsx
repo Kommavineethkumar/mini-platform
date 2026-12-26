@@ -194,6 +194,9 @@ function HelpTip({ label, change, children }: { label: string; change?: RowChang
   const tipId = useId();
   const leaving = useLeaving<HTMLSpanElement>();
   const shown = pinned || near;
+  // Put back was pressed and it is back: the bubble that said so goes, and does not stay open as the plain tip.
+  const had = useRef(!!change);
+  useLayoutEffect(() => { if (had.current && !change) { setPinned(false); setNear(false); } had.current = !!change; }, [!change]);
   useEffect(() => {
     if (!shown) return;
     const close = () => { setPinned(false); setNear(false); };

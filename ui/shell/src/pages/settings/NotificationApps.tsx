@@ -15,7 +15,7 @@ import { LongList } from "./LongList";
 import type { ListFilter } from "./longListModel";
 import { alertsChanged, noticeApps, noticeLine, showsAnything, type NoticeApp } from "./notificationAppsModel";
 import { switchApps, switchBack, switchedLine, toChange } from "./notificationsBulk";
-import { Setting, SettingGroup, Room } from "./SettingsUi";
+import { Room, Setting, SettingGroup } from "./SettingsUi";
 import { activityLabel, alertsLine, alertsToChange, muteBack, triggerLine, withMuted } from "./topbarAlertsModel";
 
 const APP_FILTERS: readonly ListFilter<NoticeApp>[] = [

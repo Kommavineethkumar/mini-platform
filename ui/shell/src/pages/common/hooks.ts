@@ -1,6 +1,6 @@
 import type { RefObject } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { SETTLE_SM, personActed, settle, useListMotion, useMakesRoom, useSettle, type ListMotionOptions } from "@mini/kit";
+import { ACTED_MS, SETTLE_SM, personActed, settle, useListMotion, useMakesRoom, useSettle, type ListMotionOptions } from "@mini/kit";
 import { effect, untracked } from "@preact/signals";
 import { humanError } from "./errors";
 import { visibleInterval } from "../../state/visibleInterval";
@@ -253,10 +253,12 @@ const WORDS_FROM = 0.35;
  */
 export function useNewWords(ref: RefObject<HTMLElement | null>, words: string | undefined): void {
   const last = useRef(words);
+  // The press that opened the page is no answer to give: what is read next takes the place of a stand-in.
+  const drawn = useRef(performance.now());
   useLayoutEffect(() => {
     const was = last.current;
     last.current = words;
-    if (was === undefined || words === undefined || sameWords(was, words) || !personActed()) return;
+    if (was === undefined || words === undefined || sameWords(was, words) || !personActed(Math.min(ACTED_MS, performance.now() - drawn.current))) return;
     if (ref.current) settle(ref.current, { scale: 1, opacity: WORDS_FROM });
   }, [words]);
 }
