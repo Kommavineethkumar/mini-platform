@@ -75,10 +75,14 @@ import { EndedHere, EndedRun, putBack } from "./endedRun";
 import { endedName, keepRuns, type LastRun, readRuns } from "./keptRun";
 import { useAgentChanges, type AgentChanges } from "./agentChangesBar";
 import { followPackGround } from "./theme";
-import { isThemeId } from "./themes/registry";
+import { isThemeId, shownTheme, xtermTheme } from "./themes/registry";
 import { NAMED, yours as yourSample } from "./themes/sample";
 import { useThemes } from "./themes/useThemes";
 import { type Insights, useInsights } from "./insights/useInsights";
+import { type Highlights, useHighlights } from "./highlights/useHighlights";
+import { TabRecording } from "./replay/Mark";
+import { type Recordings, useRecordings } from "./replay/useRecordings";
+import { type Pictures, usePictures } from "./pictures/usePictures";
 import { pictureOf } from "./atwork/picture";
 import { maskedText } from "./secretCover";
 import { SEAM_UNDO, SEAM_UPDATE, createTermLandings, placeSeams, reportPaste, seamSession, termSeamUndo, termSeamUpdate, type ShellNow, type TermSeamDeps } from "./seams";
@@ -373,6 +377,9 @@ export function App() {
   const schemes = useRef<Record<string, string>>({});
   const themesRef = useRef<{ refresh: () => void; open: () => void } | null>(null);
   const insightsRef = useRef<Insights | null>(null);
+  const highlightsRef = useRef<Highlights | null>(null);
+  const recordingsRef = useRef<Recordings | null>(null);
+  const picturesRef = useRef<Pictures | null>(null);
   const profilesRef = useRef<Profile[]>([DEFAULT_PROFILE]);
   profilesRef.current = profiles;
   const lookingRef = useRef(mini.visible !== false);
@@ -438,6 +445,7 @@ export function App() {
     agentWatch.current = r.watch;
     // The host decides whether each one shows (Do Not Disturb, mute and limits apply), as for a session that ended.
     for (const a of r.alerts) void mini.activities.trigger(a.name, a.data, a.fallback).catch(() => {});
+    highlightsRef.current?.looked();
     const ids = unseenIds(r.watch);
     setUnseen((cur) => (cur.size === ids.length && ids.every((id) => cur.has(id)) ? cur : new Set(ids)));
   }, []);
@@ -486,6 +494,7 @@ export function App() {
       if (!mayNamePlaces(text)) setMenu({ x, y });
       else void selectedPlaces(text, id ? live.current.get(id)?.cwd ?? "" : "").then((places) => setMenu({ x, y, places }));
     },
+    onPicture: (id, n, at) => { if (at) picturesRef.current?.menu(id, n, at.x, at.y); else picturesRef.current?.open(id, n); },
     onAskAgent: () => askAgent(),
     askAvailable: () => agentRef.current !== false,
     onCopied: (ok) => ok ? mini.ui.toast("Copied") : mini.ui.toastError("Could not copy"),
@@ -526,7 +535,7 @@ export function App() {
       if (!t?.broadcast) return;
       for (const p of panes(t.layout)) if (p !== id) live.current.get(p)?.type(data);
     },
-    onActivity: (id) => { activityRefresh(); lastRuns.current?.printed(id); servers.current?.printed(id); atWork.current.printed(id); },
+    onActivity: (id) => { activityRefresh(); highlightsRef.current?.touch(id); lastRuns.current?.printed(id); servers.current?.printed(id); atWork.current.printed(id); },
     onLogChange: (id) => { commandLabs.current?.changed(); if (id) atWork.current.changed(id); },
     onRunAgain: (id) => { void runAgain(id); },
     openedFor: (id, command) => madeFor(sessionsRef.current.find((s) => s.id === id)?.customName, command),
@@ -840,6 +849,7 @@ export function App() {
       if (ptyTaken()) s.hold(true);
       live.current.set(id, s);
       if (prof.scheme) schemes.current[id] = prof.scheme;
+      highlightsRef.current?.started(id, prof.id);
       let next = closePane(tabsRef.current, id);
       let active = activeTabRef.current;
       const cur = next.find((t) => t.key === active);
@@ -2164,7 +2174,7 @@ export function App() {
             onDrop={(e) => { e.preventDefault(); setDropAt(null); if (dragTab.current !== null) setTabs(moveShown(tabsRef.current, desk.shown(tabsRef.current), dragTab.current, i)); dragTab.current = null; }}
             onAuxClick={(e) => { if (e.button === 1) { e.preventDefault(); askCloseTab(t.key); } }}
             onContextMenu={(e) => { e.preventDefault(); setTabMenu({ x: e.clientX, y: e.clientY, key: t.key }); }}>
-          <div role="tab" data-tab-key={t.key} tabIndex={t.key === stopKey ? 0 : -1} aria-selected={t.key === activeTab} aria-label={renaming?.key === t.key ? undefined : tabSaid({ name: dup > 0 ? `${name} ${dup}` : name, sessions: ids.length, state: work.on ? "idle" : state, agent: ta ? (ta.status === "idle" ? ta.agent.label : ta.text) : work.word(named), broadcast: !!t.broadcast, bell, repeats: repeats.repeats(ids), project: mark?.said })} class={`tab ${state}${bell ? " bell" : ""}${t.broadcast ? " bc" : ""}${ta ? ` agent-${ta.status}` : ""}`}
+          <div role="tab" data-tab-key={t.key} tabIndex={t.key === stopKey ? 0 : -1} aria-selected={t.key === activeTab} aria-label={renaming?.key === t.key ? undefined : tabSaid({ name: dup > 0 ? `${name} ${dup}` : name, sessions: ids.length, state: work.on ? "idle" : state, agent: ta ? (ta.status === "idle" ? ta.agent.label : ta.text) : work.word(named), broadcast: !!t.broadcast, bell, repeats: repeats.repeats(ids), recording: recordingsRef.current?.on(ids), project: mark?.said })} class={`tab ${state}${bell ? " bell" : ""}${t.broadcast ? " bc" : ""}${ta ? ` agent-${ta.status}` : ""}`}
             draggable onDragStart={(e) => { dragTab.current = i; e.dataTransfer?.setData("application/x-mini-terminal-tab", t.key); if (e.dataTransfer) e.dataTransfer.effectAllowed = "move"; }} onDragEnd={() => { dragTab.current = null; setDropAt(null); }}
             onClick={() => setTabs(tabsRef.current, t.key)}
             onFocus={(e) => { setTabStop(t.key); if (e.currentTarget.matches(":focus-visible")) e.currentTarget.scrollIntoView?.({ block: "nearest", inline: "nearest" }); }}
@@ -2202,6 +2212,7 @@ export function App() {
                 }} />
             ) : <><span class="tlabel">{lead && <span class="tshell">{lead}</span>}{name.slice(lead.length)}</span>{dup > 0 && <span class="tdup">{dup}</span>}</>}
             {repeats.repeats(ids) && <RepeatMark />}
+            {recordingsRef.current?.on(ids) && <TabRecording />}
             {ids.length > 1 && <span class="tcount" title={isFilled(t) ? `1 of ${ids.length} panes shows. ${sk("fillPane")} shows them all` : `${ids.length} sessions in this tab`}>{isFilled(t) ? `1/${ids.length}` : ids.length}</span>}
           </div>
           <button type="button" class="tclose" tabIndex={t.key === stopKey ? 0 : -1} aria-label={`Close ${tabLabel(t)}`} title="Close tab (or middle-click it, or press Delete on the tab)" onClick={(e) => { if (e.detail === 0) askCloseTab(t.key, () => void closeTabByKey(t.key, i)); else askCloseTab(t.key); }}><Icon name="x" size={11} /></button>
@@ -2266,6 +2277,27 @@ export function App() {
     },
   });
   insightsRef.current = insights;
+  const highlights = useHighlights({
+    live: () => live.current, focus: () => activeLive()?.focus(), profiles,
+    looking: (id) => { const t = tabsRef.current.find((x) => x.key === activeTabRef.current); return lookingRef.current && ((!!t && panes(t.layout).includes(id)) || !!everywhere.current?.watches(id)); },
+    titleOf: (id) => atWork.current.titleOf(id) ?? sessionsRef.current.find((x) => x.id === id)?.title ?? "Terminal",
+    yourLines: () => { const s = activeLive(), text = s?.text?.(12); return text?.trim() ? maskedText(text).split("\n") : null; },
+    theme: () => activeLive()?.colours ?? xtermTheme(shownTheme(undefined, mini.theme === "dark"), mini.theme === "dark"),
+    save: (file, text) => {
+      if (download(file, text)) { mini.ui.toast(`Saved ${file}`); return; }
+      void copyToClipboard(text).then((ok) => (ok ? mini.ui.toast("Downloads are blocked here: copied the highlights instead") : mini.ui.toastError("Could not save the highlights")));
+    },
+  });
+  highlightsRef.current = highlights;
+  const recordings = useRecordings({
+    settings: () => settingsRef.current, os: OS, dark: () => mini.theme === "dark", live: (id) => live.current.get(id), active: () => activeRef.current, focus: () => activeLive()?.focus(),
+    titleOf: (id) => atWork.current.titleOf(id) ?? sessionsRef.current.find((x) => x.id === id)?.title ?? "Terminal",
+    save: (file, text) => { if (download(file, text)) mini.ui.toast(`Saved ${file}`); else mini.ui.toastError("Downloads are blocked here, so the recording could not be saved"); },
+  });
+  recordingsRef.current = recordings;
+  const pictures = usePictures({ list: (id) => live.current.get(id)?.pictures?.list() ?? [], focus: () => activeLive()?.focus() });
+  picturesRef.current = pictures;
+  const hasPictures = !!moreMenu && !!activeLive()?.pictures?.list().length;
   const hasSelection = !!(moreMenu || menu) && !!activeLive()?.term.getSelection().trim();
   const hasLastOutput = !!activeId && cmdRuns[activeId]?.took !== undefined;
   // Only for a command whose text is known: one with a secret in it is not kept.
@@ -2427,6 +2459,9 @@ export function App() {
 
       {themes.ui}
       {insights.ui}
+      {highlights.ui}
+      {recordings.ui}
+      {pictures.ui}
       {setupsLab.dialog}
       {work.overview(placeOf, activeId)}
       {timing.dialog}
@@ -2453,6 +2488,8 @@ export function App() {
             <Rare n={9}><MenuItem icon={chatPanes.has(activeId) ? "term" : "chat"} onClick={() => { setMoreMenu(null); setChat(activeId, !chatPanes.has(activeId)); }} shortcut={sk("chatView")}>{chatPanes.has(activeId) ? "Show as terminal" : "Show as chat"}</MenuItem></Rare>
             <MenuItem icon="history" onClick={() => { setMoreMenu(null); openHistory(); }} shortcut="Ctrl+Alt+R">Command history…</MenuItem>
             <Rare n={18}><MenuItem icon="chart" onClick={() => { setMoreMenu(null); insights.open(); }}>Command insights…</MenuItem></Rare>
+            <Rare n={20}>{recordings.rowStart(() => setMoreMenu(null))}</Rare>
+            <Rare n={19}>{hasPictures && <MenuItem icon="image" onClick={() => { setMoreMenu(null); pictures.open(activeId); }}>Pictures in this session…</MenuItem>}</Rare>
             <Rare n={5}><MenuItem icon="zap" onClick={() => { setMoreMenu(null); openSnippets(); }} shortcut={sk("snippets")}>Snippets…</MenuItem></Rare>
             {scriptsLab.row(() => setMoreMenu(null))}
             {steps.row(() => setMoreMenu(null))}
@@ -2482,7 +2519,9 @@ export function App() {
           {(activeId || broadcastable || inProjects.on || closedName() || endedHere.length > 1) && <MenuSep />}
           <Rare n={profilesState === "unavailable" ? 0 : 15}><MenuItem icon="gear" onClick={() => { setMoreMenu(null); setProfilesOpen(true); }}
             sub={profilesState === "loading" ? "Loading saved Terminal profiles…" : profilesState === "unavailable" ? "Couldn’t load saved profiles. Open to retry." : undefined}>Terminal profiles…</MenuItem></Rare>
+          <Rare n={19}>{recordings.rowOpen(() => setMoreMenu(null))}</Rare>
           <Rare n={17}><MenuItem icon="sunmoon" onClick={() => { setMoreMenu(null); themes.open(); }}>Themes…</MenuItem></Rare>
+          <Rare n={21}><MenuItem icon="edit" onClick={() => { setMoreMenu(null); highlights.open(); }}>Highlights…</MenuItem></Rare>
           <Rare n={14}><MenuItem icon="agent" onClick={() => { setMoreMenu(null); setAgentsOpen(true); }}>Agent commands…</MenuItem></Rare>
           <Rare n={16}><MenuItem icon="keyboard" onClick={() => { setMoreMenu(null); setKeysOpen(true); }}>Keyboard shortcuts</MenuItem></Rare>
           </FoldedRows>

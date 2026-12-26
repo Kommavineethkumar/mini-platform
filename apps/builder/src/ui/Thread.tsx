@@ -140,6 +140,8 @@ export interface ThreadProps {
    */
   docked?: boolean;
   /** A narrow window shows the app and not the chat's lines: what a new version did is said in one line over the box. */
+  /** What a change did is said beside the app just now (Test and fix), so the box does not open over it to say so too. */
+  told?: boolean;
   apart?: boolean;
 }
 
@@ -342,7 +344,7 @@ function TurnView({ turn, version, last, current, undone, published, problem, ru
           {onShowChanges && changed && <button type="button" class="bd-turn-act" onClick={() => onShowChanges(turn)}>Show changes</button>}
           {onGoTo && (undone
             ? <button type="button" class="bd-turn-act" aria-label="Bring back this version" title={`Bring back version ${version}`} onClick={onGoTo} disabled={running}>Bring back</button>
-            : <button type="button" class="bd-turn-act" aria-label="Go back to this version" title={`Go back to version ${version}. Later versions are kept until your next change.`} onClick={onGoTo} disabled={running}>Go back</button>)}
+            : <button type="button" class="bd-turn-act" aria-label="Go back to this version" title={`Go back to version ${version}. Later versions are kept.`} onClick={onGoTo} disabled={running}>Go back</button>)}
           {onAnother && <button type="button" class="bd-turn-act" onClick={onAnother} disabled={running}>Try another way</button>}
         </span>
       </div>
@@ -377,11 +379,11 @@ function EarlierTurn({ turn, n, open, onToggle, view }: { turn: Turn; n: number;
   );
 }
 
-/** What the next change does to the versions after the one on screen: they are kept only until then, and this says so before it is sent. */
+/** What the next change does to the versions after the one on screen: they leave the chat and stay in History, and this says so before it is sent. */
 export function goingLine(head: number, count: number): string | null {
   const from = head + 2;
   if (head < 0 || from > count) return null;
-  return `Your next change starts from version ${head + 1}. ${from === count ? `Version ${count} goes` : `Versions ${from} ${count === from + 1 ? "and" : "to"} ${count} go`} when it is made.`;
+  return `Your next change starts from version ${head + 1}. ${from === count ? `Version ${count} stays` : `Versions ${from} ${count === from + 1 ? "and" : "to"} ${count} stay`} in History.`;
 }
 
 /** The older changes of a long chat, one line each: the version and what was asked. A press opens that change in full. */
@@ -473,7 +475,7 @@ export function handIn(text: string, ask: string): string {
 }
 
 /** The chat beside the app (build plan §2 Thread): each ask, what came of it, and the box for the next one. */
-export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, onShowChanges, published, canGoTo, onGoTo, onFix, onAllow, onNotNow, suggestions = FOLLOW_UPS, ideas, pins, onUnpin, onAnother, notes, rules, style, fill: fillAsk, onFilled, words, origin, top, ask, lineUp, question: planQuestion, where, stopped, unsent, docked = false, apart = false }: ThreadProps) {
+export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, onShowChanges, published, canGoTo, onGoTo, onFix, onAllow, onNotNow, suggestions = FOLLOW_UPS, ideas, pins, onUnpin, onAnother, notes, rules, style, fill: fillAsk, onFilled, words, origin, top, ask, lineUp, question: planQuestion, where, stopped, unsent, docked = false, apart = false, told = false }: ThreadProps) {
   const [text, setText] = useState(() => words?.get() || words?.kept || "");
   const wordsRef = useRef(words);
   wordsRef.current = words;
@@ -505,6 +507,7 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
   const stop = () => {
     if (!running) return;
     onStop();
+    if (told) return; // Words the person did not write.
     // The words only: what was pointed at stays pinned above the box.
     const said = splitPointed(running.ask).said;
     setText(text.trim() ? `${said}\n${text}` : said);
@@ -630,16 +633,19 @@ export function Thread({ turns, head, running, problem, onSend, onStop, onUndo, 
   useEffect(() => {
     if (!docked) return;
     const away = () => { if (document.activeElement instanceof HTMLIFrameElement) { setFresh(false); setInside(false); } };
+    // Saved data stands where the app does (DataView.tsx) and says when the person is in it.
+    const data = () => { setFresh(false); setInside(false); };
     window.addEventListener("blur", away);
-    return () => window.removeEventListener("blur", away);
+    window.addEventListener("bd:in-data", data);
+    return () => { window.removeEventListener("blur", away); window.removeEventListener("bd:in-data", data); };
   }, [docked]);
   // Read in the chat, it need not be said again over the app.
   useEffect(() => { if (!apart && !docked) setFresh(false); }, [apart, docked]);
   const failedNow = last !== undefined && head === lastIndex && last.status === "failed" && !running;
   const wasStopped = stopped === true && !running && !unsent && !planQuestion;
-  const held = running !== undefined || wasStopped || planQuestion !== undefined || unsent !== undefined || failedNow || pinned.length > 0 || text.trim() !== ""
+  const held = ((running !== undefined || wasStopped || failedNow || unsent !== undefined) && !told) || running?.uses !== undefined || (running?.approval?.length ?? 0) > 0 || planQuestion !== undefined || pinned.length > 0 || text.trim() !== ""
     || ask?.answering !== undefined || ask?.problem !== undefined || (lineUp?.waiting.length ?? 0) > 0;
-  const open = !docked || held || inside || fresh;
+  const open = !docked || held || inside || (fresh && !told);
   const close = () => {
     setFresh(false);
     setInside(false);

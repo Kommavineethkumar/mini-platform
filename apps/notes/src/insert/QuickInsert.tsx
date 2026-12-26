@@ -24,7 +24,7 @@ const EDGE = 8;
 /** Titles after "[[" are for everybody; "/" needs its switch. */
 const askedHere = (text: string, caret: number, adds: boolean): Asked | null => { const now = asked(text, caret); return adds || now?.kind === "note" ? now : null; };
 
-type Row = { key: string; label: string; choice?: AddChoice; who?: Mate; /** Steps in from the left, for a part of a note; `whole`: all of the note. */ depth?: number; whole?: true };
+type Row = { key: string; label: string; choice?: AddChoice; who?: Mate; /** Steps in from the left, for a part of a note; `whole`: all of the note. */ depth?: number; whole?: true; /** Brings in the choices that wait. */ more?: true };
 /** A note and the parts of it are asked for one after the other, at the same "[[". */
 const kin = (a: Asked["kind"], b: Asked["kind"]) => a === b || (a === "note" && b === "part") || (a === "part" && b === "note");
 type Place = { left: number; top: number; up: boolean; max: number };
@@ -42,15 +42,19 @@ export interface QuickInsertProps {
   onSource?: () => void;
   /** Begin a drawing at the caret (pictures/draw/). Absent: not offered. */
   onDraw?: (() => void) | undefined;
+  /** Record the voice at the caret (recordings/). Absent: not offered. */
+  onRecord?: (() => void) | undefined;
   /** Whether "/" and pastes are listened for (labs). Note titles after "[[" are always offered. */
   adds: boolean;
   /** The team, for names after "@" in a to-do. Absent: not offered. */
   mates?: readonly Mate[];
 }
 
-export function QuickInsert({ taRef, notes, noteId, blocked, onSource, onDraw, adds, mates }: QuickInsertProps) {
+export function QuickInsert({ taRef, notes, noteId, blocked, onSource, onDraw, onRecord, adds, mates }: QuickInsertProps) {
   const [open, setOpen] = useState<Asked | null>(null);
   const [index, setIndex] = useState(0);
+  /** "More…" was pressed. */
+  const [all, setAll] = useState(false);
   const [place, setPlace] = useState<Place | null>(null);
   const [said, setSaid] = useState("");
   const menu = useRef<HTMLDivElement>(null);
@@ -72,14 +76,20 @@ export function QuickInsert({ taRef, notes, noteId, blocked, onSource, onDraw, a
       return [...(open.query.trim() ? [] : [whole]), ...matchParts(open.query, all).map((p): Row => ({ key: p.heading, label: p.heading, depth: open.query.trim() ? 0 : p.depth }))];
     }
     if (open.kind === "note") return matchTitles(open.query, titles).map((t) => ({ key: t, label: t }));
-    return matchChoices(open.query, [...ADD_CHOICES, ...(open.query ? MORE_CHOICES : [])].filter((c) => (c.id === "note" || c.id === "part" ? notes?.some((n) => n.id !== noteId) : c.id === "source" ? onSource : c.id !== "drawing" || onDraw))).map((c) => ({ key: c.id, label: c.label, choice: c }));
-  }, [open, titles, notes, noteId, !!onSource, !!onDraw, mates]);
+    const found = matchChoices(open.query, [...ADD_CHOICES, ...(open.query ? MORE_CHOICES : [])].filter((c) => (c.id === "note" || c.id === "part" ? notes?.some((n) => n.id !== noteId) : c.id === "source" ? onSource : c.id === "recording" ? onRecord : c.id !== "drawing" || onDraw))).map((c): Row => ({ key: c.id, label: c.label, choice: c }));
+    if (open.query) return found;
+    // The ones used most first; the rest open in place, under them.
+    const first = found.filter((r) => !r.choice?.later), rest = found.filter((r) => r.choice?.later);
+    return [...first, ...(all || !rest.length ? rest : [{ key: "more", label: "More…", more: true as const }])];
+  }, [open, all, titles, notes, noteId, !!onSource, !!onDraw, !!onRecord, mates]);
   const shown = open !== null && rows.length > 0 && !blocked;
   const active = Math.min(index, rows.length - 1);
+  useEffect(() => { if (!open) setAll(false); }, [!open]);
 
   const pick = (row: Row | undefined) => {
     const ta = taRef.current;
     if (!ta || !row || blocked || ta.selectionStart !== ta.selectionEnd) return;
+    if (row.more) { setAll(true); setIndex(rows.length - 1); return; }
     // Read again from the box itself: only the "/", "[[" or "@" that is really there is replaced.
     const caret = ta.selectionStart, now = look(ta.value, caret);
     setOpen(null);
@@ -112,6 +122,7 @@ export function QuickInsert({ taRef, notes, noteId, blocked, onSource, onDraw, a
     reveal(ta);
     if (row.choice.id === "source") { onSource?.(); return; }
     if (row.choice.id === "drawing") { onDraw?.(); return; }
+    if (row.choice.id === "recording") { onRecord?.(); return; }
     if (row.choice.id === "note" || row.choice.id === "part") { setIndex(0); setOpen(asked(ta.value, ta.selectionStart)); }
     else setSaid(`${row.choice.label} added.`);
   };
@@ -143,6 +154,8 @@ export function QuickInsert({ taRef, notes, noteId, blocked, onSource, onDraw, a
       const fresh = !!typed && typed.endsWith({ add: "/", note: "[", who: "@", part: "#" }[now.kind]) && !now.query;
       if (!fresh && !(was && kin(was.kind, now.kind) && was.at === now.at)) return close();
       if (was && was.kind === now.kind && was.at === now.at && was.query === now.query) return;
+      // The words can be scrolled away from the caret: the box goes back to it as a letter is typed, but only after this.
+      if (fresh) reveal(ta);
       setIndex(0);
       live.current.open = now;
       setOpen(now);
@@ -257,7 +270,7 @@ export function QuickInsert({ taRef, notes, noteId, blocked, onSource, onDraw, a
                 // biome-ignore lint/a11y/useKeyWithClickEvents: the text box's Enter picks the row it is on
                 <div key={row.key} id={`${LIST}-${i}`} class="mi" role="option" aria-selected={i === active} data-add={row.choice?.id}
                   onPointerDown={(e) => e.preventDefault()} onMouseDown={(e) => e.preventDefault()} onMouseMove={(e) => point(e, i)} onClick={() => live.current.pick(row)}>
-                  <span class="mi-ic" aria-hidden="true">{row.choice && /^box(-|$)/.test(row.choice.id) ? <KindMark look={row.choice.id.slice(4) || "note"} size={14} /> : row.who ? <Avatar name={row.label} size={16} /> : row.choice?.glyph ? <span class="insert-glyph">{row.choice.glyph}</span> : row.depth === undefined ? <Icon name={row.choice?.icon ?? "note"} size={14} /> : null}</span>
+                  <span class="mi-ic" aria-hidden="true">{row.choice && /^box(-|$)/.test(row.choice.id) ? <KindMark look={row.choice.id.slice(4) || "note"} size={14} /> : row.who ? <Avatar name={row.label} size={16} /> : row.choice?.glyph ? <span class="insert-glyph">{row.choice.glyph}</span> : row.depth === undefined ? <Icon name={row.more ? "more" : row.choice?.icon ?? "note"} size={14} /> : null}</span>
                   <span class="t" title={row.choice || row.whole ? undefined : row.label} style={row.depth ? { paddingInlineStart: `${row.depth * 12}px` } : undefined}>{row.label}</span>
                   {row.who?.me && <span class="mi-sub">You</span>}
                   {row.choice?.id === "date" ? <span class="mi-sub">{todayWords("short")}</span> : row.choice?.hint && <span class="mi-k" aria-hidden="true">{row.choice.hint}</span>}

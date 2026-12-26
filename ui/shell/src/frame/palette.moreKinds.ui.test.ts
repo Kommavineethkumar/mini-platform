@@ -14,7 +14,7 @@ import { must } from "../testSupport";
 const A = (id: string, app: string, appName: string) => ({ id, appId: `dev.mini.${app}`, appName, title: id, sideEffect: "none", input: { type: "object", properties: {} } });
 const ACTIONS = [
   A("schedule.events.list.v1", "schedule", "Schedule"), A("reader.library.list.v1", "reader", "Reader"), A("moldable.pages.list.v1", "moldable", "Moldable"),
-  A("capital.backlog.list.v1", "capital", "Capital"), A("terminal.sessions.v1", "terminal", "Terminal"), A("recipes.routines.list.v1", "recipes", "Recipes"),
+  A("capital.backlog.list.v1", "capital", "Capital"), A("capital.project.list.v1", "capital", "Capital"), A("capital.usualday.list.v1", "capital", "Capital"), A("terminal.sessions.v1", "terminal", "Terminal"), A("recipes.routines.list.v1", "recipes", "Recipes"),
 ];
 const pad = (n: number) => String(n).padStart(2, "0");
 const d = new Date(Date.now() + 86_400_000);
@@ -24,6 +24,7 @@ const full = (): Record<string, unknown> => ({
   "reader.library.list.v1": { documents: [{ path: "atlas.pdf", title: "Atlas brief", page: 2, pages: 9 }] },
   "moldable.pages.list.v1": { pages: [{ id: "p1", title: "Atlas numbers" }] },
   "capital.backlog.list.v1": { backlog: [{ id: "b1", title: "Atlas pitch", status: "open" }] },
+  "capital.project.list.v1": { projects: [{ id: "p9", name: "Zephyr site", hoursClosed: 3, finished: false }] }, "capital.usualday.list.v1": { days: [{ id: "u9", name: "Zephyr day", hours: [{}] }] },
   "terminal.sessions.v1": { sessions: [{ id: "s1", title: "atlas server", cwd: "~/atlas", status: "running" }] },
   "recipes.routines.list.v1": { routines: [{ id: "r1", label: "Atlas digest", enabled: false }] },
 });
@@ -77,6 +78,12 @@ describe("more of what the apps hold", () => {
     await open("atlas");
     await press(title);
     expect(layout.value.items.map((i) => [i.appId, i.params])).toEqual([[`dev.mini.${id}`, params]]);
+  });
+
+  it.each([["Zephyr site", { project: "p9" }], ["Zephyr day", { usualDay: "u9" }]])("opens Capital at %s", async (title, params) => {
+    await open("zephyr");
+    await press(title);
+    expect(layout.value.items.map((i) => [i.appId, i.params])).toEqual([["dev.mini.capital", params]]);
   });
 
   it("says that one is gone, and opens nothing", async () => {

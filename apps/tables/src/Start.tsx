@@ -80,8 +80,10 @@ export function Start({ place, turn, taken, onOpen, onPick, onNew, onPaste, onMa
 
   const drop = (m: Made) => {
     setMade((l) => l.filter((x) => x.key !== m.key));
+    // Its saved views go with it, and come back with it (views/saved.ts).
+    const owner = `new:${m.key}`, views = place.keep.views(owner).catch(() => null), went = views.then(() => place.keep.changeViews(owner, () => ({ views: [] }))).then(() => {}, () => {});
     void place.keep.dropMade(m.key).catch(() => {});
-    place.undo(`Deleted ${m.name}`, () => { void place.keep.keepMade(m).then(() => setMade((l) => [m, ...l.filter((x) => x.key !== m.key)])); });
+    place.undo(`Deleted ${m.name}`, () => { void went.then(() => views).then((l) => (l ? place.keep.changeViews(owner, () => l) : undefined)).catch(() => {}).then(() => place.keep.keepMade(m)).then(() => setMade((l) => [m, ...l.filter((x) => x.key !== m.key)])); });
   };
 
   if (none) {

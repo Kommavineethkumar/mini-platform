@@ -3,6 +3,7 @@
 // five minutes of a view that asks every two seconds.
 import type { Live } from "../live";
 import { emptyRecord, fold, MINUTE, type UseRecord } from "./record";
+import type { MomentAsk } from "../core/momentAsk";
 import { type Cap, clear, keepSchedule, load, look, turn, WRITE_OPEN } from "./store";
 
 export interface FeedDeps {
@@ -18,6 +19,8 @@ export class Feed {
   on = true;
   /** False when Mini may not look by itself, so only an open page records. */
   background = true;
+  /** A moment somebody asked for (an alert): the card goes there. A new object asks again. */
+  asked: MomentAsk | null = null;
   private kept: UseRecord | null = null;
   private drawnAt = 0;
   private lookedAt = 0;
@@ -28,6 +31,7 @@ export class Feed {
   now(): number { return (this.d.now ?? Date.now)(); }
   subscribe(fn: () => void) { this.listeners.add(fn); return () => void this.listeners.delete(fn); }
   private notify() { for (const l of this.listeners) l(); }
+  open(ask: MomentAsk) { this.asked = { ...ask }; this.notify(); }
 
   async start(): Promise<void> {
     // Once Mini's resource use is allowed again, Mini may look by itself again too (it stopped when it was refused).

@@ -47,7 +47,7 @@ made there, until you turn them off in one of yours. What people do to these app
 ## The working screen
 
 The app fills the window, on a ground tinted with its icon's colour. The header has `Apps` (back to Start, where the other apps and a new
-one are), the app's name with the version on screen, the ways to work with it (`Try it`, `Edit` and `Map`), `Undo`, `Redo`, `More`, `Vibe check`, `Share` and `Publish`. Undo, Redo, Vibe check, Share and Publish wait for an app
+one are), the app's name with the version on screen, the ways to work with it (`Try it`, `Edit`, `Map` and `Data`), `Undo`, `Redo`, `More`, `Vibe check`, `Share` and `Publish`. Undo, Redo, Vibe check, Share and Publish wait for an app
 to use them on.
 
 Under the app one row has the number of versions, the box to ask, and `View` (`Full width`, `Tablet`, `Phone`, `With sample data`,
@@ -62,6 +62,17 @@ to send again or change.
 list. **Map** shows all of them on one board with what each is for: press one to open it, `Change` to start an ask about it, or
 `Add a screen`. A line joins two screens whose records belong together, such as deals and their company. `What it keeps` lists the
 app's lists; press one to ask for one more detail in it. The pictures have sample data in them.
+
+**Test**, in the row under the app, shows it live on a phone, a tablet and a wide screen, or at a width you drag to, in light, dark
+or both. Beside it is what is wrong in plain words: errors, parts that run off the side, small buttons, faint words, buttons
+without a name, blank screens. Press one to see where it is, `Fix` to have it put right and tested again, or `Fix all`. Each fix is
+a version, so Undo takes it back. Some fixes need no AI model. The button has a number only when there is something to fix
+([how it works](../design/builder-test.md)).
+
+**Data** shows what the app has saved, a list at a time: search, sort, change a value where it stands, open one record, tick several
+to change or delete them, import a spreadsheet and export one. `Undo` follows each, and `Changes` lists the ones before. It starts
+with what you put in while trying the app; when the app is in your Mini, switch to `In your Mini` for its own records
+([more](../design/builder-saved-data.md)).
 
 **About this app** (More) is one sheet with what the app does, what it does in Mini and what it could do, its screens, the
 lists it keeps, and what it can use, marking what Mini asks about first. All of it is read from the app, so it cannot say
@@ -103,6 +114,10 @@ Words typed in `Notes` or `Try another way` are still there after Esc or a press
 `Cancel`. When your latest changes cannot be saved, a notice over the app says so, with why and `Try again`, and goes by itself once
 they are saved.
 
+Press the version in the header (or `H`, or More, `History`) for every version of the app: a picture of each by day, a large look at
+the one you pick, `Compare` for any two, `Name this version`, and `Restore this version`, with Undo. Nothing is lost by restoring, and
+versions that a later change replaced stay there too ([more](../design/builder-versions.md)).
+
 Each change in the chat ends with one quiet line: `Version 3`, whether it is `On screen` or `Undone`, when, `Show changes` and
 `Go back`, or `Bring back` on one that is undone. While the first version is made, the stage lists the steps and, once Builder has planned it, what the app will do. An
 ask that comes to nothing stays in the chat with why, `Try again` and `Change what I asked`. Once an app has seven changes, all
@@ -110,14 +125,16 @@ but the last four fold into `8 earlier changes`: one line each, and a press open
 folds.
 
 **Edit mode.** With the no-code view on (it starts on; Settings › Advanced › Labs), the header has `Try it` and `Edit`. In `Try it` the app works as it
-will in Mini. In `Edit` a press on the app selects a part, and the row under the app has `Select a part`, `Edit text` and `Style`. A selected part shows in the chat box with a few quick changes; or type what
-should change. A line under the app says what to do next, and Esc goes back to `Try it`. `Edit text` and `Style` wait while a
-change runs.
+will in Mini. In `Edit` a press on any part of the app opens a panel beside it with `Words`, `Look` and `Behavior`: change what it says, its colors, size
+and corners, hide it, or say what a press on it does. The app changes as you go; `Undo` takes back one change and `Done` keeps them as one
+version. No model is needed. What cannot be changed there can be asked for in words, in the same panel. Shift and a press selects up to
+three parts to talk about in the chat box. `Style` is the accent color and typeface of the whole app. Esc goes back to `Try it`. Changes by hand
+wait while a change runs. The reasons are in [Click to edit](../design/builder-click-to-edit.md).
 
-With the no-code view off, the chat is always beside the app, and the bar over the app has its width, sample data and Reload.
+With the no-code view off, the chat is always beside the app, and the bar over the app has its width, sample data, `Test` and Reload.
 
 Under 720 px the screen shows the app or the chat, with the box under either. One row under the header has `App` and `Chat`, `Try it`
-and `Edit`, and `View` (`With sample data`, `Compare versions`, `Reload the app`) or, in `Edit`, the ways to edit. The screen turns to the chat by itself when only the person
+and `Edit`, `Test`, and `View` (`With sample data`, `Compare versions`, `Reload the app`) or, in `Edit`, the ways to edit. The screen turns to the chat by itself when only the person
 can go on. The reasons for this layout are in [Builder's no-code view](../design/builder-no-code.md).
 
 ## Sharing an app's records

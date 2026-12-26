@@ -3432,6 +3432,13 @@
       "reason": "Keep what you write down about your things, and their photos, on this device"
     },
     {
+      "id": "actions.invoke",
+      "reason": "Set a reminder that opens a thing again, only when you press Remind me about it",
+      "actions": [
+        "platform.reminder.set.v1"
+      ]
+    },
+    {
       "id": "schedule",
       "reason": "Tell you in the morning when something is due"
     },

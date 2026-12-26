@@ -11,6 +11,7 @@
 // names off is nobody's: this file never asks which of those are this person's own.
 //
 // Pure but for `readSession`, which is handed the rooms.
+import { saidBy, whensOf } from "./cardDays";
 import { LIVE_KEY, livePhase, parseLiveState, type CollabRoom, type MiniCollab } from "@mini/sdk";
 import { actionId, type ActionItem } from "./actionItems";
 import { agreementOf } from "./agree";
@@ -105,16 +106,18 @@ export function foundIn({ row, entries, arrangement = {}, me, now, park = false,
   const hidden = rulesOf(up).hidden, board = boardOf(up, row.kind, me, !hidden), q = questionsOf(up, row.kind, me), { sealed } = agreementOf(up);
   const tasks = tasksOf(up as unknown as readonly TaskEntry[], now);
   const items = new Map(up.flatMap(({ id, value }) => (value.t === "todo" && id === actionId(value.card) ? [[value.card, value] as const] : [])));
+  // Who and when a card has on the session's timeline, for one that is no action item.
+  const whens = whensOf(up);
   const found: Found[] = [];
   for (const { lane, cards } of board.lanes) for (const { id, card, votes } of cards) {
-    const text = card.text.trim(), agreed = sealed.get(id)?.with, item = items.get(id);
+    const text = card.text.trim(), agreed = sealed.get(id)?.with, item = items.get(id), dated = saidBy(whens.get(id));
     const outcome = text ? outcomeOf(lane, card, { asks: q.asks.has(id), agreed: !!agreed, item: !!item }) : null;
     if (!outcome || (card.taken && listed(card.taken.session))) continue;
     const task = tasks.get(id), settled = outcome === "question" ? q.answered.has(id) : DONE_LANES.has(lane.id) || !!card.changed;
     found.push({
       key: keyOf(row.session, id), session: row.session, card: id, outcome, text, at: card.at, settled, ...(outcome === "action" && WORK_LANES.has(lane.id) ? { step: lane.title } : {}),
       ...(isLabel(card.label) ? { label: card.label } : {}), writer: writerOf(card), ...(card.by ? { by: card.by } : {}),
-      ...(votes > 0 && !hidden ? { votes } : {}), ...(item ? { item: { owner: item.owner, due: item.due } } : {}), ...(task ? { task } : {}),
+      ...(votes > 0 && !hidden ? { votes } : {}), ...(item || dated ? { item: item ? { owner: item.owner, due: item.due } : dated } : {}), ...(task ? { task } : {}),
       answers: (q.answers.get(id) ?? []).map((a) => `${a.value.by.name}: ${oneLine(a.value.text)}`), ...(agreed?.length ? { agreed } : {}),
     });
   }

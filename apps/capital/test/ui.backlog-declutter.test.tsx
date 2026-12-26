@@ -38,6 +38,9 @@ describe("Capital Backlog, decluttered", () => {
     expect(labelled("Length")).toBeUndefined();
     await act(() => render(view({ backlog: [ship, { ...ship, id: "two" }] }), host));
     expect(labelled("Length")?.closest(".filters")).toBeTruthy();
+    // Two that take the same energy have nothing to choose between.
+    expect(group("Energy filter")).toBeUndefined();
+    await act(() => render(view({ backlog: [ship, { ...ship, id: "two", energy: ship.energy === "Low" ? "High" : "Low" }] }), host));
     expect(group("Energy filter")?.closest(".filters")).toBeTruthy();
     expect(host.textContent).not.toContain("Nothing in your backlog yet");
   });

@@ -102,6 +102,7 @@ body { color: var(--ink); }
 /* The step and what goes with it: "Next step" stays where it is, also when a step has none. */
 .cook-now { display: grid; align-content: start; gap: var(--sp-5); min-height: calc(150px * var(--text-scale)); }
 .cook-text { font-size: calc(var(--fs-head) * 1.35); line-height: var(--lh); font-weight: var(--fw-medium); letter-spacing: var(--track-title); text-wrap: pretty; }
+.cook-again { display: flex; }
 .cook-next { display: flex; gap: var(--sp-15); min-width: 0; font-size: var(--fs-body); }
 .cook-next > span:first-child { flex: none; font-weight: var(--fw-semibold); }
 .cook-next .words { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
@@ -316,3 +317,10 @@ body { color: var(--ink); }
 :root:fullscreen .needs strong { font-size: calc(var(--fs-head) * 1.35); }
 :root:fullscreen .needs .need-item { font-size: var(--fs-head); }
 @media (forced-colors: active) { :is(.meal-main, .timer-main, .often-tile):focus-visible { outline-color: Highlight; } .marks i[data-on], .cook-needs li[data-now]::before { background: Highlight; } }
+
+/* What can stand in for something: the thing, then each way under it. */
+.swaps, .swaps ul { display: grid; margin: 0; padding: 0; list-style: none; }
+.swaps { gap: var(--sp-4); }
+.swaps ul { gap: var(--sp-2); margin-top: var(--sp-1); padding-inline-start: var(--sp-3); border-inline-start: var(--bw) solid var(--hair-0); }
+.swaps ul > li { display: grid; }
+.swaps h3 { margin: 0; font-size: var(--fs-body); font-weight: var(--fw-semibold); }
