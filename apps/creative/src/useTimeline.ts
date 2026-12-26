@@ -23,6 +23,8 @@ export interface Change { start?: string | null; end?: string | null; who?: Pers
 export interface TimelineArgs {
   room: Room<Item> | null; entries: readonly Entry<Item>[]; board: Board; me: Person; here: readonly Person[]; hues: ReadonlyMap<string, number>;
   readonly: boolean; tasks: CardTasks;
+  /** While names are off, nothing says who just changed a card. */
+  namesOff?: boolean;
   track<T>(p: Promise<T>): Promise<T>; failed(what: string): (e: unknown) => void;
   offerUndo(room: Room<Item>, removed: Removed<Item>): () => boolean; dropUndo(): void;
   said(text: string): void; tell(text: string): void;
@@ -83,7 +85,7 @@ export function useTimeline(o: TimelineArgs): TimelineHere {
   useEffect(() => {
     const whens = whensOf(about), before = seen.current?.room === room ? seen.current.at : null;
     seen.current = { room, at: new Map([...whens].map(([id, w]) => [id, w.at])) };
-    if (!before || !room) return;
+    if (!before || !room || now.current.namesOff) return;
     const fresh = [...whens].filter(([id, w]) => w.by.id !== me.id && before.get(id) !== w.at && now.current.byCard.has(id));
     if (!fresh.length) return;
     const named = fresh.filter(([id]) => now.current.byCard.get(id)?.by);
