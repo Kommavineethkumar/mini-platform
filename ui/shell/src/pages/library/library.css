@@ -604,3 +604,12 @@
 :root[data-pointer="coarse"] :is(.lib-upd-name, [data-testid="listing-homepage"])::before { content: ""; position: absolute; inset: calc(-1 * var(--sp-3)) calc(-1 * var(--sp-2)); }
 /* "Press / to search" says nothing to someone with no keyboard under their fingers. */
 :root[data-pointer="coarse"] .lib-search-key { display: none; }
+
+/* ---------------------------------------------------------------- adding an app (InstallFlow.tsx)
+   Question, review, "ready": each is a dialog that brings a scrim. The flow draws one that stays, and theirs only take the press outside. */
+.lib-flow ~ .mini-scrim ~ .mini-scrim { background: transparent; animation: none; --exit: none; }
+/* "Checking what it asks for" is mostly over at once: it takes the keys from the start, and shows only when there is a wait. */
+.mini-dialog.lib-checking { animation-delay: 200ms; animation-fill-mode: backwards; --exit: none; } /* style-ok: the kit's FEEDBACK_MS.reveal, before anything says "wait" */
+/* The app that was just added, where it was: a ring that fades, so the eye finds the card whose button now says Open. */
+.lib-card[data-lit]::before { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: 0 0 0 var(--bw-strong) var(--sys-accent); opacity: 0; pointer-events: none; animation: lib-lit var(--dur-loop) var(--ease-in-out); }
+@keyframes lib-lit { 0%, 45% { opacity: 1; } 100% { opacity: 0; } }

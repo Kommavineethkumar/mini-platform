@@ -5,7 +5,7 @@ import { render } from "preact";
 import { useRef } from "preact/hooks";
 import { act } from "preact/test-utils";
 import { applyMotion, clearGhosts, markActed } from "@mini/kit";
-import { changedColumn, useBoardMotion, type BoardColumnRows } from "../src/boardMotion";
+import { changedColumn, useBoardMotion, useLineGlide, type BoardColumnRows } from "../src/boardMotion";
 
 const proto = HTMLElement.prototype as unknown as { animate?: unknown };
 let root: HTMLElement;
@@ -118,4 +118,28 @@ it("fades the card in its new place under reduced motion, with no flight", () =>
   show([], ["a"]);
   expect(copies()).toHaveLength(0);
   expect(settled).toContain(card("a"));
+});
+
+it("slides the line that says where a held card would go to the next gap, and draws it at once where a column is entered", () => {
+  const moves: string[] = [];
+  proto.animate = function (this: HTMLElement, frames: Keyframe[]) { moves.push(String(frames[0]?.transform)); return { cancel() {} }; };
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+    const y = this.classList.contains("drop-line") ? [...(this.parentElement?.children ?? [])].indexOf(this) * 40 : 0;
+    return { left: 0, top: y, right: 90, bottom: y, width: 90, height: 0, x: 0, y, toJSON: () => ({}) } as DOMRect;
+  });
+  function Column({ at }: { at: number | null }) {
+    const body = useRef<HTMLDivElement>(null);
+    useLineGlide(body, at);
+    return <div ref={body}>{["a", "b", "c"].map((id, i) => <>{at === i && <div class="drop-line" />}<p key={id}>{id}</p></>)}</div>;
+  }
+  const over = (at: number | null) => act(() => render(<Column at={at} />, root));
+  over(null); over(0);
+  expect(moves).toEqual([]);
+  over(2); over(1); over(1);
+  expect(moves).toEqual(["translateY(-80px)", "translateY(40px)"]);
+  over(null); over(2);
+  expect(moves).toHaveLength(2);
+  applyMotion("reduced");
+  over(0);
+  expect(moves).toHaveLength(2);
 });
