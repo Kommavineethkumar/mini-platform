@@ -3,7 +3,7 @@
 // a palette command's `shortcut`), named by the registry's titles. Rows the registry has no command for (the palette's own
 // keys, Esc, the Ctrl+Alt pane keys, "type it in the palette") stay as the sheet's hand-written table lists them. The Find
 // field matches a row by its words or by its keys ("split", "⌘\", "ctrl shift ]"). No DOM here: frame/Overlays.tsx draws it.
-import { DEFAULT_KEYS, appEntries, bindingOf, canonical, chordKeys, formatChord, groupOf, parseChord, spokenChord, type Binding, type Os, type Overrides } from "./shortcutsModel";
+import { DEFAULT_KEYS, appEntries, bindingOf, canonical, chordKeys, formatChord, groupOf, parseChord, spokenChord, type Binding, type CatalogEntry, type Os, type Overrides } from "./shortcutsModel";
 
 /** A hand-written row's keys: a chord (`sc`, written the shell's way), separate key caps, or words. */
 export type Keys = { sc: string } | string[] | string;
@@ -105,6 +105,22 @@ export function appSheetGroup(app: { id: string; name: string } | undefined, ove
     return { name: e.title, cmd: e.cmd, chords: chord ? [chord] : [], ...(chord ? {} : { noKey: true }), words: [e.keywords.join(" ")] };
   });
   return app && rows.length ? [[`In ${app.name}`, rows]] : [];
+}
+
+/** The person's own commands and the rows of the bar they gave a key (`row:<id>`): those with a key first. */
+export function ownSheetGroup(entries: readonly CatalogEntry[], overrides: Overrides, os: Os): SheetGroup[] {
+  const rows = entries.map((e): SheetRow => {
+    const chord = bindingOf(overrides, e.cmd, "key", { os, hyper: false });
+    return { name: e.title, cmd: e.cmd, chords: chord ? [chord] : [], ...(chord ? {} : { noKey: true }), words: e.keywords.filter((k) => !k.includes(":")) };
+  });
+  return rows.length ? [["Your commands", [...rows.filter((r) => r.chords.length), ...rows.filter((r) => !r.chords.length)]]] : [];
+}
+
+/** What the app in front does with each of Mini's own keys that it has too: there the press is the app's. */
+export function takenHere(app: { id: string } | undefined, overrides: Overrides, os: Os): ReadonlyMap<string, string> {
+  const rows = appEntries(app ? [{ id: app.id, name: "" }] : []), out = new Map<string, string>();
+  for (const e of rows) { const c = bindingOf(e.fixed ? {} : overrides, e.cmd, "key", { os, hyper: false }); if (c) out.set(c, e.title); }
+  return out;
 }
 
 /** Key text with spaces and plus signs gone, lower case: "Ctrl + Shift + ]" and "ctrl shift ]" both read "ctrlshift]". */
