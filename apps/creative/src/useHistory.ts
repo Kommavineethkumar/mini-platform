@@ -7,12 +7,14 @@ import {
   CHANGES_MAX, cancels, cardOf, joins, joinStep, planUndo, sayStep, SHELF_PREFIX, shelfId, shelfList, shelfOf, shelfTrim, putBackOps, touchesOf,
   undoneText, type Op, type Shelf, type Step, type Touch,
 } from "./history";
+import { PICK_PREFIX, SIZING_ID } from "./sizeItems";
 
 export interface Who { id: string; name: string; hue?: number; me: boolean }
 /** One row of the list of changes: who did what, when. `step` is yours while it can still be taken back. */
 export interface Change { key: number; who: Who; step: Step; at: number }
 
-const noShelf = (t: Touch) => !t.id.startsWith(SHELF_PREFIX);
+/** A round of sizing and the choices in it (sizes.ts) are not steps on the board: a private choice is nobody's to read in a list, and Undo has only the size it ended in. */
+const noShelf = (t: Touch) => !t.id.startsWith(SHELF_PREFIX) && t.id !== SIZING_ID && !t.id.startsWith(PICK_PREFIX);
 
 /** Whether a key press belongs to a field the person is typing in, which keeps its own Undo. */
 export function typingIn(target: EventTarget | null): boolean {

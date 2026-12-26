@@ -4,6 +4,7 @@
 // Who is here, who hosts, the countdown, raised hands and what is on screen are not in this file. They belong to the
 // live-session layer of the SDK (`liveSession`), which any app can put on a room of its own.
 
+import { isSizeKind, sizePlaceProblem, sizeProblem, type SizeItem } from "./sizeItems";
 import { detailPlaceProblem, detailProblem, type DetailItem } from "./detailItems";
 import { answerInPlace, answerProblem, type Answer } from "./answerItems";
 import { sourceMarkdown, type CardSource } from "./cardSource";
@@ -317,7 +318,7 @@ export interface SketchEntry {
 /** The one place in a session that holds a sketch from a board. */
 export const SKETCH_ID = "sketch";
 
-export type Item = Card | LaneItem | Vote | Rules | CardReaction | Stack | StackName | AppOutline | SketchEntry | Round | HelperIn | HelperNote | TogetherItem | Answer | CardTask | PlanItem | LastMark | Plan | Lead | Floor | Kudos | Along | AlongMe | AlongShow | Shelf | Breakout | BreakoutJoin | ActionItem | Park | Call | Agree | Sealed | SessionLook | Ink | CalmItem | DecideItem | CardLink | NamesEntry | Guide | Game | GamePick | Build | Sticker | Show | Warmup | WarmAnswer | AskLook | DetailItem;
+export type Item = Card | LaneItem | Vote | Rules | CardReaction | Stack | StackName | AppOutline | SketchEntry | Round | HelperIn | HelperNote | TogetherItem | Answer | CardTask | PlanItem | LastMark | Plan | Lead | Floor | Kudos | Along | AlongMe | AlongShow | Shelf | Breakout | BreakoutJoin | ActionItem | Park | Call | Agree | Sealed | SessionLook | Ink | CalmItem | DecideItem | CardLink | NamesEntry | Guide | Game | GamePick | Build | Sticker | Show | Warmup | WarmAnswer | AskLook | DetailItem | SizeItem;
 
 /** The entry id of a session's voting rules. */
 export const RULES_ID = "rules";
@@ -447,6 +448,7 @@ export function itemProblem(x: unknown): string | null {
   if (isCalmKind(x.t)) return calmProblem(x);
   // Weigh up a choice (Labs; decide.ts): a question, a reason for or against a choice, or one person's place on the square.
   if (isDecideKind(x.t)) return decideProblem(x);
+  if (isSizeKind(x.t)) return sizeProblem(x);
   // Names off (Labs; namesOff.ts): whether new cards go in without a name, and who last changed that.
   if (x.t === "names") return namesProblem(x);
   // Stickers and stamps (Labs; stickers.ts): one person's sticker on one card, where it sits.
@@ -632,6 +634,8 @@ export const validEntry = (id: string, value: unknown): string | null => {
   // A card's notes, its cover and each step of its checklist live under ids of their own, and those ids hold nothing else.
   const detail = detailPlaceProblem(id, value as { t?: unknown });
   if (detail !== null) return detail;
+  const size = sizePlaceProblem(id, value as { t?: unknown });
+  if (size !== null) return size;
   const lanePlace = lanePlaceProblem(id, value as { t?: unknown; gone?: unknown });
   if (lanePlace !== null) return lanePlace;
   const isRules = (value as { t?: unknown }).t === "rules";
@@ -765,9 +769,9 @@ export interface Board { lanes: LaneView[]; cards: number; votes: number }
 const boardCache = new WeakMap<object, Map<string, Board>>();
 const votesByCardCache = new WeakMap<object, Map<string, string[]>>();
 
-/** The card an entry goes with when that card is deleted: a vote's, a reaction's, an answer's, its task's, an ask to look at it, its details', its planned event's, its drawings' and stickers', its place in a stack's and its stack's name's. */
+/** The card an entry goes with when that card is deleted: a vote's, a reaction's, an answer's, its task's, an ask to look at it, its details', its size, its planned event's, its drawings' and stickers', its place in a stack's and its stack's name's. */
 const goesWith = (v: Item): string | undefined =>
-  v.t === "vote" || v.t === "react" || v.t === "stack" || v.t === "stackname" || v.t === "answer" || v.t === "task" || v.t === "planned" || v.t === "ink" || v.t === "sticker" || v.t === "asklook" || v.t === "detail" ? v.card : undefined;
+  v.t === "vote" || v.t === "react" || v.t === "stack" || v.t === "stackname" || v.t === "answer" || v.t === "task" || v.t === "planned" || v.t === "ink" || v.t === "sticker" || v.t === "asklook" || v.t === "detail" || v.t === "size" ? v.card : undefined;
 
 /** What goes with each card when it is deleted, by entry id. */
 function indexVotesByCard(entries: readonly Entry<Item>[]): Map<string, string[]> {
