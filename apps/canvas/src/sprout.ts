@@ -29,7 +29,7 @@ export function sproutFrom(layout: Layout, selection: readonly ShapeId[]): Shape
   if (selection.length !== 1) return null;
   const id = selection[0];
   const s = id === undefined ? undefined : layout.doc.get(id);
-  return id !== undefined && isBox(s) && s.kind !== "frame" ? id : null;
+  return id !== undefined && isBox(s) && s.kind !== "frame" && s.kind !== "drawing" ? id : null;
 }
 
 /** The four buttons round `box` (the shape's box on the canvas) at `zoom`. */

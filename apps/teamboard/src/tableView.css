@@ -22,6 +22,19 @@
 .tv-g td { position: relative; overflow: hidden; }
 .tv-g td .ell { min-width: 0; }
 .tv-g .tv-status { min-width: 0; width: 100%; }
+/* A status is read far more often than it is changed: its column's colour and its name, and the field it is under the pointer or the keyboard. */
+.tv-g .tv-st { --hue: var(--faint); position: relative; display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
+.tv-g .tv-st[data-dot="1"] { --hue: var(--progress); }
+.tv-g .tv-st[data-dot="2"] { --hue: var(--private); }
+.tv-g .tv-st[data-dot="3"] { --hue: var(--agent); }
+.tv-g .tv-st[data-dot="4"] { --hue: var(--warn); }
+.tv-g .tv-st[data-dot="done"] { --hue: var(--ok); }
+.tv-g .tv-st > i { flex: none; width: 8px; height: 8px; border-radius: var(--r-round); background: var(--hue); pointer-events: none; }
+.tv-g .tv-st > i:has(+ .tv-status) { position: absolute; left: 0; }
+.tv-g .tv-st > .tv-status { padding-left: calc(var(--sp-2) * 2 + 8px); margin-left: calc(-1 * var(--sp-2)); width: calc(100% + var(--sp-2)); font-size: var(--fs-body); }
+.tv-narrow .tv-st > .tv-status { margin-left: 0; width: 100%; padding-left: calc(var(--sp-2) * 2 + 10px); }
+.tv-narrow .tv-st > i:has(+ .tv-status) { left: var(--sp-25); }
+.tv-g:not(.tv-narrow) .tv-st > .tv-status:not(:hover, :focus) { border-color: transparent; background-color: transparent; background-image: none; box-shadow: none; }
 .tv-g .tv-c-due { text-overflow: ellipsis; }
 .tv-g .tv-c-num { text-align: right; }
 .tv-g .tv-c-num .tv-sort { flex-direction: row-reverse; }
@@ -33,8 +46,10 @@
 @media (max-width: 400px) { .tv-narrow .col-column { width: 120px; } }
 
 /* The titles stay while the other columns go by under them, and so do the headings and the totals. */
+/* No room under the totals or left of the titles: what goes by would show there. */
 .tv-room { scroll-padding: 40px var(--sp-4) 40px; }
-.tv-g:not(.tv-narrow) .tv-c-title { position: sticky; left: 0; z-index: var(--z-title); background: var(--ground); }
+.tv-room:has(tfoot) { padding-bottom: 0; }
+.tv-g:not(.tv-narrow) .tv-c-title { position: sticky; left: 0; z-index: var(--z-title); background: var(--ground); box-shadow: calc(-1 * var(--sp-4)) 0 0 var(--ground); } /* style-ok: covers the margin beside the title, no elevation */
 .tv-g:not(.tv-narrow) thead .tv-c-title { z-index: var(--z-corner); }
 .tv-g thead :is(th, td) { z-index: var(--z-head); }
 .tv-g:not(.tv-narrow) tbody tr.sel .tv-c-title, .tv-g:not(.tv-narrow).can-pick tr[data-picked] > .tv-c-title { background: linear-gradient(var(--c-row-sel-c, var(--sel)), var(--c-row-sel-c, var(--sel))), var(--ground); }
@@ -80,7 +95,7 @@ td.tv-c-title .tv-why { position: static; display: block; box-shadow: none; padd
 .tv-chips > .btn { align-self: flex-end; }
 
 /* ---- groups */
-.tv-g .tv-group > td { height: 36px; background: linear-gradient(var(--fill2), var(--fill2)), var(--ground); vertical-align: middle; }
+.tv-g .tv-group > td, .tv-g:not(.tv-narrow) .tv-group > .tv-c-title { height: 36px; background: linear-gradient(var(--fill2), var(--fill2)), var(--ground); vertical-align: middle; }
 .tv-g tbody .tv-group:not(.sel):hover > td, .tv-g:not(.tv-narrow) tbody .tv-group:not(.sel):hover > .tv-c-title { background: linear-gradient(var(--hover), var(--hover)), linear-gradient(var(--fill2), var(--fill2)), var(--ground); }
 .tv-fold { display: flex; align-items: center; gap: var(--sp-15); max-width: 100%; min-height: var(--hit); padding: 0 var(--sp-2) 0 0; border: 0; border-radius: var(--c-btn-r, var(--r-xs)); background: transparent; color: var(--ink); font: inherit; font-weight: var(--fw-semibold); text-align: left; cursor: pointer; }
 .tv-chev { flex: none; display: inline-flex; color: var(--muted); transition: transform var(--dur-fast) var(--ease); }

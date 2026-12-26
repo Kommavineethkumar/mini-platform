@@ -116,7 +116,7 @@ export function Treemap({ parts, name, level, selected, hot, grew, onHot, onPres
   );
 }
 
-function tileWords(p: Part, all: readonly Part[], more: string | null): string {
+export function tileWords(p: Part, all: readonly Part[], more: string | null): string {
   return [`${p.label}, ${bytes(p.bytes)}, ${share(p.bytes, all.reduce((s, x) => s + x.bytes, 0))}.`, p.freeable > 0 ? `${bytes(p.freeable)} can be freed.` : "", more ? `${more} lately.` : "", p.inside.length ? "Open to see inside." : ""].filter(Boolean).join(" ");
 }
 
