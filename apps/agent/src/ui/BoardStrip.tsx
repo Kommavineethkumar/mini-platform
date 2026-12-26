@@ -45,7 +45,7 @@ function BoardPicker({ c, s }: { c: Controller; s: UiState }) {
   );
 }
 
-export function BoardStrip({ c, s }: { c: Controller; s: UiState }) {
+export function BoardStrip({ c, s, sides = true }: { c: Controller; s: UiState; /** False: the chat has a Canvas side of its own (work/deck/), with its switch in the header. */ sides?: boolean }) {
   const settings = useBoardSettings(c);
   const on = boardLabOn(settings);
   const run = on ? stripRun(s) : undefined;
@@ -79,7 +79,7 @@ export function BoardStrip({ c, s }: { c: Controller; s: UiState }) {
       {why && <div class="bd-why">{why}</div>}
       {boardNotes(run).map((n) => <div key={n} class="bd-note"><Icon name="edit" size={12} />{n}</div>)}
       <div class="bd-acts">
-        <Segmented label="Chat or Canvas" items={[...SIDES]} value={canvas ? "canvas" : "chat"} onChange={(v) => { if ((v === "canvas") !== canvas) void act(() => c.setCanvas(v === "canvas")); }} />
+        {sides && <Segmented label="Chat or Canvas" items={[...SIDES]} value={canvas ? "canvas" : "chat"} onChange={(v) => { if ((v === "canvas") !== canvas) void act(() => c.setCanvas(v === "canvas")); }} />}
         {offer && <span>{offer}</span>}
         {canvas && !drawing && <BoardPicker c={c} s={s} />}
         {run && ctl.open && <Button size="sm" icon="beside" onClick={() => { c.openBoard(run.id); }}>Open board</Button>}

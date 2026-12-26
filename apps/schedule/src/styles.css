@@ -122,9 +122,9 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .schedule-app .hour { position: absolute; right: 8px; transform: translateY(-50%); color: var(--muted); font-size: var(--fs-micro); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .schedule-app .cols { flex: 1; min-width: 0; display: grid; }
 .schedule-app .cols.busy { user-select: none; cursor: grabbing; }
-/* An hour is 56px (HOUR_PX in WeekGrid.tsx): a line on the hour, a fainter one on the half. Both sets are
+/* An hour is --hour tall (WeekGrid.tsx, 56px unless the person chose another size): a line on the hour, a fainter one on the half. Both sets are
    drawn on the hour, so there the two faint lines add up to one of the weight between the days. */
-.schedule-app .col { position: relative; min-width: 0; border-left: 1px solid var(--hair); touch-action: pan-y; background-image: linear-gradient(var(--hair-0) 1px, transparent 1px), linear-gradient(var(--hair-0) 1px, transparent 1px); background-size: 100% 56px, 100% 28px; }
+.schedule-app .col { position: relative; min-width: 0; border-left: 1px solid var(--hair); touch-action: pan-y; background-image: linear-gradient(var(--hair-0) 1px, transparent 1px), linear-gradient(var(--hair-0) 1px, transparent 1px); background-size: 100% var(--hour, 56px), 100% calc(var(--hour, 56px) / 2); }
 /* Today is tinted with the accent, faintly: a grey column reads as a day that is switched off. */
 .schedule-app .col.today { background-color: color-mix(in srgb, var(--accent) 6%, transparent); }
 /* Outside the person's own working hours (Labs: labsWorkHours): a breath darker, behind everything, and never in the way of a press. */
@@ -178,7 +178,7 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 
 /* ---------------------------------------------------------------- month */
 .schedule-app .month { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: auto; }
-.schedule-app .month-head, .schedule-app .month-week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); }
+.schedule-app .month-head, .schedule-app .month-week { display: grid; grid-template-columns: repeat(var(--month-days, 7), minmax(0, 1fr)); }
 .schedule-app .month-head { flex: none; padding: var(--sp-1) 0; color: var(--muted); font-size: var(--fs-sm); border-bottom: 1px solid var(--hair); }
 .schedule-app .month-head span { padding: 0 var(--sp-15); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .schedule-app .month-weeks { flex: 1; display: grid; min-height: min-content; }
@@ -1383,3 +1383,43 @@ body { margin: 0; overflow: hidden; background: var(--ground); }
 .schedule-app .river-channel .kept-band { --kept-word: var(--bank); align-items: flex-end; }
 .schedule-app .river-view.across .kept-band { --kept-word: 100%; inset-block: 0; inset-inline: auto; justify-content: flex-end; align-items: flex-start; border-block: 0; border-inline: 1px dashed var(--muted); }
 @container sched-app (max-width: 760px) { .schedule-app .river-view:not(.across) .kept-band .t { display: none; } }
+
+/* "Print or save a picture" (PrintDialog.tsx): the page as it will be, and what to choose beside it. */
+.print-body { display: grid; grid-template-columns: minmax(0, 1fr) 232px; gap: var(--sp-5); align-items: start; }
+.print-page { display: grid; gap: var(--sp-2); min-width: 0; }
+.print-step { display: flex; align-items: center; justify-content: center; gap: var(--sp-2); min-width: 0; font-size: var(--fs-sm); }
+.print-step > strong { flex: 0 1 300px; min-width: 0; overflow: hidden; text-align: center; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--fw-semibold); }
+.print-step.small { color: var(--muted); font-size: var(--fs-meta); }
+/* Paper lies on a quiet ground, whole: the picture is as large as its shape lets it be. */
+.print-stage { display: grid; place-items: center; height: clamp(200px, calc(100vh - 372px), 470px); padding: var(--sp-4); border-radius: var(--r-md); background: var(--fill2); }
+.print-stage:not(:last-child) { height: clamp(200px, calc(100vh - 412px), 470px); }
+.print-stage > img { display: block; width: auto; height: auto; max-width: 100%; max-height: 100%; min-width: 0; min-height: 0; box-shadow: var(--card-shadow); }
+.print-choices { display: grid; gap: var(--sp-4); min-width: 0; }
+.print-hint { margin: 0; color: var(--muted); font-size: var(--fs-meta); }
+.print-said { color: var(--muted); font-size: var(--fs-sm); }
+@media (max-width: 720px) {
+  .print-body { grid-template-columns: minmax(0, 1fr); gap: var(--sp-4); }
+  .print-stage, .print-stage:not(:last-child) { height: clamp(180px, 38vh, 300px); padding: var(--sp-3); }
+}
+
+/* View options (viewOptions.ts): what a hidden weekend holds, beside the days on screen, and the number of a week in the month. */
+.schedule-app .at-weekend { flex: none; display: inline-flex; align-items: center; gap: var(--sp-1); min-height: 24px; padding: 0 var(--sp-2); border: 1px dashed var(--hair3); border-radius: var(--r-pill); background: none; color: var(--muted); font: inherit; font-size: var(--fs-sm); white-space: nowrap; cursor: pointer; }
+.schedule-app .at-weekend:hover { background: var(--hover); color: var(--ink); }
+.schedule-app .month-top .wk { margin-inline-start: auto; padding: 0 var(--sp-1); color: var(--muted); font-size: var(--fs-micro); font-variant-numeric: tabular-nums; }
+
+/* A quick look at an event (QuickLook.tsx): the same colour as its block, and what the block has no room for. */
+.look { display: grid; gap: var(--sp-15); padding: var(--sp-05) var(--sp-1); --k: var(--progress); --k-ink: var(--progress-ink); }
+.look.brainstorm { --k: var(--agent); --k-ink: var(--agent-ink); }
+.look.build { --k: var(--ok); --k-ink: var(--ok-ink); }
+.look.review { --k: var(--warn-ink); --k-ink: var(--warn-ink); }
+.look-top { display: flex; justify-content: space-between; gap: var(--sp-2); color: var(--muted); font-size: var(--fs-meta); }
+.look-kind { display: inline-flex; align-items: center; gap: var(--sp-15); color: var(--k-ink); font-weight: var(--fw-medium); }
+.look-kind::before { content: ""; width: 8px; height: 8px; border-radius: var(--r-round); background: var(--k); }
+.look-now { color: var(--k-ink); font-weight: var(--fw-semibold); }
+.look-title { font-size: var(--fs-lead); line-height: var(--lh-tight); }
+.look-line { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; color: var(--ink); }
+.look-line > .icon, .look-line > svg { flex: none; color: var(--muted); }
+.look-line > span:last-child { min-width: 0; overflow-wrap: anywhere; }
+.look-faces { display: inline-flex; flex: none; }
+.look-faces > * + * { margin-inline-start: calc(-1 * var(--sp-15)); }
+.look-notes { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; line-clamp: 4; overflow: hidden; margin: var(--sp-05) 0 0; padding-top: var(--sp-15); border-top: 1px solid var(--hair); color: var(--muted); white-space: pre-line; overflow-wrap: anywhere; }

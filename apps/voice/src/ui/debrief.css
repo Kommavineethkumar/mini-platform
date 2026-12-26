@@ -17,6 +17,9 @@
 .voice .line-row { display: flex; align-items: flex-start; gap: var(--sp-05); min-width: 0; }
 .voice .line-row > .mini-check { margin-top: var(--sp-15); }
 .voice .line-body { flex: 1; min-width: 0; }
+/* The box for a new line stands where its line will: past the ticks. */
+.voice .line-new { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-15); }
+.voice .line-new > .line-body { align-self: stretch; margin-inline: calc(var(--sp-4) + var(--sp-25)) calc(var(--sp-5) + var(--sp-2)); }
 .voice .line-grow { position: relative; min-width: 0; }
 .voice .line-grow::after { content: attr(data-text); display: block; visibility: hidden; white-space: pre-wrap; }
 .voice .line-grow > textarea.inp { position: absolute; inset: 0; height: 100%; min-height: 0; resize: none; overflow: hidden; }

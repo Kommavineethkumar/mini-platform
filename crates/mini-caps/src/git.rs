@@ -395,9 +395,12 @@ fn text_out(raw: RawOut) -> GitOut {
 fn run_git_raw(dir: &Path, args: &[String], input: Option<Vec<u8>>, timeout: Duration, extra_env: &[(String, std::ffi::OsString)]) -> MiniResult<RawOut> {
     #[cfg(test)]
     GIT_SPAWNS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    // `safe.bareRepository=explicit`: a plain folder that was filled with `HEAD`, `objects`, `refs` and a `config`
+    // is not taken for a repository, so a config written there (filters, aliases, hooks) is never read. A real
+    // repository is found through its `.git`, which `host.fs` does not let an app create or change.
     let mut cmd = Command::new("git");
     cmd.arg("-C").arg(dir)
-        .args(["-c", "core.fsmonitor=false", "-c", "core.quotepath=off", "-c", "color.ui=false", "-c", "diff.external=", "-c", "core.pager=cat"])
+        .args(["-c", "core.fsmonitor=false", "-c", "core.quotepath=off", "-c", "color.ui=false", "-c", "diff.external=", "-c", "core.pager=cat", "-c", "safe.bareRepository=explicit"])
         .args(args)
         .env_clear()
         .stdin(if input.is_some() { Stdio::piped() } else { Stdio::null() })
@@ -696,7 +699,7 @@ fn op_diff(repo: &Repo, args: &Value) -> MiniResult<Value> {
             paths.extend(pathspecs(repo, &json!({"paths": [old]}))?);
         }
     }
-    let mut common = vec![s("diff"), s("--no-color"), s("--no-ext-diff"), s("-M")];
+    let mut common = vec![s("diff"), s("--no-color"), s("--no-ext-diff"), s("--no-textconv"), s("-M")];
     if staged { common.push(s("--cached")); }
     if let Some(b) = &base { common.push(b.clone()); }
     let tail = |mut v: Vec<String>| { v.push(s("--")); v.extend(paths.iter().cloned()); v };
@@ -1885,6 +1888,45 @@ mod tests {
         std::fs::create_dir_all(dir.join("sub")).unwrap();
         let e = call_cap(&env, &GitCap, Some("dev.x"), "w", "status", json!({}), json!({"roots": [dir.join("sub").to_string_lossy()]})).await.unwrap_err();
         assert_eq!(e.code, ErrorCode::Forbidden);
+    }
+
+    /// An app that may write files can fill a plain folder so that git takes it for a bare repository, with a config that
+    /// names programs. A repository without its own `.git` is not opened.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_folder_filled_to_look_like_a_bare_repository_is_not_one() {
+        let (env, dir, _t) = repo();
+        let ws = dir.parent().unwrap().to_path_buf();
+        let mark = ws.join("ran");
+        sh(&ws, &["clone", "-q", "--bare", dir.to_str().unwrap(), "made"]);
+        let program = format!("touch '{}'; cat", mark.display());
+        sh(&ws.join("made"), &["config", "core.bare", "false"]);
+        sh(&ws.join("made"), &["config", "core.worktree", ws.join("made").to_str().unwrap()]);
+        sh(&ws.join("made"), &["config", "filter.x.clean", &program]);
+        std::fs::write(ws.join("made/.gitattributes"), "* filter=x\n").unwrap();
+        *env.workspace.lock().unwrap() = Some(ws.clone());
+        for (op, args) in [("status", json!({"repo": "made"})), ("diff", json!({"repo": "made", "includeUntracked": true})), ("stage", json!({"repo": "made", "all": true}))] {
+            let e = git(&env, op, args).await.unwrap_err();
+            assert_eq!(reason(&e), "not_a_repository", "{op}: {e:?}");
+        }
+        assert!(!mark.exists(), "nothing named by its config ran");
+        // The real one beside it is opened as ever.
+        assert!(git(&env, "status", json!({"repo": "repo"})).await.is_ok());
+    }
+
+    /// The changes that are not committed yet, as `git/history_tests.rs` has it for the past.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_diff_starts_no_text_converter() {
+        let (env, dir, _t) = repo();
+        let mark = dir.join("ran");
+        sh(&dir, &["config", "diff.x.textconv", &format!("touch '{}'; cat", mark.display())]);
+        std::fs::write(dir.join(".gitattributes"), "*.txt diff=x\n").unwrap();
+        std::fs::write(dir.join("a.txt"), "one\n2\n").unwrap();
+        for args in [json!({}), json!({"base": "HEAD"}), json!({"paths": ["a.txt"]})] {
+            git(&env, "diff", args.clone()).await.unwrap();
+            assert!(!mark.exists(), "{args}");
+        }
     }
 
     #[tokio::test]

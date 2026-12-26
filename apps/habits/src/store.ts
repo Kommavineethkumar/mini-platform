@@ -1,6 +1,7 @@
 // How habits are kept: one key for each habit, and its ticks one key a year, so opening ten habits reads ten small pages and not
 // every day there ever was. A change is a compare-and-swap, so quick presses and two windows never undo each other.
 import type { WorkerCtx } from "@mini/sdk/worker";
+import { type DaysOff, daysOffIn, daysOffOver, restsOf } from "./daysOff";
 import { conflict, notFound } from "./edits";
 import { firstYear, type Habit, type HabitView, habitView, HABITS_MAX, type Mark, Marks, markIn, pageUnread, readHabit, readPage, storeHabit, withMark, type YearPage } from "./core";
 import { dateText, yearOf } from "./days";
@@ -115,10 +116,27 @@ export async function claim(ctx: WorkerCtx, ids: readonly string[], found: reado
   });
 }
 
-/** What each habit is like today. Older years are read only for the habits whose run reaches back into them. */
-export async function viewsOf(ctx: WorkerCtx, habits: readonly Habit[], today: number): Promise<HabitView[]> {
-  const week = weekIn(await get(ctx, WEEK));
-  const all = habits.map((h) => ({ h, marks: new Marks(week), view: undefined as HabitView | undefined }));
+const DAYS_OFF = "daysoff";
+export const readDaysOff = async (ctx: WorkerCtx): Promise<DaysOff[]> => daysOffIn(await get(ctx, DAYS_OFF));
+/** Changes the days off, with what `next` answers beside the new list. */
+export async function changeDaysOff<T extends { list: DaysOff[] }>(ctx: WorkerCtx, next: (list: DaysOff[]) => T): Promise<T> {
+  return change(ctx, DAYS_OFF, (stored) => {
+    const was = daysOffIn(stored), answer = next(was);
+    return { store: same(answer.list, was) ? stored : daysOffOver(stored, answer.list), answer };
+  });
+}
+
+/** The runs that ended lately and the person let go, by habit: the day each ended on (MendCard.tsx). */
+export const LET_GO = "letgo";
+export const letGoIn = (stored: unknown): Record<string, string> => { const days = isRow(stored) && isRow(stored.days) ? stored.days : {}; return Object.fromEntries(Object.entries(days).filter((e): e is [string, string] => typeof e[1] === "string")); };
+export const readLetGo = async (ctx: WorkerCtx): Promise<Record<string, string>> => letGoIn(await get(ctx, LET_GO));
+
+export const viewsOf = (ctx: WorkerCtx, habits: readonly Habit[], today: number): Promise<HabitView[]> => eachHabit(ctx, habits, today, (h, marks) => habitView(h, marks, today));
+
+/** What `look` says of each habit. Older years are read only for the habits it looks further back for, such as one with a long run. */
+export async function eachHabit<T>(ctx: WorkerCtx, habits: readonly Habit[], today: number, look: (h: Habit, marks: Marks) => T): Promise<T[]> {
+  const [stored, off] = await Promise.all([get(ctx, WEEK), readDaysOff(ctx)]), week = weekIn(stored);
+  const all = habits.map((h) => ({ h, marks: new Marks(week, restsOf(off, h.id)), view: undefined as T | undefined }));
   let waiting = all, year = yearOf(today);
   for (let years = 1; waiting.length; years = Math.min(4, years * 2)) {
     const read = Array.from({ length: years }, (_, i) => year - i);
@@ -126,11 +144,11 @@ export async function viewsOf(ctx: WorkerCtx, habits: readonly Habit[], today: n
     const { values } = await kv<{ values: Record<string, unknown> }>(ctx, "getMany", { keys: waiting.flatMap(({ h }) => read.map((y) => ticksKey(h.id, y))) });
     for (const one of waiting) {
       for (const y of read) { const v = values[ticksKey(one.h.id, y)]; one.marks.add(y, readPage(v), pageUnread(v)); }
-      one.view = habitView(one.h, one.marks, today);
+      one.view = look(one.h, one.marks);
     }
     waiting = waiting.filter((one) => one.marks.short);
   }
-  return all.map((one) => one.view as HabitView);
+  return all.map((one) => one.view as T);
 }
 
 /** The stored years of one habit, as they are. */
@@ -139,14 +157,17 @@ export async function pagesOf(ctx: WorkerCtx, id: string): Promise<Map<number, Y
   return new Map((await getPrefix(ctx, prefix)).flatMap((e) => { const year = Number(e.key.slice(prefix.length)); return Number.isInteger(year) ? [[year, readPage(e.value)] as const] : []; }));
 }
 
-/** Every mark of one habit there ever was. */
-export async function allMarks(ctx: WorkerCtx, h: Habit, today: number): Promise<Marks> {
+/** Every mark of each habit there ever was. */
+export async function allMarks(ctx: WorkerCtx, habits: readonly Habit[], today: number): Promise<{ habit: Habit; marks: Marks }[]> {
+  const [stored, off] = await Promise.all([get(ctx, WEEK), readDaysOff(ctx)]);
+  return Promise.all(habits.map(async (habit) => ({ habit, marks: await marksOf(ctx, habit, today, new Marks(weekIn(stored), restsOf(off, habit.id))) })));
+}
+async function marksOf(ctx: WorkerCtx, h: Habit, today: number, marks: Marks): Promise<Marks> {
   const prefix = `${TICKS}${h.id}:`;
   const pages = new Map((await getPrefix(ctx, prefix)).map((e) => [Number(e.key.slice(prefix.length)), e.value] as const));
   const start = Math.min(firstYear(h, today), ...[...pages.keys()].filter(Number.isInteger));
-  const marks = new Marks(weekIn(await get(ctx, WEEK)));
   for (let year = yearOf(today); year >= start; year--) marks.add(year, readPage(pages.get(year)), pageUnread(pages.get(year)));
-  return marks;
+  return marks.whole();
 }
 
 /** What can still be brought back, the last one deleted first. */
