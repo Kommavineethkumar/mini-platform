@@ -7,6 +7,7 @@
 import { awayTimes, offsetIn, wrapDay, type Hours } from "@mini/types/aboutPeople";
 import { knownZone } from "@mini/types/teamZone";
 import { resolveZone } from "@mini/types/zones";
+import { isNow, type Days } from "./timeAway";
 
 export const ABOUT_MAX = 600, HELP_MAX = 12, LANGUAGES_MAX = 8, TAG_MAX = 40;
 const MIN = 60_000, DAY = 1440;
@@ -78,14 +79,16 @@ export interface TimeThere {
   /** One line on that: "In their working hours until 6:00 PM". */ state?: string;
   /** Their hours on their clock, and on the reader's when that shows another time. */ hours?: string; yours?: string;
   /** Today is one of their days off. */ off?: boolean;
+  /** They said that they are away now, whatever the hour. */ away?: boolean;
   /** What the sky is like at that hour, for the picture alone. */ sky: "night" | "dawn" | "day" | "dusk";
 }
 
 const skyAt = (m: number): TimeThere["sky"] => (m < 330 || m >= 1230 ? "night" : m < 510 ? "dawn" : m < 1020 ? "day" : "dusk");
 const weekday = (ms: number): string => new Intl.DateTimeFormat(undefined, { weekday: "long", timeZone: "UTC" }).format(ms);
 
-/** What time it is for somebody, and whether that is within their usual hours. Null when no zone of theirs is known. `self`: it is the reader's own. */
-export function timeThere(p: Pick<Profile, "zone" | "notedZone" | "hours">, now: number, self = false, mine = myZone()): TimeThere | null {
+/** What time it is for somebody, and whether that is within their usual hours. Null when no zone of theirs is known. `self`: it is the reader's own.
+ *  `away`: the days they said they are away. Then nobody is called here, and no return is promised for a day they are gone. */
+export function timeThere(p: Pick<Profile, "zone" | "notedZone" | "hours">, now: number, self = false, mine = myZone(), away: readonly Days[] = []): TimeThere | null {
   const zone = p.zone ?? p.notedZone, off = zone ? offsetIn(zone, now) : null, here = offsetIn(mine, now);
   if (!zone || off === null || here === null) return null;
   const local = now + off * MIN, at = wrapDay(Math.floor(now / MIN) + off), by = off - here;
@@ -94,17 +97,22 @@ export function timeThere(p: Pick<Profile, "zone" | "notedZone" | "hours">, now:
     minute: at, time: clockOf(at), place: placeOf(zone), day: days > 0 ? "tomorrow" : days < 0 ? "yesterday" : "",
     apart: by === 0 ? (self ? "" : "Same time as you") : `${spanWords(Math.abs(by))} ${by > 0 ? "ahead of" : "behind"} ${self ? "this computer" : "you"}`, sky: skyAt(at),
   };
+  // The days are read by the reader's own calendar, as everywhere else that says who is away.
+  const gone = away.some((a) => isNow(a, new Date(now)));
+  if (gone) Object.assign(out, { away: true, inside: false, state: "Away now" });
   if (!p.hours) return out;
   const h: Hours = { ...p.hours, zone }, whose = self ? "your" : "their", next = awayTimes(h, now, now + 5 * DAY * MIN)[0];
   const inside = !next || next.start > now;
   // The next change is told on their clock, the one this line stands under.
   const change = next ? (inside ? next.start : next.end) : 0, there = change + (offsetIn(zone, change) ?? off) * MIN, then = clockOf(Math.floor(there / MIN));
   const wait = Math.ceil((change - now) / MIN), sameDay = Math.floor(there / (DAY * MIN)) === Math.floor(local / (DAY * MIN));
-  const state = inside ? `In ${whose} working hours${next ? ` until ${then}` : ""}`
-    : `Outside ${whose} working hours. ${wait < 60 ? `Back in ${spanWords(wait)}` : sameDay ? `Back at ${then}` : `Back ${wait <= DAY ? "tomorrow" : weekday(there)} at ${then}`}`;
+  // Their clock at the next change, read as a day and an hour of its own.
+  const turn = new Date(there), back = new Date(turn.getUTCFullYear(), turn.getUTCMonth(), turn.getUTCDate(), turn.getUTCHours(), turn.getUTCMinutes());
+  const state = gone ? "Away now" : inside ? `In ${whose} working hours${next ? ` until ${then}` : ""}`
+    : `Outside ${whose} working hours${away.some((a) => isNow(a, back)) ? "" : `. ${wait < 60 ? `Back in ${spanWords(wait)}` : sameDay ? `Back at ${then}` : `Back ${wait <= DAY ? "tomorrow" : weekday(there)} at ${then}`}`}`;
   const day = new Date(local).getUTCDay();
   return {
-    ...out, inside, state, hours: `${clockOf(h.from)} to ${clockOf(h.to)}`, off: day === 0 || day === 6,
+    ...out, inside: inside && !gone, state, hours: `${clockOf(h.from)} to ${clockOf(h.to)}`, off: day === 0 || day === 6,
     ...(by !== 0 && { yours: `${clockOf(h.from - by)} to ${clockOf(h.to - by)} ${self ? "on this computer" : "your time"}` }),
   };
 }

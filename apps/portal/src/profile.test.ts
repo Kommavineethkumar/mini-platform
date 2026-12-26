@@ -49,3 +49,14 @@ it("puts what was written here on top of what was saved elsewhere, and names bef
   expect(namesFirst([{ name: "Zed" }, { name: "Mark" }], "mar").map((r) => r.name)).toEqual(["Mark", "Zed"]);
   expect(firstTags(["a", "b", "c"], { kind: "help", text: "c" }, 2)).toEqual({ show: ["c", "a"], more: 1 });
 });
+it("calls nobody here on days they said they are away, and promises no return on one", () => {
+  const days = (from: string, until: string) => [{ from, until, fromNoon: false, untilNoon: false }], here = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const at = new Date(2026, 5, 8, 10).getTime(); // a Monday
+  const me = p({ zone: here });
+  expect(timeThere(me, at, false, here)?.inside).toBe(true);
+  expect(timeThere(me, at, false, here, days("2026-06-08", "2026-06-09"))).toMatchObject({ inside: false, away: true, state: "Away now" });
+  expect(timeThere(p({ zone: here, hours: null }), at, false, here, days("2026-06-08", "2026-06-08"))?.state).toBe("Away now");
+  const evening = new Date(2026, 5, 8, 22).getTime();
+  expect(timeThere(me, evening, false, here, days("2026-06-09", "2026-06-09"))?.state).toBe("Outside their working hours");
+  expect(timeThere(me, evening, false, here, days("2026-06-10", "2026-06-10"))?.state).toMatch(/^Outside their working hours\. Back/);
+});
