@@ -14,11 +14,11 @@ vi.mock("../../state/shortcuts", async (orig) => {
 
 import { shortcutOs, shortcutPrefs } from "../../state/shortcuts";
 import { EMPTY_PREFS } from "../../state/shortcutsModel";
-import { apps, type ShellApp } from "../../state/store";
+import { apps } from "../../state/store";
 import { Shortcuts } from "./Shortcuts";
 
 const mod = shortcutOs === "mac" ? { metaKey: true } : { ctrlKey: true };
-const app = (id: string, name: string) => ({ id, version: "1.0.0", enabled: true, required: false, scope: { kind: "user" }, manifest: { id, name, version: "1.0.0", entry: { ui: "index.html" }, views: [{ id: "main", title: name, slots: ["main"] }] }, installs: [] }) as unknown as ShellApp;
+const app = (id: string, name: string) => ({ id, version: "1.0.0", enabled: true, required: false, scope: { kind: "user" }, manifest: { id, name, version: "1.0.0", entry: { ui: "index.html" }, views: [{ id: "main", title: name, slots: ["main"] }] }, installs: [] }) as unknown as (typeof apps.value)[number];
 const preview = appKeyCommand(MINI.notes, "preview"), newNote = appKeyCommand(MINI.notes, "new");
 const toast = vi.fn();
 let root: HTMLElement;

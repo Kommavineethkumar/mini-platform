@@ -118,6 +118,9 @@ export const APP_KEYS: Readonly<Record<string, readonly AppKey[]>> = {
   ],
   [MINI.capital]: [
     { id: "plan", title: "Plan an hour", key: "Mod+Shift+K" },
+    { id: "review", title: "Review a week", key: "Alt+R" },
+    { id: "projects", title: "Projects", key: "Alt+P" },
+    { id: "usual", title: "Usual days", key: "U", note: "On Today." },
     ...UNDO.slice(0, 1),
   ],
   [MINI.creative]: [
