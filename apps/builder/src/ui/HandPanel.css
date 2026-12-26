@@ -14,6 +14,9 @@
 .bd-hand-tabs { padding: 0 var(--sp-3) var(--sp-2); }
 .bd-hand-tabs > .mini-seg { display: flex; }
 .bd-hand-tabs > .mini-seg > button { flex: 1; }
+.bd-hand-arrange { padding: 0 var(--sp-3) var(--sp-2) var(--sp-2); }
+.bd-hand-arrange-row { display: flex; align-items: center; gap: var(--sp-05); }
+.bd-hand-arrange-row > .bd-hand-tip { flex: 1 1 auto; display: block; margin-inline-start: var(--sp-1); font-size: var(--fs-sm); }
 .bd-hand-body { flex: 1 1 auto; display: flex; flex-direction: column; gap: var(--sp-3); min-height: 0; overflow-y: auto; padding: var(--sp-1) var(--sp-3) var(--sp-3); animation: mini-fade var(--dur-enter) var(--ease) backwards; }
 .bd-hand-body[inert] { opacity: .5; }
 .bd-hand-words { display: flex; flex-direction: column; gap: var(--sp-3); }

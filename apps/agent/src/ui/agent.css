@@ -2878,6 +2878,11 @@ button.cmp-quote:hover { background: var(--hover); color: var(--ink); }
 .ag-find-chip.on { background: var(--fill2); color: var(--ink); }
 .ag-find-chip:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 ::highlight(ag-find) { background-color: color-mix(in srgb, var(--agent) 26%, transparent); color: var(--ink); }
+/* Where they stand along the chat, beside its scrollbar. */
+.ag-find-marks { position: absolute; z-index: 3; /* style-ok: over the thread, under the find bar */ inset-inline-end: 1px; width: 5px; pointer-events: none; animation: mini-fade var(--dur-overlay) var(--ease-settle); }
+.ag-find-marks > i { position: absolute; inset-inline: 0; height: 3px; margin-top: -1px; border-radius: var(--r-pill); background: color-mix(in srgb, var(--agent) 55%, transparent); }
+.ag-find-marks > i[data-now] { height: 5px; margin-top: -2px; background: var(--agent-ink); }
+@media (forced-colors: active) { .ag-find-marks > i { background: Highlight; } }
 /* The one Next and Previous are at. */
 ::highlight(ag-find-now) { background-color: var(--agent-ink); color: var(--ground-solid, var(--ground)); }
 /* Where today's spending is heading (labs: labsSpendPace; spendPaceModel.ts): what was spent, and the rest of the day at this pace. */
