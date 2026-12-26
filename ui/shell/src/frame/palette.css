@@ -13,16 +13,12 @@
   animation: none;
 }
 
-.pal-head input {
-  min-width: 140px;
-}
-
-/* The scopes are a quiet line of words under the field, not a control beside it: no tray, small, muted, and a soft pill on the
-   one that is on. In a very narrow window they still scroll, with a faded edge. */
+/* The scopes are a quiet line of words, not a control: no tray, small, muted, and a soft pill on the one that is on. They stand at
+   the end of the field while it keeps room for a few words (styles.css gives it that room), and under it when it would not. In a
+   very narrow window they still scroll, with a faded edge. */
 .pal-head { flex-wrap: wrap; row-gap: var(--sp-2); }
 .pal-head .scopes {
   order: 3;
-  flex: 1 1 100%;
   max-width: 100%;
   display: flex;
   align-items: center;
