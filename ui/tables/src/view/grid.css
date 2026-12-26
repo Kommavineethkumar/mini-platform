@@ -39,6 +39,10 @@
 .tb-group-name { flex: 0 99 auto; min-width: 3ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tb-group.in .tb-group-name { font-weight: var(--fw-medium); }
 .tb-group-n { flex: none; white-space: nowrap; color: var(--muted); font-size: var(--fs-meta); font-weight: var(--fw-regular); }
+.tb-group-add { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; padding: 0; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--muted); opacity: 0; }
+.tb-group-add:hover { background: var(--fill2); color: var(--ink); }
+.tb-row.tb-group:hover .tb-group-add, .tb-scroll:focus .tb-group.on .tb-group-add, .tb-group-add:focus-visible { opacity: 1; }
+@media (hover: none) { .tb-group-add { opacity: 1; } }
 .tb-group-f, .tb-group-at { font-variant-numeric: tabular-nums; white-space: nowrap; }
 /* A figure that has no room says so with dots: one that is only cut would read as another figure. */
 .tb-group-f { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: var(--fw-medium); }

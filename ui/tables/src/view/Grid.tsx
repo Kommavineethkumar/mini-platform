@@ -69,6 +69,8 @@ export interface GridProps {
   /** Several cells changed at once: pasted, or cleared together. Left out: only one cell at a time changes, through `onEdit`. */
   onEdits?: (cells: GridCell[]) => void;
   onAddRow?: () => void;
+  /** A row more in one of the groups. `by`: the columns the group is of, the outer one first; `rows`: the rows in it. */
+  onAddUnder?: (group: { by: number[]; rows: readonly number[] }) => void;
   /** Left out: the columns keep their names. */
   onRename?: (col: number, name: string) => void;
   /** One more column at the end was asked for, with the button that was pressed. With it, cells pasted past the last column are handed over too. */
@@ -362,6 +364,14 @@ function Table(props: Inner) {
   };
   /** Opens a group that is closed, and closes one that is open. */
   const shut = (row: number) => { const g = headings?.[headingAt(row)]; if (g) now.current.onShut(g); };
+  /** A row more in the group with this heading. */
+  const addUnder = (row: number) => {
+    const at = headingAt(row), g = headings?.[at];
+    if (!g || !now.current.onAddUnder) return;
+    let outer = at;
+    while (g.level && outer > 0 && headings?.[outer]?.level !== 0) outer--;
+    now.current.onAddUnder({ by: g.level ? [headings?.[outer]?.column ?? g.column, g.column] : [g.column], rows: g.rows });
+  };
   const startEdit = (quick: boolean, key?: string) => {
     const { v, c } = at.current, row = rows[v], el = area.current;
     if (!el || row === undefined || typing.current || !now.current.onEdit) return;
@@ -667,6 +677,7 @@ function Table(props: Inner) {
       if (k === "Enter" || k === " ") { hold(); pressHead(p.c, e.shiftKey); }
       else if (now.current.onRename && (k === "F2" || (k.length === 1 && !e.altKey))) { hold(); startName(p.c, k === "F2" ? "" : k); }
     }
+    else if ((rows[p.v] ?? 0) < 0 && k === "+" && now.current.onAddUnder) { hold(); addUnder(rows[p.v] ?? 0); }
     else if ((rows[p.v] ?? 0) < 0 && (k === " " || k === "Enter")) { hold(); shut(rows[p.v] ?? 0); }
     else if (k === " ") { hold(); reading.current = !reading.current; touched.current = true; paint(0); }
     else if (k === "Enter" && run.current !== null) { hold(); const c = run.current; run.current = null; go({ v: beside(p.v, 1), c }); }
@@ -774,7 +785,7 @@ function Table(props: Inner) {
     if (menu) { openColumn(Number(menu.getAttribute("data-menu"))); return; }
     if (carried.current) { carried.current = false; return; }
     const group = el.closest("[data-group]");
-    if (group) { const row = Number(group.getAttribute("data-group")), v = rows.indexOf(row); endEdit(true); if (v >= 0) { at.current = anchor.current = { v, c: at.current.c }; touched.current = true; } shut(row); root.current?.focus({ preventScroll: true }); return; }
+    if (group) { const row = Number(group.getAttribute("data-group")), v = rows.indexOf(row); endEdit(true); if (el.closest("[data-add-under]")) { addUnder(row); return; } if (v >= 0) { at.current = anchor.current = { v, c: at.current.c }; touched.current = true; } shut(row); root.current?.focus({ preventScroll: true }); return; }
     const foot = el.closest<HTMLElement>("button[data-foot]");
     if (foot) { endEdit(true); now.current.onFoot(Number(foot.getAttribute("data-foot")), foot); return; }
     const more = el.closest("button[data-rows]");
@@ -826,6 +837,7 @@ function Table(props: Inner) {
       <span id={stands ? undefined : `${id}-${v}-g`} role="gridcell" aria-colindex={1} aria-colspan={nCols + 1} class="tb-group-in" style={{ maxWidth: Math.min(box.current.w || 900, drawn[0] ? gut + (edges[drawn[0].c] ?? 0) : Number.POSITIVE_INFINITY) }}>
         <span class="tb-group-open"><Icon name={g.shut ? "right" : "down"} size={13} /></span>
         <span class="tb-group-name" title={`${name}: ${g.label}`}>{g.label}</span><span class="tb-group-n">{n}</span>
+        {props.onAddUnder && <button type="button" class="tb-group-add" data-add-under tabIndex={-1} aria-label={`Add a row to ${g.label}`} title={`Add a row to ${g.label} (+)`}><Icon name="plus" size={13} /></button>}
         {inWords.map(({ c, f }) => <span key={c} class="tb-group-f"><span class="tb-foot-dim">{col[c]?.name} {FIGURE_WORDS[f.of]}</span> {f.shown}</span>)}
       </span>
       {drawn.filter(({ c }) => c >= c1 && c <= c2).map(({ c, f }) => <span key={c} role="presentation" class={`tb-group-at${col[c]?.kind === "number" ? " n" : ""}`} style={{ left: gut + (edges[c] ?? 0), width: (edges[c + 1] ?? 0) - (edges[c] ?? 0) }}><span class="tb-foot-dim">{FIGURE_WORDS[f.of]}</span> {f.shown}</span>)}
