@@ -72,6 +72,7 @@ export const SHORTCUTS: { keys: string[]; label: string; write?: boolean }[] = [
   { keys: ["Alt", "←", "→"], label: "Move the focused card to another column", write: true },
   { keys: ["Alt", "↑", "↓"], label: "Move the focused card up or down", write: true },
   { keys: ["Alt", "Home", "End"], label: "Move the focused card to the top or bottom of its column", write: true },
+  { keys: ["Alt", "Shift", "↑", "↓"], label: "Move the focused card to the row above or below, when the board has rows", write: true },
   { keys: ["Alt", "←", "→"], label: "Move the focused task's due date by a day, on the timeline", write: true },
   { keys: ["Alt", "PgUp", "PgDn"], label: "In an open task, go to the one before or after it" },
   { keys: ["Esc"], label: "Clear the search, or close what is open" },
@@ -83,6 +84,14 @@ export const SELECT_SHORTCUTS: typeof SHORTCUTS = [
   { keys: ["X"], label: "Select the task, or take it out", write: true },
   { keys: ["Shift", "X"], label: "Select everything up to the task", write: true },
   { keys: ["Esc"], label: "Clear the selection", write: true },
+];
+
+/** The week on the board (Labs): listed with the others while it is on. */
+export const WEEK_SHORTCUTS: typeof SHORTCUTS = [
+  { keys: [","], label: "In the week: the week before" },
+  { keys: ["."], label: "In the week: the week after" },
+  { keys: ["W"], label: "In the week: back to this week" },
+  { keys: ["Alt", "←", "→"], label: "In the week: move the focused task by a day", write: true },
 ];
 
 /** Plan today (Labs): listed with the others while it is on. */

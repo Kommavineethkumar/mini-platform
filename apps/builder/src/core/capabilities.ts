@@ -133,6 +133,7 @@ const USES: Record<(typeof CAPABILITY_IDS)[number], RegExp> = {
   "shell.launcher": /["']shell\.launcher["']/,
   "shell.settings": /["']shell\.settings["']/,
   "net.listen": /["']net\.listen["']/,
+  "web.data": /["']web\.data["']|\bmini\.webData\b/,
 };
 
 /** The capabilities the code reaches for (a plain reading of `ctx.cap("…")`, `mini.cap("…")` and the `mini.*` helpers). */
