@@ -34,5 +34,8 @@ export const chatBooks = (board: string): string => `canvas-liveboard.${board.sl
 /** The room of the moments kept of a chat's board (useBoardHistory.tsx). A copy's id has no dot, so it never meets a copy's. */
 export const chatPast = (board: string): string => `canvas.past.chat.${board.slice(SESSION_PREFIX.length)}`;
 
+/** The room of the versions of a chat's board that were given a name (savedVersions.ts). */
+export const chatSaved = (board: string): string => `canvas.saved.chat.${board.slice(SESSION_PREFIX.length)}`;
+
 /** What the pane says it shows. */
 export const CHAT_BOARD_TITLE = "This chat's board, on this device only";

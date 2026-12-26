@@ -1,4 +1,5 @@
 // Keyboard shortcuts of the Terminal: which key chord means what. Pure, so the mapping is tested without a DOM.
+import { keyNow } from "@mini/kit/src/platform";
 import type { OsKind } from "./settings";
 
 export type Shortcut =
@@ -21,7 +22,7 @@ export function shortcutLabel(sc: Shortcut, os: OsKind): string {
     runAgain: ["⌘⇧Y", "Ctrl+Shift+Y"], scripts: ["⌘⇧J", "Ctrl+Shift+J"], overview: ["⌘⇧R", "Ctrl+Shift+R"],
   };
   const v = L[sc];
-  return v ? v[m ? 0 : 1] : "";
+  return v ? keyNow(v[m ? 0 : 1]) : "";
 }
 
 /**
